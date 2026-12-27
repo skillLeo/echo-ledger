@@ -23,7 +23,10 @@ pub const HELD_UP: Duration = Duration::from_secs(1);
 pub const LOAD_WITHIN: Duration = Duration::from_secs(45);
 /// The second time has only this long, and then the small bar stays: nobody looks at nothing for more than a minute.
 pub const LOAD_AGAIN_WITHIN: Duration = Duration::from_secs(15);
-/// This many failures within [`COUNTED_FOR`] and the page is given up.
+/// The most that one look adds to that minute. A busy computer looks seconds too late, and those the person waited too; one that
+/// slept for an hour did not let anybody wait.
+const LOOK_ADDS: Duration = Duration::from_secs(10);
+/// This many failures within [`COUNTED_FOR`] and the page is given up. Only the time with a page counts.
 pub const FAILURES: usize = 3;
 pub const COUNTED_FOR: Duration = Duration::from_secs(60);
 
@@ -103,12 +106,14 @@ pub struct Watch {
     again: bool,
     /// We noticed that the page is lost, and the system has not said so yet. Its word is late when the computer is busy.
     untold: bool,
+    /// For how long there has been no page, however often it was loaded or died since.
+    nothing: Duration,
 }
 
 impl Watch {
     /// A page that starts to load now, with no failure behind it.
     pub fn new(now: Instant) -> Self {
-        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new(), again: false, untold: false }
+        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new(), again: false, untold: false, nothing: Duration::ZERO }
     }
 
     /// Its window is built anew: the page starts to load now, and what failed before still counts.
@@ -121,7 +126,9 @@ impl Watch {
     pub fn drawn(&mut self) {
         if self.page != Page::Unwatched {
             self.page = Page::Drawn(None);
-            (self.again, self.untold) = (false, false);
+            // The time without a page is no part of the minute in which it may fail three times.
+            self.failures.iter_mut().for_each(|at| *at += self.nothing);
+            (self.again, self.untold, self.nothing) = (false, false, Duration::ZERO);
         }
     }
 
@@ -140,8 +147,16 @@ impl Watch {
     /// The look every [`ASK_EVERY`]. `seen`: the window is on the screen; a hidden page is not asked, because the system
     /// may hold it back for as long as nobody sees it.
     pub fn tick(&mut self, now: Instant, seen: bool) -> Step {
-        let slept = now.saturating_duration_since(self.looked) >= HELD_UP;
+        let since_look = now.saturating_duration_since(self.looked);
+        let slept = since_look >= HELD_UP;
         self.looked = now;
+        if matches!(self.page, Page::Loading(_)) {
+            self.nothing += since_look.min(LOOK_ADDS);
+            if self.nothing >= LOAD_WITHIN + LOAD_AGAIN_WITHIN {
+                self.page = Page::Unwatched;
+                return Step::GiveUp;
+            }
+        }
         match self.page {
             Page::Unwatched => Step::Wait,
             Page::Loading(since) if slept => {
@@ -196,6 +211,12 @@ impl Watch {
                 Step::Load => Step::Build,
                 step => step,
             },
+            // A page that hangs may be ended by the system a moment later: its word of that is about the same page.
+            (Fault::Hangs, _) => {
+                let step = self.died(now, false);
+                self.untold = step == Step::Load;
+                step
+            }
             _ => self.died(now, false),
         }
     }
@@ -396,6 +417,84 @@ mod tests {
         assert_eq!(watch.told(t + ms(50_000), Fault::PageGone), Step::Load, "the second");
         watch.drawn();
         assert_eq!(watch.told(t + ms(55_000), Fault::PageGone), Step::GiveUp, "the third");
+    }
+
+    /// A page that is lost at `t` and never draws again: looked at every `every`, and its process ends every `dies` once more.
+    /// When the small bar comes; None: not in ten minutes.
+    fn bar_after(every: Duration, dies: Option<Duration>, first: Fault) -> Option<Duration> {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(watch.told(t, first), Step::Load);
+        let (mut after, mut died) = (Duration::ZERO, Duration::ZERO);
+        while after < Duration::from_secs(600) {
+            after += every;
+            if dies.is_some_and(|dies| after >= died + dies) {
+                died = after;
+                if watch.told(t + after, Fault::PageGone) == Step::GiveUp {
+                    return Some(after);
+                }
+            }
+            if watch.tick(t + after, true) == Step::GiveUp {
+                return Some(after);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn whatever_happens_a_page_that_never_draws_leaves_the_small_bar_after_about_a_minute() {
+        let secs = Duration::from_secs;
+        assert_eq!(bar_after(ASK_EVERY, None, Fault::PageGone), Some(secs(60)));
+        assert_eq!(bar_after(ms(1_500), None, Fault::PageGone), Some(secs(60)), "a computer so busy that every look is held up");
+        assert_eq!(bar_after(ASK_EVERY, Some(secs(40)), Fault::PageGone), Some(secs(60)), "it dies again and again, too seldom for three in a minute");
+        for every in [250, 900, 1_000, 1_500, 3_000, 7_000] {
+            for dies in [None, Some(5), Some(16), Some(29), Some(31), Some(40), Some(44), Some(46), Some(59)] {
+                for first in [Fault::PageGone, Fault::Hangs] {
+                    let bar = bar_after(ms(every), dies.map(secs), first);
+                    assert!(bar.is_some_and(|after| after <= secs(60) + ms(every)), "looked at every {every} ms, dies every {dies:?} s, first {first:?}: {bar:?}");
+                }
+            }
+        }
+        // Asleep for an hour while it loaded: that was not the page's time, and it has most of its minute left.
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        assert_eq!(watch.tick(t + secs(3_600), true), Step::Wait);
+        assert_eq!(look(&mut watch, t + secs(3_600) + ASK_EVERY, secs(43), true, false), None);
+        // A page that drew has its whole minute the next time.
+        watch.drawn();
+        assert_eq!(watch.told(t + secs(3_650), Fault::PageGone), Step::Load);
+        assert_eq!(look(&mut watch, t + secs(3_650) + ASK_EVERY, secs(44), true, false), None);
+    }
+
+    #[test]
+    fn a_page_that_comes_back_late_and_is_lost_at_once_is_given_up_after_the_third_time() {
+        // It draws 40 s after each loss and is lost 4 s later: the minute is one with a page, or it would go on like this for the whole call.
+        let (t, mut after, mut steps) = (Instant::now(), Duration::ZERO, Vec::new());
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        while steps.len() < 10 && steps.last() != Some(&Step::GiveUp) {
+            assert_eq!(look(&mut watch, t + after, ms(4_000), true, true), None);
+            after += ms(4_000);
+            steps.push(watch.told(t + after, Fault::PageGone));
+            assert_eq!(look(&mut watch, t + after + ASK_EVERY, ms(40_000), true, false), None);
+            after += ms(40_500);
+            watch.drawn();
+        }
+        assert_eq!(steps, [Step::Load, Step::Load, Step::GiveUp]);
+    }
+
+    #[test]
+    fn a_page_that_windows_calls_hanging_and_then_gone_is_one_failure() {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(watch.told(t, Fault::Hangs), Step::Load);
+        assert_eq!(watch.told(t + ms(3_000), Fault::PageGone), Step::Load, "loaded once more, and not counted");
+        watch.drawn();
+        assert_eq!(watch.told(t + ms(10_000), Fault::PageGone), Step::Load, "the second");
+        watch.drawn();
+        assert_eq!(watch.told(t + ms(20_000), Fault::PageGone), Step::GiveUp, "the third");
     }
 
     #[test]
