@@ -1,0 +1,8 @@
+com.echoledger.mobile.dictation.*
+com.echoledger.mobile.net.SttCapacityTest
+com.echoledger.mobile.net.SttStreamerTest
+com.echoledger.mobile.net.ApiClientEndpointsTest
+com.echoledger.mobile.assist.PracticeMicTest
+com.echoledger.mobile.madad.*
+com.echoledger.mobile.recording.*
+com.echoledger.mobile.ui.DictationScreenTest
