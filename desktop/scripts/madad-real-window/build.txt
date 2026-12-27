@@ -1,4 +1,1 @@
-ci/madad-57
-only: none
-calls: long
-minutes: 180
+ci/madad-39

@@ -349,15 +349,9 @@ jobs:
           retention-days: 14
 
   call-windows:
-    name: A real recording, Server 2025 (${{ matrix.calls }})
+    name: A real recording, Server 2025
     needs: build
     if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { calls: long, kept: real-call-windows }
-          - { calls: "headset,held,server", kept: real-call-windows-short }
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
@@ -388,7 +382,7 @@ jobs:
       - name: Install it and record
         shell: pwsh
         env:
-          CALLS: ${{ matrix.calls }}
+          CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
           SOUND: ${{ steps.sound.outputs.sound }}
         run: |
@@ -411,7 +405,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: ${{ matrix.kept }}
+          name: real-call-windows
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
