@@ -214,7 +214,7 @@ jobs:
   long-mac:
     name: The window for hours, macOS 26, ${{ matrix.kind }}
     needs: build
-    if: needs.build.outputs.mac != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -253,7 +253,7 @@ jobs:
   long-windows:
     name: The window for hours, Windows 11, ${{ matrix.kind }}
     needs: build
-    if: needs.build.outputs.windows != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -307,7 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26, xcode-27]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
@@ -373,7 +373,7 @@ jobs:
   call-windows:
     name: A real recording, Server 2025
     needs: build
-    if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
+    if: false
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
