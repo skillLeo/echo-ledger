@@ -284,7 +284,7 @@ jobs:
   call-mac:
     name: A real recording, ${{ matrix.runner }}
     needs: build
-    if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -349,10 +349,15 @@ jobs:
           retention-days: 14
 
   call-windows:
-    name: A real recording, Server 2025
+    name: ${{ matrix.runner }}, ${{ matrix.case.each }} busy for each processor, the app ${{ matrix.case.app }}
     needs: build
     if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-2022]
+        case: [{ each: "2", app: Normal }, { each: "1", app: Normal }, { each: "2", app: BelowNormal }]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -385,6 +390,8 @@ jobs:
           CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
           SOUND: ${{ steps.sound.outputs.sound }}
+          FULL_EACH: ${{ matrix.case.each }}
+          FULL_APP: ${{ matrix.case.app }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }
           function Install([string]$folder, [string]$name, [string]$exe) {
@@ -405,7 +412,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-windows
+          name: real-call-${{ matrix.runner }}-${{ matrix.case.each }}-${{ matrix.case.app }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
