@@ -57,6 +57,22 @@ const went = (run, during, before) => {
 };
 
 /** Window test 13: somebody types in another program while the window opens. `typing` is what the typist wrote down. */
+/**
+ * Somebody types for a minute while no app of ours runs. "passed": this machine loses nothing by itself, so what gets lost beside our
+ * window needs another reason. Anything else says nothing about our window, and that the machine disturbs the typing test.
+ */
+export function alone({ text, times, lostFront = [] }) {
+  if (!times.length) return unmeasured("nothing was typed");
+  const { missing } = arrived(text, times);
+  if (missing.length === times.length) return unmeasured(`not one of ${times.length} numbers is in the other program's file: it was not saved, or no key ever came there`);
+  const found = [
+    lostFront.length && `${[...new Set(lostFront.map(({ to }) => to))].join(", ")} came to the front, the first time ${lostFront[0].at - times[0]} ms after the typing began`,
+    missing.length && `${missing.length} of ${times.length} numbers got lost, the first ${missing[0].at - times[0]} ms after the typing began`
+  ].filter(Boolean);
+  if (found.length) return unmeasured(`with no app of ours running, ${found.join(", and ")}: that is this machine's own doing`);
+  return passed(`${times.length} numbers typed in ${Math.round((times.at(-1) - times[0]) / 1000)} s with no app of ours running: every one arrived, and nothing else came to the front`);
+}
+
 /** What belongs to our app, as Windows names its processes and a Mac its programs: the page of a window has a process of its own. */
 const OURS = /echoledger|msedgewebview2|webkit/i;
 export function typing(run, typing) {

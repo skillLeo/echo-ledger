@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrived, busy, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, arrived, busy, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -46,6 +46,16 @@ test("typing: another program that came to the front is named, and ours is a fai
   }
   assert.equal(typing(ended, typed()).result, "FAILED", "nobody saw which one it was");
   assert.equal(typing({ code: 12, lines: [...lines.slice(0, 2), { at: 5_000, text: "smoke test: call window failed: a gap" }] }, typed({ at: 1_970, to: "WindowsTerminal" })).result, "FAILED");
+});
+
+test("alone: what happens with no app of ours is the machine's own doing, and no pass", () => {
+  assert.match(alone({ text: text(), times, lostFront: [] }).words, /^100 numbers typed in 10 s with no app of ours running: every one arrived/);
+  assert.equal(alone({ text: text(), times }).result, "passed");
+  const other = alone({ text: text(), times, lostFront: [{ at: 3_700, to: "WindowsTerminal" }] });
+  assert.equal(other.result, "not measured");
+  assert.match(other.words, /WindowsTerminal came to the front, the first time 3700 ms after the typing began: that is this machine's own doing$/);
+  assert.match(alone({ text: text([FIRST + 7, FIRST + 8]), times }).words, /2 of 100 numbers got lost, the first 700 ms after/);
+  for (const nothing of [{ text: "", times: [] }, { text: "\n", times }]) assert.equal(alone(nothing).result, "not measured");
 });
 
 test("typing: a file with not one number in it says nothing about the window", () => {

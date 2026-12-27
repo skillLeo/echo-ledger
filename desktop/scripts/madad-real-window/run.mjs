@@ -6,6 +6,8 @@
 //
 // - plain   nothing is done to it: tests 1, 2, 11 (the flag) and 13 (the keyboard) as the app itself measures them
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
+// - alone   beside typing, and only when it is asked for: the same somebody types for a minute while no app of ours runs. What gets
+//           lost or comes to the front there is the machine's own doing
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
@@ -26,7 +28,7 @@ import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { app as appHeld, busy, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, app as appHeld, busy, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -52,8 +54,8 @@ async function file(path, ms) {
 }
 
 /** Another program with a text field, and somebody typing into it. */
-async function typist() {
-  const [typed, stop, ready] = ["typed.json", "typed-stop", "typed-ready"].map((name) => join(out, name));
+async function typist(name = "typed") {
+  const [typed, stop, ready] = [`${name}.json`, `${name}-stop`, `${name}-ready`].map((file) => join(out, file));
   if (!mac) {
     const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-File", join(here, "typist-windows.ps1"), "-Out", typed, "-Ready", ready, "-Stop", stop], { stdio: "inherit" });
     if (!(await file(ready, 60_000))) { child.kill(); return { why: "the program to type into did not start" }; }
@@ -69,7 +71,7 @@ async function typist() {
     };
   }
   // TextEdit with a file of its own: saving that needs no question, and nobody has to ask TextEdit for its text.
-  const page = join(out, "typed.txt");
+  const page = join(out, `${name}.txt`);
   writeFileSync(page, "\n");
   run("open", ["-a", "TextEdit", page]);
   const front = () => run("sh", ["-c", "lsappinfo info -only bundleid \"$(lsappinfo front)\""]).split("=").at(-1).replaceAll('"', "");
@@ -295,6 +297,13 @@ const tests = {
   async plain() {
     const ran = await smoke(program).ended;
     return appHeld(ran) ?? { result: "passed", words: "the app's own test of its call window" };
+  },
+
+  async alone() {
+    const somebody = await typist("alone");
+    if (somebody.why) return { result: "not measured", words: somebody.why };
+    await sleep(60_000);
+    return alone(await somebody.end());
   },
 
   async typing() {
