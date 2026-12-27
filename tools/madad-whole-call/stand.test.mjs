@@ -420,7 +420,7 @@ function messagesOf(change = (rows) => rows) {
     add(end_ms + 1_000, 'line.settled', { line: line(n, { facts }) });
     if (n === 8) {
       add(end_ms + 1_010, 'check.card', { card: { id: 'card-1', check: 1, level: 'amber', title_key: 'check.price_changed', topic: { id: 'website' }, vars: { agreed: { value: 5000 }, now: { value: 4000 } }, proof: [{ kind: 'call', quote: call.file.agreed.quote, at: '2026-12-01T10:14:32+03:00' }], why: { line_id: 'l-8' } } });
-      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: lineOf(8).say.speak, card_id: 'card-1' });
+      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: lineOf(8).sees.card.ready_made, card_id: 'card-1' });
     }
     if (n === 18) add(end_ms + 1_010, 'agreed.changed', { state: 'draft', items: [{ topic: { id: 'mobile-app' }, deal: { value: { value: 2000, unit: 'SAR' } } }, { topic: { id: 'website' }, deal: { value: { value: 5000, unit: 'SAR' } } }] });
     if (n === 10) add(end_ms + 1_010, 'check.gone', { card_id: 'card-1', reason: 'answered' });
@@ -456,8 +456,8 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: { day: 1, month: 12 } } } })), /the deal/],
     [without(card), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, vars: { agreed: { value: 4000 }, now: { value: 5000 } } } })), /amber card/],
     [only(card, ({ card: one }) => ({ card: { ...one, level: 'red' } })), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, proof: [] } })), /its proof/],
-    [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /a model wrote it/],
-    [only(({ type }) => type === 'say.text', (data) => ({ ...data, text: lineOf(8).sees.card.ready_made })), /a model wrote it/],
+    [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /our own ready sentence/],
+    [only(({ type }) => type === 'say.text', (data) => ({ ...data, text: lineOf(8).say.speak })), /our own ready sentence/],
     [without(({ type, data }) => type === 'check.gone' && data.card_id === 'card-1'), /stays away/],
     [(rows) => [...rows, { ...rows.find(card), at_ms: 90_000 }], /stays away/],
     [strange(6), /no card$/], [strange(15), /no card$/], [strange(14), /nobody asked for/],
