@@ -424,11 +424,6 @@ describe('the alert', function () {
 });
 
 describe('the admin\'s banner', function () {
-    // In the middle of a day: the accounts are kept by day, and a minute later may be tomorrow.
-    beforeEach(function () {
-        $this->travelTo(Carbon::parse('2026-12-10 12:00:00'));
-    });
-
     it('shows on the dashboard and on Settings while there was a no-credit or bad-key refusal in the last day', function () {
         expect(adminHome($this))->not->toContain('data-stt-refusals');
         // Too many at once passes on its own: no banner.
