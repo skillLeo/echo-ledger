@@ -635,30 +635,34 @@ async fn no_third_ear_opens_beside_an_old_one_that_does_not_come_to_its_end() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_language_picked_right_after_a_grant_moved_on_opens_no_third_ear_either() {
-    let (call, record) = Call::new(LONG);
-    *lock(&call.next) = vec![Ok(NEXT), Ok(NEXT)];
-    let changes = Changes::new(Arc::new(App(call.clone())));
-    let (mut moves, mut pressed) = (None, None);
-    let slow = Engine { closes: Duration::from_millis(400), ..FIRST };
-    // The first ear's grant asks for the next one after a second.
-    let soon = HandoverTiming { lead: Duration::from_secs(899), ..HandoverTiming::GRANTS };
-    plays(&call, slow, |_| {
-        let first = lock(&call.runs)[0].clone();
-        moves.get_or_insert_with(|| tokio::spawn(hand_over(Arc::new(Opens(call.clone())), first.clone(), soon, false)));
-        if first.sockets[0].moved_on() {
-            let changes = changes.clone();
-            pressed.get_or_insert_with(|| tokio::spawn(async move { changes.change(CALL, in_arabic(), By::Person).await }));
-        }
-    })
-    .await;
-    assert!(matches!(moves.unwrap().await.unwrap(), Outcome::HandedOver(_)), "the grant moved on");
-    assert_eq!(pressed.expect("the language was picked").await.unwrap(), Ok(()));
-    assert_eq!((lock(&call.open_now).1, *lock(&call.most)), (2, 2), "never a third ear beside the two");
-    assert_each_word_once(&call);
-    let shown = Shown::of(record);
-    // The sentence before a grant's move and the one after it may be one line there.
-    assert_eq!((shown.texts().join(" "), shown.theirs.len()), (sentences(LONG).join(" "), 1), "every word is there, once");
+async fn a_language_picked_beside_a_grant_that_moves_on_opens_no_third_ear_either() {
+    // Right after the sound has moved, and while the grant still waits for its new ear, longer than a change waits for an old one.
+    for (begins, is_early) in [(NEXT.begins, false), (Some(QUICK.start + Duration::from_millis(300)), true)] {
+        let (call, record) = Call::new(LONG);
+        *lock(&call.next) = vec![Ok(NEXT), Ok(Engine { begins, ..NEXT })];
+        let changes = Changes::new(Arc::new(App(call.clone())));
+        let (mut moves, mut pressed) = (None, None);
+        let slow = Engine { lang: ANY, closes: Duration::from_millis(400), ..FIRST };
+        // The first ear's grant asks for the next one after a second.
+        let soon = HandoverTiming { lead: Duration::from_secs(899), ..HandoverTiming::GRANTS };
+        plays(&call, slow, |_| {
+            let runs = lock(&call.runs).clone();
+            let first = &runs[0];
+            moves.get_or_insert_with(|| tokio::spawn(hand_over(Arc::new(Opens(call.clone())), first.clone(), soon, false)));
+            if first.sockets[0].moved_on() || is_early && runs.len() == 2 {
+                let changes = changes.clone();
+                pressed.get_or_insert_with(|| tokio::spawn(async move { changes.change(CALL, in_arabic(), By::Person).await }));
+            }
+        })
+        .await;
+        assert!(matches!(moves.unwrap().await.unwrap(), Outcome::HandedOver(_)), "the grant moved on");
+        assert_eq!(pressed.expect("the language was picked").await.unwrap(), Ok(()), "early: {is_early}");
+        assert_eq!((lock(&call.open_now).1, *lock(&call.most)), (2, 2), "never a third ear beside the two, early: {is_early}");
+        assert_each_word_once(&call);
+        let shown = Shown::of(record);
+        // The sentence before a grant's move and the one after it may be one line there.
+        assert_eq!((shown.texts().join(" "), shown.theirs.len()), (sentences(LONG).join(" "), 1), "every word is there, once");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -346,21 +346,17 @@ impl Chain {
         });
     }
 
-    /// Its turn to hand over once no run of it is closing any more. None: one still is after `limit`.
+    /// Its turn to hand over once no run of it is closing any more. None: one closes for longer than `limit`.
     async fn until_closed(&self, limit: Duration) -> Option<tokio::sync::MutexGuard<'_, ()>> {
         let mut closing = self.closing.subscribe();
-        tokio::time::timeout(limit, async move {
-            loop {
-                let _ = closing.wait_for(|n| *n == 0).await;
-                // Not while it holds the turn: a grant that ends does not wait for this. It may have had its turn meanwhile.
-                let turn = self.turn.lock().await;
-                if *self.closing.borrow() == 0 {
-                    return turn;
-                }
+        loop {
+            drop(tokio::time::timeout(limit, closing.wait_for(|n| *n == 0)).await.ok()?);
+            // Not waited for while it holds the turn: a grant that ends goes on. It may have had its turn meanwhile.
+            let turn = self.turn.lock().await;
+            if *self.closing.borrow() == 0 {
+                return Some(turn);
             }
-        })
-        .await
-        .ok()
+        }
     }
 }
 
@@ -678,6 +674,7 @@ async fn next_run(opener: &dyn Opener, run: &Arc<Run>, by: impl FnOnce() -> Inst
     let next = opener.open_next(run).await?;
     if next.channels() != run.channels() || !opener.list(run, &next) {
         next.stop();
+        run.chain.closes(&next, || {});
         return Err("it can't be used".into());
     }
     let by = by();
