@@ -76,9 +76,4 @@ impl QuietSides {
             _ => now.saturating_sub(BEHIND),
         }
     }
-
-    /// The recording is paused at frame `at`. The devices are opened anew after it: how they send is seen again.
-    pub fn paused(&mut self, at: u64) {
-        self.runs = [(at, at); 2];
-    }
 }

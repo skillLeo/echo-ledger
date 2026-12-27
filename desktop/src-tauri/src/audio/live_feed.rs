@@ -4,7 +4,8 @@
 //! A stream times each word by the sound it was given. A side that is quiet can send nothing at all (Windows, while
 //! nothing plays), so its silence is filled in here as time passes. Never in one piece once the side is heard again: a
 //! speech engine that gets a long piece at once falls behind, and it closes a sentence only when it hears the silence
-//! after it. What is silence, and what is sound that a busy computer holds up, `quiet_side` says. And a stream begins some time after it was asked for: it is told where in the recording ([`LiveSink`]).
+//! after it. What is silence, and what is sound that a busy computer holds up, `quiet_side` says. And a stream begins some
+//! time after it was asked for: it is told where in the recording ([`LiveSink`]).
 //!
 //! A stream that breaks is opened again after some seconds. What was said since its last finished line is in no caption
 //! then, so each side keeps its newest sound ([`KEPT`], in memory only, and only what a stream was meant to hear): the
@@ -207,7 +208,6 @@ impl LiveFeed {
         }
         self.front = at;
         self.front_at_ns = None;
-        self.quiet.paused(at);
     }
 }
 
@@ -651,12 +651,15 @@ mod tests {
     fn a_computer_that_stood_still_gives_no_silence_for_a_side_that_can_stop_or_has_just_begun() {
         // Windows: while the other side is quiet nothing comes of it at all. And the very first seconds of a call.
         let on_windows = |channel, at_ms| word(channel, at_ms).filter(|loud| channel == Channel::Mic || *loud > 0.0);
-        for (at_ms, ms) in [(1_200, 1_000), (9_100, 500), (9_100, 1_000), (9_100, 2_000), (9_100, 6_000), (9_700, 1_000)] {
+        let mut holds: Vec<Vec<Hold>> = [(1_200, 1_000), (9_100, 500), (9_100, 1_000), (9_100, 2_000), (9_100, 6_000), (9_700, 1_000)].map(|(at, ms)| vec![Hold::new(at, ms, true)]).into();
+        // Held up once more before anything of the first time has come.
+        holds.push(vec![Hold::new(8_900, 1_000, true), Hold::new(9_900, 100, false), Hold::new(10_000, 1_000, true)]);
+        for holds in holds {
             let mut call = Call::new();
             let mut streams = BOTH.map(|channel| call.listen(channel));
-            call.play(30, on_windows, &[Hold::new(at_ms, ms, true)]);
+            call.play(30, on_windows, &holds);
             for (stream, channel) in streams.iter_mut().zip(BOTH) {
-                all_right(&stream.heard().0, &words(channel, 30), &format!("{channel:?}, held up at {at_ms} for {ms} ms"));
+                all_right(&stream.heard().0, &words(channel, 30), &format!("{channel:?}, {holds:?}"));
             }
         }
     }
@@ -725,7 +728,7 @@ mod tests {
                 call.recorder.look();
             }
             let pause_ms = (call.step - paused_at) * 10;
-            let hold = if all_of_it { Hold::new(10_000 + pause_ms + 1_100, 1_000, true) } else { Hold::new(10_000 + pause_ms + 5_100, 1_000, false) };
+            let hold = Hold::new(10_000 + pause_ms + 1_100, 1_000, all_of_it);
             call.play(30 + pause_ms / 1_000, |channel, at_ms| word(channel, at_ms - if at_ms >= 10_000 { pause_ms } else { 0 }), &[hold]);
             for (stream, channel) in streams.iter_mut().zip(BOTH) {
                 all_right(&stream.heard().0, &words(channel, 30), &format!("{channel:?}, all of it: {all_of_it}"));
