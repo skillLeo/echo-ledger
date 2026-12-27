@@ -169,10 +169,10 @@ pub fn quit_answer(pressed: i32) -> bool {
 /// of tao: it waits for a keeping that still runs, then EchoLedger quits as Quit does, once that handler is done.
 #[cfg(windows)]
 pub mod win {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::sync::OnceLock;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use tauri::{AppHandle, Manager};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -180,7 +180,7 @@ pub mod win {
     use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumThreadWindows, GetClassNameW, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK,
+        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, EnumThreadWindows, GetClassNameW, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK,
         MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MSG, MessageBoxW, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassW, SetDlgItemTextW,
         SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_CBT, WM_ENDSESSION, WM_QUERYENDSESSION, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_POPUP,
@@ -193,6 +193,8 @@ pub mod win {
     thread_local! {
         /// This thread's hook and the two buttons' names while its question comes up.
         static PENDING: RefCell<Option<(HHOOK, HSTRING, HSTRING)>> = const { RefCell::new(None) };
+        /// Since when this thread waits for the keeping that runs: the question and the end share one [`SAVE_LIMIT`].
+        static KEEPING_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
     unsafe extern "system" fn activating(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -303,6 +305,9 @@ pub mod win {
                 let _ = done.send(());
             });
             wait_running_messages(LAST_WORDS, &ended);
+            // An open menu (the tray icon's, a right click's) holds this thread until somebody chooses: it closes.
+            // SAFETY: this thread's own menu, if one is open.
+            let _ = unsafe { EndMenu() };
             app.exit(0);
             return LRESULT(0);
         }
@@ -331,6 +336,10 @@ pub mod win {
         if terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now {
             return;
         }
+        // The end after a question that was not waited for to its end: only what is left. Restart Manager ends the app by
+        // force 30 s after it asked.
+        let since = KEEPING_SINCE.get().filter(|_| super::quit_save().saving()).unwrap_or_else(Instant::now);
+        KEEPING_SINCE.set(Some(since));
         let reason = HSTRING::from(crate::words::tr(SAVING_REASON));
         // SAFETY: this thread's own top-level window; the system copies the reason.
         let blocked = unsafe { ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr())) }.is_ok();
@@ -342,7 +351,7 @@ pub mod win {
             let _ = keeping.await;
             let _ = done.send(());
         });
-        wait_running_messages(SAVE_LIMIT, &ended);
+        wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended);
         if blocked {
             // SAFETY: the reason this window gave above.
             let _ = unsafe { ShutdownBlockReasonDestroy(window) };
@@ -638,7 +647,7 @@ mod tests {
         // `ends.rs` does it for real on Windows.
         let ends = &win[win.find("unsafe extern \"system\" fn ends(").expect("in front of tao")..];
         let ends = &ends[..ends.find("\n    }\n").unwrap()];
-        let order = ["if message == WM_ENDSESSION && wparam.0 != 0", "keep_before_session_end(window);", "app.exit(0);", "return LRESULT(0);", "DefSubclassProc("];
+        let order = ["if message == WM_ENDSESSION && wparam.0 != 0", "keep_before_session_end(window);", "EndMenu()", "app.exit(0);", "return LRESULT(0);", "DefSubclassProc("];
         let at: Vec<usize> = order.iter().map(|step| ends.find(step).unwrap_or_else(|| panic!("{step}: {ends}"))).collect();
         assert!(at.is_sorted(), "{ends}");
         assert!(!ends.contains("process::exit") && !ends.contains("cleanup_before_exit"), "a handler may be running: {ends}");
@@ -648,7 +657,7 @@ mod tests {
         assert!(keep.contains("terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now"));
         let reason = keep.find("ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr()))").expect("a reason first");
         let saved = keep.find("crate::actions::save_before_quit(&app).await").expect("the keeping Quit uses");
-        let waited = keep.find("wait_running_messages(SAVE_LIMIT, &ended)").expect("within the quit's limit, the messages running");
+        let waited = keep.find("wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended)").expect("within the quit's limit, the messages running");
         let back = keep.find("ShutdownBlockReasonDestroy(window)").expect("the reason taken back");
         assert!(reason < saved && saved < waited && waited < back, "{keep}");
         assert!(keep.contains("crate::words::tr(SAVING_REASON)"), "in the window's language");

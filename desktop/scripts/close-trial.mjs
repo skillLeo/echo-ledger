@@ -232,9 +232,14 @@ try {
   if (/panicked/.test(app.words())) fail("The app panicked after the last start.");
   for (const r of recordings) {
     const got = uploads().filter((u) => u.client_ref === r.id);
-    const ms = Number(got[0]?.declared_duration_ms);
-    if (got.length !== 1 || !got[0].ok) fail(`${r.number} (${r.state}): recording ${r.id} was uploaded ${got.length} times${got.length ? `, whole: ${got.map((u) => u.ok)}` : ""}.`);
-    else if (Math.abs(ms - r.ran) > SLACK_MS) fail(`${r.number} (${r.state}): recording ${r.id} ran for ${r.ran} ms and is ${ms} ms long.`);
+    if (got.length !== 1 || !got[0].ok) {
+      fail(`${r.number} (${r.state}): recording ${r.id} was uploaded ${got.length} times${got.length ? `, whole: ${got.map((u) => u.ok)}` : ""}.`);
+      continue;
+    }
+    // The sound itself, page by page, and its own length: not what the app says of it.
+    const file = JSON.parse(spawnSync(process.execPath, [join(here, "ogg-check.mjs"), got[0].file], { encoding: "utf8" }).stdout || "{}");
+    if (file.problems?.length !== 0) fail(`${r.number} (${r.state}): the file of recording ${r.id}: ${file.problems?.join("; ") ?? "not readable"}.`);
+    else if (!(Math.abs(file.durationMs - r.ran) <= SLACK_MS)) fail(`${r.number} (${r.state}): recording ${r.id} ran for ${r.ran} ms and is ${file.durationMs} ms long.`);
   }
 } catch (error) {
   fail(String(error?.message ?? error));

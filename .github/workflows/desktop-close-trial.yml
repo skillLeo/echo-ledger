@@ -16,6 +16,10 @@ on:
       commit:
         description: The full commit whose builds are tried
         required: true
+      chips:
+        description: The chips, each with an installer of that commit (x64 arm64)
+        required: false
+        default: x64 arm64
   push:
     branches: ['ci/close-*']
 
@@ -42,6 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ inputs.commit || github.sha }}
+          CHIPS: ${{ inputs.chips || 'x64 arm64' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
@@ -52,7 +57,9 @@ jobs:
               --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | .id'
           done | sort -rn)
           list='[]'
-          for chip in x64 arm64; do
+          for chip in $CHIPS; do
+            case "$chip" in x64|arm64) ;; *) echo "::error::No such chip"; exit 1 ;; esac
+            found=''
             for run in $runs; do
               there=$(ARTIFACT="EchoLedger-windows-$chip" gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == env.ARTIFACT and (.expired | not))] | length')
               if [ "$there" -gt 0 ]; then
@@ -61,11 +68,12 @@ jobs:
                   list=$(jq -c --arg chip "$chip" --arg run "$run" --arg runner "$runner" --argjson first "$first" '. + [{chip: $chip, run: $run, runner: $runner, first: $first}]' <<< "$list")
                 done
                 echo "Commit $COMMIT, $chip: run $run." | tee -a "$GITHUB_STEP_SUMMARY"
+                found=yes
                 break
               fi
             done
+            [ -n "$found" ] || { echo "::error::No $chip installer of $COMMIT"; exit 1; }
           done
-          [ "$list" != '[]' ] || { echo "::error::No Windows installer of $COMMIT"; exit 1; }
           echo "list=$list" >> "$GITHUB_OUTPUT"
 
   close:
