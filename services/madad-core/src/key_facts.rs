@@ -3101,6 +3101,11 @@ impl<'a> Reader<'a> {
             if let Some((hit, n)) = table.at(&self.toks, i, self.lang == "ar") {
                 let Pv::Pair(unit, mut value) = hit else { continue };
                 let mut nxt = i + n;
+                // في الأسبوع واحد وعشرين ألف is 21,000 in the week, and no "one week"
+                let tens = |k: Look| k.and && k.kind == K::Value && (20.0..=90.0).contains(&k.v);
+                if n > 1 && self.one_number(nxt - 1) == Some(1.0) && strip(&self.toks.get(nxt).map_or("", |t| t.gap.as_str())).is_empty() && self.look(nxt).is_some_and(tens) {
+                    continue;
+                }
                 if let Some(extra) = self.and_a_part(nxt) {
                     value += extra;
                     nxt += 1;

@@ -665,6 +665,7 @@ both_ends = lambda x, y, kind, u: [[kind, x, u], [kind, y, u]]
 for talk in ("en", "ar-en", "ur-en"):
     c, u = coin(talk, 5)
     form(talk, "hundreds", "words and digits", "price", [(f"{EN[h]} hundred {n} {c}", "amount", h * 100 + n, u) for h, n in ((3, 50), (5, 20), (8, 75), (2, 15), (9, 99))])
+    form(talk, "thousands", "words and digits", "price", [(f"{EN[h]} hundred {n} {c}", "amount", v, u) for h, n, v in ((2, "50,000", 250_000), (3, "20 thousand", 320_000), (1, "80,000", 180_000))])
     form(talk, "no coin", "ninety nine", "price", [(f"{EN[n]} ninety {EN[c]}", "number", n + .9 + c / 100, None) for n in (2, 4, 5, 7, 9) for c in (5, 9)])
     pre = "at " if talk == "ur-en" else ""
     form(talk, "time", "hour of the day and minutes", "time_at", [(f"{pre}{h} {m}", "time", v, None) for h, m, v in (("nineteen", "thirty", 1170), ("seventeen", "forty five", 1065), ("fourteen", "fifteen", 855), ("sixteen", "thirty", 990), ("twenty", "thirty", 1230))])
@@ -706,8 +707,8 @@ the_unit = (("أدفع لك في الأسبوع {} ألف", 1000, "number", None
 form(talk, "two meanings", "the week, and twenty one", "alone", [(t.replace("{}", f"{one} و{AR_TENS[n // 10]}"), kind, n * by, u) for t, by, kind, u in the_unit for one in (("واحد",) if "الأسبوع" in t else ("وحدة", "واحدة")) for n in (21, 41)])
 form(talk, "two meanings", "each one, and twenty", "alone", [(t, [["amount", v, "riyal"], ["per", "day", None], ["number", 20, None]] if "ريال التوصيل" not in t else [["amount", v, "riyal"], ["amount", 20, "riyal"]]) for t, v in (("خمسين ريال في اليوم الواحد وعشرين للتوصيل", 50), ("ألفين ريال في اليوم الواحد وعشرين للسواق", 2000), ("خمسين ريال، الواحد وعشرين ريال التوصيل", 50))])
 # "and a quarter" as engines write it: رُبع heard as أربعة, and "and a half" as .5
-form(talk, "and a half", "a quarter heard as four", "price", [(f"{w} {c}", "amount", v, u) for w, v in (("204", 225), ("104", 125), ("2,004", 2250), ("2004", 2250), ("1,004", 1250), ("3,004", 3250), ("1,000,004", 1_250_000), ("3,000,004", 3_250_000), ("100.4", 125), ("5 ملايين و 4", 5_250_000), ("ميتين وأربع", 225)) for c, u in (("درهم", "dirham"), ("ريال", "riyal"), ("دولار", "dollar"))])
-form(talk, "and a half", "a half written as .5", "price", [(f"{w} {c}", "amount", v, u) for w, v in (("1,000.5", 1500), ("1000.5", 1500), ("3,000.5", 3500), ("1,000,000.5", 1_500_000), ("2000 ونص", 2500), ("100.5", 150), ("2,999.75", 2750)) for c, u in (("درهم", "dirham"), ("ريال", "riyal"))])
+form(talk, "and a half", "a quarter heard as four", "price", [(f"{w} {c}", "amount", v, u) for w, v in (("204", 225), ("104", 125), ("2,004", 2250), ("2004", 2250), ("1,004", 1250), ("3,004", 3250), ("1,000,004", 1_250_000), ("3,000,004", 3_250_000), ("100.4", 125), ("5 ملايين و4", 5_250_000), ("200 و4", 225), ("5 ملايين و 4", 5_250_000), ("ميتين وأربع", 225)) for c, u in (("درهم", "dirham"), ("ريال", "riyal"), ("دولار", "dollar"))])
+form(talk, "and a half", "a half written as .5", "price", [(f"{w} {c}", "amount", v, u) for w, v in (("1,000.5", 1500), ("1000.5", 1500), ("3,000.5", 3500), ("1,000,000.5", 1_500_000), ("2000 ونص", 2500), ("3,000 و5", 3500), ("1,000,000 و5", 1_500_000), ("3,005", 3500), ("100.5", 150), ("2,999.75", 2750)) for c, u in (("درهم", "dirham"), ("ريال", "riyal"))])
 form(talk, "hundreds", "and four", "price", [(f"{w} درهم", "amount", v, "dirham") for w, v in (("مية وأربعة", 104), ("ميتين وأربعة", 204), ("ألفين وأربعة", 2004))])
 form(talk, "small money", "in digits", "price", [(f"{w} درهم", "amount", v, "dirham") for w, v in (("100.50", 100.5), ("99.75", 99.75), ("150.5", 150.5), ("1,250.5", 1250.5), ("14", 14), ("1,504", 1504), ("154", 154))])
 crore = lambda sau, hazar, lakh, crore: ((sau, 100), (hazar, 1000), (lakh, 100_000), (crore, 10_000_000))
@@ -723,7 +724,7 @@ form("ur", "and a half", "other spellings", "price", [(f"{w} {t} روپے", "amo
 # as engines write سوا, ڈیڑھ and ساڑھے
 form("ur", "and a quarter", "as engines write it", "price", [(f"{w} {t} روپے", "amount", (n + .25) * v, "rupee") for w in ("صبح", "سوال", "سوات", "سوار", "سو") for t, n, v in (("ہزار", 1, 1000), ("لاکھ", 1, 100_000), ("کروڑ", 1, 10_000_000), ("دو سو", 2, 100), ("تین سو", 3, 100), ("تین ہزار", 3, 1000), ("تین لاکھ", 3, 100_000), ("تین کروڑ", 3, 10_000_000)) if (w, t) != ("سو", "تین ہزار")])
 form("ur", "and a quarter", "in one word", "price", [(f"{w}{c}", "amount", 125_000, "rupee") for w in ("سوالاکھ", "سوالاک") for c in (" روپے", " روپیہ")])
-form("ur", "and a half", "as engines write it", "price", [("ڈیل ہزار روپے", "amount", 1500, "rupee"), ("سالے سات سو روپے", "amount", 750, "rupee"), ("سالہ سات لاکھ روپے", "amount", 750_000, "rupee"), ("سالے تین ہزار روپے", "amount", 3500, "rupee")])
+form("ur", "and a half", "as engines write it", "price", [("ڈیل ہزار روپے", "amount", 1500, "rupee"), ("سالے سات سو روپے", "amount", 750, "rupee"), ("سالہ سات لاکھ روپے", "amount", 750_000, "rupee"), ("سالے تین ہزار روپے", "amount", 3500, "rupee"), ("ساہے پانچ لاکھ روپے", "amount", 550_000, "rupee"), ("ساہے پانچ ہزار روپے", "amount", 5500, "rupee")])
 
 # ---------------------------------------------------------------- known mistakes: they stay, and why
 KNOWN: dict[str, dict] = {}

@@ -344,6 +344,64 @@ async fn two_ears_with_the_same_mistake_never_make_a_quarter_a_four() {
     }
 }
 
+/// ساڑھے, "and a half", in a spelling that nobody can read, or as another word: 5,500 never becomes a sure 5,000, also when two others agree on it.
+#[tokio::test(start_paused = true)]
+async fn two_ears_with_the_same_mistake_never_take_a_half_away() {
+    for (right, wrong, value) in [
+        ("کرایہ ساڑھے پانچ ہزار روپے ہے۔", "کرایہ ساہے پانچ ہزار روپے ہے۔", 5_500),
+        ("کرایہ ساڑھے پانچ ہزار روپے ہے۔", "کرایہ سالے پانچ ہزار روپے ہے۔", 5_500),
+        ("کرایہ ساڑھے چار ہزار روپے ہے۔", "کرایہ سالہ چار ہزار روپے ہے۔", 4_500),
+        ("کرایہ ڈیڑھ ہزار روپے ہے۔", "کرایہ ڈیل ہزار روپے ہے۔", 1_500),
+        ("کرایہ سوا دو سو روپے ہے۔", "کرایہ سوال دو سو روپے ہے۔", 225),
+        ("کرایہ سوا لاکھ روپے ہے۔", "کرایہ سو لاکھ روپے ہے۔", 125_000),
+    ] {
+        for (one, two) in [(right, wrong), (wrong, right), (wrong, wrong)] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(600, two));
+            for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+                relay.stage.does(engine, says(500, wrong));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "ur", "").await;
+            app.pass(10_000).await;
+            let shown = app.now_shown();
+            for fact in shown["facts"].as_array().unwrap().iter().filter(|fact| fact["kind"] == "amount") {
+                assert!(fact["state"] != "clear" || fact["value"].as_u64() == Some(value), "{one} / {two}: {fact}");
+            }
+        }
+    }
+}
+
+/// One ear heard "less a quarter" or "and a half", and two others lost it: they are two against one, and still it is a question.
+#[tokio::test(start_paused = true)]
+async fn two_ears_that_lost_a_part_do_not_outvote_the_one_that_heard_it() {
+    for (lang, right, lost, value) in [
+        ("ar", "السعر ألف إلا ربع درهم.", "السعر 1,000 درهم.", 750),
+        ("ar", "السعر مليون إلا ربع درهم.", "السعر 1,000,000 درهم.", 750_000),
+        ("ar", "السعر ألفين إلا ربع ريال.", "السعر 2,000 ريال.", 1_750),
+        ("ar", "السعر خمسة آلاف إلا ربع درهم.", "السعر 5,000 درهم.", 4_750),
+        ("ar", "السعر ثلاثة آلاف ونص درهم.", "السعر 3,000 درهم.", 3_500),
+        ("ur", "کرایہ ساڑھے پانچ ہزار روپے ہے۔", "کرایہ پانچ ہزار روپے ہے۔", 5_500),
+        ("ur", "کرایہ ساڑھے چار ہزار روپے ہے۔", "کرایہ 4,000 روپے ہے۔", 4_500),
+        ("ur", "کرایہ سوا دو لاکھ روپے ہے۔", "کرایہ دو لاکھ روپے ہے۔", 225_000),
+    ] {
+        for (one, two) in [(right, lost), (lost, right)] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(600, two));
+            for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+                relay.stage.does(engine, says(500, lost));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, "").await;
+            app.pass(10_000).await;
+            let shown = app.now_shown();
+            for fact in shown["facts"].as_array().unwrap().iter().filter(|fact| fact["kind"] == "amount") {
+                assert!(fact["state"] != "clear" || fact["value"].as_u64() == Some(value), "{one} / {two}: {fact}");
+            }
+        }
+    }
+}
+
 /// Ear 2 never answered, or answered with nothing. Who hears "9 to 7,000" once more, or writes the same two pieces, never makes a clear
 /// 7,000 of it.
 #[tokio::test(start_paused = true)]

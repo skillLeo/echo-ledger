@@ -233,7 +233,8 @@ trait OneBreath
         $word = $this->word($last);
         $digits = Text::startsWithDigit($word);
         if (Text::isWhole($v)) {
-            return ($digits || $word === 'واربع') && $of(4);
+            // "3,000 و5 دولار" is ثلاثة آلاف ونص
+            return (($digits || $word === 'واربع') && $of(4)) || ($v > 1000 && $of(5) && ($digits || preg_match('/^و[0-9]/u', $word) === 1));
         }
 
         // "100.50" is a price as people write it, "100.5" is مية ونص
@@ -280,11 +281,18 @@ trait OneBreath
         if ($g !== null && in_array($g->kind, self::COUNTED, true)) {
             $y = Text::number($g->value) ?? 0;
             $last = $this->tokenAt($g->end - 1) ?? $next;
-            // 1 hundred 20 dollars, three hundred 50 people, 3 سو 50, 5 مية و50; not "200 50 kilo bags"
+            // 1 hundred 20 dollars, three hundred 50 people, two hundred 50,000 dollars, 3 سو 50, 5 مية و50; not "200 50 kilo bags"
             $digits = fn (int $k): bool => Text::startsWithDigit($this->word($k));
-            $hundred = $f->kind === 'number' && ! $digits($to) && ($digits($from) || $digits($next)) && $v >= 100 && $v < 1000 && Text::mod($v, 100) == 0;
-            $rest = $y / ($g->size ?? 1);
+            // "two hundred 50,000 dollars": both have the coin that stands behind the second one
+            $shares = $f->kind === 'amount' && $f->unit === $g->unit && in_array($this->look($to)[0] ?? '', ['hundred', 'hundreds'], true);
+            $hundred = ($f->kind === 'number' || $shares) && ! $digits($to) && ($digits($from) || $digits($next)) && $v >= 100 && $v < 1000 && Text::mod($v, 100) == 0;
+            $rest = $y >= 1000 && Text::mod($y, 1000) == 0 ? $y / 1000 : $y / ($g->size ?? 1);
             if ($hundred && $rest >= 1 && $rest < 100) {
+                array_push($odd, $n, $m);
+            }
+            // "200 و4 درهم" is 204, or ميتين وربع; "3,000 و5 دولار" is 3,005, or ثلاثة آلاف ونص
+            $written = $this->lang === 'ar' && $f->kind === 'number' && $g->kind === 'amount' && $digits($to) && $andBehind && preg_match('/^و?[45]$/u', $this->word($next)) === 1;
+            if ($written && ($v >= 1000 ? Text::mod($v, 1000) == 0 : $y == 4 && $v >= 100 && Text::mod($v, 100) == 0)) {
                 array_push($odd, $n, $m);
             }
             // five dollars fifty, خمسة دراهم وخمسين; not "5 dollars, 20 boxes"
@@ -437,6 +445,12 @@ trait OneBreath
                 array_push($odd, $n, $over[$to + 2] ?? null);
             }
         }
+        // "a dirham and a quarter بعدين": the coin before it was not read
+        $a = $from > 0 && self::small($this->word($from - 1)) ? $from - 1 : $from;
+        if ($f->kind === 'percent' && $this->toks[$to]->latin && $this->isPaidPart($from) && $a > 1 && array_all(range($a - 1, $from), fn (int $k): bool => $this->joined($k)) && $this->isAnd($a - 1)
+            && $kind($a - 2) === null && ($this->at('currency', $a - 2) !== null || $this->at('duration', $a - 2) !== null)) {
+            $odd[] = $n;
+        }
         // حوالي twelve and a half: twelve thirty, or twelve and a half of something. Behind الساعة it is the hour
         if ($ar && $f->kind === 'time' && $from > 0 && ! str_contains($this->word($from - 1), 'ساع') && in_array($this->look($to)[0] ?? '', ['half', 'quarter'], true)
             && array_any(range($from, $to), fn (int $k): bool => $this->toks[$k]->latin && $this->isAnd($k))) {
@@ -469,6 +483,15 @@ trait OneBreath
                 array_push($odd, $n, $over[$before] ?? null);
             }
         }
+        // خمسين ريال، الواحد وعشرين ريال التوصيل: each one, and 20, or the 21. سنة وحدة وعشرين يوم: one year and 20 days, or 21 days
+        if ($ar && $counts && $to > $from && $this->b->has('breath_the_one', $this->word($from))) {
+            $tens = $this->look($from + 1);
+            $priced = fn (): bool => array_any(array_slice($facts, 0, $n), static fn (Fact $g): bool => in_array($g->kind, ['amount', 'number'], true));
+            if ($tens !== null && $tens[0] === 'value' && $tens[2] && $tens[1] >= 20
+                && ((str_starts_with($this->word($from), 'ال') && $priced()) || ($f->kind === 'duration' && $this->at('duration', $before) !== null))) {
+                $odd[] = $n;
+            }
+        }
         if (! $this->joined($from)) {
             return $odd;
         }
@@ -493,15 +516,6 @@ trait OneBreath
         if ($this->b->has('breath_with', $this->word($from)) && $this->b->has('breath_with_behind', $this->word($before)) && $this->joined($from + 1)
             && in_array($this->look($from + 1)[0] ?? '', ['digits', 'value', 'hundred', 'scale', 'before_part'], true)) {
             $odd[] = $n;
-        }
-        // خمسين ريال، الواحد وعشرين ريال التوصيل: each one, and 20, or the 21. سنة وحدة وعشرين يوم: one year and 20 days, or 21 days
-        if ($ar && $counts && $to > $from && $this->b->has('breath_the_one', $this->word($from))) {
-            $tens = $this->look($from + 1);
-            $priced = fn (): bool => array_any(array_slice($facts, 0, $n), static fn (Fact $g): bool => in_array($g->kind, ['amount', 'number'], true));
-            if ($tens !== null && $tens[0] === 'value' && $tens[2] && $tens[1] >= 20
-                && ((str_starts_with($this->word($from), 'ال') && $priced()) || ($f->kind === 'duration' && $this->at('duration', $before) !== null))) {
-                $odd[] = $n;
-            }
         }
         // the third of the fifth, the 21st of the 6th: a day and its month
         if ($f->kind === 'date' && $from > 2 && $this->word($before) === 'the' && $this->word($from - 2) === 'of' && $this->joined($before) && $this->joined($from - 2)

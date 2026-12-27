@@ -52,6 +52,16 @@ fn the_two_ears_differ_in_it_and_nobody_takes_one_of_them() {
     assert_eq!(numbers("السعر ألفين وربع ريال.", "السعر 2,004 ريال.", "ar"), (false, Some(2_250.0), Some(2_004.0)));
 }
 
+/// The number in two pieces has its own question; here it only counts that it is one.
+#[test]
+fn a_quarter_or_a_half_written_apart_is_never_clear() {
+    for line in ["السعر 200 و4 درهم.", "السعر 3,000 و5 دولار.", "السعر 1,000,000 و5 درهم.", "السعر 3,005 دولار."] {
+        let settled = settle(line, Some(line), "ar", &[], None, None);
+        let sure: Vec<_> = settled.facts.iter().filter(|row| row.state == State::Clear).filter_map(|row| row.ear1.as_ref()).map(|f| f.value.clone()).collect();
+        assert!(sure.is_empty(), "{line}: {sure:?}");
+    }
+}
+
 #[test]
 fn a_morning_a_four_and_a_price_that_are_nothing_else_stay_clear() {
     for (lang, line, value) in [
@@ -59,6 +69,7 @@ fn a_morning_a_four_and_a_price_that_are_nothing_else_stay_clear() {
         ("ur", "قیمت سوا تین لاکھ روپے ہے۔", 325_000.0),
         ("ur", "صبح 9:30 بجے 500 روپے ملے۔", 500.0),
         ("ar", "السعر ميتين وأربعة درهم.", 204.0),
+        ("ar", "السعر ألف وخمسة درهم.", 1_005.0),
         ("ar", "السعر 100.50 درهم.", 100.5),
         ("ar", "السعر 1,504 درهم.", 1_504.0),
         ("ar", "السعر مية درهم ونص.", 100.5),

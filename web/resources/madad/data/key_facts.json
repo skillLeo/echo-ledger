@@ -21938,50 +21938,6 @@
    "note": "the same with a day of the week"
   },
   {
-   "id": "R1652",
-   "lang": "en",
-   "text": "3 days and half past 6",
-   "facts": [
-    [
-     "duration",
-     3,
-     "day"
-    ],
-    [
-     "time",
-     390,
-     null
-    ]
-   ],
-   "never_clear": [
-    false,
-    false
-   ],
-   "note": "the same with a length"
-  },
-  {
-   "id": "R1653",
-   "lang": "ur",
-   "text": "پانچ بجے اور ہاف پاسٹ 6",
-   "facts": [
-    [
-     "time",
-     300,
-     null
-    ],
-    [
-     "time",
-     390,
-     null
-    ]
-   ],
-   "never_clear": [
-    false,
-    false
-   ],
-   "note": "the same in an Urdu line"
-  },
-  {
    "id": "R1700",
    "lang": "ur",
    "text": "کل صبح تین لاکھ روپے بھیجے تھے۔",
@@ -22814,6 +22770,50 @@
     false
    ],
    "note": "saath is with here, and no sixty"
+  },
+  {
+   "id": "R1652",
+   "lang": "en",
+   "text": "3 days and half past 6",
+   "facts": [
+    [
+     "duration",
+     3,
+     "day"
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a length"
+  },
+  {
+   "id": "R1653",
+   "lang": "ur",
+   "text": "پانچ بجے اور ہاف پاسٹ 6",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in an Urdu line"
   }
  ],
  "compare": [

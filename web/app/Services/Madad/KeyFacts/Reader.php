@@ -2265,6 +2265,10 @@ final class Reader
             $hit = $this->at($list, $i, $this->lang === 'ar');
             if ($hit !== null) {
                 [[$unit, $value], $count] = $hit;
+                $tens = $count > 1 && $this->joined($i + $count) && $this->oneNumber($i + $count - 1) == 1 ? $this->look($i + $count) : null;
+                if ($tens !== null && $tens[0] === 'value' && $tens[2] && $tens[1] >= 20 && $tens[1] <= 90) {
+                    continue; // في الأسبوع واحد وعشرين ألف is 21,000 in the week, and no "one week"
+                }
                 $half = $this->partAnd($i + $count);
                 $small = $half === null && $kind === 'amount' ? $this->withSmallMoney($value, $unit, $i + $count) : null;
                 if ($small !== null) {
