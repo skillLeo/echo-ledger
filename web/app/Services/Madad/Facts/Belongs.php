@@ -137,7 +137,7 @@ final class Belongs
 
     /**
      * Every "per" of a part of a line. "Each" and "every" and "لكل" with a thing behind them say: for each one of it. With
-     * a number behind them ("every three months") nobody can tell in one word: null.
+     * a number behind them ("every three months") nobody can tell in one word: null. Nor behind a ڈیلے, "daily" or "delay".
      *
      * @return list<array{0: int, 1: int, 2: string|null}>
      */
@@ -148,7 +148,7 @@ final class Belongs
         $found = [];
         foreach ($line->facts() as $fact) {
             if ($fact->kind === 'per' && $area->holds($fact->start, $fact->end)) {
-                $found[] = [$fact->start, $fact->end, (string) $fact->value];
+                $found[] = [$fact->start, $fact->end, $fact->late ? null : (string) $fact->value];
             }
         }
         $times = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['duration', 'day', 'month', 'date'], true)));

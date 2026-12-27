@@ -142,7 +142,9 @@ it('finds a quote on a page whose words came out torn apart or turned around', f
         ->and($passed('ااستضافة 5,000 ريال', 'الاستضافة 5,000 ريال'))->toBe('quote')
         // A number is never cut out of a longer one, and stands there once.
         ->and($passed('Website 15,000 SAR', '5,000 SAR'))->toBe('quote')
-        ->and($passed('Website 5,000 SAR, app 5,000 SAR', '5,000 SAR'))->toBe('twice');
+        ->and($passed('Website 5,000 SAR, app 5,000 SAR', '5,000 SAR'))->toBe('twice')
+        // Somebody wrote it, so سارے is "all" and no half that an engine heard wrong.
+        ->and($passed('قیمت سارے 6,000 روپے ہے', '6,000 روپے', numbers: [6000]))->toBe('offered amount 6000 rupee');
 });
 
 it('waits for the person when only one reader saw the number of a page', function (?array $numbers, string $state) {

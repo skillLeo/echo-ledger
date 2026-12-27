@@ -287,6 +287,8 @@ final class Book
             'perhaps_nor' => $folded($perhaps['nor']),
             'perhaps_coming' => $folded($perhaps['coming']),
             'perhaps_wale' => $folded($perhaps['wale']),
+            'perhaps_works' => $folded($perhaps['works']),
+            'perhaps_fourth' => $folded($perhaps['fourth']),
             'perhaps_delay' => array_fill_keys($perhaps['delay'], true), // exactly as it is written
             'one_unit_after' => $folded($w['one_unit_after'][$lang] ?? []),
             'total_always' => $folded($w['kal_total']['always']),

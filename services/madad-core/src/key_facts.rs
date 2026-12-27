@@ -665,8 +665,8 @@ pub struct Book {
     per_after_amount: Phrases,
     per_not_before: HashSet<String>,
     per_not: [HashSet<String>; 2],
-    /// `perhaps_another` in the lists: to, after, seventy, most, nor, coming and wale; and `delay`, exactly as it is written.
-    perhaps: [HashSet<String>; 7],
+    /// `perhaps_another` in the lists: to, after, seventy, most, nor, coming, wale, works and fourth; and `delay`, exactly as it is written.
+    perhaps: [HashSet<String>; 9],
     delay: Vec<String>,
     not_in_latin: HashSet<String>,
     one_unit_after: HashSet<String>,
@@ -809,6 +809,11 @@ const OTHER: char = '\u{200b}';
 
 impl Book {
     /// A verb that can have ما written into it: بيجي, نقدر.
+    /// ڈیلے, exactly as it is written: "delay", or "daily".
+    pub(crate) fn is_delay(&self, f: &Fact) -> bool {
+        f.kind == "per" && self.delay.contains(&f.text)
+    }
+
     pub(crate) fn takes_a_not(&self, w: &str) -> bool {
         let joined = format!("ما{w}");
         self.not_joined.contains(&joined) || self.not_in_verb.holds(&joined)
@@ -895,7 +900,7 @@ impl Book {
             per_after_amount: Phrases::new(&Ordered::flip(&w["per_after_amount"]["words"]), lang),
             per_not_before: folded(&w["per_after_amount"]["not_before"]),
             per_not: ["after", "before"].map(|k| folded(&w["per_not"][k])),
-            perhaps: ["to", "after", "seventy", "most", "nor", "coming", "wale"].map(|k| folded(&number_words()["perhaps_another"][k])),
+            perhaps: ["to", "after", "seventy", "most", "nor", "coming", "wale", "works", "fourth"].map(|k| folded(&number_words()["perhaps_another"][k])),
             delay: strings(&number_words()["perhaps_another"]["delay"]),
             not_in_latin: folded(&number_words()["perhaps_another"]["not"]),
             one_unit_after: folded(&w["one_unit_after"][lang]),
@@ -2143,6 +2148,7 @@ impl<'a> Reader<'a> {
                 .or_else(|| self.named_day(i))
                 .or_else(|| self.dual_word(i))
                 .or_else(|| self.number_fact(i, &out))
+                .or_else(|| self.wrong_groups(i))
                 .or_else(|| self.lost_percent(i))
                 .or_else(|| self.no_word(i));
             let Some((fact, nxt)) = got else {
@@ -2451,18 +2457,29 @@ impl<'a> Reader<'a> {
 
     /// "سارے 6,000" is "all 6,000" or six and a half thousand, "ساتھ لاکھ" nearly always سات لاکھ: clear only when the other ear heard
     /// it plainly.
-    fn perhaps_another(&self, facts: &mut [Fact]) {
+    fn perhaps_another(&self, facts: &mut Vec<Fact>) {
+        // فورت is "fourth" and the half of Fortnite: a day only beside its month, and clear only when the other ear wrote it plainly
+        let fourth = |f: &Fact| f.kind == "date" && self.words_of(f).any(|k| self.b.perhaps[8].contains(self.word(k)));
+        facts.retain(|f| !fourth(f) || f.value.as_str().is_some_and(|v| v.contains('-')));
+        facts.iter_mut().filter(|f| fourth(f)).for_each(|f| f.late = true);
         for f in facts.iter_mut().filter(|f| matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")) {
             let Some(at) = self.token_at(f.start) else { continue };
             let l = self.lists(at)[0];
             let all = at > 0 && f.value.num() >= Some(100.0) && first_is_digit(self.word(at)) && self.lists(at - 1)[0].part_or_all.contains(self.word(at - 1));
             let held = l.prefix_part.get(self.word(at)).zip(read_digits(self.word(at + 1))).is_some_and(|(part, (d, _))| with_part(d, *part).1);
             f.late |= all || held || l.with_before_scale.contains_key(self.word(at));
+            // 56,00 dirhams: fifty six, or 5,600 with its comma in a wrong place
+            f.late |= self.words_of(f).any(|k| odd_comma(self.word(k)));
+            // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
+            f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
-            f.late |= self.lang == "ur" && self.b.perhaps[2].contains(self.word(at).split([',', '٬']).next().unwrap_or_default());
+            f.late |= self.lang.starts_with("ur") && self.says_seventy(f);
         }
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
+            if n > 0 && self.day_in_two(&facts[n - 1], &facts[n]) {
+                (facts[n - 1].odd, facts[n].odd) = (true, true);
+            }
             if self.says_another(at, &facts[n]) {
                 facts[n].odd = true;
             } else if self.lost_ten(at) {
@@ -2470,6 +2487,36 @@ impl<'a> Reader<'a> {
                 facts[..n].iter_mut().rev().take(1).filter(|f| self.token_at(f.end - 1) == Some(at - 1)).for_each(|f| f.odd = true);
             }
         }
+    }
+
+    /// "8:10 أكتوبر" is the eighteenth, ثمانية عشر, and "6 و20 فبراير" the twenty sixth, or two days: an engine cut one day in two.
+    fn day_in_two(&self, a: &Fact, b: &Fact) -> bool {
+        if self.lang != "ar" || a.end > b.start {
+            return false;
+        }
+        let between = slice(&self.chars, a.end as usize, b.start as usize);
+        let between = strip(&between);
+        match (a.kind.as_str(), b.kind.as_str()) {
+            ("time", "month") => between.is_empty() && a.value.num().is_some_and(|v| v % 60.0 == 10.0 && (3.0..10.0).contains(&((v / 60.0).floor() % 12.0))),
+            ("number" | "date", "date") => {
+                let ones = a.value.num().or_else(|| a.value.as_str().and_then(|v| v.parse().ok()));
+                let tens = b.value.as_str().and_then(|v| v.split('-').next()).unwrap_or_default();
+                between == "و" && ones.is_some_and(|v| v == 1.0 || tens == "20" && is_int(v) && (2.0..10.0).contains(&v)) && matches!(tens, "20" | "30")
+            }
+            _ => false,
+        }
+    }
+
+    /// The words of a fact.
+    fn words_of(&self, f: &Fact) -> impl Iterator<Item = usize> + use<'_> {
+        let end = f.end;
+        (self.token_at(f.start).unwrap_or(self.toks.len())..self.toks.len()).take_while(move |k| self.toks[*k].end as i64 <= end)
+    }
+
+    /// ستر is said there, also inside a number: 70, 270, 70,000, 1,70,000 and 1.70 لاکھ. In words only where it is this word and no سیونٹی.
+    fn says_seventy(&self, f: &Fact) -> bool {
+        let inside = |v: f64| [1.0, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() % 100.0 == 70.0);
+        self.words_of(f).any(|k| self.b.perhaps[2].contains(self.word(k)) || first_is_digit(self.word(k)) && f.value.num().is_some_and(inside))
     }
 
     /// The word in front makes another value of it, and an ear writes both in the same way. کے ساتھ لاکھ is "with a lakh" or سات لاکھ, seven.
@@ -2630,19 +2677,24 @@ impl<'a> Reader<'a> {
         };
         let (per, n) = self.b.per.at(&self.toks, i, false).or_else(before_money)?;
         let behind_price = out.last().is_some_and(|l| matches!(l.kind.as_str(), "amount" | "number" | "percent") && self.toks[i].start as i64 - l.end <= 1);
-        // ڈیلے is "delay", and "daily" only right behind a price: the reader takes the two last letters for one
-        if (small_word(&self.toks[i].word) || self.b.delay.contains(&self.toks[i].text)) && !behind_price {
+        let money = |k: usize| self.number(k).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
+        // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays. Clear only when the other ear says "daily".
+        // Without a price it is a weak word of its own: only a "daily" of the other ear makes a question of it
+        let delay = self.b.delay.contains(&self.toks[i].text);
+        let no_price = delay && !behind_price && !money(i + n);
+        if small_word(&self.toks[i].word) && !behind_price {
             return None;
         }
         // مہینے کے: not in "by the end of this month"
-        // ٹیوشن والے گھنٹے کے 26,000 ریال: "the tutors", each hour; and آنے والے گھنٹے کے is "of the coming hour"
-        let people = || i > 1 && self.b.perhaps[6].contains(self.word(i - 1)) && !self.b.perhaps[5].contains(self.word(i - 2)) && self.number(i + n).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
-        if n > 1 && self.b.per_not[1].contains(self.word(i + n)) && self.lang.starts_with("ur")
-            || i > 0 && n > 1 && self.lang.starts_with("ur") && self.b.per_not[0].contains(self.word(i - 1)) && !people()
-        {
+        // ٹیوشن والے گھنٹے کے 26,000 ریال: "the tutors", each hour, or "of the last hour" (پچھلے والے): the other ear has to say it plainly
+        let people = || i > 1 && self.b.perhaps[6].contains(self.word(i - 1)) && !self.b.perhaps[5].contains(self.word(i - 2)) && money(i + n);
+        let behind_wale = i > 0 && n > 1 && self.lang.starts_with("ur") && self.b.per_not[0].contains(self.word(i - 1));
+        if n > 1 && self.b.per_not[1].contains(self.word(i + n)) && self.lang.starts_with("ur") || behind_wale && !people() {
             return None;
         }
-        Some((Some(Fact::new("per", per.name(), None)), i + n))
+        let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per.name() }, None);
+        (f.late, f.weak) = (delay || behind_wale, no_price);
+        Some((Some(f), i + n))
     }
 
     fn no_word(&self, i: usize) -> Got {
@@ -2655,7 +2707,7 @@ impl<'a> Reader<'a> {
         if let Some(n) = nobody.or_else(|| first.at(&self.toks, i, false).filter(|_| self.begins_part(i)).map(|_| 1)) {
             return Some((Some(Fact::new("not", "not", None)), i + n));
         }
-        if let Some(found) = self.begins_with_nor(i) {
+        if let Some(found) = self.nor(i) {
             return Some(found);
         }
         if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false).filter(|(_, n)| *n != 2 || !self.is_name_before_not(i, i + 2)) {
@@ -2670,10 +2722,8 @@ impl<'a> Reader<'a> {
             return None;
         }
         let w = &self.toks[i].word;
-        if self.lang == "ar" && let Some(odd) = self.perhaps_not(i) {
-            let mut f = Fact::new("not", "not", None);
-            (f.soft, f.odd) = (!odd, odd);
-            return Some((Some(f), i + 1));
+        if self.lang == "ar" && self.perhaps_not(i) {
+            return Some((Some(self.maybe_a_not()), i + 1));
         }
         // الساعة 5 م موافق is "at 5 pm, agreed"
         let before = || self.b.not_before.at(&self.toks, i, false).is_some() && (w.chars().count() > 1 || self.used.get() != i);
@@ -2686,6 +2736,9 @@ impl<'a> Reader<'a> {
             // یہ 89,000 کا ہے، نہ 7,300 کا: "nor" alone, so the first one is lost, "it is neither"
             let nor = |n: usize| self.b.perhaps[4].contains(self.word(n));
             let lone = self.lang.starts_with("ur") && i > 0 && nor(i) && self.number(i + 1).is_some() && !(0..i).any(nor);
+            // العيال مشغالين, "busy", or مش شغالين, "do not work"
+            let busy = self.lang == "ar" && w.strip_prefix('م').is_some_and(|w| self.b.perhaps[7].contains(w));
+            f.late = busy;
             f.odd = most || lone || self.lang == "ar" && w == "غير" && self.begins_part(i) && self.is_change_for(i + 1);
             return Some((Some(f), i + 1));
         }
@@ -2710,20 +2763,28 @@ impl<'a> Reader<'a> {
         (alone[1].word == "ما" && self.b.not_skip.at(&alone, 0, false).is_some_and(|(_, n)| n == 2)).then_some(2)
     }
 
-    /// A "not" that only its neighbours show, and whether it may be none. ماشي خصم عندنا, "there is no discount with us", and ماشي، الخصم عندنا
-    /// is "okay". أقل ممكن is "less is possible", or أقل مب ممكن with its "not" lost in the م behind it.
-    fn perhaps_not(&self, i: usize) -> Option<bool> {
+    /// Words that are a "not" or none: clear only when the other ear has a plain one, and the other language need not have it.
+    fn maybe_a_not(&self) -> Fact {
+        let mut f = Fact::new("not", "not", None);
+        (f.soft, f.late) = (true, true);
+        f
+    }
+
+    /// Words that may be a "not", as their neighbours show. ماشي خصم عندنا, "there is no discount with us", or "okay, a discount"; ماشي، الخصم
+    /// عندنا is only "okay". أقل ممكن is "less is possible", or أقل مب ممكن with its "not" lost in the م behind it.
+    fn perhaps_not(&self, i: usize) -> bool {
         let plain = |n: usize| !self.ends_part(n) && self.look(n).is_none() && !self.known(n) && !self.toks[n].latin;
         if self.word(i) == "ماشي" && self.begins_part(i) && plain(i + 1) && !self.word(i + 1).starts_with("ال") && plain(i + 2) && self.word(i + 2).starts_with("عند") {
-            return Some(false);
+            return true;
         }
-        // الـ item موب available, in English letters: "move available"
-        if self.toks[i].latin && self.b.not_in_latin.contains(self.word(i)) && !self.ends_part(i + 1) && self.toks[i + 1].latin {
-            return Some(true);
+        // الـ item موب available, in English letters: "move available", where the part of the line ends
+        let last = || !self.ends_part(i + 1) && self.toks[i + 1].latin && self.ends_part(i + 2);
+        if i > 0 && self.toks[i].latin && self.b.not_in_latin.contains(self.word(i)) && self.toks[i - 1].latin && last() {
+            return true;
         }
         let from = if i > 1 && self.word(i - 1) == "من" { i.checked_sub(2) } else { i.checked_sub(1) };
         let less = from.is_some_and(|n| self.b.perhaps[3].contains(self.word(n)) && (n + 1..=i).all(|k| strip(&self.toks[k].gap).is_empty()));
-        (self.word(i) == "ممكن" && less && self.ends_part(i + 1) && !self.whole().question).then_some(true)
+        self.word(i) == "ممكن" && less && self.ends_part(i + 1) && !self.whole().question
     }
 
     /// للحجز, "for the booking", behind غير.
@@ -2739,20 +2800,34 @@ impl<'a> Reader<'a> {
         lost.then(|| self.unread(self.toks[i].start as i64, i + n))
     }
 
-    /// ولا تعطيه أحد, "and do not give it to anyone", ولا محل يعطيك هالسعر, "no shop gives you this price": where a part of the line begins and a
-    /// verb follows. Everywhere else, and in a question, ولا is "or". The other language may say it with another word.
-    fn begins_with_nor(&self, i: usize) -> Got {
-        if self.lang != "ar" || self.word(i) != "ولا" || !self.begins_part(i) || self.whole().question {
+    /// "5,0600 riyals": no number has its commas there, so nobody can say which one it is. Never clear.
+    fn wrong_groups(&self, i: usize) -> Got {
+        let w = self.word(i);
+        let wrong = first_is_digit(w) && w.contains([',', '٬', '،']) && !w.contains([':', '/']) && read_digits(w).is_none();
+        wrong.then(|| self.unread(self.toks[i].start as i64, i + 1))
+    }
+
+    /// ولا is "and not", "no" or "or", and all are written the same: كود الباب 03791 ولا تعطيه أحد is "do not give it to anyone", ولا أقبل أقل
+    /// "I do not accept less". So it is never clear. It is no "not" where it can only be "or": between two that are alike (اليوم ولا بكرة,
+    /// الأول ولا الثاني) and in a question, and none of its own in ما ندفع ولا ريال, "we do not pay even a riyal". But a question mark behind ولا محل يعطيك هالسعر, "no shop gives you this price", tells nothing:
+    /// one ear writes it and the other does not.
+    /// Between two ears none of this counts, see [`every_nor`].
+    fn nor(&self, i: usize) -> Got {
+        if self.lang != "ar" || self.word(i) != "ولا" || self.ends_part(i + 1) {
             return None;
         }
+        let begins = self.begins_part(i);
+        let fact = |n: usize| self.look(n).is_some() || self.known(n);
+        let alike = || self.word(i - 1) == self.word(i + 1) || [i - 1, i + 1].iter().all(|n| self.word(*n).starts_with("ال")) || fact(i - 1) && fact(i + 1);
         let verb = |n: usize| !self.ends_part(n) && !self.toks[n].latin && self.word(n).starts_with(['ت', 'ي', 'ن']) && self.b.takes_a_not(self.word(n));
-        let thing = |n: usize| !self.ends_part(n) && self.look(n).is_none() && !self.known(n);
-        if !(verb(i + 1) || thing(i + 1) && verb(i + 2)) {
-            return None;
-        }
-        let mut f = Fact::new("not", "not", None);
-        f.soft = true;
-        Some((Some(f), i + 1))
+        let no_shop = || begins && !fact(i + 1) && verb(i + 2);
+        let said = |k: usize| self.b.not.contains(self.word(k)) || self.not_inside(k, self.word(k));
+        let even = || self.b.nobody[1].at(&self.toks, i, false).is_some() && (0..i).rev().take_while(|k| !self.begins_part(k + 1)).any(said);
+        // "…, do not give it to anyone. All right?": the question mark is that of another part
+        let end = (i + 1..self.toks.len()).find(|k| self.begins_part(*k));
+        let asked = end.map_or(self.whole().question, |k| self.toks[k].gap.contains(['?', '؟']));
+        let is_not = if asked { no_shop() } else { begins || !alike() && !even() };
+        is_not.then(|| (Some(self.maybe_a_not()), i + 1))
     }
 
     /// غيّر الموعد, "change the day", and no "not": with its double letter, or as what somebody asks for. See `change_it` in the lists.
@@ -4197,6 +4272,12 @@ fn small_point(word: &str) -> Option<f64> {
     is_point.then(|| w.parse().ok()).flatten().map(tidy)
 }
 
+/// A comma that may stand in a wrong place, although the number can be read: "56,00", "5,6", "0,600".
+fn odd_comma(word: &str) -> bool {
+    let w = word.replace(['٬', '،'], ",");
+    w.split_once(',').is_some_and(|(a, b)| first_is_digit(&w) && (a.starts_with('0') || all_digits(a) && all_digits(b) && b.len() <= 2))
+}
+
 /// '15,000' -> (15000, []); '1,50,000' -> (150000, []); '15.000' -> (15000, [15]); '2.5' -> (2.5, []).
 pub fn read_digits(word: &str) -> Option<(f64, Vec<(String, Value)>)> {
     let w = word.replace(['٬', '،'], ",").replace('٫', ".");
@@ -4311,6 +4392,22 @@ pub(crate) struct Line {
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
     pub answer: Option<(&'static str, usize, usize)>,
+}
+
+/// Between two ears each ولا of an Arabic line is a "not" that waits, always: also where the line seems to say "or", which is no "not" for
+/// [`read`], and beside a plain لا of the other ear ("500 or less", "500, no less"). When only one ear has the word, it is a question.
+pub(crate) fn every_nor(toks: &[Token], facts: &mut Vec<Fact>, lang: &str) {
+    for t in toks.iter().filter(|t| lang == "ar" && t.word == "ولا") {
+        let (start, end) = (t.start as i64, t.end as i64);
+        if let Some(f) = facts.iter_mut().find(|f| f.kind == "not" && f.start <= start && f.end >= end) {
+            f.odd |= f.late;
+            continue;
+        }
+        let mut f = Fact::new("not", "not", None);
+        (f.soft, f.odd, f.start, f.end, f.text) = (true, true, start, end, t.text.clone());
+        facts.push(f);
+    }
+    facts.sort_by_key(|f| f.start);
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {
