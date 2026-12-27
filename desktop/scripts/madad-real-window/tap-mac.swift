@@ -3,11 +3,13 @@
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
 //   TapLook --tone <device's name> <seconds>   a steady tone into that sound card, whatever the default one is
-// kind: "app" as the app does it; "heals" the same, and it makes a new tap and device by itself a tenth of a second after the last
-// jump of 20 ms or more in the blocks' own clock, at most once in 2 s; "beside" as the app does it (src-tauri/src/audio/sound_stops.rs):
-// the new ones, which wait for no sound, run beside the old ones for 350 ms before those go; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
+// kind: "app" as the app records; "heals" the same, and it closes and makes a new tap and device by itself a tenth of a second after
+// the last jump of 20 ms or more in the blocks' own clock, at most once in 2 s. The app closes and opens in the same way, but only when
+// the sound came back broken, and not so often (src-tauri/src/audio/sound_stops.rs). "nodrift" the tap without drift compensation;
+// "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
+// beside the old ones for 350 ms before those go.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
-// "beside" the same, as the app does it.
+// "beside" the same, before the old ones go.
 import AudioToolbox
 import CoreAudio
 import Foundation
