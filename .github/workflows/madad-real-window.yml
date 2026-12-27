@@ -51,6 +51,7 @@ jobs:
     outputs:
       mac: ${{ steps.find.outputs.mac }}
       windows: ${{ steps.find.outputs.windows }}
+      people: ${{ steps.find.outputs.people }}
       mac_today: ${{ steps.find.outputs.mac_today }}
       windows_today: ${{ steps.find.outputs.windows_today }}
       only: ${{ steps.which.outputs.only }}
@@ -85,9 +86,17 @@ jobs:
           FROM: ${{ inputs.build }}
           TODAY: ${{ inputs.today }}
           CALLS: ${{ steps.which.outputs.calls }}
+          ONLY: ${{ steps.which.outputs.only }}
         run: |
           [ -n "$FROM" ] || FROM=$(head -1 desktop/scripts/madad-real-window/build.txt)
-          case "$FROM" in ci/madad-desktop-*|ci/madad-[0-9]*) ;; *) echo "::error::$FROM is no test build"; exit 1 ;; esac
+          case "$FROM" in
+            ci/madad-desktop-*|ci/madad-[0-9]*) echo "people=" >> "$GITHUB_OUTPUT" ;;
+            # The app for people, EchoLedger itself. It has nothing in it that a test of the window could ask.
+            ci/train-[0-9]*)
+              [ "$ONLY" = none ] || { echo "::error::$FROM is the app for people: only recordings (only: none)"; exit 1; }
+              echo "people=yes" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::$FROM is no test build"; exit 1 ;;
+          esac
           case ",$CALLS," in
             *,processor,*)
               [ -n "$TODAY" ] || TODAY=$(sed -n 's/^today: *//p' desktop/scripts/madad-real-window/build.txt | tr -d '\r' | head -1)
@@ -203,9 +212,14 @@ jobs:
   # Window test 10 for the window itself: made-up lines for three hours, every freeze of its page and the memory once a minute. No
   # sound card is needed, so it runs on the two systems that most people have. The recording of three hours is in the jobs below.
   long-mac:
-    name: The window for hours, macOS 26
+    name: The window for hours, macOS 26, ${{ matrix.kind }}
     needs: build
     if: needs.build.outputs.mac != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    strategy:
+      fail-fast: false
+      matrix:
+        # "unwatched": nobody looks into the page, so nothing that the test costs it is in the result.
+        kind: [long, unwatched]
     runs-on: macos-26
     timeout-minutes: 240
     steps:
@@ -227,19 +241,24 @@ jobs:
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
           hdiutil detach /tmp/echoledger-dmg
           # A screen that goes to sleep slows every page down: that would be no freeze of ours.
-          caffeinate -dis node desktop/scripts/madad-real-window/run.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-window" --only long --minutes "$MINUTES"
+          caffeinate -dis node desktop/scripts/madad-real-window/run.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-window" --only ${{ matrix.kind }} --minutes "$MINUTES"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: long-window-mac
+          name: ${{ matrix.kind }}-window-mac
           path: ${{ runner.temp }}/real-window
           if-no-files-found: warn
           retention-days: 14
 
   long-windows:
-    name: The window for hours, Windows 11
+    name: The window for hours, Windows 11, ${{ matrix.kind }}
     needs: build
     if: needs.build.outputs.windows != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    strategy:
+      fail-fast: false
+      matrix:
+        # "unwatched": nobody looks into the page, so nothing that the test costs it is in the result.
+        kind: [long, unwatched]
     runs-on: windows-11-arm
     timeout-minutes: 240
     steps:
@@ -269,22 +288,27 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger Test'
           $exe = Join-Path $entry.InstallLocation.Trim('"') 'echoledger-test.exe'
-          node desktop/scripts/madad-real-window/run.mjs --app $exe --out "$env:RUNNER_TEMP/real-window" --only long --minutes $env:MINUTES
+          node desktop/scripts/madad-real-window/run.mjs --app $exe --out "$env:RUNNER_TEMP/real-window" --only ${{ matrix.kind }} --minutes $env:MINUTES
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: long-window-windows
+          name: ${{ matrix.kind }}-window-windows
           path: ${{ runner.temp }}/real-window
           if-no-files-found: warn
           retention-days: 14
 
-  # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run.
+  # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run. On two systems, also
+  # because GitHub gives a Mac job up after 15 minutes when it has no machine for it: on 27 December 2026 that took every result.
   call-mac:
-    name: A real recording, macOS 15
+    name: A real recording, ${{ matrix.runner }}
     needs: build
     if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -308,8 +332,11 @@ jobs:
           run-id: ${{ needs.build.outputs.mac_today }}
           github-token: ${{ github.token }}
       - name: A virtual sound card (BlackHole)
+        env:
+          CALLS: ${{ needs.build.outputs.calls }}
         run: |
           brew install --cask blackhole-2ch
+          case "$CALLS" in *second*|*apart*|*quiet*|*slow*|*hangs*|*healthy*|*pressed*) brew install --cask blackhole-16ch ;; esac
           brew install switchaudio-osx
           sudo killall coreaudiod || true
           for _ in $(seq 1 30); do
@@ -321,9 +348,12 @@ jobs:
         env:
           CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
+          PEOPLE: ${{ needs.build.outputs.people }}
         run: |
+          [ -n "$PEOPLE" ] && name=EchoLedger || name="EchoLedger Test"
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
-          cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
+          mkdir -p "$RUNNER_TEMP/tested"
+          cp -R "/tmp/echoledger-dmg/$name.app" "$RUNNER_TEMP/tested/$name.app"
           hdiutil detach /tmp/echoledger-dmg
           if [ -d today ]; then
             hdiutil attach "$(find today -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-today
@@ -331,11 +361,11 @@ jobs:
             hdiutil detach /tmp/echoledger-today
             set -- --today "$RUNNER_TEMP/EchoLedger.app"
           fi
-          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" --minutes "$MINUTES" "$@"
+          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/tested/$name.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" --minutes "$MINUTES" "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-mac
+          name: real-call-${{ matrix.runner }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
@@ -377,6 +407,7 @@ jobs:
           CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
           SOUND: ${{ steps.sound.outputs.sound }}
+          PEOPLE: ${{ needs.build.outputs.people }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }
           function Install([string]$folder, [string]$name, [string]$exe) {
@@ -389,7 +420,8 @@ jobs:
             $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
             Join-Path $entry.InstallLocation.Trim('"') $exe
           }
-          $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe'
+          if ($env:PEOPLE) { $app = Install 'installer' 'EchoLedger' 'echoledger-desktop.exe' }
+          else { $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe' }
           $more = @()
           if (Test-Path today) { $more = @('--today', (Install 'today' 'EchoLedger' 'echoledger-desktop.exe')) }
           node desktop/scripts/madad-real-window/call.mjs --app $app --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS --minutes $env:MINUTES @more
