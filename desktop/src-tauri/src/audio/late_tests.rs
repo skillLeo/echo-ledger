@@ -118,7 +118,9 @@ impl Computer {
     /// The backend of one recording on this computer, as a Mac's is made.
     fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT).sounds_within(SOUND_LIMIT);
+        // The time after an answer is the matter of the tests in `in_time`: here it stands still, so a slow computer changes nothing.
+        let begun = Instant::now();
+        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT).sounds_within(SOUND_LIMIT).clock(move || begun);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
         let (route, opened) = host.door.open_first(&|| self.route(), streams, asks, goes_on)?;
         let first = host.takes(opened);
