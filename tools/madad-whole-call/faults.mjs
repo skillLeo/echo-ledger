@@ -73,9 +73,9 @@ export const FAULTS = {
   },
   'every-line-slow': {
     ...EVERY_LINE_TOO,
-    says: 'the model that translates every line answers after 2.3 s, and the server gives it 3 s',
+    says: 'the model that translates every line answers after 1.5 s, too late for 2 s from the last word, and the server gives it 3 s',
     within_ms: 3_000,
-    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 2_300 })]],
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 1_500 })]],
     stands: ({ by_openai }) => by_openai,
     ends_so: () => 'taken',
   },
