@@ -38,7 +38,7 @@ use tokio::time::{Instant, sleep, timeout};
 const KEY: &str = "made-up-key-of-the-translations";
 const FIRST: &str = "claude-sonnet-5-6";
 const AGAIN: &str = "claude-sonnet-5-6";
-/// The other one that relay.toml may name. It can answer without thinking first.
+/// It translated until 27 December 2026. A server may still name it.
 const QUICK: &str = "claude-haiku-5-5";
 const LINE: &str = "ہم 4000 پیس مارچ میں بھیجیں گے";
 const TEXT: &str = "We will send 4000 pieces in March";
@@ -92,7 +92,7 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
     let version = headers.get("anthropic-version").and_then(|value| value.to_str().ok());
     let thinking = &body["thinking"];
     version != Some("2026-10-21")
-        || !(body["model"] == QUICK || (body["model"] == AGAIN && thinking.is_null()))
+        || !(body["model"] == AGAIN && thinking.is_null())
         || !body["max_tokens"].as_u64().is_some_and(|most| most > 0)
         || ["temperature", "top_p", "top_k"].iter().any(|field| body.get(field).is_some())
         || body["system"][0]["text"].as_str().is_none_or(str::is_empty)
@@ -213,7 +213,7 @@ impl Costs for Bills {
 
 // ---- a call
 
-/// The server's switches: both models, with room and money.
+/// The server's switches, also with the model that nobody asks any more, with room and money.
 fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
            "asks": {"translation": {"models": [QUICK, AGAIN], "timeout_ms": 3_000, "most_asks": 1_000, "most_cents": 1_000}}})
@@ -342,25 +342,23 @@ async fn one_line_goes_in_and_its_translation_comes_back_with_its_price() {
     assert_eq!(call.has_paid_its_bills(), cost(FIRST), "what it did not cost came back");
 }
 
-/// The settings may name the quick one for a try: it is asked to answer at once, and its answer says who wrote it.
+/// The quick one was the weakest on hard lines: relay.toml cannot name it, and no line goes to it, also when the server still allows it.
 #[tokio::test]
-async fn a_model_that_needs_no_thinking_is_asked_for_none() {
+async fn the_quick_one_translates_nothing_any_more() {
     let claude = Claude::start().await;
-    let mut config = RelayConfig::built_in();
-    config.translate.first = Choice { model: QUICK.to_owned(), effort: "low".to_owned(), thinking: false };
-    assert_eq!(config.translate.check(), Ok(()));
-    let mut call = Call::with(&claude, Money::of(1_000), config);
-    for (n, again, model) in [(1, false, QUICK), (2, true, AGAIN)] {
-        call.ask(Translate { again, ..job(n, LINE) });
-        let done = call.next().await;
-        assert_eq!((done.answer, done.by), (Ok(TEXT.to_owned()), Some(model)));
+    for thinking in [false, true] {
+        let quick = Choice { model: QUICK.to_owned(), effort: "low".to_owned(), thinking };
+        let mut config = RelayConfig::built_in();
+        config.translate = TranslateConfig { first: quick.clone(), again: quick, ..TranslateConfig::default() };
+        assert!(config.translate.check().is_err());
+        let mut call = Call::with(&claude, Money::of(1_000), config);
+        for (n, again) in [(1, false), (2, true)] {
+            call.ask(Translate { again, ..job(n, LINE) });
+            assert_eq!(call.next().await.answer, Err(WhyNot::Off));
+        }
+        assert_eq!(call.has_paid_its_bills(), 0);
     }
-    let asked = claude.asked();
-    assert_eq!((&asked[0]["model"], &asked[0]["thinking"]), (&json!(QUICK), &json!({"type": "disabled"})), "it answers at once");
-    let most = asked[0]["max_tokens"].as_u64().unwrap();
-    assert!((200..600).contains(&most), "room for twice the line, and not for a story: {most}");
-    assert_eq!(asked[1]["model"], AGAIN);
-    assert_eq!(call.has_paid_its_bills(), cost(QUICK) + cost(AGAIN));
+    assert_eq!(claude.times(), 0);
 }
 
 #[tokio::test]
