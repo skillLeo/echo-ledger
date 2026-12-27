@@ -8,7 +8,8 @@
 #
 # GATE_EVERY=20      only each 20th row: a small run before the big one
 # GATE_LIVE=yes      an answer takes as long as it really took, as in a call
-# GATE_WRITES=cards  with the sentence to say at each card. yes: and with "Help me" behind the last line, which people do not have today
+# GATE_WRITES=ready  with the ready sentences of the code at each card, and more by "Say it another way": as people have it
+# GATE_WRITES=cards  with the sentence of the model at each card. yes: and with "Help me" behind the last line, which people do not have today
 # GATE_ROWS="a b"    only these rows, in this order
 # GATE_LANES=4       so many talks at the same moment
 #
