@@ -351,7 +351,7 @@ jobs:
   call-windows:
     name: A real recording, Server 2025
     needs: build
-    if: false
+    if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
     runs-on: windows-2025
     timeout-minutes: 240
     steps:

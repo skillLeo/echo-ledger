@@ -1,4 +1,1 @@
-ci/madad-55
-only: none
-calls: second
-minutes: 10
+ci/madad-39
