@@ -5,7 +5,8 @@
 //                                              which step it still is after 10 s: {"try": 1, "hangs": ["start"]}. "alone": one tap;
 //                                              "inside": a second one while the first one runs in this program; "together": both at
 //                                              the same moment. With "every" each try begins at such a moment of the clock, so that
-//                                              two programs open together.
+//                                              two programs open together. "rescue": one tap; when it is not open after 5 s, the
+//                                              microphone alone in the same program, and whether that goes on when the tap comes back
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
 //   TapLook --tone <device's name> <seconds> [loud]   a steady tone into that sound card, whatever the default one is (loud: 0.2 of all
 //                                              it can); it says each time when the card itself stood still: {"at": ms by the clock, "jump": ms}
@@ -14,7 +15,7 @@
 // kind: "app" as the app records; "heals" the same, and it closes and makes a new tap and device by itself a tenth of a second after
 // the last jump of 20 ms or more in the blocks' own clock, at most once in 2 s. The app closes and opens in the same way, but only when
 // the sound came back broken, and not so often (src-tauri/src/audio/sound_stops.rs). "nodrift" the tap without drift compensation;
-// "nomic" the tap and the loudspeaker alone, and it waits for no sound, as the app's second tap; "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
+// "mic" the microphone without a tap; "nomic" the tap and the loudspeaker alone, and it waits for no sound, as the app's second tap; "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
 // beside the old ones for 350 ms before those go.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
 // "beside" the same, before the old ones go.
@@ -149,6 +150,7 @@ final class Capture {
 
     func check(_ status: OSStatus, _ what: String) { if status != 0 { say(["error": "\(what): \(status)"]); exit(1) } }
     func makeTap() {
+        if kind == "mic" { return }
         let about = CATapDescription(stereoGlobalTapButExcludeProcesses: ourselves().map { [$0] } ?? [])
         about.isPrivate = true
         tapUid = about.uuid.uuidString
@@ -159,12 +161,13 @@ final class Capture {
         let input = uid(read(system, kAudioHardwarePropertyDefaultInputDevice, AudioObjectID(0)))
         var parts: [[String: Any]] = [[kAudioSubDeviceUIDKey: output]]
         if kind != "nomic", !input.isEmpty, input != output { parts.append([kAudioSubDeviceUIDKey: input, kAudioSubDeviceDriftCompensationKey: true]) }
-        let about: [String: Any] = [
+        var about: [String: Any] = [
             kAudioAggregateDeviceUIDKey: UUID().uuidString, kAudioAggregateDeviceNameKey: "TapLook", kAudioAggregateDeviceMainSubDeviceKey: output,
-            kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: kind != "noauto" && kind != "nomic",
+            kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: !["noauto", "nomic", "mic"].contains(kind),
             kAudioAggregateDeviceSubDeviceListKey: parts,
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUid, kAudioSubTapDriftCompensationKey: kind != "nodrift"]],
         ]
+        if kind == "mic" { about[kAudioAggregateDeviceTapListKey] = nil }
         check(AudioHardwareCreateAggregateDevice(about as CFDictionary, &device), "device")
         var over = address(kAudioDeviceProcessorOverload)
         AudioObjectAddPropertyListenerBlock(device, &over, queue) { _, _ in look.overloads += 1 }
@@ -228,7 +231,8 @@ final class Capture {
 /// One tap and device from the making to the first block, step by step.
 final class Opening {
     let capture: Capture, begun = clock(), first = DispatchSemaphore(value: 0), lock = NSLock()
-    private var now = "tap", took: [String: Double] = [:], came = false
+    private var now = "tap", took: [String: Double] = [:], came = 0
+    var blocks: Int { lock.withLock { came } }
     init(_ kind: String) { capture = Capture(kind, 0) }
     var step: String { lock.withLock { now } }
     var times: [String: Double] { lock.withLock { took } }
@@ -237,7 +241,7 @@ final class Opening {
         capture.makeTap(); next("device")
         capture.makeDevice(); next("sound")
         capture.check(AudioDeviceCreateIOProcIDWithBlock(&capture.io, capture.device, DispatchQueue(label: "opening")) { [self] _, _, _, _, _ in
-            if !came { came = true; first.signal() }
+            if lock.withLock({ came += 1; return came == 1 }) { first.signal() }
         }, "sound")
         next("start")
         capture.check(AudioDeviceStart(capture.device, capture.io), "start"); next("block")
@@ -266,6 +270,24 @@ if words.count > 3, words[1] == "--opens" {
     }
     let steady = Opening("app")
     say(["ready": Int(getpid())])
+    if words[3] == "rescue" {
+        func start(_ one: Opening) -> DispatchGroup {
+            let group = DispatchGroup()
+            group.enter()
+            Thread { one.open(); group.leave() }.start()
+            return group
+        }
+        let (from, tap) = (clock(), start(steady))
+        if tap.wait(timeout: .now() + 5) == .success { say(["rescue": "not needed", "ms": steady.times]); exit(0) }
+        say(["stuck": steady.step])
+        let mic = Opening("mic")
+        if start(mic).wait(timeout: .now() + 10) == .success { say(["mic": mic.times]) } else { say(["micHangs": mic.step]) }
+        let back = tap.wait(timeout: .now() + 165) == .success
+        let (after, blocks) = ((clock() - from).rounded(), mic.blocks)
+        usleep(1_000_000)
+        say(["rescued": back, "after": after, "micBlocks": blocks, "micGoesOn": mic.blocks - blocks])
+        exit(0)
+    }
     if words[3] == "inside" { watched(0, [steady], closes: false) }
     for number in 1...Int(words[2])! {
         if every > 0 { usleep(UInt32((every - date().truncatingRemainder(dividingBy: every)) * 1000)) }

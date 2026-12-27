@@ -74,6 +74,9 @@ const question = (then) => async (what) => {
   const [stands, open] = [!seen.get(said)?.sizes, windows()];
   const program = opening(what, one.app, "TapLook", [3, "alone"]);
   const ends = program.over();
+  // The same, and it tries the microphone alone when the tap does not come: is a program that hangs there deaf altogether?
+  const rescue = [];
+  const tries = opened(other.app, ["--opens", "1", "rescue"], join(out, `${what}-rescue.jsonl`), (line) => rescue.push(line));
   for (let waited = 0; waited < 40_000 && !program.lines.hungAt; waited += 200) await sleep(200);
   let [did, at] = ["nothing", 0];
   if (program.lines.hungAt) {
@@ -87,6 +90,9 @@ const question = (then) => async (what) => {
   const after = lines.backAt && at ? `; ${did}, and it went on ${lines.backAt < at ? `${((at - lines.backAt) / 1000).toFixed(1)} s BEFORE that, by itself` : `${((lines.backAt - at) / 1000).toFixed(1)} s later`}` : at ? `; ${did}, and it did not go on` : "";
   lines.about = `the asking program ${stands ? "waited" : "did not wait"}${after}; it ${seen.get(said)?.sizes ? "hears the sound now" : "never heard a sound"}; windows then: ${open.slice(0, 300)}`;
   if (did !== "the asking program was ended") asks.end();
+  for (let waited = 0; waited < 20_000 && !rescue.some((line) => line.rescue || line.rescued !== undefined); waited += 200) await sleep(200);
+  tries.end();
+  lines.about += `; a program that tries the microphone alone meanwhile: ${JSON.stringify(rescue.filter((line) => !line.opened && !line.ready))}`;
   return [lines];
 };
 
