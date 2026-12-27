@@ -47,6 +47,8 @@ pub struct Checks {
     counts: Counts,
     /// The checks that are switched off, by the numbers of their cards.
     off: Vec<u8>,
+    /// A test or a count wants the cards of [`SHOWS_EXTRA_WORK`], whatever that says.
+    wants_extra_work: bool,
 }
 
 /// What a line needs next.
@@ -151,16 +153,27 @@ const CLOSED_BEFORE: &str = "closed_before";
 const BEFORE_THE_PACK_MS: u64 = 120_000;
 const MOST_ASKED_AGAIN: usize = 10;
 
+/// Whether check 3 shows its cards. In 168 talks that were never seen before, three of six wrong cards were its own (27 December 2026). It
+/// is still looked for, and what they said about the parts of a price still counts. [`Checks::with_extra_work`] has the cards whatever
+/// this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
+const SHOWS_EXTRA_WORK: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
+
 impl Checks {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The same with the cards of check 4, also while nobody else sees them: for its tests and its counts.
+    /// The same with the cards that nobody else sees today, those of check 4 and of check 3: for their tests and their counts.
     pub fn with_days_off() -> Self {
         let mut checks = Self::default();
         checks.days.shows_days_off = true;
-        checks
+        checks.with_extra_work()
+    }
+
+    /// The same with the cards of check 3 alone.
+    pub fn with_extra_work(mut self) -> Self {
+        self.wants_extra_work = true;
+        self
     }
 
     /// Only these checks are switched off from now on, by the numbers of their cards. They give no card, and what they have shown
@@ -621,6 +634,7 @@ impl Checks {
             }
             no_day = self.soft_yes.check(&case, &mut kept_quiet);
         }
+        findings.retain(|finding| SHOWS_EXTRA_WORK || self.wants_extra_work || !matches!(finding.what, What::Extra { .. }));
         // Right, but nobody has said it.
         findings.retain(|finding| {
             let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));

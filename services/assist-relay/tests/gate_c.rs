@@ -147,7 +147,8 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
     let next = &next;
     let lane = || async move {
         let (lane, base) = Lane::new(gate).await;
-        let world = World::asking(&base).await;
+        // The sheet has the right cards of every check. The real answers are counted with those that people see.
+        let world = if how.looks == Who::Sheet { World::asking_with_days_off(&base).await } else { World::asking(&base).await };
         if how.writes == Writes::Ready {
             // Without a kind that answers the window has no button for another one. This one is for the web, which is switched off.
             world.switch(|rows| rows["asks"]["answer"] = json!({"models": ["claude-opus-5-5"], "timeout_ms": 6_000, "most_asks": 10, "most_cents": 45}));
