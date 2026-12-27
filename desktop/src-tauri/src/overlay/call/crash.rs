@@ -67,17 +67,17 @@ pub fn fault(kind: i32) -> Option<Fault> {
     }
 }
 
-/// Whether the small bar goes, to be built anew (pure): its own page is gone. Of a browser process that ended the window
-/// is told too, and both go then; only where the bar stands alone does it go by its own word.
-pub fn bar_goes(fault: Option<Fault>, alone: bool) -> bool {
+/// What the small bar does (pure): its own page is gone, and it loads it again. Of a browser process that ended the window
+/// is told too, and both are built anew then; only where the bar stands alone does it go by its own word.
+pub fn bar_step(fault: Option<Fault>, alone: bool) -> Step {
     match fault {
-        Some(Fault::PageGone) => true,
-        Some(Fault::AllGone) => alone,
-        Some(Fault::Hangs) | None => false,
+        Some(Fault::PageGone) => Step::Load,
+        Some(Fault::AllGone) if alone => Step::Build,
+        Some(Fault::AllGone | Fault::Hangs) | None => Step::Wait,
     }
 }
 
-/// From when on the small bar is built again after its page was gone at `now`, `last` the time before (pure): at once,
+/// From when on the small bar has its page again after it was gone at `now`, `last` the time before (pure): at once,
 /// but once in [`COUNTED_FOR`] at most, so a page that keeps failing costs the computer nothing during a call.
 pub fn bar_again(last: Option<Instant>, now: Instant) -> Instant {
     match last {
@@ -250,12 +250,14 @@ mod tests {
     }
 
     #[test]
-    fn a_small_bar_without_a_page_is_built_anew_and_not_over_and_over() {
+    fn a_small_bar_without_a_page_loads_it_again_and_not_over_and_over() {
         // Alone it hears of the browser process itself; beside the window that one tells, and its word counts once.
-        assert_eq!([true, false].map(|alone| bar_goes(Some(Fault::AllGone), alone)), [true, false]);
-        assert_eq!([true, false].map(|alone| bar_goes(Some(Fault::PageGone), alone)), [true, true], "its own page: nobody else tells of it");
+        assert_eq!([true, false].map(|alone| bar_step(Some(Fault::AllGone), alone)), [Step::Build, Step::Wait]);
+        // Its own page: nobody else tells of it. The bar stays and loads it again: to build one holds the whole app until
+        // WebView2 answers, and on a computer that was busy it never did (27 December 2026).
+        assert_eq!([true, false].map(|alone| bar_step(Some(Fault::PageGone), alone)), [Step::Load, Step::Load]);
         for fault in [Some(Fault::Hangs), None] {
-            assert_eq!([true, false].map(|alone| bar_goes(fault, alone)), [false, false], "{fault:?}");
+            assert_eq!([true, false].map(|alone| bar_step(fault, alone)), [Step::Wait, Step::Wait], "{fault:?}");
         }
         let t = Instant::now();
         assert_eq!(bar_again(None, t), t, "at once");
