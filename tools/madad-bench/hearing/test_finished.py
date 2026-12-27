@@ -130,7 +130,7 @@ class FinishedCalls(unittest.TestCase):
                 server.close()
             server = Pretend()
             self.run_("assemblyai-3.7", talk, server)
-            self.assertEqual(server.wanted["language_code"], lang)
+            self.assertEqual(server.wanted.get("language_codes") or [server.wanted["language_code"]], live.both(lang))
             server.close()
             server = Pretend()
             self.run_("mai-2.5", talk, server)

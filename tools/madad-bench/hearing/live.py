@@ -28,6 +28,7 @@ import ssl
 import sys
 import threading
 import time
+import unicodedata
 import wave
 from array import array
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,7 @@ sys.path[:0] = [p for p in (str(HERE), str(HERE.parent / "match")) if p not in s
 from live_ear import MARKS, Failed, Socket, word_for  # noqa: E402
 
 STEP_MS, TOLD_MS, WAIT_S, CLOCK = 100, 500, 45, -1          # how much sound goes out at once; when a sentence is over; how long the last answer may take
+NEAR_MS = 2500                                             # the time an engine gives to a word may be wrong by this much
 MIXED = ("ur-en", "ar-en")
 
 
@@ -86,6 +88,8 @@ class Engine:
     number of its sentence in place of start_ms and None as end_ms; when that is not known either, it gives CLOCK: the sentence that was spoken when the
     message came. over() is true for the engine's last message; one that has none is over when it has been quiet for so many seconds. pace: how long to wait for each second of sound before the next call goes out."""
     key, rate, usd, talks, wants_ends, quiet, pace = "", 16000, 0.0, None, False, 0, 0.0
+
+    wanted: dict = {}                               # what a call asks for beside its words: gaps.py
 
     def __init__(self, talk: str, choice: str = ""):
         self.talk, self.lang, self.choice = talk, talk.split("-")[0], choice
@@ -459,24 +463,95 @@ def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: floa
     return kept
 
 
+def bare(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+def beginnings(truth: str, heard: str) -> list[int]:
+    """How many letters are wrong when truth is compared with the first 0, 1, 2 .. letters of heard. When most of them are, it is another sentence: then
+    all letters of both are wrong, or a sentence that nobody heard would look better with the left-over words of its neighbour in it."""
+    import numpy as np
+    n, letters = np.arange(len(heard) + 1), np.array([ord(c) for c in heard], dtype=np.int64)
+    row = n.copy()
+    for k, c in enumerate(truth, 1):
+        best = np.concatenate(([k], np.minimum(row[1:] + 1, row[:-1] + (letters != ord(c)))))
+        row = np.minimum.accumulate(best - n) + n
+    return np.where(row > 0.6 * np.maximum(n, len(truth)), n + len(truth), row).tolist()
+
+
+def cuts(words: list[tuple[str, float, float]], lines: list[dict], borders: list[float]) -> list[int]:
+    """The first word of each sentence but the first. words: (text, middle in ms, how far that may be wrong). By the clock the border is the middle of the
+    pause, but some engines spread their words evenly over a turn and put a word of one sentence into the time of the next. So a word near the border goes to
+    the side where the letters of both sentences fit best, the clock decides when that is equal. It only moves the cut: no word is left out or changed."""
+    texts = [bare(w[0]) for w in words]
+    long = [0]
+    for t in texts:
+        long.append(long[-1] + len(t))
+    whole, ways = "".join(texts), []
+    for b in borders:
+        at = low = high = sum(1 for _, middle, _ in words if middle < b)
+        while low and abs(words[low - 1][1] - b) <= words[low - 1][2]:
+            low -= 1
+        while high < len(words) and abs(words[high][1] - b) <= words[high][2]:
+            high += 1
+        ways.append({k: abs(k - at) / 1000 for k in range(low, high + 1)})
+    best, back = {0: 0.0}, []                       # the cheapest way to every possible beginning of the next sentence
+    for line, way in zip(lines, [*ways, {len(words): 0.0}]):
+        truth, then, came = bare(line["text"]), {}, {}
+        for begin, paid in best.items():
+            wrong = beginnings(truth, whole[long[begin]: long[max(way)]]) if max(way) >= begin else []
+            for end, late in way.items():
+                if end >= begin and (total := paid + late + wrong[long[end] - long[begin]]) < then.get(end, float("inf")):
+                    then[end], came[end] = total, begin
+        best = then
+        back.append(came)
+    end, out = len(words), []
+    for came in reversed(back):
+        end = came[end]
+        out.append(end)
+    return out[::-1][1:]
+
+
 def by_sentence(e: Engine, kept: list[list], lines: list[dict]) -> list[dict]:
-    """Which words belong to which sentence: the border is the middle of the pause between two of them."""
-    borders = [(a["end_ms"] + b["start_ms"]) // 2 for a, b in zip(lines, lines[1:])] + [10 ** 9]
-    texts, first, settled = [[] for _ in lines], [None] * len(lines), [None] * len(lines)
+    """Which words belong to which sentence. A grey word goes by the clock, never to a sentence that has not begun; a final one as cuts() says."""
+    borders = [(a["end_ms"] + b["start_ms"]) / 2 for a, b in zip(lines, lines[1:])]
+    place = lambda at: sum(b <= at for b in borders)
+    first, settled, said = [None] * len(lines), [None] * len(lines), []
     for when, m in e.tidy(kept):
         for text, start, end, final in e.read(m):
+            if not text.strip():
+                continue
             if start == CLOCK:                      # a final text comes about a second after its sentence, a grey one while it is spoken
                 k = max((i for i, l in enumerate(lines) if l["start_ms"] <= when - 1000 * final), default=0)
+                middle, slack = when - 1000 if final else when, 2 * NEAR_MS
+            elif end is None:                       # the engine was told which sentence this is
+                if (k := start) >= len(lines):
+                    continue
+                middle, slack = (lines[k]["start_ms"] + lines[k]["end_ms"]) / 2, 0
             else:
-                k = start if end is None else next(k for k, b in enumerate(borders) if (start + end) // 2 < b)
-            if k >= len(lines) or not text.strip():
-                continue
-            first[k] = when if first[k] is None else first[k]
-            if final:
-                texts[k].append(text)
-                settled[k] = when
+                middle, slack = (start + end) / 2, NEAR_MS
+                k = place(middle)
+            if not final:
+                while k and when is not None and when < lines[k]["start_ms"]:
+                    k -= 1
+                first[k] = when if first[k] is None else first[k]
+            for n, piece in enumerate(re.findall(r"\s*\S+", text) if final else ()):
+                if said and not n and end is not None and not piece[0].isspace():          # the rest of a word
+                    said[-1][0] += piece
+                    said[-1][3] = when
+                else:
+                    said.append([piece, middle, slack, when])
+    said.sort(key=lambda w: w[1])
+    edges = [0, *cuts([(w[0], w[1], w[2]) for w in said], lines, borders), len(said)]
+    out = []
     after = lambda when, ms: None if when is None else max(0, when - ms)          # an answer for a finished call has no seconds
-    return [{"id": l["id"], "text": " ".join("".join(t).split()), "first_ms": after(f, l["start_ms"]), "settled_ms": after(s, l["end_ms"])} for l, t, f, s in zip(lines, texts, first, settled)]
+    for k, l in enumerate(lines):
+        mine = said[edges[k]: edges[k + 1]]
+        if times := [w[3] for w in mine if w[3] is not None]:
+            settled[k] = max(times)
+            first[k] = min(times) if first[k] is None else min(first[k], min(times))
+        out.append({"id": l["id"], "text": " ".join("".join(w[0] for w in mine).split()), "first_ms": after(first[k], l["start_ms"]), "settled_ms": after(settled[k], l["end_ms"])})
+    return out
 
 
 # ---------------------------------------------------------------- a run
@@ -487,7 +562,8 @@ def before_the_next(name: str, e: type[Engine], call: dict) -> float:
 
 def cost(e: type[Engine], call: dict) -> float:
     """The whole time a stream is open: the pauses, the silence at the end and 5 seconds for the beginning and the closing."""
-    return e.usd * (call["ms"] + 5000) / 3_600_000
+    ask = call.get("ask", {})                       # two channels are two calls, and telling speakers apart costs a little more
+    return (e.usd + 0.02 * ("speakers" in ask) + 0.05 * ("list" in ask)) * ask.get("channels", 1) * (call["ms"] + 5000) / 3_600_000
 
 
 def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = "") -> int:
@@ -497,6 +573,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
     ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
+    ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--speed", type=float, default=1.0, help="for a pretend engine only")
     ap.add_argument("--usd", type=float, default=0.0, help="what this run may cost at most")
@@ -517,6 +594,8 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     out = a.answers / (a.engine + (f"-{a.choice}" if a.choice else ""))
     calls = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(a.calls.glob("*.json"))]
     calls = [c for c in calls if (not a.talks or c["talk"] in a.talks) and (not kind.talks or c["talk"] in kind.talks) and not (out / f"{c['call']}.json").exists()]
+    if a.each_talk:
+        calls = [c for c in calls if int(c["call"][len(c["talk"]) + 1:].split("-")[0]) < a.each_talk]
     calls = calls[:a.most] if a.most else calls
     print(f"{a.engine}: {len(calls)} calls to ask, {sum(c['ms'] for c in calls) / 60000:.1f} minutes, US${sum(cost(kind, c) for c in calls):.2f}", flush=True)
     if a.plan or not calls:
@@ -537,6 +616,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
                 state["next"] = time.monotonic() + wait + (0 if a.url else before_the_next(a.engine, kind, call))
             time.sleep(wait)
             e = kind(call["talk"], a.choice)
+            e.wanted = call.get("ask", {})
             try:
                 wav = a.calls / f"{call['call']}.wav"
                 kept = e.ask(url, key, wav) if hasattr(e, "ask") else hear(e, url, key, samples(wav, e.rate), call["lines"], a.speed)

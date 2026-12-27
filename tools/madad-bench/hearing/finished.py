@@ -97,7 +97,7 @@ class AssemblyAI37(Finished):
         there = send("POST", f"{url}/v2/upload", {**head, "Content-Type": "application/octet-stream"}, wav.read_bytes()).get("upload_url")
         if not there:
             raise Failed("vendor_error")
-        body = {"audio_url": there, "speech_models": [self.model], **self.language(), "punctuate": True, "format_text": True, "disfluencies": False}
+        body = {"audio_url": there, "speech_models": [self.model], **self.language(), "punctuate": True, "format_text": True, "disfluencies": False, **self.more()}
         job = send("POST", f"{url}/v2/transcript", {**head, "Content-Type": "application/json"}, json.dumps(body).encode())["id"]
         until = time.monotonic() + PATIENCE_S
         try:
@@ -113,8 +113,15 @@ class AssemblyAI37(Finished):
             raise Failed("another_model")            # it may quietly take another one, and then the table would be wrong
         return [[None, {k: m.get(k) for k in ("speech_model_used", "language_code", "audio_duration", "words")}]]
 
+    def more(self) -> dict:
+        """Channels, speakers and the list of names, in the words of the app's server."""
+        many = self.wanted.get("speakers", 0)
+        return {**({"multichannel": True} if self.wanted.get("channels", 1) > 1 else {}), **({"keyterms_prompt": self.wanted["list"]} if self.wanted.get("list") else {}),
+                **({"speaker_labels": True, **({"speakers_expected": 2} if many == 2 else {"speaker_options": {"min_speakers_expected": 3}})} if many else {})}
+
     def language(self) -> dict:
-        return {"language_code": self.lang}
+        """A customer who chose Arabic or Urdu gets English with it. choice: "one" names only the language."""
+        return {"language_codes": live.both(self.lang)} if self.lang != "en" and "one" not in self.choice else {"language_code": self.lang}
 
     def words(self, m: dict) -> list[tuple[str, float, float]]:
         return [(w["text"], w["start"], w["end"]) for w in m.get("words") or []]
@@ -128,9 +135,6 @@ class AssemblyAI35(AssemblyAI37):
 class AssemblyAI2(AssemblyAI37):
     """What the server of the app asks this maker for today when a customer chose Arabic or Urdu: two languages, one of them English."""
     usd, model = 0.15, "universal-2"
-
-    def language(self) -> dict:
-        return {"language_codes": live.both(self.lang)} if self.lang != "en" else super().language()
 
 
 class Mai25(Finished):

@@ -219,6 +219,38 @@ class Live(unittest.TestCase):
         got = live.by_sentence(live.AssemblyAI("en"), kept, LINES)
         self.assertEqual((got[0]["text"], got[0]["first_ms"], got[0]["settled_ms"], got[1]["first_ms"]), ("", 400, None, None))
 
+    CUT = [{"id": "a", "start_ms": 500, "end_ms": 2600, "text": "We leave tomorrow and arrive at half past ten."}, {"id": "b", "start_ms": 4400, "end_ms": 6500, "text": "After fifteen months the rent goes up."},
+           {"id": "c", "start_ms": 8000, "end_ms": 9000, "text": "He never paid."}]
+
+    def cut(self, *turns):
+        """turns: (arrives, [(word, start, end)]). What each sentence gets, and when it was settled."""
+        kept = [[at, {"type": "Turn", "turn_order": k, "end_of_turn": True, "words": [{"text": w, "start": a, "end": b} for w, a, b in words]}] for k, (at, words) in enumerate(turns)]
+        return live.by_sentence(live.AssemblyAI("en"), kept, self.CUT)
+
+    @staticmethod
+    def even(text, start, end):
+        """AssemblyAI spreads the words of a turn evenly over it, whatever pause was in it."""
+        step = (end - start) / len(text.split())
+        return [(w, round(start + k * step), round(start + (k + 1) * step)) for k, w in enumerate(text.split())]
+
+    def test_a_word_goes_to_the_sentence_it_fits_and_not_to_the_neighbour(self):
+        got = self.cut((9900, self.even("We leave tomorrow and arrive at half past 10. After 15 months the rent goes up. He", 500, 7300)), (11000, self.even("never paid.", 8000, 9000)))
+        self.assertEqual([g["text"] for g in got], ["We leave tomorrow and arrive at half past 10.", "After 15 months the rent goes up.", "He never paid."])
+        got = self.cut((3300, self.even("We leave tomorrow and arrive at half past ten.", 500, 2600)), (7100, self.even("After 15 months the rent goes up.", 3300, 6500)), (9900, self.even("He never paid.", 8000, 9000)))
+        self.assertEqual([(g["text"], g["settled_ms"]) for g in got], [("We leave tomorrow and arrive at half past ten.", 700), ("After 15 months the rent goes up.", 600), ("He never paid.", 900)])
+
+    def test_the_cut_hides_no_mistake(self):
+        """Every word stays on the screen, in its order, also one that nobody said, and a sentence that was not heard gets nothing of the next one's."""
+        got = self.cut((3300, self.even("We leave tomorrow and arrive at half past two. Really.", 500, 2600)), (9900, self.even("He never paid.", 8000, 9000)))
+        self.assertEqual([g["text"] for g in got], ["We leave tomorrow and arrive at half past two. Really.", "", "He never paid."])
+        got = self.cut((9900, self.even("He never paid.", 500, 1500)))
+        self.assertEqual([g["text"] for g in got], ["He never paid.", "", ""])         # far from its place it is not looked for
+
+    def test_a_first_word_is_never_there_before_its_sentence(self):
+        grey = [[2500, {"type": "Turn", "turn_order": 0, "end_of_turn": False, "words": [{"text": "ten", "start": 3700, "end": 3900}]}], [5000, {"type": "Turn", "turn_order": 1, "end_of_turn": False, "words": [{"text": "After", "start": 4400, "end": 4600}]}]]
+        got = live.by_sentence(live.AssemblyAI("en"), grey, self.CUT)
+        self.assertEqual([g["first_ms"] for g in got], [2000, 600, None])
+
 
 if __name__ == "__main__":
     unittest.main()
