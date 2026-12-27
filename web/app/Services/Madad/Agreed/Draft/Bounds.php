@@ -40,10 +40,12 @@ final class Bounds
         'ur' => ['within' => [null, '/^\s*(?:کے\s+)?(?:اندر|میں)(?!\p{L})/u'], 'after' => [null, '/^\s*(?:کے\s+)?بعد(?!\p{L})/u'], 'before' => [null, '/^\s*(?:پہلے|قبل)(?!\p{L})/u']],
     ];
 
-    /** Before and after, wherever they stand. An Urdu پہلے alone is also "first". */
-    private const BEFORE = ['en' => '/\bbefore\b/ui', 'ar' => '/(?<!\p{L})[وف]?قبل(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|مہینے)\s+(?:پہلے|قبل)(?!\p{L})/u'];
-
-    private const AFTER = ['en' => '/\bafter\b/ui', 'ar' => '/(?<!\p{L})[وف]?بعد(?!\p{L})/u', 'ur' => '/(?<!\p{L})بعد(?!\p{L})/u'];
+    /** Before, after and within, wherever they stand and whatever is counted: "after a week", "before delivery". An Urdu پہلے alone is also "first". */
+    private const SIDES = [
+        'en' => ['/\b(?:before|prior to|ahead of)\b/ui', '/\b(?:after|later)\b/ui', '/\b(?:within|during|inside of)\b|\bin\s+(?:the\s+next\s+)?(?:\p{Nd}+|an?|one|two|three|few)\s+(?:hour|day|week|month|year)s?\b/ui'],
+        'ar' => ['/(?<!\p{L})[وف]?قبل(?:ها?|هم)?(?!\p{L})/u', '/(?<!\p{L})[وف]?بعد(?:ها?|هم|ين)?(?!\p{L})/u', '/(?<!\p{L})[وف]?(?:خلال|غضون|ظرف|ضمن|أثناء)(?!\p{L})|(?<!\p{L})في\s+(?:\p{Nd}+\s+(?:ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|شهور|[أا]شهر|سن)|(?:ساعة|[أا]سبوع|شهر|سنة|يومين|ساعتين|[أا]سبوعين|شهرين|سنتين)(?!\p{L}))/u'],
+        'ur' => ['/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|ہفتہ|مہینے|مہینہ|ماہ|سال)\s+(?:پہلے|قبل)(?!\p{L})/u', '/(?<!\p{L})بعد(?!\p{L})/u', '/(?<!\p{L})(?:اندر|دوران)(?!\p{L})|(?<!\p{L})(?:\p{Nd}+|ایک|دو|تین)\s+(?:گھنٹ|دن|ہفت|مہین|ماہ|سال)\p{L}*\s+میں(?!\p{L})(?!\s+\p{Nd})/u'],
+    ];
 
     private const LEAST = ['en' => '/\b(?:at least|minimum|min|more than|over(?=\s*\p{Nd})|or more|(?:start(?:s|ing)?|from) (?:from|at)(?=\s*(?:\p{L}+\s*)?\p{Nd}))(?!\p{L})/ui',
         'ar' => '/(?<!\p{L})(?:(?:على|ع)\s*ال[أا]قل|[أا]قل شيء?|(?:[كب]|ال)?حد\s*(?:ال)?[أا]دنى|الحد الأدنى|[أا]كثر من|فوق(?=\s*\p{Nd})|[أا]و [أا]كثر|و[أا]كثر|[وال]{0,3}[يتن]?بد[أاءئ]\p{M}*ا?\s+من(?=\s*\p{Nd}))(?!\p{L})/u',
@@ -56,15 +58,20 @@ final class Bounds
     /** Whether two texts set other limits. Where they do not have the same numbers and days for the reader, it says so itself. */
     public static function differ(string $first, string $firstLang, string $second, string $secondLang): bool
     {
-        $sides = static fn (string $text, string $lang): array => array_map(static fn (array $words): bool => preg_match($words[$lang] ?? $words['en'], $text) === 1, [self::BEFORE, self::AFTER]);
-        [$before, $after] = [$sides($first, $firstLang), $sides($second, $secondLang)];
-        if ($before[0] !== $before[1] && $before === array_reverse($after)) {
-            return true;
-        }
+        [$sides, $others] = [self::sides($first, $firstLang), self::sides($second, $secondLang)];
         [$one, $other] = [self::facts($first, $firstLang), self::facts($second, $secondLang)];
         $isStart = preg_match(self::STARTS, $first."\n".$second) === 1;
+        [$bounds, $itsBounds] = [self::of($one, $first, $firstLang, $isStart), self::of($other, $second, $secondLang, $isStart)];
+        // "By 5 pm" is "قبل الساعة 5" too: both set the same end.
+        $isEnd = $bounds === $itsBounds && in_array('most', $bounds, true);
 
-        return count($one) === count($other) && self::of($one, $first, $firstLang, $isStart) !== self::of($other, $second, $secondLang, $isStart);
+        return $sides[1] !== $others[1] || $sides[2] !== $others[2] || ($sides[0] !== $others[0] && ! $isEnd) || (count($one) === count($other) && $bounds !== $itsBounds);
+    }
+
+    /** @return list<bool> whether a text says before, after and within */
+    private static function sides(string $text, string $lang): array
+    {
+        return array_map(static fn (string $words): bool => preg_match($words, $text) === 1, self::SIDES[$lang] ?? self::SIDES['en']);
     }
 
     /** @return list<Fact> */

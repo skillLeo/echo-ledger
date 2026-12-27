@@ -312,7 +312,7 @@ final class Press
         if ($new === [] && count($words) === count($was)) {
             return $was;
         }
-        $words = $new === [] || isset($both[$field]) ? $words : $new;
+        $words = $new === [] || isset($both[$field]) || count($was) < 2 ? $words : $new;
         if (TwoLanguages::inLine([], $words, $check->names()) !== []) {
             throw new CannotCheck('languages', $field);
         }

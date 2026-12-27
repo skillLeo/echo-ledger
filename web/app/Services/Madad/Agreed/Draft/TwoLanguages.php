@@ -45,6 +45,9 @@ final class TwoLanguages
         ],
     ];
 
+    /** "Unlimited changes" and "no changes" have one "not" each. As [plain] leaves the words. */
+    private const UNLIMITED = '/\b(?:not limited|no limits?|without (?:a )?limits?|limitless)\b|(?<!\p{L})(?:(?:غير|لا|بدون)\s+(?:ال)?محدود|نہیں\s+(?:محدود|لی?می?ٹڈ)|(?:حد|لمٹ) کے بغیر)/ui';
+
     private const ONLY = ['en' => '/\b(?:only|solely)\b/i', 'ar' => '/(?<!\p{L})(?:فقط|حصرًا|حصرا)(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:صرف|فقط|محض)(?!\p{L})/u'];
 
     /** These can say "only", and "but" or "now" as well. */
@@ -157,6 +160,12 @@ final class TwoLanguages
         }
         if ($often !== $otherOften) {
             $different[] = 'per';
+        }
+        if (preg_match(self::UNLIMITED, $first) !== preg_match(self::UNLIMITED, $second)) {
+            $different[] = 'limit';
+        }
+        if (HowOften::isOtherLength($first, $firstLang, $second, $secondLang)) {
+            $different[] = 'duration';
         }
         if (Bounds::differ($first, $firstLang, $second, $secondLang)) {
             $different[] = 'limit';

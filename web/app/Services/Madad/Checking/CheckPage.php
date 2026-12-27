@@ -660,9 +660,15 @@ final class CheckPage
             $may ? $turn->release() : null;
         }
 
-        $written = array_map(static fn (array $words, string $field): string => (string) array_find_key($words, static fn (string $text, string $lang): bool => $text !== Said::squeezed(is_string($typed[$field][$lang] ?? null) ? $typed[$field][$lang] : '')), $both, array_keys($both));
+        $written = [];
+        foreach ($both as $field => $words) {
+            $isTyped = static fn (string $text, string $lang): bool => $text === Said::squeezed(is_string($typed[$field][$lang] ?? null) ? $typed[$field][$lang] : '');
+            // What stayed as it was is the owner's own only when they typed it before.
+            $isOwn = fn (string $lang): bool => $line !== null && ($line['mine'] || isset($this->work['lines'][$line['id']][$field])) && ($line['written'][$field] ?? '') !== $lang;
+            $written[$field] = (string) array_find_key($words, static fn (string $text, string $lang): bool => ! $isTyped($text, $lang) || ($text === Said::squeezed($was[$field][$lang] ?? '') && ! $isOwn($lang)));
+        }
 
-        return [[...$typed, ...$both], array_combine(array_keys($both), $written)];
+        return [[...$typed, ...$both], $written];
     }
 
     /** The owner says once how the pages speak to this person. It changes no line. */

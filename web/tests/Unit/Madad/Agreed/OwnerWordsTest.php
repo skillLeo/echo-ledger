@@ -180,6 +180,8 @@ it('writes the other language of a line that has only one, when it is saved once
     $writer = new OwnersPretendWriter([['text' => 'إرسال 12 صورة']]);
 
     expect(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => ''], ['en' => 'Sends 12 photos']))->toBe(['text' => ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة']])
+        // Who writes the missing language beside the other one wants both as they are typed, and pays for nothing.
+        ->and(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة'], ['en' => 'Sends 12 photos']))->toBe([])
         // Who takes one language away wants the other one alone.
         ->and(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => ''], ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة']))->toBe([])->and($writer->asked)->toHaveCount(1);
 });

@@ -101,6 +101,9 @@ final class OwnerWords
             $to = $languages[0] === $from ? $languages[1] : $languages[0];
             $text = Said::squeezed($new[$from]);
             $old = $was[$field] ?? [];
+            if (count($old) === 1 && is_string($typed[$field][$to] ?? null) && trim($typed[$field][$to]) !== '') {
+                continue; // The owner wrote the missing language beside their other words: both are theirs, and Press holds them against each other.
+            }
             // One language was put right, and now both say the same: the other one stays as it is.
             if (count($old) === 2 && TwoLanguages::differ($old[$from], $from, $old[$to], $to, $people) !== [] && TwoLanguages::differ($text, $from, $old[$to], $to, $people) === []) {
                 $both[$field] = [$from => $text, $to => $old[$to]];

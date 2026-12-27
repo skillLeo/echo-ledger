@@ -260,6 +260,33 @@ it('asks once how to speak to a person, keeps it for them, and holds a line that
     expect(twoLanguagesCheck($another)->asksHowToSpeak())->toBeTrue();
 });
 
+it('keeps the first language when the owner writes the missing one beside it', function () {
+    $w = twoLanguagesWorld();
+    $this->other->says = ['إرسال 12 صورة للمحل' => ['Sending 12 pictures for the store']];
+    $save = fn (string $en, string $ar) => checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => $en, 'ar' => $ar], 'date' => '2027-01-05']);
+    $this->other->fails = [new NotRead('busy', later: true)];
+    $save('Sends 12 photos of the shop', 'إرسال الصور')->assertStatus(303);
+    expect(checkDid($w)['lines']['l1']['text'])->toBe(['en' => 'Sends 12 photos of the shop']);
+
+    // Another number is not taken, and nothing of the owner's is lost for it.
+    $save('Sends 12 photos of the shop', 'إرسال 20 صورة للمحل')->assertStatus(422)->assertSee('The two languages do not say the same.');
+    expect(checkDid($w)['lines']['l1']['text'])->toBe(['en' => 'Sends 12 photos of the shop']);
+    $save('Sends 12 photos of the shop', 'إرسال 12 صورة للمحل')->assertStatus(303);
+    expect(checkDid($w)['lines']['l1']['text'])->toEqual(['en' => 'Sends 12 photos of the shop', 'ar' => 'إرسال 12 صورة للمحل'])->and(checkDid($w)['lines']['l1'])->not->toHaveKey('written')
+        ->and($this->other->asked)->toBe(1);
+});
+
+it('still asks how to speak to the person when the owner put only the other language right', function () {
+    $w = twoLanguagesWorld(['text' => ['en' => 'You send 20 photos', 'ur' => 'آپ 12 تصاویر بھیجیں گی'], 'who' => 'them'], 'en,ur');
+    $save = fn () => checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'You send 12 photos', 'ur' => 'آپ 12 تصاویر بھیجیں گی'], 'date' => '2027-01-05']);
+    $save()->assertStatus(422);
+    expect(twoLanguagesCheck($w)->page())->toBeNull();
+
+    checkPress($w, 'speak', '', ['as' => HeOrShe::HER])->assertStatus(303);
+    $save()->assertStatus(303);
+    expect(checkDid($w)['lines']['l1']['written'])->toBe(['text' => 'ur'])->and(twoLanguagesCheck($w)->page())->not->toBeNull()->and($this->other->asked)->toBe(0);
+});
+
 it('asks again when words that were written for one person are to go to another one', function () {
     $w = twoLanguagesWorld(['text' => ['en' => 'You send the photos', 'ur' => 'تصاویر آپ کی طرف سے'], 'who' => 'them'], 'en,ur');
     checkPress($w, 'speak', '', ['as' => HeOrShe::HER])->assertStatus(303);

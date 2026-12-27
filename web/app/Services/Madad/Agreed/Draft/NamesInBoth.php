@@ -35,6 +35,9 @@ final class NamesInBoth
 
     private const TO_SOMETHING = '/^(?:the|an?|his|her|our|your|my|their|its?|them|us|you|me|all|every|\p{Nd}+)$/u';
 
+    /** Words of the grammar itself: "We will send", "Two visits a week". No language has more of them. */
+    private const NOBODY = '/^(?:we|you|they|this|that|these|those|there|here|which|what|when|where|how|then|and|or|but|if|not|no|all|both|some|any|every|only|also|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$/';
+
     /** Who does it without a name. */
     private const SOMEBODY = ['he', 'she', 'it', 'who', 'client', 'customer', 'buyer', 'seller', 'supplier', 'owner', 'tenant', 'landlord', 'worker', 'driver', 'technician', 'designer', 'developer', 'manager', 'accountant', 'lawyer', 'doctor', 'teacher', 'team', 'company', 'firm', 'shop', 'store', 'office', 'factory', 'bank', 'everybody', 'everyone', 'somebody', 'someone', 'nobody', 'each', 'one', 'brother', 'sister', 'father', 'mother', 'son', 'daughter', 'wife', 'husband', 'friend', 'partner'];
 
@@ -106,7 +109,7 @@ final class NamesInBoth
             }
             $isFirst = $at === 0 || preg_match('/[.!?:;،۔؟؛\n]/u', $word->gap) === 1;
             // "Sanjay sends the photos": who does something is somebody, also at the beginning.
-            $isWho = $lang === 'en' && self::isDoing($words, $at + 1) && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! in_array($word->word, self::SOMEBODY, true);
+            $isWho = $lang === 'en' && self::isDoing($words, $at + 1) && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! in_array($word->word, self::SOMEBODY, true) && preg_match(self::NOBODY, mb_strtolower($word->text)) !== 1;
             $isShort = preg_match(self::SHORT, $word->text) === 1;
             $isName = match (true) {
                 preg_match('/^\p{L}/u', $word->text) !== 1 || in_array($word->word, self::NO_NAME, true) => false,

@@ -37,10 +37,76 @@ it('finds every planted difference in 500 lines and holds back no right one', fu
         ->and(array_keys($planted, 0, true))->toBe([]); // each kind was really planted
 })->with([['ar', 'en'], ['ur', 'en'], ['ar', 'ur']]);
 
+it('tells every meaning of a group from every other one, in all three languages', function (array $meanings) {
+    $wrong = [];
+    foreach ($meanings as $name => $says) {
+        foreach ($meanings as $other => $its) {
+            foreach ([['en', 'ar'], ['en', 'ur'], ['ar', 'ur']] as [$first, $second]) {
+                foreach ([[$says[$first], $first, $its[$second], $second], [$its[$second], $second, $says[$first], $first]] as $pair) {
+                    (TwoLanguages::differ(...$pair) === []) === ($name === $other) ?: $wrong[] = "{$name}/{$other}: {$pair[0]} | {$pair[2]}";
+                }
+            }
+        }
+    }
+
+    expect($wrong)->toBe([]);
+})->with([
+    'an hour' => [[
+        'at' => ['en' => 'Open at 5 pm', 'ar' => 'مفتوح الساعة 5 مساءً', 'ur' => 'شام 5 بجے کھلا'],
+        'until' => ['en' => 'Open until 5 pm', 'ar' => 'مفتوح حتى الساعة 5 مساءً', 'ur' => 'شام 5 بجے تک کھلا'],
+        'from' => ['en' => 'Open from 5 pm', 'ar' => 'مفتوح من الساعة 5 مساءً', 'ur' => 'شام 5 بجے سے کھلا'],
+    ]],
+    'a weekday' => [[
+        'on' => ['en' => 'The photos on Friday', 'ar' => 'الصور يوم الجمعة', 'ur' => 'تصاویر جمعہ کے دن'],
+        'by' => ['en' => 'The photos by Friday', 'ar' => 'الصور بحلول يوم الجمعة', 'ur' => 'تصاویر جمعہ تک'],
+        'after' => ['en' => 'The photos after Friday', 'ar' => 'الصور بعد يوم الجمعة', 'ur' => 'تصاویر جمعہ کے بعد'],
+    ]],
+    'something that happens' => [[
+        'on' => ['en' => 'Payment on delivery', 'ar' => 'الدفع عند التسليم', 'ur' => 'ڈیلیوری پر ادائیگی'],
+        'before' => ['en' => 'Payment before delivery', 'ar' => 'الدفع قبل التسليم', 'ur' => 'ڈیلیوری سے پہلے ادائیگی'],
+        'after' => ['en' => 'Payment after delivery', 'ar' => 'الدفع بعد التسليم', 'ur' => 'ڈیلیوری کے بعد ادائیگی'],
+    ]],
+    'a length of time' => [[
+        '30 days' => ['en' => 'Warranty of 30 days', 'ar' => 'ضمان 30 يومًا', 'ur' => '30 دن کی وارنٹی'],
+        'within 30 days' => ['en' => 'Warranty within 30 days', 'ar' => 'ضمان خلال 30 يومًا', 'ur' => '30 دن کے اندر وارنٹی'],
+        'after 30 days' => ['en' => 'Warranty after 30 days', 'ar' => 'ضمان بعد 30 يومًا', 'ur' => '30 دن بعد وارنٹی'],
+        'within a week' => ['en' => 'Warranty within a week', 'ar' => 'ضمان خلال أسبوع', 'ur' => 'ایک ہفتے کے اندر وارنٹی'],
+        'after a week' => ['en' => 'Warranty after a week', 'ar' => 'ضمان بعد أسبوع', 'ur' => 'ایک ہفتے بعد وارنٹی'],
+        'within a month' => ['en' => 'Warranty within a month', 'ar' => 'ضمان خلال شهر', 'ur' => 'ایک مہینے کے اندر وارنٹی'],
+        'after a month' => ['en' => 'Warranty after a month', 'ar' => 'ضمان بعد شهر', 'ur' => 'ایک مہینے بعد وارنٹی'],
+        'within a year' => ['en' => 'Warranty within a year', 'ar' => 'ضمان خلال سنة', 'ur' => 'ایک سال کے اندر وارنٹی'],
+        'after two months' => ['en' => 'Warranty after 2 months', 'ar' => 'ضمان بعد شهرين', 'ur' => '2 مہینے بعد وارنٹی'],
+        'within two months' => ['en' => 'Warranty within 2 months', 'ar' => 'ضمان خلال شهرين', 'ur' => '2 مہینوں کے اندر وارنٹی'],
+    ]],
+    'how often' => [[
+        'once' => ['en' => '3 visits', 'ar' => '3 زيارات', 'ur' => '3 وزٹ'],
+        'a day' => ['en' => '3 visits a day', 'ar' => '3 زيارات في اليوم', 'ur' => 'دن میں 3 وزٹ'],
+        'a week' => ['en' => '3 visits a week', 'ar' => '3 زيارات في الأسبوع', 'ur' => 'ہفتے میں 3 وزٹ'],
+        'a month' => ['en' => '3 visits a month', 'ar' => '3 زيارات في الشهر', 'ur' => 'مہینے میں 3 وزٹ'],
+        'a year' => ['en' => '3 visits a year', 'ar' => '3 زيارات في السنة', 'ur' => 'سال میں 3 وزٹ'],
+    ]],
+    'how many' => [[
+        '5' => ['en' => '5 changes', 'ar' => '5 تعديلات', 'ur' => '5 تبدیلیاں'],
+        'at least 5' => ['en' => 'At least 5 changes', 'ar' => '5 تعديلات على الأقل', 'ur' => 'کم از کم 5 تبدیلیاں'],
+        'at most 5' => ['en' => 'At most 5 changes', 'ar' => '5 تعديلات على الأكثر', 'ur' => 'زیادہ سے زیادہ 5 تبدیلیاں'],
+        'about 5' => ['en' => 'About 5 changes', 'ar' => 'حوالي 5 تعديلات', 'ur' => 'تقریباً 5 تبدیلیاں'],
+        'only 5' => ['en' => 'Only 5 changes', 'ar' => '5 تعديلات فقط', 'ur' => 'صرف 5 تبدیلیاں'],
+        'no changes' => ['en' => 'No changes', 'ar' => 'بدون تعديلات', 'ur' => 'کوئی تبدیلی نہیں'],
+        'unlimited' => ['en' => 'Unlimited changes', 'ar' => 'تعديلات غير محدودة', 'ur' => 'لامحدود تبدیلیاں'],
+        'limited' => ['en' => 'Limited changes', 'ar' => 'تعديلات محدودة', 'ur' => 'محدود تبدیلیاں'],
+    ]],
+    'yes and no' => [[
+        'in' => ['en' => 'Hosting is included', 'ar' => 'الاستضافة مشمولة', 'ur' => 'ہوسٹنگ شامل ہے'],
+        'not in' => ['en' => 'Hosting is not included', 'ar' => 'الاستضافة غير مشمولة', 'ur' => 'ہوسٹنگ شامل نہیں'],
+        'maybe in' => ['en' => 'Hosting is maybe included', 'ar' => 'ربما الاستضافة مشمولة', 'ur' => 'ہوسٹنگ شاید شامل ہے'],
+        'in if' => ['en' => 'Hosting is included if we agree', 'ar' => 'الاستضافة مشمولة إذا اتفقنا', 'ur' => 'اگر ہم متفق ہوں تو ہوسٹنگ شامل ہے'],
+    ]],
+]);
+
 it('holds back who does something when nobody knows the word, and never a thing or a client', function () {
     // It could be a name, so the owner looks at it. No list of all trades: a name that is lost would be worse.
     expect(TwoLanguages::differ('Contractor pays the fees', 'en', 'المقاول يدفع الرسوم', 'ar'))->toBe(['name']);
-    foreach (['Client pays the fees' => 'العميل يدفع الرسوم', 'Price includes the hosting' => 'السعر يشمل الاستضافة', 'Phone calls' => 'مكالمات هاتفية', 'Logo designs' => 'تصاميم الشعار', 'Kitchen tiles' => 'بلاط المطبخ', 'Work will start on Sunday' => 'يبدأ العمل يوم الأحد'] as $en => $ar) {
+    foreach (['Client pays the fees' => 'العميل يدفع الرسوم', 'Price includes the hosting' => 'السعر يشمل الاستضافة', 'Phone calls' => 'مكالمات هاتفية', 'Logo designs' => 'تصاميم الشعار', 'Kitchen tiles' => 'بلاط المطبخ', 'Work will start on Sunday' => 'يبدأ العمل يوم الأحد', 'We will send the files' => 'سنرسل الملفات', 'You can cancel the order' => 'يمكنكم إلغاء الطلب', 'Two visits a week' => 'زيارتان في الأسبوع'] as $en => $ar) {
         expect(TwoLanguages::differ($en, 'en', $ar, 'ar'))->toBe([], $en);
     }
 });
