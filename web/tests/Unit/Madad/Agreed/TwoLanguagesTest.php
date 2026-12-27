@@ -16,12 +16,12 @@ require_once __DIR__.'/Support/two_language_lines.php';
 it('finds every planted difference in 500 lines and holds back no right one', function (string $first, string $second) {
     $dice = new Randomizer(new Xoshiro256StarStar(20270105));
     $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited', 'within', 'often', 'refund', 'times'];
-    [$held, $missed, $planted] = [[], [], array_fill_keys(PLANTED, 0)];
+    [$held, $missed, $planted] = [[], [], array_fill_keys(PLANTED_KINDS, 0)];
     for ($i = 0; $i < 500; $i++) {
         $line = lineOfPage($dice, $kinds[$i % count($kinds)]);
         $right = [shownLine($line, $first), shownLine($line, $second, marks: $i % 2 === 1)];
         TwoLanguages::differ($right[0], $first, $right[1], $second) === [] ?: $held[] = implode(' | ', $right);
-        foreach (PLANTED as $what) {
+        foreach (PLANTED_KINDS as $what) {
             foreach ([[$first, $second, $right[0]], [$second, $first, $right[1]]] as [$stays, $changes, $text]) {
                 $wrong = plantedLine($line, $what, $changes);
                 if ($wrong !== null) {

@@ -13,7 +13,7 @@ use Random\Randomizer;
 */
 
 /** The other money, day, number and name that a planted line gets. */
-const PLANTED = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'limit left out', 'from and until', 'until left out', 'limited', 'within and after', 'within left out', 'week and month', 'refundable', 'once and twice', 'turned digits'];
+const PLANTED_KINDS = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'limit left out', 'from and until', 'until left out', 'limited', 'within and after', 'within left out', 'week and month', 'refundable', 'once and twice', 'turned digits'];
 
 const PEOPLE_OF_LINES = [
     ['en' => 'Khalid', 'ar' => 'خالد', 'ur' => 'خالد'], ['en' => 'Hamdan', 'ar' => 'حمدان', 'ur' => 'حمدان'], ['en' => 'Fatima', 'ar' => 'فاطمة', 'ur' => 'فاطمہ'],
