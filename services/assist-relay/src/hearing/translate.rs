@@ -161,15 +161,18 @@ impl Choice {
     fn known(&self) -> Option<&'static str> {
         MODELS.into_iter().find(|model| *model == self.model)
     }
-
 }
 
 /// The question for Anthropic: what the model is told, and what it is asked.
-fn body(model: &str, effort: &str, (told, asked): &(String, String), most_tokens: u32) -> String {
+fn body(model: &str, effort: &str, (told, asked): &(String, String), most_tokens: u32, is_kept: bool) -> String {
+    let mut told = json!({"type": "text", "text": told});
+    if is_kept {
+        told["cache_control"] = json!({"type": "ephemeral"});
+    }
     json!({
         "model": model,
         "output_config": {"effort": effort},
-        "system": [{"type": "text", "text": told}],
+        "system": [told],
         "messages": [{"role": "user", "content": [{"type": "text", "text": asked}]}],
         "max_tokens": most_tokens,
     })
@@ -194,11 +197,13 @@ struct Block {
     text: String,
 }
 
-/// A question asks for no cache, so nothing of it is written to one or read from one.
+/// `input_tokens` counts neither what was written to the cache nor what was read from it. Only the question about every line asks for one.
 #[derive(Deserialize)]
 struct Tokens {
     input_tokens: u32,
     output_tokens: u32,
+    cache_creation_input_tokens: Option<u32>,
+    cache_read_input_tokens: Option<u32>,
 }
 
 impl Reply {
@@ -206,6 +211,8 @@ impl Reply {
         self.usage.as_ref().map(|tokens| Usage {
             input_tokens: tokens.input_tokens,
             output_tokens: tokens.output_tokens,
+            cache_write_tokens: tokens.cache_creation_input_tokens.unwrap_or(0),
+            cached_input_tokens: tokens.cache_read_input_tokens.unwrap_or(0),
             ..Usage::default()
         })
     }
@@ -877,7 +884,7 @@ impl Translations {
             .names(names)
             .keep(&keep);
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
-        let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens);
+        let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
         self.leave((To::Doubtful, Way::Anthropic), model, from, body, output_tokens, in_time)
     }
@@ -896,7 +903,7 @@ impl Translations {
         let (body, output_tokens) = match way {
             Way::Anthropic => {
                 let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
-                (body(model, EFFORTS[0], &question, output_tokens), output_tokens)
+                (body(model, EFFORTS[0], &question, output_tokens, true), output_tokens)
             }
             Way::Openai => {
                 let output_tokens = room_for(&job.text);
@@ -939,7 +946,11 @@ impl Translations {
             way,
             model,
             language: row_of(from, false),
-            most: used(upper_tokens(&body)),
+            most: match (to, way) {
+                // All of it may be written to the cache, and that costs more than reading it.
+                (To::EveryLine, Way::Anthropic) => Usage { cache_write_tokens: upper_tokens(&body), ..used(0) },
+                _ => used(upper_tokens(&body)),
+            },
             guess: used(estimate_tokens(&body)),
             body: body.into(),
             until,

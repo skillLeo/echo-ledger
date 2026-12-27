@@ -124,7 +124,7 @@ async fn the_other(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: String)
     let body: Value = serde_json::from_str(&raw).expect("JSON");
     inside.doubtful.lock().unwrap().push(body.clone());
     let text = in_english(line_of(body["messages"][0]["content"][0]["text"].as_str().expect("a text")));
-    json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": {"input_tokens": 300, "output_tokens": 25}}).to_string().into_response()
+    json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": {"input_tokens": 300, "cache_read_input_tokens": 700, "cache_creation_input_tokens": null, "output_tokens": 25}}).to_string().into_response()
 }
 
 async fn about(Of(inside): Of<Arc<Inside>>, Path(model): Path<String>, headers: HeaderMap) -> Response {
@@ -338,14 +338,18 @@ async fn a_model_of_the_other_company_is_asked_the_same_over_its_own_way() {
     let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<speaker>the other person</speaker>\n";
     assert_eq!(body["messages"], json!([{"role": "user", "content": [{"type": "text", "text": format!("{input}<line>\n{LINE}\n</line>")}]}]));
     assert!(body["system"][0]["text"].as_str().unwrap().starts_with("Translate one line of a live business phone call from Urdu to English."));
+    // Behind the fixed part the company may keep it: every line reads it again, for a twentieth of its price.
+    assert_eq!(body["system"].as_array().unwrap().len(), 1);
+    assert_eq!(body["system"][0]["cache_control"], json!({"type": "ephemeral"}));
     // It always thinks before it writes, and that needs room too.
     let most = body["max_tokens"].as_u64().unwrap();
     assert!((1_200..1_600).contains(&most), "{most}");
 
     let bills = call.bills.all();
     let [bill] = bills.as_slice() else { panic!("one line, one bill: {bills:?}") };
-    let one = cost_micros(RelayConfig::built_in().model(DOUBTFUL).expect("a price"), &Usage { input_tokens: 300, output_tokens: 25, ..Usage::default() });
+    let one = cost_micros(RelayConfig::built_in().model(DOUBTFUL).expect("a price"), &Usage { input_tokens: 300, cached_input_tokens: 700, output_tokens: 25, ..Usage::default() });
     assert_eq!((bill.kind, bill.model, bill.how, bill.micro_usd), ("every_line", DOUBTFUL, "measured", one));
+    assert_eq!((bill.input, bill.cached, bill.written), (300, 700, 0));
     assert_eq!((call.money.used(), call.used.every_line_so_far(), call.used.so_far()), (one, (1, one), (0, 0)));
 
     // Its connection is opened there, and again when the server names another model.
@@ -368,6 +372,27 @@ async fn a_model_of_the_other_company_is_asked_the_same_over_its_own_way() {
     call.translator.take_key(None);
     assert_eq!(call.answer(every(5, LINE)).await, Err(WhyNot::NoKey));
     assert_eq!((companies.times(), companies.doubtful()), (0, 1));
+}
+
+/// What the company may keep is the same for every line of a direction, whatever was said, by whom and about whom. A doubtful line asks
+/// for none: such lines are too rare, and its question stays what it was.
+#[tokio::test]
+async fn the_fixed_part_of_the_question_is_the_same_for_every_line() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]));
+    call.lines.ask_every_line(every(1, LINE), Some(Side::Them), &[(Side::Me, "جی بتائیں")], &[]);
+    assert!(call.next().await.answer.is_ok());
+    call.lines.ask_every_line(every(2, "ہم کل ملتے ہیں۔"), Some(Side::Me), &[(Side::Them, "سلام"), (Side::Me, LINE)], &[]);
+    assert!(call.next().await.answer.is_ok());
+    let doubtful = || Translate { every_line: false, ..every(3, "وہ پرسوں آئے گا۔") };
+    call.lines.ask(doubtful(), &[], &[]);
+    let _ = call.next().await;
+    let asked = companies.inside.doubtful.lock().unwrap().clone();
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[0]["system"], asked[1]["system"]);
+    assert_ne!(asked[0]["messages"], asked[1]["messages"]);
+    assert!(!asked[2].to_string().contains("cache_control"), "{}", asked[2]);
 }
 
 /// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.

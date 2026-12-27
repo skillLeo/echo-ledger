@@ -1273,6 +1273,9 @@ server lets a line wait, from its last word, 3000 at the most. Only then the app
 nothing better comes in time.
 
 - The question is ours (services/madad-translate/data/every_line_question.json), or the `question` that the server names in `asks`.
+  Its fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five minutes
+  (`cache_control`). It does so from 512 tokens on: ours has about 220, so today nothing is kept, and a longer one is read again for a
+  twentieth of its price. What was written and read stands in the line about its money.
 - What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
   and the names that are said in these seven. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
   to OpenAI says `store: false`.
