@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\SttProviderKey;
 use App\Services\CredentialVault;
-use App\Services\Madad\AiSteps;
 use App\Services\Madad\Engines;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Voice\ClaudeVoiceModel;
@@ -14,11 +13,7 @@ use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\Drivers\SonioxDriver;
-use GuzzleHttp\Client as Http;
 use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request as Question;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
@@ -39,16 +34,6 @@ beforeEach(function (): void {
     readingOn();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'made-up-key-of-a-test');
 });
-
-/** The real class with these answers, and what it sent. */
-function voiceClaude(array $answers): array
-{
-    $sent = new ArrayObject;
-    $stack = HandlerStack::create(new MockHandler($answers));
-    $stack->push(Middleware::history($sent));
-
-    return [new ClaudeVoiceModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $stack])), $sent];
-}
 
 /** Asks about VOICE_WORDS, and says what was paid. */
 function voiceAsk(ClaudeVoiceModel $model, ?array &$worst = null, int $ms = 60_000): array

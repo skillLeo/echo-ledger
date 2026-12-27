@@ -60,6 +60,7 @@ require_once __DIR__.'/../Connector/Support/connector_helpers.php';
 require_once __DIR__.'/../Api/Support/screen_helpers.php';
 require_once __DIR__.'/../Assist/Support/prep_helpers.php';
 require_once __DIR__.'/../Madad/Support/claude_says.php';
+require_once __DIR__.'/../Madad/Support/page_voice.php';
 require_once __DIR__.'/../Madad/Support/reading_on.php';
 
 /*
@@ -523,6 +524,8 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     foreach (range(1, 2) as $job) {
         app(ReadForFacts::class)->next($c, (int) $b['client']->workspace_id, (int) $b['bob']->id);
     }
+    // The other person speaks about Bob's page after the call: the real class is asked where they want a change.
+    $spoken = privateDoorsSpokenAbout($b);
 
     $shown = [...PrivateDoorsWire::$sent, 'the start of the call, for the app' => (string) $call->getContent()];
     foreach ($live->requests as $n => $request) {
@@ -536,6 +539,9 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         $questions["ClaudeFactModel::read {$n}"] = json_encode(json_decode((string) $request->getBody(), true), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
     $shown += $questions;
+    foreach ($spoken as $n => ['request' => $request]) {
+        $shown["ClaudeVoiceModel::point {$n}"] = json_encode(json_decode((string) $request->getBody(), true), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
 
     // Every method of every class that writes to the model was really asked: a new one gets a step above.
     $methods = [];
@@ -545,8 +551,9 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         }
     }
     // What a request will cost is counted on these words before they are sent: the same words. And the version of a
-    // question is only its name (FactPrompt::VERSION): nothing is sent for it.
-    $methods = array_unique(array_filter($methods, fn (string $method): bool => ! str_ends_with($method, '::promptText') && $method !== 'ClaudeFactModel::version'));
+    // question is only its name (FactPrompt::VERSION): nothing is sent for it. Whether anybody may be asked about a spoken
+    // message (isOpen) is looked up here too: the page asked it several times above, and one request went out.
+    $methods = array_unique(array_filter($methods, fn (string $method): bool => ! str_ends_with($method, '::promptText') && ! in_array($method, ['ClaudeFactModel::version', 'ClaudeVoiceModel::isOpen'], true)));
     $asked = array_unique(array_map(fn (string $door): string => Str::before($door, ' '), array_keys($shown)));
     expect(array_values(array_diff($methods, $asked)))->toBe([], 'A new request to the writing model: add a step above that sends it for Bob\'s project, so its words are searched.')
         ->and(count($methods))->toBeGreaterThan(10);
@@ -559,6 +566,9 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         expect($question)->not->toMatch('/4[,.]?321|never below|MARKASK/i');
     }
     expectLookedInto($shown, array_keys($questions));
+    // Of the page they speak about it gets what they see on it now, and what they said: no version before, no rule of its owner.
+    expect($spoken)->toHaveCount(1)->and($shown['ClaudeVoiceModel::point 0'])->toContain(PRIVATE_DOORS_PLANT.' website', PRIVATE_DOORS_PLANT.' the price should be 4,500')
+        ->not->toMatch('/4[,.]?321|never below|MARKASK|3[,.]?900/i');
     // A photo, a PDF or a screen goes out alone, with no word of the project beside it.
     expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|photoText|imageText|describe) /', $door) === 0));
     expectLookedInto($shown, ['AnthropicModels::stream 0']);
