@@ -233,19 +233,19 @@ async fn a_new_connection_gets_the_list_again_and_a_relay_that_knows_nothing_of_
     // A relay takes a new connection of the same call only after a second.
     app.pass(1_100).await;
     for relay in [&relay, &other] {
-        app.moves_to(relay, &with_file(1, "p_1")).await;
+        app.moves_without_a_deal(relay, &with_file(1, "p_1")).await;
         app.pass(SOON).await;
         assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
     }
     // Between two connections the name was taken back, and nobody else is named in the file: the app may not keep it.
     let (third, files) = world().await;
     files.has("p_1", json!([]));
-    app.moves_to(&third, &with_file(1, "p_1")).await;
+    app.moves_without_a_deal(&third, &with_file(1, "p_1")).await;
     app.pass(SOON).await;
     assert_eq!(told(&mut app), [of("p_1", "")]);
     // And the server gives this file no more.
     let (fourth, _) = world().await;
-    app.moves_to(&fourth, &with_file(1, "p_1")).await;
+    app.moves_without_a_deal(&fourth, &with_file(1, "p_1")).await;
     app.pass(SOON).await;
     assert_eq!(told(&mut app), [(None, String::new())]);
 }
