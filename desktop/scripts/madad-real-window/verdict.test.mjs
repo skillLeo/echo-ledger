@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { full, grown, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrival, full, grown, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -110,11 +110,25 @@ test("full: what is missing in a steady tone is counted, and only a full compute
   assert.match(bad.words, /^every processor full \(100%, 2 busy programs each, priority normal, the app's normal\): microphone 3 holes, the longest 40 ms, 90 ms lost in 120 s, the computer's sound no hole in 120 s; the recorder beside it no hole in 120 s\. Computer free: microphone no hole in 10 s/);
   assert.match(full({ ...good, system: side(gone), reference: null }).words, /no recorder stood beside it/);
   assert.equal(full({ ...good, mic: side({ heard: false }) }).result, "FAILED", "a side that is silent then");
-  for (const [more, why] of [[{ load: 0.8 }, /not full/], [{ load: NaN }, /not full/], [{ ranks: { app: "normal", load: "high" } }, /no normal ones/], [{ ranks: null }, /no normal ones/], [{ mic: { ...side(), free: { ...whole, heard: false } } }, /no tone/], [{ mic: side(gone), reference: side(gone) }, /may have had holes/]]) {
+  for (const [more, why] of [[{ load: 0.8 }, /not full/], [{ load: NaN }, /not full/], [{ ranks: { app: "normal", load: "high" } }, /no normal ones/], [{ ranks: null }, /no normal ones/], [{ ranks: { app: "below normal", load: "normal" } }, /the app's priority was to be normal/], [{ wanted: "below normal" }, /was to be below normal/], [{ mic: { ...side(), free: { ...whole, heard: false } } }, /no tone/], [{ mic: side(gone), reference: side(gone) }, /may have had holes/]]) {
     const result = full({ ...good, ...more });
     assert.equal(result.result, "not measured");
     assert.match(result.words, why);
   }
+});
+
+test("full: how late the sound comes, and what the app says about its priority, stand beside the holes", () => {
+  // A piece of 100 ms each 100 ms, looked at every 20 ms; the file was made 250 ms before the first look, and each piece is 50 ms old.
+  const looks = (every, old) => Array.from({ length: 200 }, (_, i) => [1_000 + i * 20, 44 + Math.floor((i * 20) / every) * every * 32 + (250 - old) * 32]);
+  assert.deepEqual(arrival(looks(100, 50), 750), { late: 90, latest: 130, wait: 100 });
+  assert.deepEqual(arrival(looks(1_000, 50), 750), { late: 550, latest: 1_030, wait: 1_000 }, "a second at a time is heard");
+  assert.equal(arrival([], 750), null);
+  assert.equal(arrival(looks(100, 50), 0), null, "nobody knows when the file was made");
+  const whole = { heard: true, seconds: 48, holes: 0, longestMs: 0, lostMs: 0, cuts: 0 };
+  const side = { free: whole, full: whole };
+  const said = full({ mic: side, system: side, reference: side, load: 1, late: { free: { late: 90, latest: 130, wait: 100 }, full: null }, log: ["Mic: no"], ranks: { app: "below normal", load: "normal", threads: "6: 30, 26: 2" }, wanted: "below normal" });
+  assert.equal(said.result, "passed");
+  assert.match(said.words, /in the file after: free 90 ms \(at most 130\), the longest wait for more 100 ms; full not measured\. The app's log about priority and room: Mic: no\. Its threads by priority: 6: 30, 26: 2$/);
 });
 
 test("alone: what happens with no app of ours is the machine's own doing, and no pass", () => {

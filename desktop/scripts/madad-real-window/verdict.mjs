@@ -144,19 +144,33 @@ export function holes(samples, from, to, tone = 440) {
  * A real recording of a steady tone, first with the computer free and then with every processor full (`load`, 0 to 1). `mic`,
  * `system` and `reference` each have what `holes` found, `free` and `full`; the reference is another recorder that goes first.
  */
-export function full({ mic, system, reference, load, each = 2, ranks = { app: "normal", load: "normal" } }) {
+export function full({ mic, system, reference, load, each = 2, ranks = { app: "normal", load: "normal" }, wanted = "normal", late = null, log = [] }) {
   const say = ({ holes: many, longestMs, lostMs, cuts, seconds }) => `${many ? `${many} holes, the longest ${longestMs} ms, ${lostMs} ms lost` : "no hole"}${cuts ? ` and ${cuts} cuts of a few ms` : ""} in ${seconds} s`;
   const both = (when) => `microphone ${say(mic[when])}, the computer's sound ${say(system[when])}`;
   const beside = reference ? `the recorder beside it ${say(reference.full)}` : "no recorder stood beside it";
-  const words = `every processor full (${Math.round(load * 100)}%, ${each} busy programs each, priority ${ranks?.load}, the app's ${ranks?.app}${ranks?.percent === undefined ? "" : `, which got ${ranks.percent}% of the processor`}): ${both("full")}; ${beside}. Computer free: ${both("free")}`;
+  const how = (one) => (one ? `${one.late} ms (at most ${one.latest}), the longest wait for more ${one.wait} ms` : "not measured");
+  const lateness = late ? `. The microphone's sound is in the file after: free ${how(late.free)}; full ${how(late.full)}` : "";
+  const words = `every processor full (${Math.round(load * 100)}%, ${each} busy programs each, priority ${ranks?.load}, the app's ${ranks?.app}${ranks?.percent === undefined ? "" : `, which got ${ranks.percent}% of the processor`}): ${both("full")}; ${beside}. Computer free: ${both("free")}${lateness}. The app's log about priority and room: ${log.length ? log.join(" / ") : "no line"}${ranks?.threads ? `. Its threads by priority: ${ranks.threads}` : ""}`;
   if (!(load >= 0.95)) return unmeasured(`the computer was not full: ${words}`);
   // A load that goes before the app is no load of a person's computer.
   if (ranks?.load !== "normal") return unmeasured(`the busy programs were no normal ones: ${words}`);
+  if (ranks?.app !== wanted) return unmeasured(`the app's priority was to be ${wanted}: ${words}`);
   if (!mic.free.heard || !system.free.heard) return unmeasured(`there was no tone to record: ${words}`);
   if (!mic.full.heard || !system.full.heard) return failed(`a side was silent: ${words}`);
   const lost = [mic, system].some((side) => side.full.holes || side.free.holes);
   if (lost && reference?.full.holes) return unmeasured(`the sound itself may have had holes: ${words}`);
   return lost ? failed(words) : passed(words);
+}
+
+/** How late the sound comes into a file that grows, from looks at it ([time, bytes]) and the time it was made: usually, at most, and the
+ *  longest wait between two pieces. The file begins a little before its first sound, so it is right to a few tenths of a second and only
+ *  good to compare two builds of the app. */
+export function arrival(looks, born) {
+  const pieces = looks.filter(([, bytes], i) => i > 0 && bytes > looks[i - 1][1]);
+  if (pieces.length < 3 || !born) return null;
+  const late = looks.map(([at, bytes]) => at - born - (bytes - 44) / 32).sort((a, b) => a - b);
+  const times = [looks[0], ...pieces, looks.at(-1)].map(([at]) => at);
+  return { late: Math.round(late[late.length >> 1]), latest: Math.round(late.at(-1)), wait: Math.max(...times.slice(1).map((at, i) => at - times[i])) };
 }
 
 /** What became of all the endings. The limits are the ones of the app's own test, and one time over them is a failure. */

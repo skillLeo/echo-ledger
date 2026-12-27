@@ -29,6 +29,8 @@
 # -Captions: with live captions, made up by the stand-in server (madad-window/captions.mjs).
 # -Steady: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
 # hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+# -AppPriority: the app gets this priority as soon as it starts. GitHub's own programs may stand below the normal one, and
+# what they start stands there too, while a person's double-click gives the normal one.
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Out = '',
@@ -44,7 +46,8 @@ param(
   [ValidateRange(5, 300)][int]$CallSeconds = 20,
   [ValidatePattern('^[a-z.]+$')][string]$Identifier = 'com.echoledger.desktop',
   [switch]$Captions,
-  [switch]$Steady
+  [switch]$Steady,
+  [ValidateSet('', 'Normal', 'BelowNormal', 'High')][string]$AppPriority = ''
 )
 # A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
 # keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
@@ -375,6 +378,12 @@ try {
   # ---- The app, and the recording started as a person starts one ------------------------------------------------------
   $app = Start-Process -FilePath $Exe -PassThru -RedirectStandardOutput $appOut -RedirectStandardError $appErr
   $null = $app.Handle # keeps the exit code readable after it ended
+  if ($AppPriority) {
+    $given = $app.PriorityClass
+    $app.PriorityClass = $AppPriority
+    $app.Refresh()
+    Say "The app's priority: $($app.PriorityClass) (it was started with $given; this script has $((Get-Process -Id $PID).PriorityClass))."
+  }
   $deadline = (Get-Date).AddSeconds(120)
   while (-not (Requests | Where-Object { $_.path -eq '/api/config' -and $_.status -eq 200 })) {
     if ($app.HasExited) { throw "The app exited with $($app.ExitCode) before it asked the server anything." }
