@@ -448,7 +448,13 @@ impl RunSpec {
         if !fallback && let Some(granted) = self.translated_grants().await {
             return granted;
         }
-        grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+    }
+
+    /// Who the recorded call is with, asked for anew for every stream: another person can be picked at any time.
+    fn person(&self) -> Option<String> {
+        let recording = self.record_turns.as_deref().filter(|_| self.use_case == "live_captions")?;
+        crate::madad::after::person_of(&self.app, recording)
     }
 
     /// The grants of the streams that translate what they hear. None: this isn't a call that is translated, or the server
@@ -462,10 +468,19 @@ impl RunSpec {
         };
         let state = self.app.state::<crate::AppState>();
         let (api, sign_in) = state.api_signed_in().ok()?;
-        let file = state.settings().client_id.clone();
+        let (person, project) = (self.person(), state.settings().client_id.clone());
         let asked = {
             let session = session.clone();
-            async move { api.call_ear(&session, &sides, file.as_deref()).await }
+            async move {
+                let ask = |file: Option<String>| {
+                    let (api, session, sides) = (&api, &session, &sides);
+                    async move { api.call_ear(session, sides, file.as_deref()).await }
+                };
+                match with_person(person, &ask).await {
+                    Some(answer) => answer,
+                    None => ask(project).await,
+                }
+            }
         };
         let late = {
             let (app, use_case, session, channels, sign_in) = (self.app.clone(), self.token_use_case.clone(), session.clone(), self.channels.clone(), sign_in.clone());
@@ -1129,22 +1144,38 @@ impl LiveCaptions {
     }
 }
 
+/// The answer to `ask` for the person the call is with. None: nobody was picked, or the server does not know them for this
+/// account, and the stream is asked for as if nobody was.
+async fn with_person<T, F, Fut>(person: Option<String>, ask: F) -> Option<AppResult<T>>
+where
+    F: Fn(Option<String>) -> Fut,
+    Fut: Future<Output = AppResult<T>>,
+{
+    match ask(Some(person?)).await {
+        Err(e) if e.code() == Some("client_not_found") => None,
+        answer => Some(answer),
+    }
+}
+
 /// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
 /// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
 /// the next config read).
-async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
+async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     // The client and the sign-in it is, together: the grant is that sign-in's account's.
     let (api, sign_in) = state.api_signed_in()?;
     let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
     let client_id = state.settings().client_id.clone();
     let session_id = session_id.map(str::to_string);
-    let fetched = crate::net::api::with_client_fallback(client_id, |client| {
+    let ask = |client: Option<String>| {
         let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
         let use_case = use_case.to_string();
         async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback).await }
-    })
-    .await;
+    };
+    let fetched = match with_person(person, &ask).await {
+        Some(answer) => answer.map(|token| (token, None)),
+        None => crate::net::api::with_client_fallback(client_id, &ask).await,
+    };
     let token = match fetched {
         Ok((token, cleared)) => {
             if let Some(client) = cleared {
@@ -1509,6 +1540,38 @@ mod tests {
         assert!(record.contains("let reads = languages::reads(&read.name);") && record.contains(".transcription_language,"), "{record}");
         let took_over = of("fn took_over(&self, next: &handover::Run)");
         assert!(took_over.contains("and_then(shared::read_only_run).is_some() {\n            crate::read_only::app::stream_changed(&self.spec.app);"), "{took_over}");
+    }
+
+    #[tokio::test]
+    async fn a_stream_is_asked_for_with_the_person_of_the_call_and_without_them_only_when_the_server_does_not_know_them() {
+        async fn asks(person: Option<&str>, answers: Result<&'static str, (u16, &'static str)>) -> (Option<Result<&'static str, Option<String>>>, Vec<String>) {
+            let asked = Mutex::new(Vec::new());
+            let answer = with_person(person.map(str::to_owned), |person| {
+                asked.lock().unwrap().push(person.unwrap());
+                async move { answers.map_err(|(status, code)| AppError::Server { status, code: Some(code.into()), message: "No".into(), retry_after_secs: None }) }
+            })
+            .await;
+            (answer.map(|answer| answer.map_err(|e| e.code().map(str::to_owned))), asked.into_inner().unwrap())
+        }
+        let once = vec!["f-1".to_owned()];
+        assert_eq!(asks(None, Ok("a stream")).await, (None, vec![]), "nobody was picked: as always");
+        assert_eq!(asks(Some("f-1"), Ok("a stream")).await, (Some(Ok("a stream")), once.clone()));
+        assert_eq!(asks(Some("f-1"), Err((404, "client_not_found"))).await, (None, once.clone()), "of another account, or deleted: as always");
+        assert_eq!(asks(Some("f-1"), Err((402, "budget_exceeded"))).await, (Some(Err(Some("budget_exceeded".into()))), once), "any other no is the answer, and nobody asks twice");
+    }
+
+    #[test]
+    fn both_ways_to_a_stream_ask_for_the_person_of_the_call_anew_each_time_before_the_project_of_the_settings() {
+        let src = include_str!("mod.rs");
+        let of = |start: &str| src[src.find(start).unwrap()..].split("\n    }\n").next().unwrap().split("\n}\n").next().unwrap();
+        for (way, asks) in [("async fn translated_grants(&self)", "api.call_ear("), ("async fn grants_for(", "api.stt_token_with(")] {
+            let way = of(way);
+            let person = way.find("with_person(person, &ask).await").unwrap_or_else(|| panic!("the person first: {way}"));
+            assert!(way.find(asks).unwrap() < person, "{way}");
+            assert!(way[person..].contains("None => "), "then as always: {way}");
+        }
+        assert!(of("async fn translated_grants(&self)").contains("let (person, project) = (self.person(), "));
+        assert!(of("async fn grants(&self, fallback: bool)").contains("grants_for(&self.app, self.person(), "));
     }
 
     #[test]
