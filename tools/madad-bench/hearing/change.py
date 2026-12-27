@@ -185,6 +185,27 @@ def plain(text: str) -> str:
     return YEARS.sub("\u0639\u0627\u0645", UNSPOKEN.sub("", text))
 
 
+FREE, END = r"(?<![\d.,:])", r"(?![\d.,:]*\d|%)"
+PARTS = [(re.compile(FREE + r"(\d{1,3})\.\s(000\b|\u0623\u0644\u0641)"), lambda m: m[1] + (",000" if m[2] == "000" else " " + m[2])),
+         (re.compile(FREE + r"([1-9]) \u0648([2-9]0)(,000)?" + END), lambda m: sum_of(m[1], m[2], m[3])),
+         (re.compile(FREE + r"([1-9]00) \u0648([1-9]\d?)(,000)?" + END), lambda m: sum_of(m[1], m[2], m[3])),
+         (re.compile(FREE + r"(\d{1,3},000)[\u060c!]? \u0648([1-9]\d{1,2})" + END), lambda m: sum_of(m[1], m[2], None)),
+         (re.compile(FREE + r"(\d{1,3}),000 \u0648\u0646\u0635\b"), lambda m: f"{m[1]},500")]
+
+
+def sum_of(a: str, b: str, thousand: str | None) -> str:
+    n = (int(a.replace(",", "")) + int(b)) * (1000 if thousand else 1)
+    return f"{n:,}" if n >= 1000 else str(n)
+
+
+def joined(text: str) -> str:
+    """What our own code could do behind Soniox: an Arabic number that stands there in parts, as it is spoken. "5 and 70,000" is 75,000, "2,000 and 800" is 2,800. Nobody listens again,
+    so two numbers that only stand side by side could become one. No app does this today."""
+    for find, put in PARTS:
+        text = find.sub(put, text)
+    return text
+
+
 def gone_and_twice(truth: str, heard: str) -> tuple[int, int]:
     """Words of the truth that have no partner at all, and words too many. Another word in its place is neither."""
     a, b = ([w for w in map(live.bare, t.split()) if w] for t in (truth, heard))
@@ -207,9 +228,12 @@ def paid(x: dict, ms: int) -> float:
     return live.AssemblyAINow.usd * until / 3_600_000 + (live.Soniox.usd * (ms - min(ch["sentence"], ch["heard_from"])) / 3_600_000 if ch else 0)
 
 
+JOIN = "+join"
+
+
 def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
     rules, known, heard = match.Rules(), {c["call"]: c for c in calls_of(calls)}, {}
-    raw = {w: {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((answers / w).glob("*.json")) if p.stem in known} for w in ways}
+    raw = {w: {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((answers / w.removesuffix(JOIN)).glob("*.json")) if p.stem in known} for w in ways}
     everywhere = sorted(set.intersection(*(set(r) for r in raw.values())))
     for w in ways:
         for c in everywhere:
@@ -218,6 +242,9 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
     every = [l for k in heard for l in heard[k]]
     for l, text in zip(every, on_the_screen([l["text"] for l in every]), strict=True):
         l["text"] = text
+    for (w, c), lines in heard.items():
+        for said, l in zip(known[c]["lines"], lines, strict=True):
+            l["text"] = joined(l["text"]) if w.endswith(JOIN) and said["lang"] == "ar" else l["text"]
     kind = lambda c: known[c].get("kind", known[c]["talk"])
     out = [f"{len(everywhere)} sides of calls, {sum(known[c]['ms'] for c in everywhere) / 60000:.0f} minutes. Hindi letters are counted as the app shows them, in Urdu letters.", "",
            "| call | spoken | way | wrong words in 100 | wrong numbers | numbers gone | names wrong or gone | first word s, middle / 95 of 100 | US$ an hour, both sides |", "|---|---|---|---|---|---|---|---|---|"]
@@ -280,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", action="store_true", help="asks nobody")
     ap.add_argument("--url", help="a pretend engine on this computer")
     ap.add_argument("--speed", type=float, default=1.0, help="for a pretend engine only")
-    ap.add_argument("--ways", type=lambda s: s.split(","))
+    ap.add_argument("--ways", type=lambda s: s.split(","), help="count: folders of answers. With +join behind a name, Arabic numbers in parts are joined first")
     ap.add_argument("--beside", default="soniox-auto", help="count: the way without a change that the sentences around the change are compared with")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)

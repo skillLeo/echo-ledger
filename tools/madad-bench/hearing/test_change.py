@@ -134,6 +134,14 @@ class Change(unittest.TestCase):
             self.assertEqual(change.plain(f"53 {years} \u0640 1966\u0621."), "53 \u0639\u0627\u0645  1966.")
         self.assertEqual(change.plain("\u0627\u0644\u0639\u0627\u0645\u0644 \u0639\u0627\u0645\u0644\u0627"), "\u0627\u0644\u0639\u0627\u0645\u0644 \u0639\u0627\u0645\u0644\u0627")          # another word that begins the same
 
+    def test_arabic_numbers_in_parts_are_joined(self):
+        w, half, alf = "\u0648", "\u0648\u0646\u0635", "\u0623\u0644\u0641"
+        for parts, one in ((f"5 {w}70,000", "75,000"), (f"3 {w}90", "93"), (f"\u0628\u06403 {w}30", "\u0628\u064033"), (f"400 {w}50", "450"), (f"300 {w}20,000", "320,000"), (f"2,000 {w}800", "2,800"), (f"3,000\u060c {w}600", "3,600"),
+                           (f"14,000 {half}", "14,500"), ("48. 000", "48,000"), (f"175. {alf}", f"175 {alf}")):
+            self.assertEqual(change.joined(parts), one)
+        for other in (f"5 \u0631\u064a\u0627\u0644 {w}70", f"70 {w}5", f"12 {w}30", f"5 {w}70%", f"3:05 {w}20", f"1.5 {w}20", f"400 {w}500", f"2,000 {w}3,000", f"5 {w}75", f"20 {w}30,000", "5 70", "2025. 000"):
+            self.assertEqual(change.joined(other), other)
+
     def test_a_whole_run_and_its_table(self):
         with tempfile.TemporaryDirectory() as t:
             calls, answers = Path(t) / "calls", Path(t) / "answers"
@@ -156,7 +164,7 @@ class Change(unittest.TestCase):
                     self.assertEqual(server.seen, [])                                          # more than was allowed: nobody is asked
                     self.assertEqual(change.main(["run", str(calls), str(answers), "--url", server.url, "--speed", "10", "--usd", "0.1"]), 0)
                     self.assertEqual(change.main(["notice", str(calls), str(answers)]), 0)
-                    self.assertEqual(change.main(["count", str(calls), str(answers), "--ways", "assemblyai-now-notice,soniox-auto,changed-letters2-turn"]), 0)
+                    self.assertEqual(change.main(["count", str(calls), str(answers), "--ways", "assemblyai-now-notice,soniox-auto,soniox-auto+join,changed-letters2-turn"]), 0)
             finally:
                 os.environ.pop("SONIOX_API_KEY")
                 server.close()
