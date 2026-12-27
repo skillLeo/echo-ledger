@@ -534,6 +534,9 @@ pub mod mac {
     }
 }
 
+#[cfg(all(test, windows))]
+mod ends;
+
 #[cfg(test)]
 mod tests {
     use super::*;
