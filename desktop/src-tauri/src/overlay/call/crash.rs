@@ -118,6 +118,9 @@ impl Watch {
 
     /// Its window is built anew: the page starts to load now, and what failed before still counts.
     pub fn built_again(&mut self, now: Instant) {
+        if self.page == Page::Unwatched {
+            self.nothing = Duration::ZERO;
+        }
         (self.page, self.looked) = (Page::Loading(now), now);
         (self.again, self.untold) = (false, false);
     }
@@ -126,8 +129,6 @@ impl Watch {
     pub fn drawn(&mut self) {
         if self.page != Page::Unwatched {
             self.page = Page::Drawn(None);
-            // The time without a page is no part of the minute in which it may fail three times.
-            self.failures.iter_mut().for_each(|at| *at += self.nothing);
             (self.again, self.untold, self.nothing) = (false, false, Duration::ZERO);
         }
     }
@@ -151,7 +152,10 @@ impl Watch {
         let slept = since_look >= HELD_UP;
         self.looked = now;
         if matches!(self.page, Page::Loading(_)) {
-            self.nothing += since_look.min(LOOK_ADDS);
+            let without = since_look.min(LOOK_ADDS);
+            self.nothing += without;
+            // The time without a page is no part of the minute in which it may fail three times.
+            self.failures.iter_mut().for_each(|at| *at = (*at + without).min(now));
             if self.nothing >= LOAD_WITHIN + LOAD_AGAIN_WITHIN {
                 self.page = Page::Unwatched;
                 return Step::GiveUp;
@@ -482,6 +486,38 @@ mod tests {
             watch.drawn();
         }
         assert_eq!(steps, [Step::Load, Step::Load, Step::GiveUp]);
+    }
+
+    #[test]
+    fn a_death_while_it_loaded_is_forgotten_after_a_healthy_minute_too() {
+        let secs = Duration::from_secs;
+        for (second, healthy) in [(10, 62), (20, 70), (40, 80), (44, 90)] {
+            let t = Instant::now();
+            let mut watch = Watch::new(t);
+            watch.drawn();
+            assert_eq!(watch.told(t, Fault::PageGone), Step::Load);
+            assert_eq!(look(&mut watch, t + ASK_EVERY, secs(second) - ASK_EVERY, true, false), None);
+            assert_eq!(watch.told(t + secs(second), Fault::PageGone), Step::Load);
+            assert_eq!(look(&mut watch, t + secs(second) + ASK_EVERY, secs(2), true, false), None);
+            watch.drawn();
+            let lost = secs(second + 3 + healthy);
+            assert_eq!(look(&mut watch, t + secs(second + 3), secs(healthy), true, true), None);
+            assert_eq!(watch.told(t + lost, Fault::PageGone), Step::Load, "after {healthy} s with a page");
+            assert_eq!(look(&mut watch, t + lost + ASK_EVERY, secs(2), true, false), None);
+            watch.drawn();
+            assert_eq!(watch.told(t + lost + secs(7), Fault::PageGone), Step::Load, "the second in this minute, {second} s and {healthy} s before");
+        }
+    }
+
+    #[test]
+    fn a_window_that_was_given_up_and_is_built_anew_has_its_whole_minute() {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        assert_eq!(look(&mut watch, t, Duration::from_secs(50), true, false).map(|(step, _)| step), Some(Step::Load));
+        assert_eq!(look(&mut watch, t + LOAD_WITHIN + ASK_EVERY, Duration::from_secs(50), true, false).map(|(step, _)| step), Some(Step::GiveUp));
+        let anew = t + Duration::from_secs(100);
+        watch.built_again(anew);
+        assert_eq!(look(&mut watch, anew, LOAD_WITHIN - ASK_EVERY, true, false), None);
     }
 
     #[test]
