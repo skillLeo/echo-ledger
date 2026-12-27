@@ -30,10 +30,19 @@ import counting  # noqa: E402
 import match  # noqa: E402
 import winner  # noqa: E402
 from bench_score import said_facts  # noqa: E402
-from live import ENGINES, by_sentence, cost  # noqa: E402
+import finished  # noqa: E402
+import live  # noqa: E402
+from live import by_sentence  # noqa: E402
+
+ENGINES = {**live.ENGINES, **finished.ENGINES}
 
 NAMES = ("name", "new name")
 SILENT, GONE = ("wrong", "never said"), ("lost", "part lost")
+
+
+def kind(folder: str) -> type[live.Engine]:
+    """The engine of a folder of answers: its name, and behind it the setting that was chosen."""
+    return ENGINES[next(k for k in sorted(ENGINES, key=len, reverse=True) if folder == k or folder.startswith(k + "-"))]
 
 
 def distance(a: str, b: str) -> int:
@@ -129,7 +138,7 @@ def table(rules, talk: str, known: dict, heard: dict, today: list[str], pairs: b
     seconds = lambda two: " / ".join("–" if x is None else f"{x / 1000:.1f}" for x in two)
     for e in sorted(here, key=lambda e: one[e]["words wrong %"]["%"]):
         s, w = one[e], one[e]["words wrong %"]
-        usd = ENGINES[next(k for k in sorted(ENGINES, key=len, reverse=True) if e == k or e.startswith(k + "-"))].usd
+        usd = kind(e).usd
         out.append(f"| {e}{' (today)' if e in today else ''} | {w['%']} ({w['from']}, {w['to']}) | {s['letters wrong %']} | {s['silent name'] + s['silent other']} ({s['silent other']}) of {s['said name'] + s['said other']} | "
                    f"{s['gone name'] + s['gone other']} ({s['gone other']}) | {s['empty']} | {seconds(s['first'])} | {seconds(s['settled'])} | {usd:.2f} |")
     sounds = [x for x in ("clean", "phone", "street", "overlap") if any(x in one[e]["by sound"] for e in here)]
@@ -139,13 +148,13 @@ def table(rules, talk: str, known: dict, heard: dict, today: list[str], pairs: b
             yes, why = winner.compare(one[t]["by sentence"], one[e]["by sentence"], 1 - (1 - winner.SURE) / max(1, len(here) - len(today)))
             out.append(f"- **{e} in place of {t}: {'SWITCH' if yes else 'STAY'}.** {why}.")
     if pairs:
-        company = lambda e: ENGINES[next(k for k in sorted(ENGINES, key=len, reverse=True) if e == k or e.startswith(k + "-"))].key
-        two = [(a, b) for a in here for b in here if a in today and company(a) != company(b)]
+        ears = [e for e in here if kind(e) in live.ENGINES.values()]
+        two = [(a, b) for a in ears for b in ears if a in today and kind(a).key != kind(b).key]          # two ears of one company make the same mistakes
         if two:
             out += ["", "Two live ears together (the first one writes, the second one checks):", "", "| first + second | wrong facts of the first alone | shown by the second | still wrong and unmarked | needless red lines, of facts said | US$ an hour |", "|---|---|---|---|---|---|"]
         for a, b in two:
             p = together(rules, rows[a], rows[b], (a, b))
-            usd = sum(ENGINES[next(k for k in sorted(ENGINES, key=len, reverse=True) if e == k or e.startswith(k + "-"))].usd for e in (a, b))
+            usd = kind(a).usd + kind(b).usd
             out.append(f"| {a} + {b} | {p['before']} | {p['shown']} | {p.get('after', 0)} | {p.get('needless', 0)} of {p.get('said', 0)} | {usd:.2f} |")
     return "\n".join(out) + "\n"
 
@@ -166,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
-    ap.add_argument("--today", type=lambda s: s.split(","), default=["soniox", "assemblyai-now"], help="soniox: what Madad hears with; assemblyai-now: the captions of customers")
+    ap.add_argument("--today", type=lambda s: s.split(","), default=["soniox", "assemblyai-now"], help="soniox: what Madad hears with; assemblyai-now: the captions of customers; for finished calls scribe-v2, whisper, assemblyai-3.5")
     ap.add_argument("--engines", type=lambda s: s.split(","))
     ap.add_argument("--no-pairs", action="store_true")
     ap.add_argument("--out", type=Path)

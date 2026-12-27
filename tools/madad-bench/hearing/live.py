@@ -4,6 +4,7 @@
     ASSEMBLYAI_API_KEY=...  python3 live.py assemblyai    <calls> <answers> --usd 1.10       (also assemblyai-now, assemblyai-agent)
     OPENAI_API_KEY=...      python3 live.py openai        <calls> <answers> --usd 3.20       (also openai-whisper)
     AZURE_SPEECH_KEY=...    python3 live.py mai           <calls> <answers> --usd 1.70       with MAI_HOST=<name>.services.ai.azure.com and MAI_DEPLOYMENT
+    ELEVENLABS_API_KEY=...  python3 live.py scribe-live   <calls> <answers> --usd 0.70
     MUNSIT_API_KEY=...      python3 live.py munsit        <calls> <answers> --usd 0.40 --talks ar,ar-en
     python3 live.py soniox <calls> <answers> --plan                                          asks nobody: how many calls, minutes and dollars are left
 
@@ -37,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [p for p in (str(HERE), str(HERE.parent / "match")) if p not in sys.path]
 from live_ear import MARKS, Failed, Socket, word_for  # noqa: E402
 
-STEP_MS, TOLD_MS, WAIT_S = 100, 500, 45          # how much sound goes out at once; when a sentence is over; how long the last answer may take
+STEP_MS, TOLD_MS, WAIT_S, CLOCK = 100, 500, 45, -1          # how much sound goes out at once; when a sentence is over; how long the last answer may take
 MIXED = ("ur-en", "ar-en")
 
 
@@ -82,8 +83,9 @@ class Stream(Socket):
 class Engine:
     """How one engine is spoken to. begin() is sent first, sound() makes a message of a piece of sound, told() says that a sentence is over, end() says
     that nothing more comes. read() takes one message and gives the words in it: (text, start_ms, end_ms, final). A word that carries no time gives the
-    number of its sentence in place of start_ms and None as end_ms. over() is true for the engine's last message."""
-    key, rate, usd, sure, talks, wants_ends = "", 16000, 0.0, True, None, False
+    number of its sentence in place of start_ms and None as end_ms; when that is not known either, it gives CLOCK: the sentence that was spoken when the
+    message came. over() is true for the engine's last message; one that has none is over when it has been quiet for so many seconds."""
+    key, rate, usd, talks, wants_ends, quiet = "", 16000, 0.0, None, False, 0
 
     def __init__(self, talk: str, choice: str = ""):
         self.talk, self.lang, self.choice = talk, talk.split("-")[0], choice
@@ -312,7 +314,54 @@ class Munsit(Engine):
         return m.get("type") == "Metadata" and "audio_seconds_billed" in m
 
 
-ENGINES = {"soniox": Soniox, "assemblyai": AssemblyAI, "assemblyai-now": AssemblyAINow, "assemblyai-agent": AssemblyAIAgent, "openai": OpenAI, "openai-whisper": OpenAIWhisper, "mai": Mai, "munsit": Munsit}
+class ScribeLive(Engine):
+    """ElevenLabs. The language is always named: left alone it wrote Urdu in Hindi letters. A sentence ends when it believes so, at the latest after one second
+    of silence. choice: "two" also names English, "many" is its way for speakers who mix languages, each in its own letters."""
+    key, usd, url, model, quiet = "ELEVENLABS_API_KEY", 0.22, "wss://api.elevenlabs.io/v1/speech-to-text/realtime", "scribe_v3_live", 4
+
+    def headers(self, key: str) -> dict[str, str]:
+        return {"xi-api-key": key}
+
+    def query(self) -> str:
+        more = {"multilang_mode": "true"} if "many" in self.choice else {"secondary_languages": "en"} if "two" in self.choice and self.lang != "en" else {}
+        return urlencode({"model_id": self.model, "audio_format": "pcm_16000", "language_code": self.lang, "commit_strategy": "turn_prediction", "vad_silence_threshold_secs": "1.0", "include_timestamps": "true", **more})
+
+    def sound(self, piece: bytes) -> str:
+        return json.dumps({"message_type": "input_audio_chunk", "audio_base_64": base64.b64encode(piece).decode(), "commit": False, "sample_rate": 16000})
+
+    def end(self) -> list[str]:
+        return []
+
+    def failed(self, m: dict) -> str:
+        kind = m.get("message_type", "")
+        return "" if not (kind.endswith("error") or kind in self.REFUSED) else "refused" if kind == "auth_error" else "busy" if kind in ("rate_limited", "queue_overflow", "resource_exhausted") else "vendor_error"
+
+    REFUSED = ("quota_exceeded", "commit_throttled", "unaccepted_terms", "rate_limited", "queue_overflow", "resource_exhausted", "session_time_limit_exceeded", "chunk_size_exceeded", "insufficient_audio_activity", "invalid_request")
+
+    def tidy(self, kept: list[list]) -> list[list]:
+        """Its page does not say if a word's time counts from the beginning of the stream or of its line. When a line begins before the last one ended, it is the
+        line, and then only the clock says which sentence it was."""
+        starts = [(m["words"][0]["start"], m["words"][-1]["end"]) for _, m in kept if m.get("message_type") == "committed_transcript_with_timestamps" and m.get("words")]
+        self.by_line = any(b[0] < a[1] - 0.5 for a, b in zip(starts, starts[1:]))
+        return kept
+
+    by_line = False
+
+    def read(self, m: dict) -> list[tuple]:
+        kind = m.get("message_type")
+        if kind == "partial_transcript" and m.get("text", "").strip():
+            return [(m["text"], CLOCK, None, False)]
+        if kind != "committed_transcript_with_timestamps":
+            return []
+        if self.by_line or not m.get("words"):
+            return [(" " + m.get("text", ""), CLOCK, None, True)]
+        return [(" " + w["text"].strip(), round(w["start"] * 1000), round(w["end"] * 1000), True) for w in m["words"] if w.get("type") != "spacing" and w["text"].strip()]
+
+    def over(self, m: dict) -> bool:
+        return False
+
+
+ENGINES = {"scribe-live": ScribeLive, "soniox": Soniox, "assemblyai": AssemblyAI, "assemblyai-now": AssemblyAINow, "assemblyai-agent": AssemblyAIAgent, "openai": OpenAI, "openai-whisper": OpenAIWhisper, "mai": Mai, "munsit": Munsit}
 SLOWLY = {"assemblyai": 21.0, "assemblyai-now": 21.0, "assemblyai-agent": 21.0}      # seconds between two new streams: 3 a minute of the 5 that customers and tests share
 AT_ONCE, USUAL = {"soniox": 3, "munsit": 2}, 4                                      # calls side by side
 
@@ -389,7 +438,12 @@ def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: floa
             line.send(m)
         over = e.over({})
         while not over:
-            over = read(came.get(timeout=WAIT_S))
+            try:
+                over = read(came.get(timeout=e.quiet / speed if e.quiet else WAIT_S))
+            except queue.Empty:
+                if not e.quiet:
+                    raise
+                over = True
     except queue.Empty:
         raise Failed("timeout") from None
     except OSError:
@@ -411,14 +465,17 @@ def by_sentence(e: Engine, kept: list[list], lines: list[dict]) -> list[dict]:
     texts, first, settled = [[] for _ in lines], [None] * len(lines), [None] * len(lines)
     for when, m in e.tidy(kept):
         for text, start, end, final in e.read(m):
-            k = start if end is None else next(k for k, b in enumerate(borders) if (start + end) // 2 < b)
+            if start == CLOCK:                      # a final text comes about a second after its sentence, a grey one while it is spoken
+                k = max((i for i, l in enumerate(lines) if l["start_ms"] <= when - 1000 * final), default=0)
+            else:
+                k = start if end is None else next(k for k, b in enumerate(borders) if (start + end) // 2 < b)
             if k >= len(lines) or not text.strip():
                 continue
             first[k] = when if first[k] is None else first[k]
             if final:
                 texts[k].append(text)
                 settled[k] = when
-    after = lambda when, ms: None if when is None else max(0, when - ms)
+    after = lambda when, ms: None if when is None else max(0, when - ms)          # an answer for a finished call has no seconds
     return [{"id": l["id"], "text": " ".join("".join(t).split()), "first_ms": after(f, l["start_ms"]), "settled_ms": after(s, l["end_ms"])} for l, t, f, s in zip(lines, texts, first, settled)]
 
 
@@ -428,26 +485,26 @@ def cost(e: type[Engine], call: dict) -> float:
     return e.usd * (call["ms"] + 5000) / 3_600_000
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("engine", choices=list(ENGINES))
+def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = "") -> int:
+    ap = argparse.ArgumentParser(description=about or __doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("engine", choices=list(engines))
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
-    ap.add_argument("--choice", default="", choices=["", "one", "two", "accurate", "two-accurate"], help="AssemblyAI and Microsoft: see their settings above")
+    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--speed", type=float, default=1.0, help="for a pretend engine only")
     ap.add_argument("--usd", type=float, default=0.0, help="what this run may cost at most")
     ap.add_argument("--plan", action="store_true", help="asks nobody")
     ap.add_argument("--url", help="a pretend engine on this computer")
     a = ap.parse_args(argv)
-    kind = ENGINES[a.engine]
+    kind = engines[a.engine]
     url = a.url or kind.url
     if a.speed != 1.0 and not a.url:
         ap.error("--speed: a real engine hears at the speed of speech")
     if a.url and urlsplit(a.url).hostname not in ("127.0.0.1", "localhost"):
         ap.error("--url: only an engine on this computer")
-    if "{host}" in url and not a.plan:
+    if "{host}" in url and not a.plan and not a.url:
         host = os.environ.get("MAI_HOST", "")
         if not host.endswith(".services.ai.azure.com"):
             ap.error("MAI_HOST=<name>.services.ai.azure.com is missing")
@@ -476,7 +533,8 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(wait)
             e = kind(call["talk"], a.choice)
             try:
-                kept = hear(e, url, key, samples(a.calls / f"{call['call']}.wav", e.rate), call["lines"], a.speed)
+                wav = a.calls / f"{call['call']}.wav"
+                kept = e.ask(url, key, wav) if hasattr(e, "ask") else hear(e, url, key, samples(wav, e.rate), call["lines"], a.speed)
             except Failed as x:
                 print(f"{call['call']}: {x}", flush=True)
                 with lock:

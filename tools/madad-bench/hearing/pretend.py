@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 
 class Pretend:
-    """kind: soniox, assemblyai, openai, mai or munsit. lines: [{text, start_ms, end_ms}], what will be "heard" on the clock of the sound that came in."""
+    """kind: soniox, assemblyai, openai, mai, munsit or scribe (scribe_by_line: its times count from the beginning of a line). lines: [{text, start_ms, end_ms}], what will be "heard" on the clock of the sound that came in."""
 
     def __init__(self, kind: str, lines: list[dict], refuse: int = 0, dies_after_ms: int = 0):
         self.kind, self.refuse, self.dies = kind, refuse, dies_after_ms
@@ -148,6 +148,27 @@ class Pretend:
 
     def mai(self, say, about):
         return self.openai(say, about, True)
+
+    def scribe(self, say, about, by_line: bool = False):
+        say({"message_type": "session_started", "session_id": "0", "config": {}})
+        ended = set()
+        while True:
+            got = json.loads((yield))
+            about["ms"] += len(base64.b64decode(got["audio_base_64"])) // 32
+            for k in sorted({w[3] for w in self.words} - ended):
+                words = [w for w in self.words if w[3] == k]
+                now = [w for w in words if w[2] <= about["ms"]]
+                text, zero = " ".join(w[0] for w in words), words[0][1] if by_line else 0
+                if words[-1][2] + 1000 <= about["ms"]:
+                    say({"message_type": "committed_transcript", "text": text})
+                    timed = [x for w in words for x in ({"text": w[0], "start": (w[1] - zero) / 1000, "end": (w[2] - zero) / 1000, "type": "word"}, {"text": " ", "start": (w[2] - zero) / 1000, "end": (w[2] - zero) / 1000, "type": "spacing"})]
+                    say({"message_type": "committed_transcript_with_timestamps", "text": text, "words": timed})
+                    ended.add(k)
+                elif now:
+                    say({"message_type": "partial_transcript", "text": " ".join(w[0] for w in now)})
+
+    def scribe_by_line(self, say, about):
+        return self.scribe(say, about, True)
 
     def munsit(self, say, about):
         given = 0

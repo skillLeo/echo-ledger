@@ -19,7 +19,7 @@ from pretend import Pretend  # noqa: E402
 LINES = [{"id": "a", "start_ms": 500, "end_ms": 1500, "text": "We pay Fifteen dirhams"}, {"id": "b", "start_ms": 3000, "end_ms": 4200, "text": "not on Friday please"}, {"id": "c", "start_ms": 5700, "end_ms": 6500, "text": "thank you"}]
 SAID = [l["text"] for l in LINES]
 MS, FAST, FASTER = 9000, 8.0, 60.0             # the seconds are looked at only where the sound is slow enough to be exact
-KIND = {"soniox": "soniox", "assemblyai": "assemblyai", "assemblyai-now": "assemblyai", "assemblyai-agent": "assemblyai", "openai": "openai", "openai-whisper": "openai", "mai": "mai", "munsit": "munsit"}
+KIND = {"soniox": "soniox", "assemblyai": "assemblyai", "assemblyai-now": "assemblyai", "assemblyai-agent": "assemblyai", "openai": "openai", "openai-whisper": "openai", "mai": "mai", "munsit": "munsit", "scribe-live": "scribe"}
 
 
 class Live(unittest.TestCase):
@@ -91,6 +91,22 @@ class Live(unittest.TestCase):
         self.assertNotIn("language_codes", ask("assemblyai", "ar-en"))
         self.assertEqual(ask("assemblyai", "ar-en", "two")["language_codes"], '["ar", "en"]')
         self.assertEqual(ask("assemblyai", "ar", "accurate"), {"speech_model": "assemblyai-stt-3-7-realtime", "encoding": "pcm_s16le", "sample_rate": "16000", "mode": "max_accuracy", "language_codes": '["ar"]'})
+
+    def test_elevenlabs_always_gets_the_language(self):
+        for talk, choice, more in (("ur", "", {}), ("ur-en", "two", {"secondary_languages": "en"}), ("ar-en", "many", {"multilang_mode": "true"}), ("en", "two", {})):
+            asked = live.parse(live.ScribeLive(talk, choice).query())
+            self.assertEqual((asked["model_id"], asked["language_code"], asked["include_timestamps"]), ("scribe_v3_live", talk.split("-")[0], "true"))
+            self.assertEqual({k: v for k, v in asked.items() if k in ("secondary_languages", "multilang_mode")}, more)
+
+    def test_elevenlabs_times_may_count_from_the_line(self):
+        call, server = self.call(), Pretend("scribe_by_line", LINES)
+        self.assertEqual(self.run_("scribe-live", server, speed=FAST)[0], 0)
+        self.assertEqual([x["text"] for x in self.heard("scribe-live", call)], SAID)
+        server.close()
+
+    def test_elevenlabs_says_no_in_its_own_words(self):
+        e = live.ScribeLive("en")
+        self.assertEqual([e.failed({"message_type": k}) for k in ("auth_error", "quota_exceeded", "rate_limited", "transcriber_error", "partial_transcript", "session_started")], ["refused", "vendor_error", "busy", "vendor_error", "", ""])
 
     def test_soniox_is_asked_as_in_the_app_and_without_a_list_of_names(self):
         server = Pretend("soniox", LINES)
