@@ -33,7 +33,11 @@
         @if ($look->days() !== [])
             <a class="btn main" href="{{ $address.'/copy?'.http_build_query(['as' => 'calendar', 'lang' => $language]) }}">@include('agreement.after.icon', ['icon' => 'day'])<span>{{ $say('calendar') }}</span></a>
         @endif
-        <a class="btn" href="{{ $address.'/copy' }}" download>@include('agreement.after.icon', ['icon' => 'save'])<span>{{ $say('copy') }}</span></a>
+        @if ($isAgreed && $toSign)
+            @include('agreement.after.signed-copy')
+        @else
+            <a class="btn" href="{{ $address.'/copy' }}" download>@include('agreement.after.icon', ['icon' => 'save'])<span>{{ $say('copy') }}</span></a>
+        @endif
         <a class="btn" href="{{ $here(['lang' => $language]) }}">{{ $say('open') }}</a>
         @if ($answers && in_array($answered, ['no', 'changes'], true))
             <form method="post" action="{{ $here(['lang' => $language]) }}">

@@ -9,7 +9,7 @@
         strokes.forEach(function (one) { points += one.length; });
         function draw() {
             pen.clearRect(0, 0, 1000, 320);
-            pen.lineWidth = 7; pen.lineCap = pen.lineJoin = 'round'; pen.strokeStyle = '#19191B';
+            pen.lineWidth = 7; pen.lineCap = pen.lineJoin = 'round'; pen.strokeStyle = '{{ App\Services\Madad\Signing\Handwriting::INK }}';
             strokes.forEach(function (one) {
                 pen.beginPath(); pen.moveTo(one[0][0], one[0][1]);
                 (one.length > 1 ? one.slice(1) : [[one[0][0] + 1, one[0][1]]]).forEach(function (at) { pen.lineTo(at[0], at[1]); });

@@ -1830,9 +1830,17 @@ for somebody else's page and for a page with nothing to sign every address answe
   internet address) is one text, encrypted, and the SHA-256 of that text is the name of the press in the chain of the page. A row that was changed, moved or taken out breaks it: then nothing is shown as signed.
   Rows of signatures are never changed and go only with their project. `Page` alone says whether it is signed.
 - **In the same second** the one who came first counts. A press that finds the text changed, taken back or signed already leads to the page, which says what is true now, and costs no try.
-- **What nobody signs here**: a house or land, a family, a will, a power of attorney, a cheque (`Signing\OfficePaper`, words in `resources/madad/sign/office_papers.json`). The words of the page, of the call
-  and of every new version are read in English, Arabic, Urdu and Urdu in Latin letters, and in doubt it is stopped. A mark of whoever read the
-  call would be enough too (`OfficePaper::subject`, `$isMarked`); nobody saves such a mark yet. The page can still be confirmed.
+- **What nobody signs here**: a house or land, a family matter, an inheritance, a power of attorney, a cheque. No list of words finds all of them, and a list stops work that is none ("Al Noor Real
+  Estate"). So the owner is asked before each of their signatures, `office` = `yes` or `no`, and nothing is chosen for them. Without an answer nothing is signed; a yes stops the paper, nothing is saved,
+  and the page stays confirmed. `Signing\OfficePaper` (words in `resources/madad/sign/office_papers.json`) only shows beside the question the first line that sounds like it, or that the call did. It never
+  stops anything, and it does not read the names.
+- **The line of names** (`Signing\Between`, `Body::BETWEEN`) stands first on every screen and in the files. As the owner typed it, it may sound like a price ("Two Dollars Shop"). Whatever is written into it
+  later is checked like every other line, so no second price comes in there.
+- **From the page to the agreement**: the screen of a confirmed page has the button (`madad.pages.answer`). A change or a no to an agreement is answered on the same screens as for a page
+  (`Answering`), and a new version leads to `madad.pages.sign`. The messages, the email and the preview picture call it an agreement (`send/words-sign.php`, `public/images/page-preview-sign-*.png`).
+- **The PDF** of a signed agreement has both signatures and the whole proof: from which summary, how each was known, the internet addresses, the fingerprint. It is made once for each version and kept in
+  `client_agreement_signed_papers`. A file from before that table stays where it is, `/check` still knows it, and a new one is made when somebody opens it. The other person gets it with "Get a copy" on
+  their own page. Word has the text and the names, not the addresses.
 - **Standard sentences** stand in one table, `resources/madad/sign/standard_sentences.json`: country, language, version, `checked_by_lawyer`, on or off. New words are a new row with the next version. While a
   sentence is not checked, the owner reads "Ask a lawyer to check these sentences once". Nothing here says what a page or a signature is worth before the law.
 - **For two people**: a page with more people can only be confirmed.

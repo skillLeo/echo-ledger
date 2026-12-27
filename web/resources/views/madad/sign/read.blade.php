@@ -30,7 +30,7 @@
         </fieldset>
         <h2>{{ $say('here') }}</h2>
         @include('madad.sign.field', ['t' => $say, 'bad' => $no?->field])
-        <label class="tick"><input type="checkbox" name="tick" value="1" @if ($no?->field === 'tick') aria-invalid="true" aria-describedby="note" @endif><span>{{ $say('tick') }}</span></label>
+        <label class="tick"><input type="checkbox" name="tick" value="1" @checked($isTicked) @if ($no?->field === 'tick') aria-invalid="true" aria-describedby="note" @endif><span>{{ $say('tick') }}</span></label>
     </div></aside>
     <div class="bar">
         <span class="says">{{ $say('first', ['person' => $other]) }}</span>

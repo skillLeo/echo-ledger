@@ -53,14 +53,14 @@ final class AgreementMaker
 
     /**
      * The first words of an agreement that sound like a paper for an official office, in [$language] where it has it; null when none
-     * do. The names of the two are not looked at.
-     *
-     * @param  array<string, mixed>  $body
+     * do. The names of the two are not looked at, as long as they stand there as they were typed.
      */
-    public static function soundsLikeAnOffice(array $body, string $language): ?string
+    public static function soundsLikeAnOffice(Page $page, string $language): ?string
     {
+        $body = $page->body();
+        $names = array_column($page->versions()[0]['points'], 'text', 'id')[Between::LINE] ?? null;
         foreach ([['id' => '', 'title' => $body['title'] ?? []], ...$body['points']] as $line) {
-            foreach ($line['id'] === Between::LINE ? [] : array_intersect_key($line, ['title' => 0, 'label' => 0, 'text' => 0, 'note' => 0]) as $words) {
+            foreach ($line['id'] === Between::LINE && ($line['text'] ?? null) === $names ? [] : array_intersect_key($line, ['title' => 0, 'label' => 0, 'text' => 0, 'note' => 0]) as $words) {
                 if (OfficePaper::subject(array_map(static fn (string $text, string $lang): array => ['text' => $text, 'lang' => $lang], $words, array_keys($words))) !== null) {
                     return $words[$language] ?? array_first($words);
                 }

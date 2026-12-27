@@ -14,7 +14,7 @@
     .wipe:focus-visible { outline: 3px solid #0C6B63; outline-offset: -3px; border-radius: 12px; }
     .lab { display: block; font-weight: 600; margin-bottom: 4px; }
     .hand { min-height: 0; margin-top: 8px; }
-    .hand:not(:empty) { padding: 8px 16px; border: 1px solid #1A1A1C1C; border-radius: 14px; background: #FFFFFF; color: #19191B; font: italic 1.75rem/1.6 "Snell Roundhand", "Segoe Script", "Brush Script MT", Georgia, serif; }
+    .hand:not(:empty) { padding: 8px 16px; border: 1px solid #1A1A1C1C; border-radius: 14px; background: #FFFFFF; color: #2B4C8C; font: italic 1.75rem/1.6 "Snell Roundhand", "Segoe Script", "Brush Script MT", Georgia, serif; }
     [lang="ar"] .hand, [lang="ur"] .hand { font-style: normal; }
     .tick { display: flex; align-items: flex-start; gap: 11px; min-height: 48px; padding: 11px 0; font-weight: 500; cursor: pointer; }
     .tick input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--acc); }

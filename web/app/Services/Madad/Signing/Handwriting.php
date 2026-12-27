@@ -15,6 +15,9 @@ use App\Services\Madad\Agreed\Refused;
  */
 final readonly class Handwriting
 {
+    /** The blue of a pen: a signature is not taken for a printed line. The field on the screen and the PDF have the same. */
+    public const INK = '#2B4C8C';
+
     /** The field to draw in, in its own units. */
     public const WIDTH = 1000;
 
@@ -95,7 +98,7 @@ final readonly class Handwriting
     }
 
     /** The drawing as an SVG picture, cut to where something is drawn, and never wider than [$widest]. Only numbers of ours stand in it. */
-    public function svg(string $colour = '#19191B', int $height = 64, int $widest = PHP_INT_MAX): string
+    public function svg(string $colour = self::INK, int $height = 64, int $widest = PHP_INT_MAX): string
     {
         $all = array_merge(...$this->strokes);
         [$left, $top] = [min(array_column($all, 0)) - 8, min(array_column($all, 1)) - 8];

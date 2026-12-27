@@ -458,7 +458,8 @@ it('asks its owner each time whether it is for an official office, and saves not
         ->and($document->querySelector('.office')?->textContent)->toContain($own);
 
     $sign = fn (array $with) => $this->actingAs($w['user'])->post("/madad/pages/{$w['page']}/sign?lang={$language}", [...$typed, ...signForm($read), 'do' => 'sign', 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE, ...$with]);
-    $sign([])->assertStatus(422)->assertSee($question);
+    // What was ticked before is not lost with it.
+    expect(pageDocument($sign([])->assertStatus(422)->assertSee($question))->querySelectorAll('input[name="tick"][checked]')->length)->toBe(1);
     $sign(['office' => 'maybe'])->assertStatus(422)->assertSee($question);
     $sign(['office' => 'yes'])->assertOk()->assertSee(SignWords::say($language, 'stop_office'))->assertDontSee('name="drawn"', false);
     expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(0);
@@ -526,6 +527,21 @@ it('takes everyday sentences without a word about an office', function (string $
     signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertOk()->assertSee('Is this about a house or land');
     expect(signMade($w, ['own' => $own]))->not->toBe('');
 })->with(['We check for mistakes on Monday.', 'The home page comes first.', 'The registry of names stays with you.']);
+
+it('says in its heading what the other person answered, and leads there first', function (array $press, string $heading) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    expect((string) pageDocument(signGet($w, $id))->querySelector('h1')?->textContent)->toContain('Waiting for the signature');
+    auth()->forgetGuards();
+    pagePress($token, $press)->assertOk();
+
+    $page = pageDocument(signGet($w, $id)->assertOk()->assertDontSee('Waiting for the signature'));
+    expect(preg_replace('/[\x{2066}-\x{2069}]/u', '', trim((string) $page->querySelector('h1')?->textContent)))->toBe($heading)
+        ->and($page->querySelector('main .btn.main')?->getAttribute('href'))->toContain("/madad/pages/{$id}/answer");
+})->with([
+    'a change' => [['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => '[{"id":"c1","kind":"add","why":"want","line":{"group":"tasks","who":"james","text":{"en":"Sends the logo"}}}]'], 'James Carter asks for a change'],
+    'a no' => [['answer' => 'no', 'name' => 'James Carter', 'reason' => 'more time'], 'James Carter said no'],
+]);
 
 // ---- The way through the screens: made from the confirmed page, sent, changed, signed again -----------------------------
 

@@ -115,6 +115,17 @@ it('is the same file every time, for both of them, and the page that checks file
         ->and($papers->check(str_repeat('0', 64), str_repeat('0', 32)))->toBe(['is' => 'unknown', 'version' => null]);
 });
 
+it('leads the other person to the PDF from their own page, in every language', function (string $language) {
+    $w = signedByBoth();
+    auth()->forgetGuards();
+
+    foreach (['?step=done&lang='.$language, '?lang='.$language] as $query) {
+        $links = pageDocument(pageGet($w['token'], $query)->assertOk())->querySelectorAll('a[href*="/'.$w['token'].'/pdf"]');
+        expect($links->length)->toBe(1, $query)->and($links->item(0)->hasAttribute('download'))->toBeFalse(); // it can be a page that says "in a moment"
+        expect(inkIn(pageGet($w['token'], '/pdf?lang='.$language)->assertOk()->getContent()))->toBe(2);
+    }
+})->with(['en', 'ar', 'ur']);
+
 it('makes the file with the signatures when somebody opens one that has an older file, and leaves that one as it is', function (string $who) {
     $w = signedByBoth();
     DB::table('client_agreement_signed_papers')->delete();

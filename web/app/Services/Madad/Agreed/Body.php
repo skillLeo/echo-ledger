@@ -57,9 +57,11 @@ final class Body
      *
      * @param  array<string, mixed>  $body
      * @param  array<string, mixed>  $was  the page before, when there is one
+     * @param  bool  $isAgreement  its line BETWEEN is then what its owner typed as names, and a name may sound like a price: "Two
+     *                             Dollars Shop". Only the line as it was made is not read; whatever is written into it later is
      * @return array<string, mixed>
      */
-    public static function checked(array $body, array $was = []): array
+    public static function checked(array $body, array $was = [], bool $isAgreement = false): array
     {
         if (! is_array($body['points'] ?? null) || $body['points'] === []) {
             throw new Refused(Reason::EmptyPage);
@@ -101,8 +103,10 @@ final class Body
             throw new Refused(Reason::WordsDiffer);
         }
 
+        $names = array_filter(array_intersect_key($isAgreement ? $points : $before, [self::BETWEEN => 0]), static fn (array $line): bool => ! isset($line['value']));
+
         // As its exact text says it, so a page that was saved and read again is the same one.
-        return json_decode(PageText::of(self::settledValues([...array_filter($page), 'points' => array_values($points)])), true, flags: JSON_THROW_ON_ERROR);
+        return json_decode(PageText::of(self::settledValues([...array_filter($page), 'points' => array_values($points)], $names)), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -143,9 +147,6 @@ final class Body
                 continue;
             }
             $value = $line['value'] ?? [];
-            if ($line['id'] === self::BETWEEN && $value === []) {
-                continue; // names, and a name may sound like a price: "Two Dollars Shop"
-            }
             // The words of a question stay when it is answered, so they must fit every answer that is offered.
             $values = [$value, ...array_map(static fn (array $one): array => [...$value, ...$one], $line['offered'] ?? [])];
             if (array_any($values, static fn (array $value): bool => PageSays::another($line['text'] ?? [], $value)) || PageSays::another($line['label'] ?? [], $value, isName: true) || PageSays::another($line['note'] ?? [], $value, isName: true)) {

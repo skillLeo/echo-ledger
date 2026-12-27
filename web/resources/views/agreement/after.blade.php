@@ -46,6 +46,8 @@
                     <button class="btn" name="step" value="change">@include('agreement.after.icon', ['icon' => 'pen'])<span>{{ $say('change') }}</span></button>
                     <button class="btn no" name="step" value="no">{{ $say('no_plain') }}</button>
                 </form>
+            @elseif ($isAgreed && $toSign)
+                <div class="bar">@include('agreement.after.signed-copy')</div>
             @endif
         @endif
     </div>

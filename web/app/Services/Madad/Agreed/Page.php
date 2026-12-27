@@ -69,7 +69,7 @@ final class Page
      */
     public static function draft(array $body, string $owner, array $others, Kind $kind = Kind::Confirm): self
     {
-        $body = Body::checked($body);
+        $body = Body::checked($body, isAgreement: $kind === Kind::Agreement);
         $others = array_values(array_unique($others));
         if ($others === [] || in_array($owner, $others, true) || array_diff([$owner, ...$others], Body::people($body)) !== []) {
             throw new Refused(Reason::WhoAnswers);

@@ -15,7 +15,7 @@
         @if ($sign !== null)
             <h2 @class(['gap' => $steps !== []])>{{ $say('sign') }}</h2>
             <p>{{ $say('sign_text') }}</p>
-            <a class="btn" href="{{ $sign['to'] }}">@include('madad.answer.icon', ['icon' => 'pen'])<span>{{ $say($sign['isMade'] ? 'sign_open' : 'sign_make') }}</span></a>
+            <div class="acts to-sign"><a class="btn" href="{{ $sign['to'] }}">@include('madad.answer.icon', ['icon' => 'pen'])<span>{{ $say($sign['isMade'] ? 'sign_open' : 'sign_make') }}</span></a></div>
         @endif
         <h2 @class(['gap' => $steps !== [] || $sign !== null])>{{ $say('next_call') }}</h2>
         <p>{{ $say('next_call_text') }}</p>

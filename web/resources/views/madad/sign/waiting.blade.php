@@ -1,10 +1,10 @@
-{{-- Signed by its owner: it is to be sent, or it is with the other person. --}}
+{{-- Signed by its owner: it is to be sent, it is with the other person, or that person asked for something else or said no. --}}
 <div class="two">
     <main class="main">
-        <h1>{{ $say($isOut ? 'waiting' : 'you_signed', ['person' => $other]) }}</h1>
+        <h1>{{ $say(match (true) { $saidNo => 'said_no', $hasAnswer => 'asked_change', $isOut => 'waiting', default => 'you_signed' }, ['person' => $other]) }}</h1>
         <p class="t2">{{ $say('waiting_text') }}</p>
-        @if ($hasAnswer)
-            <p class="note">{{ $say('asked', ['person' => $other]) }}</p>
+        @if ($hasAnswer && $answer !== null)
+            <p class="to-answer"><a class="btn main" href="{{ $answer }}">{{ $say('step_check') }}</a></p>
         @endif
         @include('madad.sign.paper')
     </main>
@@ -17,9 +17,7 @@
             <button class="btn small now" name="do" value="mail">{{ $say('save') }}</button>
         </form>
         <div class="acts gap">
-            @if ($hasAnswer && $answer !== null)
-                <a class="btn main" href="{{ $answer }}">{{ $say('step_check') }}</a>
-            @elseif ($send !== null)
+            @if (! $hasAnswer && $send !== null)
                 <a class="btn main" href="{{ $send }}">@include('madad.sign.icon', ['icon' => 'send'])<span>{{ $say('go_send') }}</span></a>
             @endif
             @if ($isOut && ! $hasAnswer && $answer !== null)

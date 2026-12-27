@@ -26,7 +26,7 @@
     .paper .hands li { display: block; padding: 0; border: 0; }
     .hands .pic { display: flex; align-items: flex-end; min-height: 72px; padding-bottom: 6px; border-bottom: 1.5px solid #19191B; }
     .hands .pic svg { width: auto; max-width: 100%; height: 64px; stroke-width: 7; vertical-align: 0; }
-    .hands .pic em { font: italic 1.75rem/1.5 "Snell Roundhand", "Segoe Script", "Brush Script MT", Georgia, serif; }
+    .hands .pic em { color: #2B4C8C; font: italic 1.75rem/1.5 "Snell Roundhand", "Segoe Script", "Brush Script MT", Georgia, serif; }
     .hands .pic em:lang(ar) { font-style: normal; }
     .now { margin-top: 10px; }
     .now .field { flex: 1 1 14rem; }
@@ -39,6 +39,7 @@
     .two-ways label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--line2); border-radius: 12px; font-weight: 600; cursor: pointer; }
     .two-ways input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--acc); }
     .two-ways label:has(input:checked) { border-color: var(--acc); }
+    .to-answer { margin: 12px 0 16px; }
     .stopped { max-width: 40rem; margin: 24px auto; }
     @media (min-width: 640px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hands { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 </style>
