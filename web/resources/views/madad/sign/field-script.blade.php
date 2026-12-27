@@ -41,7 +41,9 @@
         var first = letters.value !== '' && !strokes.length ? 'type' : 'draw';
         ways.forEach(function (one) { one.checked = one.value === first; });
         show(first); draw();
-        form.addEventListener('submit', function () { keep(); setTimeout(function () { form.querySelectorAll('button[name="do"]').forEach(function (b) { b.disabled = true; }); }, 0); });
-        addEventListener('pageshow', function () { form.querySelectorAll('button[name="do"]').forEach(function (b) { b.disabled = false; }); });
+        // One press is one. Only what was on is put off and on again: the button to sign waits for a code.
+        var off = [];
+        form.addEventListener('submit', function () { keep(); setTimeout(function () { form.querySelectorAll('button[name="do"]:not(:disabled)').forEach(function (b) { b.disabled = true; off.push(b); }); }, 0); });
+        addEventListener('pageshow', function () { off.splice(0).forEach(function (b) { b.disabled = false; }); });
     })();
 </script>
