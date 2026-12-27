@@ -142,6 +142,17 @@ class Change(unittest.TestCase):
         for other in (f"5 \u0631\u064a\u0627\u0644 {w}70", f"70 {w}5", f"12 {w}30", f"5 {w}70%", f"3:05 {w}20", f"1.5 {w}20", f"400 {w}500", f"2,000 {w}3,000", f"5 {w}75", f"20 {w}30,000", "5 70", "2025. 000"):
             self.assertEqual(change.joined(other), other)
 
+    def test_a_line_that_stood_still_is_noticed(self):
+        said = lambda late: [[1500, {"words": [{"start": 0, "end": 1000}]}], [2000 + late, {"words": [{"start": 0, "end": 1000}, {"start": 1000, "end": 2000}]}], [9000, {"words": [{"start": 0, "end": 1000}]}]]
+        self.assertEqual((change.behind(said(700)), change.behind(said(20000))), (700, 20000))
+        self.assertEqual(change.behind([[1800, {"tokens": [{"text": "a", "end_ms": 900}]}], [9000, {"tokens": []}]]), 900)
+
+    def test_a_small_number_in_digits_was_said(self):
+        self.assertEqual(change.small("Two of the first six ships", "en"), {1, 2, 6})
+        self.assertEqual(change.small("مردوں میں گیارہواں مقام، اور دو بچے", "ur"), {2, 11})
+        self.assertEqual(change.small("في المركز الثالث", "ar"), {3})
+        self.assertEqual(change.small("everyone in 1908", "en"), set())
+
     def test_a_whole_run_and_its_table(self):
         with tempfile.TemporaryDirectory() as t:
             calls, answers = Path(t) / "calls", Path(t) / "answers"

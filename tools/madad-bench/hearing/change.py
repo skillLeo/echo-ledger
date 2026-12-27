@@ -206,6 +206,20 @@ def joined(text: str) -> str:
     return text
 
 
+# How a text writes 1 to 12, also as "first" or "in third place". A set of sentences names only its big numbers as facts, so "2 children" for "two children" would be a number that nobody said.
+SMALL = {"en": "one first|two second|three third|four fourth|five fifth|six sixth|seven seventh|eight eighth|nine ninth|ten tenth|eleven eleventh|twelve twelfth",
+         "ur": "ایک پہلا پہلی پہلے اول|دو دوسرا دوسری دوسرے دونوں دوم|تین تیسرا تیسری تیسرے تینوں سوم|چار چوتھا چوتھی چوتھے چاروں چہارم|پانچ پانچواں پانچویں پنجم|چھ چھہ چھٹا چھٹی چھٹے|سات ساتواں ساتویں|"
+               "آٹھ آٹھواں آٹھویں|نو نواں نویں|دس دسواں دسویں|گیارہ گیارہواں گیارہویں|بارہ بارہواں بارہویں",
+         "ar": "واحد واحدة أحد إحدى الأول الأولى أول|اثنان اثنين اثنتان اثنتين الثاني الثانية|ثلاث ثلاثة الثالث الثالثة|أربع أربعة الرابع الرابعة|خمس خمسة الخامس الخامسة|ست ستة السادس السادسة|سبع سبعة السابع السابعة|"
+               "ثمان ثماني ثمانية الثامن الثامنة|تسع تسعة التاسع التاسعة|عشر عشرة العاشر العاشرة|الحادي|"}
+
+
+def small(text: str, lang: str) -> set[int]:
+    """The numbers from 1 to 12 that stand in a text as words."""
+    there = set(re.findall(r"[^\W\d_]+", text.lower()))
+    return {n for n, forms in enumerate(SMALL.get(lang, "").split("|"), 1) if there & set(forms.split())}
+
+
 def gone_and_twice(truth: str, heard: str) -> tuple[int, int]:
     """Words of the truth that have no partner at all, and words too many. Another word in its place is neither."""
     a, b = ([w for w in map(live.bare, t.split()) if w] for t in (truth, heard))
@@ -229,6 +243,17 @@ def paid(x: dict, ms: int) -> float:
 
 
 JOIN = "+join"
+CALM_MS = 2600
+
+
+def behind(said: list[list]) -> int:
+    """The most milliseconds that a message with new words came behind its last word. On a calm line both engines need one or two seconds. When the internet stands still, everything comes late at once."""
+    worst = top = 0
+    for t, m in said:
+        last = max([w["end"] for w in m.get("words", []) if isinstance(w, dict)] + [k.get("end_ms", 0) for k in m.get("tokens", [])] + [0])
+        if last > top:
+            worst, top = max(worst, t - last), last
+    return worst
 
 
 def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
@@ -239,6 +264,7 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
         for c in everywhere:
             x = raw[w][c]
             heard[w, c] = live.by_sentence(live.ENGINES[x["engine"]](known[c]["talk"], x["choice"]), x["said"], known[c]["lines"])
+    disturbed = {c for w in ways for c in everywhere if behind(raw[w][c]["said"]) > CALM_MS}
     every = [l for k in heard for l in heard[k]]
     for l, text in zip(every, on_the_screen([l["text"] for l in every]), strict=True):
         l["text"] = text
@@ -246,7 +272,8 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
         for said, l in zip(known[c]["lines"], lines, strict=True):
             l["text"] = joined(l["text"]) if w.endswith(JOIN) and said["lang"] == "ar" else l["text"]
     kind = lambda c: known[c].get("kind", known[c]["talk"])
-    out = [f"{len(everywhere)} sides of calls, {sum(known[c]['ms'] for c in everywhere) / 60000:.0f} minutes. Hindi letters are counted as the app shows them, in Urdu letters.", "",
+    out = [f"{len(everywhere)} sides of calls, {sum(known[c]['ms'] for c in everywhere) / 60000:.0f} minutes. Hindi letters are counted as the app shows them, in Urdu letters. A number from 1 to 12 in digits is no mistake where the text has it as a word. "
+           f"The seconds are without {len(disturbed)} sides in which the internet line stood still for a moment.", "",
            "| call | spoken | way | wrong words in 100 | wrong numbers | numbers gone | names wrong or gone | first word s, middle / 95 of 100 | US$ an hour, both sides |", "|---|---|---|---|---|---|---|---|---|"]
     for k in dict.fromkeys(map(kind, everywhere)):
         mine = [c for c in everywhere if kind(c) == k]
@@ -259,11 +286,11 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
                         if l["lang"] != lang:
                             continue
                         j = rules.judge({"clip": l["id"], "lang": lang, "truth": plain(l["text"]), "truth_facts": l["facts"], "words": l["words"] and [plain(t) for t in l["words"]], "heard": plain(h["text"]), "marked": [], "names": True})
-                        numbers = [f for f in j.facts if f.kind not in ("name", "new name", "not")]
+                        numbers = [f for f in j.facts if f.kind not in ("name", "new name", "not") and not (f.verdict == "never said" and f.shown is not None and f.shown.value in small(l["text"], lang))]
                         n.update(words=j.words, wrong=j.wrong_words, numbers=sum(f.said is not None for f in numbers), silent=sum(f.verdict in count.SILENT for f in numbers), gone=sum(f.verdict in count.GONE for f in numbers))
                         text = live.bare(h["text"])
                         n.update(names=len(l.get("names", [])), lost=sum(not any(live.bare(s) in text for s in name) for name in l.get("names", [])))
-                        seconds += [h["first_ms"] / 1000] if h["first_ms"] is not None else []
+                        seconds += [h["first_ms"] / 1000] if h["first_ms"] is not None and c not in disturbed else []
                 if n["words"]:
                     s = sorted(seconds) or [0.0]
                     out.append(f"| {k} | {lang} | {w} | {100 * n['wrong'] / n['words']:.1f} ({n['wrong']} of {n['words']}) | {n['silent']} of {n['numbers']} | {n['gone']} | {n['lost']} of {n['names']} | {median(s):.1f} / {s[min(len(s) - 1, int(0.95 * len(s)))]:.1f} | {usd[w]:.2f} |")
