@@ -10,7 +10,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
 use super::live_feed::{LiveFeed, LiveSink};
-use super::timeline::{Timeline, frames_to_nanos, nanos_to_frames};
+use super::timeline::{Moments, Timeline, frames_to_nanos};
 use super::sleep::{SleepClock, SystemClock};
 use super::opus::{encode_mono_opus_from_wav, encode_stereo_opus_from_wavs};
 use super::types::{AudioChunk, Channel, TARGET_RATE};
@@ -71,6 +71,8 @@ pub struct Recorder {
     quiet: [bool; 2],
     /// Where each side was switched on again: what stands before it was said while it was off, however late it comes.
     heard_from: [u64; 2],
+    /// Where the moment of a press is in the recording.
+    moments: Moments,
     /// Until which frame the microphone may hear what the other side said while their voice was off ([`IN_THE_ROOM`]).
     rests_until: u64,
     /// Where each side's last packet ended in its file (what follows is silence until the next one).
@@ -113,6 +115,7 @@ impl Recorder {
             checks: [None, None],
             quiet: [false, false],
             heard_from: [0, 0],
+            moments: Moments::default(),
             rests_until: 0,
             sound_end: [0, 0],
             levels: [0.0, 0.0],
@@ -166,10 +169,9 @@ impl Recorder {
     pub fn set_quiet_at(&mut self, channel: Channel, quiet: bool, pressed_ns: u64) {
         let was_quiet = std::mem::replace(&mut self.quiet[channel.index()], quiet);
         if was_quiet && !quiet {
-            let awake_ns = self.sleep_clock.read().awake_ns;
             let written = self.mic_tl.cursor().max(self.sys_tl.cursor());
-            let pressed = self.live.now(awake_ns).saturating_sub(nanos_to_frames(awake_ns.saturating_sub(pressed_ns), TARGET_RATE));
-            self.heard_from[channel.index()] = if pressed > written + NOT_LATE { pressed } else { written };
+            let pressed = self.moments.place(pressed_ns, TARGET_RATE).filter(|pressed| *pressed > written + NOT_LATE);
+            self.heard_from[channel.index()] = pressed.unwrap_or(written);
         }
     }
 
@@ -254,6 +256,9 @@ impl Recorder {
         }
 
         let at = timeline.cursor() - body.len() as u64;
+        if chunk.ts_ns.is_some() && !body.is_empty() {
+            self.moments.came(timeline.cursor(), now.awake_ns, TARGET_RATE);
+        }
 
         // From here on it is for others: a voice that is off is silence for every one of them.
         let mut silenced;
@@ -311,6 +316,9 @@ impl Recorder {
     pub fn mark_resume(&mut self) -> Result<(), String> {
         let total = self.even_out()?;
         self.live.paused(total);
+        // What comes now was said after the pause, and it goes on where the files end.
+        self.heard_from = self.heard_from.map(|from| from.min(total));
+        self.moments = Moments::default();
         self.t0_ns = None;
         self.levels = [0.0, 0.0];
         Ok(())
