@@ -1798,6 +1798,7 @@ impl Call {
             text: line.heard,
             words,
             facts,
+            before: self.lines.line_before(&line.id),
             names: self.names.clone(),
             money: self.place.money.clone(),
             clip,
