@@ -1,3 +1,1 @@
-ci/madad-57
-only: stuck
-calls: none
+ci/madad-39
