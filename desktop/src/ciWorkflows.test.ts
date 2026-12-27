@@ -852,7 +852,17 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const workflow = read("workflows/desktop-windows-parts.yml");
     const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
     expect(trigger.slice(0, 5)).toEqual(["on:", "  push:", "    branches: ['ci/parts-*']", "  workflow_dispatch:", "    inputs:"]);
-    expect(workflow).not.toMatch(/secrets\.|contents: write|continue-on-error/);
+    expect(workflow).not.toMatch(/secrets\.|contents: write/);
+    // Only the download of the code may fail once: the same step comes again right behind it, and that one must not.
+    const all = steps(workflow);
+    const again = all.filter((step) => step.text.includes("continue-on-error"));
+    expect(workflow.match(/continue-on-error/g)).toHaveLength(6);
+    expect(again).toHaveLength(6);
+    for (const step of again) {
+      expect(step.name).toMatch(/^actions\/checkout@/);
+      const next = all[all.indexOf(step) + 1];
+      expect([next.name, next.guard]).toEqual([step.name, "steps.code.outcome != 'success'"]);
+    }
     const jobs = workflow.slice(workflow.indexOf("\njobs:\n")).split(/\n {2}[\w-]+:\n/).slice(1);
     expect(jobs).toHaveLength(7);
     for (const job of jobs) expect(Number(job.match(/(?:^|\n) {4}timeout-minutes: (\d+)\n/)?.[1] ?? Infinity), job.slice(0, 60)).toBeLessThanOrEqual(job.includes("tauri-apps/tauri-action@") ? 90 : 45);

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BY_NAME, ONE_PROCESS, PARTS, compare, count, filter, listed, printed, reported } from './windows-parts.mjs';
+import { BY_NAME, ONE_PROCESS, PARTS, SHARING, compare, count, filter, listed, printed, reported } from './windows-parts.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -114,7 +114,7 @@ describe('the count of the Windows tests', () => {
       };
       const fine = run(good());
       assert.equal(fine.status, 0, fine.stdout + fine.stderr);
-      assert.match(fine.stdout, /\| Every test \| 41 \| 41 \|/);
+      assert.match(fine.stdout, new RegExp(`\\| Every test \\| ${23 + 2 * ONE_PROCESS.length} \\| ${23 + 2 * ONE_PROCESS.length} \\|`));
       const red = run({ 'all-3.xml': junit([]) });
       assert.equal(red.status, 1);
       assert.match(red.stdout, /::error::\d+ wrong in the count of the Windows tests: Every test: did not run/);
@@ -133,7 +133,7 @@ describe('what the parts run', () => {
     const folder = join(root, 'desktop/src-tauri/tests');
     const found = readdirSync(folder).filter((name) => name.endsWith('.rs') && shared.test(readFileSync(join(folder, name), 'utf8'))).map((name) => name.slice(0, -3));
     // On Windows mac_appkit is an empty program.
-    assert.deepEqual(found.filter((name) => name !== 'mac_appkit').sort(), [...ONE_PROCESS].sort());
+    assert.deepEqual(found.filter((name) => name !== 'mac_appkit').sort(), [...SHARING].sort());
     assert.match(read('desktop/src-tauri/tests/mac_appkit.rs'), /#\[cfg\(not\(target_os = "macos"\)\)\]\nfn main\(\) \{\}/);
     for (const file of ONE_PROCESS) assert.ok(filter().includes(`binary_id(=${APP}::${file})`), file);
   });
@@ -142,7 +142,7 @@ describe('what the parts run', () => {
     assert.equal(PARTS, 6);
     assert.ok(parts.includes('\n        part: [1, 2, 3, 4, 5, 6]\n'));
     assert.equal(parts.split('--partition "slice:$env:PART/6"').length, 3);
-    assert.doesNotMatch(parts, /--retries|continue-on-error|secrets\.|--no-tests|--ignore-default-filter/);
+    assert.doesNotMatch(parts, /--retries|secrets\.|--no-tests|--ignore-default-filter/);
     const profile = read('desktop/src-tauri/.config/nextest.toml');
     assert.match(profile, /\nretries = 0\nfail-fast = false\n/);
     assert.doesNotMatch(profile, /default-filter|overrides|slow-timeout|flaky/);

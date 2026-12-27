@@ -5,11 +5,12 @@
 # Store's package, and the smoke tests of the installed app.
 #
 # nextest starts a process for each test. Test files whose tests share something of their process run whole, as cargo test
-# runs them. No test is tried twice.
+# runs them. No test is tried twice. Only the download of the code is: it takes half a minute, and once it hung for 41
+# minutes on one machine of eight, so after three it is loaded again.
 #
-# Runs by hand (gh workflow run desktop-windows-parts.yml --ref <branch> [-f arm64=true]) and on a push to a branch
-# ci/parts-<name> (Arm64: ci/parts-arm-<name>), never on a working branch. Never more than eight Windows machines at once
-# for one chip: six parts, the app, and clippy or the named tests.
+# Runs by hand (gh workflow run desktop-windows-parts.yml --ref <branch> [-f arm64=true] [-f app=false]) and on a push to
+# a branch ci/parts-<name> (Arm64: ci/parts-arm-<name>), never on a working branch. Never more than eight Windows machines
+# at once for one chip: six parts, the app, and clippy or the named tests.
 name: Desktop (Windows, tests in parts)
 
 on:
@@ -22,6 +23,11 @@ on:
         type: boolean
         required: false
         default: false
+      app:
+        description: Build the app and its installer too
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -70,6 +76,14 @@ jobs:
         working-directory: desktop/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -162,6 +176,14 @@ jobs:
         working-directory: desktop/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -198,6 +220,14 @@ jobs:
         working-directory: desktop/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -212,6 +242,7 @@ jobs:
         run: ./.github/scripts/install-nextest.ps1 -Arch ${{ matrix.chip.arch }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        timeout-minutes: 5
         with:
           name: windows-tests-built
           path: ${{ runner.temp }}/tests
@@ -260,6 +291,14 @@ jobs:
         working-directory: desktop/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -274,6 +313,7 @@ jobs:
         run: ./.github/scripts/install-nextest.ps1 -Arch ${{ matrix.arch }}
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        timeout-minutes: 5
         with:
           name: windows-tests-built
           path: ${{ runner.temp }}/tests
@@ -339,6 +379,7 @@ jobs:
   app:
     name: The app, ${{ matrix.label }}
     needs: chip
+    if: github.event_name != 'workflow_dispatch' || inputs.app
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -353,6 +394,14 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -452,10 +501,19 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: code
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.code.outcome != 'success'
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        timeout-minutes: 5
         with:
           pattern: windows-parts-*
           merge-multiple: true

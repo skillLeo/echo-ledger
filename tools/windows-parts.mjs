@@ -15,10 +15,14 @@ const PACKAGE = 'echoledger-desktop';
 // nextest starts a process for each test. The tests of these files share something of their process (a lock, a counter, an
 // environment variable, the panic hook), so their file runs whole, the way cargo test does it. tools/windows-parts.test.mjs
 // finds a new one.
-export const ONE_PROCESS = [
+export const SHARING = [
   'e2e_server', 'flac_streaming', 'madad_apart', 'madad_filing', 'madad_piece', 'panics', 'practice_no_file', 'private_sound',
   'screen_look_leaves_nothing',
 ];
+// And files with a test that fails alone, because a test beside it sets something up: in api_client the TLS provider.
+// Such a new one shows itself: it is red in its part.
+export const LEANING = ['api_client'];
+export const ONE_PROCESS = [...LEANING, ...SHARING];
 
 // The tests that run once more or only by name, each with its report's name: the steps of desktop-windows.yml.
 export const BY_NAME = {
