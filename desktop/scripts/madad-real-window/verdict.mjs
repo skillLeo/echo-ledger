@@ -432,7 +432,8 @@ function stood(run) {
  * Window test 2 with lines: the page's process is ended at `at` (0: none was). The window says how it stands once a second, so
  * "back in 2 s" is seen within 3. `who`: which process that was, for the one who reads why nothing was measured.
  */
-export function killed(run, at, who = "") {
+/** `all`: with thousands of lines a window draws only the newest, so the new page also has to have been told of every one and miss none. */
+export function killed(run, at, who = "", { all = false } = {}) {
   const { wrong, seen } = stood(run);
   if (wrong) return wrong;
   const tried = who && ` (${who})`;
@@ -441,11 +442,21 @@ export function killed(run, at, who = "") {
   if (!before?.page?.lines) return unmeasured(`no line stood in the window before its process was ended${tried}`);
   if (at > seen.at(-1).at) return unmeasured(`its process was ended only after the window had stood its time${tried}`);
   if (!seen.some((one) => one.pages > before.pages)) return unmeasured(`its process was not ended: it is still the same page${tried}`);
-  const back = seen.find((one) => one.at > at && one.pages > before.pages && (one.page?.lines ?? 0) >= before.page.lines);
-  if (!back) return failed(`the ${before.page.lines} lines never came back`);
+  const again = seen.filter((one) => one.at > at && one.pages > before.pages && (one.page?.lines ?? 0) >= before.page.lines);
+  const [back] = again.filter(({ page }) => !all || (page.told >= before.page.told && page.missing?.length === 0));
+  if (!back && again.length) return failed(`the new page was never told of all ${before.page.told} lines: ${again.at(-1).page.told} at the end${again.at(-1).page.missing?.length ? `, ${again.at(-1).page.missing.length} of them not drawn` : ""}`);
+  if (!back) return failed(`the ${before.page.lines} lines never came back${seen.at(-1).shows === "bar" ? ", and only the small bar was left" : ""}`);
   const took = back.at - at;
   if (took > 3_000) return failed(`all lines are back, but only after ${took} ms`);
-  return passed(`the page's process was ended with ${before.page.lines} lines in the window: ${back.page.lines} lines stood in it ${took} ms later`);
+  return passed(`the page's process was ended with ${before.page.lines} lines in the window: ${back.page.lines} lines stood in it ${took} ms later${all ? `, and it was told of all ${before.page.told} lines` : ""}`);
+}
+
+/** A run up to the moment `at`, with the words it ended with. */
+export const upTo = (run, at) => ({ ...run, lines: run.lines.filter((one) => one.at < at || !/\bstands \{/.test(one.text)) });
+/** Two results of one run: the worse one counts, and both say theirs. */
+export function worse(...all) {
+  const result = ["FAILED", "not measured", "passed"].find((what) => all.some((one) => one.result === what));
+  return { result, words: all.map(({ words }) => words).join(" · ") };
 }
 
 /** Whether a window stands wholly on its display. */
@@ -668,6 +679,40 @@ export function long(run, memory, { minutes }) {
   const held = late.length - parts.length;
   const numbers = `${minutes} minutes, watched for ${seconds} s, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${maybe.length ? `, ${maybe.length} that may have been over it (at most ${Math.max(...maybe)} ms)` : ""}${held ? `, ${held} more while the machine itself stood still` : ""}${onItsWay ? `; ${onItsWay} times the line that had just come was not wholly there yet, and at the next look it was` : ""}`;
   return mistakes.length ? failed(`${mistakes.join(" · ")} (${numbers})`) : passed(numbers);
+}
+
+/**
+ * The window for hours with nobody looking into its page (--unwatched): only what the app itself knows of it, and pictures from
+ * outside. `pictures` are pairs, some seconds apart: `same` when nothing had changed, though a line comes every two seconds (null: no
+ * picture). At `at` the process of its page was ended, with all lines in it; `after` is the pair of pictures of the new page.
+ */
+export function unwatched(run, memory, { minutes, at, who = "", pictures, after }) {
+  const { wrong, seen } = stood(run);
+  if (wrong) return wrong;
+  if (!at) return unmeasured(`no process was ended${who && ` (${who})`}`);
+  const [before, later] = [seen.filter((one) => one.at < at), seen.filter((one) => one.at >= at)];
+  const long = Math.round((before.at(-1)?.at - before[0]?.at) / 60_000);
+  const said = before.at(-1)?.said ?? 0;
+  if (!(long >= minutes / 2) || said < long * 30 * 0.98) return unmeasured(`only ${said} lines were said in ${long || 0} minutes`);
+  const taken = pictures.filter(({ same }) => same !== null);
+  if (!taken.length || !after || after.same === null) return unmeasured("no pictures of the window could be compared");
+  const mistakes = [];
+  const loads = run.lines.filter((one) => one.at < at && /loaded again|built anew|failed \d+ times/.test(one.text));
+  if (loads.length) mistakes.push(`the app loaded the page again ${loads.length} times, the first time in minute ${Math.floor((loads[0].at - before[0].at) / 60_000)}`);
+  const gone = before.filter((one) => one.shows !== "window" || !one.visible || !one.drawn);
+  if (gone.length) mistakes.push(`the window was gone ${gone.length} of ${before.length} times`);
+  for (const { minute } of taken.filter(({ same }) => same)) mistakes.push(`the window showed the same picture for some seconds in minute ${minute}`);
+  const settled = memory.filter(({ minute, app, page }) => minute >= Math.min(10, minutes / 3) && minute < long && app > 0 && page > 0);
+  if (!settled.length) return unmeasured("the memory was not read");
+  const [first, last] = [settled[0], settled.at(-1)];
+  for (const [what, most] of Object.entries(GROWS_MB)) if (last[what] - first[what] >= most) mistakes.push(`the ${what} grew by ${(last[what] - first[what]).toFixed(1)} MB from minute ${first.minute} to ${last.minute}, ${most} are allowed`);
+  const back = later.find((one) => one.shows === "window" && one.drawn && one.pages > before.at(-1).pages);
+  const took = back && back.at - at;
+  if (!back) mistakes.push(`the page never came back after its process was ended with ${said} lines said${later.at(-1)?.shows === "bar" ? ", and only the small bar was left" : ""}`);
+  else if (took > 3_000) mistakes.push(`the page came back only after ${took} ms, with ${said} lines said`);
+  if (back && after.same) mistakes.push("the new page showed the same picture for some seconds");
+  const numbers = `${long} minutes in which nobody looked into the page, ${said} lines; ${Object.keys(GROWS_MB).map((what) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; in all ${taken.length} pairs of pictures it had drawn; its process was ended with ${said} lines said: a new page had drawn ${took} ms later, and it draws`;
+  return mistakes.length ? failed(mistakes.join(" · ")) : passed(numbers);
 }
 
 /** The call windows among the app's windows: they stay on top and are never smaller than this (`place.rs`, LEAST; the small bar is lower). */

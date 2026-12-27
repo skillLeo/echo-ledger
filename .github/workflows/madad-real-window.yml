@@ -203,9 +203,14 @@ jobs:
   # Window test 10 for the window itself: made-up lines for three hours, every freeze of its page and the memory once a minute. No
   # sound card is needed, so it runs on the two systems that most people have. The recording of three hours is in the jobs below.
   long-mac:
-    name: The window for hours, macOS 26
+    name: The window for hours, macOS 26, ${{ matrix.kind }}
     needs: build
     if: needs.build.outputs.mac != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    strategy:
+      fail-fast: false
+      matrix:
+        # "unwatched": nobody looks into the page, so nothing that the test costs it is in the result.
+        kind: [long, unwatched]
     runs-on: macos-26
     timeout-minutes: 240
     steps:
@@ -227,19 +232,24 @@ jobs:
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
           hdiutil detach /tmp/echoledger-dmg
           # A screen that goes to sleep slows every page down: that would be no freeze of ours.
-          caffeinate -dis node desktop/scripts/madad-real-window/run.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-window" --only long --minutes "$MINUTES"
+          caffeinate -dis node desktop/scripts/madad-real-window/run.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-window" --only ${{ matrix.kind }} --minutes "$MINUTES"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: long-window-mac
+          name: ${{ matrix.kind }}-window-mac
           path: ${{ runner.temp }}/real-window
           if-no-files-found: warn
           retention-days: 14
 
   long-windows:
-    name: The window for hours, Windows 11
+    name: The window for hours, Windows 11, ${{ matrix.kind }}
     needs: build
     if: needs.build.outputs.windows != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    strategy:
+      fail-fast: false
+      matrix:
+        # "unwatched": nobody looks into the page, so nothing that the test costs it is in the result.
+        kind: [long, unwatched]
     runs-on: windows-11-arm
     timeout-minutes: 240
     steps:
@@ -269,12 +279,12 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger Test'
           $exe = Join-Path $entry.InstallLocation.Trim('"') 'echoledger-test.exe'
-          node desktop/scripts/madad-real-window/run.mjs --app $exe --out "$env:RUNNER_TEMP/real-window" --only long --minutes $env:MINUTES
+          node desktop/scripts/madad-real-window/run.mjs --app $exe --out "$env:RUNNER_TEMP/real-window" --only ${{ matrix.kind }} --minutes $env:MINUTES
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: long-window-windows
+          name: ${{ matrix.kind }}-window-windows
           path: ${{ runner.temp }}/real-window
           if-no-files-found: warn
           retention-days: 14

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -486,6 +486,16 @@ test("killed: the lines are back at once, late, or never", () => {
   assert.match(killed(after(1_000, 3), at).words, /never came back/);
 });
 
+test("killed: with thousands of lines before it the new page has to be told of all of them, and to miss none", () => {
+  const at = 10_500;
+  const after = (more) => stands((t, one) => ({ pages: t < at + 1_000 ? 1 : 2, page: t > at && t < at + 1_000 ? null : { lines: 120, told: 3_000 + Math.floor(t / 2_000), missing: [], ...(t > at ? more : {}) } }));
+  const whole = killed(after(), at, "", { all: true });
+  assert.equal(whole.result, "passed", whole.words);
+  assert.match(whole.words, /120 lines stood in it \d+ ms later, and it was told of all 300\d lines$/);
+  assert.match(killed(after({ told: 200 }), at, "", { all: true }).words, /^the new page was never told of all 300\d lines: 200 at the end$/);
+  assert.match(killed(after({ missing: [2_000] }), at, "", { all: true }).words, /never told of all .* 1 of them not drawn/);
+});
+
 test("killed: a page that is still the same one proves nothing", () => {
   assert.equal(killed(stands(), 10_500).result, "not measured");
   assert.equal(killed(stands(() => ({ page: { lines: 0 } })), 10_500).result, "not measured");
@@ -669,6 +679,49 @@ test("long: what grows, goes away, loads again or falls behind is a failure", ()
   assert.match(judged((second) => page(second, { told: Math.min(100, Math.floor(second / 2) + 1) })).words, /^a line that was said was not on the screen/);
   assert.match(judged((second) => (second === 400 ? page(second, { twice: 1 }) : {})).words, /^a line was drawn twice 1 times/);
   assert.equal(judged((second) => (second === 400 ? { page: null } : {})).result, "passed", "a look without an answer is no missing line");
+});
+
+/** Forty minutes nobody looked into, the page's process ended at minute 30, and two pictures every ten minutes. */
+const leftAlone = (change = () => ({}), { at = 30 * 60_000 + 2_000, pictures = [10, 20, 30].map((minute) => ({ minute, same: false })), after = { same: false }, more = [] } = {}) => unwatched({ code: 0, lines: [...lines.slice(0, 2), ...Array.from({ length: 2_400 }, (_, second) => {
+  const t = 2_000 + second * 1_000;
+  return { at: t, text: `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", drawn: true, visible: true, pages: t > at + 1_200 ? 2 : 1, second, said: Math.floor(second / 2) + 1, machine: [], ...change(t, at) })}` };
+}), ...more, { at: 2_403_000, text: "[echoledger] smoke test: ok" }] }, Array.from({ length: 40 }, (_, n) => ({ minute: n + 1, app: 150 + n / 10, page: 200 })), { minutes: 40, at, who: "page's process 12", pictures, after });
+
+test("unwatched: a page that nobody asks stands, draws, and comes back when its process ends", () => {
+  const { result, words } = leftAlone();
+  assert.equal(result, "passed", words);
+  assert.match(words, /^30 minutes in which nobody looked into the page, 900 lines; .*in all 3 pairs of pictures it had drawn; its process was ended with \d+ lines said: a new page had drawn \d+ ms later, and it draws$/);
+});
+
+test("unwatched: what the app itself saw go wrong, a still picture and a page that stays away are failures", () => {
+  const again = { at: 600_000, text: "[echoledger] the call window's page stopped answering: loaded again, the recording goes on" };
+  assert.match(leftAlone(undefined, { more: [again] }).words, /^the app loaded the page again 1 times, the first time in minute 9/);
+  assert.match(leftAlone((t) => (t === 602_000 ? { shows: "bar" } : {})).words, /^the window was gone 1 of 1800 times/);
+  assert.match(leftAlone(undefined, { pictures: [{ minute: 10, same: false }, { minute: 20, same: true }] }).words, /^the window showed the same picture for some seconds in minute 20/);
+  assert.match(leftAlone((t, at) => (t > at ? { pages: 1, drawn: false } : {})).words, /^the page never came back after its process was ended/);
+  assert.match(leftAlone((t, at) => (t > at && t < at + 8_000 ? { pages: 1, drawn: false } : {})).words, /^the page came back only after \d+ ms/);
+  assert.match(leftAlone((t, at) => (t > at ? { pages: 1, drawn: false, shows: t > at + 60_000 ? "bar" : "window" } : {})).words, /^the page never came back .* only the small bar was left/);
+  assert.match(leftAlone(undefined, { after: { same: true } }).words, /^the new page showed the same picture/);
+});
+
+test("unwatched: no picture, no ended process and too little time are no pass", () => {
+  assert.equal(leftAlone(undefined, { pictures: [] }).result, "not measured");
+  assert.equal(leftAlone(undefined, { pictures: [{ minute: 10, same: null }] }).result, "not measured");
+  assert.equal(leftAlone(undefined, { at: 0 }).result, "not measured");
+  assert.equal(leftAlone(undefined, { after: null }).result, "not measured");
+  assert.equal(leftAlone(() => ({ said: 5 })).result, "not measured");
+});
+
+test("upTo and worse: a long stand is judged up to the moment its page was ended, and the worse half counts", () => {
+  const run = longRun();
+  const half = upTo(run, 362_500);
+  assert.equal(standing(half.lines).length, 361);
+  assert.equal(half.lines.at(-1).text, run.lines.at(-1).text, "how it ended stays");
+  assert.equal(long(half, flat().filter(({ minute }) => minute <= 6), { minutes: 6 }).result, "passed");
+  const [good, open, bad] = [["passed", "a"], ["not measured", "b"], ["FAILED", "c"]].map(([result, words]) => ({ result, words }));
+  assert.deepEqual(worse(good, open), { result: "not measured", words: "a · b" });
+  assert.deepEqual(worse(open, bad), { result: "FAILED", words: "b · c" });
+  assert.deepEqual(worse(good, good), { result: "passed", words: "a · a" });
 });
 
 test("long: too little time, too few lines, a page nobody watched and no memory are no pass", () => {

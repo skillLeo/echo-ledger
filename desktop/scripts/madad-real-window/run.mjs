@@ -21,8 +21,11 @@
 //           a picture of the window and its made-up lines (English, Arabic, Urdu) to look at. The app has no Arabic words of its own
 // - busy    test 12: every processor is kept busy
 // - shared  test 11: the whole screen is shared, and nobody sees a window that says it is left out
+// - many    test 2 again, with as many lines in the window as two and three hours of talk have
 // - long    test 10, never by itself: the window stands for --minutes with a line every two seconds; every freeze of its page and
-//           the memory of the app and of its page, once a minute
+//           the memory of the app and of its page, once a minute. Ten minutes before the end the page's process is ended
+// - unwatched  the same, and nobody looks into the page: what the test itself costs a page is not in it. Two pictures of the
+//           window every ten minutes say whether it still draws; only the last ones are kept
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
@@ -33,7 +36,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { alone, app as appHeld, back, busy, cameBack, clock, changes, grown, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, app as appHeld, back, busy, cameBack, clock, changes, grown, killed, long, narrow, OPEN, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -224,6 +227,44 @@ function threads(pid, path) {
   return seen.error ? `the debugger did not end: ${seen.error.code}` : "written";
 }
 
+/** Two pictures of the window three seconds apart: whether nothing in it had changed (null: there was no picture). */
+async function twoPictures(call, name) {
+  const one = async (which) => { const file = picture(call.pid, standing(call.lines).at(-1), `${name}-${which}.png`); return file && readFileSync(join(out, file)); };
+  const first = await one("a");
+  await sleep(3000);
+  const second = await one("b");
+  return first && second ? first.equals(second) : null;
+}
+
+/** The window stands for --minutes; its page's process is ended ten minutes before the end (a third of a shorter run). */
+async function forHours(name, more = [], picturesEvery = 0) {
+  const all = Number(options.minutes);
+  const minutes = all - Math.min(10, Math.floor(all / 3));
+  const call = smoke(program, ["--stands", String(all * 60), ...more], (all * 60 + 600) * 1000, { quiet: true });
+  const [rows, pictures] = [[], []];
+  let [over, ended, after] = [false, { at: 0, who: "" }, null];
+  call.ended.then(() => (over = true));
+  const open = await call.said(OPEN);
+  for (let minute = 1; open && minute < all && !over; minute++) {
+    while (!over && now() < open + minute * 60_000) await sleep(500);
+    if (over) break;
+    try { rows.push({ minute, ...memory(call.pid) }); } catch (error) { console.log(`  minute ${minute}: the memory was not read: ${error.message}`); }
+    const row = rows.at(-1);
+    if (row?.minute === minute && (minute <= 10 || minute % 10 === 0)) console.log(`  minute ${minute}: app ${row.app.toFixed(1)} MB, page ${row.page.toFixed(1)} MB`);
+    if (picturesEvery && minute < minutes && (minute % picturesEvery === 0 || minute === minutes - 1)) pictures.push({ minute, same: await twoPictures(call, name) });
+    if (minute === minutes) {
+      // The first look came some seconds after the window: so the whole time counts.
+      await sleep(10_000);
+      ended = await endPage(call.pid, call.lines);
+      await sleep(20_000);
+      if (picturesEvery && !over) after = { same: await twoPictures(call, name) };
+    }
+  }
+  const ran = await call.ended;
+  writeFileSync(join(out, `${name}.json`), JSON.stringify({ memory: rows, pictures, ended, after, said: ran.lines.filter(({ text }) => !/\bstands \{/.test(text)), stands: standing(ran.lines) }));
+  return { ran, rows, minutes, ...ended, pictures, after };
+}
+
 const tests = {
   stuck() {
     return tests.back([1, 2, 3, 4, 5].map((round) => ["busy", round]));
@@ -234,22 +275,25 @@ const tests = {
   },
 
   async long() {
-    const minutes = Number(options.minutes);
-    const call = smoke(program, ["--stands", String(minutes * 60)], (minutes * 60 + 600) * 1000, { quiet: true });
-    const rows = [];
-    let over = false;
-    call.ended.then(() => (over = true));
-    const open = await call.said(OPEN);
-    for (let minute = 1; open && minute < minutes && !over; minute++) {
-      while (!over && now() < open + minute * 60_000) await sleep(500);
-      if (over) break;
-      try { rows.push({ minute, ...memory(call.pid) }); } catch (error) { console.log(`  minute ${minute}: the memory was not read: ${error.message}`); }
-      const row = rows.at(-1);
-      if (row?.minute === minute && (minute <= 10 || minute % 10 === 0)) console.log(`  minute ${minute}: app ${row.app.toFixed(1)} MB, page ${row.page.toFixed(1)} MB`);
+    const { ran, rows, minutes, at, who } = await forHours("long");
+    return worse(long(upTo(ran, at || Infinity), rows.filter(({ minute }) => minute < minutes), { minutes }), killed(ran, at, who, { all: true }));
+  },
+
+  async unwatched() {
+    const { ran, rows, ...more } = await forHours("unwatched", ["--unwatched", "--seen"], 10);
+    return unwatched(ran, rows, more);
+  },
+
+  async many() {
+    const results = [];
+    for (const lines of [3_000, 5_400]) {
+      const call = smoke(program, ["--stands", mac ? "30" : "75", "--before", String(lines)], 600_000, { quiet: true });
+      const { at, who } = (await stands(call, 3)) ? await endPage(call.pid, call.lines) : { at: 0 };
+      const ran = await call.ended;
+      writeFileSync(join(out, `many-${lines}.json`), JSON.stringify({ at, who, lines: ran.lines }));
+      results.push(killed(ran, at, who, { all: true }));
     }
-    const ran = await call.ended;
-    writeFileSync(join(out, "long.json"), JSON.stringify({ memory: rows, stands: standing(ran.lines) }));
-    return long(ran, rows, { minutes });
+    return worse(...results);
   },
 
   async killed() {
