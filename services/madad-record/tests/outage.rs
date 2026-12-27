@@ -174,9 +174,9 @@ fn the_lines_of_both_sides_end_at_their_last_words_after_an_outage() {
     holds(&["me", "them"]);
 }
 
-/// The number stands in the sentence the outage came into. One ear heard it, and the line was cut: nobody may take it for sure.
+/// The number stands in the sentence the outage came into. One ear heard it: nobody may take it for sure.
 #[test]
-fn a_number_in_the_line_that_an_outage_cut_never_looks_sure() {
+fn a_number_in_the_line_that_an_outage_came_into_never_looks_sure() {
     for seen_at in [AWAY + 3_000, BACK + 350] {
         let call = call(&["me", "them"], seen_at);
         for side in ["me", "them"] {
@@ -184,9 +184,11 @@ fn a_number_in_the_line_that_an_outage_cut_never_looks_sure() {
             let with: Vec<&Value> = lines.iter().filter(|line| line["shown"]["text"].as_str().unwrap().contains("4,500")).collect();
             assert_eq!(with.len(), 1, "{side}: {lines:#?}");
             println!("{side}, seen at {seen_at}: cut {}, state {}, ears {}, facts {}", with[0]["cut"], with[0]["state"], with[0]["ears"], with[0]["facts"]);
-            if with[0]["cut"] == true {
-                assert_ne!(with[0]["state"], "clear", "{side}: {}", with[0]);
-            }
+            // Cut or whole: no second ear answers in this call.
+            assert_eq!(with[0]["ears"], 1, "{side}: {}", with[0]);
+            assert_ne!(with[0]["state"], "clear", "{side}: {}", with[0]);
+            let facts = with[0]["facts"].as_array().unwrap();
+            assert!(!facts.is_empty() && facts.iter().all(|fact| fact["state"] != "clear"), "{side}: {}", with[0]);
         }
     }
 }
