@@ -74,7 +74,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     hasStrip,
     page: (as, send) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
-        send={send} learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+        send={send} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
   }, openRecording);
 }

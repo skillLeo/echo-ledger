@@ -4,7 +4,7 @@ import { initial } from "../frame/SideHead";
 import type { Names } from "../store/events";
 import type { WindowLang } from "../words";
 import type { BeforeData, Place, Sentence, Where } from "./data";
-import { calledName, COMMA, entriesIn, type Entry, type OpenEntry } from "./entries";
+import { calledName, COMMA, entriesIn, isUnchecked, type Entry, type OpenEntry } from "./entries";
 import { plain } from "./FilePicker";
 
 interface Somewhere {
@@ -85,7 +85,8 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
   const { file, read } = answer;
   const name = calledName(file);
   const { valueOf, known, open, learned } = entriesIn(lang, name);
-  const last = answer.last_agreed;
+  // Whatever the server calls it: what nobody has looked at was never agreed.
+  const last = answer.last_agreed && !isUnchecked(answer.last_agreed) ? answer.last_agreed : null;
   const agreed = last ? valueOf(last) : undefined;
   const { which } = answer;
   const options = which?.facts.flatMap((one) => known(one, valueOf(one))) ?? [];

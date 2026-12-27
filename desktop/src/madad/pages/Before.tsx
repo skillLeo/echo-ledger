@@ -1,6 +1,6 @@
 // The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
 // up to three sentences you may need. "You are ready" stands there only while every check is good.
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -8,6 +8,7 @@ import { Act } from "./Act";
 import { Fresh, WhichOne } from "./AskFirst";
 import type { BeforeData, Check, Known } from "./data";
 import { LearnedCard, type LearnedAnswer } from "./LearnedCards";
+import { Looked, type Answers } from "./NotChecked";
 import { There, WhereAsk, type WhereAskProps } from "./Where";
 import { Words } from "./Words";
 
@@ -34,7 +35,7 @@ export interface BeforeProps {
   findPlaces?: WhereAskProps["find"];
   /** Which of two values is right, or "later". Null: the answer cannot be kept yet, so it is not asked. */
   onWhich?: ((id: string, answer: { fact: string } | "later") => void) | null;
-  /** The answer to "James said yes. Right?". Null: then it only stands among what is open. */
+  /** The answer to "James said yes. Right?", and to what is open and not checked yet. Null: then it only stands among what is open. */
   onConfirm?: ((id: string, answer: LearnedAnswer) => void) | null;
   /** What has to be done with the other side before the call can start. It stands above all that is known about them. */
   first?: ReactNode;
@@ -115,7 +116,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCo
           {nothing && <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p>}
           {!nothing && <div className="mdp-two">
             {(all || lasts.length > 0) && <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={lasts} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />}
-            {(all || opens.length > 0) && <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={opens} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />}
+            {(all || opens.length > 0) && <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={opens} onAnswer={onConfirm} heading={head} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />}
           </div>}
           {data.sentences && <>
           <h3 className="mdp-title">{w("L.lines")}</h3>
@@ -142,12 +143,16 @@ function CheckRow({ state, onPress, children }: { state: Check["state"]; onPress
   return onPress ? <button type="button" className="mdp-check" data-state={state} onClick={onPress}>{children}</button> : <div className="mdp-check" data-state={state}>{children}</div>;
 }
 
-function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; none: string }) {
+function Brief({ lang, icon, tone, name, known, onAnswer = null, heading, none }: { lang: WindowLang; icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; onAnswer?: Answers; heading?: RefObject<HTMLElement | null>; none: string }) {
   return (
     <section className="mdp-brief" aria-label={name}>
       <h3 data-tone={known.length > 0 ? tone : undefined}><FrameIcon name={icon} />{name}</h3>
       {known.length === 0 && <p className="mdp-quiet">{none}</p>}
-      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang} whole>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
+      {known.map((k) => (
+        <Looked key={k.id} lang={lang} known={k} onAnswer={onAnswer} heading={heading}>
+          {(mark) => <div className="mdp-known"><strong><Words lang={lang} whole>{k.text}</Words></strong>{mark}<span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></div>}
+        </Looked>
+      ))}
     </section>
   );
 }

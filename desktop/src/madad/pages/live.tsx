@@ -101,7 +101,7 @@ const NO_LOOKS: FileNow["looks"] = { data: null, gone: false, again: () => {} };
 
 /** What the server knows about the picked file, and the answers to its questions. */
 function useFile(id: string | null, { data: answer, gone, again }: FileNow["looks"], lang: WindowLang) {
-  const { answered, onAnswer } = useAnswers(id, (fact, given) => api.madadAnswer(fact, given), again);
+  const { answered, looked, onAnswer } = useAnswers(id, (fact, given) => api.madadAnswer(fact, given), again);
   const [places, setPlaces] = useState<{ of: string; choices: Choices } | null>(null);
   /** The answer that was given to "Is James in London?": the question goes at once, and comes back only when it was not kept. */
   const [told, setTold] = useState<BeforeAnswer | null>(null);
@@ -128,7 +128,7 @@ function useFile(id: string | null, { data: answer, gone, again }: FileNow["look
   const known = answer && beforeFrom(answer, lang);
   return {
     gone, find, onWhere, onWhich, onAnswer,
-    known: known && { ...known, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm), which: chose !== null && chose === two ? [] : known.which },
+    known: known && { ...known, where: told === answer ? undefined : known.where, open: looked(known.open), confirm: known.confirm && answered(known.confirm), which: chose !== null && chose === two ? [] : known.which },
   };
 }
 

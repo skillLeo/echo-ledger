@@ -13,6 +13,10 @@
 .mdp-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mdp-value, .mdp-say, .mdp-known > strong, .mdp-person strong, .mdp-learned > strong { min-inline-size: 0; overflow-wrap: anywhere; }
 .mdp-value { font-weight: 500; }
+/* Nobody has looked at it yet: the quiet tone of the captions, in words, at the value it speaks of. */
+.mdp-mark { align-self: flex-start; padding: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 400; text-align: start; }
+button.mdp-mark { min-block-size: var(--el-space-24); text-decoration: underline dotted; text-underline-offset: var(--el-space-4); }
+button.mdp-mark:hover { color: var(--el-role-text-primary); }
 .mdp-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); min-block-size: var(--el-space-40); }
 .mdp h2 { font-weight: 600; }
 /* The app's own headings have another face (styles.css). */
@@ -88,6 +92,9 @@ label.mdp-step { cursor: pointer; }
 .mdp-keep > .mdp-words { flex: 1; flex-basis: calc(var(--el-space-64) * 3); }
 .mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
 .mdp-open > .mdf-icon { color: var(--el-role-warning-default); }
+/* What nobody has looked at is not open work yet, so it has not the colour of it. */
+[data-unchecked] > .mdp-open { border-color: var(--el-role-border-default); background: var(--el-role-bg-surface); }
+[data-unchecked] > .mdp-open > .mdf-icon { color: var(--el-role-text-secondary); }
 .mdp-open > .mdp-words { flex-basis: calc(var(--el-space-64) * 2); }
 .mdp-card { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 3.5)), 1fr)); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
 .mdp-card[data-agreed] { border-color: var(--mdp-good); }

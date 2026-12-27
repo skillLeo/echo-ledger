@@ -2,7 +2,7 @@
 // the proof of each fact, the calls, the documents, the person's own rules, and a sentence to try before the call.
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../components";
-import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
+import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
 import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
@@ -14,6 +14,7 @@ import { dayFull, dayShort, dayYear } from "./when";
 import { fieldDir } from "../../i18n";
 import { timestamp } from "../../lib/format";
 import { langProps } from "../../madad/bidi";
+import { word } from "../../madad/words";
 
 export type PersonTab = "facts" | "calls" | "documents" | "rules";
 
@@ -39,8 +40,10 @@ export interface PersonActions extends WhereActions {
   openCallRow?: (call: CallRow) => void;
   openDocument?: (doc: DocumentRow) => void;
   files: FileActions;
-  fixFact: (topic: Topic) => void;
-  dropFact: (topic: Topic) => void;
+  /** "Right": what a program read is so, and its mark goes. */
+  rightFact: (fact: Look) => void;
+  fixFact: (fact: Look | Topic) => void;
+  dropFact: (fact: Look | Topic) => void;
   readRule: (text: string) => Promise<RuleMeaning>;
   addRule: (rule: RuleDraft) => Promise<void>;
   /** The words are not clear yet: what is missing is asked in a small window. */
@@ -53,20 +56,52 @@ export interface PersonActions extends WhereActions {
 /** What is heard, and not opened to read. */
 export const isHeard = ({ kind, plays }: Proof): boolean => plays !== false && (kind === "call" || kind === "voice_note" || kind === "voice");
 
-function FactRow({ topic, name, actions }: { topic: Topic; name: string; actions: Pick<PersonActions, "openProof" | "fixFact" | "dropFact"> }) {
+type FactActions = Pick<PersonActions, "openProof" | "rightFact" | "fixFact" | "dropFact">;
+
+/** "Not checked yet" at a value that a program read: a press has Right, Fix, Not important, and the minute or the page. */
+function LookMark({ look, actions, here }: { look: Look; actions: FactActions; /** The list of people led to it: it is open already. */ here: boolean }) {
+  const words = useWords();
+  const { w } = words;
+  const says = word("fact.notChecked", words.lang);
+  const proof = look.proofs.find((p) => actions.openProof(p));
+  const at = useRef<HTMLSpanElement>(null);
+  const [seq, setSeq] = useState(0);
+  // A new page goes to its own top in the first frame (People.tsx). Then this one comes into sight, and its answers open there.
+  useEffect(() => {
+    if (!here) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { at.current?.scrollIntoView?.({ block: "center" }); setSeq(1); });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [here]);
+  return (
+    <span ref={at} className="el-people-look" data-look={look.id}>
+      <Menu label={`${says}: ${look.name}`} align="start" openSeq={seq} button={{ variant: "quiet", size: "sm", className: "el-people-mark", text: says, "aria-label": `${says}: ${look.name}` }} items={[
+        { label: w("right"), icon: Icons.CheckIcon, onPick: () => actions.rightFact(look) },
+        { label: w("fix"), icon: Icons.RenameIcon, onPick: () => actions.fixFact(look) },
+        { label: w("notImportant"), icon: Icons.CloseIcon, onPick: () => actions.dropFact(look) },
+        ...(proof ? [{ label: words.dots(w(isHeard(proof) ? "hear" : "open"), proof.ms !== null ? w("minute", { time: timestamp(proof.ms) }) : proof.page !== null && w("page", { n: proof.page })), icon: isHeard(proof) ? Icons.PlayIcon : Icons.TranscriptIcon, separator: true, onPick: actions.openProof(proof) }] : []),
+      ]} />
+    </span>
+  );
+}
+
+function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string; actions: FactActions; lookAt?: string }) {
   const words = useWords();
   const { w } = words;
   // The first proof that something here can open.
   const proof = topic.proofs.find((p) => actions.openProof(p));
   const hear = !!proof && isHeard(proof);
   return (
-    <li className="el-people-fact">
+    <li className="el-people-fact" data-unchecked={topic.look ? true : undefined}>
       <div className="el-people-fact__what">
         <span className="el-caption" dir="auto">{inOrder(topic.name)}</span>
         <b dir="auto">{inOrder(topic.value)}</b>
+        {topic.look && <LookMark look={topic.look} actions={actions} here={lookAt === topic.look.id} />}
         {topic.before && <span className="el-caption">{w("before", { value: topic.before.value, day: dayShort(topic.before.at, words.lang) })}</span>}
         {topic.promised > 0 && <span className="el-caption">{words.n("promised", topic.promised)}</span>}
         {topic.notes?.map((note) => <span key={note} className="el-caption" dir="auto">{inOrder(note)}</span>)}
+        {topic.unseen?.map((look) => <span key={look.id} className="el-people-unseen" data-unchecked><span className="el-caption" dir="auto">{inOrder(look.value)}</span><LookMark look={look} actions={actions} here={lookAt === look.id} /></span>)}
       </div>
       <div className="el-people-fact__why">
         {topic.quote && <p className="el-people-fact__quote" {...langProps(saidIn(topic.quote))} title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
@@ -238,7 +273,7 @@ function ReadingOrder({ person }: { person: Person }) {
   );
 }
 
-export function PersonPage({ person, tab, onTab, actions, menu }: { person: Person; tab: PersonTab; onTab: (tab: PersonTab) => void; actions: PersonActions; menu?: ReactNode }) {
+export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { person: Person; tab: PersonTab; onTab: (tab: PersonTab) => void; actions: PersonActions; menu?: ReactNode; /** The fact whose mark was pressed in the list. */ lookAt?: string }) {
   const words = useWords();
   const { w, n } = words;
   const name = shortName(person.row.name);
@@ -275,7 +310,7 @@ export function PersonPage({ person, tab, onTab, actions, menu }: { person: Pers
           ...(person.rules ? [{ value: "rules" as const, label: w("rules"), count: person.rules.length, countLabel: n("rules", person.rules.length) }] : []),
         ]}>
           {tab === "facts" && (topics.length > 0
-            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} />)}</ul>
+            ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} lookAt={lookAt} />)}</ul>
             : <Quiet title={w("knowsNothing")} action={<Button variant="primary" onClick={actions.teach}>{w("teach")}</Button>}>{w("knowsNothingAbout")}</Quiet>)}
           {tab === "calls" && (person.calls.length > 0
             ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} />)}</ul>

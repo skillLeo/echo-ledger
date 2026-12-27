@@ -3,11 +3,11 @@
 // is never called agreed, and no name, value or quote goes anywhere but onto the page.
 import { valueText } from "../../madad/cards";
 import type { Choices, WhereAnswer } from "../../madad/pages/beforeAnswer";
-import { calledName, COMMA, entriesIn, type Entry, type OpenEntry } from "../../madad/pages/entries";
+import { calledName, COMMA, entriesIn, isUnchecked, type Entry, type OpenEntry } from "../../madad/pages/entries";
 import type { CardValue, Names, Proof as Given } from "../../madad/store/events";
 import { recordingSourceLabel } from "../../lib/format";
 import type {
-  CallRow, DocumentRow, FactToCheck, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Teaching, Topic, TopicState, Where,
+  CallRow, DocumentRow, FactToCheck, Look, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Teaching, Topic, TopicState, Where,
 } from "./data";
 import { ALL_LINES, type Words } from "./words";
 
@@ -34,6 +34,7 @@ export interface TopicRow {
   tax?: Entry["tax"];
   at?: string;
   proof?: Given[];
+  checked?: boolean;
   before?: { value: CardValue; tax?: Entry["tax"]; at: string };
   outcome?: "kept" | "broken";
   open?: Point[];
@@ -86,17 +87,27 @@ export function topicOf(row: TopicRow, words: Words, name: string): Topic | null
   const { valueOf, open } = entriesIn(lang, name);
   const topic = (row.topic?.names ?? A_YES)[lang];
   // The same sentences as before a call; here the topic stands above them already.
-  const notes = (row.open ?? []).flatMap((point) => open(entryOf(point))).map(({ text }) => (text.startsWith(`${topic}: `) ? text.slice(topic.length + 2) : text));
-  if (row.outcome) notes.unshift(w(row.outcome === "kept" ? "wasKept" : "wasBroken"));
+  const lookOf = (of: { id: string; checked?: boolean; proof?: Given[] }, text: string, exact?: string): Look | undefined => (isUnchecked(of) ? { id: of.id, name: topic, value: text, exact, proofs: (of.proof ?? []).flatMap((one) => proofOf(one) ?? []) } : undefined);
+  const all = (row.open ?? []).flatMap((point) => open(entryOf(point)).map(({ text: whole, look }) => {
+    const text = whole.startsWith(`${topic}: `) ? whole.slice(topic.length + 2) : whole;
+    return { text, look: lookOf(point, text, look?.exact) };
+  }));
+  if (row.outcome) { const text = w(row.outcome === "kept" ? "wasKept" : "wasBroken"); all.unshift({ text, look: lookOf(row, text) }); }
   const given = row.proof?.length ? row.proof : (row.open ?? []).flatMap((point) => point.proof ?? []);
   const proofs = given.flatMap((one) => proofOf(one) ?? []);
   const quote = given.map(quoteOf).find((one) => one !== null) ?? null;
   const exact = valueOf(entryOf({ ...row, what: row.state }));
-  const value = exact ?? notes.shift() ?? quote?.text;
+  const first = exact ? undefined : all.shift();
+  const value = exact ?? first?.text ?? quote?.text;
   if (!value || proofs.length === 0) return null;
+  const look = first ? first.look : lookOf(row, value, exact);
+  // The same fact once more in other words: its mark stands at the value already.
+  const isSaid = (note: { look?: Look }) => !note.look || note.look.id === look?.id;
+  const notes = all.filter(isSaid).map(({ text }) => text);
+  const unseen = all.flatMap((note) => (isSaid(note) ? [] : note.look!));
   const before = row.before && valueOf(entryOf({ ...row, value: row.before.value, tax: row.before.tax, what: row.state }));
   return {
-    id: row.id, name: topic, value, exact: exact ?? "", at: row.at ?? null, notes, before: before ? { value: before, at: row.before!.at } : null, promised: 0,
+    id: row.id, name: topic, value, exact: exact ?? "", at: row.at ?? null, notes, ...(look && { look }), ...(unseen.length > 0 && { unseen }), before: before ? { value: before, at: row.before!.at } : null, promised: 0,
     state: row.state, saidBy: row.by ?? null, quote: quote?.text === value ? null : quote, proofs,
   };
 }
@@ -113,11 +124,12 @@ export function listFrom(answer: ListAnswer, words: Words): PeopleList {
   const names = new Map(answer.projects.map(({ id, name }) => [id, name]));
   const people = answer.projects.map((p): PersonRow => {
     const { valueOf, open } = entriesIn(words.lang, calledName(p));
-    const agreed = p.last_agreed.map(entryOf).flatMap((entry) => { const value = valueOf(entry); return value ? [`${entry.topic.names[words.lang]}: ${value}`] : []; });
-    const settle = p.to_settle.slice(0, 2).map(entryOf).flatMap(open).map(({ text }) => text);
+    // Whatever the server calls it: what nobody has looked at was never agreed.
+    const agreed = p.last_agreed.filter((point) => !isUnchecked(point)).map(entryOf).flatMap((entry) => { const value = valueOf(entry); return value ? [`${entry.topic.names[words.lang]}: ${value}`] : []; });
+    const settle = p.to_settle.slice(0, 2).map(entryOf).flatMap(open).map(({ text, look }) => ({ text, ...(look && { look: look.id }) }));
     return {
       id: p.id, name: p.name, label: p.kind, parent: (p.parent_id && names.get(p.parent_id)) || null, calls: p.calls, voiceNotes: p.voice_notes, documents: p.documents,
-      next: p.next_call_at, last: p.last_call_at, agreedLine: words.dots(...agreed) || null, openLine: words.dots(...settle) || null, agreed: p.agreed, open: p.open,
+      next: p.next_call_at, last: p.last_call_at, agreedLine: words.dots(...agreed) || null, openLine: words.dots(...settle.map(({ text }) => text)) || null, openPoints: settle, agreed: p.agreed, open: p.open,
     };
   });
   const { loose, suggestion } = answer;
@@ -178,7 +190,7 @@ export function teachingFrom(answer: PageAnswer, loose: readonly LooseCall[], wo
   const waits = answer.topics.flatMap((row) => row.open ?? []).filter((point) => point.what === "yes_waits" && point.yes_by === "them" && point.value).map(entryOf);
   const toCheck = waits.flatMap((entry): FactToCheck[] => {
     const proof = entry.proof.flatMap((one) => proofOf(one) ?? [])[0];
-    return proof ? learned(entry, true).map(({ id, topic, text }) => ({ id, topic, value: text, proof })) : [];
+    return proof ? learned(entry, true).map(({ id, topic, text, unchecked }) => ({ id, topic, value: text, proof, ...(unchecked && { unchecked }) })) : [];
   });
   return { sources, choice: null, toCheck, calls: [...loose], examples: [] };
 }

@@ -1,7 +1,7 @@
 // The page after a call while it lives: the server still reads the call for some minutes, so it is asked again until it is through, and
 // an answer to a card shows at once. An answer that did not arrive is asked for again, with what was typed.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AfterData, Learned } from "./data";
+import type { AfterData, Known, Learned } from "./data";
 import type { LearnedAnswer } from "./LearnedCards";
 
 /** So long between two looks at a call that is still being read; after some minutes (or offline) once a minute is enough. */
@@ -43,9 +43,11 @@ export function useAnswers(of: string | null, send: (id: string, answer: Learned
     // What the server says about it counts more than what was typed here: it has read the value.
     if (!mine || one.answer) return one;
     if (mine.failed) return { ...one, failed: mine.failed };
-    return { ...one, text: mine.answer.answer === "fix" ? mine.answer.text : one.text, answer: SAYS[mine.answer.answer] };
+    return { ...one, text: mine.answer.answer === "fix" ? mine.answer.text : one.text, answer: SAYS[mine.answer.answer], unchecked: undefined };
   });
-  return { answered, onAnswer };
+  /** The same for what stands in a list with a mark: the answer shows in its place until the page came again. */
+  const looked = <T extends Known>(known: T[]) => known.map((one): T => (one.look ? { ...one, look: answered([one.look])[0] } : one));
+  return { answered, looked, onAnswer };
 }
 
 export interface Looks<T> {
@@ -99,7 +101,7 @@ export interface AfterCore<T> {
 /** `call`: whose page it is, null while no call is over. */
 export function useAfter<T>(call: string | null, core: AfterCore<T>) {
   const { data: answer, gone, again } = useLooks(call, core.load, (now) => core.read(now).reading);
-  const { answered, onAnswer } = useAnswers(call, core.answer, again);
+  const { answered, looked, onAnswer } = useAnswers(call, core.answer, again);
   const data = answer === null ? null : core.read(answer);
-  return { data: data && { ...data, learned: answered(data.learned) }, gone, onAnswer, again };
+  return { data: data && { ...data, heard: data.heard && looked(data.heard), open: looked(data.open), learned: answered(data.learned) }, gone, onAnswer, again };
 }

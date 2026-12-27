@@ -4,6 +4,7 @@ import { useId, useRef, type MouseEvent, type ReactNode } from "react";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { Which } from "./data";
+import { NotChecked } from "./NotChecked";
 import { Words } from "./Words";
 
 /** The second click of a double click must not answer a question nobody has read. */
@@ -27,8 +28,8 @@ export function WhichOne({ lang, which, onWhich }: { lang: WindowLang; which: Wh
       <Act look="quiet" onPress={() => onWhich("later")}>{word("before.later", lang)}</Act>
       <div className="mdp-which-two">
         {which.options.map((one) => (
-          <button key={one.id} type="button" className="mdp-which-one" onClick={() => onWhich({ fact: one.id })}>
-            <strong><Words lang={lang}>{one.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{one.from}</Words></span>
+          <button key={one.id} type="button" className="mdp-which-one" data-unchecked={one.look ? true : undefined} onClick={() => onWhich({ fact: one.id })}>
+            <strong><Words lang={lang}>{one.text}</Words></strong>{one.look && <NotChecked lang={lang} />}<span className="mdp-quiet"><Words lang={lang}>{one.from}</Words></span>
           </button>
         ))}
       </div>

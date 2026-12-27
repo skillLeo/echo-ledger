@@ -8,6 +8,7 @@ import { inOrder, Quiet, Square } from "./parts";
 import { manner, rowLine } from "./rowLine";
 import { lastWhen, nextWhen } from "./when";
 import type { WordKey, Words } from "./words";
+import { word } from "../../madad/words";
 
 function whenLine(row: PersonRow, words: Words, now: Date): string {
   const how = manner(row.label);
@@ -16,7 +17,7 @@ function whenLine(row: PersonRow, words: Words, now: Date): string {
   return words.w("noCallYet");
 }
 
-function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
+function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: (look?: string) => void }) {
   const { words, now } = usePlace();
   const { w, n } = words;
   const interview = row.label === "interview" ? row.interview : null;
@@ -28,14 +29,19 @@ function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
         <Square name={row.name} on={soon} />
         <div className="el-people-card__who">
           {/* The whole card opens the page: the button's own area covers it (people.css). */}
-          <h2><button type="button" className="el-people-card__open" onClick={onOpen}><bdi>{row.name}</bdi></button></h2>
+          <h2><button type="button" className="el-people-card__open" onClick={() => onOpen()}><bdi>{row.name}</bdi></button></h2>
           <p className="el-caption">{rowLine(row, words)}</p>
         </div>
       </div>
       <p className="el-people-card__when"><Icon icon={Icons.CalendarIcon} />{whenLine(row, words, now())}</p>
       <dl className="el-people-card__lines">
         <div><dt>{w(interview ? "mustHave" : "lastAgreed")}</dt><dd dir="auto">{inOrder(row.agreedLine ?? w("nothing"))}</dd></div>
-        <div><dt>{w(interview ? "toPrepare" : "toSettle")}</dt><dd dir="auto">{inOrder(row.openLine ?? w("nothing"))}</dd></div>
+        <div><dt>{w(interview ? "toPrepare" : "toSettle")}</dt>{row.openPoints?.length ? (
+          <dd>{row.openPoints.map(({ text, look }) => (
+            <span key={text} className="el-people-point" data-unchecked={look ? true : undefined}><span dir="auto">{inOrder(text)}</span>
+              {look && <button type="button" className="el-people-mark" aria-label={`${word("fact.notChecked", words.lang)}: ${text}`} onClick={() => onOpen(look)}>{word("fact.notChecked", words.lang)}</button>}</span>
+          ))}</dd>
+        ) : <dd dir="auto">{inOrder(row.openLine ?? w("nothing"))}</dd>}</div>
       </dl>
       <div className="el-people-card__foot">
         {interview ? (
@@ -78,7 +84,8 @@ export function LooseCalls({ data, onFile, onChoose, filing }: { data: ListData;
 
 export function PeopleList({ data, onOpen, onAdd, onFile, onChoose, menu, filing }: {
   data: ListData;
-  onOpen: (id: string) => void;
+  /** `look`: the fact in it that nobody has looked at, when its mark was pressed. */
+  onOpen: (id: string, look?: string) => void;
   onAdd: () => void;
   /** Puts the suggested calls in the suggested file. */
   onFile: () => void;
@@ -115,7 +122,7 @@ export function PeopleList({ data, onOpen, onAdd, onFile, onChoose, menu, filing
         {menu}
       </div>
       {shown.length > 0
-        ? <ul className="el-people-grid" aria-label={w("title")}>{shown.map((row) => <PersonCard key={row.id} row={row} onOpen={() => onOpen(row.id)} />)}</ul>
+        ? <ul className="el-people-grid" aria-label={w("title")}>{shown.map((row) => <PersonCard key={row.id} row={row} onOpen={(look) => onOpen(row.id, look)} />)}</ul>
         : <Quiet title={w("noneFound")}>{w("noneFoundAbout")}</Quiet>}
       <span className="el-visually-hidden" role="status">{query || chosen ? (shown.length ? String(shown.length) : w("noneFound")) : ""}</span>
       <LooseCalls data={data} onFile={onFile} onChoose={onChoose} filing={filing} />
