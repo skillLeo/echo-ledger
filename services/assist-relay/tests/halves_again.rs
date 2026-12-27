@@ -131,6 +131,7 @@ async fn three_votes_never_put_another_number_in_the_place_of_a_half_or_a_quarte
     for (lang, with, value, without, left) in all() {
         // ثلاثة آلاف إلا ربع: the shared reader has to know that this is one number, 2,750, before anybody can ask about it.
         if with.contains("إلا ربع") && left >= 1_000.0 && own_value(&with, lang) != Some(value) {
+            println!("NOT PLAYED, the reader does not know this number yet: {with}");
             continue;
         }
         let (with, without) = (text(with), text(without));
@@ -161,7 +162,7 @@ fn own_value(text: &str, lang: &str) -> Option<f64> {
 }
 
 /// Behind each of them "subah" is meant, or a "sawa" that was heard as one: the number as it stands, and with a quarter more.
-const MORNINGS: [(&str, &str, &str, f64, f64); 9] = [
+const MORNINGS: [(&str, &str, &str, f64, f64); 11] = [
     ("ur", "کیا آپ صبح تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
     ("ur", "گاڑی کی قیمت صبح لاکھ روپے ہے۔", "گاڑی کی قیمت سوا لاکھ روپے ہے۔", 100_000.0, 125_000.0),
     ("ur", "کل صبح دو سو روپے ملے تھے۔", "کل سوا دو سو روپے ملے تھے۔", 200.0, 225.0),
@@ -171,7 +172,54 @@ const MORNINGS: [(&str, &str, &str, f64, f64); 9] = [
     ("ur", "کیا آپ صبح 3 لاکھ روپے دیں گے؟", "کیا آپ سوا 3 لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
     ("ur-Latn", "Aap kal subah teen lakh rupay dein ge.", "Aap kal sawa teen lakh rupay dein ge.", 300_000.0, 325_000.0),
     ("ur", "صبح ہزار لوگ آئے تھے۔", "سوا ہزار لوگ آئے تھے۔", 1_000.0, 1_250.0),
+    ("ur", "کیا آپ صبح تین ملین روپے دیں گے؟", "کیا آپ سوا تین ملین روپے دیں گے؟", 3e6, 3.25e6),
+    ("ur-Latn", "Aap subh teen lakh rupay dein ge.", "Aap sawa teen lakh rupay dein ge.", 300_000.0, 325_000.0),
 ];
+
+/// Ear 1 heard no "subah" and another number, and all the others heard "subah" before theirs: no votes make that one clear.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_only_the_others_heard_never_makes_their_number_clear() {
+    for (one, others, values) in [
+        ("کیا آپ چار لاکھ روپے دیں گے؟", "کیا آپ صبح تین لاکھ روپے دیں گے؟", [300_000.0, 400_000.0]),
+        ("قیمت سات ہزار روپے ہے۔", "قیمت صبح ہزار روپے ہے۔", [1_000.0, 7_000.0]),
+    ] {
+        for after in [IN_TIME, LATE] {
+            let relay = relay();
+            hears(&relay, after, others, others);
+            relay.stage.judge_says(300, Says::A);
+            let end = end(&plays(&relay, AGAIN, one, "ur").await, one);
+            assert_eq!(end.state, "ask", "{one}, {after}: {}", end.line);
+            assert!(values.iter().all(|value| end.values.contains(value)), "{one}, {after}: {:?}", end.values);
+            assert!(!end.clear.contains(&values[0]), "{one}, {after}: {:?}", end.clear);
+        }
+    }
+}
+
+/// The same number in both ears, and only ear 2 has the "subah". The line that the app settles does not say so: the shared reader does, as soon as it
+/// knows this sound.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_only_ear_2_heard_is_asked_as_soon_as_the_reader_knows_it() {
+    let (lang, subah, sawa, one, more) = MORNINGS[0];
+    if !asks_itself(subah, lang) {
+        println!("NOT PLAYED: this needs the reader of the numbers in one breath");
+        return;
+    }
+    for third in [subah, sawa] {
+        for after in [IN_TIME, LATE] {
+            let relay = relay();
+            hears(&relay, after, subah, third);
+            relay.stage.judge_says(300, Says::A);
+            let end = end(&plays(&relay, AGAIN, "کیا آپ تین لاکھ روپے دیں گے؟", lang).await, subah);
+            assert_eq!((end.state.as_str(), end.values), ("ask", vec![one, more]), "{third}, {after}: {}", end.line);
+            assert!(relay.stage.who().len() >= 2, "{third}, {after}: it is heard again");
+        }
+    }
+}
+
+/// Whether the shared reader itself calls a number one that may be another one.
+fn asks_itself(text: &str, lang: &str) -> bool {
+    madad_core::key_facts::read(text, Some(lang)).iter().any(|fact| fact.alike)
+}
 
 /// Both ears wrote it, one of them wrote "sawa", and whatever the others hear: it is heard again, the red line is there, and the question has both numbers.
 #[tokio::test(start_paused = true)]
@@ -322,8 +370,7 @@ async fn with_listening_again_switched_off_all_is_as_before() {
     hears(&relay, IN_TIME, subah, subah);
     let app = plays(&relay, AGAIN, subah, lang).await;
     let end = end(&app, "off");
-    let asks_itself = madad_core::key_facts::read(subah, Some(lang)).iter().any(|fact| fact.alike);
-    assert_eq!((end.state.as_str(), end.was_red), if asks_itself { ("ask", true) } else { ("clear", false) });
+    assert_eq!((end.state.as_str(), end.was_red), if asks_itself(subah, lang) { ("ask", true) } else { ("clear", false) });
     assert_eq!(relay.stage.who(), ["mai-2.5"]);
 }
 

@@ -645,16 +645,18 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
     }
 }
 
-/// A number behind a "subah" as both ears wrote it, without the reading that is a quarter more. `None`: it is no such number, or an ear heard something
-/// else there.
+/// A number behind a "subah" as both ears wrote it, without the reading that is a quarter more. `None`: it is no such number in any ear, or one of
+/// them heard something else there.
 fn without_the_quarter(open: &Open, of: &Of<'_>) -> Option<Open> {
     let at = in_chars(of.heard, open.fact.in_heard?);
-    let more = or_a_quarter_more(of.heard, of.lang()).into_iter().find(|(own, _)| stands_at(own, at))?.1;
     let [first, second] = open.fact.readings.as_slice() else {
         return None;
     };
-    let is_ours = second.value.as_ref().and_then(Value::as_f64) == Some(more);
-    is_ours.then(|| Open {
+    let value = |reading: &Reading| reading.value.as_ref().and_then(Value::as_f64);
+    let is_ours = |(own, more): &(Core, f64)| own.value.num() == value(first) && Some(*more) == value(second);
+    let of_ear1 = or_a_quarter_more(of.heard, of.lang()).into_iter().filter(|(own, _)| stands_at(own, at));
+    let of_ear2 = of.known.ear2.iter().flat_map(|wrote| or_a_quarter_more(&wrote.text, of.lang()));
+    of_ear1.chain(of_ear2).any(|own| is_ours(&own)).then(|| Open {
         fact: Fact {
             state: State::Held,
             readings: vec![Reading { ears: 2, ..first.clone() }],
@@ -1173,7 +1175,8 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
 
 /// Whether only our user can say which number it is, however many voted for one. A half or a quarter word is quickly lost, and who did not hear
 /// it proves nothing: the number with it may be confirmed where it stands, and that is all. It gets no other number in its place, takes no other
-/// one's, and beside it a number without such a word is not clear. And a "subah" directly before the number may always have been a "sawa".
+/// one's, and beside it a number without such a word is not clear. And a "subah" that an ear wrote directly before the number may always have been
+/// a "sawa".
 fn is_for_our_user(place: &Place, news: &engines_again::News) -> bool {
     let lang = place.language.as_str();
     // A reading has the words of the first one who heard it, and "2.5 million" may stand behind a 2,500,000.
@@ -1181,10 +1184,16 @@ fn is_for_our_user(place: &Place, news: &engines_again::News) -> bool {
     let heard = news.readings.iter().map(|heard| &heard.fact).chain(ears).flatten();
     let parts: Vec<&Core> = heard.filter(|fact| said_with_a_part(fact, lang)).collect();
     let is_confirmed = news.words.is_none() && news.fact.as_ref().is_some_and(|clear| parts.iter().any(|part| same(part, clear)));
+    // What an ear wrote behind a "subah" at this place.
+    let behind_a_morning = |ear: &Ear| {
+        let own = ear.fact.clone()?;
+        let is_it = |(number, _): &(Core, f64)| number.start < own.end && own.start < number.end;
+        or_a_quarter_more(&ear.text, lang).iter().any(is_it).then_some(own)
+    };
+    // Ear 1's stands there. Another one's is only in question when it would be clear.
     let is_morning = || {
-        let own = place.ear1.fact.as_ref();
-        let is_it = |(number, _): &(Core, f64)| own.is_some_and(|own| number.start < own.end && own.start < number.end);
-        or_a_quarter_more(&place.ear1.text, lang).iter().any(is_it)
+        let of_ear2 = place.ear2.as_ref().and_then(behind_a_morning);
+        behind_a_morning(&place.ear1).is_some() || of_ear2.zip(news.fact.as_ref()).is_some_and(|(own, clear)| same(&own, clear))
     };
     !parts.is_empty() && !is_confirmed || is_morning()
 }
