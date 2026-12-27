@@ -1270,6 +1270,24 @@
       "ur": "{assistant} ابھی یہ کال پڑھ رہا ہے۔ اس میں چند منٹ لگتے ہیں۔ آپ ونڈو بند کر سکتے ہیں۔",
       "note": "New text, not in the design"
     },
+    "fact.notChecked": {
+      "en": "Not checked yet",
+      "ar": "لم تتم مراجعته بعد",
+      "ur": "ابھی چیک نہیں ہوا",
+      "note": "New text, not in the design: beside what a program read in a call or a paper and nobody looked at"
+    },
+    "fact.heard": {
+      "en": "Heard in this call. Is it right?",
+      "ar": "سُمع في هذه المكالمة. هل هو صحيح؟",
+      "ur": "اس کال میں سنا گیا۔ کیا یہ درست ہے؟",
+      "note": "New text, not in the design: over the promises of a call that nobody looked at. They are no next steps yet"
+    },
+    "fact.noStepYet": {
+      "en": "What you say is right comes here.",
+      "ar": "ما تؤكد أنه صحيح يظهر هنا.",
+      "ur": "جسے آپ درست کہیں، وہ یہاں آئے گا۔",
+      "note": "New text, not in the design: under Your next steps while only unchecked promises are there"
+    },
     "after.noSteps": {
       "en": "No next steps from this call.",
       "ar": "لا توجد خطوات تالية من هذه المكالمة.",

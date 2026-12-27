@@ -10,14 +10,22 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\PeoplePages;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
+use App\Http\Controllers\Api\Madad\FactAnswerController;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Services\Madad\Correction;
 use App\Services\Madad\PagePicture;
 use App\Services\Madad\Places;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Shown\PeopleView;
+use App\Services\Madad\Shown\ValueWords;
 use App\Services\Madad\Where;
+use App\Services\SettingsRepository;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Illuminate\Contracts\View\View;
@@ -31,7 +39,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /**
  * One person or project on the website (design picture 23): what is known, each with its proof and the way to it, the calls,
  * the papers and the person's own rules. It reads what the apps read (PeopleView); the rules are a part of their own
- * (App\Livewire\Madad\OwnRules), so their words are in nothing that this page sends.
+ * (App\Livewire\Madad\OwnRules), so their words are in nothing that this page sends. What nobody has looked at says so at its
+ * value, and is answered here: Right, Fix or Not important.
  */
 class Person extends Page
 {
@@ -130,6 +139,48 @@ class Person extends Page
         }
     }
 
+    /** "Right": what a program read is so, and the mark goes, here and in every app. */
+    public function right(string $fact): void
+    {
+        $this->answer('after.savedRight', static fn (ProjectFacts $door): bool => $door->confirm($fact), $fact);
+    }
+
+    /** "Not important": it is in no list and no question any more. */
+    public function notImportant(string $fact): void
+    {
+        $this->answer('after.leftOut', static fn (ProjectFacts $door): bool => $door->notImportant($fact), $fact);
+    }
+
+    /** "Fix": what the person types stands in its place, read as strictly as a call (Correction). */
+    public function fixAction(): Action
+    {
+        $words = self::words();
+        $fact = fn (array $arguments): ?array => $this->facts()->fact((string) ($arguments['fact'] ?? ''));
+
+        return Action::make('fix')->modalWidth('md')->modalHeading($words->w('fix'))
+            ->fillForm(static fn (array $arguments): array => ['text' => ValueWords::text($fact($arguments)['value'] ?? [], $words->lang)])
+            ->schema(fn (array $arguments): array => [TextInput::make('text')->label($words->w('after.whatIsRight'))->maxLength(FactAnswerController::LETTERS)->autofocus()->autocomplete(false)
+                ->rule('required')->validationMessages(['required' => $words->w('after.whatIsRight')])
+                ->rule(fn (): Closure => function (string $field, mixed $value, Closure $fail) use ($arguments, $fact, $words): void {
+                    $old = $fact($arguments);
+                    try {
+                        $old === null || Correction::read(trim((string) $value), $old, $this->zone());
+                    } catch (ApiError $e) {
+                        $fail($words->w(['fix_needs_day' => 'after.needsDay', 'fix_needs_included' => 'after.needsIncluded'][$e->apiCode()] ?? 'after.needsValue'));
+                    }
+                })])
+            ->modalSubmitActionLabel($words->w('save'))->modalCancelActionLabel($words->w('cancel'))
+            ->action(function (array $data, array $arguments): void {
+                $id = (string) ($arguments['fact'] ?? '');
+                $this->answer('after.savedFixed', function (ProjectFacts $door, array $old) use ($id, $data): bool {
+                    $text = trim((string) $data['text']);
+                    $read = Correction::read($text, $old, $this->zone());
+
+                    return $door->fix($id, $text, $read['value'], $read['language'], $read['value'] === null ? null : $read['reader']) !== null;
+                }, $id);
+            });
+    }
+
     /** Yes to the place the page asked about, and to no other: the question may be older than what is known now. */
     public function sayYes(string $place): void
     {
@@ -176,6 +227,36 @@ class Person extends Page
         return ClientFile::query()->where(['client_id' => $file->id, 'workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->find($id) ?? throw new NotFoundHttpException;
     }
 
+    /** Everything known in this file. */
+    private function facts(): ProjectFacts
+    {
+        $file = PeoplePages::file($this->projectId);
+
+        return ProjectFacts::of((string) $file->id, (int) $file->workspace_id, (int) $file->user_id);
+    }
+
+    /** The person's own time zone: a call has its day there. */
+    private function zone(): string
+    {
+        return app(SettingsRepository::class)->timezoneFor(PeoplePages::person());
+    }
+
+    /**
+     * What the person says about a fact of this file, as the apps say it (FactAnswerController). One of another file, one that is
+     * gone and one that was corrected elsewhere meanwhile change nothing: the page is drawn anew and shows how it stands.
+     *
+     * @param  Closure(ProjectFacts, array<string, mixed>): bool  $answer
+     */
+    private function answer(string $says, Closure $answer, string $fact): void
+    {
+        $this->change(function () use ($says, $answer, $fact): void {
+            $door = $this->facts();
+            $old = $door->fact($fact);
+            $notice = $old !== null && $answer($door, $old) ? Notification::make()->success()->title(self::words()->w($says)) : Notification::make()->warning()->title(self::words()->w('after.notSaved'));
+            $notice->send();
+        });
+    }
+
     private function say(string $place): void
     {
         [$country, $city] = [...explode('/', $place, 2), null];
@@ -183,7 +264,7 @@ class Person extends Page
         $this->change(static fn (Client $file) => Where::say($file, $found));
     }
 
-    private function change(\Closure $change): void
+    private function change(Closure $change): void
     {
         $file = PeoplePages::file($this->projectId);
         try {

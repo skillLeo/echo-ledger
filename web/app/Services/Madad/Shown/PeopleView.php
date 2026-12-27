@@ -17,7 +17,12 @@ use App\Services\TranscriptExporter;
  * and adds nothing: what cannot be read or has no proof is left out, what is not sure is never called agreed. The computer
  * does the same with the same answers (desktop/src/v2/people/answers.ts). Names, quotes and values go onto the page only.
  *
+ * What a program read and nobody looked at ("checked": false) has a `look`: the page says "Not checked yet" at the value itself,
+ * and with it the way to answer it. A line without one is never made of such a fact.
+ *
  * @phpstan-type Words array{text: string, lang: string, dir: 'ltr'|'rtl'}
+ * @phpstan-type Opens array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}
+ * @phpstan-type Look array{id: string, about: string, opens: Opens|null}
  */
 final readonly class PeopleView
 {
@@ -69,12 +74,19 @@ final readonly class PeopleView
         $agreed = array_filter(array_map(function (array $point): ?string {
             $value = $this->value($point);
 
-            return $value === null ? null : $this->topic($point).': '.$this->words->own($value);
+            // Nobody has looked at it: whatever else is true, that is no deal.
+            return $value === null || self::isUnchecked($point) ? null : $this->topic($point).': '.$this->words->own($value);
         }, $row['last_agreed']));
-        $settle = array_filter(array_map(fn (array $point): ?string => $this->open($point, $name), array_slice($row['to_settle'], 0, 2)));
+        $settle = [];
+        foreach (array_slice($row['to_settle'], 0, 2) as $point) {
+            $text = $this->open($point, $name);
+            if ($text !== null) {
+                $settle[] = ['text' => $text, 'look' => $this->look($point)];
+            }
+        }
         $line = [
             'agreed' => $agreed === [] ? $words->w('nothing') : $words->dots(...array_values($agreed)),
-            'settle' => $settle === [] ? $words->w('nothing') : $words->dots(...array_values($settle)),
+            'settle' => $settle,
         ];
 
         return [
@@ -92,7 +104,7 @@ final readonly class PeopleView
             'agreed_count' => $words->n($manner === 'meeting' ? 'decisions' : 'agreed', $row['agreed']), 'has_agreed' => $row['agreed'] > 0,
             'open_count' => $row['open'] > 0 ? $words->n('stillOpen', $row['open']) : $words->w('nothingOpen'), 'has_open' => $row['open'] > 0,
             // What the search looks through: a name, a price or a word.
-            'find' => self::fold(implode(" \n ", [$row['name'], ...$agreed, ...$settle])),
+            'find' => self::fold(implode(" \n ", [$row['name'], ...$agreed, ...array_column($settle, 'text')])),
         ];
     }
 
@@ -158,17 +170,18 @@ final readonly class PeopleView
         $words = $this->words;
         $topic = $this->topic($row);
         // The same sentences as before a call; here the topic stands above them already.
-        $notes = array_values(array_filter(array_map(function (array $point) use ($name, $topic): ?string {
+        $notes = [];
+        foreach ($row['open'] as $point) {
             $text = $this->open($point, $name);
-
-            foreach ([$topic, $this->words->own($topic)] as $above) {
+            foreach ([$topic, $words->own($topic)] as $above) {
                 $text = $text !== null && str_starts_with($text, $above.': ') ? mb_substr($text, mb_strlen($above) + 2) : $text;
             }
-
-            return $text;
-        }, $row['open'])));
+            if ($text !== null) {
+                $notes[] = ['text' => $text, 'look' => $this->look($point)];
+            }
+        }
         if (isset($row['outcome'])) {
-            array_unshift($notes, $words->w($row['outcome'] === 'kept' ? 'wasKept' : 'wasBroken'));
+            array_unshift($notes, ['text' => $words->w($row['outcome'] === 'kept' ? 'wasKept' : 'wasBroken'), 'look' => $this->look($row)]);
         }
         $proofs = $row['proof'] ?? [];
         $proofs = $proofs !== [] ? $proofs : array_merge([], ...array_map(static fn (array $point): array => $point['proof'] ?? [], $row['open']));
@@ -176,18 +189,42 @@ final readonly class PeopleView
         foreach ($proofs as $proof) {
             $quote ??= $this->quote($proof);
         }
-        $value = $this->value($row) ?? array_shift($notes) ?? $quote['text'] ?? null;
+        $value = $this->value($row);
+        $look = $this->look($row);
+        if ($value === null && $notes !== []) {
+            ['text' => $value, 'look' => $look] = array_shift($notes);
+        }
+        $value ??= $quote['text'] ?? null;
         if ($value === null || $proofs === []) {
             return null;
         }
+        // The same fact once more in other words: its mark stands at the value already.
+        $notes = array_map(static fn (array $note): array => [...self::said($note['text']), 'look' => ($note['look']['id'] ?? null) === ($look['id'] ?? null) ? null : $note['look']], $notes);
         $before = isset($row['before']) ? $this->value($row['before']) : null;
 
         return [
-            'id' => $row['id'], 'topic' => self::said($topic), 'value' => self::said($value), 'notes' => array_map(self::said(...), $notes),
+            'id' => $row['id'], 'topic' => self::said($topic), 'value' => self::said($value), 'look' => $look, 'notes' => $notes,
             'before' => $before === null ? null : $words->w('before', ['value' => $before, 'day' => $this->clock->short($row['before']['at'])]),
             'quote' => $quote === null || $quote['text'] === $value ? null : $quote, 'proof' => $this->proofs($proofs),
             'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => self::opens($proofs),
         ];
+    }
+
+    /** @param  array<string, mixed>  $entry */
+    private static function isUnchecked(array $entry): bool
+    {
+        return ($entry['checked'] ?? true) === false;
+    }
+
+    /**
+     * What the mark of something that nobody looked at leads to; null for all that somebody did look at.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return Look|null
+     */
+    private function look(array $entry): ?array
+    {
+        return self::isUnchecked($entry) ? ['id' => $entry['id'], 'about' => $this->topic($entry), 'opens' => self::opens($entry['proof'] ?? [])] : null;
     }
 
     /** @param  array<string, mixed>  $row */
@@ -205,7 +242,8 @@ final readonly class PeopleView
     }
 
     /**
-     * What is still open about something, in one short line; nothing when a part of it cannot be said.
+     * What is still open about something, in one short line; nothing when a part of it cannot be said. Nobody "was due" with a
+     * promise that a program heard and nobody looked at.
      *
      * @param  array<string, mixed>  $point
      */
@@ -222,7 +260,7 @@ final readonly class PeopleView
                     default => $words->w('before.promised'),
                 },
                 ($point['times'] ?? 0) > 1 ? $words->w('before.times', ['n' => $point['times']]) : null,
-                $day === null ? null : $words->w(($point['late'] ?? false) ? 'before.late' : 'before.due', ['day' => $day]),
+                $day === null ? null : $words->w(($point['late'] ?? false) && ! self::isUnchecked($point) ? 'before.late' : 'before.due', ['day' => $day]),
             ];
 
             return $topic.': '.implode($words->rtl ? '، ' : ', ', array_filter($says));
@@ -318,7 +356,7 @@ final readonly class PeopleView
      * person's own word.
      *
      * @param  list<array<string, mixed>>  $proofs
-     * @return array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}|null
+     * @return Opens|null
      */
     private static function opens(array $proofs): ?array
     {

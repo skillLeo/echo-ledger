@@ -104,6 +104,8 @@ final class KnownForExport
             'made_by' => $fact->made_by,
             'proof' => $fact->proof_state,
             'your_answer' => $fact->verdict,
+            // False: a program read it, and the person has not looked at it yet.
+            'checked' => $fact->isChecked(),
             'confirmed_at' => $fact->confirmed_at?->toAtomString(),
             'replaced_at' => $fact->replaced_at?->toAtomString(),
             'replaced_by' => $fact->replaced_by,
