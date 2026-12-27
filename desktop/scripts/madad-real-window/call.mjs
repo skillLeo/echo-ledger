@@ -33,11 +33,12 @@
 //
 // Made-up sound only. It changes the machine's sound, sign-in and permissions, so it runs on a machine of GitHub's and nowhere
 // else. Plain Node, no packages.
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants, cpus, getPriority, release, setPriority, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
 import { makeTapLook } from "./tap-look.mjs";
 import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
@@ -186,11 +187,13 @@ function twoCards(loud = 0.2) {
 /** A program that says one line of JSON after the other. */
 function told([program, ...args], hear) {
   const child = spawn(program, args, { stdio: ["ignore", "pipe", "inherit"] });
+  child.on("error", (error) => console.log(`  ${basename(program)}: ${error.message}`));
   let rest = "";
   child.stdout.setEncoding("utf8").on("data", (text) => {
     const lines = (rest + text).split("\n");
     rest = lines.pop();
-    lines.forEach((line) => hear(JSON.parse(line)));
+    // Whatever such a program says, the recording is looked at to its end.
+    for (const line of lines) try { hear(JSON.parse(line)); } catch (error) { console.log(`  ${basename(program)} said: ${line.slice(0, 200)} (${error.message})`); }
   });
   return child;
 }
@@ -215,7 +218,8 @@ async function halt(times, recording, between = halts.between) {
   let stood = 0;
   for (const [i, ms] of times.entries()) {
     if (i) await sleep(between);
-    stood += JSON.parse(run("sudo", ["-n", halts.program, "--stop", String(ms), pids])).stopped;
+    // This script goes on meanwhile: it notes when the app says something, and when Stop is pressed.
+    stood += JSON.parse((await promisify(execFile)("sudo", ["-n", halts.program, "--stop", String(ms), pids])).stdout).stopped;
   }
   halts.done.push({ at, ms: Date.now() - at, stood, times: times.length });
 }
@@ -299,19 +303,12 @@ function compare(recording) {
 }
 function listenBeside(seconds) {
   blocks();
-  const child = spawn(halts.look, [join(out, "orders.txt"), String(seconds), "app"], { stdio: ["ignore", "pipe", "pipe"] });
-  both.beside = { child, jumps: [], heard: [] };
-  let rest = "";
-  child.stderr.setEncoding("utf8").on("data", (text) => (both.said += text));
-  child.stdout.setEncoding("utf8").on("data", (text) => {
-    const lines = (rest + text).split("\n");
-    rest = lines.pop();
-    for (const one of lines.map((line) => JSON.parse(line))) {
-      if (one.error || one.opened) both.said += `${JSON.stringify(one)} `;
-      if (!one.frames) continue;
-      both.beside.heard.push([Date.now(), besideSays(one)]);
-      if (one.jumps) both.beside.jumps.push([Date.now(), Math.round(Math.abs(one.jumped) * 1000 / (one.rate || 48_000))]);
-    }
+  both.beside = { child: null, jumps: [], heard: [] };
+  both.beside.child = told([halts.look, join(out, "orders.txt"), String(seconds), "app"], (one) => {
+    if (one.error || one.opened) both.said += `${JSON.stringify(one)} `;
+    if (!one.frames) return;
+    both.beside.heard.push([Date.now(), besideSays(one)]);
+    if (one.jumps) both.beside.jumps.push([Date.now(), Math.round(Math.abs(one.jumped) * 1000 / (one.rate || 48_000))]);
   });
 }
 /** What the two files and the program beside the app say of the whole recording. */
