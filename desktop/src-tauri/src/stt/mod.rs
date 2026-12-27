@@ -469,24 +469,27 @@ impl RunSpec {
         let state = self.app.state::<crate::AppState>();
         let (api, sign_in) = state.api_signed_in().ok()?;
         let (person, project) = (self.person(), state.settings().client_id.clone());
-        let asked = {
-            let session = session.clone();
-            async move {
-                let ask = |file: Option<String>| {
-                    let (api, session, sides) = (&api, &session, &sides);
-                    async move { api.call_ear(session, sides, file.as_deref()).await }
-                };
-                match with_person(person, &ask).await {
-                    Some(answer) => answer,
-                    None => ask(project).await,
+        let ask = || {
+            let asked = {
+                let (api, session, sides, person, project) = (api.clone(), session.clone(), sides.clone(), person.clone(), project.clone());
+                async move {
+                    let ask = |file: Option<String>| {
+                        let (api, session, sides) = (&api, &session, &sides);
+                        async move { api.call_ear(session, sides, file.as_deref()).await }
+                    };
+                    match with_person(person, &ask).await {
+                        Some(answer) => answer,
+                        None => ask(project).await,
+                    }
                 }
-            }
-        };
-        let late = {
+            };
             let (app, use_case, session, channels, sign_in) = (self.app.clone(), self.token_use_case.clone(), session.clone(), self.channels.clone(), sign_in.clone());
-            move |token| unopened(&app, &use_case, Some(session), &Granted::of(token, &channels, sign_in))
+            in_time(asked, TRANSLATED_WAIT, move |token| unopened(&app, &use_case, Some(session), &Granted::of(token, &channels, sign_in)))
         };
-        match in_time(asked, TRANSLATED_WAIT, late).await? {
+        // Only for a picked language does another ear hear meanwhile. A call that starts, or whose stream is about to end, waits for
+        // nothing.
+        let waits: &[Duration] = if self.anew.is_some() { &heard::ASK_SOON } else { &[] };
+        match heard::with_patience(waits, ask).await? {
             Ok(token) => {
                 let granted = Granted { translated: true, ..Granted::of(token, &self.channels, sign_in) };
                 if granted.hears(&self.channels) {
@@ -1571,6 +1574,9 @@ mod tests {
             assert!(way[person..].contains("None => "), "then as always: {way}");
         }
         assert!(of("async fn translated_grants(&self)").contains("let (person, project) = (self.person(), "));
+        // A picked language is asked for again while there is no room (`tests/madad_languages.rs`), a start of captions never.
+        let translated = of("async fn translated_grants(&self)");
+        assert!(translated.contains("let waits: &[Duration] = if self.anew.is_some() { &heard::ASK_SOON } else { &[] };\n        match heard::with_patience(waits, ask).await? {"), "{translated}");
         assert!(of("async fn grants(&self, fallback: bool)").contains("grants_for(&self.app, self.person(), "));
         // A dictation and the speech of a practice have nobody.
         assert!(of("fn person(&self)").contains("self.record_turns.as_deref().filter(|_| self.use_case == \"live_captions\")?;"));
