@@ -301,18 +301,13 @@ jobs:
   # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run. On two systems, also
   # because GitHub gives a Mac job up after 15 minutes when it has no machine for it: on 27 December 2026 that took every result.
   call-mac:
-    name: A real recording, ${{ matrix.runner }}, ${{ matrix.calls }} ${{ matrix.nr }}
+    name: A real recording, ${{ matrix.runner }}
     needs: build
     if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: macos-26, calls: "apart,quiet", nr: "1" }
-          - { runner: macos-26, calls: "healthy,pressed", nr: "1" }
-          - { runner: macos-26, calls: "stops,full", nr: "1" }
-          - { runner: xcode-27, calls: "stops", nr: "1" }
-          - { runner: macos-15, calls: "stops", nr: "1" }
+        runner: [macos-15, macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
@@ -338,7 +333,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: A virtual sound card (BlackHole)
         env:
-          CALLS: ${{ matrix.calls }}
+          CALLS: ${{ needs.build.outputs.calls }}
         run: |
           brew install --cask blackhole-2ch
           case "$CALLS" in *second*|*apart*|*quiet*|*slow*|*hangs*|*healthy*|*pressed*) brew install --cask blackhole-16ch ;; esac
@@ -351,7 +346,7 @@ jobs:
           SwitchAudioSource -a
       - name: Record
         env:
-          CALLS: ${{ matrix.calls }}
+          CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
           PEOPLE: ${{ needs.build.outputs.people }}
         run: |
@@ -370,20 +365,16 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-${{ matrix.runner }}-${{ matrix.calls }}-${{ matrix.nr }}
+          name: real-call-${{ matrix.runner }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
 
   call-windows:
-    name: A real recording, ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-2022, windows-2025]
+    name: A real recording, Server 2025
     needs: build
     if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-2025
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -438,7 +429,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-${{ matrix.runner }}
+          name: real-call-windows
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
