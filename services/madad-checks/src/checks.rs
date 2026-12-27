@@ -392,13 +392,18 @@ impl Checks {
             self.take_back(at, Some(&doubted), Reason::FactChanged, out);
         }
         let old = &mut self.known.lines[at];
-        if is_same {
-            // An answer belongs to words. It is still good when only a state changed or a translation came.
+        // An answer belongs to words. It is still good when only a state changed, a translation came, or somebody found a name in them.
+        if old.asks == seen.asks {
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
+            if !is_same {
+                seen.look.move_facts(|fact| seen.line.facts.iter().position(|new| new.id == old.line.facts[fact].id));
+            }
             seen.yes = std::mem::take(&mut old.yes);
             seen.again = old.again;
             seen.is_late = old.is_late;
             seen.closed = std::mem::take(&mut old.closed);
+        }
+        if is_same {
             seen.waits = old.waits;
             seen.is_checked = old.is_checked && !is_changed;
             seen.said = std::mem::take(&mut old.said);
@@ -506,7 +511,7 @@ impl Checks {
 
     fn look_id(&self, at: usize) -> LookId {
         let seen = &self.known.lines[at];
-        LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again, wishes: seen.yes.hash() }
+        LookId { line_id: seen.line.id.clone(), words: seen.asks, pick: self.pick, again: seen.again, wishes: seen.yes.hash() }
     }
 
     // ---- the first look
@@ -584,7 +589,7 @@ impl Checks {
     fn waiting(&self, id: &LookId) -> Option<usize> {
         let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
         let seen = &self.known.lines[at];
-        (seen.is_asked_about() && seen.hash == id.words && seen.again == id.again && seen.yes.hash() == id.wishes).then_some(at)
+        (seen.is_asked_about() && seen.asks == id.words && seen.again == id.again && seen.yes.hash() == id.wishes).then_some(at)
     }
 
     // ---- our user

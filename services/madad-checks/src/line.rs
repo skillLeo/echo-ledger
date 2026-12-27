@@ -28,6 +28,8 @@ pub(crate) struct Seen {
     pub places: Vec<Range<usize>>,
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
+    /// The hash of what the first look is asked about it: its text, and the facts that it can point at. A name that is found later changes nothing of that.
+    pub asks: u64,
     pub look: Looked,
     /// What they had asked for when the first look was asked about this line of ours, and what it said to that.
     pub yes: OurYes,
@@ -85,6 +87,10 @@ const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
 fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
+}
+
+fn is_pointable(fact: &Fact) -> bool {
+    is_number(fact) || is_day(fact)
 }
 
 /// What the letters of a short word take beyond their number.
@@ -146,7 +152,8 @@ impl Seen {
             lang,
             sentences,
             places,
-            hash: hash(&line),
+            hash: hash(&line, |_| true),
+            asks: hash(&line, is_pointable),
             words,
             line,
             look: Looked::NotAsked,
@@ -232,7 +239,7 @@ impl Seen {
 
     /// What the first look can point at: its numbers and its days.
     pub fn pointable(&self) -> impl Iterator<Item = (usize, &Fact)> {
-        self.line.facts.iter().enumerate().filter(|(_, fact)| is_number(fact) || is_day(fact))
+        self.line.facts.iter().enumerate().filter(|(_, fact)| is_pointable(fact))
     }
 
     /// What the first look says, when it was asked and its answer fits.
@@ -554,10 +561,10 @@ impl Seen {
     }
 }
 
-fn hash(line: &Line) -> u64 {
+fn hash(line: &Line, counts: fn(&Fact) -> bool) -> u64 {
     let mut hasher = DefaultHasher::new();
     line.shown.text.hash(&mut hasher);
-    for fact in &line.facts {
+    for fact in line.facts.iter().filter(|fact| counts(fact)) {
         let value = fact.value.as_ref().map(ToString::to_string);
         let range = fact.range.as_ref().map(|range| &range.with);
         (&fact.id, &fact.kind, value, &fact.unit, &fact.per, range, fact.soft, &fact.two_meanings, fact.also.len(), fact.in_shown).hash(&mut hasher);

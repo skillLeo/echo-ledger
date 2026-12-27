@@ -20,7 +20,7 @@ use crate::words::{self, List, Phrases};
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct LookId {
     pub line_id: String,
-    /// The hash of the text and the values of its facts.
+    /// The hash of the text and the values of the facts that stand in the question.
     pub words: u64,
     /// The number of the file choice, `Checks::pick`.
     pub pick: u32,
@@ -61,6 +61,21 @@ pub(crate) enum Looked {
     /// Most lines are never asked about, so what is known of the others stands outside of the line.
     Fits(Box<Fitting>),
     Answer(Box<Answer>),
+}
+
+impl Looked {
+    /// The same line with other facts beside those that the answer points at, so these have moved: `to` says where each of them stands now.
+    pub fn move_facts(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        let answer = match self {
+            Looked::Fits(fitting) => &mut fitting.answer,
+            Looked::Answer(answer) => answer,
+            _ => return,
+        };
+        answer.facts.retain_mut(|pointed| to(pointed.fact).map(|now| pointed.fact = now).is_some());
+        answer.facts.sort_by_key(|pointed| pointed.fact);
+        // The ids come from outside. Each fact is pointed at once.
+        answer.facts.dedup_by_key(|pointed| pointed.fact);
+    }
 }
 
 // ---- the question

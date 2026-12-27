@@ -93,6 +93,53 @@ fn what_matters_is_asked_once() {
     assert!(open_call().line(&line("me-1", 0, "And we do the app too.")).0 == Step::Quiet);
 }
 
+/// The second ear finds a name in the same words. The question holds no name, so it stays the one that is on its way, and its answer still knows which
+/// number it speaks of, although that stands behind the name now.
+#[test]
+fn a_name_that_is_found_later_asks_nothing_anew() {
+    let heard = later(&line("them-1", 0, "Tell Omar the website is 4,000 riyals."), 1, State::Held);
+    let with_a_name = |rev: u32, state: State| {
+        let mut line = later(&heard, rev, State::Clear);
+        let mut name = line.facts[0].clone();
+        (name.id, name.kind, name.value, name.unit, name.in_shown, name.state) = ("them-1/f2".into(), "name".into(), Some(json!("Omar")), None, [5, 9], state);
+        line.facts.insert(0, name);
+        line
+    };
+    let look = || Look::new(answer("offer", &[("f1", "t-website")]));
+    let price = said("them-1", Some(1), "t-website", riyals(4000));
+    for state in [State::Clear, State::Checking] {
+        // The name comes while the question is on its way.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        let before = question(&checks, &id);
+        assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet, "the same question leaves only once");
+        assert_eq!(question(&checks, &id), before);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), [price.clone()]);
+        // It comes when the line has gone on without its answer.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        checks.not_yet(&id);
+        assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), [price.clone()]);
+        // The answer was there first.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        assert!(checks.look(&id, look()).is_empty(), "the second ear has not answered yet");
+        let (step, out) = checks.line(&with_a_name(2, state));
+        assert!(step == Step::Quiet && checks.counts().looks == 1);
+        assert_eq!(no_cards(json_of(out)), [price.clone()]);
+        // The line had its turn already, and the name goes again.
+        assert_eq!(no_cards(json_of(checks.line(&later(&heard, 3, State::Clear)).1)), [json!({"unsaid": "them-1"}), price.clone()]);
+        assert_eq!((checks.counts().looks, checks.counts().answers), (1, 1));
+    }
+    // Another number in the same line is another question.
+    let mut checks = open_call();
+    let id = asked(checks.line(&heard).0);
+    let mut other = with_a_name(2, State::Clear);
+    other.facts[1].value = Some(json!(5_000));
+    assert!(checks.line(&other).0 != Step::Quiet && checks.question(&id).is_none());
+}
+
 /// The question about our own line holds what they asked for, and nothing else says which of it our user agreed to.
 #[test]
 fn our_line_is_read_together_with_what_they_asked_for() {
