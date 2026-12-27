@@ -186,6 +186,9 @@ data class DictationUi(
  *
  * It never ends without a word when what was said is lost: let go before any stream heard, the words wait up to
  * [LAST_TRY_MS] for the try on its way; if none hears them, or the stream was lost, the keyboard says why and it stays.
+ *
+ * [scope] outlives the keyboard: Android may destroy it while the last words are on their way, and they still go into the
+ * history, the stream is closed and its time reported.
  */
 class DictationSession(
     private val context: Context,
@@ -201,6 +204,9 @@ class DictationSession(
 
     /** The keyboard was closed: nothing is said or typed any more (another field may have the cursor). */
     @Volatile private var closed = false
+
+    /** The keyboard is gone for good: no sound is played any more. */
+    @Volatile private var released = false
 
     /** The engine refused this dictation as busy, and no stream has started since. */
     @Volatile private var busy = false
@@ -269,6 +275,8 @@ class DictationSession(
             val token = when (outcome) {
                 is DictationTokens.Outcome.Refused -> {
                     outcome.unused?.let { reportUnopened(it, settings) }
+                    // Closed meanwhile: nothing is said, and Plan never opens over the app the person is in now.
+                    if (closed) return@launch idle()
                     // Refused for the plan (API 2.0.0-ch): the person just asked to dictate, so Plan opens at once with the
                     // upgrade at the plan that has it, and the keyboard says why.
                     outcome.forPlan?.let { com.echoledger.mobile.ui.v2.assist.openUpgrade(context, it.lowestPlan) }
@@ -478,7 +486,7 @@ class DictationSession(
         val late = insert && _ui.value.let { it.unheard && it.message == null }
         if (late) {
             awaitStart()
-            if (again && resume()) return
+            if (again && !closed && resume()) return
         }
         val set: Int
         val last: DictationUi
@@ -584,7 +592,7 @@ class DictationSession(
     )
 
     private fun beep(settings: AppSettings, start: Boolean) {
-        if (!settings.dictationSounds) return
+        if (released || !settings.dictationSounds) return
         runCatching {
             val generator = tones ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60).also { tones = it }
             generator.startTone(if (start) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, 120)
@@ -599,7 +607,9 @@ class DictationSession(
         _ui.value = DictationUi()
     }
 
+    /** The keyboard is destroyed: a dictation still open ends by itself, in [scope]. */
     fun release() {
+        released = true
         cancel()
         tones?.release()
         tones = null
