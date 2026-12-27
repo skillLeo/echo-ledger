@@ -488,7 +488,7 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
     "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
   },
   "models": {"claude-sonnet-5-6": {"timeout_ms": 5000}},
-  "asks": {"first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320}},
+  "asks": {"first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 5000, "most_asks": 1000, "most_cents": 320}},
   "companies": {
     "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
     "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
@@ -1249,7 +1249,7 @@ while Madad in calls is switched off (MM-14d).
 
 ```json
 "asks": {
-  "first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320},
+  "first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 5000, "most_asks": 1000, "most_cents": 320},
   "sentence": {"models": ["claude-opus-5-5"], "timeout_ms": 1500, "most_asks": 75, "most_cents": 130}
 }
 ```

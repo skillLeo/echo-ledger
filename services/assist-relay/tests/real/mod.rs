@@ -572,20 +572,8 @@ impl Gate {
 #[derive(Clone)]
 pub enum Looks {
     By(Claude),
-    /// The same without [`WHEN_NOT_SURE`].
-    Dares(Claude),
     /// The right answer is known: nobody is asked. So every model gets the same cards to write a sentence for.
     Right(Arc<dyn Fn(&Value) -> Value + Send + Sync>),
-}
-
-/// The words of the question that let a model say nothing.
-const WHEN_NOT_SURE: &str = "When you are not sure, take none or other, or leave the fact out. To say less is always allowed. A wrong pointer is worse than none.\n\n";
-
-/// Takes them out, so that a run can show what they cost and what they save.
-fn without_when_not_sure(body: &mut Value) {
-    let text = body["system"][0]["text"].as_str().expect("an instruction");
-    let (before, after) = text.split_once(WHEN_NOT_SURE).expect("the question has these words");
-    body["system"][0]["text"] = json!(format!("{before}{after}"));
 }
 
 #[derive(Clone)]
@@ -702,10 +690,6 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
         (_, look) => {
             let (step, by) = match look {
                 Looks::By(by) if !is_sentence => (Step::FirstLook, *by),
-                Looks::Dares(by) if !is_sentence => {
-                    without_when_not_sure(&mut body);
-                    (Step::FirstLook, *by)
-                }
                 _ => (Step::Sentence, now.say.unwrap_or(TODAY)),
             };
             by.asks(&mut body);

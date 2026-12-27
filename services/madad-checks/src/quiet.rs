@@ -299,8 +299,23 @@ pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool
 /// is one. Not when it names another number, asks at its end, waits for something, or may be the answer to something else.
 fn is_read_as_a_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let is_read = matches!(seen.act(), Some((Act::Accept, Use::Now)));
-    let asks = seen.sentences.last().is_some_and(Sentence::has_question_mark);
-    is_read && !asks && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && ![List::Hesitates, List::Condition].iter().any(|list| seen.holds(*list)) && is_about_it(known, seen, finding)
+    let is_open = || [List::Hesitates, List::Condition, List::Maybe].iter().any(|list| seen.holds(*list));
+    is_read && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && !is_open() && !tells_how_it_is(seen) && is_about_it(known, seen, finding)
+}
+
+/// "Okay, that is the price", "okay, let's settle on the website", «طيب، خلها», "ہم ایسے ہی کرتے ہیں", "okay, let's do it this way": our lists
+/// know why this is no yes, or not to what. The first look often reads one in it all the same.
+fn tells_how_it_is(seen: &Seen) -> bool {
+    let marks = |lists: &[List]| words::marks(seen.words.len(), words::places(lists, &seen.words, seen.lang));
+    let around = marks(&[&YES[..], &BESIDE[..]].concat());
+    // "Let's settle on" and "leave it at" want their number.
+    let wants_a_number = || seen.numbers().next().is_none() && words::places(&[List::BesideOurNumber], &seen.words, seen.lang).any(|at| !at.clone().all(|word| around[word]));
+    let says_how = || {
+        let is_our_yes = words::places(&[List::OurYes], &seen.words, seen.lang).next().is_some();
+        is_our_yes && clear_yeses(seen).is_some_and(|yeses| yeses.is_empty())
+    };
+    let is_this_way = || seen.words.iter().zip(seen.words.iter().skip(1)).any(|(word, next)| matches!((word.word.as_str(), next.word.as_str()), ("this" | "that", "way") | ("نسوي" | "نسويها", "كذا")));
+    clear_yeses(seen).is_none() || wants_a_number() || says_how() || is_this_way()
 }
 
 /// Whether our line answers this number. A yes that only a model has read says yes to something, and nobody knows to what: "Can the
@@ -365,10 +380,12 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     is_yes_in_words(known, seen, names_no_other(seen, finding), |topic| finding.is_about(topic))
 }
 
-/// `names_no_other`: every number in it is the one that was asked for. `is_about`: these topics may be named in a yes.
-fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: impl Fn(&str) -> bool) -> bool {
-    const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
-    const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
+const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
+/// What may stand around a yes.
+const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
+
+/// The words of a yes in this line. `None`: something in it says that the line is no yes at all, whoever reads one in it.
+fn clear_yeses(seen: &Seen) -> Option<Vec<Range<usize>>> {
     // "Okay, can you give me that": the ear lost its question mark.
     let asks_us = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| at.len() > 1 && seen.begins_a_part(at.start));
     let is_asking = asks_us || seen.sentences.iter().any(Sentence::has_question_mark);
@@ -386,17 +403,27 @@ fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: i
     };
     let ours: Vec<Range<usize>> = words::places(&[List::OurYes], &seen.words, seen.lang).collect();
     let is_yours = |at: &Range<usize>| ours.contains(at) && (seen.clause(at).start..at.start).any(is_you);
-    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).filter(|at| !is_yours(at) && (is_alone(at) || !(is_so(at) || whys.iter().any(|why| at.contains(&why.start))))).collect();
+    let is_none = |at: &Range<usize>| is_yours(at) || (!is_alone(at) && (is_so(at) || whys.iter().any(|why| at.contains(&why.start))));
+    // «ہیں» is written like the Arabic word for "easy": a word inside of what is no yes is none either.
+    let is_in_none = |at: &Range<usize>| ours.iter().any(|ours| ours.len() > at.len() && ours.start <= at.start && at.end <= ours.end && is_none(ours));
+    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).filter(|at| !is_none(at) && !is_in_none(at)).collect();
     // "Got it" alone is no yes, "you've got it" is one.
     let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
-    let is_never = words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
+    let is_never = seen.numbers().next().is_none() && words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
     // "Okay, that is the price", "جی، قیمت یہی ہے": which price, theirs or ours? "For that price" and "4,000 is a good price" say it.
     let phrases: Vec<Range<usize>> = words::places(&BESIDE, &seen.words, seen.lang).filter(|at| at.len() > 1).collect();
-    let is_open_price = |at: Range<usize>| !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
+    // "The price for neighbours is another one" says more than that, and no list knows what.
+    let around = words::marks(seen.words.len(), words::places(&[&YES[..], &BESIDE[..]].concat(), &seen.words, seen.lang));
+    let is_this_very = |word: usize| matches!(seen.words[word].word.as_str(), "يهي" | "yehi" | "yahi");
+    let is_all_it_says = |at: &Range<usize>| seen.clause(at).all(|word| at.contains(&word) || around[word] || is_this_very(word));
+    let is_open_price = |at: Range<usize>| is_all_it_says(&at) && !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
     let is_a_price = seen.numbers().next().is_none() && words::places(&[List::Fee], &seen.words, seen.lang).any(is_open_price);
-    if !seen.counts() || is_asking || !names_no_other || is_never || is_a_price {
-        return false;
-    }
+    (!is_asking && !is_never && !is_a_price).then_some(yeses)
+}
+
+/// `names_no_other`: every number in it is the one that was asked for. `is_about`: these topics may be named in a yes.
+fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: impl Fn(&str) -> bool) -> bool {
+    let Some(yeses) = clear_yeses(seen).filter(|_| seen.counts() && names_no_other) else { return false };
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
     let facts = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_yes(fact)).map(|(_, place)| place.clone());
     let mut places: Vec<Range<usize>> = yeses.into_iter().chain(facts).collect();

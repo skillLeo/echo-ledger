@@ -269,6 +269,31 @@ fn whoever_says_something_newer_about_it_keeps_the_card_away() {
     assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), ["card card-them-1-1"]);
 }
 
+/// An answer may take five seconds. What they have taken back, put right or heard our answer to by then is no news any more, whether that
+/// line has been read or nobody reads it.
+#[test]
+fn what_is_settled_before_the_answer_comes_has_no_card() {
+    let settled = [
+        ("taken back", "them-2", "Forget what I said, we stay with the 5,000 riyals.", "f1", "accept"),
+        ("taken back", "them-2", "No, not 4,000 riyals, leave the website as agreed.", "f2", "refuse"),
+        ("put right", "them-2", "Sorry, 5,000 riyals for the website.", "f1", "statement"),
+        ("answered", "me-1", OURS, "f2", "refuse"),
+    ];
+    for (what, id, text, fact, act) in settled {
+        for is_read in [true, false] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+            let (step, mut out) = checks.line(&line(id, 3_000, text));
+            if let Step::Look(second) = step {
+                out.extend(if is_read { checks.look(&second, Look::new(answer(act, &[(fact, "t-website")]))) } else { checks.no_look(&second) });
+            }
+            let mut came = cards(&sent(out));
+            came.extend(cards(&comes(&mut checks, &first, website("offer"))));
+            assert_eq!(came, [""; 0], "{what}, read: {is_read}: {text}");
+        }
+    }
+}
+
 /// A card that is open stays open when somebody says something about it, late answer or not.
 #[test]
 fn an_open_card_stays_when_our_side_answers_before_the_model() {

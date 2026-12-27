@@ -43,10 +43,30 @@ use serde_json::{Value, json};
 
 /// So long a line waits, and so long an answer is taken at all, as in the relay.
 const WAITS_MS: u64 = 1_200;
-const IN_TIME_MS: u64 = 3_500;
+const IN_TIME_MS: u64 = 5_000;
+
+/// `--in-time 6000`: what another limit would give.
+fn in_time_ms() -> u64 {
+    let mut words = std::env::args().skip_while(|word| word != "--in-time").skip(1);
+    words.next().map_or(IN_TIME_MS, |ms| ms.parse().expect("--in-time and so many milliseconds"))
+}
 
 /// The words of a question about a line: the lines before it, and its own.
 type Asked = String;
+
+/// The relay may have counted a name as a fact of the line too, so its fact 3 is our fact 2: each keeps its place among the numbers and days.
+fn with_our_ids(mut answer: Value, about: &Value, question: &Value) -> Value {
+    let ids = |call: &Value| -> Vec<(String, String)> { call["line"]["facts"].as_array().into_iter().flatten().map(|fact| (text(fact, "f").into(), text(fact, "text").into())).collect() };
+    let (theirs, ours) = (ids(about), ids(question));
+    if theirs.iter().map(|(_, words)| words).eq(ours.iter().map(|(_, words)| words)) {
+        for fact in answer["facts"].as_array_mut().into_iter().flatten() {
+            if let Some(at) = theirs.iter().position(|(id, _)| fact["f"] == **id) {
+                fact["f"] = json!(ours[at].0);
+            }
+        }
+    }
+    answer
+}
 
 fn asked(call: &Value) -> Asked {
     let lines = call["lines"].as_array().into_iter().flatten().map(|line| format!("{} {}\n", line["side"], line["text"]));
@@ -78,7 +98,7 @@ struct Played {
     new_questions: usize,
 }
 
-fn play(set: &Set, row: &Value, answers: &HashMap<(String, Asked), (Value, u64)>, is_late: bool, by_sheet: bool) -> Played {
+fn play(set: &Set, row: &Value, answers: &HashMap<(String, Asked), (Value, Value, u64)>, is_late: bool, by_sheet: bool) -> Played {
     let mut checks = Checks::new();
     let mut state = talk::call(Some("p_test"));
     state["wall"] = json!("2026-12-25T11:00:00+03:00");
@@ -95,12 +115,12 @@ fn play(set: &Set, row: &Value, answers: &HashMap<(String, Asked), (Value, u64)>
         if let Step::Look(id) = step {
             let question: Value = checks.question(&id).and_then(|question| serde_json::from_str(&question.call()).ok()).unwrap_or_default();
             let kept = answers.get(&(text(row, "id").to_owned(), asked(&question)));
-            let kept = kept.cloned().or_else(|| {
+            let kept = kept.map(|(answer, about, ms)| (with_our_ids(answer.clone(), about, &question), *ms)).or_else(|| {
                 played.new_questions += 1;
                 by_sheet.then(|| (right_look(set, row, &question, false), 0))
             });
             match kept {
-                Some((_, ms)) if is_late && ms > IN_TIME_MS => {
+                Some((_, ms)) if is_late && ms > in_time_ms() => {
                     out.extend(checks.not_yet(&id));
                     out.extend(checks.no_look(&id));
                     look = "too late".into();
@@ -147,7 +167,7 @@ fn main() {
     for row in came.lines().filter_map(|row| serde_json::from_str::<Value>(row).ok()) {
         for look in row["looks"].as_array().into_iter().flatten() {
             if let Ok(answer) = serde_json::from_str::<Value>(text(look, "text")) {
-                answers.insert((text(&row, "id").to_owned(), asked(&look["about"])), (answer, look["ms"].as_u64().unwrap_or_default()));
+                answers.insert((text(&row, "id").to_owned(), asked(&look["about"])), (answer, look["about"].clone(), look["ms"].as_u64().unwrap_or_default()));
             }
         }
     }

@@ -13,7 +13,7 @@ use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
 use crate::known::{Known, Named};
 use crate::line::Seen;
-use crate::look::{Act, Answer, Is, Looked, Use};
+use crate::look::{Act, Answer, Is, Looked, Pointed, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
 use crate::quiet;
 use crate::said::{self, Counted};
@@ -57,7 +57,9 @@ impl<'a> Price<'a> {
     fn new(case: &'a Case<'a>, number: &'a Counted<'a>) -> Self {
         let mut topics = vec![number.topic];
         topics.extend(number.covers.iter().copied().filter(|topic| topic.id != number.topic.id));
-        let deals = topics.iter().filter_map(|topic| Some((*topic, case.known.deal(topic, case.at)?))).filter(|(_, deal)| value::of(&deal.value).is_some());
+        // "Three visits a week, and the windows, all for 3,200": the money pays for the visits, but three is no part of its sum.
+        let is_paid_by_it = |topic: &&&Topic| topic.id == number.topic.id || !matches!(topic.kind, TopicKind::Quantity | TopicKind::Date);
+        let deals = topics.iter().filter(is_paid_by_it).filter_map(|topic| Some((*topic, case.known.deal(topic, case.at)?))).filter(|(_, deal)| value::of(&deal.value).is_some());
         Price { case, number, deals: deals.collect(), topics }
     }
 
@@ -437,11 +439,24 @@ fn own_price(case: &Case, part: &Topic) -> Option<(Option<Worth>, Proofs)> {
 fn is_price_open(case: &Case, answer: &Answer, prices: &[Price]) -> bool {
     let has_deal = |id: &String| case.known.topic(id).is_some_and(|topic| case.known.deal(topic, case.at).is_some());
     let counts = |fact: usize, is: Is| is == Is::Total || prices.iter().any(|price| price.number.fact == fact);
-    let mut whole = answer.facts.iter().filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
+    // "Three visits a week" is no price.
+    let is_a_price = |pointed: &&Pointed| pointed.topic.as_ref().and_then(|id| case.known.topic(id)).is_none_or(|topic| !matches!(topic.kind, TopicKind::Quantity | TopicKind::Date));
+    let mut whole = answer.facts.iter().filter(is_a_price).filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
     whole.any(|pointed| match prices.iter().find(|price| price.number.fact == pointed.fact) {
         Some(price) => !price.deals.is_empty() && price.stands() != Some(Stands::Same),
-        None => pointed.topic.iter().chain(&pointed.covers).any(has_deal),
+        None => pointed.topic.iter().chain(&pointed.covers).any(has_deal) && !says_the_deal(case, pointed),
     })
+}
+
+/// "You didn't write that the books are in it. Our package is 4,200 with the books": whatever kept this number back, it is the agreed
+/// one, so the price is no news. Not when it is in doubt, denied or refused.
+fn says_the_deal(case: &Case, pointed: &Pointed) -> bool {
+    let (known, seen) = (case.known, case.seen);
+    let fact = &seen.line.facts[pointed.fact];
+    let is_plain = fact.state == State::Clear && !said::unclear(fact).into_iter().any(|(_, holds)| holds) && !seen.denied().contains(&pointed.fact) && said::refused(known, case.at, pointed.fact).is_none();
+    let Some(topic) = pointed.topic.as_ref().and_then(|id| known.topic(id)).filter(|_| is_plain) else { return false };
+    let said = said::stands_for(known, case.at, pointed.fact, topic);
+    known.deal(topic, case.at).zip(said).is_some_and(|(deal, said)| value::stands(known, &known.in_code(&deal.value), &said) == Some(Stands::Same))
 }
 
 /// Our side has put it inside a price itself in this call, or perhaps did in a line that nobody has read.

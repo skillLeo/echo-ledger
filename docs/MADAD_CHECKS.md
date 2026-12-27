@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.9. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.10. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -133,7 +133,7 @@ is the other way round, as with a yes (section 9): one word more, and nothing is
 taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
 the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
-**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 3.5 seconds from the start (`no_look`). An answer in between is checked like any other,
+**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 5 seconds from the start (`no_look`). An answer in between is checked like any other,
 in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
 - A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
 - No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
@@ -236,7 +236,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
-| 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. Our own yes in any words, read by the first look (section 8, point 7) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
+| 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. An answer of the first look counts until 5 seconds, no longer 3.5: that brought 23 more of 140 cards (section 7) · the first look is not told any more to say nothing when it is not sure, the checks decide what counts · a yes that only the first look has read passes every doubt that a yes of our lists passes, and it has to be about that number (section 8, point 7) · the agreed price said again hides no extra work · Our own yes in any words, read by the first look (section 8, point 7) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
 | 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
 | 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |

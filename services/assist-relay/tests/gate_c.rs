@@ -62,8 +62,6 @@ struct How {
     writes: Writes,
     /// Who takes the first look, when it is a real one.
     by: Claude,
-    /// Without the words that let it say nothing when it is not sure.
-    dares: bool,
     /// An answer takes as long as it really took.
     is_live: bool,
 }
@@ -165,7 +163,6 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
                 let (of, its) = (set.clone(), row.clone());
                 let looks = match how.looks {
                     Who::Sheet | Who::Literal => Looks::Right(Arc::new(move |asked| right_look(&of, &its, asked, how.looks == Who::Literal))),
-                    Who::Nobody | Who::Real if how.dares => Looks::Dares(how.by),
                     Who::Nobody | Who::Real => Looks::By(how.by),
                 };
                 lane.begins(text(row, "id"), looks, matches!(how.writes, Writes::AtCards | Writes::AndHelp).then_some(TODAY), how.is_live, &set.own(row));
@@ -299,7 +296,7 @@ fn report(set: &Set, rows: &[Value], played: &[Option<Played>], how: How) -> Rep
         came.push(json!({"id": id, "lang": row["lang"], "kind": row["kind"], "planted": judged.is_planted, "played": true, "found": judged.is_found, "wrong": judged.wrong, "explained": judged.explained, "other_day": judged.other_day, "leaks": played.leaks,
             "cards": played.cards.iter().map(|came| json!({"after": came.after, "card": came.card})).collect::<Vec<_>>(), "says": played.says, "looks": of(Step::FirstLook), "sentences": sentences(set, row, played, written.entry(name(&LANGS, "lang")).or_default())}));
     }
-    let mut table = format!("Looks: {:?} by {}{}, live: {}\n\n| Language | rows | found | {} | right cards | wrong cards | harmless rows with a card | explained | other day | no proof | own number seen |\n|{}\n", how.looks, how.by.name, if how.dares { ", without the words for when it is not sure" } else { "" }, how.is_live, KINDS.join(" | "), "---|".repeat(9 + KINDS.len()));
+    let mut table = format!("Looks: {:?} by {}, live: {}\n\n| Language | rows | found | {} | right cards | wrong cards | harmless rows with a card | explained | other day | no proof | own number seen |\n|{}\n", how.looks, how.by.name, how.is_live, KINDS.join(" | "), "---|".repeat(9 + KINDS.len()));
     for (language, count) in &languages {
         let (planted, found) = count.found();
         let kinds: Vec<String> = KINDS.iter().map(|kind| count.kinds.get(kind).map_or_else(|| "–".to_owned(), |(all, found)| format!("{found}/{all}"))).collect();
@@ -356,7 +353,7 @@ async fn play_the_set() {
         other => panic!("no, ready, cards or yes, and not {other}"),
     };
     let by = Claude::named(&of("GATE_MODEL", SONNET.name)).expect("a model of tests/real/mod.rs");
-    let how = How { looks, writes, by, dares: of("GATE_DARES", "no") == "yes", is_live: of("GATE_LIVE", "no") == "yes" };
+    let how = How { looks, writes, by, is_live: of("GATE_LIVE", "no") == "yes" };
     let every: usize = of("GATE_EVERY", "1").parse().expect("each how many rows one is played");
     let only = of("GATE_ROWS", "");
     let wanted: Vec<&str> = only.split_whitespace().collect();
@@ -371,7 +368,7 @@ async fn play_the_set() {
     let folder_of_set = of("GATE_SET", "");
     let set_name = Path::new(&folder_of_set).file_name().and_then(|name| name.to_str()).unwrap_or("set");
     let model = if by == SONNET { String::new() } else { format!("-{}", by.name) };
-    let name = format!("{set_name}-{}{model}{}{}{}", of("GATE_LOOKS", "nobody"), if how.dares { "-dares" } else { "" }, if how.is_live { "-live" } else { "" }, its_name);
+    let name = format!("{set_name}-{}{model}{}{}", of("GATE_LOOKS", "nobody"), if how.is_live { "-live" } else { "" }, its_name);
     std::fs::write(folder.join(format!("{name}.jsonl")), report.came.iter().map(|row| format!("{row}\n")).collect::<String>()).expect("what came");
     let paid = format!("Paid for everything in the file of answers: US${:.4}. Questions that left in this run: {}. {}", gate.purse.paid() as f64 / 1_000_000.0, gate.sent.load(Ordering::SeqCst), gate.over().unwrap_or_default());
     std::fs::write(folder.join(format!("{name}.md")), format!("{}\n{paid}\n", report.text)).expect("the report");
@@ -391,7 +388,7 @@ async fn the_example_is_counted_as_its_sheet_says() {
     let folder = std::env::temp_dir().join(format!("madad-gate-c-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let gate = Gate::open("http://127.0.0.1:9", "", &folder.join("answers.jsonl"), 0, A_FIFTH).expect("the gate");
-    let how = How { looks: Who::Sheet, writes: Writes::Nothing, by: SONNET, dares: false, is_live: false };
+    let how = How { looks: Who::Sheet, writes: Writes::Nothing, by: SONNET, is_live: false };
     let played = all(&gate, &set, &set.rows, how, 4).await;
     let _ = std::fs::remove_dir_all(&folder);
     let report = report(&set, &set.rows, &played, how);
@@ -406,7 +403,7 @@ async fn the_ready_sentences_of_the_example_are_counted() {
     let folder = std::env::temp_dir().join(format!("madad-gate-c-ready-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let gate = Gate::open("http://127.0.0.1:9", "", &folder.join("answers.jsonl"), 0, A_FIFTH).expect("the gate");
-    let how = How { looks: Who::Sheet, writes: Writes::Ready, by: SONNET, dares: false, is_live: false };
+    let how = How { looks: Who::Sheet, writes: Writes::Ready, by: SONNET, is_live: false };
     let mut played = all(&gate, &set, &set.rows, how, 4).await;
     let _ = std::fs::remove_dir_all(&folder);
     let mut shown = 0;
