@@ -25,8 +25,8 @@ jobs:
     name: One call the whole way
     runs-on: ubuntu-24.04
     # The first build of the app's core takes most of it; with the cache a run is a few minutes and the call itself. The call of
-    # three hours is played only when somebody names it, or pushes a branch with "three-hours" in its name.
-    timeout-minutes: ${{ contains(inputs.faults || github.ref_name, 'three-hours') && 240 || 40 }}
+    # three hours is played only when somebody names it, or pushes a branch with "three-hours" in its name; "all-faults" in it plays all.
+    timeout-minutes: ${{ contains(inputs.faults || github.ref_name, 'three-hours') && 240 || contains(inputs.faults || github.ref_name, 'all') && 90 || 40 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -78,7 +78,7 @@ jobs:
       - name: Play the call
         shell: bash
         env:
-          FAULTS: ${{ inputs.faults || (contains(github.ref_name, 'three-hours') && 'change-three-hours') || 'none' }}
+          FAULTS: ${{ inputs.faults || (contains(github.ref_name, 'three-hours') && 'change-three-hours') || (contains(github.ref_name, 'all-faults') && 'all') || 'none' }}
           # Beside the long call no other one is played but the short one of its kind.
           CALLS: ${{ contains(inputs.faults || github.ref_name, 'three-hours') && '--call changes' || '' }}
         run: node tools/madad-whole-call/cli.mjs run --built $CALLS --fault "$FAULTS" --folder "$RUNNER_TEMP/call" 2>&1 | tee "$RUNNER_TEMP/table.txt"
