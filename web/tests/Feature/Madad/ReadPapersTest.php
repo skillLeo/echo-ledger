@@ -30,6 +30,7 @@ use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSubmissionFiling;
+use App\Services\Usage\AiRest;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Cache\Repository;
@@ -264,7 +265,7 @@ describe('a new paper', function (): void {
     });
 
     it('waits as for a key when it is a photo and the account has no credit, however often somebody looks, and is read afterwards', function () {
-        app()->instance(PageWords::class, $reader = wordReader([402, 402, 402, 402, [wordsOfPage(1, PAPER_SAYS)]]));
+        app()->instance(PageWords::class, $reader = wordReader([402, 402, 402, 402, [wordsOfPage(1, PAPER_SAYS)], [wordsOfPage(1, PAPER_SAYS), wordsOfPage(2, PAPER_SAYS)]]));
         $photo = paperOf($this->w, phonePhoto(), 'image/jpeg');
         papersRun();
         foreach (range(1, 4) as $refused) {
@@ -274,7 +275,10 @@ describe('a new paper', function (): void {
             papersRun();
         }
 
-        expect(paperState($photo))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting'])->and($reader->sent)->toHaveCount(5);
+        expect(paperState($photo))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting'])->and(AiRest::open())->toBeNull();
+        // While the account rested, one look was one question. The page that was read then has its second reading, from its two halves, as every photo has.
+        $pictures = static fn (array $question): int => count(array_filter($question['messages'][0]['content'], static fn (array $part): bool => $part['type'] === 'image'));
+        expect(array_map($pictures, $reader->sent))->toBe([1, 1, 1, 1, 1, 2]);
     });
 
     it('waits for a yes when it is a photo that was left out before anybody could read one, or that a stranger sent', function (Closure $photo) {
