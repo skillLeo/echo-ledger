@@ -21980,6 +21980,153 @@
     false
    ],
    "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R1654",
+   "lang": "ar",
+   "text": "معك أدفع الواحد وعشرين ألف وأنا مرتاح",
+   "facts": [
+    [
+     "number",
+     21000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the 21,000, not each one and 20,000"
+  },
+  {
+   "id": "R1655",
+   "lang": "ar",
+   "text": "بالواحد وثلاثين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     31000,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1656",
+   "lang": "ar",
+   "text": "الواحد والعشرين من يناير",
+   "facts": [
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "not the 20th"
+  },
+  {
+   "id": "R1657",
+   "lang": "ar",
+   "text": "الواحد وعشرين يوم",
+   "facts": [
+    [
+     "duration",
+     21,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1658",
+   "lang": "ar",
+   "text": "الواحد بعشرين ريال",
+   "facts": [
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "each one costs 20"
+  },
+  {
+   "id": "R1659",
+   "lang": "ar",
+   "text": "الواحد، وعشرين ألف للثاني",
+   "facts": [
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a comma: the one, and 20,000"
+  },
+  {
+   "id": "R1660",
+   "lang": "ar",
+   "text": "الواحد يدفع عشرين ألف",
+   "facts": [
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1661",
+   "lang": "ar",
+   "text": "الاثنين وعشرين ألف",
+   "facts": [
+    [
+     "number",
+     22000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the 22,000, not Monday and 20,000"
+  },
+  {
+   "id": "R1662",
+   "lang": "ar",
+   "text": "يوم الاثنين وعشرين ريال",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "Monday stays Monday"
   }
  ],
  "compare": [

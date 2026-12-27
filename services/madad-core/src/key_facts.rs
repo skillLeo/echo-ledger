@@ -1369,11 +1369,17 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// وعشرين, والثلاثين: tens right behind the ones they belong to.
+    fn and_tens(&self, i: usize, l: &Words) -> bool {
+        let is_tens = |w: &str| l.value.get(w).is_some_and(|v| (20.0..=90.0).contains(v));
+        i < self.toks.len() && strip(&self.toks[i].gap).is_empty() && arabic_prefixes(self.word(i)).iter().any(|(p, w)| matches!(*p, "و" | "وال") && is_tens(w))
+    }
+
     /// One form of word `i` in one list. `joined`: what Arabic wrote in front of it.
     fn find(&self, l: &Words, joined: &str, w: &str, i: usize, ahead: usize) -> Option<Look> {
         let has_and = joined.starts_with('و');
-        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) {
-            return None; // الوحدة = the unit, الواحد = each one
+        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) && !(w == "واحد" && self.and_tens(i + 1, l)) {
+            return None; // الوحدة = the unit, الواحد = each one. But الواحد وعشرين ألف = the 21,000
         }
         if l.lang == "ar" && TEEN_FIRST.contains(&w) && matches!(self.word(i + 1), "عشر" | "عشره") {
             return look(K::Teen, if w.starts_with("احد") { 11.0 } else { 12.0 }, has_and);
@@ -3402,10 +3408,11 @@ impl<'a> Reader<'a> {
             let first = t[i].word.chars().next();
             if self.lang == "ar" && first.is_some_and(|c| "وبلف".contains(c)) { b.weekday.at(t, i, true) } else { None }
         });
-        // يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May
+        // يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May, الاثنين وعشرين ألف the 22,000
         let day_number = |n: usize| {
             let tens = self.look(n).is_some_and(|k| k.and && k.kind == K::Value && k.v >= 20.0);
-            self.lang == "ar" && !self.word(n - 1).starts_with("ال") && (tens || b.month.at(t, n, false).is_some())
+            let is_the_day = self.word(n - 1).starts_with("ال") && !(tens && self.look(n + 1).is_some_and(|k| k.kind == K::Scale));
+            self.lang == "ar" && !is_the_day && (tens || b.month.at(t, n, false).is_some())
         };
         if let Some((hit, n)) = weekday
             && !day_number(i + n)

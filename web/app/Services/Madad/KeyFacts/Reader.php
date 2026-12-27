@@ -281,6 +281,15 @@ final class Reader
         return in_array($this->lang, ['ar', 'ur', 'en'], true) ? [$this->b->en] : [$this->b->words, $this->b->en];
     }
 
+    /** وعشرين, والثلاثين: tens right behind the ones they belong to. */
+    private function andTens(int $i, Words $l): bool
+    {
+        $tens = static fn (string $w): bool => ($l->value[$w] ?? 0) >= 20 && $l->value[$w] <= 90;
+
+        return isset($this->toks[$i]) && $this->joined($i)
+            && array_any(Text::arabicPrefixes($this->word($i)), static fn (array $form): bool => in_array($form[0], ['و', 'وال'], true) && $tens($form[1]));
+    }
+
     /**
      * One form of word [$i] in one list; [$front] is what Arabic wrote in front of it.
      *
@@ -289,8 +298,8 @@ final class Reader
     private function find(Words $l, string $front, string $w, int $i, int $ahead): ?array
     {
         $and = str_starts_with($front, 'و');
-        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1)) {
-            return null; // الوحدة = the unit, الواحد = each one
+        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1) && ! ($w === 'واحد' && $this->andTens($i + 1, $l))) {
+            return null; // الوحدة = the unit, الواحد = each one. But الواحد وعشرين ألف = the 21,000
         }
         if ($l->lang === 'ar' && in_array($w, self::TEEN_FIRST, true) && in_array($this->word($i + 1), ['عشر', 'عشره'], true)) {
             return ['teen', str_starts_with($w, 'احد') ? 11 : 12, $and];
@@ -2774,15 +2783,19 @@ final class Reader
         return Text::isWhole($v) && $v >= 1 && $v <= 31;
     }
 
-    /** يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May; يوم الاثنين is Monday. */
+    /** يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May, الاثنين وعشرين ألف the 22,000; يوم الاثنين is Monday. */
     private function isDayNumber(int $n): bool
     {
-        if ($this->lang !== 'ar' || str_starts_with($this->word($n - 1), 'ال')) {
+        if ($this->lang !== 'ar') {
             return false;
         }
         $k = $this->look($n);
+        $tens = $k !== null && $k[2] && $k[0] === 'value' && $k[1] >= 20;
+        if (str_starts_with($this->word($n - 1), 'ال')) {
+            return $tens && ($this->look($n + 1)[0] ?? null) === 'scale';
+        }
 
-        return ($k !== null && $k[2] && $k[0] === 'value' && $k[1] >= 20) || $this->at('month', $n) !== null;
+        return $tens || $this->at('month', $n) !== null;
     }
 
     /** "during Eid", عید پر: a date. "Eid Mubarak" is not. */
