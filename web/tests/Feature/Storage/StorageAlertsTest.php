@@ -9,7 +9,6 @@ use App\Services\ActivityFeed;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageAlertSettings;
-use App\Services\Storage\StorageReport;
 use Filament\Facades\Filament;
 use Illuminate\Mail\MailManager;
 use Illuminate\Notifications\DatabaseNotification;
@@ -215,20 +214,18 @@ it('shows the storage item in Activity with its level and the storage page to op
 it('sends the super admins one mail when the server disk passes the alert, and one when there is room again', function () {
     Mail::swap(new MailManager(app()));
     $admin = Fx::superAdmin();
-    $percent = (int) floor((float) app(StorageReport::class)->disk()['percent']);
-    // The disk stays as it is and its limit moves: [$points] is how far the disk is over the limit.
-    $run = function (int $points) use ($percent): int {
-        app(SettingsRepository::class)->set(StorageAlertSettings::KEY_DISK_PERCENT, $percent - $points);
-        app(StorageAlerts::class)->checkDisk();
+    app(SettingsRepository::class)->set(StorageAlertSettings::KEY_DISK_PERCENT, 80);
+    $run = function (float $percent): int {
+        app(StorageAlerts::class)->checkDisk(['percent' => $percent, 'disk_used' => (int) ($percent * 1e9), 'disk_total' => 100_000_000_000, 'accounts_bytes' => 40_000_000_000]);
         $this->travel(1)->days();
 
         return count(alarmMails());
     };
 
-    expect($run(-2))->toBe(0)->and($run(1))->toBe(1)->and($run(9))->toBe(1)
+    expect($run(79.6))->toBe(0)->and($run(81.4))->toBe(1)->and($run(90.0))->toBe(1)
         // At the limit it does not go to and fro: it is over 5 points under it.
-        ->and($run(-1))->toBe(1)->and($run(0))->toBe(1)->and($run(-7))->toBe(2)->and($run(-9))->toBe(2);
+        ->and($run(79.0))->toBe(1)->and($run(81.0))->toBe(1)->and($run(74.9))->toBe(2)->and($run(70.0))->toBe(2);
     expectThreeLines(alarmMails()[0]);
     expectThreeLines(alarmMails()[1]);
-    expect(alarmMails()[0]['to'])->toBe($admin->email)->and(alarmMails()[0]['lines'][0])->toBe("What is broken: The disk of the server is {$percent}% full.");
+    expect(alarmMails()[0]['to'])->toBe($admin->email)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: The disk of the server is 81% full.');
 });

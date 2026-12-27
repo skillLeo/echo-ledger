@@ -155,6 +155,7 @@ it('leaves it to the other one when two run at the same moment', function (): vo
 it('does nothing while the door is closed', function (): void {
     unmarked('ur', 100, 5);
     config(['madad.open' => false]);
+    alarmMails(); // the first look at the mailer reads the mail settings: that question is the test's own
     DB::enableQueryLog();
     expect(alarms($this))->toBe([])->and(DB::getQueryLog())->toBe([]);
     DB::disableQueryLog();

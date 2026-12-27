@@ -295,10 +295,12 @@ final class StorageAlerts
      * The admin's alert (§6 Reports): the server's own disk at the admin's percent (80 % by default) is a problem the super
      * admins get one mail about, and one when it is 5 points under it again, so a disk at the limit does not go to and fro.
      * A bucket the server cannot measure says nothing. Returns whether somebody has been told.
+     *
+     * @param  array{accounts_bytes: int, disk_total: int|null, disk_used: int|null, percent: float|null}|null  $report  the disk as StorageReport::disk() sees it (null: look now)
      */
-    public function checkDisk(): bool
+    public function checkDisk(?array $report = null): bool
     {
-        $report = app(StorageReport::class)->disk();
+        $report ??= app(StorageReport::class)->disk();
         if ($report['percent'] === null) {
             return false;
         }
