@@ -21287,6 +21287,73 @@
     true
    ],
    "note": "\"with\" in Latin letters is the same doubtful word"
+  },
+  {
+   "id": "R1615",
+   "lang": "ar",
+   "text": "الكرتون ثمن دولارات ونص",
+   "facts": [],
+   "note": "eight and a half dollars: eight in its short form is no number for us, and dollars are not one"
+  },
+  {
+   "id": "R1616",
+   "lang": "ar",
+   "text": "السعر ثمن ريالات ونص",
+   "facts": [],
+   "note": "and the half behind the riyals is no half of the price"
+  },
+  {
+   "id": "R1617",
+   "lang": "ar",
+   "text": "السعر بدرهم ونص",
+   "facts": [],
+   "note": "a dirham and a half, not half of the price"
+  },
+  {
+   "id": "R1618",
+   "lang": "ar",
+   "text": "الإيجار ثمن ساعات ونص",
+   "facts": [],
+   "note": "hours are not one either"
+  },
+  {
+   "id": "R1619",
+   "lang": "ar",
+   "text": "السعر ريال ونص",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "riyal"
+    ]
+   ],
+   "note": "one riyal and a half stays"
+  },
+  {
+   "id": "R1620",
+   "lang": "ar",
+   "text": "السعر خمسة دولارات ونص",
+   "facts": [
+    [
+     "amount",
+     5.5,
+     "dollar"
+    ]
+   ],
+   "note": "with a number in front the half counts"
+  },
+  {
+   "id": "R1621",
+   "lang": "ar",
+   "text": "ندفع بالدولار ونص المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "in the dollar, and half of it upfront: that is a half of the payment"
   }
  ],
  "compare": [
