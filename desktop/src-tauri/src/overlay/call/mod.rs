@@ -763,7 +763,7 @@ fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
             eprintln!("[echoledger] the call window's page stopped answering: loaded again, the recording goes on");
             let _ = window.reload();
         }
-        Step::GiveUp => eprintln!("[echoledger] the call window's page failed {} times in a minute: the small bar stays, the recording goes on", crash::FAILURES),
+        Step::GiveUp => eprintln!("[echoledger] the call window's page failed {} times in a minute, or did not draw in one: the small bar stays, the recording goes on", crash::FAILURES),
         Step::Wait | Step::Build => {}
     }
 }
