@@ -612,8 +612,8 @@ it('writes a rule anew at its place, all of it, and keeps it private', function 
         ->and(array_diff_key($rows[0], ['updated_at' => 0]))->toBe(['id' => $first, 'topic_id' => null, 'kind' => 'date', 'op' => 'never', 'value' => null, 'text' => 'Never on Fridays', 'private' => true, 'language' => null])
         ->and($rows[1]['private'])->toBeTrue()
         ->and(DB::table('client_rules')->where('id', $first)->value('reader'))->toBeNull()
-        // The table holds no words anybody can read.
-        ->and((string) json_encode(DB::table('client_rules')->get()))->not->toContain('Fridays')->not->toContain('4,500')->not->toContain('4500');
+        // The table holds no words anybody can read. The number as one of its own: an id may hold any four digits by chance.
+        ->and((string) json_encode(DB::table('client_rules')->get()))->not->toContain('Fridays')->not->toContain('4,500')->not->toMatch('/(?<![0-9A-Za-z])4500(?![0-9A-Za-z])/');
     expect(fn () => $door->changeRule((string) $first, [...$rule, 'op' => 'made_up']))->toThrow(LogicException::class);
 });
 

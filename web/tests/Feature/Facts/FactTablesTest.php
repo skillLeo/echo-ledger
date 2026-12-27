@@ -399,8 +399,12 @@ describe('private and secret', function () {
             DB::table('client_rules')->where('id', $rule->id)->first(),
             DB::table('client_agreements')->where('id', $agreement->id)->first(),
         ], JSON_UNESCAPED_UNICODE);
-        foreach (['4500', '4,500', '4321', '4,321', 'riyals', 'thousand', 'yes that works', 'logo', 'Website', 'SAR'] as $plain) {
+        foreach (['4,500', '4,321', 'riyals', 'thousand', 'yes that works', 'logo', 'Website', 'SAR'] as $plain) {
             expect($raw)->not->toContain($plain);
+        }
+        // As a number of its own: a fingerprint holds any four digits by chance.
+        foreach (['4500', '4321'] as $number) {
+            expect($raw)->not->toMatch('/(?<![0-9A-Za-z])'.$number.'(?![0-9A-Za-z])/');
         }
         expect($fact->fresh()->value['value'])->toBe(4500)
             ->and($fact->fresh()->answer['quote'])->toBe('yes that works')
