@@ -59,7 +59,7 @@ class DictationTokens(
         /** Refused for the plan (API 2.0.0-ch): [lowestPlan] is the key of the plan that has dictation, when named. */
         data class ForPlan(val lowestPlan: String?)
 
-        /** Let go while the server's queue was waited out: nothing to say. */
+        /** Let go while the server's queue was waited out: it was busy. */
         object Abandoned : Outcome
     }
 
@@ -119,6 +119,9 @@ class DictationTokens(
         val PROTOCOLS = SttCapacity.STREAMS
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
+
+        /** The engine or the server's queue is full (the desktop's sentence). */
+        const val BUSY = "Dictation is busy right now. Try again in a minute."
         const val TURNED_OFF = "Dictation is turned off for now. Try again later."
         const val OFFLINE = "No connection. Try again when you are online."
         const val NOT_PAIRED = "Sign in to EchoLedger first"
@@ -162,7 +165,12 @@ data class DictationUi(
     val phase: DictationPhase = DictationPhase.Idle,
     val preview: String = "",
     val level: Float = 0f,
-    val message: String? = null
+    val message: String? = null,
+    /**
+     * No stream hears the person now: the first has not started yet, or the last one ended and a new one is on its way.
+     * With a [message] none follows, and it says why.
+     */
+    val unheard: Boolean = false
 ) {
     val active: Boolean get() = phase != DictationPhase.Idle
 }
@@ -175,6 +183,12 @@ data class DictationUi(
  * A busy provider is never "unavailable" (CA-A9): the server's queue is waited out, and a stream refused as busy opens
  * again on a new token after [plan]'s wait, the words said meanwhile going first; after a refusal and its two retries
  * the token asks for Soniox.
+ *
+ * It never ends without a word when what was said is lost: let go before any stream heard, the words wait up to
+ * [LAST_TRY_MS] for the try on its way; if none hears them, or the stream was lost, the keyboard says why and it stays.
+ *
+ * [scope] outlives the keyboard: Android may destroy it while the last words are on their way, and they still go into the
+ * history, the stream is closed and its time reported.
  */
 class DictationSession(
     private val context: Context,
@@ -187,6 +201,27 @@ class DictationSession(
     val ui: StateFlow<DictationUi> = _ui.asStateFlow()
 
     @Volatile private var stopRequested = false
+
+    /** The keyboard was closed: nothing is said or typed any more (another field may have the cursor). */
+    @Volatile private var closed = false
+
+    /** The keyboard is gone for good: no sound is played any more. */
+    @Volatile private var released = false
+
+    /** The engine refused this dictation as busy, and no stream has started since. */
+    @Volatile private var busy = false
+
+    /** When the try after the last busy refusal starts ([nowMs]). */
+    @Volatile private var nextTryAt = 0L
+
+    /** The number of the last stream whose provider said that all its words had come. */
+    @Volatile private var finished = 0
+
+    /** The engine of the stream in use says when all its words have come (ElevenLabs does not). */
+    @Volatile private var tellsEnd = true
+
+    /** The microphone is held again while the words before are still on their way. */
+    @Volatile private var again = false
 
     @Volatile private var reading = false
     private var reader: Thread? = null
@@ -212,12 +247,19 @@ class DictationSession(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun start() {
-        if (_ui.value.active) return
+        if (_ui.value.active) {
+            again = _ui.value.phase == DictationPhase.Finishing
+            return
+        }
+        again = false
         stopRequested = false
+        closed = false
+        busy = false
+        nextTryAt = 0L
         turns = DictationTurns()
         capacity = plan()
         val set = synchronized(streams) { ++streamSet }
-        _ui.value = DictationUi(DictationPhase.Connecting)
+        _ui.value = DictationUi(DictationPhase.Connecting, unheard = true)
         scope.launch {
             val settings = graph.settings.current()
             val api = graph.api()
@@ -227,17 +269,21 @@ class DictationSession(
                 else -> null
             }
             if (message != null || api == null) return@launch fail(message ?: DictationTokens.NOT_PAIRED)
-            val outcome = DictationTokens(api).fetch(settings.clientId, stillWanted = { !stopRequested }) { forgetClient() }
+            // Let go while the server's queue holds the start: its wait ends at once.
+            val outcome = DictationTokens(api, wait = { waitWhile(it) { !stopRequested } })
+                .fetch(settings.clientId, stillWanted = { !stopRequested }) { forgetClient() }
             val token = when (outcome) {
                 is DictationTokens.Outcome.Refused -> {
                     outcome.unused?.let { reportUnopened(it, settings) }
+                    // Closed meanwhile: nothing is said, and Plan never opens over the app the person is in now.
+                    if (closed) return@launch idle()
                     // Refused for the plan (API 2.0.0-ch): the person just asked to dictate, so Plan opens at once with the
                     // upgrade at the plan that has it, and the keyboard says why.
                     outcome.forPlan?.let { com.echoledger.mobile.ui.v2.assist.openUpgrade(context, it.lowestPlan) }
                     return@launch fail(outcome.message)
                 }
 
-                DictationTokens.Outcome.Abandoned -> return@launch idle()
+                DictationTokens.Outcome.Abandoned -> return@launch if (closed) idle() else fail(DictationTokens.BUSY)
 
                 is DictationTokens.Outcome.Token -> outcome.token
             }
@@ -279,7 +325,9 @@ class DictationSession(
             capacity.granted(token.provider)
             val mine = ++streamSet
             capacity.opened(mine, 1)
-            val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
+            val heard = turns
+            val next = SttStreamer(grant, { onEvent(it, mine, heard) }, onEnd = { ended(mine, it) })
+            tellsEnd = grant.protocol != "elevenlabs_realtime"
             earlier = streamer
             earlierUsage = usage
             streamer = next
@@ -294,22 +342,33 @@ class DictationSession(
         return true
     }
 
-    /** Stream [set] is still the one in use, and the dictation still wants it. */
-    private fun wanted(set: Int): Boolean = synchronized(streams) { set == streamSet } && !stopRequested &&
-        _ui.value.phase.let { it == DictationPhase.Connecting || it == DictationPhase.Listening }
+    /** Stream [set] is still the one in use, and the dictation still wants it, also for words let go already. */
+    private fun wanted(set: Int): Boolean = synchronized(streams) { set == streamSet } && !stopRequested && _ui.value.active
+
+    /** Changes the screen's state for stream [set], unless another one or the dictation's end took its place. */
+    private fun show(set: Int, change: (DictationUi) -> DictationUi) = synchronized(streams) {
+        if (set == streamSet) _ui.update(change)
+    }
+
+    /** Nothing hears the person any more and no try follows stream [set]: the keyboard says [why] at once. */
+    private fun lost(set: Int, why: String) = show(set) { it.copy(unheard = true, message = why) }
 
     /**
      * Stream [set] ended without being stopped: refused as busy it opens again after the plan's wait, on a new token
-     * (Soniox's once the plan says so), listening on meanwhile; anything else leaves it to the person's finish.
+     * (Soniox's once the plan says so), listening on meanwhile; anything else is said and left to the person's finish.
      */
     private fun ended(set: Int, end: SttCapacity.End) {
-        if (end != SttCapacity.End.Busy || !wanted(set)) return
-        // Busy is always tried again: its wait is never null.
-        val wait = capacity.ended(end).waitMs ?: return
+        if (end != SttCapacity.End.Busy) return lost(set, DictationTokens.UNAVAILABLE)
+        if (!wanted(set)) return
+        busy = true
+        // Before a stream has started, busy is always tried again; after that only as often as a dropped one.
+        val wait = capacity.ended(end).waitMs ?: return lost(set, DictationTokens.BUSY)
+        nextTryAt = nowMs() + wait
+        show(set) { it.copy(unheard = true) }
         scope.launch {
             delay(wait)
             if (!wanted(set)) return@launch
-            val api = graph.api() ?: return@launch
+            val api = graph.api() ?: return@launch lost(set, DictationTokens.NOT_PAIRED)
             val settings = graph.settings.current()
             val outcome = DictationTokens(api).fetch(
                 settings.clientId,
@@ -322,7 +381,8 @@ class DictationSession(
                 // Refused for good now: what was heard is typed, and the keyboard says why it stopped.
                 is DictationTokens.Outcome.Refused -> {
                     outcome.unused?.let { reportUnopened(it, settings) }
-                    if (wanted(set)) complete(insert = true, said = outcome.message)
+                    lost(set, outcome.message)
+                    if (wanted(set)) complete(insert = true)
                 }
 
                 DictationTokens.Outcome.Abandoned -> Unit
@@ -330,15 +390,25 @@ class DictationSession(
         }
     }
 
-    private fun onEvent(event: SttEvent, set: Int) {
-        if (event == SttEvent.Started) capacity.started(set, 0)
-        turns.on(event)
-        if (event is SttEvent.Error &&
-            _ui.value.phase == DictationPhase.Listening
-        ) {
-            _ui.update { it.copy(message = DictationTokens.UNAVAILABLE) }
+    /** [heard]: the words of the dictation stream [set] belongs to, so its last ones never get into the next dictation. */
+    private fun onEvent(event: SttEvent, set: Int, heard: DictationTurns) {
+        heard.on(event)
+        when (event) {
+            SttEvent.Started -> {
+                capacity.started(set, 0)
+                show(set) {
+                    busy = false
+                    it.copy(unheard = false, message = null)
+                }
+            }
+
+            is SttEvent.Error -> show(set) { it.copy(message = DictationTokens.UNAVAILABLE) }
+
+            SttEvent.Terminated -> synchronized(streams) { finished = maxOf(finished, set) }
+
+            else -> Unit
         }
-        _ui.update { it.copy(preview = turns.preview()) }
+        show(set) { it.copy(preview = heard.preview()) }
     }
 
     @SuppressLint("MissingPermission") // checked in start()
@@ -386,6 +456,7 @@ class DictationSession(
 
     /** Stops listening and inserts the text; called again while connecting, it cancels once the connection is ready. */
     fun finish() {
+        again = false
         when (_ui.value.phase) {
             DictationPhase.Connecting -> stopRequested = true
             DictationPhase.Listening -> scope.launch { complete(insert = true) }
@@ -395,11 +466,13 @@ class DictationSession(
 
     /** Stops without inserting anything (the keyboard was closed). */
     fun cancel() {
+        again = false
+        closed = true
         stopRequested = true
         if (_ui.value.phase == DictationPhase.Listening) scope.launch { complete(insert = false) }
     }
 
-    private suspend fun complete(insert: Boolean, said: String? = null) {
+    private suspend fun complete(insert: Boolean) {
         // Once: a finish and a refused new start may both come.
         while (true) {
             val now = _ui.value
@@ -409,13 +482,26 @@ class DictationSession(
         reading = false
         withContext(Dispatchers.IO) { reader?.join(2_000) }
         reader = null
+        // Let go before a stream heard: the words are still here, for the try on its way.
+        val late = insert && _ui.value.let { it.unheard && it.message == null }
+        if (late) {
+            awaitStart()
+            if (again && !closed && resume()) return
+        }
+        val set: Int
+        val last: DictationUi
+        val stream: SttStreamer?
+        val streamUsage: LiveUsage.Run?
         // A busy stream's new start, still waiting, is void now.
-        val (stream, streamUsage) = synchronized(streams) {
-            streamSet++
-            streamer to usage
+        synchronized(streams) {
+            set = streamSet++
+            last = _ui.value
+            stream = streamer
+            streamUsage = usage
         }
         stream?.stop()
-        delay(FLUSH_MS) // the provider sends the last turn
+        // The provider sends the last turn and says when all words have come; without a stream there is none to wait for.
+        waitWhile(if (insert && (tellsEnd || late)) LAST_WORDS_MS else FLUSH_MS) { !last.unheard && finished != set }
         synchronized(streams) {
             if (streamer === stream) {
                 streamer = null
@@ -433,10 +519,46 @@ class DictationSession(
         )
         if (insert && text.isNotBlank()) {
             DictationHistory.of(context).add(Instant.now().toString(), text)
-            withContext(Dispatchers.Main) { onText(text) }
+            // Closed since the person let go: another app's field may have the cursor now, so the words stay in the
+            // history only. Asked on the main thread, where the keyboard closes.
+            withContext(Dispatchers.Main) { if (!closed) onText(text) }
         }
-        if (said != null) fail(said) else idle()
+        val why = when {
+            closed -> null
+            last.unheard -> last.message ?: if (busy) DictationTokens.BUSY else DictationTokens.UNAVAILABLE
+            // It never said that all words had come: the last ones may be missing.
+            tellsEnd && finished != set -> DictationTokens.UNAVAILABLE
+            text.isNotBlank() -> null
+            else -> last.message
+        }
+        if (why != null) return fail(why)
+        idle()
+        if (again) start()
     }
+
+    /** Held again while the words still wait for a stream: it goes on as one dictation. False when it can't. */
+    private suspend fun resume(): Boolean {
+        if (_ui.value.message != null || !openMic()) return false
+        _ui.update { it.copy(phase = DictationPhase.Listening) }
+        beep(graph.settings.current(), start = true)
+        // Let go again before it listened.
+        if (!again) complete(insert = !closed)
+        return true
+    }
+
+    /** Gives the try on its way up to [LAST_TRY_MS] to start; one that comes later than that is not waited for. */
+    private suspend fun awaitStart() {
+        val until = nowMs() + LAST_TRY_MS
+        waitWhile(LAST_TRY_MS) { !closed && !again && nextTryAt < until && _ui.value.let { it.unheard && it.message == null } }
+    }
+
+    /** Waits as long as [goesOn], at most [ms]. */
+    private suspend fun waitWhile(ms: Long, goesOn: () -> Boolean) {
+        val until = nowMs() + ms
+        while (goesOn() && nowMs() < until) delay(CHECK_MS)
+    }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000
 
     /**
      * [stream]'s usage, as [token]'s engine's and under its grant (API 2.0.0-bx): checkpointed while it runs, its time
@@ -470,7 +592,7 @@ class DictationSession(
     )
 
     private fun beep(settings: AppSettings, start: Boolean) {
-        if (!settings.dictationSounds) return
+        if (released || !settings.dictationSounds) return
         runCatching {
             val generator = tones ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60).also { tones = it }
             generator.startTone(if (start) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, 120)
@@ -485,7 +607,9 @@ class DictationSession(
         _ui.value = DictationUi()
     }
 
+    /** The keyboard is destroyed: a dictation still open ends by itself, in [scope]. */
     fun release() {
+        released = true
         cancel()
         tones?.release()
         tones = null
@@ -494,6 +618,13 @@ class DictationSession(
     companion object {
         const val LEVEL_MS = 100L
         const val FLUSH_MS = 900L
+
+        /** Let go before any stream heard: so long the words wait for the try on its way (the first comes after 2 s). */
+        const val LAST_TRY_MS = 5_000L
+
+        /** So long the last words may take to come after letting go: the stream's socket is open no longer. */
+        const val LAST_WORDS_MS = 2_500L
+        private const val CHECK_MS = 50L
         const val MIC_PERMISSION = "Allow the microphone in EchoLedger to dictate"
         const val MIC_UNAVAILABLE = "The microphone is busy or unavailable"
     }
