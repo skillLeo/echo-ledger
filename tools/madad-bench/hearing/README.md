@@ -50,4 +50,5 @@ Finished calls.
 | Groq `whisper-large-v3` | $0.111 | keeps nothing by default; free plan: 100 calls and 2 hours of sound a day, 30 minutes an hour | console.groq.com/docs/speech-to-text · /docs/rate-limits · /docs/your-data |
 | AssemblyAI `assemblyai-stt-3-7` | $0.21 | in Europe `api.eu.assemblyai.com`, where sound is not used to learn from | assemblyai.com/docs/pre-recorded-audio/select-the-speech-model · /select-the-region |
 | AssemblyAI `universal-3-5-pro` | $0.21 | **its maker switches it off on 1 March 2027** | the same |
+| AssemblyAI `universal-2` | $0.15 | what the app's server asks this maker for when a customer chose Arabic or Urdu, always together with English | the same |
 | Microsoft `MAI-Transcribe-2.5` | not looked up: the plan takes $0.54, the price of the live one | 65 languages, 9 regions | learn.microsoft.com, mai-transcribe |

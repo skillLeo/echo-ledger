@@ -2,7 +2,7 @@
 
     ELEVENLABS_API_KEY=...  python3 finished.py scribe-v3 <calls> <answers> --usd 0.55 --talks ar,ar-en,ur,ur-en        (also scribe-v2)
     GROQ_API_KEY=...        python3 finished.py whisper   <calls> <answers> --usd 0.25 --talks ur,ur-en,en
-    ASSEMBLYAI_API_KEY=...  python3 finished.py assemblyai-3.7 <calls> <answers> --usd 0.15 --talks en                (also assemblyai-3.5)
+    ASSEMBLYAI_API_KEY=...  python3 finished.py assemblyai-3.7 <calls> <answers> --usd 0.15 --talks en                (also assemblyai-3.5; assemblyai-2 for ar and ur)
     AZURE_SPEECH_KEY=...    python3 finished.py mai-2.5   <calls> <answers> --usd 1.80          with MAI_HOST=<name>.services.ai.azure.com
 
 All options are those of live.py. Each engine is asked as the server of the app asks it (web/app/Stt/Drivers), one voice in one file, without a list of
@@ -97,7 +97,7 @@ class AssemblyAI37(Finished):
         there = send("POST", f"{url}/v2/upload", {**head, "Content-Type": "application/octet-stream"}, wav.read_bytes()).get("upload_url")
         if not there:
             raise Failed("vendor_error")
-        body = {"audio_url": there, "speech_models": [self.model], "language_code": self.lang, "punctuate": True, "format_text": True, "disfluencies": False}
+        body = {"audio_url": there, "speech_models": [self.model], **self.language(), "punctuate": True, "format_text": True, "disfluencies": False}
         job = send("POST", f"{url}/v2/transcript", {**head, "Content-Type": "application/json"}, json.dumps(body).encode())["id"]
         until = time.monotonic() + PATIENCE_S
         try:
@@ -113,6 +113,9 @@ class AssemblyAI37(Finished):
             raise Failed("another_model")            # it may quietly take another one, and then the table would be wrong
         return [[None, {k: m.get(k) for k in ("speech_model_used", "language_code", "audio_duration", "words")}]]
 
+    def language(self) -> dict:
+        return {"language_code": self.lang}
+
     def words(self, m: dict) -> list[tuple[str, float, float]]:
         return [(w["text"], w["start"], w["end"]) for w in m.get("words") or []]
 
@@ -120,6 +123,14 @@ class AssemblyAI37(Finished):
 class AssemblyAI35(AssemblyAI37):
     """Universal-3.5 Pro: its maker switches it off on 1 March 2027."""
     model = "universal-3-5-pro"
+
+
+class AssemblyAI2(AssemblyAI37):
+    """What the server of the app asks this maker for today when a customer chose Arabic or Urdu: two languages, one of them English."""
+    usd, model = 0.15, "universal-2"
+
+    def language(self) -> dict:
+        return {"language_codes": live.both(self.lang)} if self.lang != "en" else super().language()
 
 
 class Mai25(Finished):
@@ -135,7 +146,7 @@ class Mai25(Finished):
         return [(w["text"], w["offsetMilliseconds"], w["offsetMilliseconds"] + w["durationMilliseconds"]) for p in m.get("phrases", []) for w in p.get("words", [])]
 
 
-ENGINES = {"scribe-v3": ScribeV3, "scribe-v2": ScribeV2, "whisper": Whisper, "assemblyai-3.7": AssemblyAI37, "assemblyai-3.5": AssemblyAI35, "mai-2.5": Mai25}
+ENGINES = {"scribe-v3": ScribeV3, "scribe-v2": ScribeV2, "whisper": Whisper, "assemblyai-3.7": AssemblyAI37, "assemblyai-3.5": AssemblyAI35, "assemblyai-2": AssemblyAI2, "mai-2.5": Mai25}
 
 if __name__ == "__main__":
     sys.exit(live.main(engines=ENGINES, about=__doc__))

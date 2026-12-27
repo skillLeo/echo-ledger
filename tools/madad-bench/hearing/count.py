@@ -6,7 +6,7 @@ Words, facts and the rule for a switch are the bench's own (counting, bench_scor
 Only the letters are counted here. MADAD_RULES gives the rules as the app ships them.
 
   wrong words in 100       numbers that were written another way (15, fifteen) are no mistake; the second voice of "overlap" counts as wrong words
-  wrong letters in 100     without spaces, dots and vowel signs; facts that are right are left out on both sides, for 15 and fifteen share no letter
+  wrong letters in 100     without spaces, dots and vowel signs, and only outside of the facts: 15 and fifteen share no letter, and facts have their own column
   wrong facts              a number, price, date, time, name or "not" that stands there and is wrong, or that nobody said. In brackets: without names
   facts gone               said, and not on the screen
   first word, settled      from the first sound of a sentence to its first word; from its last sound to its last final word
@@ -56,12 +56,13 @@ def distance(a: str, b: str) -> int:
 
 
 def letters(row: dict, verdicts: list) -> tuple[int, int]:
-    """Wrong letters and letters, outside of the facts that are right."""
-    right = [v for v in verdicts if v.verdict == "right" and v.said is not None and v.place and v.said.end > v.said.start]
+    """Wrong letters and letters, outside of the facts. A fact that is gone has no place on the screen: only its words in the truth are left out."""
+    said = [(v.said.start, v.said.end) for v in verdicts if v.said is not None]
+    shown = [v.place for v in verdicts if v.place and v.text]
 
     def rest(text: str, places: list[tuple[int, int]]) -> str:
         return "".join(w.word for w in counting.words(text, row["lang"]) if not any(w.start < b and a < w.end for a, b in places))
-    truth, heard = rest(row["truth"], [(v.said.start, v.said.end) for v in right]), rest(row["heard"], [v.place for v in right])
+    truth, heard = rest(row["truth"], said), rest(row["heard"], shown)
     return distance(truth, heard), len(truth)
 
 

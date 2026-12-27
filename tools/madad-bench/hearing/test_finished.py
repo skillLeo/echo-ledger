@@ -137,6 +137,13 @@ class FinishedCalls(unittest.TestCase):
             self.assertEqual(json.loads(dict(fields(server.seen[0][3]))["definition"])["locales"], [lang])
             server.close()
 
+    def test_universal_2_gets_arabic_and_urdu_with_english_as_in_the_app(self):
+        for talk, asked in (("ur", ["ur", "en"]), ("ar-en", ["ar", "en"])):
+            server = Pretend()
+            self.run_("assemblyai-2", talk, server)
+            self.assertEqual((server.wanted["language_codes"], "language_code" in server.wanted, server.wanted["speech_models"]), (asked, False, ["universal-2"]))
+            server.close()
+
     def test_each_engine_is_asked_for_its_own_model(self):
         for engine, model in (("scribe-v3", "scribe_v3"), ("scribe-v2", "scribe_v2")):
             server = Pretend()

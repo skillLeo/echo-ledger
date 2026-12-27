@@ -126,13 +126,15 @@ class Tables(unittest.TestCase):
         s = count.alone(self.rules, self.rows("soniox"))
         self.assertEqual((s["silent other"], s["silent name"]), (10, 0))
         self.assertGreater(s["words wrong %"]["%"], 0)
-        self.assertGreater(s["letters wrong %"], 0)
+        self.assertEqual(s["letters wrong %"], 0)                 # the wrong price is counted once, as a fact
 
     def test_a_number_in_words_is_no_wrong_letter(self):
         row = {"clip": "x", "lang": "en", "truth": "We pay fifteen dollars", "truth_facts": [["amount", 15, "USD"]], "words": ["fifteen dollars"], "heard": "We pay $15", "marked": [], "names": True}
         self.assertEqual(count.letters(row, self.rules.judge(row).facts)[0], 0)
         other = {**row, "heard": "We play $15"}
-        self.assertEqual(count.letters(other, self.rules.judge(other).facts)[0], 1)
+        self.assertEqual(count.letters(other, self.rules.judge(other).facts), (1, 5))
+        gone = {**row, "heard": "We pay"}
+        self.assertEqual(count.letters(gone, self.rules.judge(gone).facts), (0, 5))
 
     def test_the_table_says_switch_only_for_the_better_one(self):
         self.assertIn("**assemblyai in place of soniox: SWITCH.**", count.table(self.rules, "en", self.known, self.heard, ["soniox"]))
