@@ -1014,7 +1014,8 @@ relay makes no card for them, and so no sentence to say for one. What the call w
 still agree, and it is saved.
 
 - **In a call that runs** it counts from the next ticket on, after 15 minutes at the latest. An open card of that check is taken
-  back then, with its sentence. Switched on again, it speaks again from the next ticket on.
+  back then, with its sentence. Switched on again, it speaks again from the next ticket on, but a
+  promise or a word (checks 5 and 8) that came up before that has no card in this call any more.
 - **One number, one card:** when a price breaks a rule (check 6) and is another one than agreed as well (check 1), the card of
   the check that is left stands there.
 - **Check 7 is always on:** the page has no button for it and the rule leaves it alone. "Not sure I heard this" is made by the recording app and not by the relay, and
