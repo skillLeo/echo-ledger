@@ -11,6 +11,12 @@ import { CallFrame, SmallBar } from "./index";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
+const broken = vi.hoisted(() => ({ lines: false }));
+vi.mock("../web/Lines", async (original) => {
+  const real = await original<typeof import("../web/Lines")>();
+  return { Lines: (props: Parameters<typeof real.Lines>[0]) => { if (broken.lines) throw new Error("broken"); return real.Lines(props); } };
+});
+
 /** What the core sends of a call when the person has said no to both questions (`permissions::missing_during`). */
 const both: MissingPermission[] = [{ kind: "microphone", sentence: "" }, { kind: "system_audio", sentence: "" }];
 const NOTHING = word("voice.nothing", "en");
@@ -70,5 +76,21 @@ describe("a call of which nothing is recorded, because the app may use neither s
     expect(document.body.textContent).not.toMatch(/Recording continues|The recording goes on/);
     await tell({ missing: [] });
     expect(lines()).not.toContain(NOTHING);
+  });
+
+  it("goes for the words in place of lines that broke, too: they say how to see them again, and no more", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    broken.lines = true;
+    // The call of the test before still runs: the page has one for as long as it lives.
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />, { onCaughtError: () => undefined });
+    await flushAsync();
+    const inPlace = () => document.querySelector(".mdf-middle")!.textContent;
+    await tell({ missing: [] });
+    expect(inPlace()).toBe(word("window.crashedOften", "en"));
+    await tell({});
+    expect(inPlace()).toBe("Open the window again to see the captions.");
+    expect(document.body.textContent).not.toMatch(/Recording continues|The recording goes on/);
+    broken.lines = false;
+    said.mockRestore();
   });
 });
