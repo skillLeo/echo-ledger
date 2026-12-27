@@ -20851,6 +20851,426 @@
     false
    ],
    "note": "the Urdu word is a minute and nothing else"
+  },
+  {
+   "id": "R1593",
+   "lang": "en",
+   "text": "We are open between 5 and half past 6.",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the half belongs to the next hour: five and half past six, and no 5.5"
+  },
+  {
+   "id": "R1594",
+   "lang": "en",
+   "text": "Come at 5 and half past 6 pm",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     390,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1595",
+   "lang": "en",
+   "text": "six and quarter past seven",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ],
+    [
+     "time",
+     435,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a quarter"
+  },
+  {
+   "id": "R1596",
+   "lang": "en",
+   "text": "five and a half past nine",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     570,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "and with \"a half\""
+  },
+  {
+   "id": "R1597",
+   "lang": "ur",
+   "text": "دکان 5 and half past 6 پر کھلتی ہے",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R1598",
+   "lang": "ar",
+   "text": "الدوام بين 5 وهاف باست 6",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the \"and\" is one word with the half"
+  },
+  {
+   "id": "R1599",
+   "lang": "en",
+   "text": "between 5 and quarter to 7",
+   "facts": [
+    [
+     "number",
+     5.25,
+     null
+    ],
+    [
+     "number",
+     7,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "five and 6:45, or 5.25 to 7"
+  },
+  {
+   "id": "R1600",
+   "lang": "en",
+   "text": "The class has 12 - half pass 6.",
+   "facts": [
+    [
+     "number",
+     12,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "a doubtful time makes no hour of the number beside it"
+  },
+  {
+   "id": "R1601",
+   "lang": "ur",
+   "text": "دکان 5 سے ہاف پاس 6 تک کھلی ہے",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same behind \"from\""
+  },
+  {
+   "id": "R1602",
+   "lang": "en",
+   "text": "Half pass, 6 fail.",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "nothing across a comma"
+  },
+  {
+   "id": "R1603",
+   "lang": "en",
+   "text": "The half pass 5 May is gone.",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a day with its month is no hour"
+  },
+  {
+   "id": "R1604",
+   "lang": "ur",
+   "text": "ہاف پاس 5 مئی کو ملے گا",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1605",
+   "lang": "ar",
+   "text": "حجزنا هاف باص 5 مايو",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1606",
+   "lang": "ar",
+   "text": "حجزنا 10 باست 5 مايو",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1607",
+   "lang": "ur",
+   "text": "میٹنگ ٹین پاس فائیو پر ہے",
+   "facts": [
+    [
+     "time",
+     310,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "ten past five without its t"
+  },
+  {
+   "id": "R1608",
+   "lang": "ur",
+   "text": "ٹیسٹ میں دس پاس پانچ فیل",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "ten passed, five failed: no English number"
+  },
+  {
+   "id": "R1609",
+   "lang": "ur",
+   "text": "گارنٹی 10 سے 15 منٹس کی ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "both ends: ten to fifteen minutes, or months"
+  },
+  {
+   "id": "R1610",
+   "lang": "ur",
+   "text": "گارنٹی 10 یا 15 منٹس کی ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1611",
+   "lang": "ur",
+   "text": "وقفہ 10 منٹ سے 15 منٹس تک ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the first one has its own word"
+  },
+  {
+   "id": "R1612",
+   "lang": "ur",
+   "text": "وارنٹی کے ساتھ سو دن",
+   "facts": [
+    [
+     "duration",
+     100,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "with a hundred days, or 700"
+  },
+  {
+   "id": "R1613",
+   "lang": "ur",
+   "text": "پچھلے سال کے ساتھ 120 فیصد",
+   "facts": [
+    [
+     "percent",
+     120,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same with a percent"
   }
  ],
  "compare": [
