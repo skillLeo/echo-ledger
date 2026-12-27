@@ -257,8 +257,8 @@ describe('a PDF', function (): void {
     })->with([
         'the same' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
             ['person' => 'ok', 'condition' => 'ok']],
-        'another name' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldons decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
-            ['person' => 'waiting', 'condition' => 'ok']],
+        'another name, and the line under it can belong to it' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldons decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'waiting', 'condition' => 'waiting']],
         'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
     ]);
 

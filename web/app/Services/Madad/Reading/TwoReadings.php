@@ -37,11 +37,17 @@ final class TwoReadings
     /** @var array<array-key, non-empty-list<int>> the lines that say the same, by their cells */
     private array $alike = [];
 
-    /** @var array<int, array<int, array<string, true>>> by line and by part of the second reading: how it stands there */
+    /** @var array<int, string> by line: its cells, as `alike` has them */
+    private array $keys = [];
+
+    /** @var array<int, array<int, array<string, true>>> by line and by part of the second reading: how it stands in that very place there */
     private array $found = [];
 
     /** @var array<int, true> the lines that one part has and another part, which shows them too, has not the same */
     private array $spoken = [];
+
+    /** The most lines that are looked at to tell which one of some equal lines a part begins with. */
+    private const AHEAD = 12;
 
     /** @param  list<string|null>|null  $again  a text for each part of the page; null: nobody could read it a second time */
     public function __construct(string $text, ?array $again)
@@ -50,7 +56,8 @@ final class TwoReadings
         $this->lines = array_map(self::letters(...), $this->written);
         foreach ($this->lines as $at => $line) {
             if ($line !== '') {
-                $this->alike[implode("\t", self::cells($this->written[$at]))][] = $at;
+                $this->keys[$at] = implode("\t", self::cells($this->written[$at]));
+                $this->alike[$this->keys[$at]][] = $at;
             }
         }
         foreach (array_values($again ?? []) as $part => $said) {
@@ -61,6 +68,9 @@ final class TwoReadings
     /**
      * Whether line [$number], counted from 1, is in doubt. One without a letter or a number says nothing.
      *
+     * "500 SAR" in a line of its own is the price of what stands over it, so it is in doubt when that line is. A row of a table has its name
+     * in itself, when none of its cells is empty.
+     *
      * @param  int|null  $head  the line with the heads of its columns: a number stands under the same one in both readings, or it is in doubt
      */
     public function differ(int $number, ?int $head = null): bool
@@ -69,6 +79,15 @@ final class TwoReadings
         if (($this->lines[$at] ?? '') === '') {
             return false;
         }
+        $cells = self::cells($this->written[$at]);
+        for ($over = $at - 1; $over >= 0 && $this->lines[$over] === ''; $over--);
+
+        return $this->isOther($at, $head) || ($over >= 0 && (count($cells) === 1 || in_array('', $cells, true)) && $this->isOther($over, null));
+    }
+
+    /** Whether the second reading has this line in another way, in another place, or not at all. */
+    private function isOther(int $at, ?int $head): bool
+    {
         if (isset($this->spoken[$at]) || str_contains($this->written[$at], self::UNREAD)) {
             return true;
         }
@@ -86,8 +105,8 @@ final class TwoReadings
     }
 
     /**
-     * Where the lines of the first reading stand in one part of the second one, and which of them it has in another way. Lines that say
-     * the same are looked for once: a page can be full of them.
+     * What each line of one part of the second reading is in the first one. Lines that say the same are looked for once: a page can be
+     * full of them.
      *
      * @param  list<string>  $said  the lines of this part with something in them
      */
@@ -99,29 +118,26 @@ final class TwoReadings
             $rows[implode("\t", self::cells($line))][] = $n;
         }
         $known = array_fill_keys(array_keys($said), []);
+        $isRest = [];
         foreach ($this->alike as $key => $of) {
             $cells = explode("\t", (string) $key);
-            $how = [];
             if (count($cells) > 1) {
                 foreach ([self::TURNED => array_reverse($cells), self::SAME => $cells] as $side => $order) {
                     foreach ($rows[implode("\t", $order)] ?? [] as $n) {
-                        $how[$side] = true;
-                        $known[$n][$key] = $n;
+                        $known[$n][$key][$side] = true;
                     }
                 }
             }
             // With an empty cell only its tabs say in which column a number stands.
             foreach (count($cells) > 1 && in_array('', $cells, true) ? [] : self::places($this->lines[$of[0]], $letters) as [$from, $to]) {
-                $how[self::SAME] = true;
-                for ($n = $from; $n < $to; $n++) {
-                    $known[$n][$key] ??= $from;
+                $known[$from][$key][self::SAME] = true;
+                // The rest of a line that this reading has broken is where its beginning is.
+                for ($n = $from + 1; $n < $to; $n++) {
+                    $isRest[$n] = true;
                 }
             }
-            foreach ($how === [] ? [] : $of as $at) {
-                $this->found[$at][$part] = $how;
-            }
         }
-        $this->compare($known);
+        $this->compare($part, array_values(array_filter($known, static fn (array $keys, int $n): bool => $keys !== [] || ! isset($isRest[$n]), ARRAY_FILTER_USE_BOTH)));
     }
 
     /**
@@ -150,14 +166,14 @@ final class TwoReadings
     }
 
     /**
-     * What this part says that the first reading does not have stands for the lines between those that both have. The other half may agree
-     * with the first reading there: two of three is no proof. A line that stands here behind one that the first reading has after it is no
-     * agreement either: "Website, 500, Logo, 700" and "Website, 700, Logo, 500" have the same lines. All between the two places wait.
+     * Goes through both readings side by side. A line is read twice only in its own place: "Website, 500, Logo, 700" and "Website, 700,
+     * Logo, 500" have the same lines. What this part has in another way stands for as many lines between those that both have. Is one
+     * missing, one too many or in another place, all from the last line that both have to the next one wait, with these two: nobody can
+     * tell what belongs to what. The other half may agree with the first reading there: two of three is no proof.
      *
-     * @param  array<int, array<array-key, int>>  $known  for each line of this part the lines of the first reading that it is (`alike`), and with
-     *                                                    which line of this part they begin
+     * @param  list<array<array-key, array<string, true>>>  $known  for each line of this part the lines of the first reading that it is (`alike`), and how
      */
-    private function compare(array $known): void
+    private function compare(int $part, array $known): void
     {
         $lines = array_keys(array_filter($this->lines, static fn (string $line): bool => $line !== ''));
         $place = array_flip($lines);
@@ -169,22 +185,45 @@ final class TwoReadings
 
                 continue;
             }
-            // The rest of a line that this reading has broken is where its beginning is.
-            $keys = array_keys(array_filter($keys, static fn (int $from): bool => $from === $n));
-            if ($keys === []) {
-                continue;
+            $of = array_map(fn (int|string $key): int => $last < 0 ? $this->first($key, $lines, $place, $known, $n) : $this->next($this->alike[$key], $place, $last), array_combine(array_keys($keys), array_keys($keys)));
+            $here = min($of);
+            if ($last < 0) {
+                $this->doubt($lines, $here - $others, $here);
+            } elseif ($here - $last - 1 === $others) {
+                $this->doubt($lines, $last + 1, $here);
+            } else {
+                $this->doubt($lines, min($last, $here), max($last + 1, $here) + 1);
             }
-            $here = min(array_map(fn (int|string $key): int => $this->next($this->alike[$key], $place, $last), $keys));
-            if ($here < $last) {
-                $this->doubt($lines, $here, $last + 1);
-            } elseif ($others > 0) {
-                $this->doubt($lines, $last < 0 ? $here - $others : $last + 1, $here);
-            }
+            $this->found[$lines[$here]][$part] = $keys[array_search($here, $of, true)];
             [$last, $others] = [$here, 0];
         }
         if ($others > 0 && $last >= 0) {
             $this->doubt($lines, $last + 1, $last + 1 + $others);
         }
+    }
+
+    /**
+     * With which one of some equal lines this part begins: with the one whose next lines are the next ones here too.
+     *
+     * @param  list<int>  $lines
+     * @param  array<int, int>  $place
+     * @param  list<array<array-key, array<string, true>>>  $known
+     */
+    private function first(int|string $key, array $lines, array $place, array $known, int $n): int
+    {
+        [$best, $most] = [$place[$this->alike[$key][0]], -1];
+        foreach (count($this->alike[$key]) > 1 ? $this->alike[$key] : [] as $at) {
+            for ($same = 0; $same < self::AHEAD && isset($known[$n + $same + 1], $lines[$place[$at] + $same + 1]); $same++) {
+                if (! isset($known[$n + $same + 1][$this->keys[$lines[$place[$at] + $same + 1]]])) {
+                    break;
+                }
+            }
+            if ($same > $most) {
+                [$best, $most] = [$place[$at], $same];
+            }
+        }
+
+        return $best;
     }
 
     /**

@@ -98,7 +98,7 @@ final class DocumentLines
             foreach ($rows as $row) {
                 // A line there was no time for counts as one with hidden words.
                 $isHidden = $page->hidden !== [] && (microtime(true) >= $end || $page->hides($row['raw']));
-                $lines[] = self::numbered("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $isHidden, $row['loose'] ? static fn (): bool => false : $isSure, $asked, $other);
+                $lines[] = self::numbered("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $isHidden, $row['loose'] ? static fn (): bool => false : $isSure, $asked, $other, $row['cells']);
             }
         }
 
@@ -167,7 +167,7 @@ final class DocumentLines
             $text = self::cells(array_map(static fn (int $i): array => [$named ? $head->cells[$i] : null, $line->cells[$i]], array_keys($line->cells)));
             if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
                 $isSure = $line->sure && ! $isLoose && (! $named || $head->sure);
-                $lines[] = self::numbered('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked);
+                $lines[] = self::numbered('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked, cells: $named ? $line->cells : null);
             }
         }
 
@@ -189,7 +189,7 @@ final class DocumentLines
         foreach (self::rows(implode("\n", array_column($paragraphs, 'text')), false, $again) as $row) {
             $at = $first + $row['at'];
             $isSure = ! $row['loose'] && $paragraphs[$at - 1]->sure && ($row['head'] === null || $paragraphs[$first + $row['head'] - 1]->sure);
-            $lines[] = self::numbered("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked);
+            $lines[] = self::numbered("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked, cells: $row['cells']);
         }
 
         return $lines;
@@ -206,7 +206,7 @@ final class DocumentLines
     {
         $again = 0;
 
-        return array_map(static fn (array $row): Line => self::numbered("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'] && ! $row['loose'], $asked),
+        return array_map(static fn (array $row): Line => self::numbered("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'] && ! $row['loose'], $asked, cells: $row['cells']),
             self::rows($text, false, $again));
     }
 
@@ -270,7 +270,8 @@ final class DocumentLines
                     $shown = array_filter(array_merge(...$parts), static fn (?SheetCell $part): bool => $part !== null && $part->exact && $part->kind !== SheetCell::OTHER);
                     $ref = mb_strlen($cell->place()) <= self::MAX_REF ? $cell->place() : "S{$number}!{$cell->at}";
                     $lines[] = self::numbered($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
-                        static fn (Fact $fact, string $words): bool => ! $isLoose && self::isShown($words, $shown, $isHead ? null : $heads[$column] ?? null, $cell), $asked);
+                        static fn (Fact $fact, string $words): bool => ! $isLoose && array_any($shown, static fn (SheetCell $said): bool => str_contains($said->text, $words)), $asked,
+                        cells: $isHead || $heads === [] ? null : array_map(static fn (array $part): string => $part[1]->text, $parts));
                 }
             }
         }
@@ -323,23 +324,6 @@ final class DocumentLines
         return $known[$text] ??= array_any(['piece', 'month', 'hour', 'day', 'week', 'year'], static fn (string $per): bool => Belongs::places($text, (new Line(ref: '', text: $text))->lang(), $per) !== []);
     }
 
-    /**
-     * Whether the sheet surely shows these words: in one of the cells that show what they hold, or, when the currency stands in the head
-     * of the column ("Rate SAR: 340"), one half in that very head and the other one in its own cell. Both have to be among them: the
-     * same word in another cell of the row says nothing about this price.
-     *
-     * @param  array<int, SheetCell>  $shown
-     */
-    private static function isShown(string $words, array $shown, ?SheetCell $head, SheetCell $own): bool
-    {
-        if (array_any($shown, static fn (SheetCell $cell): bool => str_contains($cell->text, $words))) {
-            return true;
-        }
-        [$first, $second] = [...explode(': ', $words, 2), null];
-
-        return $second !== null && $head !== null && in_array($head, $shown, true) && str_contains($head->text, $first) && in_array($own, $shown, true) && str_contains($own->text, $second);
-    }
-
     private static function hasNumber(string $text): bool
     {
         return preg_match('/\p{Nd}/u', $text) === 1;
@@ -350,9 +334,9 @@ final class DocumentLines
      * number of its first; a row of a table gets the heads of its columns.
      *
      * @param  bool  $joins  false for a page the model read: it has seen where a sentence ends (PageWords), and lines of one length are no broken one
-     * @return list<array{at: int, text: string, raw: string, cut: bool, head: int|null, loose: bool, turns: bool}> `cut`: a number may go on in
-     *                                                                                                              the next line; `head`: the line with the heads of its columns; `loose`: another line stood between them
-     *                                                                                                              and it, so they may be the heads of another table; `turns`: signs in it turn letters round
+     * @return list<array{at: int, text: string, raw: string, cut: bool, head: int|null, loose: bool, cells: list<string>|null, turns: bool}> `cut`: a number may go on in
+     *                                                                                                                                        the next line; `head`: the line with the heads of its columns; `loose`: another line stood between them
+     *                                                                                                                                        and it, so they may be the heads of another table; `turns`: signs in it turn letters round
      */
     private static function rows(string $text, bool $wraps, int &$again, bool $joins = true): array
     {
@@ -390,7 +374,7 @@ final class DocumentLines
                 $isLoose = $named && $under?->isLoose($cells) === true;
                 self::sayAgain($again, $named ? $heads : []);
                 $rows[] = ['at' => $i + 1, 'text' => self::cells(array_map(static fn (int $n): array => [$named ? $heads[$n] : null, $cells[$n]], array_keys($cells))),
-                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null, 'loose' => $isLoose,
+                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null, 'loose' => $isLoose, 'cells' => $named ? $cells : null,
                     'turns' => $turns || $named && preg_match(self::TURNS, $lines[$headAt]) === 1];
                 $goesOn = false;
 
@@ -401,11 +385,11 @@ final class DocumentLines
             if ($goesOn && $before !== null && self::isNumberCut(trim($lines[$i - 1]), $line, self::isFull($lines[$i - 1], $longest))) {
                 // "5," and "000" on the next line: neither says a number anybody may use.
                 $rows[$before]['cut'] = true;
-                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true, 'head' => null, 'loose' => false, 'turns' => $turns];
+                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true, 'head' => null, 'loose' => false, 'cells' => null, 'turns' => $turns];
             } elseif ($joins && $goesOn && $before !== null && strlen($rows[$before]['raw']) < self::JOINED && self::isWrapped($lines[$i - 1], $line, $longest)) {
                 $rows[$before] = [...$rows[$before], 'text' => $rows[$before]['text'].' '.$line, 'raw' => $rows[$before]['raw'].' '.$line, 'turns' => $rows[$before]['turns'] || $turns];
             } else {
-                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => false, 'head' => null, 'loose' => false, 'turns' => $turns];
+                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => false, 'head' => null, 'loose' => false, 'cells' => null, 'turns' => $turns];
             }
             $goesOn = $wraps;
         }
@@ -459,8 +443,9 @@ final class DocumentLines
      *                                                       these words and this language
      * @param  list<string>|null  $asked
      * @param  list<int|float|string>  $other  the numbers that only the page's other reader has
+     * @param  list<string>|null  $cells  of a row under heads
      */
-    private static function numbered(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
+    private static function numbered(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = [], ?array $cells = null): Line
     {
         $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true);
         if ($plain->isTooLong()) {
@@ -476,7 +461,28 @@ final class DocumentLines
             }
         }
 
-        return new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true, numbers: $sure, seenOnly: $other);
+        return new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true, numbers: $cells === null ? $sure : self::said($sure, $cells, $plain->lang()), seenOnly: $other);
+    }
+
+    /**
+     * Those of these numbers that say themselves what they are: "500 SAR", "14 days", "15 January". What a "14" under "Price SAR" is, only
+     * its head says, and which head a row belongs to nobody can see for certain: "Delivery time in days | 14" stands under it too. So
+     * such a number is for the person to look at, always, and one that stands in the row in both ways is too.
+     *
+     * @param  list<int|float|string>  $sure
+     * @param  list<string>  $cells
+     * @return list<int|float|string>
+     */
+    private static function said(array $sure, array $cells, string $lang): array
+    {
+        $said = $bare = [];
+        foreach (array_filter($cells, self::hasNumber(...)) as $cell) {
+            foreach (KeyFacts::read($cell, $lang) as $fact) {
+                $fact->kind === 'number' ? $bare[Text::key($fact->value)] = true : $said[Text::key($fact->value)] = true;
+            }
+        }
+
+        return array_values(array_filter($sure, static fn (int|float|string $value): bool => ! self::hasNumber((string) $value) || isset($said[Text::key($value)]) && ! isset($bare[Text::key($value)])));
     }
 
     /**
