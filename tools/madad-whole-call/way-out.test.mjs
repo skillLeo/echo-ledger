@@ -86,7 +86,7 @@ test('a clip goes to AssemblyAI with the real key, and to nobody else', async ()
   await open();
   const { status, json } = await send('POST', '/v1/transcribe', clip());
   assert.deepEqual([status, json.text], [200, 'from far away']);
-  assert.deepEqual(asked.map(({ host, port, path, headers }) => [host, port, path, headers.host, headers.authorization]), [['sync.assemblyai.com', 443, '/v1/transcribe', 'sync.assemblyai.com', KEYS.assemblyai]]);
+  assert.deepEqual(asked.map(({ host, port, path, headers }) => [host, port, path, headers.host, headers.authorization]), [['sync.eu.assemblyai.com', 443, '/v1/transcribe', 'sync.eu.assemblyai.com', KEYS.assemblyai]]);
   assert.deepEqual([near.requests().length, holds(far, MADE_UP), holds(far, KEYS.soniox)], [0, 0, 0]);
   const [{ company, route, status: said, audio_ms }] = way.asked;
   assert.deepEqual([company, route, said], ['assemblyai', 'POST /v1/transcribe', 200]);
@@ -407,7 +407,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {

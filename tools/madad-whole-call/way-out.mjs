@@ -30,7 +30,7 @@ export const COMPANIES = {
     usd_an_hour: 0.25,
   },
   assemblyai: {
-    routes: { 'POST /v1/transcribe': { host: 'sync.assemblyai.com' } },
+    routes: { 'POST /v1/transcribe': { host: 'sync.eu.assemblyai.com' } },
     key: (key) => key,
     usd_an_hour: 0.45,
   },
