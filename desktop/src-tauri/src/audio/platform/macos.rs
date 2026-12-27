@@ -388,7 +388,7 @@ struct Listener {
     number: u64,
     /// What it counts, once it is open.
     hears: Arc<OnceLock<Arc<Counts>>>,
-    /// Dropped: it closes, and when it is still opening, as soon as it is open.
+    /// Dropped: it closes, and when it is still opening, its device never starts.
     _open: Sender<()>,
 }
 
@@ -428,15 +428,15 @@ impl Listener {
         }
         let only = Listens(listens);
         let (open, closed) = channel::<()>();
-        // Its sender is gone as soon as nobody wants it, and with the recording.
-        let wanted = move || closed.try_recv() != Err(TryRecvError::Disconnected);
         let hears = Arc::new(OnceLock::new());
         let says = hears.clone();
         let listen = move || {
             let (_only, since) = (only, Instant::now());
             pretend_slow(number);
             let say = |line: String| (number <= LISTENERS_SAID).then(|| eprintln!("[echoledger] capture: {line}"));
-            // It takes no side, so nothing is ever sent.
+            // The sender is gone as soon as nobody wants it, and with the recording. Nothing is ever sent.
+            let wanted = || closed.try_recv() != Err(TryRecvError::Disconnected);
+            // It takes no side.
             let (route, no_side) = (Route { mic: None, output }, Streams { mic: false, system: false });
             match unsafe { open_stream(&route, no_side, channel().0, true, Arc::default(), None, &wanted) } {
                 Ok(stream) => {
@@ -444,13 +444,12 @@ impl Listener {
                     if let Some(counts) = &stream.counts {
                         let _ = says.set(counts.clone());
                     }
-                    while wanted() {
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
+                    let _ = closed.recv();
                     let clear_ms = stream.counts.as_ref().map_or(0, |counts| counts.so_far().clear_ms);
                     close_stream(stream);
                     say(format!("listener {number}: closed after {:.1} s, it heard {clear_ms} ms of clear sound", since.elapsed().as_secs_f64()));
                 }
+                Err(_) if !wanted() => {}
                 Err(error) => {
                     say(format!("listener {number}: could not open ({error})"));
                 }
@@ -1600,7 +1599,7 @@ mod tests {
             }
         };
         in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
-        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "while wanted() {", "close_stream(stream);"]);
+        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);"]);
         in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
         in_order(part("impl MacBackend {"), &["host.open_on(&route, false)", "supervisor.look(&mut host, Instant::now())"]);
     }
