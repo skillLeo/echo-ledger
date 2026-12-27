@@ -1507,6 +1507,8 @@ final class Reader
             $f->late = $f->late || $fourth($f) || (in_array($f->kind, self::COUNTED, true)
                 && array_any($this->wordsOf($f), fn (int $k): bool => isset($this->lists($k)[0]->englishAnd[$this->word($k)])
                     || self::oddComma($this->word($k))));
+            // ٹین منٹس: ten minutes, or ten months
+            $f->late = $f->late || ($f->kind === 'duration' && array_any($this->wordsOf($f), fn (int $k): bool => $this->b->has('perhaps_minutes', $this->word($k))));
             $at = $this->tokenAt($f->start);
             $f->late = $f->late || ($at !== null && in_array($f->kind, self::COUNTED, true) && $this->isAllOrAndAHalf($at, $f));
             if ($at === null || $at === 0) {
@@ -1514,6 +1516,11 @@ final class Reader
             }
             if ($n > 0 && $this->isDayInTwo($facts[$n - 1], $f)) {
                 $facts[$n - 1]->odd = $f->odd = true;
+            }
+            // کے ساتھ 150, "with 150", is one sound with سات سو پچاس, 750. "With one hundred and fifty" can only be 150
+            $f->late = $f->late || $this->perhapsSeven($at, $f);
+            if ($n > 0 && $this->monthInNot($at, $facts[$n - 1], $f)) {
+                $facts[$n - 1]->late = $f->late = true;
             }
             if ($this->saysAnother($at, $f)) {
                 $f->odd = true;
@@ -1545,6 +1552,37 @@ final class Reader
 
         return in_array($a->kind, ['number', 'date'], true) && $b->kind === 'date' && $between === 'و' && $v !== null && Text::isWhole($v)
             && (($tens === '20' && $v >= 1 && $v < 10) || ($tens === '30' && $v == 1));
+    }
+
+    /** کے ساتھ 150 and کے ساتھ سو پچاس: a hundred, a thousand or a lakh that nobody counted, behind a word that is "with" or سات, seven. */
+    private function perhapsSeven(int $at, Fact $f): bool
+    {
+        $v = Text::number($f->value);
+
+        return in_array($f->kind, ['amount', 'number'], true) && $this->joined($at)
+            && isset($this->lists($at - 1)[0]->withBeforeScale[$this->word($at - 1)])
+            && (($this->look($at)[0] ?? null) === 'hundred'
+                || ($v !== null && Text::startsWithDigit($this->word($at)) && array_any([100, 1000, 100000, 10000000], fn (int $by): bool => floor($v / $by) == 1)));
+    }
+
+    /**
+     * قبل 12 ما يطلع, "before 12 it does not go up", or قبل 12 مايو يطلع, "before 12 May it goes up": one sound for an engine. [$at] is the
+     * "not", [$day] the number right before it. An hour that says so (الساعة 5) has no month.
+     */
+    private function monthInNot(int $at, Fact $day, Fact $not): bool
+    {
+        if ($not->kind !== 'not' || $this->lang !== 'ar' || ! $this->b->has('perhaps_may', $this->word($at)) || ! str_starts_with($this->word($at + 1), 'ي')
+            || ! $this->joined($at) || ! $this->joined($at + 1) || $this->tokenAt($day->end - 1) !== $at - 1) {
+            return false;
+        }
+        $v = match ($day->kind) {
+            'number' => Text::number($day->value),
+            'date' => ctype_digit((string) $day->value) ? (int) $day->value : null, // the day alone
+            'time' => $this->tokenAt($day->start) === $at - 1 ? Text::number($day->value) / 60 : null,
+            default => null,
+        };
+
+        return $v !== null && Text::isWhole($v) && $v >= 1 && $v <= 31;
     }
 
     /**
@@ -2213,12 +2251,17 @@ final class Reader
             }
         }
         $is = fn (string $list, int $at): bool => $this->b->has($list, $this->word($at));
-        $part = $is('part_of_hour_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
-        $side = $is('part_of_hour_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
+        // ہاف پاس 6 has lost the t of "past": a time that is never clear
+        $cut = $is('perhaps_half', $i) || $is('perhaps_past', $i + 1);
+        $part = $is('part_of_hour_half', $i) || $is('perhaps_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
+        $side = $is('part_of_hour_past', $i + 1) || $is('perhaps_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
         $n = $part !== null && $side !== null ? $this->number($i + 2) : null;
         $isHour = $n !== null && $n['value'] >= 1 && $n['value'] <= 12;
-        if ($isHour && ($this->toks[$i]->latin || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))) {
-            return $this->timeFact($n['value'] + $side * $part, $n['next'], $i);
+        if ($isHour && (($this->toks[$i]->latin && ! $cut) || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))) {
+            $got = $this->timeFact($n['value'] + $side * $part, $n['next'], $i);
+            $got[0]->odd = $got[0]->odd || $cut;
+
+            return $got;
         }
 
         return $this->halfEight($i);
@@ -2327,7 +2370,8 @@ final class Reader
         }
         $k = $this->afterMinutes($j);
         $near = fn (int $n): bool => isset($this->toks[$n]) && in_array(Text::strip($this->toks[$n]->gap), ['', '-'], true);
-        if (! ($this->toks[$k]->latin ?? false) || ! $near($k) || ! $near($k + 1) || ! Text::isWhole($value) || $value < 1 || $value >= 60) {
+        $otherLetters = isset($this->toks[$k]) && ! $this->toks[$k]->latin && $this->b->has('part_of_hour_past', $this->word($k)); // ٹین پاسٹ فائیو, "ten past five"
+        if ((! $otherLetters && ! ($this->toks[$k]->latin ?? false)) || ! $near($k) || ! $near($k + 1) || ! Text::isWhole($value) || $value < 1 || $value >= 60) {
             return null; // "(version 5) before 1 pm"
         }
         $word = $this->word($k);
@@ -2336,6 +2380,14 @@ final class Reader
             return null;
         }
         $five = Text::mod($value, 5) == 0;
+        if ($otherLetters) {
+            $got = $five ? $this->timeFact($hour['value'] + $value / 60, $hour['next'], $i) : null;
+            if ($got !== null) {
+                $got[0]->odd = true;
+            }
+
+            return $got;
+        }
         if ($word === 'past' || ($five && $this->b->has('past', $word))) {
             return $this->timeFact($hour['value'] + $value / 60, $hour['next'], $i);
         }

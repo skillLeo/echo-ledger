@@ -23,7 +23,7 @@
   ]
  },
  "perhaps_another": {
-  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay', and beside a price perhaps 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something, or 'the last one', so it is never clear either. `works`: behind a م it is 'busy' or 'does not work'. `fourth`: 'May fourth', or the half of Fortnite",
+  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay', and beside a price perhaps 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something, or 'the last one', so it is never clear either. `works`: behind a م it is 'busy' or 'does not work'. `fourth`: 'May fourth', or the half of Fortnite. `half` and `past`: 'half past 6' as an engine writes it when the t is not heard before the next word (ہاف پاس 6), or with its l. `may`: مايو يطلع, 'May, it goes up', is one sound with ما يطلع, 'it does not go up'. `minutes`: 'ten months' and 'ten minutes' are one sound for an engine that writes them in Urdu letters",
   "to": [
    "to",
    "ٹو",
@@ -75,6 +75,23 @@
   ],
   "fourth": [
    "فورت"
+  ],
+  "half": [
+   "ہالف",
+   "هالف"
+  ],
+  "past": [
+   "پاس",
+   "باس",
+   "باص",
+   "pass",
+   "paas"
+  ],
+  "may": [
+   "ما"
+  ],
+  "minutes": [
+   "منٹس"
   ]
  },
  "other_words": {
