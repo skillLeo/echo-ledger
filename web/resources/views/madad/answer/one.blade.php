@@ -18,6 +18,7 @@
 <fieldset @class(['one', 'bad' => $isBad]) id="change-{{ $loop->index }}-{{ $loop->depth }}">
     <legend>{{ $one['kind'] === 'add' ? $say('new_line') : ($one['about'] !== '' ? $one['about'] : $say('says_now')) }}@if ($one['kind'] === 'add' && $one['about'] !== '') · {{ $one['about'] }}@endif</legend>
     <p class="t2">{{ $say('why_'.$one['why'], ['person' => $people[$one['person']]]) }}</p>
+    @if ($one['isSpoken'])<p class="t2">{{ $say('by_voice', ['person' => $people[$one['person']]]) }}</p>@endif
     <div @class(['both', 'alone' => $one['old'] === ''])>
         @if ($one['old'] !== '')<div class="old"><small>{{ $say('before') }}</small><del><i aria-hidden="true">&minus;</i> {{ $one['old'] }}</del></div>@endif
         <div class="new"><small>{{ $say('after') }}</small>@if ($one['new'] !== '')<ins><i aria-hidden="true">+</i> {{ $one['new'] }}</ins>@else<span>{{ $say('goes') }}</span>@endif</div>

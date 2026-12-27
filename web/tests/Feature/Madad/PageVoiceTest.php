@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 /*
@@ -34,6 +35,7 @@ use Livewire\Livewire;
 | and words only.
 */
 
+require_once __DIR__.'/Support/answer_world.php';
 require_once __DIR__.'/Support/page_files.php';
 require_once __DIR__.'/Support/page_voice.php';
 
@@ -80,7 +82,7 @@ it('hears a message, erases its sound, shows the change and sends it only with S
     pageTap($token, $heard, 'answer', 'changes', ['name' => 'James Carter'])->assertOk();
     $answer = $w['door']->page($w['page'])->answerOf('james');
     expect($answer['data']['changes'])->toHaveCount(1)->and($answer['data']['changes'][0])->line->toBe('price')->value->toBe(['money' => 450000, 'unit' => 'SAR'])
-        ->and(app(PageVoices::class)->saidByVoice(voiceLink($token), $answer['data']['changes']))->toBe([$answer['data']['changes'][0]['id']])
+        ->and(app(PageVoices::class)->saidByVoice(voiceLink($token), $w['door']->page($w['page'])))->toBe([$answer['data']['changes'][0]['id']])
         ->and([$says->heard, $says->asked])->toBe([1, 1]);
 });
 
@@ -143,6 +145,11 @@ it('has no "Say it" when nobody would hear it', function (Closure $without): voi
         'provider' => 'groq', 'duration_ms' => 6_000_000_000, 'channels' => 1, 'billed_ms' => 6_000_000_000, 'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()])],
     'the owner\'s money for the month is used up' => [fn (PretendVoice $says, array $w) => UsageLedgerEntry::query()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id, 'client_id' => $w['client']->id, 'report_id' => 'made-up', 'source' => 'server',
         'use_case' => 'client_ask', 'provider' => 'claude', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => 5_000, 'billable' => true, 'occurred_at' => now()])],
+    'what Madad may ask in a month is used up, by spoken changes too' => [function (PretendVoice $says, array $w): void {
+        config(['madad.MA-04d.month_cents_all' => [(string) app(Entitlements::class)->plan($w['client']->workspace_id)->key => 1]]);
+        UsageLedgerEntry::query()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id, 'client_id' => $w['client']->id, 'report_id' => 'made-up', 'source' => 'server',
+            'use_case' => 'client_page_voice', 'provider' => 'claude', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => 0.02, 'billable' => true, 'occurred_at' => now()]);
+    }],
 ]);
 
 it('is one message when the same sound comes twice, and is heard and paid once', function (): void {
@@ -261,7 +268,42 @@ it('erases every word after two days, and still knows which of the changes they 
     app(PageVoices::class)->sweep();
     $changes = $w['door']->page($w['page'])->answerOf('james')['data']['changes'];
     expect(ClientAgreementVoice::acrossPeople()->sole())->link_id->toBe(voiceLink($sent)->id)->state->toBe('sent')->heard->toBe(['lines' => ['price'], 'new' => []])
-        ->and(app(PageVoices::class)->saidByVoice(voiceLink($sent), $changes))->toBe([$changes[0]['id']]);
+        ->and(app(PageVoices::class)->saidByVoice(voiceLink($sent), $w['door']->page($w['page'])))->toBe([$changes[0]['id']]);
+});
+
+it('says to the page\'s owner which change was spoken and checked, beside that one only', function (string $lang, string $says): void {
+    voiceOn(VOICE_LOWER, points: [voiceAt('0', 'The price should be 4,500')]);
+    $w = pageWorld();
+    $token = pageLink($w);
+    // One typed, one spoken.
+    $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:2'), 'do', 'put:2', ['f[date]' => '2027-01-20', 'f[why]' => 'want'])->assertOk();
+    $page = pageTap($token, $list, 'do', 'say:');
+    pageTap($token, voiceHear($token, $page, voiceUp($token, $page)->json('id')), 'answer', 'changes', ['name' => 'James'])->assertOk();
+    $spoken = static fn (TestResponse $page): array => array_map(static fn ($one): bool => str_contains((string) $one->textContent, $says), iterator_to_array(pageDocument($page)->querySelectorAll('fieldset.one')));
+    $page = answerGet($w, '?lang='.$lang)->assertOk();
+    expect($spoken($page))->toBe([false, true]);
+
+    // Two days later the words are erased, and it still says so.
+    $this->travel(PageVoices::WORDS_HOURS + 1)->hours();
+    app(PageVoices::class)->sweep();
+    expect(voiceRow()->state)->toBe('sent')->and($spoken(answerGet($w, '?lang='.$lang)->assertOk()))->toBe([false, true]);
+})->with(['en' => ['en', 'Said by voice, checked by'], 'ar' => ['ar', 'قيل بالصوت، مع مراجعة من'], 'ur' => ['ur', 'بول کر بتایا گیا']]);
+
+it('calls a change that was typed on the next version not spoken, though they once spoke about that line', function (): void {
+    voiceOn(VOICE_LOWER, points: [voiceAt('0', 'The price should be 4,500')]);
+    $w = pageWorld();
+    $token = pageLink($w);
+    pageTap($token, voiceSpoken($token), 'answer', 'changes', ['name' => 'James'])->assertOk();
+    $this->travel(5)->minutes();
+    $page = answerGet($w)->assertOk();
+    answerPress($w, $page, 'reply', ['a['.answerIds($page)[0].']' => 'keep'])->assertOk();
+    expect($w['door']->page($w['page'])->version())->toBe(2)->and($w['door']->page($w['page'])->fingerprint())->toBe(voiceRow()->fingerprint);
+
+    $this->travel(1)->minutes();
+    $second = pageGet($token)->assertOk();
+    $list = pageTap($token, pageTap($token, pageTap($token, $second, 'step', 'change'), 'do', 'line:0'), 'do', 'put:0', ['f[money]' => '4700', 'f[why]' => 'want'])->assertOk();
+    pageTap($token, $list, 'answer', 'changes', ['name' => 'James'])->assertOk();
+    expect(pageText(answerGet($w)->assertOk()))->toContain('4,700 SAR')->not->toContain('Said by voice');
 });
 
 it('goes with the project, its sound too', function (): void {
@@ -448,7 +490,7 @@ it('goes on from the list they had, in every language, and loses nothing of it o
     expect(pageText($edit))->toContain('What is different?');
     pageTap($token, $heard, 'answer', 'changes', ['name' => 'James'])->assertOk();
     $changes = $w['door']->page($w['page'])->answerOf('james')['data']['changes'];
-    expect($changes)->toHaveCount(2)->and(app(PageVoices::class)->saidByVoice(voiceLink($token), $changes))->toBe([$changes[1]['id']]);
+    expect($changes)->toHaveCount(2)->and(app(PageVoices::class)->saidByVoice(voiceLink($token), $w['door']->page($w['page'])))->toBe([$changes[1]['id']]);
 });
 
 it('forgets a message when they say it again', function (): void {

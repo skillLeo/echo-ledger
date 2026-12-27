@@ -21,6 +21,7 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
+use App\Services\Madad\Spending;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -29,6 +30,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -84,6 +86,7 @@ class PageVoices
         private readonly VoiceModel $model,
         private readonly AudioPrep $audio,
         private readonly Paying $paying,
+        private readonly Spending $spending,
     ) {}
 
     /** Whether "Say it" would work now. Without it the page has no such button. */
@@ -225,15 +228,22 @@ class PageVoices
     }
 
     /**
-     * The ids of those [$changes] that the person of [$link] said by voice and checked: about a line that they spoke about, or a new
-     * line in their spoken words. For the page's owner, who sees it beside the change.
+     * The ids of those changes in the open answer of the person of [$link] that they said by voice and checked: about a line that they
+     * spoke about, or a new line in their spoken words. For the page's owner, who sees it beside the change. Only what was said since
+     * this version of [$page] was sent counts: a line that they spoke about once can be typed the next time.
      *
-     * @param  list<array<string, mixed>>  $changes  as an answer keeps them (Agreed\Body)
      * @return list<string>
      */
-    public function saidByVoice(ClientAgreementLink $link, array $changes): array
+    public function saidByVoice(ClientAgreementLink $link, Page $page): array
     {
-        $voices = $this->of($link)->whereIn('state', [ClientAgreementVoice::HEARD, ClientAgreementVoice::SENT])->get()->all();
+        $answer = $page->answerOf((string) $link->person);
+        $sent = array_find($page->events(), static fn (array $event): bool => $event['what'] === 'sent' && $event['version'] === $page->version());
+        $changes = $answer['data']['changes'] ?? [];
+        if ($sent === null || $changes === []) {
+            return [];
+        }
+        // Two versions can read the same (the owner kept what stood there), so the text alone does not tell them apart.
+        $voices = $this->of($link)->where('fingerprint', $page->fingerprint())->where('created_at', '>=', Carbon::createFromTimestamp($sent['at']))->whereIn('state', [ClientAgreementVoice::HEARD, ClientAgreementVoice::SENT])->get()->all();
 
         return array_values(array_unique(array_merge(...array_map(static fn (ClientAgreementVoice $voice): array => self::among($voice, $changes), $voices))));
     }
@@ -403,7 +413,9 @@ class PageVoices
             return false;
         }
 
-        return ! AiOff::is(AiOff::TRANSCRIPTION) && ! app(BudgetGuard::class)->limitReached() && ! app(PlanLimits::class)->minutesReached($link->workspace_id, $link->user_id) && $this->paying->whyNot() === null;
+        $project = Client::acrossPeople()->find($link->client_id);
+
+        return $project !== null && ! $this->spending->isUsedUp($project) && ! AiOff::is(AiOff::TRANSCRIPTION) && ! app(BudgetGuard::class)->limitReached() && ! app(PlanLimits::class)->minutesReached($link->workspace_id, $link->user_id) && $this->paying->whyNot() === null;
     }
 
     private static function pathOf(ClientAgreementVoice $voice): string
