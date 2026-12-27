@@ -11,12 +11,15 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
+use App\Services\Madad\Papers\AgreedPapers;
+use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\Signing\Signatures;
 use App\Services\Madad\Signing\StandardSentences;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Testing\TestResponse;
 
 require_once __DIR__.'/Support/sign_world.php';
 
@@ -499,13 +502,7 @@ it('never says what it is worth before the law, in no language', function () {
 
 // ---- The rows ---------------------------------------------------------------------------------------------------------
 
-it('is never signed when a row of a signature was changed or is gone', function (Closure $change) {
-    $w = signWorld();
-    ['agreement' => $id, 'token' => $token] = signSent($w);
-    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
-    $change->call($this);
-    expect(fn () => Signatures::of($w['door']->page($id)))->toThrow(Refused::class, 'not whole');
-})->with([
+dataset('a broken signature', [
     'other letters' => function (): void {
         $row = DB::table('client_agreement_signatures')->where('person', 'james')->first();
         $seal = str_replace('James Carter', 'Peter Miller', Crypt::decryptString($row->seal));
@@ -517,7 +514,73 @@ it('is never signed when a row of a signature was changed or is gone', function 
     'not to be read' => function (): void {
         DB::table('client_agreement_signatures')->where('person', 'james')->update(['seal' => 'x']);
     },
+    'the one of Khalid' => function (): void {
+        DB::table('client_agreement_signatures')->where('person', 'khalid')->delete();
+    },
 ]);
+
+it('is never signed when a row of a signature was changed or is gone', function (Closure $change) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $change->call($this);
+    expect(fn () => Signatures::of($w['door']->page($id)))->toThrow(Refused::class, 'not whole');
+})->with('a broken signature');
+
+it('says signed or agreed nowhere then: not to James, not to Khalid, and in no file', function (Closure $change) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $papers = app(AgreedPapers::class);
+    expect($papers->make($id, $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id))->not->toBeNull();
+    pageGet($token)->assertOk()->assertSee('Both have signed this agreement.');
+    $change->call($this);
+
+    $says = static fn (TestResponse $page): string => (string) preg_replace('/\s+/', ' ', (string) pageDocument($page)->body?->textContent);
+    $never = '/\bAgreed\b|Everybody said yes|Both of you (said|signed)|Both have signed|Signed by both|You signed|is locked|Your yes is saved/';
+    foreach (['', '?step=done', '?step=yes', '?step=change'] as $query) {
+        $page = pageGet($token, $query)->assertOk()->assertSee('A signature in it was changed, or it cannot be read any more.');
+        expect($says($page))->not->toMatch($never)->and(pageDocument($page)->querySelectorAll('#go')->length)->toBe(0);
+    }
+    pageGet($token, '/sign')->assertStatus(303);
+    expect($says(pageGet($token, '/copy')->assertOk()))->not->toMatch($never);
+    pageGet($token, '/copy?as=calendar')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
+    // The PDF that was made in its time is not given out for this page any more, and no new one is made.
+    expect(pageGet($token, '/pdf')->assertOk()->headers->get('Content-Disposition'))->toContain('"page-v1-')
+        ->and($papers->make($id, $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id))->toBeNull()
+        ->and(PaperText::of($w['door']->page($id), 'Asia/Riyadh')->isAgreed)->toBeFalse();
+
+    $owner = signGet($w, $id)->assertOk()->assertSee('A signature in it was changed, or it cannot be read any more.');
+    expect($says($owner))->not->toMatch($never);
+    $this->actingAs($w['user'])->get("/madad/pages/{$id}/send")->assertRedirectContains("/madad/pages/{$id}/sign");
+    expect($this->actingAs($w['user'])->get("/madad/pages/{$id}/file/pdf")->assertOk()->headers->get('Content-Disposition'))->toContain('"page-v1-');
+    // The page they both said yes to is still there, so a new one can be made.
+    signGet($w)->assertOk()->assertSee('Full name');
+    expect(signMade($w))->not->toBe($id);
+})->with('a broken signature');
+
+it('takes no signature of James under one of Khalid that is gone', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    DB::table('client_agreement_signatures')->where('person', 'khalid')->delete();
+    signOther($token, $press)->assertStatus(303);
+    pageGet($token)->assertOk()->assertSee('A signature in it was changed, or it cannot be read any more.');
+    expect(signEvents($w, $id))->not->toContain('james signed');
+});
+
+it('says signed after signing, and not agreed or yes', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    $done = $this->get((string) signOther($token, signPress($token, signCode($token)))->headers->get('Location'))->assertOk();
+    $says = (string) pageDocument($done)->querySelector('main')?->textContent;
+    expect(trim((string) pageDocument($done)->querySelector('h1')?->textContent))->toBe('Signed')
+        ->and($says)->toContain('Both of you signed.')->not->toContain('Agreed')->not->toContain('said yes');
+    expect((string) pageDocument(pageGet($token)->assertOk())->querySelector('main')?->textContent)->toContain('Both have signed this agreement.')->not->toContain('said yes');
+    foreach (['ar' => 'تم التوقيع', 'ur' => 'دستخط ہو گئے'] as $language => $signed) {
+        expect(trim((string) pageDocument(pageGet($token, "?step=done&lang={$language}")->assertOk())->querySelector('h1')?->textContent))->toBe($signed);
+    }
+});
 
 it('changes and deletes no signature', function () {
     $w = signWorld();

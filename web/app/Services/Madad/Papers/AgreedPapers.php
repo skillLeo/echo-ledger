@@ -48,7 +48,7 @@ final class AgreedPapers
     public function make(string $pageId, string $projectId, int $workspaceId, int $userId): ?ClientAgreementPaper
     {
         $page = ProjectFacts::of($projectId, $workspaceId, $userId)->page($pageId);
-        if ($page === null || ! $page->state()->isAgreed()) {
+        if ($page === null || ! PaperText::isAgreed($page)) {
             return null;
         }
         $find = fn (): ?ClientAgreementPaper => $this->find($pageId, $page->version(), $projectId, $userId);

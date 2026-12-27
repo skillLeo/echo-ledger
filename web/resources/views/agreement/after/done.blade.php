@@ -5,9 +5,9 @@
 @endphp
 <main class="done">
     <div class="ring{{ $answered === 'yes' || $isAgreed ? ' good' : '' }}" aria-hidden="true">@include('agreement.after.icon', ['icon' => $answered === 'yes' || $isAgreed ? 'checks' : 'check'])</div>
-    <h1 @class(['good' => $isAgreed])>{{ $count > 0 ? str_replace(':count', (string) $count, $say('has_'.$form)) : $say($isAgreed ? 'agreed' : ($answered === 'yes' ? 'has_yes' : 'has_answer')) }}</h1>
+    <h1 @class(['good' => $isAgreed])>{{ $count > 0 ? str_replace(':count', (string) $count, $say('has_'.$form)) : $say($isAgreed ? ($toSign ? 'signed' : 'agreed') : ($answered === 'yes' ? 'has_yes' : 'has_answer')) }}</h1>
     @unless ($isAgreed)
-        <p class="lead">{{ $say($answered === 'yes' ? 'waits' : 'nothing_agreed') }}</p>
+        <p class="lead">{{ $say($answered === 'yes' ? 'waits' : ($toSign ? 'nothing_signed' : 'nothing_agreed')) }}</p>
     @endunless
     @if ($count > 0)
         <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? str_replace(':count', (string) $count, $say('if_all_'.$form)) : $say('if_all_more')) }}@unless ($toSign) {{ $say('asked_again') }}@endunless</p>

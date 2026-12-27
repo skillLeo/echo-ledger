@@ -27,7 +27,7 @@
         <div class="only">@include('madad.sign.icon', ['icon' => 'lock'])<span>{{ $say('only') }}</span></div>
         <a class="x" href="{{ $back }}" aria-label="{{ $say('shut') }}">@include('madad.sign.icon', ['icon' => 'close'])</a>
     </header>
-    @unless (in_array($screen, ['stop', 'ended'], true))
+    @unless (in_array($screen, ['stop', 'ended', 'broken'], true))
         <nav class="steps" aria-label="{{ $say('steps') }}">
             <ol>
                 @foreach ([$say('step_check'), $say('step_send'), $say('step_sign', ['person' => $other]), $say('step_signed')] as $n => $name)

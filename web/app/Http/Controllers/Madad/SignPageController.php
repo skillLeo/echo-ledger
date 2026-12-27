@@ -184,8 +184,9 @@ final class SignPageController extends Controller
         $page = $agreement->page();
         $state = $page->state();
         $screen = match (true) {
-            $state === State::Signed => 'signed',
             in_array($state, [State::Closed, State::TakenBack], true) => 'ended',
+            ! Signatures::areWhole($page) => 'broken',
+            $state === State::Signed => 'signed',
             OwnerSigns::isWanted($page) => AgreementMaker::isForAnOffice($page->body()) ? 'stop' : 'read',
             default => 'waiting',
         };
@@ -203,6 +204,7 @@ final class SignPageController extends Controller
             'lastAt' => array_last($page->events())['at'] ?? null,
             'happened' => $this->happened($page, $this->language($request)),
             'paper' => static fn (string $type): ?string => Route::has('madad.pages.file') ? route('madad.pages.file', ['page' => $agreement->signing->agreement_id, 'type' => $type], false) : null,
+            'source' => $this->address($request, $agreement->signing->source_id),
             'send' => Route::has('madad.pages.send') ? route('madad.pages.send', ['page' => $agreement->signing->agreement_id], false) : null,
             'answer' => Route::has('madad.pages.answer') ? route('madad.pages.answer', ['page' => $agreement->signing->agreement_id], false) : null,
             'flash' => is_array($flash = $request->session()->get('madad_sign', [])) && is_string($flash[$agreement->signing->agreement_id] ?? null) ? $flash[$agreement->signing->agreement_id] : null,

@@ -54,7 +54,7 @@ final class OtherSigns
     {
         $page = $this->on->page;
 
-        return $page->state()->isOut() && ! Signatures::has($page, $this->person) && ! $this->isLate() && ! AgreementMaker::isForAnOffice($page->body());
+        return $page->state()->isOut() && ! Signatures::has($page, $this->person) && Signatures::areWhole($page) && ! $this->isLate() && ! AgreementMaker::isForAnOffice($page->body());
     }
 
     public function sendCode(string $language): void

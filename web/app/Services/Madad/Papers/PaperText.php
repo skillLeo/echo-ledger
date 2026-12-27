@@ -8,6 +8,7 @@ use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageDay;
 use App\Services\Madad\Agreed\PageLook;
+use App\Services\Madad\Signing\Signatures;
 use App\Support\ServerNames;
 use Closure;
 use DateTimeImmutable;
@@ -62,7 +63,7 @@ final readonly class PaperText
     public static function of(Page $page, string $zone): self
     {
         $body = $page->body();
-        $isAgreed = $page->state()->isAgreed();
+        $isAgreed = self::isAgreed($page);
         $languages = self::languages($page);
         // Its owner reads it here, so a question names the person it is for.
         $looks = array_combine($languages, array_map(static fn (string $lang): PageLook => new PageLook($page, $page->owner, $lang), $languages));
@@ -79,7 +80,7 @@ final readonly class PaperText
             $in(static fn (string $lang): string => $looks[$lang]->title()),
             $in(static fn (string $lang): string => str_replace(':when', self::call($body['call'] ?? [], $lang), self::shared($lang)['when'])),
             self::groups($looks),
-            $in(static fn (string $lang): string => self::words($lang)[$isAgreed ? 'proof' : 'not_yet']),
+            $in(static fn (string $lang): string => self::words($lang)[$isAgreed ? 'proof' : self::missing($page)]),
             $isAgreed ? self::proof($page, $zone, $first, $code) : self::notYet($page, $zone, $first),
             self::foot($page, $languages, $isAgreed),
             self::words($first)['page'],
@@ -87,6 +88,12 @@ final readonly class PaperText
             $code,
             $events === [] ? 0 : $events[count($events) - 1]['at'],
         );
+    }
+
+    /** Whether a file of [$page] may say so: everybody said yes or signed, and no signature was changed or is gone. */
+    public static function isAgreed(Page $page): bool
+    {
+        return $page->state()->isAgreed() && Signatures::areWhole($page);
     }
 
     /** "7F3K-Q9TA": the first 40 bits of a fingerprint, in letters nobody mixes up on paper. */
@@ -187,7 +194,13 @@ final readonly class PaperText
     /** @return list<array{0: string, 1: string}> */
     private static function notYet(Page $page, string $zone, string $lang): array
     {
-        return [self::sent($page, $zone, $lang), ['', self::words($lang)['not_yet_text']]];
+        return [self::sent($page, $zone, $lang), ['', self::words($lang)[self::missing($page).'_text']]];
+    }
+
+    /** What a page has not that is not agreed: a yes, a signature, or one that can be read. */
+    private static function missing(Page $page): string
+    {
+        return $page->kind === Kind::Confirm ? 'not_yet' : (Signatures::areWhole($page) ? 'not_signed' : 'not_whole');
     }
 
     /** @return array{0: string, 1: string} */

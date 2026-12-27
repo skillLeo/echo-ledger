@@ -17,6 +17,7 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\MailSettings;
 use App\Services\Sharing\WhatsAppMessage;
 use App\Support\PhoneNumber;
@@ -251,7 +252,7 @@ final class SendPage
         $state = $this->page->state();
         match (true) {
             $state->isAgreed() => throw new CannotSend('over', 'page'),
-            $state === State::TakenBack, $state === State::Closed => throw new CannotSend('ended', 'page'),
+            $state === State::TakenBack, $state === State::Closed, ! Signatures::areWhole($this->page) => throw new CannotSend('ended', 'page'),
             $this->isLate() => throw new CannotSend('late', 'page'),
             ! hash_equals($this->page->fingerprint(), $order->seen) => throw new CannotSend('changed', 'page'),
             default => null,

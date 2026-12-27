@@ -3,7 +3,7 @@
     <div class="head">
         <{{ $h }} class="h2">{{ $group['title'] }}</{{ $h }}>
         @if ($group['group'] === 'price_dates' && ($isAgreed || $mayYes))
-            <span class="chip">{{ $say($isAgreed ? ($isForTwo ? 'both_yes' : 'all_yes_short') : 'needs_yes') }}</span>
+            <span class="chip">{{ $say(match (true) { $isAgreed && $toSign => 'signed', $isAgreed => $isForTwo ? 'both_yes' : 'all_yes_short', default => 'needs_yes' }) }}</span>
         @endif
     </div>
     <ul>

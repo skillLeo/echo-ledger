@@ -92,9 +92,10 @@ final class AgreementMaker
             ->orderByDesc('id')->pluck('agreement_id')->all();
 
         return array_find($made, function (string $id): bool {
-            $state = $this->door->page($id)?->state();
+            $page = $this->door->page($id);
 
-            return $state !== null && ! in_array($state, [State::Closed, State::TakenBack], true);
+            // One with a broken signature is no agreement any more, so a new one can take its place.
+            return $page !== null && ! in_array($page->state(), [State::Closed, State::TakenBack], true) && Signatures::areWhole($page);
         });
     }
 

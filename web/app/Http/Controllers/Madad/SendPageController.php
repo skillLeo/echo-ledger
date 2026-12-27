@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\Client;
 use App\Models\User;
+use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Papers\PaperPdf;
@@ -21,6 +22,8 @@ use App\Services\Madad\Sending\Order;
 use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Sending\SendPage;
 use App\Services\Madad\Sending\SendWords;
+use App\Services\Madad\Signing\OwnerSigns;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\MailSettings;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -30,6 +33,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -48,9 +52,13 @@ final class SendPageController extends Controller
 
     public function __construct(private readonly Workspaces $workspaces, private readonly SettingsRepository $settings, private readonly MailSettings $mail) {}
 
-    public function show(Request $request, string $page): Response
+    public function show(Request $request, string $page): Response|RedirectResponse
     {
-        return $this->view($request, $this->sendPage($request, $page));
+        $send = $this->sendPage($request, $page);
+        // An agreement that its owner has not signed yet, that both signed, or with a broken signature: there is nothing to send of it.
+        $isToSign = $send->page->kind === Kind::Agreement && ($send->page->state()->isAgreed() || OwnerSigns::isWanted($send->page) || ! Signatures::areWhole($send->page));
+
+        return $isToSign && Route::has('madad.pages.sign') ? redirect()->to(route('madad.pages.sign', ['page' => $send->pageId, ...(is_string($request->query('lang')) ? ['lang' => $request->query('lang')] : [])], false), 303)->withHeaders(self::PRIVATE) : $this->view($request, $send);
     }
 
     /** One press: to WhatsApp, or back to the page, which says what was done. A script gets the address for WhatsApp as `open`. */
@@ -99,7 +107,7 @@ final class SendPageController extends Controller
     {
         $send = $this->sendPage($request, $page);
         $userId = (int) $this->user($request)->id;
-        $isAgreed = $send->page->state()->isAgreed();
+        $isAgreed = PaperText::isAgreed($send->page);
         $kept = $type === 'pdf' && $isAgreed ? $papers->find($page, $send->page->version(), $send->projectId(), $userId)?->file : null;
         $make = fn (): PaperText => PaperText::of($send->page, AgreedPapers::zone($userId));
         $bytes = $kept ?? ($type === 'pdf' ? PaperPdf::make($make()) : PaperWord::make($make()));

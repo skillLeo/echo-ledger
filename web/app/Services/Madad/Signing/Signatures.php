@@ -77,6 +77,21 @@ final class Signatures
         return $signed;
     }
 
+    /**
+     * Whether every signature under the version that stands now belongs to its press. When one does not, no screen and no file may say
+     * that it is signed or agreed, whatever the state of the page is. True for a page that nobody signs.
+     */
+    public static function areWhole(Page $page): bool
+    {
+        try {
+            self::of($page);
+
+            return true;
+        } catch (Refused) {
+            return false;
+        }
+    }
+
     /** @param  array<string, mixed>  $press */
     private static function checked(Page $page, string $person, array $press): ?Signature
     {
