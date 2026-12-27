@@ -122,7 +122,8 @@ pub struct SayPack {
     public: String,
     deals: Vec<Known>,
     apart: Vec<Value>,
-    names: Vec<Value>,
+    /// Who can be the other side: the list of names is made for the ears, and also has who was only named once, and products.
+    contacts: Vec<Value>,
     rules: Arc<[Rule]>,
     /// The person has a rule that is not among them, and the server says no more about it. Nothing that they type may leave then.
     has_silent_rule: bool,
@@ -190,7 +191,8 @@ impl SayPack {
             public: public(&pack),
             deals: list(&pack["topics"]).filter_map(deal).collect(),
             apart: list(&pack["topics"]).filter(is_apart).map(topic_of).collect(),
-            names: list(&pack["names"]).map(names_of).collect(),
+            // A pack from before 1.2 marks nobody: then nobody has a name.
+            contacts: list(&pack["names"]).filter(|name| name["contact"] == true).map(names_of).collect(),
             rules: rules(&pack),
             // A pack from before this flag has none. Anything else than a clear no counts as a yes.
             has_silent_rule: !matches!(pack["silent_rule"], Value::Null | Value::Bool(false)),
@@ -600,11 +602,11 @@ impl Facts {
     }
 
     /// Their name in all the ways the file writes it. The app reads it from the title of a window, which can be a meeting or somebody
-    /// else's chat: one that the open file does not know is said to nobody.
+    /// else's chat: only that of a contact of the open file is said.
     fn their_name(&self) -> Option<Value> {
         let name = self.them.as_deref()?;
         let is_it = |names: &&Value| ["en", "ar", "ur"].iter().any(|lang| names[*lang] == name);
-        self.pack.iter().flat_map(|pack| &pack.names).find(is_it).cloned()
+        self.pack.iter().flat_map(|pack| &pack.contacts).find(is_it).cloned()
     }
 
     fn about(&self, form: Form, purpose: Purpose, card: Option<&OpenCard>, why: Why, made_from: Vec<MadeFrom>) -> About {

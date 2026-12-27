@@ -370,7 +370,7 @@ fn pack_with(rules: &Value) -> Value {
             with("t-first-payment", json!({"last": {"value": {"kind": "percent", "value": 50}, "by": "them", "at": "2026-12-01T15:12:00+03:00"}})),
         ],
         "promises": [{"id": "p-1", "by": "them", "what": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"}, "due": "2026-12-08", "times": 2, "proof": proof("MARKQUOTE")}],
-        "names": [{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}],
+        "names": [{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}],
         "private": {"rules": rules},
         "a_new_field": "MARKNEW",
     })
@@ -2323,7 +2323,7 @@ async fn a_line_that_gives_orders_is_only_a_line() {
 /// The app reads the name of the other side from the title of a window: that can be the name of a meeting, or of the chat that was open
 /// before. So a sentence has a name only when the open file knows it, and else it goes without one.
 #[tokio::test]
-async fn only_a_name_that_the_open_file_knows_is_said() {
+async fn only_the_name_of_a_contact_of_the_open_file_is_said() {
     const WITH: &str = "NAME, we agreed 5,000 riyals for the website on 1 December. Can we keep it like that?\nNAME، اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. هل نبقى على اتفاقنا؟";
     let claude = Claude::says(KEEP).await;
     let file = |id: &str, names: Value| {
@@ -2331,8 +2331,14 @@ async fn only_a_name_that_the_open_file_knows_is_said() {
         (pack["file_id"], pack["names"]) = (json!(id), names);
         pack
     };
-    let of_james = || json!([{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}]);
-    let of_sara = || json!([{"id": "n-1", "kind": "person", "en": "Sara", "ar": "سارة", "ur": "سارہ"}]);
+    // The list is made for the ears, so it also has who only spoke or was named once, and products: none of them is the other side.
+    let of_james = || {
+        json!([{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}, {"id": "n-2", "kind": "person", "en": "Sara", "ar": "سارة", "ur": "سارہ"},
+               {"id": "n-3", "kind": "product", "en": "Zentrix"}, {"id": "n-4", "kind": "person", "contact": false, "en": "Omar"}, {"id": "n-5", "kind": "person", "contact": "yes", "en": "Lina"}])
+    };
+    let of_sara = || json!([{"id": "n-1", "kind": "person", "contact": true, "en": "Sara", "ar": "سارة", "ur": "سارہ"}]);
+    // As a server wrote it before a contact had its mark.
+    let unmarked = || json!([{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}]);
     let state = |file_id: Option<&str>, name: Value| {
         let mut state = state_of(file_id, "ar", "en");
         state["sides"]["them"]["name"] = name;
@@ -2344,7 +2350,13 @@ async fn only_a_name_that_the_open_file_knows_is_said() {
         // The file writes it in each language, however the title did.
         (json!("جيمس"), of_james(), known),
         (json!("Weekly sync"), of_james(), Value::Null),
+        (json!("Daniel"), of_james(), Value::Null),
         (json!("Sara"), of_james(), Value::Null),
+        (json!("سارة"), of_james(), Value::Null),
+        (json!("Zentrix"), of_james(), Value::Null),
+        (json!("Omar"), of_james(), Value::Null),
+        (json!("Lina"), of_james(), Value::Null),
+        (json!("James"), unmarked(), Value::Null),
         (json!(""), of_james(), Value::Null),
         (Value::Null, of_james(), Value::Null),
         (json!("James"), json!([]), Value::Null),

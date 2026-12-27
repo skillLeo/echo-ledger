@@ -125,7 +125,7 @@ fn file(limit: Limit, user: usize, scene: &Scene) -> Value {
     let about = if limit == Limit::Website && has_website { "t-website" } else { "t-elsewhere" };
     json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": user, "file_id": format!("p_{user}"), "kind": scene.kind,
            "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "topics": topics,
-           "names": [{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}],
+           "names": [{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}, {"id": "n-2", "kind": "person", "en": "Sara"}, {"id": "n-3", "kind": "product", "en": "Zentrix"}],
            "private": {"rules": [{"id": "r-1", "topic": about, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": OWN, "unit": "SAR"}, "text": "not below 4,567"}]}})
 }
 
@@ -304,11 +304,11 @@ async fn the_windows_show_none_of_250_planted_faults_and_no_private_number() {
 /// The name of the other side is the title of a window. When it is a meeting or somebody of another file, it is in no sentence, and the
 /// model does not get it either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_windows_show_no_name_that_the_file_does_not_know() {
+async fn the_windows_show_no_name_but_that_of_a_contact() {
     let _alone = ALONE.lock().await;
     let world = world().await;
     let scene = scene("nothing").expect("a scene");
-    for (n, (title, is_known)) in [("James", true), ("Weekly sync", false), ("Sara", false)].into_iter().enumerate() {
+    for (n, (title, is_known)) in [("James", true), ("Weekly sync", false), ("Sara", false), ("Zentrix", false)].into_iter().enumerate() {
         let sentence = format!("Thank you, {title}. Could you say that again?");
         let written = format!("{sentence}\n{}", if is_known { "شكرًا يا جيمس. هل يمكنك أن تعيد ذلك؟" } else { "شكرًا. هل يمكنك أن تعيد ذلك؟" });
         world.model.writes(move |_| Some(written.clone()));
