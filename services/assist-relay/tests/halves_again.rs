@@ -263,7 +263,7 @@ async fn a_morning_is_asked_also_when_nobody_can_listen() {
     }
 }
 
-/// The whole of listening again is switched off: nothing of it is there.
+/// The whole of listening again is switched off: nothing of it is there. A reader that knows this number as one that may be another one asks by itself.
 #[tokio::test(start_paused = true)]
 async fn with_listening_again_switched_off_all_is_as_before() {
     let (lang, subah, ..) = MORNINGS[0];
@@ -271,7 +271,8 @@ async fn with_listening_again_switched_off_all_is_as_before() {
     hears(&relay, IN_TIME, subah, subah);
     let app = plays(&relay, AGAIN, subah, lang).await;
     let end = end(&app, "off");
-    assert_eq!((end.state.as_str(), end.was_red), ("clear", false));
+    let asks_itself = madad_core::key_facts::read(subah, Some(lang)).iter().any(|fact| fact.alike);
+    assert_eq!((end.state.as_str(), end.was_red), if asks_itself { ("ask", true) } else { ("clear", false) });
     assert_eq!(relay.stage.who(), ["mai-2.5"]);
 }
 
