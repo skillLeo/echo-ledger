@@ -110,7 +110,10 @@ impl Rows {
     }
 
     pub fn open(&self, row: &Value) -> Checks {
-        let mut checks = Checks::new();
+        self.open_with(Checks::new().with_extra_work(), row)
+    }
+
+    fn open_with(&self, mut checks: Checks, row: &Value) -> Checks {
         let has_file = !row["file"].is_null();
         state(&mut checks, &call(has_file.then_some("p_test")), 0);
         if has_file {
@@ -121,7 +124,12 @@ impl Rows {
 
     /// Everything the row gives out, each with the number of its line, and the call as it stands then.
     pub fn play(&self, row: &Value) -> Result<(Vec<String>, Checks), String> {
-        let mut talk = Talk { checks: self.open(row), lines: Vec::new(), cards: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
+        self.play_with(Checks::new().with_extra_work(), row)
+    }
+
+    /// The same with checks that show less or more.
+    pub fn play_with(&self, checks: Checks, row: &Value) -> Result<(Vec<String>, Checks), String> {
+        let mut talk = Talk { checks: self.open_with(checks, row), lines: Vec::new(), cards: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
         for said in row["lines"].as_array().expect("lines") {
             talk.hear(said).map_err(|error| format!("{}: {error}", text(row, "id")))?;
         }
