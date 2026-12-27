@@ -246,7 +246,7 @@ fn link(pieces: &[Piece], facts: &mut [Fact], find: impl Fn(usize) -> Option<usi
 
 fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, mut heard: Heard, names: &NameList) -> Settled {
     let outcome = pair.compare(&heard);
-    let old: Vec<Option<usize>> = pair.ones.iter().map(|p| owner(&job.facts, p, pair.one.place(p.at))).collect();
+    let old = owners(&job.facts, &pair.ones.iter().map(|p| (p.kind.as_str(), pair.one.place(p.at))).collect::<Vec<_>>());
     let all_there = (0..job.facts.len()).all(|k| old.contains(&Some(k)));
     let one_by_one = outcome.alone.is_empty() && outcome.both.len() == pair.twos.len();
     let second = heard.show_second && outcome.open.is_empty() && heard.word.is_none() && all_there && one_by_one;
@@ -319,14 +319,22 @@ fn in_order(facts: Vec<Built>) -> (Vec<Fact>, Vec<usize>) {
     (all.into_iter().map(|(_, f)| f).collect(), moved)
 }
 
-/// Which fact of `line.final` this one is.
-fn owner(old: &[Fact], piece: &Piece, at: crate::record::Place) -> Option<usize> {
-    let touches = |f: &Fact| f.in_heard.is_some_and(|[from, to]| from < at[1] && at[0] < to);
-    let exact = |f: &Fact| f.in_heard == Some(at) && f.kind == piece.kind;
-    old.iter()
-        .position(exact)
-        .or_else(|| old.iter().position(|f| touches(f) && f.kind == piece.kind))
-        .or_else(|| old.iter().position(touches))
+/// Which fact of `line.final` each of these is. One word can hold two of them, a "not" and the name behind it: an older fact is one
+/// of them only, and the one that is most like it comes first.
+fn owners(old: &[Fact], new: &[(&str, crate::record::Place)]) -> Vec<Option<usize>> {
+    type Is = fn(&Fact, &str, crate::record::Place) -> bool;
+    let touches: Is = |f, _, at| f.in_heard.is_some_and(|[from, to]| from < at[1] && at[0] < to);
+    let same_kind: Is = |f, kind, at| f.kind == kind && f.in_heard.is_some_and(|[from, to]| from < at[1] && at[0] < to);
+    let exact: Is = |f, kind, at| f.kind == kind && f.in_heard == Some(at);
+    let mut found: Vec<Option<usize>> = vec![None; new.len()];
+    for is_it in [exact, same_kind, touches] {
+        for (n, (kind, at)) in new.iter().enumerate() {
+            if found[n].is_none() {
+                found[n] = (0..old.len()).find(|k| !found.contains(&Some(*k)) && is_it(&old[*k], kind, *at));
+            }
+        }
+    }
+    found
 }
 
 // ---------------------------------------------------------------- the comparison
