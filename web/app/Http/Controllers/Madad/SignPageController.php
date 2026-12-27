@@ -218,14 +218,18 @@ final class SignPageController extends Controller
         foreach ($page->events() as $event) {
             $with = ['person' => self::name($page, $event['who'], $language), 'version' => (string) $event['version']];
             $with = array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with);
-            $key = ['sent' => 'did_sent', 'changes' => 'did_changes', 'no' => 'did_no', 'answer taken back' => 'did_back', 'page taken back' => 'did_take_back', 'closed' => 'did_close'][$event['what']] ?? null;
-            $says = match (true) {
-                $event['what'] === 'signed' => SignWords::say($language, $event['who'] === $page->owner ? 'did_you_signed' : 'did_signed', $with),
-                $key !== null => AnswerWords::say($language, $key, $with),
+            $key = match ($event['what']) {
+                'sent' => 'did_sent',
+                'signed' => $event['who'] === $page->owner ? 'did_you_signed' : 'did_signed',
+                'changes' => 'did_changes',
+                'no' => 'did_no',
+                'answer taken back' => 'did_back',
+                'page taken back' => 'did_take_back',
+                'closed' => 'did_close',
                 default => null,
             };
-            if ($says !== null) {
-                $all[] = ['says' => $says, 'at' => $event['at'], 'good' => $event['what'] === 'signed'];
+            if ($key !== null) {
+                $all[] = ['says' => AnswerWords::say($language, AnswerWords::of($page->kind, $key), $with), 'at' => $event['at'], 'good' => $event['what'] === 'signed'];
             }
         }
 

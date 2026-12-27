@@ -154,3 +154,14 @@ function signEvents(array $w, string $agreement): array
 {
     return array_map(static fn (array $one): string => $one['who'].' '.$one['what'], $w['door']->page($agreement)->events());
 }
+
+/** Khalid presses "Get the link", or another way in [$with], on the page "Send" as it stands there. */
+function signSend(array $w, TestResponse $page, string $id, array $with = []): TestResponse
+{
+    $form = pageDocument($page)->querySelector('form#send') ?? throw new RuntimeException('There is no form to send.');
+    $language = $form->getAttribute('data-lang');
+    $fields = ['press' => $form->querySelector('[name="press"]')->getAttribute('value'), 'seen' => $form->querySelector('[name="seen"]')->getAttribute('value'),
+        'how' => 'link', 'to' => 'james', 'answers' => ['james'], 'language' => $language, 'message' => '', 'has_lock' => '1'];
+
+    return test()->actingAs($w['user'])->post("/madad/pages/{$id}/send", [...$fields, ...$with]);
+}

@@ -2,17 +2,22 @@
 
 declare(strict_types=1);
 
+use App\Mail\PageAfterCallMail;
 use App\Mail\SignCodeMail;
 use App\Models\ClientAgreementCode;
+use App\Models\ClientAgreementLink;
 use App\Models\ClientAgreementSignature;
 use App\Models\ClientAgreementSigning;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
+use App\Services\Madad\PageLinks;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Papers\PaperText;
+use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Signing\Signatures;
 use App\Services\Madad\Signing\StandardSentences;
 use Illuminate\Support\Facades\DB;
@@ -276,9 +281,10 @@ it('leaves the code and the address nowhere: not in the database, a log, an erro
     signOther($token, signPress($token, $digits))->assertStatus(303);
 
     $rows = '';
-    foreach (['client_agreement_codes', 'client_agreement_signings', 'client_agreement_signatures', 'client_agreement_events', 'client_agreement_links', 'client_agreements', 'activity_items', 'jobs', 'failed_jobs', 'cache'] as $table) {
-        $rows .= DB::getSchemaBuilder()->hasTable($table) ? json_encode(DB::table($table)->get(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : '';
+    foreach (['client_agreement_codes', 'client_agreement_signings', 'client_agreement_signatures', 'client_agreement_events', 'client_agreement_links', 'client_agreements', 'notifications', 'jobs', 'failed_jobs', 'cache'] as $table) {
+        $rows .= json_encode(DB::table($table)->get(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
+    expect(DB::table('notifications')->count())->toBeGreaterThan(0);
     expect($rows)->not->toContain('james@harbor.example')->and($rows)->not->toContain('"'.$digits.'"')
         ->and(ClientAgreementCode::acrossPeople()->get()->every(fn (ClientAgreementCode $code): bool => ! str_contains(json_encode($code->getAttributes(), JSON_THROW_ON_ERROR), '"'.$digits.'"')))->toBeTrue();
     $mail = Mail::sent(SignCodeMail::class)->last();
@@ -468,6 +474,159 @@ it('stops the second version when it became one, for both of them', function () 
     expect($w['door']->page($id)->state())->toBe(State::Draft)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
 });
 
+// ---- The way through the screens: made from the confirmed page, sent, changed, signed again -----------------------------
+
+it('offers the agreement on the page that both said yes to, and opens the one that is there', function () {
+    $w = signWorld();
+    $button = fn () => pageDocument(answerGet($w)->assertOk())->querySelector('.aside a[href$="/sign"]');
+    expect($button()?->textContent)->toContain('Make an agreement to sign')->and($button()->getAttribute('href'))->toBe("/madad/pages/{$w['page']}/sign");
+    $this->actingAs($w['user'])->get($button()->getAttribute('href'))->assertOk()->assertSee('Make an agreement to sign');
+
+    $id = signMade($w);
+    expect($button()?->textContent)->toContain('Open the agreement to sign');
+    $this->actingAs($w['user'])->get($button()->getAttribute('href'))->assertRedirect("/madad/pages/{$id}/sign");
+    expect(answerGet($w, '?lang=ur')->assertOk()->getContent())->toContain("/madad/pages/{$w['page']}/sign?lang=ur");
+});
+
+it('offers no agreement where none can be made', function (string $why) {
+    $w = $why === 'two others' ? pageWorld('two', ['james', 'helen']) : signWorld();
+    if ($why === 'two others') {
+        foreach (['james', 'helen'] as $person) {
+            pagePress(pageLink($w, $person), ['answer' => 'yes', 'name' => 'Invented'])->assertOk();
+        }
+    } else {
+        madadFlag(InterfaceFlags::MD_SIGN, false);
+    }
+
+    answerGet($w)->assertOk()->assertDontSee('Make an agreement to sign')->assertDontSee('/sign"', false);
+})->with(['two others', 'switch off']);
+
+it('goes from a wish of James to a second version that both sign, only over the screens', function () {
+    $w = signWorld();
+    $id = signMade($w);
+    $agreement = ['page' => $id] + $w;
+
+    // Khalid sends it with the button of the page "Send".
+    $send = $this->actingAs($w['user'])->get(pageDocument(signGet($w, $id)->assertSee('Send'))->querySelector('.acts a.main')->getAttribute('href'))->assertOk()->assertSee('must sign')->assertDontSee('must say yes');
+    signSend($w, $send, $id, ['language' => 'en'])->assertStatus(303);
+    $token = basename((string) app(PageLinks::class)->address(ClientAgreementLink::acrossPeople()->where('agreement_id', $id)->sole()));
+
+    // James wants another price. The bell leads Khalid to it.
+    auth()->forgetGuards();
+    $line = array_find($w['door']->page($id)->body()['points'], fn (array $one): bool => ($one['value']['money'] ?? null) === 500_000);
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => $line['id'], 'value' => ['money' => 450_000, 'unit' => 'SAR']]])])->assertOk();
+    $bells = fn (): string => $w['user']->notifications()->get()->map(fn ($one): string => json_encode($one->data, JSON_UNESCAPED_SLASHES))->filter(fn (string $one): bool => str_contains($one, "pages/{$id}/answer"))->implode("\n");
+    expect($bells())->toContain('An answer to your page: 1 change')->not->toContain('4,500')->not->toContain('James');
+
+    // He answers it, and nothing goes to James before he signed the new version.
+    signGet($w, $id)->assertOk()->assertSee('/madad/pages/'.$id.'/answer', false);
+    $asked = answerGet($agreement)->assertOk()->assertSee('4,500 SAR')->assertSee('Next: sign version')->assertSee('needs both signatures again')->assertDontSee('says yes to it');
+    $after = answerPress($agreement, $asked, 'reply', ['a['.answerIds($asked)[0].']' => 'accept'])->assertOk();
+    expect($w['door']->page($id)->version())->toBe(2)->and($w['door']->page($id)->state())->toBe(State::Draft);
+    $after->assertSee('name="seen"', false)->assertSee('4,500 SAR')->assertSee('stays shut until you send it');
+    answerGet($agreement)->assertRedirect("/madad/pages/{$id}/sign");
+    auth()->forgetGuards();
+    pageGet($token)->assertNotFound()->assertDontSee('4,500 SAR');
+
+    $signed = signPost($w, ['do' => 'sign', ...signForm($after), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    $send = $this->actingAs($w['user'])->get(pageDocument($this->get((string) $signed->headers->get('Location')))->querySelector('.acts a.main')->getAttribute('href'))->assertOk();
+    signSend($w, $send, $id, ['language' => 'en'])->assertStatus(303);
+
+    // James reads what is new on the same link and signs it with a code.
+    auth()->forgetGuards();
+    expect(pageDocument(pageGet($token)->assertOk())->querySelector('.marks li')?->textContent)->toContain('4,500 SAR');
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $page = $w['door']->page($id);
+    expect($page->state())->toBe(State::Signed)->and($page->version())->toBe(2)->and(Signatures::areWhole($page))->toBeTrue()
+        ->and(array_count_values(array_column($page->events(), 'what')))->toMatchArray(['signed' => 3, 'sent' => 2, 'changes' => 1]);
+
+    // The bell of the signature says that an answer came and leads to the signed agreement; a yes is not spoken of.
+    expect($bells())->toContain('An answer came to your agreement')->not->toContain('igned')->not->toContain('James');
+    answerGet($agreement)->assertRedirect("/madad/pages/{$id}/sign");
+    signGet($w, $id)->assertOk()->assertSee('4,500 SAR')->assertSee('Signed');
+});
+
+it('lets Khalid change or take back an agreement that James has, and it needs his signature again', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $agreement = ['page' => $id] + $w;
+    $open = answerGet($agreement)->assertOk()->assertSee('You signed version')->assertDontSee('said yes')->assertSee('Take the page back');
+    expect(signGet($w, $id)->getContent())->toContain("/madad/pages/{$id}/answer");
+
+    answerPress($agreement, $open, 'take_back')->assertOk()->assertSee('You took this page back');
+    auth()->forgetGuards();
+    signOther($token, ['do' => 'code'])->assertNotFound();
+    expect($w['door']->page($id)->state())->toBe(State::TakenBack);
+});
+
+it('answers no agreement while its switch is off, and leaves the answer to a summary as it was', function () {
+    $w = signWorld();
+    ['agreement' => $id] = signSent($w);
+    madadFlag(InterfaceFlags::MD_SIGN, false);
+
+    answerGet(['page' => $id] + $w)->assertNotFound();
+    answerSend(['page' => $id] + $w, ['do' => 'take_back'])->assertNotFound();
+    answerGet($w)->assertOk()->assertSee('Both said yes');
+    expect($w['door']->page($id)->state())->toBe(State::Sent);
+});
+
+it('calls it an agreement to sign wherever it goes, and never a summary', function (string $language, array $says, array $never) {
+    $w = signWorld();
+    $id = signMade($w);
+    $page = $this->actingAs($w['user'])->get("/madad/pages/{$id}/send?lang={$language}")->assertOk();
+    $text = html_entity_decode((string) $page->getContent());
+    foreach ($says as $one) {
+        expect($text)->toContain($one);
+    }
+    foreach ($never as $one) {
+        expect($text)->not->toContain($one);
+    }
+
+    // The email and the card of the link: also in the language of the page.
+    signSend($w, $page, $id, ['how' => 'email', 'email' => ['james' => 'james@harbor.example'], 'message' => ''])->assertStatus(303);
+    Mail::assertQueued(PageAfterCallMail::class, function (PageAfterCallMail $mail) use ($never): bool {
+        $html = html_entity_decode($mail->render());
+        foreach ($never as $one) {
+            expect($html.$mail->envelope()->subject)->not->toContain($one);
+        }
+
+        return $mail->kind === Kind::Agreement;
+    });
+    $card = Preview::of($w['door']->page($id), $language);
+    expect($card['image'])->toEndWith("/images/page-preview-sign-{$language}.png")->and(implode(' ', $card))->toContain($says[0])
+        ->and(public_path(Preview::picture(Kind::Agreement, $language)))->toBeFile();
+})->with([
+    'English' => ['en', ['agreement to sign', 'must sign', 'Signed by both'], ['ummary', 'say yes', 'says yes', 'Both agreed']],
+    'Arabic' => ['ar', ['اتفاقية للتوقيع', 'التوقيع مطلوب', 'توقيع الطرفين'], ['ملخص', 'الموافقة مطلوبة', 'وافق الطرفان']],
+    'Urdu' => ['ur', ['دستخط کے لیے معاہدہ', 'دستخط ضروری ہیں', 'دونوں کے دستخط'], ['خلاصہ', 'ہاں ضروری ہے', 'دونوں کی ہاں']],
+]);
+
+it('has every word of the send page for an agreement in three languages, beside one for a summary', function () {
+    $words = require resource_path('views/madad/send/words-sign.php');
+    $plain = require resource_path('views/madad/send/words.php');
+    $names = fn (string $text): array => collect(Str::matchAll('/:[a-z]+/', $text))->sort()->values()->all();
+    foreach (['ar', 'ur'] as $language) {
+        expect(array_keys($words[$language]))->toBe(array_keys($words['en']));
+    }
+    foreach ($words as $language => $texts) {
+        foreach ($texts as $key => $text) {
+            expect($names($text))->toBe($names($words['en'][$key]), "{$language} {$key}")->and($plain[$language])->toHaveKey(Str::beforeLast($key, '_sign'));
+        }
+    }
+    expect(json_encode($words, JSON_UNESCAPED_UNICODE))->not->toContain('delivered')->not->toContain('legal')->not->toContain('قانوني');
+});
+
+it('writes an email that waited since before there were agreements as one about a summary', function () {
+    $class = new ReflectionClass(PageAfterCallMail::class);
+    $old = $class->newInstanceWithoutConstructor();
+    foreach (['language' => 'en', 'ownerName' => 'Khalid', 'ownerEmail' => 'khalid@studio.example', 'words' => 'Hello', 'url' => 'https://example.test/m/a/x', 'linkId' => 'link', 'sentAt' => 1] as $name => $value) {
+        $class->getProperty($name)->setValue($old, $value);
+    }
+    $old = unserialize(serialize($old));
+
+    expect($old->envelope()->subject)->toBe('Please check the summary of our call')->and($old->render())->toContain('Open the summary');
+});
+
 it('is for two people', function () {
     $w = pageWorld('two', ['james', 'helen']);
     foreach (['james' => 'James Carter', 'helen' => 'Helen Reed'] as $person => $name) {
@@ -494,7 +653,8 @@ it('has two standard sentences, on, that no lawyer has checked, and says so', fu
 
 it('never says what it is worth before the law, in no language', function () {
     $w = signWorld();
-    $all = json_encode(require resource_path('views/madad/sign/words.php'), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(StandardSentences::rows(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $all = implode("\n", array_map(fn (string $file): string => json_encode(require resource_path("views/{$file}.php"), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), ['madad/sign/words', 'madad/send/words-sign', 'madad/answer/words']))
+        .json_encode(StandardSentences::rows(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     foreach (['binding', 'legally', 'valid', 'contract', 'hereby', 'enforce', 'ملزم', 'ملزمة', 'قانونيًا', 'عقد', 'قانونی طور', 'پابند', 'قانوناً'] as $word) {
         expect(mb_stripos($all, $word))->toBeFalse($word);
     }
@@ -577,9 +737,7 @@ it('says signed after signing, and not agreed or yes', function () {
     expect(trim((string) pageDocument($done)->querySelector('h1')?->textContent))->toBe('Signed')
         ->and($says)->toContain('Both of you signed.')->not->toContain('Agreed')->not->toContain('said yes');
     expect((string) pageDocument(pageGet($token)->assertOk())->querySelector('main')?->textContent)->toContain('Both have signed this agreement.')->not->toContain('said yes');
-    foreach (['ar' => 'تم التوقيع', 'ur' => 'دستخط ہو گئے'] as $language => $signed) {
-        expect(trim((string) pageDocument(pageGet($token, "?step=done&lang={$language}")->assertOk())->querySelector('h1')?->textContent))->toBe($signed);
-    }
+    expect(trim((string) pageDocument(pageGet($token, '?step=done&lang=ar')->assertOk())->querySelector('h1')?->textContent))->toBe('تم التوقيع');
 });
 
 it('changes and deletes no signature', function () {

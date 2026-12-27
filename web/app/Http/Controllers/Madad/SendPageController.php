@@ -183,8 +183,8 @@ final class SendPageController extends Controller
         return response()->view('madad.send.page', [
             'language' => $language,
             'dir' => SendWords::isRightToLeft($language) ? 'rtl' : 'ltr',
-            'say' => static fn (string $key, array $with = []): string => SendWords::say($language, $key, array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with)),
-            'in' => static fn (string $to, string $key, array $with = []): string => SendWords::say($to, $key, $with),
+            'say' => static fn (string $key, array $with = []): string => SendWords::say($language, SendWords::of($send->page->kind, $key), array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with)),
+            'in' => static fn (string $to, string $key, array $with = []): string => SendWords::say($to, SendWords::of($send->page->kind, $key), $with),
             'step' => $step,
             'people' => $step === 'send' && $state->isOut() ? array_values(array_filter($answering, static fn (array $one): bool => $one['answer'] !== 'yes' && (! is_string($only) || $only === '' || $only === $one['id']))) : $people,
             'waiting' => $answering,

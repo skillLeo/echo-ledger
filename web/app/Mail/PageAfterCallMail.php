@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Models\ClientAgreementLink;
+use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Sending\How;
 use App\Services\Madad\Sending\SendWords;
 use App\Support\Brand;
@@ -27,6 +28,7 @@ final class PageAfterCallMail extends AccountMail
         public readonly string $url,
         public readonly string $linkId,
         public readonly int $sentAt,
+        public readonly ?Kind $kind = null,
     ) {}
 
     public function envelope(): Envelope
@@ -49,7 +51,7 @@ final class PageAfterCallMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return SendWords::say($this->language, 'mail_subject');
+        return $this->say('mail_subject');
     }
 
     protected function template(): string
@@ -60,6 +62,16 @@ final class PageAfterCallMail extends AccountMail
     /** @return array<string, mixed> */
     protected function data(): array
     {
-        return ['says' => SendWords::unlinked($this->words), 'say' => fn (string $key): string => SendWords::say($this->language, $key, ['name' => SendWords::unlinked($this->ownerName)])];
+        return ['says' => SendWords::unlinked($this->words), 'say' => fn (string $key): string => $this->say($key, ['name' => SendWords::unlinked($this->ownerName)])];
+    }
+
+    /**
+     * An email that was put into the queue before there were agreements to sign has no kind, and is about a summary.
+     *
+     * @param  array<string, string>  $with
+     */
+    private function say(string $key, array $with = []): string
+    {
+        return SendWords::say($this->language, SendWords::of($this->kind ?? Kind::Confirm, $key), $with);
     }
 }

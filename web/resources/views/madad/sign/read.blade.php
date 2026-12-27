@@ -6,7 +6,7 @@
     <input type="hidden" name="form" value="{{ $form }}">
     <main class="main">
         <h1>{{ $isAgain ? $say('again', ['version' => (string) $page->version()]) : $say('read') }}</h1>
-        @if ($isAgain)<p class="t2">{{ $say('again_text') }}</p>@endif
+        @if ($isAgain)<p class="t2">{{ $say('again_text', ['person' => $other]) }}</p>@endif
         @include('madad.sign.paper')
     </main>
     <aside class="aside"><div class="stay">

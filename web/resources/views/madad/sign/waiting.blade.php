@@ -22,6 +22,9 @@
             @elseif ($send !== null)
                 <a class="btn main" href="{{ $send }}">@include('madad.sign.icon', ['icon' => 'send'])<span>{{ $say('go_send') }}</span></a>
             @endif
+            @if ($isOut && ! $hasAnswer && $answer !== null)
+                <a class="btn" href="{{ $answer }}">{{ $say('go_change') }}</a>
+            @endif
             <a class="btn" href="{{ $back }}">{{ $say('done') }}</a>
         </div>
         @include('madad.sign.happened')
