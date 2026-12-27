@@ -290,6 +290,24 @@ impl Side<'_> {
         })
     }
 
+    /// Each two names behind each other, the one that gives first. The same two again say nothing new, and neither do two in different
+    /// parts of the line: "Khalid sent it to Fahad, and Khalid has a copy".
+    fn givers(&self, all: &[(usize, Span)], names: &NameList, known: &Known) -> Vec<(usize, usize)> {
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        let is_apart = |a: Span, b: Span| {
+            let between = self.text.words.get(self.text.words_at(a).1..self.text.words_at(b).0).unwrap_or_default();
+            Text::pauses(self.text.between(a.1, b.0)) || between.iter().any(|word| known.joins(&word.word, self.text.lang))
+        };
+        for two in all.windows(2).filter(|two| two[0].0 != two[1].0 && !is_apart(two[0].1, two[1].1)) {
+            let Some(gives) = self.gives(two[0].1, two[1].1, names, known) else { continue };
+            let pair = if gives { (two[0].0, two[1].0) } else { (two[1].0, two[0].0) };
+            if !found.contains(&pair) {
+                found.push(pair);
+            }
+        }
+        found
+    }
+
     /// What stands between two of its numbers.
     fn between(&self, a: usize, b: usize) -> &[Token] {
         let (a, b) = (self.numbers[a].min(self.numbers[b]), self.numbers[a].max(self.numbers[b]));
@@ -307,7 +325,9 @@ impl Side<'_> {
     fn is_one_thing(&self, a: usize, b: usize, known: &Known) -> bool {
         let between = self.between(a, b);
         let (a, b) = (self.numbers[a].min(self.numbers[b]), self.numbers[a].max(self.numbers[b]));
-        !between.iter().any(|word| self.is_thing(word, known)) && !Text::stops(self.text.between(a.1, b.0))
+        // "قیمت 500 ریال ہے 900 ریال نہیں": the "not" belongs to one of them, wherever it stands.
+        let has_not = || self.text.words.iter().any(|word| known.alone.contains(&word.word));
+        !between.iter().any(|word| self.is_thing(word, known)) && !Text::stops(self.text.between(a.1, b.0)) && !has_not()
     }
 }
 
@@ -330,14 +350,17 @@ fn compare([x, y]: [&Part; 2], [u, v]: [&Part; 2], is_same: bool) -> Order {
     }
     // "On Monday" stands at the first number in both, and says nothing about the door and the gate.
     let is_unknown = x.has_more_than(u) && y.has_more_than(v);
-    let is_inner = |s: &Sign| s.is_sure() && kept(s) && (x.inner.contains(s) || y.inner.contains(s)) && (u.inner.contains(s) || v.inner.contains(s));
+    // Two translations in one language: a swap with the same words is seen above, so a word between the two numbers that stayed is enough. In
+    // two languages it is not: "bank" can stand there in both, and the door and the window change places behind it.
+    let is_inner = |s: &Sign| is_same && kept(s) && (x.inner.contains(s) || y.inner.contains(s)) && (u.inner.contains(s) || v.inner.contains(s));
     match !is_crossed && signs().any(kept) && (!is_unknown || signs().any(is_inner)) {
         true => Order::Kept,
         false => Order::Open,
     }
 }
 
-/// Each two neighbours of the line, by their places in `numbers`, and whether what belongs to them stayed with them.
+/// Each two numbers of the line, by their places in `numbers`, and whether what belongs to them stayed with them. Not only neighbours: what
+/// stands in the middle can be known, and the first and the last one change places.
 fn judge(line: &Side, other: &Side) -> Vec<(usize, usize, Order)> {
     if line.numbers.len() < 2 {
         return Vec::new();
@@ -348,7 +371,7 @@ fn judge(line: &Side, other: &Side) -> Vec<(usize, usize, Order)> {
         true => Order::Kept,
         false => compare([&mine[a], &mine[b]], [&theirs[a], &theirs[b]], line.is_same),
     };
-    (1..line.numbers.len()).map(|b| (b - 1, b, one(b - 1, b))).collect()
+    (1..line.numbers.len()).flat_map(|b| (0..b).map(move |a| (a, b))).map(|(a, b)| (a, b, one(a, b))).collect()
 }
 
 fn side<'a>(text: &'a Text<'a>, numbers: Vec<Span>, facts: Vec<Span>, is_same: bool) -> Side<'a> {
@@ -375,27 +398,35 @@ pub(super) fn denied(line: &Text, other: &Text, facts: &[(Span, Span)]) -> Optio
     Some(compare([&x, &y], [&u, &v], false))
 }
 
-/// The places of each name that stands one time in both texts. One that stands there two times can be a giver and a taker.
-fn both_named(mine: &[Piece], theirs: &[Piece]) -> Vec<(Span, Span)> {
-    let of = |list: &[Piece], name: &Piece| -> Vec<Span> {
-        let is_same = |other: &&Piece| other.name_ids.iter().any(|id| name.name_ids.contains(id));
-        list.iter().filter(is_same).map(|other| other.at).collect()
+/// One person of both texts, by the number of the first name in the line that can be the same one, and each place.
+fn both_named(mine: &[Piece], theirs: &[Piece]) -> [Vec<(usize, Span)>; 2] {
+    let who = |name: &Piece, list: &[Piece]| list.iter().position(|other| other.name_ids.iter().any(|id| name.name_ids.contains(id)));
+    let places = |list: &[Piece], others: &[Piece]| {
+        let of = |name: &Piece| who(name, mine).filter(|_| who(name, others).is_some()).map(|n| (n, name.at));
+        list.iter().filter_map(of).collect()
     };
-    let once = |name: &Piece| match (&of(mine, name)[..], &of(theirs, name)[..]) {
-        ([here], [there]) => Some((*here, *there)),
-        _ => None,
-    };
-    mine.iter().filter_map(once).collect()
+    [places(mine, theirs), places(theirs, mine)]
 }
 
 /// Whether the same one of two people gives, and the other one takes. `None`: there are no two people that stand in both texts.
 pub(super) fn people(line: &Text, other: &Text, mine: &[Piece], theirs: &[Piece], names: &NameList) -> Option<Order> {
     let (here, there) = (known(line.lang)?, known(other.lang)?);
     let (line, other) = (side(line, Vec::new(), Vec::new(), false), side(other, Vec::new(), Vec::new(), false));
-    let gives = |two: &[(Span, Span)]| (line.gives(two[0].0, two[1].0, names, here), other.gives(two[0].1, two[1].1, names, there));
-    let is_turned = |two: &[(Span, Span)]| matches!(gives(two), (Some(one), Some(two)) if one != two);
-    let all = both_named(mine, theirs);
-    (all.len() > 1).then(|| if all.windows(2).any(is_turned) { Order::Open } else { Order::Kept })
+    let [mine, theirs] = both_named(mine, theirs);
+    if mine.iter().all(|(who, _)| *who == mine[0].0) {
+        return None;
+    }
+    let is_once = |list: &[(usize, Span)]| list.iter().map(|(who, _)| who).collect::<BTreeSet<_>>().len() == list.len();
+    let is_turned = match is_once(&mine) && is_once(&theirs) {
+        true => mine.windows(2).any(|two| {
+            let at = |n: usize| theirs.iter().find(|(who, _)| *who == two[n].0).map(|(_, at)| *at);
+            let gives = at(0).zip(at(1)).and_then(|(a, b)| other.gives(a, b, names, there));
+            matches!((line.gives(two[0].1, two[1].1, names, here), gives), (Some(one), Some(two)) if one != two)
+        }),
+        // "Khalid pays Fahad and Fahad signs": who gives to whom, one after the other.
+        false => line.givers(&mine, names, here) != other.givers(&theirs, names, there),
+    };
+    Some(if is_turned { Order::Open } else { Order::Kept })
 }
 
 /// Whether two translations of one line, both in `lang`, surely say the same about what is open in one of them. Two right ones can have

@@ -317,3 +317,123 @@ fn a_not_between_two_prices_without_a_comma_stays_with_its_own() {
     }
     assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
 }
+
+/// Every way in which each pair can come out wrong: nobody answers, the second engine is right, and the second one is the wrong one.
+fn without_a_mark(pairs: &[([&str; 3], [&str; 3])]) -> Vec<String> {
+    let mut bad = Vec::new();
+    for (from, to) in ways() {
+        for (right, turned) in pairs {
+            for (own, second) in [(turned[to], None), (turned[to], Some(right[to])), (right[to], Some(turned[to]))] {
+                let call = play(LANGS[from], LANGS[to], right[from], own, second);
+                if !is_marked(call.now()) && call.now()["translation"]["text"] != right[to] {
+                    bad.push(format!("{}-{} {} | {own} | {second:?}", LANGS[from], LANGS[to], right[from]));
+                }
+            }
+        }
+    }
+    bad
+}
+
+/// The first and the last one change places, and the one between them stays. It can be one that is known here, and then it proves nothing
+/// about the other two.
+const THREE: [([&str; 3], [&str; 3]); 3] = [
+    (
+        [
+            "The hotel room is 500 riyals, the visa is 900 riyals and the ticket is 700 riyals.",
+            "غرفة الفندق 500 ريال، التأشيرة 900 ريال والتذكرة 700 ريال.",
+            "ہوٹل کا کمرہ 500 ریال، ویزا 900 ریال اور ٹکٹ 700 ریال کا ہے۔",
+        ],
+        [
+            "The ticket is 500 riyals, the visa is 900 riyals and the hotel room is 700 riyals.",
+            "التذكرة 500 ريال، التأشيرة 900 ريال وغرفة الفندق 700 ريال.",
+            "ٹکٹ 500 ریال، ویزا 900 ریال اور ہوٹل کا کمرہ 700 ریال کا ہے۔",
+        ],
+    ),
+    (
+        [
+            "The door is 500 riyals, the gate is 900 riyals and the window is 700 riyals.",
+            "الباب 500 ريال، البوابة 900 ريال والشباك 700 ريال.",
+            "دروازہ 500 ریال، گیٹ 900 ریال اور کھڑکی 700 ریال کی ہے۔",
+        ],
+        [
+            "The window is 500 riyals, the gate is 900 riyals and the door is 700 riyals.",
+            "الشباك 500 ريال، البوابة 900 ريال والباب 700 ريال.",
+            "کھڑکی 500 ریال، گیٹ 900 ریال اور دروازہ 700 ریال کا ہے۔",
+        ],
+    ),
+    (
+        [
+            "The door is 500 riyals, the gate is 900 riyals, the lamp is 300 riyals and the window is 700 riyals.",
+            "الباب 500 ريال، البوابة 900 ريال، المصباح 300 ريال والشباك 700 ريال.",
+            "دروازہ 500 ریال، گیٹ 900 ریال، بتی 300 ریال اور کھڑکی 700 ریال کی ہے۔",
+        ],
+        [
+            "The window is 500 riyals, the gate is 900 riyals, the lamp is 300 riyals and the door is 700 riyals.",
+            "الشباك 500 ريال، البوابة 900 ريال، المصباح 300 ريال والباب 700 ريال.",
+            "کھڑکی 500 ریال، گیٹ 900 ریال، بتی 300 ریال اور دروازہ 700 ریال کا ہے۔",
+        ],
+    ),
+];
+
+#[test]
+fn the_first_and_the_last_of_three_change_places_with_a_mark_too() {
+    let bad = without_a_mark(&THREE);
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// "قیمت 500 ریال ہے 900 ریال نہیں": in Urdu nothing stands between the two, and still they are not one thing.
+#[test]
+fn a_not_behind_the_second_of_two_prices_stays_there() {
+    let pairs = [
+        (
+            ["The price is 500 riyals not 900 riyals.", "السعر 500 ريال مو 900 ريال.", "قیمت 500 ریال ہے 900 ریال نہیں۔"],
+            ["The price is not 500 riyals but 900 riyals.", "السعر مو 500 ريال بل 900 ريال.", "قیمت 500 ریال نہیں 900 ریال ہے۔"],
+        ),
+        (["It is 15 not 50.", "هو 15 مو 50.", "15 ہے 50 نہیں۔"], ["It is not 15 but 50.", "مو 15 بل 50.", "15 نہیں 50 ہے۔"]),
+        (["The discount is 10% not 15%.", "الخصم 10% مو 15%.", "رعایت 10% ہے 15% نہیں۔"], ["The discount is not 10% but 15%.", "الخصم مو 10% بل 15%.", "رعایت 10% نہیں 15% ہے۔"]),
+    ];
+    let bad = without_a_mark(&pairs);
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// A name that stands in the line two times gives or takes at one of the two places.
+#[test]
+fn a_name_that_stands_there_two_times_gives_and_takes_as_before() {
+    let pairs = [
+        (
+            ["Khalid pays Fahad on Monday and Fahad signs.", "خالد يدفع لفهد يوم الاثنين وفهد يوقع.", "خالد پیر کو فہد کو پیسے دیں گے اور فہد دستخط کریں گے۔"],
+            ["Fahad pays Khalid on Monday and Fahad signs.", "فهد يدفع لخالد يوم الاثنين وفهد يوقع.", "فہد پیر کو خالد کو پیسے دیں گے اور فہد دستخط کریں گے۔"],
+        ),
+        (
+            ["Khalid sent the paper to Fahad, and Khalid has a copy.", "خالد أرسل الورقة لفهد، وخالد عنده نسخة.", "خالد نے فہد کو کاغذ بھیجا، اور خالد کے پاس کاپی ہے۔"],
+            ["Fahad sent the paper to Khalid, and Khalid has a copy.", "فهد أرسل الورقة لخالد، وخالد عنده نسخة.", "فہد نے خالد کو کاغذ بھیجا، اور خالد کے پاس کاپی ہے۔"],
+        ),
+    ];
+    let bad = without_a_mark(&pairs);
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+    let needless: Vec<String> = ways()
+        .flat_map(|(from, to)| pairs.iter().map(move |(right, _)| (from, to, right)))
+        .filter(|(from, to, right)| is_marked(play(LANGS[*from], LANGS[*to], right[*from], right[*to], None).now()))
+        .map(|(from, to, right)| format!("{}-{} {}", LANGS[from], LANGS[to], right[from]))
+        .collect();
+    assert!(needless.is_empty(), "{needless:#?}");
+}
+
+/// "بنك" and "بینک" sound alike and stand between the two numbers in both. They say nothing about the door and the window.
+#[test]
+fn a_word_that_sounds_alike_between_two_prices_proves_nothing_about_the_things() {
+    let pairs = [(
+        [
+            "We pay 500 riyals through the bank for the door and 900 riyals for the window.",
+            "ندفع 500 ريال عن طريق البنك للباب و900 ريال للشباك.",
+            "ہم 500 ریال بینک سے دروازے کے لیے اور 900 ریال کھڑکی کے لیے دیں گے۔",
+        ],
+        [
+            "We pay 500 riyals through the bank for the window and 900 riyals for the door.",
+            "ندفع 500 ريال عن طريق البنك للشباك و900 ريال للباب.",
+            "ہم 500 ریال بینک سے کھڑکی کے لیے اور 900 ریال دروازے کے لیے دیں گے۔",
+        ],
+    )];
+    let bad = without_a_mark(&pairs);
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
