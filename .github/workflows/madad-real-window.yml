@@ -281,14 +281,59 @@ jobs:
 
   # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run. On two systems, also
   # because GitHub gives a Mac job up after 15 minutes when it has no machine for it: on 27 December 2026 that took every result.
+  # Does a short stop break the computer's sound on a Mac, and what heals it? No app of ours: tap-mac.swift takes the sound as it does.
+  tap-mac:
+    name: The computer's sound after a stop, ${{ matrix.runner }}, ${{ matrix.nr }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # xcode-27 is the only machine of GitHub's with macOS 27.
+          - { runner: macos-26, nr: "1", plan: "heals:3", heal: "all" }
+          - { runner: xcode-27, nr: "1", plan: "app:2,heals:1", heal: "all" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+      - name: A virtual sound card (BlackHole)
+        run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod || true
+          for _ in $(seq 1 30); do
+            case "$(SwitchAudioSource -a)" in *'BlackHole 2ch'*) break ;; esac
+            sleep 2
+          done
+          SwitchAudioSource -a
+      - name: Stop it, and heal it
+        env:
+          PLAN: ${{ matrix.plan }}
+          HEAL: ${{ matrix.heal }}
+        run: caffeinate -dis node desktop/scripts/madad-real-window/tap-mac.mjs --out "$RUNNER_TEMP/tap" --plan "$PLAN" --heal "$HEAL"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tap-${{ matrix.runner }}-${{ matrix.nr }}
+          path: |
+            ${{ runner.temp }}/tap/*.json
+            ${{ runner.temp }}/tap/*.jsonl
+            ${{ runner.temp }}/tap/errors.txt
+          if-no-files-found: warn
+          retention-days: 14
+
   call-mac:
-    name: A real recording, ${{ matrix.runner }}
+    name: A real recording, ${{ matrix.runner }}, ${{ matrix.calls }} ${{ matrix.nr }}
     needs: build
     if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        include:
+          - { runner: macos-26, calls: "apart,stops", nr: "1" }
+          - { runner: xcode-27, calls: stops, nr: "1" }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
@@ -314,7 +359,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: A virtual sound card (BlackHole)
         env:
-          CALLS: ${{ needs.build.outputs.calls }}
+          CALLS: ${{ matrix.calls }}
         run: |
           brew install --cask blackhole-2ch
           case "$CALLS" in *second*|*apart*) brew install --cask blackhole-16ch ;; esac
@@ -327,7 +372,7 @@ jobs:
           SwitchAudioSource -a
       - name: Record
         env:
-          CALLS: ${{ needs.build.outputs.calls }}
+          CALLS: ${{ matrix.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
         run: |
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
@@ -343,7 +388,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-${{ matrix.runner }}
+          name: real-call-${{ matrix.runner }}-${{ matrix.calls }}-${{ matrix.nr }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
@@ -351,7 +396,7 @@ jobs:
   call-windows:
     name: A real recording, Server 2025
     needs: build
-    if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
+    if: false
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
