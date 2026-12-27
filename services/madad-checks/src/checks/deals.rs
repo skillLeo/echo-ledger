@@ -84,7 +84,9 @@ impl<'a> Price<'a> {
 
     /// Whether this change is good for our user. `None`: nobody knows whose good it is.
     fn is_good(&self, stands: Stands) -> Option<bool> {
-        is_good(self.case.known, self.number.topic, stands)
+        // Sooner money, sooner work: only the first look can say whose good it is, and all it can do is keep the card away.
+        let is_read = || self.case.seen.answer()?.facts.iter().find(|pointed| pointed.fact == self.number.fact)?.is_better.then_some(true);
+        is_good(self.case.known, self.number.topic, stands).or_else(is_read)
     }
 
     fn check(&self, act: Act, found: &mut Found) {

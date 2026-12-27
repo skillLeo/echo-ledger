@@ -104,8 +104,8 @@ async fn company(Of(company): Of<Arc<Company>>, body: String) -> String {
     let body: Value = serde_json::from_str(&body).unwrap();
     if body.get("tools").is_none() {
         // The first look: every number is the whole price of the app.
-        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-app", "is": "total", "use": "now", "covers": []}],
-                          "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-app", "is": "total", "use": "now", "better": "unknown", "covers": []}],
+                          "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
         let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 75});
         return json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "stop_reason": "end_turn", "usage": usage,
                       "content": [{"type": "text", "text": look.to_string()}]})

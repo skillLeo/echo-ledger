@@ -372,11 +372,14 @@ impl Seen {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
         let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
         let asks = if has_marks { sentence.has_question_mark() } else { is_question };
+        if !asks {
+            return false;
+        }
         // "…, کیوں نہیں؟" is a "why not?", although نہیں alone hangs on.
         let judges: Vec<usize> = words::places(&[List::Judges], &self.words, self.lang).map(|at| at.end).collect();
         let is_tag = |at: &Range<usize>| at.end == sentence.words.end && at.start > words.start && !judges.contains(&at.start);
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| is_tag(at));
-        asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
+        !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
 
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.

@@ -52,13 +52,15 @@ const fn claude(name: &'static str, model: &'static str, is_fast: bool) -> Claud
 }
 
 pub const HAIKU: Claude = claude("haiku-5.5", "claude-haiku-5-5", false);
+/// The same with a little thinking: it thinks when nobody says a word about it, and the relay asks for the lowest effort.
+pub const HAIKU_THINKS: Claude = claude("haiku-5.5-thinks", "claude-haiku-5-5", false);
 pub const SONNET: Claude = claude("sonnet-5.6", "claude-sonnet-5-6", false);
 pub const OPUS: Claude = claude("opus-5.6", "claude-opus-5-6", false);
 /// What the relay asks for a sentence today (`checks/say.rs`).
 pub const TODAY: Claude = claude("opus-5.5-fast", "claude-opus-5-5", true);
 /// What the relay asks when it looks something up (`checks/web.rs`).
 pub const LOOKS_UP: Claude = claude("opus-5.5", "claude-opus-5-5", false);
-pub const ALL: [Claude; 5] = [HAIKU, SONNET, OPUS, TODAY, LOOKS_UP];
+pub const ALL: [Claude; 6] = [HAIKU, HAIKU_THINKS, SONNET, OPUS, TODAY, LOOKS_UP];
 /// For a first look without thinking.
 const ROOM_OF_HAIKU: u32 = 300;
 
@@ -76,12 +78,12 @@ impl Claude {
         if self.is_fast {
             fields.insert("speed".into(), json!("fast"));
         }
-        if self.model == HAIKU.model {
+        if self == HAIKU {
             fields.insert("thinking".into(), json!({"type": "disabled"}));
         }
         if fields.get("output_config").is_some_and(|how| how.get("format").is_some()) {
             // An answer is found by the letters of its question: the order is that of the paid run of 26 December 2026.
-            let order: &[&str] = if self.model == HAIKU.model {
+            let order: &[&str] = if self == HAIKU {
                 fields.insert("max_tokens".into(), json!(ROOM_OF_HAIKU));
                 &["model", "thinking", "output_config", "system", "messages", "max_tokens"]
             } else {
@@ -570,8 +572,20 @@ impl Gate {
 #[derive(Clone)]
 pub enum Looks {
     By(Claude),
+    /// The same without [`WHEN_NOT_SURE`].
+    Dares(Claude),
     /// The right answer is known: nobody is asked. So every model gets the same cards to write a sentence for.
     Right(Arc<dyn Fn(&Value) -> Value + Send + Sync>),
+}
+
+/// The words of the question that let a model say nothing.
+const WHEN_NOT_SURE: &str = "When you are not sure, take none or other, or leave the fact out. To say less is always allowed. A wrong pointer is worse than none.\n\n";
+
+/// Takes them out, so that a run can show what they cost and what they save.
+fn without_when_not_sure(body: &mut Value) {
+    let text = body["system"][0]["text"].as_str().expect("an instruction");
+    let (before, after) = text.split_once(WHEN_NOT_SURE).expect("the question has these words");
+    body["system"][0]["text"] = json!(format!("{before}{after}"));
 }
 
 #[derive(Clone)]
@@ -688,6 +702,10 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
         (_, look) => {
             let (step, by) = match look {
                 Looks::By(by) if !is_sentence => (Step::FirstLook, *by),
+                Looks::Dares(by) if !is_sentence => {
+                    without_when_not_sure(&mut body);
+                    (Step::FirstLook, *by)
+                }
                 _ => (Step::Sentence, now.say.unwrap_or(TODAY)),
             };
             by.asks(&mut body);

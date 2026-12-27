@@ -78,6 +78,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
     let mut open = Vec::new();
     let named = known.named(seen);
     let denied = seen.denied();
+    let is_of_the_past = LazyCell::new(|| is_of_the_past(seen));
     for pointed in answer.facts.iter().filter(|pointed| value::is_number(&seen.line.facts[pointed.fact])) {
         let fact = &seen.line.facts[pointed.fact];
         let covers = known.covered(pointed);
@@ -110,7 +111,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
             ("refused", refused(known, at, pointed.fact).is_some()),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
-            ("day_in_the_past", fact.kind == "date" && is_of_the_past(seen)),
+            ("day_in_the_past", fact.kind == "date" && *is_of_the_past),
         ];
         let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
@@ -136,20 +137,25 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
     (numbers, kept_back)
 }
 
-/// The number is the whole value of the topic. "A chair is 135 riyals", when the file has a price for one chair, is one too. Of a
-/// thing with one price for all of it, or with a price a month, nobody knows what one piece costs.
 /// "The launch was on the 25th." In "we said from the start that it was the 25th" the day may still be ahead.
 fn is_of_the_past(seen: &Seen) -> bool {
-    let past = || words::places(&[List::Past], &seen.words, seen.lang);
-    let is_told = words::places(&[List::Agreed], &seen.words, seen.lang).any(|told| !past().any(|word| word.start < told.end && told.start < word.end && told.len() <= word.len()));
-    past().next().is_some() && !is_told && quiet::what_was_said(seen).is_empty()
+    // How long the longest word of the past is that covers each word of the line: found once, however often it is said.
+    let mut past = vec![0; seen.words.len()];
+    for word in words::places(&[List::Past], &seen.words, seen.lang) {
+        past[word.clone()].iter_mut().for_each(|longest| *longest = word.len().max(*longest));
+    }
+    let is_told = words::places(&[List::Agreed], &seen.words, seen.lang).any(|told| past[told.clone()].iter().all(|longest| *longest < told.len()));
+    past.iter().any(|longest| *longest > 0) && !is_told && quiet::what_was_said(seen).is_empty()
 }
 
+/// The number is the whole value of the topic. "A chair is 135 riyals", when the file has a price for one chair, is one too. Of a
+/// thing with one price for all of it, or with a price a month, nobody knows what one piece costs. The most or the least that our
+/// user takes is a value of it too.
 pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
     let per = known.lines[at].line.facts[pointed.fact].per.as_deref();
     // Without a deal a price of one piece is only news of its own: later in the call they may name another one.
     let has_a_piece = || known.deal(topic, at).map_or(topic.kind == TopicKind::Price, |deal| deal.value.per.as_deref() == Some(PIECE));
-    pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
+    matches!(pointed.is, Is::Total | Is::Limit) || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
 
 /// So many words may stand between a "not" and its "forget": "don't you ever forget".
@@ -181,6 +187,10 @@ pub(crate) enum By {
 pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
+    // This comes first, because everything below reads the whole line again for each of its numbers.
+    if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement | Act::Question)) {
+        return None;
+    }
     let place = &seen.places[fact];
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
     let named = known.named(seen);
@@ -189,7 +199,7 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     // "5,000 is too much, what is your best price?", and not "…, can you do the app for less?"
     let better_price = seen.asks_for_a_better_price(place).filter(|from| named.iter().all(|name| name.words.start < *from || is_its_own(name)));
     let can_refuse = matches!(act, None | Some(Act::Refuse | Act::Statement)) || (act == Some(Act::Question) && better_price.is_some());
-    if seen.line.side != Side::Them || !can_refuse || rules::is_a_limit(seen, fact) {
+    if !can_refuse || rules::is_a_limit(seen, fact) {
         return None;
     }
     let is_a_no = act == Some(Act::Refuse);

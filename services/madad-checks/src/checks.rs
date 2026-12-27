@@ -459,7 +459,10 @@ impl Checks {
             let seen = &mut self.known.lines[at];
             let is_late = matches!(seen.look, Looked::Slow);
             seen.look = match fitting {
-                Some(fitting) => Looked::Fits(fitting),
+                Some(fitting) => {
+                    seen.bytes += fitting.bytes();
+                    Looked::Fits(Box::new(fitting))
+                }
                 // What the line said without a model does not hang on the answer.
                 None if is_late => Looked::Late,
                 None => Looked::Lies,

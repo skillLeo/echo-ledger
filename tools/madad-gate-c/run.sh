@@ -12,6 +12,8 @@
 # GATE_WRITES=cards  with the sentence of the model at each card. yes: and with "Help me" behind the last line, which people do not have today
 # GATE_ROWS="a b"    only these rows, in this order
 # GATE_LANES=4       so many talks at the same moment
+# GATE_MODEL=haiku-5.5-thinks  another model takes the first look (the names stand in tests/real/mod.rs)
+# GATE_DARES=yes     the first look without "when you are not sure, take none"
 #
 # The key comes in MADAD_CLAUDE_TEST_KEY. It is taken out of the environment before anything else starts and goes to the program
 # through a pipe. Without a key only the answers that are already in the file are counted, and nothing is asked or paid.

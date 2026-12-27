@@ -242,7 +242,7 @@ impl Known {
         match std::mem::replace(&mut self.lines[at].look, Looked::NotAsked) {
             Looked::Fits(fitting) => {
                 let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, count));
-                self.lines[at].look = Looked::Answer(answer);
+                self.lines[at].look = Looked::Answer(Box::new(answer));
             }
             look => self.lines[at].look = look,
         }
