@@ -15,7 +15,7 @@ require_once __DIR__.'/Support/two_language_lines.php';
 
 it('finds every planted difference in 500 lines and holds back no right one', function (string $first, string $second) {
     $dice = new Randomizer(new Xoshiro256StarStar(20270105));
-    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited', 'within', 'often', 'refund'];
+    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited', 'within', 'often', 'refund', 'times'];
     [$held, $missed, $planted] = [[], [], array_fill_keys(PLANTED, 0)];
     for ($i = 0; $i < 500; $i++) {
         $line = lineOfPage($dice, $kinds[$i % count($kinds)]);
@@ -95,6 +95,44 @@ it('tells every meaning of a group from every other one, in all three languages'
         'unlimited' => ['en' => 'Unlimited changes', 'ar' => 'تعديلات غير محدودة', 'ur' => 'لامحدود تبدیلیاں'],
         'limited' => ['en' => 'Limited changes', 'ar' => 'تعديلات محدودة', 'ur' => 'محدود تبدیلیاں'],
     ]],
+    'how many times' => [[
+        'once' => ['en' => 'Cleaning once a week', 'ar' => 'التنظيف مرة في الأسبوع', 'ur' => 'ہفتے میں ایک بار صفائی'],
+        'twice' => ['en' => 'Cleaning twice a week', 'ar' => 'التنظيف مرتين في الأسبوع', 'ur' => 'ہفتے میں دو بار صفائی'],
+        'three times' => ['en' => 'Cleaning three times a week', 'ar' => 'التنظيف ثلاث مرات في الأسبوع', 'ur' => 'ہفتے میں تین بار صفائی'],
+    ]],
+    'a count in words' => [[
+        'one' => ['en' => 'One photo', 'ar' => 'صورة واحدة', 'ur' => 'ایک تصویر'],
+        'two' => ['en' => 'Two photos', 'ar' => 'صورتان', 'ur' => 'دو تصاویر'],
+        'three' => ['en' => 'Three photos', 'ar' => 'ثلاث صور', 'ur' => 'تین تصاویر'],
+        'four' => ['en' => 'Four photos', 'ar' => 'أربع صور', 'ur' => 'چار تصاویر'],
+        'five' => ['en' => 'Five photos', 'ar' => 'خمس صور', 'ur' => 'پانچ تصاویر'],
+        'six' => ['en' => 'Six photos', 'ar' => 'ست صور', 'ur' => 'چھ تصاویر'],
+        'seven' => ['en' => 'Seven photos', 'ar' => 'سبع صور', 'ur' => 'سات تصاویر'],
+        'eight' => ['en' => 'Eight photos', 'ar' => 'ثماني صور', 'ur' => 'آٹھ تصاویر'],
+        'nine' => ['en' => 'Nine photos', 'ar' => 'تسع صور', 'ur' => 'نو تصاویر'],
+        'ten' => ['en' => 'Ten photos', 'ar' => 'عشر صور', 'ur' => 'دس تصاویر'],
+        'eleven' => ['en' => 'Eleven photos', 'ar' => 'إحدى عشرة صورة', 'ur' => 'گیارہ تصاویر'],
+        'twelve' => ['en' => 'Twelve photos', 'ar' => 'اثنتا عشرة صورة', 'ur' => 'بارہ تصاویر'],
+        'twenty' => ['en' => 'Twenty photos', 'ar' => 'عشرون صورة', 'ur' => 'بیس تصاویر'],
+        'a hundred' => ['en' => 'One hundred photos', 'ar' => 'مئة صورة', 'ur' => 'ایک سو تصاویر'],
+        'a thousand' => ['en' => 'One thousand photos', 'ar' => 'ألف صورة', 'ur' => 'ایک ہزار تصاویر'],
+        'two hundred' => ['en' => 'Two hundred photos', 'ar' => 'مئتا صورة', 'ur' => 'دو سو تصاویر'],
+    ]],
+    'one thing and more of another' => [[
+        'one and two' => ['en' => 'One page and two photos', 'ar' => 'صفحة واحدة وصورتان', 'ur' => 'ایک صفحہ اور دو تصاویر'],
+        'two and one' => ['en' => 'Two pages and one photo', 'ar' => 'صفحتان وصورة واحدة', 'ur' => 'دو صفحے اور ایک تصویر'],
+        'one and three' => ['en' => 'One page and 3 photos', 'ar' => 'صفحة واحدة و3 صور', 'ur' => 'ایک صفحہ اور 3 تصاویر'],
+        'two and three' => ['en' => 'Two pages and 3 photos', 'ar' => 'صفحتان و3 صور', 'ur' => 'دو صفحے اور 3 تصاویر'],
+        'three and two' => ['en' => '3 pages and two photos', 'ar' => '3 صفحات وصورتان', 'ur' => '3 صفحے اور دو تصاویر'],
+    ]],
+    'who does it' => [[
+        'we' => ['en' => 'We pay the delivery', 'ar' => 'نحن ندفع التوصيل', 'ur' => 'ہم ڈیلیوری کی ادائیگی کریں گے'],
+        'you' => ['en' => 'You pay the delivery', 'ar' => 'أنتم تدفعون التوصيل', 'ur' => 'آپ ڈیلیوری کی ادائیگی کریں گے'],
+    ]],
+    'a part of the day' => [[
+        'morning' => ['en' => 'Ready on Friday morning', 'ar' => 'جاهز يوم الجمعة صباحًا', 'ur' => 'جمعہ کی صبح تیار'],
+        'evening' => ['en' => 'Ready on Friday evening', 'ar' => 'جاهز يوم الجمعة مساءً', 'ur' => 'جمعہ کی شام تیار'],
+    ]],
     'yes and no' => [[
         'in' => ['en' => 'Hosting is included', 'ar' => 'الاستضافة مشمولة', 'ur' => 'ہوسٹنگ شامل ہے'],
         'not in' => ['en' => 'Hosting is not included', 'ar' => 'الاستضافة غير مشمولة', 'ur' => 'ہوسٹنگ شامل نہیں'],
@@ -102,6 +140,30 @@ it('tells every meaning of a group from every other one, in all three languages'
         'in if' => ['en' => 'Hosting is included if we agree', 'ar' => 'الاستضافة مشمولة إذا اتفقنا', 'ur' => 'اگر ہم متفق ہوں تو ہوسٹنگ شامل ہے'],
     ]],
 ]);
+
+it('takes these lines for the same, though a word of them can mean something else', function (string $en, string $lang, string $other) {
+    expect(TwoLanguages::differ($en, 'en', $other, $lang))->toBe([])->and(TwoLanguages::differ($other, $lang, $en, 'en'))->toBe([]);
+})->with([
+    'a word that ends like two' => ['Delivery to Pakistan', 'ar', 'التوصيل إلى باكستان'],
+    'many boxes that end like two' => ['The closed boxes go back', 'ar', 'ترجع الكراتين المسكرة'],
+    'a warranty that ends like two' => ['Warranty of the handles. 1 year', 'ar', 'ضمان المقابض. سنة'],
+    'the other one' => ['The new shop, not the old one', 'ar', 'المحل الجديد، مو القديم'],
+    'once a week in one word' => ['Cleaning once a week', 'ar', 'تنظيف أسبوعي'],
+    'both sides' => ['Both sign the paper', 'ar', 'يوقع الطرفان على الورقة'],
+    'a "give" that is written like two' => ['Send the logo', 'ur', 'لوگو بھیج دو'],
+    'from afar' => ['Online meeting', 'ar', 'اجتماع عن بعد'],
+    'later' => ['Send the files later', 'ar', 'إرسال الملفات لاحقًا'],
+    'after that' => ['Send the files afterwards', 'ar', 'إرسال الملفات بعد ذلك'],
+    'before and after' => ['Before and after photos', 'ur', 'پہلے اور بعد کی تصاویر'],
+    'to you, from us' => ['We will send the files', 'ur', 'آپ کو فائلیں بھیجیں گے'],
+    'by an hour' => ['By 5 pm', 'ar', 'قبل الساعة 5 مساءً'],
+]);
+
+it('sees a before that only one language has, also beside an end that both have', function () {
+    expect(TwoLanguages::differ('Pay before delivery, by 5 pm', 'en', 'الدفع قبل التسليم، حتى الساعة 5 مساءً', 'ar'))->toBe([])
+        ->and(TwoLanguages::differ('Pay before delivery, by 5 pm', 'en', 'الدفع عند التسليم، حتى الساعة 5 مساءً', 'ar'))->toBe(['limit'])
+        ->and(TwoLanguages::differ('Pay before delivery, up to 5 changes', 'en', 'الدفع عند التسليم، حتى 5 تعديلات', 'ar'))->toBe(['limit']);
+});
 
 it('holds back who does something when nobody knows the word, and never a thing or a client', function () {
     // It could be a name, so the owner looks at it. No list of all trades: a name that is lost would be worse.

@@ -42,9 +42,9 @@ final class Bounds
 
     /** Before, after and within, wherever they stand and whatever is counted: "after a week", "before delivery". An Urdu پہلے alone is also "first". */
     private const SIDES = [
-        'en' => ['/\b(?:before|prior to|ahead of)\b/ui', '/\b(?:after|later)\b/ui', '/\b(?:within|during|inside of)\b|\bin\s+(?:the\s+next\s+)?(?:\p{Nd}+|an?|one|two|three|few)\s+(?:hour|day|week|month|year)s?\b/ui'],
-        'ar' => ['/(?<!\p{L})[وف]?قبل(?:ها?|هم)?(?!\p{L})/u', '/(?<!\p{L})[وف]?بعد(?:ها?|هم|ين)?(?!\p{L})/u', '/(?<!\p{L})[وف]?(?:خلال|غضون|ظرف|ضمن|أثناء)(?!\p{L})|(?<!\p{L})في\s+(?:\p{Nd}+\s+(?:ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|شهور|[أا]شهر|سن)|(?:ساعة|[أا]سبوع|شهر|سنة|يومين|ساعتين|[أا]سبوعين|شهرين|سنتين)(?!\p{L}))/u'],
-        'ur' => ['/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|ہفتہ|مہینے|مہینہ|ماہ|سال)\s+(?:پہلے|قبل)(?!\p{L})/u', '/(?<!\p{L})بعد(?!\p{L})/u', '/(?<!\p{L})(?:اندر|دوران)(?!\p{L})|(?<!\p{L})(?:\p{Nd}+|ایک|دو|تین)\s+(?:گھنٹ|دن|ہفت|مہین|ماہ|سال)\p{L}*\s+میں(?!\p{L})(?!\s+\p{Nd})/u'],
+        'en' => ['/\b(?:before|prior to|ahead of)\b/ui', '/\bafter\b(?!\s+that\b)|\bnot\s+later\b(?!\s+than)|\b(?:hour|day|week|month|year)s?\s+later\b/ui', '/\b(?:within|during|inside of)\b|\bin\s+(?:the\s+next\s+)?(?:\p{Nd}+|an?|one|two|three|few)\s+(?:hour|day|week|month|year)s?\b/ui'],
+        'ar' => ['/(?<!\p{L})[وف]?قبل(?:ها?|هم)?(?!\p{L})/u', '/(?<!\p{L})(?<!عن )[وف]?بعد(?:ها?|هم)?(?!\p{L})(?!\s+ذلك)/u', '/(?<!\p{L})[وف]?(?:خلال|غضون|ظرف|ضمن|أثناء)(?!\p{L})|(?<!\p{L})في\s+(?:\p{Nd}+\s+(?:ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|شهور|[أا]شهر|سن)|(?:ساعة|[أا]سبوع|شهر|سنة|يومين|ساعتين|[أا]سبوعين|شهرين|سنتين)(?!\p{L}))/u'],
+        'ur' => ['/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|ہفتہ|مہینے|مہینہ|ماہ|سال)\s+(?:پہلے|قبل)(?!\p{L})|(?<!\p{L})پہلے\s+اور\s+بعد(?!\p{L})/u', '/(?<!\p{L})(?<!اس کے )بعد(?!\p{L})/u', '/(?<!\p{L})(?:اندر|دوران)(?!\p{L})|(?<!\p{L})(?:\p{Nd}+|ایک|دو|تین)\s+(?:گھنٹ|دن|ہفت|مہین|ماہ|سال)\p{L}*\s+میں(?!\p{L})(?!\s+\p{Nd})/u'],
     ];
 
     private const LEAST = ['en' => '/\b(?:at least|minimum|min|more than|over(?=\s*\p{Nd})|or more|(?:start(?:s|ing)?|from) (?:from|at)(?=\s*(?:\p{L}+\s*)?\p{Nd}))(?!\p{L})/ui',
@@ -63,9 +63,24 @@ final class Bounds
         $isStart = preg_match(self::STARTS, $first."\n".$second) === 1;
         [$bounds, $itsBounds] = [self::of($one, $first, $firstLang, $isStart), self::of($other, $second, $secondLang, $isStart)];
         // "By 5 pm" is "قبل الساعة 5" too: both set the same end.
-        $isEnd = $bounds === $itsBounds && in_array('most', $bounds, true);
+        $isEnd = $bounds === $itsBounds && in_array('most', $bounds, true) && ! self::isBefore($first, $firstLang) && ! self::isBefore($second, $secondLang);
 
         return $sides[1] !== $others[1] || $sides[2] !== $others[2] || ($sides[0] !== $others[0] && ! $isEnd) || (count($one) === count($other) && $bounds !== $itsBounds);
+    }
+
+    /** Whether it says before of something else than its hours and days. */
+    private static function isBefore(string $text, string $lang): bool
+    {
+        [$to, $beside] = [self::TO[$lang] ?? self::TO['en'], self::BESIDE[$lang] ?? self::BESIDE['en']];
+        $cut = static fn (string $part): string => (string) preg_replace($to, ' ', (string) preg_replace($beside, '', $part, 1), 1);
+        foreach (array_reverse(self::facts($text, $lang)) as $fact) {
+            if (in_array($fact->kind, self::DAYS, true)) {
+                [$before, $behind] = [mb_substr($text, 0, $fact->start), mb_substr($text, $fact->end)];
+                $text = $lang === 'ur' ? $before.' … '.$cut($behind) : $cut($before).' … '.$behind;
+            }
+        }
+
+        return self::sides($text, $lang)[0];
     }
 
     /** @return list<bool> whether a text says before, after and within */

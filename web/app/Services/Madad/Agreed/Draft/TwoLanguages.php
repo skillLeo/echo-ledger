@@ -48,6 +48,12 @@ final class TwoLanguages
     /** "Unlimited changes" and "no changes" have one "not" each. As [plain] leaves the words. */
     private const UNLIMITED = '/\b(?:not limited|no limits?|without (?:a )?limits?|limitless)\b|(?<!\p{L})(?:(?:غير|لا|بدون)\s+(?:ال)?محدود|نہیں\s+(?:محدود|لی?می?ٹڈ)|(?:حد|لمٹ) کے بغیر)/ui';
 
+    private const PARTS_OF_DAY = [
+        'en' => ['/\bmornings?\b/ui', '/\b(?:evenings?|nights?|tonight)\b/ui'],
+        'ar' => ['/(?<!\p{L})[وبف]?(?:ال)?(?:صباح|صبح)(?:ًا|اً|ا)?(?!\p{L})/u', '/(?<!\p{L})[وبف]?(?:ال)?(?:مساء|ليل|ليلة)(?:ً|ًا|اً|ا)?(?!\p{L})/u'],
+        'ur' => ['/(?<!\p{L})صبح(?!\p{L})/u', '/(?<!\p{L})(?:شام|رات)(?!\p{L})/u'],
+    ];
+
     private const ONLY = ['en' => '/\b(?:only|solely)\b/i', 'ar' => '/(?<!\p{L})(?:فقط|حصرًا|حصرا)(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:صرف|فقط|محض)(?!\p{L})/u'];
 
     /** These can say "only", and "but" or "now" as well. */
@@ -164,6 +170,16 @@ final class TwoLanguages
         if (preg_match(self::UNLIMITED, $first) !== preg_match(self::UNLIMITED, $second)) {
             $different[] = 'limit';
         }
+        if (OneOrTwo::differ($first, $firstLang, $second, $secondLang)) {
+            $different[] = 'number';
+        }
+        if (WeOrYou::differ($first, $firstLang, $second, $secondLang)) {
+            $different[] = 'who';
+        }
+        [$part, $otherPart] = [self::partOfDay($first, $firstLang), self::partOfDay($second, $secondLang)];
+        if ($part !== null && $otherPart !== null && $part !== $otherPart) {
+            $different[] = 'time';
+        }
         if (HowOften::isOtherLength($first, $firstLang, $second, $secondLang)) {
             $different[] = 'duration';
         }
@@ -241,6 +257,14 @@ final class TwoLanguages
 
         // Where the two is not found for sure, nobody knows what it counts.
         return count($pairs) !== 1 || ($pairs[0]->start < $here[0]->start) !== ($two === 0);
+    }
+
+    /** @return 'morning'|'evening'|null null: it says neither, or both */
+    private static function partOfDay(string $text, string $lang): ?string
+    {
+        $is = array_map(static fn (string $words): bool => preg_match($words, $text) === 1, self::PARTS_OF_DAY[$lang] ?? self::PARTS_OF_DAY['en']);
+
+        return $is[0] === $is[1] ? null : ($is[0] ? 'morning' : 'evening');
     }
 
     /** How often a text turns something round. "No logo and no hosting" that became "no logo, and hosting" lost one of two. */
