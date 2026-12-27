@@ -294,7 +294,8 @@ class Mai(OpenAI):
 
 
 class Munsit(Engine):
-    """Arabic only. A turn ends after 800 ms of silence, as its page has it."""
+    """Arabic only. A turn ends after 800 ms of silence, as its page has it. choice: "two" hears Arabic alone with the model for Arabic with English too, and
+    names Arabic as the main language: the model that its page has for Arabic alone left out letters in the middle of words."""
     key, usd, url, talks = "MUNSIT_API_KEY", 0.30, "wss://api.munsit.com/api/v1/listen", ("ar", "ar-en")
 
     def headers(self, key: str) -> dict[str, str]:
@@ -302,10 +303,10 @@ class Munsit(Engine):
 
     @property
     def model(self) -> str:
-        return "munsit-en-ar" if self.talk == "ar-en" else "munsit"
+        return "munsit-en-ar" if self.talk == "ar-en" or self.choice == "two" else "munsit"
 
     def query(self) -> str:
-        return urlencode({"encoding": "linear16", "sample_rate": 16000, "model": self.model, "interim_results": "true"})
+        return urlencode({"encoding": "linear16", "sample_rate": 16000, "model": self.model, "interim_results": "true", **({"language": "ar"} if self.choice == "two" and self.talk == "ar" else {})})
 
     def end(self) -> list[str]:
         return [json.dumps({"type": "CloseStream"})]
@@ -592,7 +593,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
-    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
+    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs, Microsoft and Munsit: see their settings above")
     ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--streams", type=int, default=0, help="at most so many calls side by side, when somebody else needs the rest of the account; never more than usual")

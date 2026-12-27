@@ -99,6 +99,12 @@ class Live(unittest.TestCase):
             self.assertEqual((asked["model_id"], asked["language_code"], asked["include_timestamps"]), ("scribe_v3_live", talk.split("-")[0], "true"))
             self.assertEqual({k: v for k, v in asked.items() if k in ("secondary_languages", "multilang_mode")}, more)
 
+    def test_munsit_can_hear_arabic_alone_with_its_model_for_both(self):
+        ask = lambda talk, choice="": {k: v for k, v in live.parse(live.Munsit(talk, choice).query()).items() if k in ("model", "language")}
+        self.assertEqual(ask("ar"), {"model": "munsit"})
+        self.assertEqual(ask("ar", "two"), {"model": "munsit-en-ar", "language": "ar"})
+        self.assertEqual((ask("ar-en"), ask("ar-en", "two")), ({"model": "munsit-en-ar"}, {"model": "munsit-en-ar"}))
+
     def test_elevenlabs_times_may_count_from_the_line(self):
         call, server = self.call(), Pretend("scribe_by_line", LINES)
         self.assertEqual(self.run_("scribe-live", server, speed=FAST)[0], 0)
