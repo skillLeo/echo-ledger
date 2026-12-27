@@ -10,9 +10,9 @@
 // program itself is stopped, the Mac has to be muted, and macOS asks the person for the two permissions.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { allow } from "./permissions-mac.mjs";
 import { sleep } from "./smoke.mjs";
 import { throughTap } from "./verdict.mjs";
 
@@ -51,14 +51,7 @@ if (github) {
   const requirement = run("sh", ["-c", 'codesign -d -r- "$1" 2>&1', "sh", app]).match(/designated => (.*)/)?.[1];
   const blob = join(out, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement });
-  const csreq = readFileSync(blob).toString("hex");
-  for (const service of ["kTCCServiceMicrophone", "kTCCServiceAudioCapture"]) {
-    const sql = `INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('${service}', '${IDENTIFIER}', 0, 2, 2, 1, X'${csreq}', 0)`;
-    run("sqlite3", [join(homedir(), "Library", "Application Support", "com.apple.TCC", "TCC.db"), sql]);
-    run("sudo", ["-n", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", sql]);
-  }
-  attempt("killall", ["tccd"]);
-  attempt("sudo", ["-n", "killall", "tccd"]);
+  allow(IDENTIFIER, readFileSync(blob).toString("hex"));
 }
 
 const tone = join(out, "tone.wav");

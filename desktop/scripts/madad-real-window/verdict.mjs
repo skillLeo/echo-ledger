@@ -189,6 +189,48 @@ export function full({ mic, system, reference, load, each = 2, ranks = { app: "n
   return lost ? failed(words) : passed(words);
 }
 
+/** The other side is there again this soon after the microphone is. */
+const BACK_MS = 1_000;
+/** A moment by the clock and its place in a growing file differ by less than this. */
+const PLACE_MS = 500;
+/** The microphone may lose what a stop took, and this: a block at each end of it. */
+const STOP_ENDS_MS = 60;
+
+/**
+ * A real recording of a steady tone in which the Mac's sound service stood still some times. `stops`: `at` where one began in the
+ * files, in samples, `ms` until it was over, `stood` for how long the service really stood in it, `times` how often. Both sides
+ * lose the stop itself. Then the other side has to be whole within a second after the microphone is, and stay it, and the microphone
+ * may miss no more than the stop. `failures`: what the recording's own script found, its length above all. `log`: the app's new taps.
+ */
+export function afterStops({ mic, system, stops, log = [], failures = [] }) {
+  if (!stops.length) return unmeasured("the sound service was never stopped");
+  const samples = (ms) => (ms * RATE) / 1000;
+  const ms = (long) => Math.round((long * 1000) / RATE);
+  const part = (side, from, to) => side.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
+  const first = [stops[0].at - samples(20_000), stops[0].at - samples(PLACE_MS)];
+  const before = [mic, system].map((side) => holes(side, ...first));
+  if (before.some(({ heard }) => !heard)) return unmeasured("there was no tone to record before the first stop");
+  const peaks = [mic, system].map((side) => part(side, ...first).reduce((most, one) => Math.max(most, Math.abs(one)), 0));
+  const seen = stops.map(({ at, stood, times = 1 }, i) => {
+    const from = at - samples(PLACE_MS);
+    const to = i + 1 < stops.length ? stops[i + 1].at - samples(PLACE_MS) : Math.min(mic.length, system.length);
+    const [ours, theirs] = [mic, system].map((side, which) => gaps(part(side, from, to), peaks[which]));
+    const end = (some) => (some.length ? some.at(-1).at + some.at(-1).long : 0);
+    return {
+      stood: Math.round(stood),
+      lost: ms(ours.reduce((sum, { long }) => sum + long, 0)),
+      may: stood + times * STOP_ENDS_MS,
+      back: Math.max(0, ms(end(theirs) - end(ours))),
+      never: theirs.length > 0 && end(theirs) >= to - from - samples(50),
+      reached: ours.some(({ long }) => long >= samples(20))
+    };
+  });
+  const words = `${seen.map((one) => `${one.stood} ms: the other side ${one.never ? "never came back" : `back ${one.back} ms after the microphone`}, which lost ${one.lost} ms`).join("; ")}. Before the stops: microphone ${before[0].holes} holes, the other side ${before[1].holes}. The app's log: ${log.length ? log.join(" / ") : "no line about a new tap"}${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
+  if (seen.some(({ never, back, lost, may }) => never || back > BACK_MS || lost > may) || before.some((one) => one.holes) || failures.length) return failed(words);
+  // A stop that is in no file proves nothing about the app.
+  return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
+}
+
 /** How late the sound comes into a file that grows, from looks at it ([time, bytes]) and the time it was made: usually, at most, and the
  *  longest wait between two pieces. The file begins a little before its first sound, so it is right to a few tenths of a second and only
  *  good to compare two builds of the app. */

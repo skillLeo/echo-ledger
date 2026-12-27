@@ -30,6 +30,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { allow } from "./madad-real-window/permissions-mac.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
@@ -229,16 +230,7 @@ try {
   if (!requirement) throw new Error("The app has no designated requirement (codesign -d -r-).");
   const blob = join(work, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement, stdio: ["pipe", "pipe", "pipe"] });
-  const csreq = readFileSync(blob).toString("hex");
-  const userDb = join(homedir(), "Library", "Application Support", "com.apple.TCC", "TCC.db");
-  const systemDb = "/Library/Application Support/com.apple.TCC/TCC.db";
-  for (const service of ["kTCCServiceMicrophone", "kTCCServiceAudioCapture"]) {
-    const sql = `INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('${service}', '${identifier}', 0, 2, 2, 1, X'${csreq}', 0)`;
-    run("sqlite3", [userDb, sql]);
-    run("sudo", ["-n", "sqlite3", systemDb, sql]);
-  }
-  tryRun("killall", ["tccd"]);
-  tryRun("sudo", ["-n", "killall", "tccd"]);
+  allow(identifier, readFileSync(blob).toString("hex"));
   say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
 
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------

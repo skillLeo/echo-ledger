@@ -9,6 +9,8 @@
 // - full     test 12, and only when it is asked for: a steady tone is recorded, first with the computer free and then for
 //            two minutes with every processor full, and what is missing in it is counted on each side
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
+// - stops    only when it is asked for, on a Mac: a steady tone is recorded while the Mac's sound service stands still some times, for
+//            60 ms to 4 s and twice within a second; the other side has to be back within a second, and the microphone loses no more than the stop
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
@@ -20,12 +22,12 @@
 // Made-up sound only. It changes the machine's sound, sign-in and permissions, so it runs on a machine of GitHub's and nowhere
 // else. Plain Node, no packages.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants, cpus, getPriority, release, setPriority, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
+import { afterStops, arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -127,7 +129,42 @@ async function measured() {
   return full({ mic, system, reference, load: taken, each: load.each, ranks, wanted: words(load.app), late, log });
 }
 
+/** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
+const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null };
+async function halt(times, recording) {
+  const pids = [["-x", "coreaudiod"], ["-f", "Core-Audio-Driver-Service"]].flatMap((which) => run("pgrep", which).split("\n")).join(",");
+  // The moment and the length of the file belong together: they say where in the files a stop is.
+  halts.from ??= { at: Date.now(), bytes: statSync(join(recording, "mic.wav")).size };
+  const at = Date.now();
+  let stood = 0;
+  for (const [i, ms] of times.entries()) {
+    if (i) await sleep(halts.between);
+    stood += JSON.parse(run("sudo", ["-n", halts.program, "--stop", String(ms), pids])).stopped;
+  }
+  halts.done.push({ at, ms: Date.now() - at, stood, times: times.length });
+}
+function halted(summary) {
+  if (!halts.files) return { result: "not measured", words: "the recording could not be read while it ran" };
+  const stops = halts.done.map((one) => ({ ...one, at: (halts.from.bytes - 44) / 2 + (one.at - halts.from.at) * 16 }));
+  const log = readFileSync(join(out, "stops", "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|opening the stream again/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
+  const [mic, system] = halts.files;
+  const where = (side) => places(side, stops[0].at - 16_000, side.length);
+  writeFileSync(join(out, "stops-counted.json"), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), log }));
+  return afterStops({ mic, system, stops, log, failures: summary ? summary.failures : ["its own script ended without a summary"] });
+}
+
 const tests = {
+  stops: {
+    minutes: 5,
+    steady: true,
+    signedIn: () => { if (!mac) throw new Error("only on a Mac"); run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", halts.program]); },
+    // The app waits 2, 2, 10 and then 30 s from one new tap to the next: with more time between them each stop has its own.
+    events: [
+      ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
+      [240, "the sound is read", ({ recording }) => { halts.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
+    ],
+    verdict: halted
+  },
   full: {
     minutes: 4,
     steady: true,
@@ -295,7 +332,7 @@ async function record(name, built = NEW, kept = name) {
       while (running && now() < startedAt + seconds * 1000) await sleep(50);
       if (!running) return;
       try {
-        act({ app, get server() { return standIn(); }, recording: said.match(/Recording in (.+)/)[1].trim() });
+        await act({ app, get server() { return standIn(); }, recording: said.match(/Recording in (.+)/)[1].trim() });
         done.push({ what, at: now() });
         console.log(`>>> ${what}, ${Math.round((now() - startedAt) / 1000)} s after the recording started`);
       } catch (error) {
@@ -314,7 +351,7 @@ async function record(name, built = NEW, kept = name) {
   writeFileSync(join(out, `${kept}.json`), JSON.stringify({ startedAt, endedAt, app, calls, done, notes, seen, summary }));
   if (kept !== name) return { summary, seen, startedAt, endedAt, folder };
   if (test.verdict) {
-    const result = await test.verdict();
+    const result = await test.verdict(summary);
     return { ...result, words: result.words + (notes.length ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
   }
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });

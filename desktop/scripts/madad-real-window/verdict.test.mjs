@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -117,6 +118,45 @@ test("full: what is missing in a steady tone is counted, and only a full compute
     assert.equal(result.result, "not measured");
     assert.match(result.words, why);
   }
+});
+
+test("stops: the other side has to be back within a second, and the microphone loses only the stop", () => {
+  const RATE = 16_000;
+  const quiet = (samples, second, ms) => samples.fill(0, second * RATE, second * RATE + ms * 16);
+  const stops = [{ at: 25 * RATE, ms: 301, stood: 301 }, { at: 40 * RATE, ms: 1_002, stood: 602, times: 2 }];
+  // The first stop is one, the second one two of 300 ms with 400 ms between them. In the files they stand 200 ms later than the clock says.
+  const recording = ({ mic = [[25.2, 300], [40.2, 300], [40.9, 300]], system = [[25.2, 800], [40.2, 1_600]], chopped = false } = {}) => {
+    const [ours, theirs] = [0, 1].map(() => Int16Array.from({ length: 60 * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE)));
+    for (const [second, ms] of mic) quiet(ours, second, ms);
+    for (const [second, ms] of system) quiet(theirs, second, ms);
+    // As on macOS 26: of every 512 frames about 49 have sound, to the end.
+    if (chopped) for (let at = 41 * RATE; at < theirs.length; at += 171) theirs.fill(0, at, at + 154);
+    return { mic: ours, system: theirs, stops, log: ["the system's sound had stood still for 301 ms; a new tap and device took over after 120 ms"] };
+  };
+  const judged = (how) => afterStops(recording(how));
+  assert.equal(judged().result, "passed", judged().words);
+  assert.match(judged().words, /^301 ms: the other side back 500 ms after the microphone, which lost 300 ms; 602 ms: the other side back 600 ms after the microphone, which lost 600 ms\./);
+  assert.equal(judged({ system: [[25.2, 300], [40.2, 300], [40.9, 300]] }).result, "passed", "a Mac on which nothing breaks");
+  assert.equal(judged({ chopped: true }).result, "FAILED", "chopped to the end");
+  assert.match(judged({ chopped: true }).words, /602 ms: the other side never came back/);
+  assert.equal(judged({ system: [[25.2, 800], [40.2, 20_000]] }).result, "FAILED", "silent to the end");
+  assert.equal(judged({ system: [[25.2, 1_400], [40.2, 1_600]] }).result, "FAILED", "back too late");
+  assert.equal(judged({ mic: [[25.2, 300], [30, 100], [40.2, 300], [40.9, 300]] }).result, "FAILED", "the microphone lost more than the stop, at the change-over for example");
+  assert.equal(judged({ mic: [[25.2, 300]], system: [[25.2, 800]] }).result, "not measured", "the second one is in no file");
+  assert.equal(afterStops({ ...recording(), failures: ["The recording says it is 299 s long; it recorded for 305 s."] }).result, "FAILED", "a wrong length");
+  assert.equal(afterStops({ ...recording(), stops: [] }).result, "not measured");
+  assert.equal(afterStops({ ...recording(), mic: new Int16Array(60 * RATE) }).result, "not measured", "no tone");
+  const broken = recording();
+  quiet(broken.system, 10, 50);
+  assert.equal(afterStops(broken).result, "FAILED", "a hole before any stop is one too");
+});
+
+test("the file with a person's answers: the only one, or the one macOS has open", () => {
+  assert.equal(theOne(["/a/TCC.db"], []), "/a/TCC.db");
+  assert.equal(theOne(["/a/TCC.db", "/b/TCC.db"], ["/x", "/b/TCC.db"]), "/b/TCC.db");
+  assert.throws(() => theOne([], ["/x"]), /0 files/);
+  assert.throws(() => theOne(["/a/TCC.db", "/b/TCC.db"], []), /2 files .* 0 of them/);
+  assert.throws(() => allow("com.echoledger.taplook", "fade"), /only written on a machine of GitHub's/);
 });
 
 test("full: how late the sound comes, and what the app says about its priority, stand beside the holes", () => {
