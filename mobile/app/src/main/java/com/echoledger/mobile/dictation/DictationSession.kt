@@ -199,7 +199,7 @@ class DictationSession(
 
     @Volatile private var stopRequested = false
 
-    /** The keyboard was closed: nothing is said any more, and words that waited for a stream are not typed. */
+    /** The keyboard was closed: nothing is said or typed any more (another field may have the cursor). */
     @Volatile private var closed = false
 
     /** The engine refused this dictation as busy, and no stream has started since. */
@@ -493,8 +493,9 @@ class DictationSession(
         )
         if (insert && text.isNotBlank()) {
             DictationHistory.of(context).add(Instant.now().toString(), text)
-            // Closed while the words waited: another field may have the cursor now, so they stay in the history only.
-            if (!late || !closed) withContext(Dispatchers.Main) { onText(text) }
+            // Closed since the person let go: another app's field may have the cursor now, so the words stay in the
+            // history only. Asked on the main thread, where the keyboard closes.
+            withContext(Dispatchers.Main) { if (!closed) onText(text) }
         }
         val why = when {
             closed -> null

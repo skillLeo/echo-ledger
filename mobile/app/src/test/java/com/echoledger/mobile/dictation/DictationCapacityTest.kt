@@ -404,6 +404,24 @@ class DictationCapacityTest : AppTest() {
     }
 
     @Test
+    fun `the keyboard closed right after letting go types nothing into another field, the words stay in the history`() {
+        providerGives(hearingAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("some sound") { session.line().startsWith("Listening") && session.ui.value.level > 0f }
+        session.finish()
+        pumpUntil("it to finish") { session.ui.value.phase == DictationPhase.Finishing }
+        session.cancel()
+        pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
+
+        assertEquals(emptyList<String>(), typed)
+        val kept = DictationHistory.of(app).all().map { it.text }
+        assertTrue("$kept", kept.single().contains("Send the invoice"))
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
     fun `a refused key is said while the person speaks and stays after letting go`() {
         providerGives(refusingAssemblyAi("Unauthorized Connection: Invalid API key", AtomicBoolean()))
         val session = dictation(waitMs = 50)
