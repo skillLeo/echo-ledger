@@ -281,6 +281,101 @@ class DictationCapacityTest : AppTest() {
         assertEquals(emptyMap<String, Any>(), com.echoledger.mobile.net.StreamingCheckpoints.of(app).all())
     }
 
+    /** AssemblyAI with room: it says [words] once the sound has ended, and keeps what it heard in [sound]. */
+    private fun hearing(sound: AtomicInteger, words: String?) = MockResponse.Builder().webSocketUpgrade(
+        object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s","expires_at":1790000000}""")
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                sound.addAndGet(bytes.size)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if ("Terminate" !in text) return
+                words?.let {
+                    webSocket.send("""{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"$it","words":[]}""")
+                }
+                webSocket.send("""{"type":"Termination","audio_duration_seconds":1,"session_duration_seconds":1}""")
+            }
+        }
+    ).build()
+
+    /** An engine that takes the stream and closes it with [code] and [reason] at once. */
+    private fun closing(code: Int, reason: String) = MockResponse.Builder().webSocketUpgrade(
+        object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.close(code, reason)
+            }
+        }
+    ).build()
+
+    /** A dictation at [engines], one after the other, each new start [wait] after the one before. */
+    private fun dictate(engines: List<MockResponse>, wait: Long, typed: MutableList<String>): DictationSession {
+        tone()
+        engines.forEach { provider.enqueue(it) }
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")))
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val session = DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(wait)) })
+        session.start()
+        pumpUntil("the first engine to be asked") { provider.requestCount >= 1 && session.ui.value.phase == DictationPhase.Listening }
+        return session
+    }
+
+    @Test
+    fun `a dictation let go while a full engine is waited for types its words a little later`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        val session = dictate(listOf(busyAssemblyAi(), hearing(sound, "Hello there.")), wait = 1_500, typed)
+        Thread.sleep(600)
+        session.finish()
+
+        pumpUntil("the words of the wait") { typed.isNotEmpty() }
+        assertTrue(typed.single(), typed.single().contains("Hello there"))
+        assertTrue("all that was said before the finger left: ${sound.get()} bytes", sound.get() >= 500 * 32)
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(null, session.ui.value.message)
+    }
+
+    @Test
+    fun `a dictation whose key is refused says so after the finger has left, never silence`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val session = dictate(listOf(closing(1008, "Unauthorized Connection: Invalid API key")), wait = 50, typed)
+        Thread.sleep(300)
+        session.finish()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(DictationTokens.UNAVAILABLE, session.ui.value.message)
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
+    fun `a dictation that lost its connection says so after the finger has left`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val session = dictate(listOf(closing(1011, "gone")), wait = 50, typed)
+        Thread.sleep(300)
+        session.finish()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(DictationTokens.UNAVAILABLE, session.ui.value.message)
+    }
+
+    @Test
+    fun `a dictation in which nobody spoke ends without a word, as always`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        val session = dictate(listOf(hearing(sound, null)), wait = 50, typed)
+        pumpUntil("the engine to hear") { sound.get() > 0 }
+        session.finish()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(null, session.ui.value.message)
+        assertEquals(emptyList<String>(), typed)
+    }
+
     private companion object {
         const val GRANT_1 = "01kxsamplegrant0000000000a"
     }
