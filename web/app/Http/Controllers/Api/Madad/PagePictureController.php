@@ -11,8 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * `GET /api/madad/projects/{project}/files/{file}/pages/{page}` (docs/MADAD_API.md): a page of a PDF as a person sees it, for
- * "Check this". Made for this answer only, for the person who added the file, and kept nowhere.
+ * `GET /api/madad/projects/{project}/files/{file}/pages/{page}` (docs/MADAD_API.md): a page of a PDF as a person sees it, or a
+ * photo of a paper as its page 1, for "Check this". Made for this answer only, for the person who added the file, and kept nowhere.
  */
 final class PagePictureController extends Controller
 {

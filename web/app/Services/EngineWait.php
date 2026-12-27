@@ -29,6 +29,9 @@ use Throwable;
  * Pacing (Groq's limits, any language and kind): an engine with no room right now is tried again when it has room.
  * That is never a failure; for Urdu and Auto it counts towards the same wait.
  *
+ * A person who waits for a page about their call does not wait for hours ([hurry]): `meta.route.most_minutes` is then the
+ * whole wait of that one transcript.
+ *
  * While a transcript waits, `meta.route.retry_at` / `retry_reason` say when and why; the scheduled run carries that
  * time, so a run queued by anyone else before it (stt:reconcile, a repeated upload) does nothing.
  */
@@ -140,7 +143,7 @@ final class EngineWait
         }
         $route = self::route($transcript);
         $since = self::since($route) ?? now();
-        $deadline = $this->deadline($since);
+        $deadline = $this->deadline($since, $route);
         if (! now()->lt($deadline)) {
             return false;
         }
@@ -166,7 +169,7 @@ final class EngineWait
         $at = now()->addSeconds(max(self::MIN_SECONDS, $seconds));
         if ($transcript->kind === TranscriptKind::Final && self::forUrdu($transcript)) {
             $since = self::since($route) ?? now();
-            $deadline = $this->deadline($since);
+            $deadline = $this->deadline($since, $route);
             if (! now()->lt($deadline)) {
                 return false;
             }
@@ -174,6 +177,24 @@ final class EngineWait
             $route['wait_started_at'] = $since->toAtomString();
         }
         $this->schedule($transcript, $at, self::RATE_LIMITED, $route);
+
+        return true;
+    }
+
+    /**
+     * Somebody waits for the words of this call now. Once it has waited [$minutes] for its engine, that engine is tried one last
+     * time at once, and when it still does not answer the next one takes the call as a backup, as it does today when the hours
+     * are over. Nothing happens to a transcript that is being written, that is done, or that waits a shorter time.
+     */
+    public function hurry(Transcript $transcript, int $minutes): bool
+    {
+        $route = self::route($transcript);
+        $since = self::since($route);
+        if ($transcript->kind !== TranscriptKind::Final || $transcript->status !== TranscriptStatus::Pending || ! self::forUrdu($transcript) || self::binned($transcript)
+            || ! isset($route['retry_at']) || isset($route['most_minutes']) || $since === null || now()->lt($since->copy()->addMinutes($minutes))) {
+            return false;
+        }
+        $this->schedule($transcript, now(), (string) ($route['retry_reason'] ?? self::UNAVAILABLE), [...$route, 'most_minutes' => $minutes]);
 
         return true;
     }
@@ -237,7 +258,7 @@ final class EngineWait
     {
         unset($route['retry_at'], $route['retry_reason'], $route['waits'], $route['transient']);
         if (! $keepSince) {
-            unset($route['wait_started_at']);
+            unset($route['wait_started_at'], $route['most_minutes']);
         }
 
         return $route;
@@ -305,9 +326,12 @@ final class EngineWait
         }
     }
 
-    private function deadline(CarbonInterface $since): CarbonInterface
+    /** @param  array<string, mixed>  $route */
+    private function deadline(CarbonInterface $since, array $route): CarbonInterface
     {
-        return $since->copy()->addMinutes((int) round($this->hours() * 60));
+        $minutes = (int) round($this->hours() * 60);
+
+        return $since->copy()->addMinutes(is_int($route['most_minutes'] ?? null) ? min($minutes, $route['most_minutes']) : $minutes);
     }
 
     /**

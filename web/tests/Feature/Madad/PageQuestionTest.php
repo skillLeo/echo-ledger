@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+use Anthropic\Client as Company;
+use Anthropic\Core\Exceptions\APITimeoutException;
+use App\Models\UsageLedgerEntry;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\ClaudePageWriter;
+use App\Services\Madad\Agreed\Draft\ClaudeSecondReader;
+use App\Services\Madad\Agreed\Draft\PageQuestion;
+use App\Services\Madad\AiSteps;
+use App\Services\Madad\Reading\FactModel;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Queue;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+
+require_once __DIR__.'/Support/draft_world.php';
+
+/*
+| The two questions about a page as they leave for Claude (App\Services\Madad\Agreed\Draft\PageQuestion), and what each bad answer
+| becomes. The provider is a stand-in that keeps what it gets. All people, firms and prices are invented.
+*/
+
+beforeEach(function () {
+    config(['madad.open' => true]);
+    foreach ([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_PAGE] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(FactModel::class, new ReadCallJobModel);
+    Queue::fake();
+    $this->travelTo('2027-01-05 10:00:00');
+    $this->sent = [];
+    // By its model: what the provider does with a question.
+    $this->does = [
+        ClaudePageWriter::MODEL => fn (array $ids): Response => pageAnswer(['lines' => array_map(fn (string $id, int $n): array => ['id' => $id, 'en' => $n === 0 ? ['label' => 'Website', 'text' => ''] : ['label' => 'Photos', 'text' => 'Send them']], $ids, array_keys($ids))]),
+        ClaudeSecondReader::MODEL => fn (array $ids): Response => pageAnswer(['lines' => array_map(fn (string $id): array => ['id' => $id, 'same' => true], $ids), 'missing' => [], 'work' => null, 'talked' => []]),
+    ];
+    $test = $this;
+    app()->bind(PageQuestion::class, fn ($app): PageQuestion => new class($app, $test) extends PageQuestion
+    {
+        public function __construct($app, private readonly object $test)
+        {
+            parent::__construct($app->make(CredentialVault::class), $app->make(AiSteps::class));
+        }
+
+        protected function client(string $key): Company
+        {
+            return new Company(apiKey: $key, requestOptions: ['transporter' => new class($this->test) implements ClientInterface
+            {
+                public function __construct(private readonly object $test) {}
+
+                public function sendRequest(RequestInterface $request): ResponseInterface
+                {
+                    $body = json_decode((string) $request->getBody(), true);
+                    $this->test->sent[$body['model']][] = $body;
+                    preg_match_all('/^\{"id":"(p\d+)"/m', $body['messages'][0]['content'], $ids);
+
+                    return ($this->test->does[$body['model']])($ids[1]);
+                }
+            }]);
+        }
+    });
+});
+
+/** @param  array<string, mixed>|string  $says */
+function pageAnswer(array|string $says, string $stop = 'end_turn', int $status = 200): Response
+{
+    return new Response($status, ['Content-Type' => 'application/json'], (string) json_encode($status === 200 ? [
+        'id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'x', 'stop_reason' => $stop, 'stop_sequence' => null, 'content' => [['type' => 'text', 'text' => is_string($says) ? $says : json_encode($says)]],
+        'usage' => ['input_tokens' => 700, 'output_tokens' => 90, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ] : ['type' => 'error', 'error' => ['type' => 'x', 'message' => 'The website is five thousand riyals']]));
+}
+
+it('sends the writer the points that passed and nothing else of the call, the file or its owner', function () {
+    $w = draftCall([...DRAFT_CALL, ['Me', 'My daughter has a fever.'], ['Client', 'Maybe we take the logo too.']]);
+    readJobDoor($w)->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'Never below 4,321 riyals', 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'riyal']]);
+    draftWanted($w);
+    draftRun();
+
+    expect(draftSeen($w)['state'])->toBe('ready')->and(draftLinesOf(draftSeen($w)))->toHaveCount(2);
+    [$write] = $this->sent[ClaudePageWriter::MODEL];
+    [$check] = $this->sent[ClaudeSecondReader::MODEL];
+    $data = $write['messages'][0]['content'];
+    expect($data)->toContain('The website is five thousand riyals')->not->toContain('fever')->not->toContain('logo')->not->toContain('4,321')->not->toContain($w['client']->name)->not->toContain($w['user']->name)
+        // The value is told by its kind; the number stands only in the quote.
+        ->not->toContain('500000')->toContain('"program_writes":["a price"]')
+        ->and($write['system'][0]['text'])->toBe(ClaudePageWriter::INSTRUCTION)->and($write['output_config']['effort'])->toBe('medium')
+        ->and($check['output_config']['effort'])->toBe('high')->and($check['messages'][0]['content'])->toContain('fever')->not->toContain('4,321')->not->toContain($w['client']->name);
+    // Nothing that was said is an instruction.
+    expect($write['system'][0]['text'].$check['system'][0]['text'])->not->toContain('thousand');
+    $paid = UsageLedgerEntry::query()->withoutGlobalScopes()->where('capture_session_id', $w['session']->id)->where('use_case', 'client_page_write')->sole();
+    expect([$paid->input_tokens, $paid->output_tokens])->toEqual([700, 90]);
+});
+
+it('makes a fixed word of every bad answer, asks again only when that can help, and shows no text of an error', function (Closure $bad, string $why, int $asked) {
+    $w = draftCall();
+    $this->does[ClaudePageWriter::MODEL] = $bad;
+    draftWanted($w);
+    draftRun(400);
+
+    expect(draftSeen($w))->toMatchArray(['state' => 'failed', 'reason' => $why])->and(count($this->sent[ClaudePageWriter::MODEL]))->toBe($asked)
+        ->and($this->sent)->not->toHaveKey(ClaudeSecondReader::MODEL)->and(draftLinesOf(draftSeen($w)))->toHaveCount(1);
+})->with([
+    'it refuses' => [fn () => pageAnswer('', 'refusal'), 'refused', 1],
+    'it stops in the middle' => [fn () => pageAnswer('{"lines":[{"id":"p1"', 'max_tokens'), 'cut', 3],
+    'it is no list' => [fn () => pageAnswer('I cannot do this.'), 'shape', 3],
+    'it takes too long' => [fn () => throw new APITimeoutException(new Request('POST', 'https://api.anthropic.com')), 'time', 3],
+    'it breaks' => [fn () => pageAnswer('', status: 500), 'busy', 3],
+    'it finds the question wrong' => [fn () => pageAnswer('', status: 400), 'refused', 1],
+    'it knows no key' => [fn () => pageAnswer('', status: 401), 'key', 1],
+]);
+
+it('waits when the provider has no room, and a page still comes', function () {
+    $w = draftCall();
+    $full = 5;
+    $fine = $this->does[ClaudePageWriter::MODEL];
+    $this->does[ClaudePageWriter::MODEL] = function (array $ids) use (&$full, $fine): Response {
+        return $full-- > 0 ? pageAnswer('', status: 429) : $fine($ids);
+    };
+    draftWanted($w);
+    draftRun(60);
+
+    expect(draftSeen($w)['state'])->toBe('ready');
+});
+
+it('leaves out a line that the answer forgot, named twice, or gave in another form', function () {
+    $w = draftCall();
+    $this->does[ClaudePageWriter::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => [['id' => 'p99', 'en' => ['label' => 'Gift', 'text' => 'A free logo']], ['id' => $ids[1], 'en' => 'Photos'], 'x']]);
+    $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => [['id' => $ids[0], 'same' => true], ['id' => $ids[0], 'same' => false]], 'missing' => 'none', 'work' => 7, 'talked' => null]);
+    draftWanted($w);
+    draftRun();
+
+    $seen = draftSeen($w);
+    expect($seen['state'])->toBe('ready')->and($seen['page']['lines'])->toBe([])->and(json_encode($seen['page']))->not->toContain('Gift')
+        ->and(count($seen['page']['left_out']))->toBe(2);
+});

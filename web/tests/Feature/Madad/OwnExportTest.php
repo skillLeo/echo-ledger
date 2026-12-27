@@ -10,6 +10,7 @@ use App\Models\Client;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientBrief;
+use App\Models\ClientPageDraft;
 use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\User;
@@ -190,6 +191,7 @@ const OWN_EXPORT_HAS = [
     'client_briefs' => ['projects/*/brief.json', 'Pays on Fridays'],
     'client_places' => ['manifest.json', '"country": "AE"'],
     'client_sentences' => ['manifest.json', 'Shall we begin with the invoice?'],
+    'client_page_drafts' => ['manifest.json', 'Photos of the shop'],
     'client_topics' => ['projects/*/facts.json', 'ویب سائٹ'],
     'client_topic_covers' => ['projects/*/facts.json', 'HOLDS'],
     'client_facts' => ['projects/*/facts.json', 'five thousand riyals'],
@@ -271,6 +273,8 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     ClientBrief::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'client_id' => $w->project->id, 'sections' => ['habits' => ['Pays on Fridays']], 'status' => 'ready']);
     ClientSentences::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'mark' => hash('sha256', 'one'), 'state' => 'written',
         'items' => [['n' => 0, 'en' => 'Shall we begin with the invoice?', 'ar' => 'x', 'ur' => 'x']]]);
+    ClientPageDraft::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'capture_session_id' => $w->recording->id, 'state' => 'ready', 'languages' => 'en', 'wanted_at' => now(),
+        'body' => ['lines' => [['id' => 'p1', 'group' => 'tasks', 'label' => ['en' => 'Photos of the shop']]], 'left_out' => []]]);
     $door = ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
     $pageId = $door->addPage(Book::table('agreed_page')['pages']['website'], 'khalid', ['james']);
     $door->press($pageId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));

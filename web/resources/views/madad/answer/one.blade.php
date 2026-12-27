@@ -58,7 +58,7 @@
     </div>
     @endif
 
-    @if ($isBad)<p class="note" role="alert">{{ $say($no->word, $no->with) }}</p>@endif
+    @if ($isBad)<p class="note" role="alert" @if ($no->word === 'breaks_rule') data-asks @endif>{{ $say($no->word, $no->with) }}</p>@endif
     <div class="ways">
         <label class="way"><input type="radio" name="a[{{ $id }}]" value="accept" required @checked($chose === 'accept')><span>{{ $say('accept') }}</span></label>
         <label class="way"><input type="radio" name="a[{{ $id }}]" value="keep" @checked($chose === 'keep')><span>{{ $keeps }}</span></label>
@@ -69,7 +69,7 @@
                 <div class="cells">
                     @foreach ($one['fields'] as $part)
                         <label><span>{{ $say('f_'.$part) }}@if ($part === 'money') · <bdi>{{ $one['unit'] }}</bdi>@endif</span>
-                            <input class="field" name="o[{{ $id }}][{{ $part }}]" value="{{ $was($part) }}" data-part="{{ $part }}" @if ($part === 'money') type="text" inputmode="decimal" dir="ltr" maxlength="24" data-unit="{{ $one['unit'] }}" @elseif ($part === 'percent') type="text" inputmode="numeric" dir="ltr" maxlength="6" @else type="{{ $part }}" @endif autocomplete="off" @if ($isBad && $chose === 'offer') aria-invalid="true" @endif></label>
+                            <input class="field" name="o[{{ $id }}][{{ $part }}]" value="{{ $was($part) }}" data-part="{{ $part }}" data-now="{{ $one['now'][$part] ?? '' }}" @if ($part === 'money') type="text" inputmode="decimal" dir="ltr" maxlength="24" data-unit="{{ $one['unit'] }}" @elseif ($part === 'percent') type="text" inputmode="numeric" dir="ltr" maxlength="6" @else type="{{ $part }}" @endif autocomplete="off" @if ($isBad && $chose === 'offer') aria-invalid="true" @endif></label>
                     @endforeach
                 </div>
             </div>

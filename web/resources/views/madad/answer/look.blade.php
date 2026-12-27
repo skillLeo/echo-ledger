@@ -103,6 +103,9 @@
     .bar { position: -webkit-sticky; position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: var(--card); }
     .bar .says { flex: 1 1 100%; order: -1; color: var(--t2); font-size: .9375rem; text-align: center; }
     .bar .main { flex: 1 1 auto; padding: 8px 18px; }
+    .asks { flex: 1 1 100%; max-height: 32vh; overflow-y: auto; }
+    .asks .rule { justify-content: center; margin-bottom: 4px; }
+    .asks .sure { justify-content: center; }
     .sure { display: flex; align-items: center; gap: 9px; min-height: 44px; color: var(--warn); font-weight: 600; }
 
     .happened li { position: relative; display: flex; gap: 12px; padding-bottom: 12px; }
@@ -137,6 +140,8 @@
         .two > .aside { margin: 0; padding: 26px; border-top: 0; border-inline-start: 1px solid var(--line); }
         .stay { position: -webkit-sticky; position: sticky; top: 26px; }
         .bar { grid-column: 1 / -1; justify-content: flex-end; padding: 12px 26px; }
+        .asks { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 20px; }
+        .asks .rule { margin: 0; }
         .bar .says { flex: 1 1 0; order: 0; text-align: start; }
         .bar .main { flex: none; }
     }

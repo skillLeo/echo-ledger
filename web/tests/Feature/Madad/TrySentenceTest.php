@@ -11,12 +11,14 @@ use App\Services\Assist\RelaySecret;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Spending;
 use App\Services\Madad\TrySentence;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as Sent;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Madad\Support\MarkerSearch;
 use Tests\Feature\Security\Support\ApiClient;
@@ -190,6 +192,7 @@ it('takes no answer that is not one of the relay\'s', function (mixed $answer, i
 
 it('is in the month of the person, and not in the money of their calls', function (): void {
     tryRelayAnswers(['answer' => 'quiet', 'micro_usd' => 412]);
+    config(['madad.MA-04d.month_cents_all' => []]); // A plan whose month counts calls alone.
     $left = app(CallTicket::class)->left($this->story['user']);
     trySentence($this->device, $this->story['file'])->assertOk();
 
@@ -198,6 +201,20 @@ it('is in the month of the person, and not in the money of their calls', functio
         ->toBe([$this->story['user']->id, (int) $this->device->workspace_id, 0.000412, 0, true, null])
         ->and($row->report_id)->toStartWith('tries/')
         ->and(app(CallTicket::class)->left($this->story['user']))->toBe($left);
+
+    // The month of Pro counts all that Madad asks; what one call may cost is the same as before.
+    config(['madad.MA-04d.month_cents_all' => ['pro' => 1000]]);
+    expect(app(CallTicket::class)->left($this->story['user']))->toBe(999)
+        ->and(app(Spending::class)->ofCall($this->story['user'], (string) Str::ulid()))->toBe(150);
+});
+
+it('is not sent when Madad\'s month of the person is used up', function (): void {
+    tryRelayAnswers();
+    UsageLedgerEntry::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->story['user']->id, 'source' => 'server', 'report_id' => 'made-up/1', 'use_case' => 'client_paper_facts',
+        'provider' => 'claude', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => 10, 'billable' => true, 'occurred_at' => now()]);
+
+    trySentence($this->device, $this->story['file'])->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('reason', 'month')->assertJsonPath('message', Spending::USED_UP);
+    expect(UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', 'sentence_tries')->count())->toBe(0);
 });
 
 it('stops when the month\'s AI money is used up', function (): void {

@@ -22,6 +22,7 @@ use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
 use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
@@ -46,7 +47,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Says from OwnRules
  *
  * @phpstan-type Said array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null, says: string}
- * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
+ * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
 {
@@ -126,7 +127,7 @@ final class AnswerPage
                 }
                 $line = $this->lineOf($change);
                 $fields = $this->fieldsOf($change, $line, $lang);
-                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields,
+                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
                     'unit' => (string) ($change['value']['unit'] ?? $change['line']['value']['unit'] ?? $line['value']['unit'] ?? ''),
                     'typed' => PageFields::typed($sent, $mark['which'], $lang), 'also' => self::alsoSays($change, $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
             }
@@ -218,12 +219,18 @@ final class AnswerPage
             return null;
         }
 
-        return [...$place, 'says' => match ($place['part']) {
+        return [...$place, 'says' => $this->written($value, $place['part'], $lang)];
+    }
+
+    /** @param  Value  $value */
+    private function written(array $value, string $part, string $lang): string
+    {
+        return match ($part) {
             'money' => PageMoney::write((int) $value['money'], (string) $value['unit'], $lang),
             'percent' => $value['percent'].'%',
             'date' => PageDay::write((string) $value['date'], $lang),
             default => (new PageLook($this->page, $this->page->owner, $lang))->time((string) ($value['date'] ?? ''), (string) $value['time']),
-        }];
+        };
     }
 
     /** @return list<Says> what the owner's private rules say about a change, when they would accept it */
@@ -241,12 +248,6 @@ final class AnswerPage
         return array_values(array_unique(array_merge(...array_values($says)), SORT_REGULAR));
     }
 
-    /** @return list<Says> the owner's private rules that the page would break as they changed it themselves */
-    public function brokenBy(PageChanges $list): array
-    {
-        return array_values(array_unique(array_filter(array_merge(...array_values($this->rulesOn($list->body))), static fn (array $says): bool => $says['breaks']), SORT_REGULAR));
-    }
-
     /**
      * The sentences of a fair answer, for each change and each answer to it, in the language of who asked.
      *
@@ -256,10 +257,25 @@ final class AnswerPage
     {
         $sentences = [];
         foreach ($this->asked($lang) as $one) {
-            $sentences[$one['id']] = FairAnswer::sentences($one, $lang);
+            $sentences[$one['id']] = FairAnswer::sentences([...$one, 'name' => $this->nameOf($one, $lang)], $lang);
         }
 
         return $sentences;
+    }
+
+    /**
+     * What a line is called in a sentence about a new value: "First payment", "James Carter · Sends the first payment". Never with
+     * its value: "First payment, 50%: I can offer 45%" would say two of them.
+     *
+     * @param  Asked  $one
+     */
+    private function nameOf(array $one, string $lang): string
+    {
+        $change = $this->change($one['person'], $one['id']);
+        $line = $this->lineOf($change) ?? (is_array($change['line']) ? $change['line'] : []);
+        $words = $line['label'] ?? $line['text'] ?? [];
+
+        return implode(' · ', array_filter([$this->name($line['who'] ?? '', $lang), $words[$lang] ?? $words['en'] ?? array_first($words) ?? '']));
     }
 
     /** @return Collection<int, ClientAgreementFile> the files [$person] sent with their changes */
@@ -284,11 +300,11 @@ final class AnswerPage
      * @param  array<string, string>  $chosen  'accept', 'keep' or 'offer', by the id of the change
      * @param  array<string, Typed>  $typed  what was typed for an offer, by the id of the change
      * @param  string  $seen  standing() of the page they looked at
-     * @param  bool  $isSure  they know that it breaks one of their own rules
+     * @param  string  $known  the rules of their own they said "I know" to: the keys of CannotAnswer::$rules, with commas
      *
      * @throws CannotAnswer
      */
-    public function reply(array $chosen, array $typed, string $seen, string $note, bool $isSure, string $lang): Page
+    public function reply(array $chosen, array $typed, string $seen, string $note, string $known, string $lang): Page
     {
         $this->mustStand($seen);
         $answers = [];
@@ -307,6 +323,7 @@ final class AnswerPage
                 }
             }
         }
+        $note = $this->following($note, $answers, $typed);
         // First on a copy: what the page would be, and whether it is possible at all.
         $try = clone $this->page;
         $this->trying(static fn (): State => $try->reply($answers, $seen, now()->getTimestamp(), $note), $answers);
@@ -314,10 +331,7 @@ final class AnswerPage
             throw new CannotAnswer('tells_rule', 'note');
         }
         // Every line of the page as it would be, also those that are only counted again: half of a lower price is lower too.
-        $broken = array_filter($this->rulesOn($try->body()), static fn (array $rules): bool => array_any($rules, static fn (array $says): bool => $says['breaks']));
-        if ($broken !== [] && ! $isSure) {
-            throw new CannotAnswer('breaks_rule', $moves[array_key_first($broken)] ?? array_first($moves) ?? '');
-        }
+        $this->mustKnow($try->body(), $known, $moves);
 
         return $this->press(static fn (Page $page, int $at): State => $page->reply($answers, $seen, $at, $note), $answers);
     }
@@ -325,16 +339,14 @@ final class AnswerPage
     /**
      * Sends the page as the owner changed it themselves: every answer to the one before ends with it.
      *
-     * @param  bool  $isSure  they know that it breaks one of their own rules
+     * @param  string  $known  the rules of their own they said "I know" to
      *
      * @throws CannotAnswer
      */
-    public function sendNew(PageChanges $list, string $seen, bool $isSure): Page
+    public function sendNew(PageChanges $list, string $seen, string $known): Page
     {
         $this->mustStand($seen);
-        if (! $isSure && $this->brokenBy($list) !== []) {
-            throw new CannotAnswer('breaks_rule');
-        }
+        $this->mustKnow($list->body, $known);
 
         return $this->press(static fn (Page $page, int $at): State => $page->sendNewVersion($list->body, $seen, $at));
     }
@@ -541,6 +553,72 @@ final class AnswerPage
         }
 
         return array_filter($says);
+    }
+
+    /**
+     * What breaks a rule of the owner goes out only when they said "I know" to that rule on that line. One more that is broken asks
+     * again, and then every one of them is named.
+     *
+     * @param  array<string, mixed>  $body  the page as it would be
+     * @param  array<string, string>  $moves  the change that moves a line, by the id of the line
+     *
+     * @throws CannotAnswer
+     */
+    private function mustKnow(array $body, string $known, array $moves = []): void
+    {
+        $broken = [];
+        $first = null;
+        foreach ($this->rulesOn($body) as $line => $rules) {
+            foreach ($rules as $says) {
+                if ($says['breaks']) {
+                    $broken[] = ['key' => $key = substr(hash('sha256', $line."\n".$says['text']), 0, 16), 'text' => $says['text']];
+                    $first ??= in_array($key, explode(',', $known), true) ? null : $line;
+                }
+            }
+        }
+        if ($first !== null) {
+            throw new CannotAnswer('breaks_rule', $moves[$first] ?? array_first($moves) ?? '', rules: $broken);
+        }
+    }
+
+    /**
+     * [$note] as it is saved: no sentence of the app in it says something else than what was chosen last (FairAnswer::follow).
+     *
+     * @param  array<string, 'accept'|'keep'|array{offer: Value}>  $answers
+     * @param  array<string, Typed>  $typed
+     *
+     * @throws CannotAnswer
+     */
+    private function following(string $note, array $answers, array $typed): string
+    {
+        $askers = $this->whoSaid('changes');
+        if ($note === '' || count($askers) !== 1) {
+            return $note; // then the app wrote nothing into it
+        }
+        $lang = $this->languageOf($askers[0]);
+        $sentences = $this->sentences($lang);
+        $now = [];
+        foreach ($this->asked($lang) as $one) {
+            $id = $one['id'];
+            $value = is_array($answers[$id]) ? $answers[$id]['offer'] : null;
+            $how = is_array($answers[$id]) ? 'offer' : $answers[$id];
+            $with = static fn (array $parts): string => $value === null ? $sentences[$id][$how] : substr_replace($sentences[$id]['offer'], "\u{2068}".implode(', ', $parts)."\u{2069}", (int) strrpos($sentences[$id]['offer'], ':new'), 4);
+            $as = [];
+            // Only what is another one than on the page, as the script does it: beside "2,000 SAR" the old "50%" would be wrong.
+            foreach (array_filter($one['fields'], static fn (string $part): bool => isset($value[$part])) as $part) {
+                $text = PageText::plainDigits($typed[$id][$part] ?? '');
+                $as[] = match ($part) {
+                    'money' => $text.' '.$one['unit'],
+                    'percent' => $value[$part].'%',
+                    'date' => PageDay::write((string) $value[$part], $lang),
+                    default => $text,
+                };
+            }
+            $says = array_map(fn (string $part): string => $this->written($value ?? [], $part, $lang), array_filter(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part])));
+            $now[$id] = ['how' => $how, 'says' => $with($says), 'typed' => $with($as)];
+        }
+
+        return FairAnswer::follow($note, $sentences, $now, self::LETTERS) ?? throw new CannotAnswer('text_other', 'note');
     }
 
     /**

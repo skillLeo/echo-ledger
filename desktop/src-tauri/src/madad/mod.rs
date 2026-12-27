@@ -192,6 +192,13 @@ pub fn made_up_words(told: Told) {
     }
 }
 
+/// Something our user does in the made-up call (`smoke::changes`).
+pub fn made_up_order(order: Order) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(order);
+    }
+}
+
 /// Follows the made-up call beside its window (`smoke::words`).
 pub fn made_up_reader(label: &str, reader: Box<dyn Reader>) {
     if let Some(runs) = &*runs() {

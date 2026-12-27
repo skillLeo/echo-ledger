@@ -15,10 +15,12 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\DoubleCheck;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Spending;
 use App\Services\ShortNoteCheck;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Closure;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -65,6 +67,7 @@ final class ReadForFacts
         private readonly PlanLimits $plans,
         private readonly Workspaces $workspaces,
         private readonly Paying $paying,
+        private readonly Spending $spending,
     ) {}
 
     /** Transcript::saved: a call has words now, or other ones. */
@@ -225,7 +228,24 @@ final class ReadForFacts
      */
     public function priceOf(Client $file, ?int $newest = null): array
     {
-        return self::priceFor(array_column(array_slice($this->door($file)->unreadCalls(), 0, $newest), 'ms'));
+        return self::priceFor(array_column(array_slice($this->unread($file), 0, $newest), 'ms'));
+    }
+
+    /**
+     * The calls of [$file] that nobody read and that can be read to their end, newest first. The rest is too long for what one
+     * call may cost: nobody is asked to pay for a part of it.
+     *
+     * @return list<array{source_type: string, capture_session_id: string, transcript_id: string, happened_at: Carbon, ms: int}>
+     */
+    public function unread(Client $file): array
+    {
+        return $this->spending->readable((int) $file->user_id, $this->door($file)->unreadCalls());
+    }
+
+    /** Whether a call that was read can be read once more, to its end. If not, its first reading stays as it is. */
+    public function canReadAgain(CaptureSession $session, Transcript $transcript): bool
+    {
+        return $this->spending->readable((int) $session->user_id, [['capture_session_id' => (string) $session->id, 'transcript_id' => (string) $transcript->id, 'ms' => ProjectFacts::length($session)]], again: true) !== [];
     }
 
     /**
@@ -251,7 +271,7 @@ final class ReadForFacts
             return 0;
         }
         $door = $this->door($file);
-        $calls = array_slice($door->unreadCalls(), 0, $newest);
+        $calls = array_slice($this->unread($file), 0, $newest);
         if (self::priceFor(array_column($calls, 'ms'))['usd'] > $seenUsd) {
             return null;
         }

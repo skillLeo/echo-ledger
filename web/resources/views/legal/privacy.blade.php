@@ -98,6 +98,7 @@
             <li><strong>Groq</strong> normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.</li>
             <li><strong>Soniox</strong> keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.</li>
             <li><strong>Microsoft Azure Speech</strong> keeps nothing after it has sent the transcript.</li>
+            <li><strong>Anthropic (Claude)</strong> keeps the text and pictures we send for up to 30 days, and up to 2 years if its safety system finds a break of its rules. We cannot delete them earlier. It does not train on them.</li>
         </ul>
         <p id="app-error-reports"><strong>Error reports from the apps.</strong> The @brand apps can send error reports to Sentry too, for crashes and errors only: the kind of error, where in the app it happened, the app's version, the operating system and the device model. They are cleaned first, so they never include transcripts, audio, names, email addresses or internet addresses. You can switch them off at any time in the app's Settings › Privacy › Send error reports; the switch is for that device, and while it is off the app sends none.</p>
         <p>Engines we run ourselves (whisper.cpp, Parakeet) run on our own servers and send audio nowhere else. Engines not listed here are not used.</p>

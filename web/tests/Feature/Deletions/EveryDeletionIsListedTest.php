@@ -24,6 +24,8 @@ use App\Models\ClientAgreementSigning;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
+use App\Models\ClientPageCheck;
+use App\Models\ClientPageDraft;
 use App\Models\ClientRule;
 use App\Models\ClientSentences;
 use App\Models\ClientTopic;
@@ -112,6 +114,8 @@ function modelsWithoutAKind(): array
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         ClientAgreementFile::class => 'goes with the project of its page, which is erased again; one that was never sent is cleared by its date, in a restored copy too',
+        ClientPageDraft::class => $sameContent.' (a page after a call while it is prepared, made from the words of the call)',
+        ClientPageCheck::class => 'the same row as ClientPageDraft: the column that only its owner writes',
         ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
         EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',

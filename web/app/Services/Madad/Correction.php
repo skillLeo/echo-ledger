@@ -70,6 +70,32 @@ final class Correction
         return ['value' => $found] + $read;
     }
 
+    /** The months: a day has one. "June" (جون) is also how John is written. */
+    private const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec'
+        .'|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر'
+        .'|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر';
+
+    /** The other words of a day, a time or a number. With one more word it is a sentence. Not میں: it is "in", and it is "I". */
+    private const DAY_WORDS = 'on|the|of|by|at|in|until|before|after|next|this|end|start|beginning|middle|day|days|week|weeks|month|months|year|years|today|tomorrow|tonight|morning|noon|afternoon|evening|am|pm|st|nd|rd|th'
+        .'|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|sar|aed|pkr|usd|eur|gbp|riyals?|dirhams?|rupees?|dollars?|percent'
+        .'|في|يوم|أيام|بعد|قبل|حتى|بحلول|الساعة|صباحا|صباحاً|مساء|مساءً|غدا|غداً|اليوم|القادم|القادمة|المقبل|المقبلة|نهاية|بداية|أسبوع|الأسبوع|أسبوعين|شهر|الشهر|شهرين|سنة|السنة|سنتين|ريال|درهم|من'
+        .'|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت'
+        .'|کو|تک|کے|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
+
+    /**
+     * Whether it is still the same promise of the same person after our user typed new words for it. A next call gets who promised,
+     * the thing and the day, never the new words: "I will get the drawings from the client" would become "you promised the
+     * drawings". So only a new day or a new number, alone, leaves it as it was. For every sentence nobody is said to have promised:
+     * the words stand as they were typed, and the day stays known. Silence is allowed, a wrong "you promised" is not.
+     */
+    public static function isOnlyDayOrNumber(string $text): bool
+    {
+        $text = mb_strtolower($text);
+
+        return preg_match('/^(?=.*[\p{L}\p{N}])(?:(?:'.self::DAY_WORDS.'|'.self::MONTHS.')(?!\p{L})|\p{N}|[^\p{L}\p{N}])+$/u', $text) === 1
+            && preg_match_all('/(?<!\p{L})(?:'.self::MONTHS.')(?!\p{L})/u', $text) <= 1;
+    }
+
     /**
      * "45" in place of "50 SAR", "40" in place of "50%": too little to be sure of in a call, and clear here when nothing
      * else was typed.

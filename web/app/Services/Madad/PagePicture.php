@@ -7,14 +7,16 @@ namespace App\Services\Madad;
 use App\Exceptions\ApiError;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Services\Documents\DocumentText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
+use RuntimeException;
 
 /**
- * A page of a PDF as a person sees it, for the apps (PagePictureController) and the website: made for one look only, for the
- * person who added the file, and kept nowhere.
+ * A page of a PDF as a person sees it, or a photo of a paper as its page 1, for the apps (PagePictureController) and the
+ * website: made for one look only, for the person who added the file, and kept nowhere.
  */
 final readonly class PagePicture
 {
@@ -49,22 +51,40 @@ final readonly class PagePicture
     private function draw(array $own, string $project, string $file, int $page): string
     {
         $found = Client::query()->where($own)->whereKey($project)->exists()
-            ? ClientFile::query()->where($own)->where('client_id', $project)->where('mime', 'application/pdf')->find($file) : null;
-        if (! $found instanceof ClientFile || $found->path === null || ! $this->files->exists($found->path)) {
+            ? ClientFile::query()->where($own)->where('client_id', $project)->find($file) : null;
+        $isPhoto = $found instanceof ClientFile && DocumentText::isImage($found->mime);
+        if (! $found instanceof ClientFile || ! ($isPhoto ? $page === 1 : $found->mime === 'application/pdf') || $found->path === null || ! $this->files->exists($found->path)) {
             throw self::unknown();
         }
-        if (! $this->poppler->available()) {
+        if (! $isPhoto && ! $this->poppler->available()) {
             throw new ApiError(503, 'not_available', 'Pages cannot be shown at the moment.');
         }
-        $pdf = '';
-        // No arrow function around it: that one would fill a copy of $pdf.
-        $this->files->readDecrypted($found->path, $found->id, static function (callable $decrypt) use (&$pdf): int {
-            return $decrypt(static function (string $part) use (&$pdf): void {
-                $pdf .= $part;
+        $bytes = '';
+        // No arrow function around it: that one would fill a copy of $bytes.
+        $this->files->readDecrypted($found->path, $found->id, static function (callable $decrypt) use (&$bytes): int {
+            return $decrypt(static function (string $part) use (&$bytes): void {
+                $bytes .= $part;
             });
         });
 
-        return $this->poppler->picture($pdf, $page) ?? throw self::unknown();
+        return ($isPhoto ? self::photo($bytes) : $this->poppler->picture($bytes, $page)) ?? throw self::unknown();
+    }
+
+    /** A photo upright and in the size its reader saw it, as a PNG: every app expects one here. */
+    private static function photo(string $bytes): ?string
+    {
+        try {
+            $image = imagecreatefromstring(DocumentText::scaledPhoto($bytes, DocumentText::PHOTO_EDGE_PX));
+        } catch (RuntimeException) {
+            return null;
+        }
+        if ($image === false) {
+            return null;
+        }
+        ob_start();
+        imagepng($image);
+
+        return (string) ob_get_clean();
     }
 
     /** One answer for everything that is not there or not theirs. */

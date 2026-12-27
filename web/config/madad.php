@@ -31,14 +31,15 @@ return [
             'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
             'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
         ],
-        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' and Groq's
-        // numbers are those of the free plan; ElevenLabs' first paid plan has 12 and 9. `streams` are live connections: a call
-        // with translation takes two. Calls stay under half of each number (CompanyRoom). Not here: what a company's page does
-        // not name, and what no clip counts for: Soniox takes 100 new live streams a minute (the starts of translated calls
-        // have a limit of their own, MA-06a), EchoNova 10 live streams at the same time (calls open none there).
+        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' numbers are
+        // those of the free plan, its first paid plan has 12 and 9. Groq's page names these for its paid Developer plan.
+        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
+        // (CompanyRoom). Not here: what a company's page does not name, and what no clip counts for: Soniox takes 100 new
+        // live streams a minute (the starts of translated calls have a limit of their own, MA-06a), EchoNova 10 live streams
+        // at the same time (calls open none there).
         'limits' => [
             'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
-            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
+            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-27'],
             'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
             'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
             'azure_mai' => ['a_minute' => 600, 'pages' => ['https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits'], 'read_on' => '2026-12-25'],
@@ -51,8 +52,7 @@ return [
         // only when it is done; every company in MA-04d.engines_not_allowed has one.
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
-            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.', 'Take its paid plan and write the limits of our account into config/madad.php: the smallest one hears 10 lines a minute.'],
-            'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
+            'groq' => ['Ask Groq in writing for a higher limit and write it into config/madad.php: its paid plan hears only 10 lines a minute and 100 a day too, about ten minutes of one call.'],
             'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
@@ -69,11 +69,18 @@ return [
 
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
     'MA-04d' => [
-        // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
-        // until real calls are measured. The first look and the sentences of an hour cost more than one call may spend:
-        // tests/Feature/Madad/CallCostsTest.php says for how long it lasts.
+        // US cents (App\Services\Madad\Spending), as the owner decided on 26 December 2026. What the AI of one call may cost
+        // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
+        // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
+        'ticket_cents' => 150,
+        // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
+        // questions of about 10 cents, and each one leaves only when its highest price is free.
+        'after_call_cents' => 85,
+        'after_call_question' => ['most' => 55, 'usual' => 10],
+        // What one person's month may cost: the checks during calls.
         'month_cents' => 300,
-        'ticket_cents' => 50,
+        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, sentences.
+        'month_cents_all' => ['pro' => 1000],
         'tickets_per_minute' => 30,
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
         // one of these companies (MA-14a).
@@ -166,6 +173,14 @@ return [
         'poppler' => env('MADAD_POPPLER_DIR'),
     ],
 
+    // Papers that wait for a yes to their price (App\Services\Madad\OldPapers).
+    'MM-03d' => [
+        // The newest ones a list shows and one yes can be for. The others follow when these are read.
+        'most_papers' => 50,
+        // Yes from one app, a minute.
+        'a_minute' => 30,
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],
@@ -207,24 +222,25 @@ return [
     // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
     'MM-14b' => [
         // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
-        // begins with: at least 2.9 times what the made-up hour of `php artisan echoledger:call-costs` takes of it. Three
-        // kinds are not in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind
-        // that is not here cannot be switched on.
+        // begins with. Its money is at least what the made-up hour of `php artisan echoledger:call-costs` takes of it, and never
+        // more than one call may cost all together (MA-04d); its questions are 2.9 times those of that hour. Three kinds are not
+        // in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind that is not here
+        // cannot be switched on.
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
-            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 320],
-            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
-            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 110],
+            'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
+            'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
             'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
             'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
-            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. The most one question can
-            // cost is about 50 cents.
-            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 400],
+            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. What the whole call may cost
+            // holds for good (MA-04d).
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 150],
             // One small question for each model whose cache is kept.
-            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
+            'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 15],
         ],
     ],
 

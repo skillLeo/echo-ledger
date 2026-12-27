@@ -25,16 +25,24 @@ export function useLineIds(list: ListName = "all"): readonly string[] {
   return useSyncExternalStore(subscribe, ids);
 }
 
-/** Somebody of this side is speaking: their newest line still moves. Draws again only when that begins or ends. */
+/** Somebody of this side is speaking: their newest line still moves. Draws again only when that begins or ends, and then right
+ *  after the frame that shows the word: whoever asks draws much around the lines, and the first word of a line would wait for it. */
 export function useTalking(side: "me" | "them"): boolean {
   const store = useLineStore();
-  const ids = useLineIds(side);
-  const newest = ids[ids.length - 1] ?? "";
-  const subscribe = useCallback((run: () => void) => store.subscribeLine(newest, run), [store, newest]);
-  return useSyncExternalStore(subscribe, () => {
-    const line = store.line(newest);
+  const talks = useCallback(() => {
+    const ids = store.lists[side].ids();
+    const line = store.line(ids[ids.length - 1] ?? "");
     return line?.record.state === "moving" && !line.gone;
-  });
+  }, [store, side]);
+  const subscribe = useCallback((run: () => void) => {
+    let told = talks();
+    return store.subscribeLines(() => {
+      if (talks() === told) return;
+      told = !told;
+      setTimeout(run);
+    });
+  }, [store, talks]);
+  return useSyncExternalStore(subscribe, talks);
 }
 
 /** Who talks in which language, whether captions and checks run. Draws again only when one of them changed. */

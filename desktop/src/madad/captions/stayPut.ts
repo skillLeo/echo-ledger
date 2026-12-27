@@ -80,6 +80,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const rooms = new WeakMap<HTMLElement, number>();
   /** Lines with free room above them: what is left of the place of a line that was taken back. */
   const holes = new Map<HTMLElement, number>();
+  /** Lines far above those that are seen, while the page goes on with the talk. What nobody sees of them is not drawn
+   *  (captionBox.css), so they add little to what a new word costs. Their words stay as they are: whoever copies them or
+   *  listens to the screen has them all. */
+  const far = new Set<HTMLElement>();
 
   let at: Look | undefined;
   /** Where the box was scrolled to when we last knew, and how far the reader has scrolled since, before the page changed. */
@@ -88,8 +92,12 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   let waiting = false;
   /** The letters or the width changed: every height is another one, and nothing is moved softly. */
   let otherSizes = false;
-  /** The window has another height, and everything goes along with its edge. Or the newest line is drawn anew. */
+  /** The window has another height or shape, and everything goes along with its edge. Or the newest line is drawn anew. */
   let sudden = false;
+  /** The height of the window, and how it shares out its room (frame/size.ts). A window that opens takes the shape its width
+   *  says, until it knows what kind of window it is: then the strip under the box can get much lower. */
+  let shape = "";
+  const shapeNow = () => `${window.innerHeight} ${box!.closest<HTMLElement>(".mdf")?.dataset.strip}`;
   /** There is another place for the line that has to fit. */
   let anew = false;
   /** The line that the view opens at. */
@@ -189,6 +197,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     rooms.set(el, height);
     dress(el);
   }
+  /** A row keeps the height it was drawn with. That is written into the page only once its words need less: writing it for every new
+   *  row would make the browser lay out the page once more for each of them. Says whether it was written. */
+  function keepRow(row: HTMLElement, height: number): boolean {
+    if (height >= (rooms.get(row) ?? 0)) return void rooms.set(row, height), false;
+    dress(row);
+    return true;
+  }
   const release = (el: HTMLElement) => void (rooms.delete(el) && dress(el));
   const free = (line: HTMLElement) => [line, ...Array.from(rowsOf(line))].forEach(release);
   function dig(el: HTMLElement, px: number) {
@@ -199,6 +214,21 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     const filled = Array.from(holes.keys());
     holes.clear();
     filled.forEach(dress);
+  }
+
+  /** At the end, and nothing moves: says which lines stand far above. */
+  function markFar() {
+    const upTo = shown.ids.indexOf(places[places.length - 1]?.id) - READY;
+    for (let i = 0; i < upTo; i++) {
+      const line = lines.get(shown.ids[i])?.el;
+      if (!line || far.has(line)) continue;
+      far.add(line);
+      line.setAttribute("data-far", "");
+    }
+  }
+  function noneIsFar() {
+    for (const line of far) line.removeAttribute("data-far");
+    far.clear();
   }
 
   /** The lines that are seen, also those that are only on their way out. */
@@ -356,6 +386,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function settle() {
     waiting = false;
     if (!box || !page) return;
+    // Asked here and not when the browser says that the box has another height: a word can come before that. When only the box
+    // has another one, what stands under it got lower or higher: that brings no row down.
+    const now = shapeNow();
+    if (now !== shape) {
+      shape = now;
+      sudden = anew = true;
+    }
     if (anew) {
       anew = false;
       // Then it is drawn again, and this runs once more.
@@ -373,15 +410,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     }
     if (otherSizes || !gap) gap = parseFloat(getComputedStyle(page).rowGap) || 0;
     // First everything is read, then written: the page is laid out once.
-    const rows: [HTMLElement, number][] = [];
-    for (const id of fresh) {
-      const line = lines.get(id)?.el;
-      if (!line) continue;
-      rowsOf(line).forEach((row) => rows.push([row, heightOf(row)]));
-      list.setHeight(id, heightOf(line) + gap);
-    }
+    const drawn = Array.from(fresh).flatMap((id) => {
+      const el = lines.get(id)?.el;
+      return el ? [{ id, el, high: heightOf(el), rows: Array.from(rowsOf(el), (row) => [row, heightOf(row)] as const) }] : [];
+    });
     fresh.clear();
-    for (const [row, height] of rows) keep(row, height);
+    const kept = drawn.filter(({ rows }) => rows.filter(([row, height]) => keepRow(row, height)).length > 0);
+    for (const { id, high } of drawn) list.setHeight(id, high + gap);
+    for (const { id, el } of kept) list.setHeight(id, heightOf(el) + gap);
     if (way) {
       // Their way counts, not the talk's: every line goes as far as they have scrolled, and not one more.
       const shifted = ({ top, end }: Spot): Spot => ({ top: top - way, end: end - way });
@@ -392,6 +428,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     else {
       if (!goOn()) return;
       scrollTop = box.scrollTop;
+      // While they go up the browser has enough to do: then with the next word.
+      if (!fitting && !moving.size) markFar();
     }
     otherSizes = sudden = false;
     // The older lines fade out at the top: it begins below that.
@@ -405,7 +443,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       went(up);
     }
     // A long call was opened, and its first page was drawn before any height was known: the lines above it get their room.
-    if (!at && shown.start && !shown.above && rows.some(([, height]) => height > 0)) look({});
+    if (!at && shown.start && !shown.above && drawn.some(({ high }) => high > 0)) look({});
   }
 
   /** Once for everything that was drawn in this moment. */
@@ -434,7 +472,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     if (at && toGo() <= (way > 0 ? NEAR : 1)) return toNow();
     const all = list.ids();
     const now: Look = at ?? { big: all[all.length - 1] };
-    if (!at) stop();
+    if (!at) {
+      stop();
+      noneIsFar();
+    }
     places = seen();
     const first = places.length ? shown.ids.indexOf(places[places.length - 1].id) : -1;
     let { start } = shown;
@@ -464,13 +505,11 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
      *  answer when they leave. */
     attach(theBox: HTMLElement, thePage: HTMLElement, faces: readonly Promise<unknown>[]): () => void {
       [box, page] = [theBox, thePage];
-      let [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
+      let width = theBox.clientWidth;
+      shape = shapeNow();
       const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
         if (theBox.clientWidth !== width) resized();
-        // When only the box has another height, what stands under it got lower or higher: that brings no row down.
-        sudden = window.innerHeight !== windowHeight;
-        anew ||= sudden;
-        [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
+        width = theBox.clientWidth;
         // Now, not later: the browser paints right after this.
         settle();
       });
@@ -520,7 +559,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
         lines.set(id, { el, isBig });
         fresh.add(id);
       } else {
-        if (before) holes.delete(before.el);
+        if (before) {
+          holes.delete(before.el);
+          far.delete(before.el);
+        }
         lines.delete(id);
       }
       later();

@@ -33,6 +33,13 @@ impl Date {
             .then_some(Date { year, month, day })
     }
 
+    /// 0 is Monday.
+    pub(crate) fn day_of_week(self) -> usize {
+        let days = (1..self.month).map(|month| Date::length(self.year, month)).sum::<u32>() + self.day;
+        let before = i64::from(self.year - 1);
+        ((before * 365 + before / 4 - before / 100 + before / 400 + i64::from(days) + 6) % 7) as usize
+    }
+
     pub(crate) fn length(year: i32, month: u32) -> u32 {
         match month {
             2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
@@ -116,6 +123,8 @@ pub struct Search {
     /// From and to.
     pub(crate) currencies: Option<(usize, usize)>,
     pub(crate) today: Date,
+    /// The question names a city, a state or a zone. What holds there no page of the country can say, so nothing is looked up.
+    pub(crate) is_about_a_part: bool,
 }
 
 impl Search {
@@ -131,7 +140,8 @@ impl Search {
         let around: Vec<usize> =
             sentences.iter().enumerate().filter(|(n, _)| *n != asked).flat_map(|(_, s)| s.countries().map(|(c, _)| c)).collect();
         let around = around.first().copied().filter(|first| around.iter().all(|c| c == first));
-        sentences[asked].search(home, around, today)
+        let is_about_a_part = sentences.iter().any(|sentence| !TABLE.parts.scan(&sentence.words).is_empty());
+        Ok(Search { is_about_a_part, ..sentences[asked].search(home, around, today)? })
     }
 
     /// The words that go to the web, all of them from the table.
@@ -265,7 +275,7 @@ impl Sentence {
 
         let named = self.country(at)?.or(around);
         let mut search =
-            Search { subject, country: named.unwrap_or(home), year, holiday: None, office: None, currencies: None, today };
+            Search { subject, country: named.unwrap_or(home), year, holiday: None, office: None, currencies: None, today, is_about_a_part: false };
         if subject == table.exchange {
             if self.has(What::OtherDay) {
                 return Err(NoSearch::OtherDay);

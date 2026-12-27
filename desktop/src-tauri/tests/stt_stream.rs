@@ -2390,6 +2390,52 @@ async fn soniox_hears_its_configuration_first_then_binary_audio_and_starts_witho
 }
 
 #[tokio::test]
+async fn soniox_gets_shorter_pieces_than_the_others_take_as_short_as_the_grant_says_and_never_under_20_ms() {
+    for (frame_ms, expected) in [(10u32, 640usize), (20, 640), (50, 1_600), (1_000, 8_000)] {
+        let log: Log = Arc::default();
+        let server_log = log.clone();
+        let (port, _server) = serve(move |ws| soniox_server(ws, server_log, vec![], finished())).await;
+        let client = start_client(grant("soniox_rt", port, frame_ms, vec![soniox_config()]));
+        client.pcm.send(pcm_bytes(expected * 3, 1)).unwrap();
+        wait_for("three pieces", Duration::from_secs(5), || binaries(&log).len() >= 3).await;
+        client.finish(Duration::from_secs(5)).await.unwrap();
+        assert_eq!(binaries(&log).iter().map(Vec::len).collect::<Vec<_>>(), [expected; 3], "frame_ms {frame_ms}");
+    }
+}
+
+/// A weak line with the short pieces of a translated call: whoever hands the sound over never waits for the line, and once
+/// it takes something again every piece arrives, once and in its order.
+#[tokio::test]
+async fn on_a_weak_line_short_pieces_hold_nobody_up_and_none_is_lost() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve_slowly(move |mut ws| async move {
+        let Some(Ok(Message::Text(_))) = ws.next().await else { panic!("the configuration comes first") };
+        ws.send(Message::text(json!({"tokens": [], "final_audio_proc_ms": 0, "total_audio_proc_ms": 0}).to_string())).await.unwrap();
+        // For two seconds it takes nothing.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        soniox_server(ws, server_log, vec![], finished()).await;
+    })
+    .await;
+    let options = desktop_lib::stt::stream::SessionOptions::LIVE.with_resume(Some(ResumeTiming::SONIOX));
+    let client = start_client_with(grant("soniox_rt_header", port, 20, vec![soniox_config()]), options);
+    wait_for("it hears", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    // A minute in the recorder's steps of 10 ms, each with its number: more than is on its way at one time.
+    let said: Vec<Vec<u8>> = (0..6_000u32).map(|n| n.to_le_bytes().repeat(80)).collect();
+    let begins = std::time::Instant::now();
+    for step in &said {
+        client.pcm.send(step.clone()).unwrap();
+    }
+    assert!(begins.elapsed() < Duration::from_secs(1), "the recorder waited {:?}", begins.elapsed());
+    wait_for("the line takes nothing", Duration::from_secs(1), || binaries(&log).is_empty()).await;
+    wait_for("all of it", Duration::from_secs(20), || binaries(&log).len() >= 3_000).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    let heard = binaries(&log);
+    assert!(heard.iter().all(|piece| piece.len() == 640), "whole pieces of 20 ms");
+    assert!(heard.concat() == said.concat(), "every step, once and in its order");
+}
+
+#[tokio::test]
 async fn soniox_tokens_make_a_growing_partial_and_end_closes_the_line_as_a_final_with_its_times() {
     let log: Log = Arc::default();
     let server_log = log.clone();

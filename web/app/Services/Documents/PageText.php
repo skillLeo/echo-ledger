@@ -104,17 +104,26 @@ final class PageText
             // Every number of a hidden piece goes, the doubtful ones too: nothing it says may stay. All at once: a page can
             // have thousands of hidden pieces, and as many numbers.
             $numbers = PdfPage::without(self::numbers($page['text']), array_merge(...array_map(self::digits(...), $page['hidden'])));
-            [$text, $by, $state] = [$page['text'], PdfPage::CODE, PdfPage::GOOD];
-            if (in_array($number, $forModel, true)) {
-                $read = $texts[$number] ?? null;
-                $text = $read === null ? '' : self::clean($read);
-                $by = $read === null ? null : PdfPage::MODEL;
-                $state = $read === null ? PdfPage::BROKEN : ($text === '' ? PdfPage::EMPTY : PdfPage::GOOD);
-            }
-            $pages[] = new PdfPage($number, $text, $by, $state, $numbers, $by === PdfPage::MODEL, $page['hidden'], $page['looked']);
+            $pages[] = in_array($number, $forModel, true) ? self::fromPicture($number, $texts[$number] ?? null, $numbers, $page['hidden'], $page['looked'])
+                : new PdfPage($number, $page['text'], PdfPage::CODE, PdfPage::GOOD, $numbers, false, $page['hidden'], $page['looked']);
         }
 
         return new PdfText(PopplerTool::OK, $pages);
+    }
+
+    /**
+     * A page whose words the model wrote down from its picture: '' for one without words, null for one it could not read. For
+     * a photo there is nothing else: no digits of a file say the same, so each number of it waits for the person.
+     *
+     * @param  list<int|float|string>  $numbers  those that stand in the file, for a page of a PDF
+     * @param  list<string>  $hidden
+     */
+    public static function fromPicture(int $number, ?string $read, array $numbers = [], array $hidden = [], bool $lookedForHidden = false): PdfPage
+    {
+        $text = $read === null ? '' : self::clean($read);
+        $state = $read === null ? PdfPage::BROKEN : ($text === '' ? PdfPage::EMPTY : PdfPage::GOOD);
+
+        return new PdfPage($number, $text, $read === null ? null : PdfPage::MODEL, $state, $numbers, $read !== null, $hidden, $lookedForHidden);
     }
 
     /**

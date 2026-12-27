@@ -56,6 +56,7 @@ final class TrySentence
         private readonly RelayHealth $relay,
         private readonly RelaySecret $secret,
         private readonly SettingsRepository $settings,
+        private readonly Spending $spending,
     ) {}
 
     /** @return array{answer: string, card: array<string, mixed>|null} */
@@ -63,6 +64,9 @@ final class TrySentence
     {
         $user = $device->user;
         $this->mayAsk($user, (int) $device->workspace_id);
+        if ($this->spending->isUsedUp($file)) {
+            throw new ApiError(402, 'budget_exhausted', Spending::USED_UP, ['reason' => 'month']);
+        }
         $host = $this->host();
         self::count((int) $user->id);
         $answer = $this->send($host, $this->body($file, $user, $text));

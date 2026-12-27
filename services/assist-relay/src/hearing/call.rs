@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
+use madad_core::names::NameIn;
+use madad_record::input::Name;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
@@ -30,6 +32,7 @@ use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
 };
+use super::named::{self, Named};
 use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
@@ -37,7 +40,7 @@ use super::translate::{Done, TRANSLATION, Translations};
 use super::viewers::{Asked, Viewer, Viewers};
 use super::wire::{Frame, Lost, Wire};
 use crate::auth::LEEWAY_SECS;
-use crate::checks::pack::{Brought, Whose};
+use crate::checks::pack::{self, Brought, Whose};
 use crate::checks::run::{CallChecks, Say};
 use crate::checks::used::NO_MORE_ANSWERS;
 use crate::config::{CallsConfig, RelayConfig};
@@ -285,7 +288,14 @@ pub(super) struct Call {
     sound: CallSound,
     lines: Lines,
     pausing: Pausing,
+    /// The names an engine listens for, and where they are from.
     names: Arc<Names>,
+    named_by: Named,
+    /// The list the app has from this connection. `None`: none yet, and it may still have one of an earlier connection.
+    names_told: Option<Arc<Names>>,
+    /// The pack was read, or no file is open any more: a list is an answer then, also an empty one. Before that the app has its own
+    /// names and those of an earlier connection, and hears nothing. Never true in a call that never had the right to the checks.
+    names_known: bool,
     /// The person's file, and what is asked for it.
     file: CallFile<Brought>,
     /// What does not fit to what was agreed before.
@@ -388,6 +398,9 @@ impl Call {
             lines: Lines::default(),
             pausing: Pausing::default(),
             names,
+            named_by: Named::default(),
+            names_told: None,
+            names_known: false,
             file: CallFile::default(),
             waiting: VecDeque::new(),
             listening: FuturesUnordered::new(),
@@ -510,6 +523,7 @@ impl Call {
             Some(brought) = self.file.next() => {
                 if let Brought::Pack(_, _, text) = &brought {
                     self.answers.pack(text);
+                    self.name_file(text);
                 }
                 if self.checks.brought(brought) {
                     self.checks.warm();
@@ -559,6 +573,7 @@ impl Call {
         }
         let now = Instant::now();
         self.named = 0;
+        self.names_told = None;
         self.left = None;
         self.place.waits(None);
         self.last_heard = now;
@@ -612,6 +627,10 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        if !self.claims.allows(Right::Checks) && self.close_names() {
+            // The app hears that they are gone.
+            self.names_known = true;
+        }
         self.checks.file_has_changed(self.claims.pack_v);
         self.agreed.allow(self.claims.allows(Right::Agreed));
         let of_call = self.claims.allows(Right::Checks);
@@ -647,7 +666,7 @@ impl Call {
         self.forget();
         self.sound = CallSound::new(&self.held, self.place.calls.cutter);
         self.lines = Lines::default();
-        self.names = Arc::new(Names::none(&self.held));
+        self.forget_names();
         self.pausing = Pausing::default();
         self.again.begin();
         self.translating.forget();
@@ -657,6 +676,8 @@ impl Call {
         if self.file.begin() {
             self.file_changed();
         }
+        // A new record begins without a list in the app too.
+        (self.names_told, self.names_known) = (None, false);
         self.checks.begin();
         self.viewers.begin();
         self.state = UNSAID;
@@ -682,7 +703,7 @@ impl Call {
     /// and an engine that hears a line now has them: nobody waits for that one any more.
     fn forget_file(&mut self) {
         self.lines.forget_results();
-        self.names = Arc::new(Names::none(&self.held));
+        self.forget_names();
         for (_, end) in &self.ends {
             end.abort();
         }
@@ -695,11 +716,70 @@ impl Call {
         }
     }
 
+    fn forget_names(&mut self) {
+        self.named_by = Named::default();
+        self.names = Arc::new(Names::none(&self.held));
+    }
+
+    /// The names of the open file, as our user wrote and corrected them: a second engine, a listen again and a translation
+    /// know them from the next line on. The first engine gets the same names from the server.
+    fn name_file(&mut self, pack: &str) {
+        // The right to the file can go while its pack is on its way.
+        let file_id = self.file.file_id().filter(|_| self.claims.allows(Right::Checks));
+        if let Some(file_id) = file_id.map(str::to_owned) {
+            let names = pack::names(pack, "en").unwrap_or_default();
+            self.named_by.by_file(file_id, names);
+            self.join_names();
+            self.names_known = true;
+        }
+    }
+
+    /// The names of the file go, and those of the app stay. False: there were none.
+    fn close_names(&mut self) -> bool {
+        let were_there = self.named_by.close_file();
+        if were_there {
+            // First they go, whether there is room for a new list or not.
+            self.names = Arc::new(Names::none(&self.held));
+            self.join_names();
+        }
+        were_there
+    }
+
+    /// Makes one list of the names of the app and of the file. Without room for it the call goes on with the names it has.
+    fn join_names(&mut self) {
+        let names = self.named_by.together();
+        if names == self.names.rows() {
+            return;
+        }
+        if let Ok(held) = Hold::of(&self.held, named::bytes(&names) * NAMES_COST) {
+            self.names = Arc::new(Names::new(names, held));
+        }
+    }
+
+    /// Tells the app which names this relay works with, when it does not know that yet: it checks the same lines with them.
+    async fn say_names(&mut self) {
+        let is_told = match &self.names_told {
+            Some(told) => Arc::ptr_eq(told, &self.names) || told.rows() == self.names.rows(),
+            None => !self.names_known,
+        };
+        if is_told || self.wire.is_none() || self.named == 0 {
+            return;
+        }
+        let one = |name: &NameIn| Name { id: name.id.clone(), kind: name.kind.clone(), forms: name.forms.clone() };
+        let names = self.names.rows().iter().map(one).collect();
+        let (call, file_id) = (self.record.as_deref(), self.named_by.file_id());
+        let reply = Reply::Names { call, file_id, names }.text();
+        self.names_told = Some(self.names.clone());
+        self.send(reply).await;
+    }
+
     /// Another file is open now, or none. What was asked for the old one has been stopped. Each part that works with the file
     /// is told every step, before anything else happens; then the pack of the new file is asked for. What a second engine
-    /// heard stays: it is what was said.
+    /// heard stays: it is what was said. The names of the old file go at once: nobody listens for them in the call of another.
     fn file_changed(&mut self) {
+        self.close_names();
         for file_id in self.file.steps() {
+            self.names_known = file_id.is_none() && self.claims.allows(Right::Checks);
             self.checks.file(file_id);
             self.answers.file(file_id);
             self.agreed
@@ -710,6 +790,7 @@ impl Call {
     /// After everything that happened: asks for the pack when there is a file to ask for, and says what the checks found.
     async fn go_on_checking(&mut self) {
         self.count_lines();
+        self.say_names().await;
         if let Some(pack) = self.checks.wants_pack(Instant::now()) {
             self.file.ask(pack);
         }
@@ -1068,11 +1149,10 @@ impl Call {
                 self.older.stop(&fact_id, round);
                 self.older_is_over("stopped");
             }
-            // Without room for them the call goes on with those it has.
             Heard::Names(names) => {
-                if let Ok(held) = Hold::of(&self.held, message.as_ref().len() * NAMES_COST) {
-                    self.names = Arc::new(Names::new(names.0, held));
-                }
+                let one = |Name { id, kind, forms }| NameIn { id, kind, forms };
+                self.named_by.by_app(names.0.into_iter().map(one).collect());
+                self.join_names();
             }
             Heard::Gone(line_id) => {
                 self.waiting

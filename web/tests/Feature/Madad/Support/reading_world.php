@@ -36,6 +36,9 @@ final class ReadCallJobModel implements FactModel
     /** @var list<int> how many lines each question had that was paid */
     public array $lines = [];
 
+    /** @var array{0: int, 1: int} the tokens one question may write at most, and those it wrote in the end */
+    public array $writes = [1000, 100];
+
     /** @var (Closure(int): void)|null what happens while the model thinks: it gets the number of the question */
     public ?Closure $during = null;
 
@@ -51,13 +54,13 @@ final class ReadCallJobModel implements FactModel
     public function read(string $source, array $lines, array $topics, Closure $pay): Claims
     {
         $this->asked++;
-        $pay(['input_tokens' => 2000, 'output_tokens' => 1000, 'model' => ClaudeClientAi::MODEL], function () use ($lines): array {
+        $pay(['input_tokens' => 2000, 'output_tokens' => $this->writes[0], 'model' => ClaudeClientAi::MODEL], function () use ($lines): array {
             $this->lines[] = count($lines);
             if ($this->during !== null) {
                 ($this->during)($this->asked);
             }
 
-            return ['input_tokens' => 1000, 'output_tokens' => 100, 'model' => ClaudeClientAi::MODEL];
+            return ['input_tokens' => 1000, 'output_tokens' => $this->writes[1], 'model' => ClaudeClientAi::MODEL];
         });
         $claims = $named = [];
         foreach ($lines as $n => $line) {

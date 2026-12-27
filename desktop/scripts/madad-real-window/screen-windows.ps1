@@ -56,10 +56,22 @@ public static class Screens {
         Rectangle place; var window = Call(pid, out place); var screen = Screen.PrimaryScreen.Bounds;
         SetWindowPos(window, IntPtr.Zero, screen.Right - place.Width, screen.Bottom - place.Height, 0, 0, 0x1 | 0x4 | 0x10); return "\"ok\"";
     }
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int width, int height, IntPtr from, int left, int top, int how);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    // SRCCOPY and CAPTUREBLT, windows that stand in layers too, as an app that shares the screen asks for it. .NET's own
+    // CopyFromScreen refuses the two together.
+    static void Take(Bitmap picture, Point from) {
+        using (var g = Graphics.FromImage(picture)) {
+            var to = g.GetHdc(); var screen = GetDC(IntPtr.Zero);
+            try { if (!BitBlt(to, 0, 0, picture.Width, picture.Height, screen, from.X, from.Y, 0x00CC0020 | 0x40000000)) throw new Exception("The screen was not copied."); }
+            finally { ReleaseDC(IntPtr.Zero, screen); g.ReleaseHdc(to); }
+        }
+    }
     public static string Keep(int pid, string file) {
         Rectangle call; Call(pid, out call);
         using (var picture = new Bitmap(call.Width, call.Height, PixelFormat.Format32bppRgb)) {
-            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(call.Location, Point.Empty, call.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+            Take(picture, call.Location);
             picture.Save(file, ImageFormat.Png);
         }
         return "\"ok\"";
@@ -87,7 +99,7 @@ public static class Screens {
         using (var behind = Plain(screen, paper, false)) using (var control = Plain(small, open, true)) {
             Wait(1500);
             using (var picture = new Bitmap(screen.Width, screen.Height, PixelFormat.Format32bppRgb)) {
-                using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(screen.Location, Point.Empty, screen.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                Take(picture, screen.Location);
                 var bits = picture.LockBits(new Rectangle(Point.Empty, picture.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
                 try {
                     var there = Share(bits, Rectangle.Inflate(call, -12, -12), paper); var seen = Share(bits, Rectangle.Inflate(small, -6, -6), open);

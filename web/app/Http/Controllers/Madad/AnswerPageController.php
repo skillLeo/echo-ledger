@@ -14,6 +14,7 @@ use App\Services\Madad\Agreed\PageChanges;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
+use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Answering\AnswerPage;
@@ -71,8 +72,8 @@ final class AnswerPageController extends Controller
         $list = null;
         try {
             $list = $what === 'send_new' ? self::listOf($request, $answer) : null;
-            $after = $list !== null ? $answer->sendNew($list, $seen, $request->boolean('sure')) : match ($what) {
-                'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), $request->boolean('sure'), $this->language($request)),
+            $after = $list !== null ? $answer->sendNew($list, $seen, self::text($request, 'sure')) : match ($what) {
+                'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), self::text($request, 'sure'), $this->language($request)),
                 'take_back', 'close' => $answer->end($seen, $what === 'take_back'),
                 default => throw new NotFoundHttpException,
             };
@@ -226,10 +227,12 @@ final class AnswerPageController extends Controller
             // The text in the box is about the wishes they looked at. When somebody asked or took back since then, it could tell one person
             // what another one wanted, so it goes and is written again.
             'note' => $no === null || ! hash_equals($page->standing(), self::text($request, 'seen')) ? '' : mb_substr(mb_scrub(self::text($request, 'note')), 0, AnswerPage::LETTERS * 2),
-            'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language) : [],
+            'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language, $no !== null && hash_equals($page->standing(), self::text($request, 'seen'))) : [],
             'look' => new PageLook($page, $page->owner, $language),
             'marks' => $marks,
-            'broken' => $no?->word === 'breaks_rule' && $screen === 'change' ? $answer->brokenBy($list) : [],
+            // Named once, also when it is about more than one line; the tick is for exactly these.
+            'broken' => array_values(array_unique(array_column($no->rules ?? [], 'text'))),
+            'known' => implode(',', array_column($no->rules ?? [], 'key')),
             'list' => $list,
             'sheet' => $sheet,
             'seen' => $page->standing(),
@@ -251,19 +254,24 @@ final class AnswerPageController extends Controller
      * who asked there is none: one text goes to all of them, and each would read what somebody else wanted.
      *
      * @param  list<array<string, mixed>>  $asked
-     * @return array{language: string, to: array<string, array<string, string>>, own: array<string, array<string, string>>|null}|array{}
+     *                                             `back`: this page answers a press, so an empty box was emptied by them. `days` are the words of a day as the page writes it.
+     * @return array{language: string, to: array<string, array<string, string>>, own: array<string, array<string, string>>|null, back: bool, days: array<string, array{weekdays: list<string>, months: list<string>}>}|array{}
      */
-    private function fair(AnswerPage $answer, array $asked, string $language): array
+    private function fair(AnswerPage $answer, array $asked, string $language, bool $isBack): array
     {
         if ($asked === []) {
             return [];
         }
         $theirs = $answer->languageOf((string) $asked[0]['person']);
         if (count($answer->whoSaid('changes')) > 1) {
-            return ['language' => $theirs, 'to' => [], 'own' => null];
+            return ['language' => $theirs, 'to' => [], 'own' => null, 'back' => $isBack, 'days' => []];
         }
 
-        return ['language' => $theirs, 'to' => $answer->sentences($theirs), 'own' => $theirs === $language ? null : $answer->sentences($language)];
+        $words = PageWords::table();
+        $days = static fn (string $lang): array => ['weekdays' => $words['weekdays'][$lang], 'months' => $words['months'][$lang]];
+
+        return ['language' => $theirs, 'to' => $answer->sentences($theirs), 'own' => $theirs === $language ? null : $answer->sentences($language),
+            'back' => $isBack, 'days' => [$theirs => $days($theirs), $language => $days($language)]];
     }
 
     /** A moment as the owner reads it, in their own zone: "Tue 5 Jan, 2:55 PM". */

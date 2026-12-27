@@ -10,7 +10,7 @@ use RuntimeException;
 final class NotRead extends RuntimeException
 {
     /**
-     * @param  string  $why  refused | cut | shape | busy | time | money | key | words (at most 24 letters)
+     * @param  string  $why  refused | cut | shape | busy | time | money | key | words | limit (at most 24 letters)
      * @param  bool  $later  worth another try by itself
      * @param  bool  $asked  false: nobody has looked at the question, so this was no try of it
      */

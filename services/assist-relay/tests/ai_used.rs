@@ -165,10 +165,11 @@ async fn a_question_that_was_dropped_is_paid_only_when_it_had_left() {
 #[tokio::test(start_paused = true)]
 async fn however_much_is_asked_at_once_the_call_never_pays_more_than_it_has() {
     let call = Call::new(1, 50);
-    let fit = usize::try_from(10_000 / price(&MOST)).unwrap();
+    // The last tenth of a call's money is never for a question to a model.
+    let fit = usize::try_from(9_000 / price(&MOST)).unwrap();
     let on_their_way: Vec<_> = (0..100).filter_map(|n| call.open(ALL[n % ALL.len()]).ok()).map(Leave::sent).collect();
     assert_eq!(on_their_way.len(), fit);
-    assert!(call.money.used() <= 10_000);
+    assert!(call.money.used() <= 9_000);
     assert!(!call.door().tells_no_money(), "most of it comes back");
     for sent in on_their_way {
         sent.answered(Some(USED));
@@ -186,13 +187,16 @@ async fn when_the_money_is_gone_nothing_leaves_and_our_user_hears_it_once() {
         leave.sent().answered(Some(MOST));
         asked += 1;
     }
-    assert!(asked > 0 && call.money.used() <= 10_000);
+    assert!(asked > 0 && call.money.used() <= 7_500);
     assert_eq!(call.door().closed(Kind::Sentence, MODEL), Some(WhyNot::NoMoney));
-    assert!(!call.door().tells_no_money(), "a short reply may cost less");
-    for kind in [Kind::ShortReply, Kind::Answer] {
-        assert_eq!(call.open(kind).err(), Some(WhyNot::NoMoney));
+    for kind in [Kind::ShortReply, Kind::Answer, Kind::Missed] {
+        assert_eq!(call.open(kind).err(), Some(WhyNot::NoMoney), "they ended before the sentences");
     }
     assert!(call.door().tells_no_money());
+    // The checks go on with what the suggestions left for them, and then they end too, without a word.
+    let checks = call.use_up(Kind::FirstLook);
+    assert!(checks > 0 && call.money.used() <= 9_000);
+    asked += checks;
     // A new connection of the same call has a copy of the door.
     let again = call.door().clone();
     for kind in ALL {

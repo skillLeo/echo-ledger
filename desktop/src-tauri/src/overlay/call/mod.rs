@@ -1015,6 +1015,12 @@ pub fn side_and_top_hold<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
+/// The process that draws the window's page (the smoke test only).
+#[cfg(target_os = "macos")]
+pub fn page_process<R: Runtime>(app: &AppHandle<R>) -> Option<i32> {
+    mac::page_process(&app.get_webview_window(CALL)?)
+}
+
 /// Kills the process that draws the window's page, as a crash would (the smoke test only). False when it cannot.
 pub fn kill_page<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(window) = app.get_webview_window(CALL) else { return false };
