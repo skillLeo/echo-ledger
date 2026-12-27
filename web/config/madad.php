@@ -72,7 +72,8 @@ return [
         // US cents (App\Services\Madad\Spending), as the owner decided on 26 December 2026. What the AI of one call may cost
         // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
         // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
-        'ticket_cents' => 150,
+        // MADAD_CALL_CENTS lets it be more on a server for our own trial (1 to 1000): never on the live one, there it is for everybody.
+        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]]),
         // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
         // questions of about 10 cents, and each one leaves only when its highest price is free.
         'after_call_cents' => 85,

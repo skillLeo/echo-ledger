@@ -1287,6 +1287,8 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
   about 110, and both are part of what the call may cost all together. A number that is none, or out of its range, shuts the model.
+- What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
+  that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
 - `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text without building anything:
   `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say

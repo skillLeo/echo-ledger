@@ -173,3 +173,18 @@ it('is nothing without the translation itself, and stops with Madad in calls', f
     app(CallSwitch::class)->set(false, 1);
     expect(app(AiSteps::class)->everyLine())->toBe([])->and(($this->asks)())->toBe([]);
 });
+
+it('lets one call of a test server cost more, and everybody else keeps the usual limit', function (?string $set, int $cents) {
+    // A stronger model for every line takes more than a dollar for an hour, and then nothing would be left for the checks.
+    putenv($set === null ? 'MADAD_CALL_CENTS' : "MADAD_CALL_CENTS={$set}");
+    try {
+        expect((require config_path('madad.php'))['MA-04d']['ticket_cents'])->toBe($cents);
+    } finally {
+        putenv('MADAD_CALL_CENTS');
+    }
+})->with([
+    'nobody says anything' => [null, 150],
+    'the test server' => ['500', 500],
+    // A slip never takes the money of the checks away, and never opens it without an end.
+    'no number' => ['five', 150], 'empty' => ['', 150], 'nothing' => ['0', 150], 'too much' => ['100000', 150],
+]);
