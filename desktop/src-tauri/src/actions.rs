@@ -5652,7 +5652,7 @@ mod record_here_tests {
         let call = body(code, "pub async fn start_call_recording_with(");
         assert!(call.contains("let client_id = recording_project(&state);"), "{call}");
         let room = body(code, "fn start_microphone_or_sound(");
-        assert!(room.contains("source_app, recording_project(&state), Some(BY_HAND_WAITS))?"), "{room}");
+        assert!(room.contains("source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| true)?"), "{room}");
         assert!(!call.contains("settings().client_id") && !room.contains("settings().client_id"));
     }
 

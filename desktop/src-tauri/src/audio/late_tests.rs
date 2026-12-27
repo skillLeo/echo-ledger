@@ -520,8 +520,10 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
         assert!(noted.is_none(), "{note:?} did not begin, and that is no mistake to tell");
         assert!(called.1 && called.0.mode == RecordingMode::Call, "{note:?}: the call's own start began it");
         assert_eq!(capture.info().unwrap().client_ref, called.0.client_ref);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing is left of the note");
+        // The recorder makes its folder on a thread of its own.
         wait_ms(300);
+        soon("the call has its folder", || std::fs::read_dir(dir.path()).unwrap().count() > 0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing is left of the note");
         capture.stop().unwrap().unwrap();
         soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
     }
