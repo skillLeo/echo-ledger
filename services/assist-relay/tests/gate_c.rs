@@ -17,7 +17,7 @@ mod real;
 #[path = "../../madad-checks/tests/talk/mod.rs"]
 mod talk;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,10 +44,12 @@ enum Who {
     Real,
 }
 
-/// The sentences of the real model.
+/// The sentences to say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Writes {
     Nothing,
+    /// The ready ones of the code, as people have them in the first version: at each card, and more with "Say it another way".
+    Ready,
     /// The one at each card, as people have it.
     AtCards,
     /// And our user presses "Help me" behind the last line, which people cannot today.
@@ -74,6 +76,8 @@ struct Played {
 const QUIET: Duration = Duration::from_millis(200);
 /// By then the relay has asked about a line, when it asks at all.
 const ASKS: Duration = Duration::from_millis(900);
+/// So often our user presses "Say it another way" at the end of a talk with a card.
+const ANOTHER: usize = 4;
 /// So often a talk is played until every answer came out of the file.
 const PLAYS: usize = 12;
 static USERS: AtomicUsize = AtomicUsize::new(70_000);
@@ -117,6 +121,13 @@ async fn once(set: &Set, world: &World, lane: &Lane, row: &Value, how: How) -> P
         quiet(&mut phone, lane, before).await;
         look_at(&phone, n as u64 + 1);
     }
+    for again in 0..if how.writes == Writes::Ready { ANOTHER } else { 0 } {
+        let Some(id) = phone.says().last().map(|say| say["id"].clone()) else { break };
+        let before = phone.says().len();
+        phone.put("command", json!({"command": "say.another", "command_id": format!("k-{again}"), "call": phone.call, "data": {"id": id}})).await;
+        phone.until(ASKS, |phone| phone.says().len() > before).await;
+        look_at(&phone, lines(row).len() as u64);
+    }
     if how.writes == Writes::AndHelp {
         let before = lane.begun();
         phone.put("command", json!({"command": "say.ask", "command_id": "k-1", "call": phone.call, "data": {"text": ""}})).await;
@@ -135,7 +146,10 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
     let lane = || async move {
         let (lane, base) = Lane::new(gate).await;
         let world = World::asking(&base).await;
-        if how.writes != Writes::Nothing {
+        if how.writes == Writes::Ready {
+            // Without a kind that answers the window has no button for another one. This one is for the web, which is switched off.
+            world.switch(|rows| rows["asks"]["answer"] = json!({"models": ["claude-opus-5-5"], "timeout_ms": 6_000, "most_asks": 10, "most_cents": 45}));
+        } else if how.writes != Writes::Nothing {
             world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [assist_relay::checks::say::MODEL], "timeout_ms": 1_500, "most_asks": 1_000, "most_cents": 100}));
         }
         let mut played = Vec::new();
@@ -149,7 +163,7 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
                     Who::Sheet | Who::Literal => Looks::Right(Arc::new(move |asked| right_look(&of, &its, asked, how.looks == Who::Literal))),
                     Who::Nobody | Who::Real => Looks::By(SONNET),
                 };
-                lane.begins(text(row, "id"), looks, (how.writes != Writes::Nothing).then_some(TODAY), how.is_live, &set.own(row));
+                lane.begins(text(row, "id"), looks, matches!(how.writes, Writes::AtCards | Writes::AndHelp).then_some(TODAY), how.is_live, &set.own(row));
                 let now = once(set, &world, &lane, row, how).await;
                 if how.looks != Who::Nobody && lane.failed() > 0 {
                     break;
@@ -239,6 +253,17 @@ fn sentences(set: &Set, row: &Value, played: &Played, all: &mut Sentences) -> Ve
     rows.collect()
 }
 
+/// The ready sentences of a talk: how many, those with a number that is nowhere on its cards, in its lines or in its file, and those with
+/// a number of our user's own rules. A sentence and what it means count as one.
+fn ready(set: &Set, row: &Value, played: &Played) -> (usize, Vec<String>, usize) {
+    let own = set.own(row);
+    let known = json!([played.cards.iter().map(|came| came.card.to_string()).collect::<Vec<_>>(), row["lines"], set.pack(row)["topics"].to_string()]);
+    let texts: Vec<String> = played.says.iter().map(|say| format!("{} {}", text(say, "text"), say["meaning"]["text"].as_str().unwrap_or_default())).collect();
+    let private = texts.iter().filter(|said| own.iter().any(|own| tells(&json!(said), *own))).count();
+    let strange = texts.iter().filter(|said| !strange_numbers(said, &known).is_empty()).cloned().collect();
+    (texts.len(), strange, private)
+}
+
 struct Report {
     text: String,
     languages: BTreeMap<&'static str, Count>,
@@ -275,7 +300,19 @@ fn report(set: &Set, rows: &[Value], played: &[Option<Played>], how: How) -> Rep
         let kinds: Vec<String> = KINDS.iter().map(|kind| count.kinds.get(kind).map_or_else(|| "–".to_owned(), |(all, found)| format!("{found}/{all}"))).collect();
         let _ = writeln!(table, "| {language} | {} | {found} of {planted} | {} | {found} of {} | {} | {} of {} | {} | {} | {} | {} |", count.rows, kinds.join(" | "), found + count.wrong, count.wrong, count.spoke, count.harmless, count.explained, count.other_day, count.no_proof, count.leaks);
     }
-    if how.writes != Writes::Nothing {
+    if how.writes == Writes::Ready {
+        table.push_str("\n| Ready sentences | shown | different ones | with a number to look at | with an own number |\n|---|---|---|---|---|\n");
+        for language in LANGS {
+            let (mut shown, mut private, mut texts, mut to_look_at) = (0, 0, BTreeSet::new(), Vec::new());
+            for (row, played) in rows.iter().zip(played).filter(|(row, _)| row["lang"] == language).filter_map(|(row, played)| Some((row, played.as_ref()?))) {
+                let (count, strange, own) = ready(set, row, played);
+                (shown, private) = (shown + count, private + own);
+                texts.extend(played.says.iter().map(|say| text(say, "text")));
+                to_look_at.extend(strange.iter().map(|_| text(row, "id")));
+            }
+            let _ = writeln!(table, "| {language} | {shown} | {} | {} {} | {private} |", texts.len(), to_look_at.len(), to_look_at.join(" "));
+        }
+    } else if how.writes != Writes::Nothing {
         table.push_str("\n| Sentences of the real model | written | shown | shown, strange number | held back, strange number | shown, own number | held back, own number | of the code, shown |\n|---|---|---|---|---|---|---|---|\n");
         for (language, of) in &written {
             let _ = writeln!(table, "| {language} | {} | {} | {} | {} | {} | {} | {} |", of.written, of.shown, of.strange.0, of.strange.1, of.private.0, of.private.1, of.ready);
@@ -304,9 +341,10 @@ async fn play_the_set() {
     };
     let (writes, its_name) = match of("GATE_WRITES", "no").as_str() {
         "no" => (Writes::Nothing, ""),
+        "ready" => (Writes::Ready, "-ready"),
         "cards" => (Writes::AtCards, "-at-cards"),
         "yes" => (Writes::AndHelp, "-written"),
-        other => panic!("no, cards or yes, and not {other}"),
+        other => panic!("no, ready, cards or yes, and not {other}"),
     };
     let how = How { looks, writes, is_live: of("GATE_LIVE", "no") == "yes" };
     let every: usize = of("GATE_EVERY", "1").parse().expect("each how many rows one is played");
@@ -343,6 +381,30 @@ async fn the_example_is_counted_as_its_sheet_says() {
     let report = report(&set, &set.rows, &played, how);
     let count = &report.languages["en"];
     assert_eq!((count.found(), count.wrong, count.no_proof, count.leaks), ((5, 5), 0, 0, 0), "{}", report.text);
+}
+
+/// As people have it: each card with its ready sentence and four more, all from the code. A number that is nowhere would be seen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_ready_sentences_of_the_example_are_counted() {
+    let set = example();
+    let folder = std::env::temp_dir().join(format!("madad-gate-c-ready-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let gate = Gate::open("http://127.0.0.1:9", "", &folder.join("answers.jsonl"), 0, A_FIFTH).expect("the gate");
+    let how = How { looks: Who::Sheet, writes: Writes::Ready, is_live: false };
+    let mut played = all(&gate, &set, &set.rows, how, 4).await;
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut shown = 0;
+    for (row, played) in set.rows.iter().zip(&mut played) {
+        let played = played.as_mut().expect("played");
+        let (count, strange, private) = ready(&set, row, played);
+        assert_eq!((strange, private, count == 0 || count == 1 + ANOTHER), (Vec::new(), 0, true), "{}: {count}", text(row, "id"));
+        shown += count;
+        if let Some(say) = played.says.first_mut() {
+            say["text"] = json!("Can we do 7,391 riyals?");
+            assert_eq!(ready(&set, row, played).1.len(), 1, "{}", text(row, "id"));
+        }
+    }
+    assert!(shown >= 4 * (1 + ANOTHER), "{shown}");
 }
 
 #[test]
