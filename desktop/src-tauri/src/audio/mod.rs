@@ -20,6 +20,7 @@ pub mod play;
 pub mod recorder;
 pub mod sleep;
 pub mod sound_route;
+pub mod sound_stops;
 pub mod timeline;
 pub mod types;
 pub mod writer;

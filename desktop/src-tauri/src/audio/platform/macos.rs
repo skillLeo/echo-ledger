@@ -18,13 +18,14 @@ use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::AnyThread;
 use objc2_core_audio::*;
-use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
+use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp, AudioTimeStampFlags};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_foundation::{NSArray, NSNumber};
 
 use super::{CaptureBackend, Streams};
 use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor};
 use crate::audio::dsp::{Resampler, downmix_to_mono};
+use crate::audio::sound_stops::{Counted, Counts, breaks_taps};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
 
 /// The name of our aggregate device: the prefix and the process id.
@@ -53,6 +54,8 @@ pub struct Stream {
     finish: Arc<AtomicBool>,
     /// IOProc calls so far: a device that dies without telling anyone stops counting.
     packets: Arc<AtomicU64>,
+    /// Where a stop of the system's sound breaks a tap, and only there.
+    counts: Option<Arc<Counts>>,
     /// When its opening began, for [`super::tap_held_back`].
     opened_at: Instant,
     /// The rate the worker's resamplers were made for.
@@ -424,6 +427,10 @@ impl CaptureHost for MacHost {
     fn device_name(&self, id: &str) -> Option<String> {
         unsafe { device_with_uid(id).and_then(|device| device_name(device)) }
     }
+
+    fn counted(&self, stream: &Stream) -> Counted {
+        stream.counts.as_ref().map(|counts| counts.so_far()).unwrap_or_default()
+    }
 }
 
 impl MacBackend {
@@ -451,6 +458,9 @@ impl MacBackend {
                             // System Audio Recording allowed meanwhile: a new tap, on the same devices.
                             host.tap_held_back = false;
                             supervisor.restart(&mut host, Instant::now());
+                        }
+                        for notice in supervisor.mend(&mut host, Instant::now()) {
+                            notices.push(notice);
                         }
                         std::thread::sleep(Duration::from_millis(100));
                     }
@@ -543,6 +553,8 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
     let (raw_tx, raw_rx) = channel::<RawPacket>();
     let packets = Arc::new(AtomicU64::new(0));
     let counted = packets.clone();
+    let counts = (with_tap && breaks_taps(crate::mac_check::native::version().0)).then(|| Arc::new(Counts::new(device_rate)));
+    let counting = counts.clone();
     let block = RcBlock::new(
         move |_now: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, in_time: NonNull<AudioTimeStamp>, _out: NonNull<AudioBufferList>, _out_time: NonNull<AudioTimeStamp>| {
             counted.fetch_add(1, Ordering::Relaxed);
@@ -563,7 +575,11 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
             if with_tap && system.is_empty() {
                 tap_empty.fetch_add(1, Ordering::Relaxed);
             }
-            let ts_ns = unsafe { AudioConvertHostTimeToNanos(in_time.as_ref().mHostTime) };
+            let time = unsafe { in_time.as_ref() };
+            let ts_ns = unsafe { AudioConvertHostTimeToNanos(time.mHostTime) };
+            if let Some(counts) = &counting {
+                counts.block(time.mFlags.contains(AudioTimeStampFlags::SampleTimeValid).then_some(time.mSampleTime), ts_ns, &mic, &system);
+            }
             let _ = raw_tx.send(RawPacket { mic, system, ts_ns });
         },
     );
@@ -615,7 +631,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
 
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
     let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at, _hears_us: hears_us };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, counts, device_rate, opened_at, _hears_us: hears_us };
     if status != 0 {
         close_stream(stream);
         return Err(CaptureError::Permission(format!("start capture (OSStatus {status})")));

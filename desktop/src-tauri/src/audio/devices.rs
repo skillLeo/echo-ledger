@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::sound_stops::{Counted, Mending};
 use super::types::Channel;
 
 /// The first wait before opening again, and the longest one.
@@ -291,6 +292,10 @@ pub trait CaptureHost {
     fn rate_moved(&self, stream: &Self::Stream) -> bool;
     /// A device's name for the person (only ever shown on this computer).
     fn device_name(&self, id: &str) -> Option<String>;
+    /// What the stream counted, where a stop of the system's sound breaks its other side (`sound_stops`).
+    fn counted(&self, _stream: &Self::Stream) -> Counted {
+        Counted::default()
+    }
 }
 
 /// Watches one open stream and its route, and keeps a stream open on the right devices while a recording runs. Call
@@ -309,6 +314,7 @@ pub struct Supervisor<S> {
     /// Streams open but deliver nothing: since when, and whether the person was told.
     stalled_since: Option<Instant>,
     said_stalled: bool,
+    mending: Mending,
 }
 
 impl<S> Supervisor<S> {
@@ -317,7 +323,7 @@ impl<S> Supervisor<S> {
         let (mut mic, mut system) = (Reopener::new(Channel::Mic), Reopener::new(Channel::System));
         mic.opened(now, None);
         system.opened(now, None);
-        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false }
+        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, mending: Mending::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -336,6 +342,24 @@ impl<S> Supervisor<S> {
             host.close(stream);
         }
         self.next_try = Some(now);
+    }
+
+    /// After the system's sound stood still, the stream closes and opens at once on the same devices when its other side did
+    /// not come back whole (`sound_stops`), with the way of [`Supervisor::restart`]. Call it about ten times a second.
+    pub fn mend<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> Vec<DeviceNotice> {
+        // A recording of the microphone alone has no other side to lose.
+        let Some(stream) = self.stream.as_ref().filter(|_| self.wants_system) else { return Vec::new() };
+        let counted = host.counted(stream);
+        if let Some(line) = self.mending.log_line(counted) {
+            eprintln!("[echoledger] capture: {line}");
+        }
+        let Some(case) = self.mending.look(counted, now) else { return Vec::new() };
+        let mut mending = std::mem::take(&mut self.mending);
+        self.restart(host, now);
+        let notices = self.tick(host, now);
+        mending.opened(case, counted);
+        self.mending = mending;
+        notices
     }
 
     /// Why the open stream must go, if it must.
@@ -413,6 +437,7 @@ impl<S> Supervisor<S> {
         match host.open(&want) {
             Ok(stream) => {
                 self.stream = Some(stream);
+                self.mending = Mending::default();
                 self.last_packets = 0;
                 self.last_packet_at = now;
                 self.next_try = None;
@@ -883,6 +908,8 @@ mod tests {
         rate_moved: bool,
         opened: Vec<Route>,
         closed: u32,
+        /// What the open stream counted; a new one begins at nothing.
+        counted: Counted,
     }
 
     impl FakeHost {
@@ -894,6 +921,7 @@ mod tests {
                 rate_moved: false,
                 opened: Vec::new(),
                 closed: 0,
+                counted: Counted::default(),
             }
         }
     }
@@ -908,6 +936,7 @@ mod tests {
                 return Err("no device".into());
             }
             self.opened.push(route.clone());
+            self.counted = Counted::default();
             Ok(self.opened.len() as u32)
         }
         fn close(&mut self, _stream: u32) {
@@ -922,6 +951,9 @@ mod tests {
         fn device_name(&self, id: &str) -> Option<String> {
             Some(format!("name of {id}"))
         }
+        fn counted(&self, _stream: &u32) -> Counted {
+            self.counted
+        }
     }
 
     fn at(t0: Instant, seconds: u64) -> Instant {
@@ -930,6 +962,104 @@ mod tests {
 
     fn start(host: &FakeHost, t0: Instant) -> Supervisor<u32> {
         Supervisor::new(0, host.want(), true, true, t0)
+    }
+
+    /// Looks from the first tenth of a second to the last; the other side brings nine blocks in each, in pieces when `broken`.
+    /// What the person is told meanwhile.
+    fn looks(s: &mut Supervisor<u32>, host: &mut FakeHost, t0: Instant, tenths: std::ops::Range<u64>, broken: bool) -> Vec<DeviceNotice> {
+        let mut told = Vec::new();
+        for tenth in tenths {
+            host.packets += 9;
+            host.counted.sounding += 9;
+            host.counted.in_pieces += if broken { 9 } else { 0 };
+            told.extend(s.mend(host, t0 + Duration::from_millis(tenth * 100)));
+        }
+        told
+    }
+
+    #[test]
+    fn an_other_side_that_a_stop_broke_is_opened_anew_at_once_on_the_same_devices_and_nobody_is_told() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        assert_eq!(looks(&mut s, &mut host, t0, 0..50, true), []);
+        assert_eq!((host.closed, host.opened.len()), (0, 0), "nothing stood still");
+        host.counted.stops = 1;
+        assert_eq!(looks(&mut s, &mut host, t0, 50..53, true), []);
+        assert_eq!((host.closed, host.opened.clone(), s.is_open()), (1, vec![host.want()], true), "closed and open again in the same look");
+        assert_eq!(looks(&mut s, &mut host, t0, 53..3_000, false), []);
+        assert_eq!(host.closed, 1, "once");
+        assert!(s.tick(&mut host, at(t0, 300)).is_empty(), "no device changed");
+    }
+
+    #[test]
+    fn a_recording_of_the_microphone_alone_is_never_opened_anew_for_a_stop() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = Supervisor::new(0, host.want(), true, false, t0);
+        host.counted.stops = 5;
+        looks(&mut s, &mut host, t0, 0..1_000, true);
+        assert_eq!((host.closed, host.opened.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_stop_is_over_with_a_stream_that_closes_for_another_reason() {
+        // Another device in the same moment: opened once, on the new one.
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("built-in"), Some("speakers"));
+        let mut s = start(&host, t0);
+        host.counted.stops = 1;
+        looks(&mut s, &mut host, t0, 0..1, true);
+        host.want = Route { mic: Some("airpods".into()), output: Some("airpods".into()) };
+        assert_eq!(s.tick(&mut host, t0 + Duration::from_millis(150)).len(), 2, "both sides moved");
+        looks(&mut s, &mut host, t0, 2..1_000, true);
+        assert_eq!((host.closed, host.opened.clone()), (1, vec![host.want()]));
+        // The same when the devices changed and only the stop shows it: the new stream is on the new ones, and that is told.
+        let mut host = FakeHost::new(Some("built-in"), Some("speakers"));
+        let mut s = start(&host, t0);
+        (host.counted.stops, host.want.mic) = (1, Some("airpods".into()));
+        assert_eq!(looks(&mut s, &mut host, t0, 0..9, true), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
+        // Stop or Pause: the stream is gone, and nothing opens any more.
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        host.counted.stops = 1;
+        looks(&mut s, &mut host, t0, 0..1, true);
+        assert!(s.take_stream().is_some());
+        looks(&mut s, &mut host, t0, 1..1_000, true);
+        assert_eq!((host.closed, host.opened.len()), (0, 0));
+    }
+
+    #[test]
+    fn an_opening_that_fails_after_a_stop_is_tried_again_like_any_other() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        (host.counted.stops, host.fail_open) = (1, true);
+        looks(&mut s, &mut host, t0, 0..9, true);
+        assert_eq!((host.closed, s.is_open()), (1, false));
+        host.fail_open = false;
+        assert!(s.tick(&mut host, at(t0, 1)).is_empty(), "back within a second: nobody is told");
+        assert!(s.is_open());
+        looks(&mut s, &mut host, t0, 11..1_000, false);
+        assert_eq!((host.closed, host.opened.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_stream_that_opened_without_its_other_side_after_a_stop_is_tried_again_too() {
+        // The microphone records on when the tap cannot open (`open_keeping_mic`); then nothing is counted.
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        host.counted.stops = 1;
+        looks(&mut s, &mut host, t0, 0..9, true);
+        let mut nothing = |host: &mut FakeHost, tenths: std::ops::Range<u64>| tenths.for_each(|tenth| drop(s.mend(host, t0 + Duration::from_millis(tenth * 100))));
+        host.counted = Counted::default();
+        nothing(&mut host, 9..100);
+        assert_eq!(host.opened.len(), 1);
+        nothing(&mut host, 100..200);
+        assert_eq!(host.opened.len(), 2, "after 10 seconds, and 5 of waiting for a quiet microphone");
+        nothing(&mut host, 200..10_000);
+        assert_eq!(host.opened.len(), 3, "once more, and then it is left");
     }
 
     #[test]
