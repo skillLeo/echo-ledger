@@ -33,6 +33,7 @@ function open(ids: string[], missing?: MissingSound[], props: Partial<CaptionBox
   return {
     container,
     lines: (...more: string[]) => paint(() => more.forEach((id) => send("line.settled", { line: line(id), changed: false }))),
+    wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
     missing: (now?: MissingSound[]) => paint(() => send("call.state", state(now))),
     next: (now?: MissingSound[]) => { seq = 0; paint(() => send("call.state", state(now), "c_next")); },
     /** The lines and the places between them, from the top down. */
@@ -95,8 +96,39 @@ describe("a place where the sound was missing", () => {
     expect(it.seen()).toEqual(["them-2", "(3)"]);
     it.lines("me-5");
     expect(it.seen(), "our user spoke, and what they said is still missing").toEqual(["me-5", "(3)"]);
+    it.wait(60_000);
+    expect(it.seen(), "however long that takes").toEqual(["me-5", "(3)"]);
     it.lines("them-6");
     expect(it.seen()).toEqual(["them-6"]);
+  });
+
+  it("is seen beside the only line for ten seconds when it is known only after their next words", () => {
+    // The core tells of a hole when it is over, and then their next line is there already.
+    const it = open(["them-1", "them-2"], [gap(3, 1)], { layout: "focus" });
+    it.lines("them-7");
+    expect(it.seen(), "an old one").toEqual(["them-7"]);
+    it.missing([gap(3, 1), gap(6, 8)]);
+    expect(it.seen()).toEqual(["them-7", "(8)"]);
+    it.wait(5_000);
+    it.lines("me-8", "them-9");
+    it.missing([gap(3, 1), gap(6, 8)]);
+    expect(it.seen(), "the talk goes on").toEqual(["them-9", "(8)"]);
+    it.wait(5_000);
+    expect(it.seen()).toEqual(["them-9"]);
+    it.missing([gap(3, 1), gap(6, 8), gap(17, 2)]);
+    it.wait(9_000);
+    it.missing([gap(3, 1), gap(6, 8), gap(17, 2), gap(30, 5)]);
+    it.lines("them-20");
+    it.wait(9_000);
+    expect(it.seen(), "each one has its own ten seconds").toEqual(["them-20", "(5)"]);
+    it.wait(1_000);
+    expect(it.seen()).toEqual(["them-20"]);
+    it.next([gap(1, 5)]);
+    expect(it.seen(), "another call").toEqual(["(5)"]);
+  });
+
+  it("is not seen beside the only line when the window opens long after it", () => {
+    expect(open(["them-1", "them-9"], [gap(3, 8)], { layout: "focus" }).seen()).toEqual(["them-9"]);
   });
 
   it("is told once to people who listen to the screen, and not again to who opens the window later", () => {

@@ -18,6 +18,9 @@ import { stayPut, type StayPut } from "./stayPut";
 /** Lines that are looked at for the first words of their big row. */
 const LATEST = 3;
 
+/** So long a place without sound is seen when they are heard again already: the core tells of it when it is over. */
+const MISSING_MS = 10_000;
+
 /** The line that is seen, as it was drawn last. */
 interface Drawn {
   line: PaintedLine;
@@ -87,14 +90,28 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
   );
 }
 
-/** The last place without the other side's sound, until they are heard again. */
+/** The last place without the other side's sound: until they are heard again, and for a while after it was told. */
 function useMissingNow(view: BoxView) {
   const store = useLineStore();
   const ids = useLineIds("them");
   const heard = store.line(ids[ids.length - 1] ?? "")?.record.start_ms ?? -1;
   const missing = missingIn(view.call?.missing, "them");
   const last = missing[missing.length - 1];
-  return last && last.start_ms >= heard ? last : undefined;
+  const isKnown = view.call !== undefined;
+  const now = `${store.callId()} ${last?.start_ms ?? ""}`;
+  /** What was known when the window opened is no news. */
+  const known = useRef<string>(undefined);
+  const [news, setNews] = useState<string>();
+  useLayoutEffect(() => {
+    if (!isKnown) return;
+    const before = known.current;
+    known.current = now;
+    if (before === undefined || before === now) return;
+    setNews(now);
+    const timer = setTimeout(() => setNews(undefined), MISSING_MS);
+    return () => clearTimeout(timer);
+  }, [isKnown, now]);
+  return last && (news === now || last.start_ms >= heard) ? last : undefined;
 }
 
 interface LatestLineProps extends Pick<LastLineProps, "view" | "onOpen"> {
