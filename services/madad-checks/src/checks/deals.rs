@@ -436,8 +436,10 @@ fn extra_work(case: &Case, answer: &Answer, found: &mut Found) {
         {
             continue;
         }
+        // Who gives something does not claim it: "the assembly is on us, a gift". With a price it is an offer to pay no more for both.
+        let is_a_gift = found.stays_quiet("a_gift", fact_id.is_none() && matches!(answer.act, Act::Offer | Act::Promise));
         // The card names the part, and it is about no deal of its own.
-        found.cards.push(Finding { topic: None, fact_id, what: What::Extra { part: part.label(), own_price, proof } });
+        found.cards.push(Finding { topic: None, fact_id, what: What::Extra { part: part.label(), own_price, is_a_gift, proof } });
     }
 }
 
@@ -478,7 +480,8 @@ fn says_the_deal(case: &Case, pointed: &Pointed) -> bool {
 /// Our side has put it inside a price itself in this call, or perhaps did in a line that nobody has read.
 fn is_given(case: &Case, part: &Topic) -> bool {
     case.known.lines[..case.at].iter().filter(|seen| seen.line.side == Side::Me).any(|seen| {
-        let is_unread = || seen.is_spoken() && seen.answer().is_none() && (seen.holds(List::Included) || seen.holds(List::ForFree)) && case.known.named(seen).iter().any(|named| named.topic.id == part.id);
+        // No list knows every way to give something, so whatever our user told about it counts.
+        let is_unread = || seen.is_spoken() && seen.answer().is_none() && !seen.holds_a_question() && case.known.named(seen).iter().any(|named| named.topic.id == part.id);
         seen.said.iter().any(|said| said.topic.id == part.id && said.value == value::included() && !said.asked) || is_unread()
     })
 }

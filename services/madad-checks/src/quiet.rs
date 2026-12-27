@@ -356,10 +356,18 @@ pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
     !wishes.is_empty() && seen.counts() && says_something() && !is_known()
 }
 
+/// "Anything else?" is what our user said right before line `at`: a question with no number, and about nothing that the file knows. "Are
+/// you sure?" is none: a "no" to that takes the price back.
+pub(crate) fn answers_another_question(known: &Known, at: usize) -> bool {
+    let before = known.lines[..at].iter().rev().find(|line| line.is_spoken());
+    before.is_some_and(|ours| ours.line.side == Side::Me && ours.holds(List::SomethingElse) && ours.questions().next().is_some() && ours.numbers().next().is_none() && known.named(ours).is_empty())
+}
+
 /// "Forget it", "leave it as we agreed", "sorry, I meant the app": they go back on what they said, and name no number. A card that is not
 /// there yet does not come behind it. Nobody can list all such words, so in doubt it stays away: behind a "no" of theirs, and behind an
-/// "alright" that names something from before ("alright, then we keep the old price").
-pub(crate) fn goes_back(seen: &Seen) -> bool {
+/// "alright" that names something from before ("alright, then we keep the old price"). `answers_a_question`: our user has just asked for
+/// something else, and the "no" is the answer to that.
+pub(crate) fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
     let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
     let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
     let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang));
@@ -369,7 +377,7 @@ pub(crate) fn goes_back(seen: &Seen) -> bool {
     let says_no = || first.is_some_and(|first| !yes[first] && words::find(List::No, &seen.words, seen.lang).iter().any(|(at, _)| at.start == first));
     // «طيب» alone is no yes, but a small word at the front all the same.
     let keeps_the_old = || first.is_none_or(|first| first > 0 || yes[first]) && seen.holds(List::Elsewhere);
-    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry() || says_no() || keeps_the_old();
+    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry() || !answers_a_question && says_no() || keeps_the_old();
     seen.line.side == Side::Them && seen.numbers().next().is_none() && is_settled()
 }
 

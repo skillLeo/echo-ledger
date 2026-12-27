@@ -1375,10 +1375,25 @@ impl<'a> Reader<'a> {
         i < self.toks.len() && strip(&self.toks[i].gap).is_empty() && arabic_prefixes(self.word(i)).iter().any(|(p, w)| matches!(*p, "و" | "وال") && is_tens(w))
     }
 
+    /// خمسين ريال الواحد, للمكيف الواحد: the word before is a price or a thing, and "the one" is each of them.
+    fn has_its_price_or_name(&self, i: usize, l: &Words) -> bool {
+        let Some(p) = i.checked_sub(1).filter(|_| strip(&self.toks[i].gap).is_empty()) else { return false };
+        let word = self.word(p);
+        let is_money = || (1..=2.min(i)).any(|n| self.b.currency.at(&self.toks, i - n, false).is_some_and(|(_, long)| long == n));
+        // Monday the 21st, today the 21st: الاثنين is no two
+        if word == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
+            return false;
+        }
+        let forms = arabic_prefixes(word);
+        let is_a_number = |w: &str| l.value.contains_key(w) || l.scale.contains_key(w) || l.hundred.contains(w);
+        let is_the_thing = || forms.iter().any(|(front, _)| front.ends_with("ال") || front.ends_with("لل"));
+        self.after_number(i, l) || is_a_number(word) || forms.iter().any(|(_, w)| is_a_number(w)) || is_money() || is_the_thing()
+    }
+
     /// One form of word `i` in one list. `joined`: what Arabic wrote in front of it.
     fn find(&self, l: &Words, joined: &str, w: &str, i: usize, ahead: usize) -> Option<Look> {
         let has_and = joined.starts_with('و');
-        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) && !(w == "واحد" && self.and_tens(i + 1, l)) {
+        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) && !(w == "واحد" && self.and_tens(i + 1, l) && !self.has_its_price_or_name(i, l)) {
             return None; // الوحدة = the unit, الواحد = each one. But الواحد وعشرين ألف = the 21,000
         }
         if l.lang == "ar" && TEEN_FIRST.contains(&w) && matches!(self.word(i + 1), "عشر" | "عشره") {
@@ -3408,11 +3423,10 @@ impl<'a> Reader<'a> {
             let first = t[i].word.chars().next();
             if self.lang == "ar" && first.is_some_and(|c| "وبلف".contains(c)) { b.weekday.at(t, i, true) } else { None }
         });
-        // يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May, الاثنين وعشرين ألف the 22,000
+        // يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May
         let day_number = |n: usize| {
             let tens = self.look(n).is_some_and(|k| k.and && k.kind == K::Value && k.v >= 20.0);
-            let is_the_day = self.word(n - 1).starts_with("ال") && !(tens && self.look(n + 1).is_some_and(|k| k.kind == K::Scale));
-            self.lang == "ar" && !is_the_day && (tens || b.month.at(t, n, false).is_some())
+            self.lang == "ar" && !self.word(n - 1).starts_with("ال") && (tens || b.month.at(t, n, false).is_some())
         };
         if let Some((hit, n)) = weekday
             && !day_number(i + n)

@@ -126,10 +126,12 @@ pub(crate) enum List {
     TakesBack,
     /// "hmm", "well", يعني, اچھا
     Filler,
+    /// "anything else", شي ثاني, اور کچھ: in a question of ours, the "no" behind it is about nothing that was said before.
+    SomethingElse,
 }
 
 impl List {
-    pub const ALL: [List; 55] = [
+    pub const ALL: [List; 56] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -185,6 +187,7 @@ impl List {
         List::AboutThePrice,
         List::TakesBack,
         List::Filler,
+        List::SomethingElse,
     ];
 
     fn key(self) -> &'static str {
@@ -244,6 +247,7 @@ impl List {
             List::AboutThePrice => "about_the_price",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
+            List::SomethingElse => "something_else",
         }
     }
 }

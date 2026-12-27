@@ -290,6 +290,26 @@ final class Reader
             && array_any(Text::arabicPrefixes($this->word($i)), static fn (array $form): bool => in_array($form[0], ['و', 'وال'], true) && $tens($form[1]));
     }
 
+    /** خمسين ريال الواحد, للمكيف الواحد: the word before is a price or a thing, and "the one" is each of them. */
+    private function hasItsPriceOrName(int $i, Words $l): bool
+    {
+        if ($i < 1 || ! $this->joined($i)) {
+            return false;
+        }
+        $word = $this->word($i - 1);
+        // Monday the 21st, today the 21st: الاثنين is no two
+        if ($word === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
+            return false;
+        }
+        $money = fn (int $n): bool => $i >= $n && ($this->at('currency', $i - $n)[1] ?? 0) === $n;
+        $forms = Text::arabicPrefixes($word);
+        $number = static fn (string $w): bool => isset($l->value[$w]) || isset($l->scale[$w]) || isset($l->hundred[$w]);
+        $theThing = array_any($forms, static fn (array $form): bool => str_ends_with($form[0], 'ال') || str_ends_with($form[0], 'لل'));
+
+        return $this->afterNumber($i, $l) || $number($word) || array_any($forms, static fn (array $form): bool => $number($form[1]))
+            || $money(1) || $money(2) || $theThing;
+    }
+
     /**
      * One form of word [$i] in one list; [$front] is what Arabic wrote in front of it.
      *
@@ -298,7 +318,7 @@ final class Reader
     private function find(Words $l, string $front, string $w, int $i, int $ahead): ?array
     {
         $and = str_starts_with($front, 'و');
-        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1) && ! ($w === 'واحد' && $this->andTens($i + 1, $l))) {
+        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1) && ! ($w === 'واحد' && $this->andTens($i + 1, $l) && ! $this->hasItsPriceOrName($i, $l))) {
             return null; // الوحدة = the unit, الواحد = each one. But الواحد وعشرين ألف = the 21,000
         }
         if ($l->lang === 'ar' && in_array($w, self::TEEN_FIRST, true) && in_array($this->word($i + 1), ['عشر', 'عشره'], true)) {
@@ -2783,19 +2803,15 @@ final class Reader
         return Text::isWhole($v) && $v >= 1 && $v <= 31;
     }
 
-    /** يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May, الاثنين وعشرين ألف the 22,000; يوم الاثنين is Monday. */
+    /** يوم اثنين وعشرين is the 22nd, يوم اثنين مايو the 2nd of May; يوم الاثنين is Monday. */
     private function isDayNumber(int $n): bool
     {
-        if ($this->lang !== 'ar') {
+        if ($this->lang !== 'ar' || str_starts_with($this->word($n - 1), 'ال')) {
             return false;
         }
         $k = $this->look($n);
-        $tens = $k !== null && $k[2] && $k[0] === 'value' && $k[1] >= 20;
-        if (str_starts_with($this->word($n - 1), 'ال')) {
-            return $tens && ($this->look($n + 1)[0] ?? null) === 'scale';
-        }
 
-        return $tens || $this->at('month', $n) !== null;
+        return ($k !== null && $k[2] && $k[0] === 'value' && $k[1] >= 20) || $this->at('month', $n) !== null;
     }
 
     /** "during Eid", عید پر: a date. "Eid Mubarak" is not. */

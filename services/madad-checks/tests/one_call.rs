@@ -198,10 +198,8 @@ fn one_price_for_two_topics_and_something_for_free() {
     assert_eq!(no_cards(say(&mut checks, &line("them-2", 3_000, "Can the app be included?"), look)), [asks]);
 }
 
-/// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
-/// every other topic it is still the word for a change.
 /// "The app is 1,500", and a moment later "then the app is included": the card about 1,500 speaks of nothing any more. It goes, also
-/// when nobody is shown the card that takes its place.
+/// when nobody is shown the card that takes its place, and when they give the app away, which is never a card.
 #[test]
 fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
     let mut pack = pack();
@@ -214,10 +212,17 @@ fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
     };
     let mut switched_off = new(Checks::new().with_extra_work());
     switched_off.switch_off(&[3]);
-    for (name, mut checks, is_shown) in [("shown", new(Checks::new().with_extra_work()), true), ("not shown to anybody", new(Checks::new()), false), ("switched off", switched_off, false)] {
+    let all = [
+        ("shown", new(Checks::new().with_extra_work()), "statement", true),
+        ("a gift", new(Checks::new().with_extra_work()), "offer", false),
+        ("not shown to anybody", new(Checks::new()), "statement", false),
+        ("a gift, not shown to anybody", new(Checks::new()), "offer", false),
+        ("switched off", switched_off, "statement", false),
+    ];
+    for (name, mut checks, act, is_shown) in all {
         let first = say(&mut checks, &line("them-1", 1_000, "The app is 1,500 riyals."), answer("offer", &[("f1", "t-app")]));
         let id = first.iter().find_map(|out| out["card"]["item"]["id"].as_str()).expect("a card about the price").to_owned();
-        let mut look = answer("offer", &[]);
+        let mut look = answer(act, &[]);
         look["includes"] = json!(["t-app"]);
         let out = say(&mut checks, &line("them-2", 9_000, "Then the app is included in the website."), look);
         let is_gone = out.iter().any(|out| out["gone"]["id"] == *id);
@@ -227,6 +232,8 @@ fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
     }
 }
 
+/// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
+/// every other topic it is still the word for a change.
 #[test]
 fn a_discount_is_a_topic_of_its_own() {
     let mut file = pack();

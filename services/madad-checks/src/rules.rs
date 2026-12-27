@@ -149,9 +149,10 @@ impl Rule {
         if !is_meant || is_for_several(case, limit, number) {
             return None;
         }
-        let order = value::compare(case.known, &value::in_the_year_of(limit, &number.value), &number.value)?;
+        let limit = &value::with_the_next_year(limit, case.known.today(case.seen.line.start_ms))?;
+        let order = value::compare(case.known, limit, &number.value)?;
         let bound = match Bound::of(case.seen, number.fact) {
-            // «ما يضرني لو خلصتوا يوم 29»: the "not" is about the harm, and he lets them have the day all the same.
+            // «ما يضرني لو خلصتوا يوم 29»: the "not" is about the harm, and the day is theirs all the same.
             Bound::Denied if is_on_the_table(case.seen, number.fact) => Bound::Exact,
             bound => bound,
         };

@@ -66,8 +66,8 @@ pub(crate) enum What {
     Deal { agreed: Worth, now: Worth, agreed_for: Vec<Topic>, now_for: Vec<Topic>, proof: Proofs },
     /// 2: something else than a few minutes ago.
     SameCall { before: Worth, now: Worth, proof: Proofs },
-    /// 3: extra work inside a price.
-    Extra { part: Topic, own_price: Option<Worth>, proof: Proofs },
+    /// 3: extra work inside a price. A gift of theirs is none: nobody is shown its card, and it only ends the one before it.
+    Extra { part: Topic, own_price: Option<Worth>, is_a_gift: bool, proof: Proofs },
     /// 4: that day is a day off.
     DayOff(DayOff, Proofs),
     /// 5: a promise that was not kept.

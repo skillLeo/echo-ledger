@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use madad_core::key_facts::{Fact as Core, same as core_same};
 use madad_core::value::{Value as Raw, tidy};
 use madad_days::date::Date;
+use madad_record::keeper::LEFT_AWAY;
 use madad_record::record::{Fact, Names, Worth};
 use serde_json::{Value, json};
 
@@ -58,9 +59,6 @@ pub(crate) fn number(worth: &Worth) -> Option<f64> {
 pub(crate) fn is_near(size: f64, number: f64) -> bool {
     (size / 10.0..=size * 10.0).contains(&number)
 }
-
-/// People leave the thousands away: "seventeen" for 17,000, «تسعة وعشرين ونص» for 29,500, and in rupees the lakhs.
-const LEFT_AWAY: [f64; 2] = [1_000.0, 100_000.0];
 
 /// What a bare number stands for beside a price of this size, when it is far too small itself: between half and double of the price.
 pub(crate) fn as_a_short_one(size: f64, number: f64) -> Option<f64> {
@@ -182,13 +180,19 @@ fn day_of(date: &Worth) -> Option<[i64; 3]> {
     Some([part("year")?, part("month")?, part("day")?])
 }
 
-/// A day without a year ("not after 27 January") in the year in which it lies nearest to the day that was said.
-pub(crate) fn in_the_year_of(limit: &Worth, said: &Worth) -> Worth {
+/// So long a day without a year is still the one that has just been, and not the one of next year.
+const JUST_BEEN_DAYS: i32 = 60;
+
+/// A day without a year ("not after 27 January") as the one that comes next. Which one that is depends on today and never on the day that was
+/// said: "20 August 2027" lies nearer to the January behind it. `None`: nobody knows what day it is.
+pub(crate) fn with_the_next_year(limit: &Worth, today: Option<Date>) -> Option<Worth> {
     let part = |name: &str| limit.value.as_ref()?.get(name)?.as_i64();
-    let ([Some(day), Some(month), None], Some([year, ..])) = ([part("day"), part("month"), part("year")], day_of(said)) else { return limit.clone() };
-    let in_year = |year: i64| Worth { value: Some(json!({"day": day, "month": month, "year": year})), ..limit.clone() };
-    let far = |worth: &Worth| day_of(worth).zip(day_of(said)).map_or(i64::MAX, |(a, b)| ((a[0] * 372 + a[1] * 31 + a[2]) - (b[0] * 372 + b[1] * 31 + b[2])).abs());
-    [year - 1, year, year + 1].map(in_year).into_iter().min_by_key(far).unwrap_or_else(|| limit.clone())
+    let ([Some(day), Some(month)], None) = ([part("day"), part("month")], part("year")) else { return Some(limit.clone()) };
+    let (day_of_month, month_of_year) = (u32::try_from(day).ok()?, u32::try_from(month).ok()?);
+    let from = today?.plus(-JUST_BEEN_DAYS);
+    // The 29th of February is not in every year.
+    let year = (from.year()..=from.year() + 8).find(|year| Date::new(*year, month_of_year, day_of_month).is_some_and(|date| date.since(from) >= 0))?;
+    Some(Worth { value: Some(json!({"day": day, "month": month, "year": year})), ..limit.clone() })
 }
 
 /// Between two prices of the same money and the same time.

@@ -697,11 +697,12 @@ impl Checks {
         if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
-        let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
+        let mut later = self.known.lines.iter().enumerate().skip(at + 1).filter(|(_, later)| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
         // Our yes names the same number once more, and that is no newer one.
-        let is_newer = later.any(|later| (is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding)) || quiet::goes_back(later));
+        let goes_back = |n: usize, later: &Seen| quiet::goes_back(later, quiet::answers_another_question(&self.known, n));
+        let is_newer = later.any(|(n, later)| (is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding)) || goes_back(n, later));
         let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
@@ -785,10 +786,10 @@ impl Checks {
         out.push(Out::Card(card));
     }
 
-    /// Nobody is shown such a card: its check is switched off for this person, or for everybody.
+    /// Nobody is shown such a card: its check is switched off for this person, or for everybody, or it is a gift.
     fn is_hidden(&self, finding: &Finding) -> bool {
-        let is_extra_work = matches!(finding.what, What::Extra { .. });
-        self.off.contains(&finding.what.check()) || is_extra_work && !SHOWS_EXTRA_WORK && !self.wants_extra_work
+        let is_kept_back = matches!(finding.what, What::Extra { is_a_gift, .. } if is_a_gift || !SHOWS_EXTRA_WORK && !self.wants_extra_work);
+        self.off.contains(&finding.what.check()) || is_kept_back
     }
 
     // ---- taking back

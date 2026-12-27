@@ -22093,21 +22093,187 @@
   {
    "id": "R1661",
    "lang": "ar",
-   "text": "الاثنين وعشرين ألف",
+   "text": "أدفع عشرة آلاف يوم الاثنين وعشرين ألف يوم الخميس",
    "facts": [
     [
      "number",
-     22000,
+     10000,
      null
+    ],
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ],
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "note": "Monday and 20,000, never the 22,000"
+  },
+  {
+   "id": "R1662",
+   "lang": "ar",
+   "text": "خمسين ريال الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "behind a price: each one, and 20 for the delivery"
+  },
+  {
+   "id": "R1663",
+   "lang": "ar",
+   "text": "خمسة آلاف الواحد وعشرين ألف التركيب",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same without the money"
+  },
+  {
+   "id": "R1664",
+   "lang": "ar",
+   "text": "50 ريال سعودي الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "SAR"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with digits"
+  },
+  {
+   "id": "R1665",
+   "lang": "ar",
+   "text": "للمكيف الواحد وعشرين ريال للتركيب",
+   "facts": [
+    [
+     "amount",
+     20,
+     "riyal"
     ]
    ],
    "never_clear": [
     false
    ],
-   "note": "the 22,000, not Monday and 20,000"
+   "note": "behind a thing: for each one, and 20 for the work"
   },
   {
-   "id": "R1662",
+   "id": "R1666",
+   "lang": "ar",
+   "text": "اليوم الواحد وعشرين من يناير",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "today, the 21st"
+  },
+  {
+   "id": "R1667",
+   "lang": "ar",
+   "text": "يوم الاثنين الواحد وعشرين يناير",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "Monday the 21st"
+  },
+  {
+   "id": "R1668",
+   "lang": "ar",
+   "text": "الكرتون بخمسين الواحد وعشرين التوصيل",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "at fifty each, and 20 for the delivery"
+  },
+  {
+   "id": "R1669",
    "lang": "ar",
    "text": "يوم الاثنين وعشرين ريال",
    "facts": [

@@ -240,17 +240,24 @@ impl<'a> Step<'a> {
     }
 }
 
+/// People leave the thousands away: "seventeen" for 17,000, «تسعة وعشرين ونص» for 29,500, and in rupees the lakhs.
+pub const LEFT_AWAY: [f64; 2] = [1_000.0, 100_000.0];
+
 /// Whether a card shows what the fact of its line says now. What a number without a unit is, money or a part, is for the checks
 /// to say; "a month" beside it is a fact of its own. "Ten hours" may be a bare 10 there: the topic is called "Hours of photography".
 fn is_worth_of(now: &Worth, fact: &Fact, line: &Line) -> bool {
     let is_a_count = now.kind == "number" && now.unit.is_none() && fact.kind == "duration";
+    let number = |value: &Option<Value>| value.as_ref().and_then(Value::as_f64);
+    let is_said_short = || now.kind == "amount" && number(&now.value).zip(number(&fact.value)).is_some_and(|(now, said)| LEFT_AWAY.iter().any(|size| (said * size - now).abs() < 0.001));
     let is_value = if fact.kind == "number" && now.kind != "number" || is_a_count {
-        now.value == fact.value
+        now.value == fact.value || fact.kind == "number" && is_said_short()
     } else {
         now.kind == fact.kind && facts::same(&Fact { value: now.value.clone(), unit: now.unit.clone(), ..fact.clone() }, fact)
     };
     let is_said_so = |per: &String| fact.per.as_ref() == Some(per) || line.facts.iter().any(|fact| fact.kind == "per" && fact.state == State::Clear && fact.value.as_ref().and_then(Value::as_str) == Some(per));
-    is_value && now.per.as_ref().is_none_or(is_said_so)
+    // "Two hundred and eighty for the unit": that it is the price of one piece is for the checks to say, unless the line names another "per".
+    let is_for_one = |per: &String| per == "piece" && fact.per.is_none() && line.facts.iter().all(|fact| fact.kind != "per");
+    is_value && now.per.as_ref().is_none_or(|per| is_said_so(per) || is_for_one(per))
 }
 
 /// Nothing is read back or agreed any more: the points are as good as when they were said.
@@ -1677,7 +1684,7 @@ pub(super) mod tests {
     #[test]
     fn a_card_shows_only_what_its_fact_says() {
         let amount = |value: u64| json!({"kind": "amount", "value": value, "unit": "SAR"});
-        let monthly = json!({"kind": "amount", "value": 4_000, "unit": "SAR", "per": "month"});
+        let [monthly, of_one] = ["month", "piece"].map(|per| json!({"kind": "amount", "value": 4_000, "unit": "SAR", "per": per}));
         let (with, without) = (json!({"line_id": "them-2", "fact_id": "them-2/f1"}), json!({"line_id": "them-2"}));
         let rows = [
             ("the price of its line", amount(4_000), &with, true),
@@ -1685,6 +1692,7 @@ pub(super) mod tests {
             ("something else than a price", json!({"kind": "percent", "value": 50}), &with, false),
             ("a price and no fact for it", amount(3_000), &without, false),
             ("nobody said a month", monthly, &with, false),
+            ("the price of one piece", of_one, &with, true),
         ];
         for (name, now, why, comes) in rows {
             let mut call = call();
@@ -1704,6 +1712,16 @@ pub(super) mod tests {
             "why": {"line_id": "them-4", "fact_id": "them-4/f1"}});
         call.put(8_000, "card", json!({"made_from": [], "item": card}));
         assert_eq!(came(&call, "check.card", "card-1"), 1);
+        // "Seventeen and a half it is", for 17,500: the thousands are left away, and in rupees the lakhs.
+        for (value, comes) in [(17_500, true), (1_750_000, true), (17_000, false), (175, false)] {
+            let text = "Seventeen and a half it is.";
+            let mut call = super::tests::call();
+            call.line(5_000, text, json!([fact(3, 1, ["number", ""], json!(17.5), text, "Seventeen and a half", None)]));
+            let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.price_changed", "vars": {"agreed": amount(18_500), "now": amount(value)},
+                "proof": [quote(1, 1_000, "It is 5,000 riyals.")], "why": {"line_id": "them-3", "fact_id": "them-3/f1"}});
+            call.put(6_000, "card", json!({"made_from": [], "item": card}));
+            assert_eq!(came(&call, "check.card", "card-1") == 1, comes, "{value}");
+        }
         // "Ten hours", when the file counts "Hours of photography" and says 8: the unit stands in the name of the topic.
         for (value, kind, comes) in [(10, "number", true), (9, "number", false), (10, "percent", false)] {
             let text = "Ten hours, please.";

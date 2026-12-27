@@ -305,8 +305,39 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
     }
 }
 
+/// Our user asks for something else, and they say no to that: it takes no price back. A no to a question about the price does.
+#[test]
+fn a_no_to_another_question_takes_no_price_back() {
+    let talks = [
+        ("Anything else?", "No, that is all.", true),
+        ("هل في شي ثاني؟", "لا، شكرا.", true),
+        ("اور کچھ؟", "نہیں، بس اتنا ہی۔", true),
+        ("Let me tell you something else.", "No, wait.", false),
+        ("هل عندك أسئلة ثانية؟", "لا.", true),
+        ("Are you sure?", "No, I have to think about it.", false),
+        ("Really?", "No.", false),
+        ("متأكد من هالكلام؟", "لا.", false),
+        ("Anything else?", "No, and leave it as we agreed.", false),
+        ("So 4,000 riyals for the website?", "No, that is not what I said.", false),
+        ("Is that for the website?", "No, for something else.", false),
+        ("Let me write that down.", "No, wait.", false),
+    ];
+    for (ours, theirs, comes_in) in talks {
+        for is_read in [true, false] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+            for (id, at, text, act) in [("me-1", 3_000, ours, "question"), ("them-2", 4_500, theirs, "refuse")] {
+                if let Step::Look(asked) = checks.line(&line(id, at, text)).0 {
+                    if is_read { checks.look(&asked, Look::new(answer(act, &[]))) } else { checks.no_look(&asked) };
+                }
+            }
+            assert_eq!(!cards(&comes(&mut checks, &first, website("offer"))).is_empty(), comes_in, "read: {is_read}: {ours} {theirs}");
+        }
+    }
+}
+
 /// They wish without a question mark, and nobody has read that line yet when our user answers. What the number is stands in the question about
-/// his line all the same, and whichever answer comes first, the card comes with the second one.
+/// that answer all the same, and whichever answer comes first, the card comes with the second one.
 #[test]
 fn our_yes_finds_a_wish_that_nobody_has_read_yet() {
     for ours_first in [true, false] {
