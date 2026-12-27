@@ -4,6 +4,7 @@
 //! second answer must be [`believable`]: only a difference that is worth a mark says no, and then the live translation
 //! stays, marked. Both work on any answer and any text.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use madad_core::key_facts::{arabic_prefixes, wrong_script};
@@ -325,15 +326,21 @@ impl<'a> Pair<'a> {
     /// only sounds nearly like it is another name; a word that fits two names of the list counts for both.
     fn name(&self, names: &NameList) -> Option<&'static str> {
         let (said, shown) = (names.find(self.line, self.from), names.find(self.answer, self.to));
-        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha. And where only "Ahmed" of
-        // "Ahmed Khan" is found, the other word is another one.
+        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha.
         let differs = |a: &Name, b: &Name| {
             let (a, b) = (sounds(&a.text).len(), sounds(&b.text).len());
-            (a.min(b) <= 2 && a != b) || a.min(b) * 4 < a.max(b) * 3
+            a.min(b) <= 2 && a != b
         };
         let partner = |name: &Name, other: &Name| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0]) && !differs(name, other);
         let missing = |a: &[Name], b: &[Name]| a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| partner(name, other)));
-        if missing(&said, &shown) || missing(&shown, &said) {
+        // One text has "Ahmed Khan", and only "Ahmed" stands in the other one: the word behind it is another one.
+        let is_cut = |a: &[Name], b: &[Name]| {
+            a.iter().filter(|name| name.how == "same").any(|name| {
+                let ((all, long), (one, short)) = (words_of(&name.ids[0], a), words_of(&name.ids[0], b));
+                all >= 2 && one == 1 && short < long
+            })
+        };
+        if missing(&said, &shown) || missing(&shown, &said) || is_cut(&said, &shown) || is_cut(&shown, &said) {
             return Some("name");
         }
         let (said, shown) = (Names::new(self.said.as_ref()?, &said), Names::new(self.shown.as_ref()?, &shown));
@@ -427,14 +434,24 @@ fn without_what(text: &Text, other: &Text) -> Text {
     Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
 }
 
-/// `text` without each "إذا" that is a "so" or a "then": "إذاً نبدأ", "مين المسؤول إذا؟".
+/// How many words of the name with this id stand in a text, in all its pieces, and how many sounds they have: "Fahad bin Saeed" and
+/// "Ketbi" are three. "أبوظبي" is one word and has all the sounds of "Abu Dhabi".
+fn words_of(id: &String, names: &[Name]) -> (usize, usize) {
+    const SMALL: [&str; 12] = ["", "al", "el", "bin", "ibn", "abd", "abdul", "abdel", "بن", "عبد", "آل", "ال"];
+    let words = names.iter().filter(|name| name.ids.contains(id)).flat_map(|name| name.text.split([' ', '-']));
+    let words: HashSet<String> = words.map(str::to_lowercase).filter(|word| !SMALL.contains(&word.as_str())).collect();
+    (words.len(), words.iter().map(|word| sounds(word).len()).sum())
+}
+
+/// `text` without each "إذا" that is a "so" or a "then": "إذاً نبدأ", "إذا، نبدأ", "مين المسؤول إذا؟".
 fn without_so(text: &Text) -> Text {
     const IF: [&str; 2] = ["إذا", "اذا"];
     let mut toks = text.toks.clone();
     for n in (0..toks.len()).filter(|_| text.lang == Lang::Ar) {
         let asks = || text.marked.get(n) == Some(&true) && toks.get(n + 1).is_none_or(|next| next.gap.contains(['?', '؟']));
+        let pauses = || toks.get(n + 1).is_some_and(|next| is_pause(&next.gap, false));
         let is_so = toks[n].text.contains('\u{64b}') && IF.contains(&toks[n].text.replace('\u{64b}', "").as_str());
-        if is_so || (IF.contains(&toks[n].text.as_str()) && asks()) {
+        if is_so || (IF.contains(&toks[n].text.as_str()) && (asks() || pauses())) {
             toks[n].word = "=so".to_string();
         }
     }
@@ -468,8 +485,8 @@ fn without_please(text: &Text) -> Text {
 }
 
 /// `text` without the words "کیا" that are a "did", and no "whether": those stand behind their noun, at the end of what is said or in
-/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے". Behind a verb it asks: "بتائیں وہ تیار ہے کیا". And without each "أن" (that),
-/// which the reader folds into "إن" (if), and all that [`without_so`] takes out.
+/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے". Behind a verb it asks: "بتائیں وہ تیار ہے کیا". And without each "أن" and
+/// "بأن" (that), which the reader folds into "إن" (if), and all that [`without_so`] takes out.
 fn without_false_ifs(text: &Text) -> Text {
     const BEHIND: [&str; 10] = ["ہے", "ہیں", "تھا", "تھے", "گیا", "جائے", "جاتا", "ہوا", "ہو", "ہوگا"];
     const VERBS: [&str; 10] = ["ہے", "ہیں", "ہوں", "ہو", "تھا", "تھے", "تھی", "گا", "گے", "گی"];
@@ -481,7 +498,8 @@ fn without_false_ifs(text: &Text) -> Text {
             toks[n].word = "=did".to_string();
         }
     }
-    for tok in toks.iter_mut().filter(|tok| text.lang == Lang::Ar && tok.text == "أن") {
+    const THAT: [&str; 4] = ["أن", "وأن", "فأن", "بأن"];
+    for tok in toks.iter_mut().filter(|tok| text.lang == Lang::Ar && THAT.contains(&tok.text.replace('\u{651}', "").as_str())) {
         tok.word = "=that".to_string();
     }
     Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }

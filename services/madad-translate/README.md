@@ -29,8 +29,10 @@ compared here and nowhere else.
 
 1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer. "بس" is "but" as
    often as "only", but right in front of a number, or behind it at the end, it is "only": "بس ست غرف" is not "six rooms". The Urdu
-   "کیا" behind its noun is a "did" and no "whether", so it is no partner of an "if". Nor are "so", "then", "تو" and "أن": they stand without a condition too ("he agrees, so we start").
-   An "إذا" with a tanween, or at the end of a question, is itself a "so". "At", "کو" and "بعد" are no partners of "until", and "for"
+   "کیا" behind its noun is a "did" and no "whether", so it is no partner of an "if". Nor are "so",
+   "then", "تو", "أن" and "بأن": they stand without a condition too ("he agrees, so we start"). `may_say` still finds them (`near`), so
+   that no offer stands without its condition: "وہ مان جائیں تو". An "إذا" with a tanween, in front of a pause or at the end of a
+   question is itself a "so". "At", "کو" and "بعد" are no partners of "until", and "for"
    is one only for a length of time: "for three days" is "تین دن تک", "for Friday" is not "until Friday".
 2. A yes, an agreement or a cancelling in the answer has a partner in the line. A question does not count: "Do we agree?"
    never makes "We agree." right. An answer is a question by its question mark, not by its first word.
@@ -48,7 +50,8 @@ compared here and nowhere else.
    round (`reason`): "we start if he pays" and "we start because he paid" are two deals. An "as" counts only where a sentence begins,
    and "لو سمحت" is "please" only in front of a pause: "لو سمحت البلدية" is "if the city allows it".
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
-   is another name, and so is one of which only one word is right: "Ahmed Ali" is not "Ahmed Khan". When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
+   is another name, and so is one of which only one word is right: "Ahmed Ali" is not "Ahmed Khan".
+   A name that is one word in one language ("أبوظبي") is whole when it has all the sounds. When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
    stays with it: in front of it in English and Arabic, between the two in Urdu. "Samira Faisal will not call" is refused.
 7. The answer has something to do with the live translation. It is refused when it keeps none of four or more content
    words, or a quarter or less of six or more. For `suspicion` it is less than a third of two or more, and for a

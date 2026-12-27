@@ -44,3 +44,48 @@ fn one_word_of_a_name_and_other_spellings_stay_right() {
         assert_eq!(fault(line, None, right, from, to, &names), None, "{line} | {right}");
     }
 }
+
+/// "Khan" and "Shah" are short beside "Abdulrahman", and they are two families all the same.
+#[test]
+fn a_short_last_name_counts_as_much_as_a_long_one() {
+    let names = list(&[&["Abdulrahman Khan", "عبدالرحمن خان", "عبدالرحمان خان"], &["Abdullah Shah", "عبدالله شاه", "عبداللہ شاہ"]]);
+    for (from, to, line, right, wrong) in [
+        ("en", "ar", "Send it to Abdulrahman Khan.", "أرسله لعبدالرحمن خان.", "أرسله لعبدالرحمن شاه."),
+        ("ar", "en", "أرسله لعبدالرحمن خان.", "Send it to Abdulrahman Khan.", "Send it to Abdulrahman Shah."),
+        ("en", "ur", "Abdullah Shah will call.", "عبداللہ شاہ فون کریں گے۔", "عبداللہ خان فون کریں گے۔"),
+        ("ur", "en", "عبداللہ شاہ فون کریں گے۔", "Abdullah Shah will call.", "Abdullah Khan will call."),
+        ("ar", "ur", "عبدالله شاه بيتصل.", "عبداللہ شاہ فون کریں گے۔", "عبداللہ خان فون کریں گے۔"),
+        ("ur", "ar", "عبداللہ شاہ فون کریں گے۔", "عبدالله شاه بيتصل.", "عبدالله خان بيتصل."),
+    ] {
+        assert_eq!(fault(line, None, right, from, to, &names), None, "{line} | {right}");
+        assert_eq!(fault(line, None, wrong, from, to, &names), Some("name"), "{line} | {wrong}");
+    }
+}
+
+/// A name of many words is found in pieces, and one that was said two times may be a "he" the second time.
+#[test]
+fn a_right_full_name_has_no_mark() {
+    let names = list(&[
+        &["Fahad bin Saeed Al Ketbi", "فهد بن سعيد الكتبي", "فہد بن سعید الکتبی"],
+        &["George Wright", "جورج رايت", "جارج رائٹ"],
+        &["Ahmed Khan", "أحمد خان", "احمد خان"],
+        // One word in one language and two in another one.
+        &["Abu Dhabi", "أبوظبي", "أبو ظبي", "ابوظہبی"],
+        &["BrightDesk", "برايت ديسك", "برائٹ ڈیسک"],
+    ]);
+    for (en, ar, ur) in [
+        ("The paper goes to Abu Dhabi.", "الورقة تروح أبوظبي.", "کاغذ ابوظہبی جائے گا۔"),
+        ("The paper goes to Abu Dhabi.", "الورقة تروح أبو ظبي.", "کاغذ ابوظہبی جائے گا۔"),
+        ("BrightDesk called.", "برايت ديسك اتصلت.", "برائٹ ڈیسک نے فون کیا۔"),
+        ("Fahad bin Saeed Al Ketbi called.", "فهد بن سعيد الكتبي اتصل.", "فہد بن سعید الکتبی نے فون کیا۔"),
+        ("George Wright is here.", "جورج رايت هنا.", "جارج رائٹ یہاں ہیں۔"),
+        ("Ahmed Khan is here and Ahmed will sign.", "أحمد خان هنا وهو سيوقع.", "احمد خان یہاں ہیں اور وہ دستخط کریں گے۔"),
+    ] {
+        let all = [("en", en), ("ar", ar), ("ur", ur)];
+        for (from, line) in all {
+            for (to, right) in all.into_iter().filter(|(to, _)| *to != from) {
+                assert_eq!(fault(line, None, right, from, to, &names), None, "{line} | {right}");
+            }
+        }
+    }
+}

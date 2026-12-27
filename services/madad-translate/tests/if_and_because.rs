@@ -36,6 +36,15 @@ const ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("ar", "ur", "لو سمحت البلدية، نفتح بكرة.", "اگر بلدیہ اجازت دے تو ہم کل کھولیں گے۔", "چونکہ بلدیہ نے اجازت دی ہے، ہم کل کھولیں گے۔", "if"),
     ("ar", "en", "بما أن السعر ثابت، نوقع.", "Since the price is fixed, we sign.", "If the price is fixed, we sign.", "if"),
     ("ur", "ar", "اگر دکان کھلی ہے تو ہم آئیں گے۔", "إذا المحل مفتوح، نجي.", "حيث أن المحل مفتوح، نجي.", "if"),
+    // "Never mind" and "keep in mind" ask for nothing: the "if" behind them is one.
+    ("en", "ar", "Never mind, if he pays we start.", "ما عليك، إذا دفع نبدأ.", "ما عليك، دفع ونبدأ.", "if"),
+    ("en", "ur", "Keep in mind, if the price rises we stop.", "یاد رکھیں، اگر قیمت بڑھی تو ہم رک جائیں گے۔", "یاد رکھیں، قیمت بڑھ رہی ہے اور ہم رک رہے ہیں۔", "if"),
+    // A "that" with "and", "so" or "with" in front of it, in one word, and with its shadda.
+    ("en", "ar", "If the bank agrees, tell me.", "إذا وافق البنك، قل لي.", "قل لي بأن البنك موافق.", "if"),
+    ("ur", "ar", "اگر بینک مان جائے تو مجھے بتائیں۔", "إذا وافق البنك، قل لي.", "قل لي بأن البنك موافق.", "if"),
+    ("en", "ar", "If the bank agrees, tell me.", "إذا وافق البنك، قل لي.", "قل لي أنّ البنك موافق.", "if"),
+    ("en", "ar", "If the shop is open, we come.", "إذا المحل مفتوح، نجي.", "أعتقد المحل مفتوح وأن نجي.", "if"),
+    ("en", "ar", "If the shop is open, we come.", "إذا المحل مفتوح، نجي.", "المحل مفتوح فأن نجي جيد.", "if"),
     // "So", "then" and "that" are no "if".
     ("ar", "en", "إذا هو موافق، نبدأ.", "If he agrees, we start.", "He agrees, so we start.", "if"),
     ("ar", "en", "إذا هو موافق، نبدأ.", "If he agrees, we start.", "He agrees, then we start.", "if"),
@@ -117,7 +126,10 @@ fn a_but_a_whether_and_a_real_zero_stay_right() {
         ("ar", "en", "إذاً نبدأ يوم الاثنين.", "So we start on Monday."),
         ("ar", "en", "إذًا، نبدأ يوم الاثنين.", "We start on Monday, then."),
         ("ar", "en", "مين المسؤول إذا؟", "Who is in charge then?"),
+        ("ar", "en", "إذا، المجموع 900 درهم.", "So, the total is 900 dirhams."),
+        ("ar", "ur", "إذا، المجموع 900 درهم.", "تو کل 900 درہم ہوئے۔"),
         ("en", "ar", "Do you mind if I open the window?", "تمانع أن أفتح الشباك؟"),
+        ("en", "ar", "Would you mind if I open the window?", "تمانع أن أفتح الشباك؟"),
         ("ar", "en", "تمانع إذا فتحت الشباك؟", "Do you mind if I open the window?"),
         ("en", "ar", "As soon as he pays, we start.", "إذا دفع، نبدأ على طول."),
     ] {

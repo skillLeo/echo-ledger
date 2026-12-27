@@ -317,6 +317,25 @@ fn never_tells_a_price_without_the_until_behind_it() {
     assert!(!told.contains(&"a|ہم یہ قیمت دیں گے۔".to_string()));
 }
 
+/// Urdu says "if he agrees" with a "تو" alone, and nobody may hear the offer without it.
+#[test]
+fn never_tells_an_offer_without_the_if_behind_it() {
+    for (lang, offer, price, condition) in [
+        ("ur", "ہم 500 ڈالر دے سکتے ہیں۔", "500 ڈالر", "وہ مان جائیں تو۔"),
+        ("ur-Latn", "Hum 500 dollar de sakte hain.", "500 dollar", "Woh maan jayen to."),
+        ("en", "We can pay 500 dollars.", "500 dollars", "Then he must sign."),
+    ] {
+        let text = format!("{offer} {condition}");
+        let mut said = fact(line("a", 5, &text), "money", json!("x"), "clear", price);
+        said["lang"] = json!(lang);
+
+        let told = all(&missed(vec![small_talk(), said]));
+
+        assert_eq!(told[1], format!("a|{text}"));
+        assert!(!told.contains(&format!("a|{offer}")), "{told:?}");
+    }
+}
+
 /// Every number and day of the line is clear.
 fn without_doubt(id: &str, text: &str) -> Value {
     let mut out = line(id, 5, text);
