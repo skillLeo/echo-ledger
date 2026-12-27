@@ -51,8 +51,9 @@ final class PlainWords
         $odd = self::look($sentence, $values, $own, $names, $others, $isOld, $mayHang);
         $beside = $ears->sentenceBeside($sentence);
         $oddToo = $beside === null ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
-        // Beside words of the first only when the second heard more of them, or every "I'll" and "I will" stood there twice.
-        $oddToo = count($oddToo) > count($odd) ? $oddToo : [];
+        // Beside words of the first only when the second heard another one.
+        $keys = array_map(self::bare(...), array_column($odd, 'key'));
+        $oddToo = array_any($oddToo, static fn (array $word): bool => ! in_array(self::bare($word['key']), $keys, true)) ? $oddToo : [];
         foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
             // One word alone ("if", "not") says nothing without its sentence, and neither do words that only the second one heard.
             $this->odd[] = count($words) === 1 || $in === $beside ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();

@@ -33,10 +33,10 @@ final class BothEars
 
     public readonly Line $line;
 
-    private readonly Line $other;
+    public readonly Line $other;
 
     /** @var list<Doubt> every number, day and "not" that they do not both have */
-    private readonly array $doubts;
+    public readonly array $doubts;
 
     /** @var list<array{word: string, from: int, to: int}> */
     private readonly array $mine;
@@ -239,12 +239,6 @@ final class BothEars
         $word = $this->mine[$at ?? 0] ?? ['from' => 0, 'to' => 0];
 
         return [$word['from'], $word['to']];
-    }
-
-    /** @return list<Fact> */
-    public function onlySecond(): array
-    {
-        return array_values(array_filter(array_map(static fn (Doubt $doubt): ?Fact => $doubt->first === null ? $doubt->second : null, $this->doubts)));
     }
 
     /** The sentence of the second one that holds [$fact]. */

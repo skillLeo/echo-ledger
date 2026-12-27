@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Madad\Voice;
 
 use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Span;
-use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
-use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\SaidDay;
 
 /**
@@ -29,40 +28,81 @@ final class SaidValue
     /** Half the price or less, double or more: nobody takes that from a voice without asking. */
     private const LEAP = 2;
 
-    /** @var list<string> as a field of the page takes them, the best reading first */
+    /** @var list<string> as a field of the page takes them, those of the first one before those of the second */
     public array $readings = [];
+
+    /** @var list<string> what the second one heard for a part of which the first heard nothing: never on a button, always shown */
+    public array $onlySecond = [];
 
     public bool $isSure = false;
 
     /** They named another money than the line has. */
     public bool $isOther = false;
 
-    /** They said what stands there already. */
+    /** They said what stands there already, and nothing else. */
     public bool $isNow = false;
 
-    /** Not said for this line: it stands in another sentence, and nobody claims it. */
+    /** Not said for this line: it stands outside of its words, and nobody claims it. */
     public bool $isBeside = false;
 
     private function __construct() {}
 
     /**
+     * Each of the two is read alone, from its own words, and only then are they laid together. So nothing that one of them heard
+     * can hide what the other did.
+     *
      * @param  'money'|'percent'|'date'|'time'  $part
      * @param  list<Span>  $places  the words that were said for this line
-     * @param  list<Fact>  $free  what he said and nobody claims, outside of these words
+     * @param  array{0: list<Fact>, 1: list<Fact>}  $free  what he said and nobody claims, outside of these words, as each of the two heard it
      * @param  array<string, int|string>  $now  the value of the line
      * @param  bool  $bareIsMoney  a number without a word beside it is an amount here
      */
     public static function read(string $part, BothEars $ears, array $places, array $free, array $now, string $today, bool $bareIsMoney): self
     {
         $value = new self;
-        match ($part) {
-            'money' => $value->money($ears, $places, $free, $now),
-            'percent' => $value->percent($ears, $places, $free, $now, $bareIsMoney),
-            'date' => $value->day($ears, $places, $free, $now, $today),
-            'time' => $value->time($ears, $places, $free, $now),
+        $unit = (string) ($now['unit'] ?? '');
+        $old = match (true) {
+            ! isset($now[$part]) => '',
+            $part === 'money' => self::amount($now['money'] / 10 ** PageMoney::places($unit), $unit),
+            default => (string) $now[$part],
         };
-        $value->readings = array_values(array_unique($value->readings));
-        $value->isSure = $value->isSure && count($value->readings) === 1;
+        if ($part === 'money' && $unit !== '') {
+            $all = [...self::factsAt($ears->line, $places, self::MONEY), ...$ears->factsBeside($places, self::MONEY)];
+            $value->isOther = array_any($all, static fn (Fact $fact): bool => $fact->unit !== null && ! Lists::all()->sameMoney($fact->unit, $unit));
+            if ($value->isOther) {
+                return $value;
+            }
+        }
+        $both = [];
+        foreach ([[$ears->line, $places, $free[0]], [$ears->other, $ears->besideAll($places), $free[1]]] as [$line, $at, $beside]) {
+            $both[] = match ($part) {
+                'money' => self::numbers(self::factsAt($line, $at, self::MONEY), array_filter($beside, static fn (Fact $fact): bool => in_array($fact->kind, self::MONEY, true)), $old, static fn (int|float|string $number): string => self::amount((float) $number, $unit)),
+                'percent' => self::numbers(self::percents($line, $at, $bareIsMoney), array_filter($beside, static fn (Fact $fact): bool => $fact->kind === 'percent'), $old, static fn (int|float|string $number): string => (string) $number),
+                'date' => self::days($line, $at, $beside, $old, $today),
+                'time' => self::times($line, $at, $beside, $old),
+            };
+        }
+        [[$first, $isInside, $isClear], [$second, , $isClearToo]] = $both;
+        if ($first === []) {
+            $value->onlySecond = $second;
+
+            return $value;
+        }
+        $value->isBeside = ! $isInside;
+        $value->readings = array_values(array_unique([...$first, ...$second]));
+        $value->isSure = $isClear && $isClearToo && $isInside && count($value->readings) === 1 && ! array_any(self::factsAt($ears->line, $places, self::kinds($part)),
+            static fn (Fact $fact): bool => $ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)) !== []);
+        if ($part === 'money' && $old !== '' && (float) $old > 0 && ! self::isNear((float) $value->readings[0], (float) $old, self::LEAP)) {
+            $value->isSure = false;
+            $long = (float) $value->readings[0] * 1000;
+            if ((float) $value->readings[0] < 1000 && self::isNear($long, (float) $old)) {
+                // "Four and a half": the thousand was left out.
+                $value->readings = array_values(array_unique([(string) (int) round($long), ...$value->readings]));
+            }
+        }
+        if (! $value->isBeside && $value->readings === [$old]) {
+            [$value->isNow, $value->readings] = [true, []];
+        }
 
         return $value;
     }
@@ -74,134 +114,98 @@ final class SaidValue
     }
 
     /**
-     * @param  list<Span>  $places
-     * @param  list<Fact>  $free
-     * @param  array<string, int|string>  $now
-     */
-    private function money(BothEars $ears, array $places, array $free, array $now): void
-    {
-        $unit = (string) ($now['unit'] ?? '');
-        $old = isset($now['money']) ? $now['money'] / 10 ** PageMoney::places($unit) : null;
-        $isOld = static fn (Fact $fact): bool => $old !== null && Text::same($fact->value, $old);
-        $all = self::factsIn($ears, $places, self::MONEY);
-        $this->isOther = array_any([...$all, ...$ears->factsBeside($places, self::MONEY)], static fn (Fact $fact): bool => $fact->unit !== null && $unit !== '' && ! Lists::all()->sameMoney($fact->unit, $unit));
-        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact) || self::isInDoubt($ears, $fact, self::MONEY)));
-        $this->isNow = $all !== [] && $said === [] && ! $this->isOther;
-        if ($this->isOther || $said === []) {
-            return;
-        }
-        $beside = array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'amount' || ($fact->kind === 'number' && self::isNear((float) $fact->value, (float) $said[0]->value)));
-        $this->numbers($ears, $said, $beside, $isOld, static fn (int|float|string $number): string => rtrim(rtrim(number_format((float) $number, PageMoney::places($unit), '.', ''), '0'), '.'), self::MONEY);
-        if ($old !== null && $old > 0 && ! self::isNear((float) $this->readings[0], (float) $old, self::LEAP)) {
-            $this->isSure = false;
-            $long = (float) $this->readings[0] * 1000;
-            if ($this->readings[0] < 1000 && self::isNear($long, (float) $old)) {
-                array_unshift($this->readings, (string) (int) round($long)); // "four and a half": the thousand was left out
-            }
-        }
-    }
-
-    /**
-     * @param  list<Span>  $places
-     * @param  list<Fact>  $free
-     * @param  array<string, int|string>  $now
-     */
-    private function percent(BothEars $ears, array $places, array $free, array $now, bool $bareIsMoney): void
-    {
-        $isOld = static fn (Fact $fact): bool => Text::same($fact->value, $now['percent'] ?? -1);
-        // "At five" is an hour, and five percent only for a machine.
-        $all = array_filter(self::factsIn($ears, $places, $bareIsMoney ? ['percent'] : ['percent', 'number']), static fn (Fact $fact): bool => ! in_array('time', array_column($fact->also, 0), true));
-        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact) || self::isInDoubt($ears, $fact, ['percent', 'number'])));
-        $this->isNow = $all !== [] && $said === [];
-        if ($said !== []) {
-            $this->numbers($ears, $said, array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'percent'), $isOld, static fn (int|float|string $number): string => (string) $number, ['percent', 'number']);
-            $this->isSure = $this->isSure && $said[0]->kind === 'percent';
-        }
-    }
-
-    /**
-     * Whether the second one heard another number in the place of [$fact].
+     * The amounts or percents that one of them heard.
      *
-     * @param  list<string>  $kinds
-     */
-    private static function isInDoubt(BothEars $ears, Fact $fact, array $kinds): bool
-    {
-        return array_any($ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)), static fn (Doubt $doubt): bool => $doubt->second !== null && in_array($doubt->second->kind, $kinds, true));
-    }
-
-    /**
-     * What an amount and a percent have in common. [$said] is not empty.
-     *
-     * @param  non-empty-list<Fact>  $said
+     * @param  list<Fact>  $said
      * @param  array<Fact>  $beside
-     * @param  callable(Fact): bool  $isOld
      * @param  callable(int|float|string): string  $write
-     * @param  list<string>  $kinds  what the second one can have heard in its place
+     * @return array{0: list<string>, 1: bool, 2: bool} the readings, whether they stand in the words of the line, and whether each is clear
      */
-    private function numbers(BothEars $ears, array $said, array $beside, callable $isOld, callable $write, array $kinds): void
+    private static function numbers(array $said, array $beside, string $old, callable $write): array
     {
-        $this->isSure = true;
+        $each = [];
+        $isClear = true;
         foreach ($said as $fact) {
-            $this->readings[] = $write($fact->value);
-            foreach ($fact->also as [$kind, $also]) {
-                $this->readings = [...$this->readings, ...($kind === 'number' || $kind === 'amount' ? [$write($also)] : [])];
-                $this->isSure = false;
-            }
-            $this->isSure = $this->isSure && ! $fact->odd && ! $fact->weak && ! $fact->maybe && ! $fact->bare && $fact->withOne === null;
-            foreach ($ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)) as $doubt) {
-                $this->isSure = false;
-                if ($doubt->second !== null && in_array($doubt->second->kind, $kinds, true)) { // also when the page has that one: he shall see both
-                    $this->readings[] = $write($doubt->second->value);
-                }
+            $also = array_values(array_filter($fact->also, static fn (array $also): bool => $also[0] === 'number' || $also[0] === 'amount'));
+            $each[] = array_values(array_unique([$write($fact->value), ...array_map(static fn (array $one): string => $write($one[1]), $also)]));
+            $isClear = $isClear && $fact->also === [] && ! $fact->odd && ! $fact->weak && ! $fact->maybe && ! $fact->bare && $fact->withOne === null;
+        }
+        $new = array_find($each, static fn (array $one): bool => $one !== [$old]);
+        // "4,500. No, wait, 4,800."
+        foreach ($new === null ? [] : $beside as $fact) {
+            if ($fact->kind !== 'number' || self::isNear((float) $fact->value, (float) $new[0])) {
+                $each[] = [$write($fact->value)];
+                $isClear = false;
             }
         }
-        foreach ($beside as $fact) {
-            if (! $isOld($fact)) {
-                $this->readings[] = $write($fact->value); // "4,500. No, wait, 4,800."
-                $this->isSure = false;
+
+        return [self::meant($each, $old), true, $isClear];
+    }
+
+    /**
+     * The days that one of them heard. "5 January", said on that day or about that day of the page, can be this one or the one a
+     * year later.
+     *
+     * @param  list<Span>  $places
+     * @param  list<Fact>  $free
+     * @return array{0: list<string>, 1: bool, 2: bool}
+     */
+    private static function days(Line $line, array $places, array $free, string $old, string $today): array
+    {
+        $isClear = true;
+        $read = static function (string $words) use ($line, $old, $today, &$isClear): array {
+            $when = SaidDay::when($words, $line->lang(), $today, null);
+            $isClear = $isClear && $when->kind() === 'day' && ! $when->past && ! $when->open && ! $when->expected;
+            $isYearSaid = preg_match('/\p{Nd}{4}/u', $words) === 1;
+            $days = [];
+            foreach ($when->days() as [$from, $to]) {
+                $before = $isYearSaid ? [] : array_filter([$old, $today], static fn (string $day): bool => $day !== '' && substr($day, 4) === substr($from, 4) && (int) $from === (int) $day + 1);
+                $days = [...$days, ...($from === $to ? [...$before, $from] : [])];
             }
-        }
+
+            return array_values(array_unique($days));
+        };
+        $said = array_filter($places, static fn (Span $place): bool => self::factsAt($line, [$place], [...self::DAYS, 'duration', 'number']) !== []);
+        $each = array_map(static fn (Span $place): array => $read($place->text()), array_values($said));
+        $free = array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
+        $isInside = array_filter($each) !== [] || self::factsAt($line, $places, [...self::DAYS, 'duration']) !== [];
+        $beside = $isInside ? array_map(static fn (Fact $fact): string => $fact->text, $free) : self::together($line, $free);
+
+        $each = array_values(array_filter([...$each, ...array_map($read, $beside)]));
+
+        return [self::meant($each, $old), $isInside, $isClear];
     }
 
     /**
      * @param  list<Span>  $places
      * @param  list<Fact>  $free
-     * @param  array<string, int|string>  $now
+     * @return array{0: list<string>, 1: bool, 2: bool}
      */
-    private function day(BothEars $ears, array $places, array $free, array $now, string $today): void
+    private static function times(Line $line, array $places, array $free, string $old): array
     {
-        $lang = $ears->line->lang();
-        $old = (string) ($now['date'] ?? '');
-        $said = array_filter($places, static fn (Span $place): bool => self::factsIn($ears, [$place], [...self::DAYS, 'duration', 'number']) !== []);
-        $isSure = true;
-        $isInDoubt = false;
-        foreach ($said as $place) {
-            $isSure = $this->take($place->text(), $lang, $today, $old) && $isSure;
-            foreach ($ears->doubtsAt($place) as $doubt) {
-                $isSure = false;
-                $before = count($this->readings);
-                $this->take(self::asSecond($place, $doubt), $lang, $today, $old);
-                $isInDoubt = $isInDoubt || count($this->readings) > $before;
-            }
+        $said = self::factsAt($line, $places, ['time']);
+        $each = [];
+        $isClear = true;
+        foreach ([...$said, ...array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'time' && $said !== [])] as $fact) {
+            [$each[], $isOne] = self::hours($fact);
+            $isClear = $isClear && $isOne && $fact->also === [];
         }
-        $free = array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
-        $this->isBeside = $this->readings === [] && self::factsIn($ears, $places, [...self::DAYS, 'duration']) === [];
-        if ($this->isBeside) {
-            foreach (self::together($ears, $free) as $words) {
-                $this->take($words, $lang, $today, $old);
-            }
-            $this->readings = array_values(array_unique($this->readings));
 
-            return;
-        }
-        foreach ($free as $fact) {
-            $isSure = $this->take($fact->text, $lang, $today, $old, true) && $isSure;
-        }
-        // Where the two heard two days he sees both, also when one of them is the day of the page.
-        $isTwo = $isInDoubt && count(array_unique($this->readings)) > 1;
-        $days = array_values(array_filter($this->readings, static fn (string $day): bool => $isTwo || $day !== $old));
-        [$this->isNow, $this->isSure] = [$this->readings !== [] && $days === [], $said !== [] && $isSure];
-        $this->readings = $days;
+        return [self::meant($each, $old), true, $isClear];
+    }
+
+    /**
+     * What one of them heard, without what stands there now if another one was said too: "40%, not 50". A word that can mean two
+     * things keeps both, also when one of them is what stands there.
+     *
+     * @param  list<list<string>>  $each  the readings of each thing that was said
+     * @return list<string>
+     */
+    private static function meant(array $each, string $old): array
+    {
+        $new = array_filter($each, static fn (array $one): bool => $one !== [$old]);
+
+        return array_values(array_unique(array_merge([], ...array_values($new === [] ? $each : $new))));
     }
 
     /**
@@ -210,84 +214,17 @@ final class SaidValue
      * @param  list<Fact>  $days
      * @return list<string>
      */
-    private static function together(BothEars $ears, array $days): array
+    private static function together(Line $line, array $days): array
     {
         $words = [];
-        foreach (BothEars::sentences($ears->line) as $sentence) {
+        foreach (BothEars::sentences($line) as $sentence) {
             $in = array_values(array_filter($days, static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end)));
             if ($in !== []) {
-                $words[] = (new Span($ears->line, $in[0]->start, $in[count($in) - 1]->end))->text();
+                $words[] = (new Span($line, $in[0]->start, $in[count($in) - 1]->end))->text();
             }
         }
 
         return $words;
-    }
-
-    /**
-     * Whether these words are one day that is still to come. Two readings are both taken.
-     *
-     * @param  string  $old  the day of the page
-     * @param  bool  $isOldFine  the day of the page is no other day
-     */
-    private function take(string $words, string $lang, string $today, string $old, bool $isOldFine = false): bool
-    {
-        $when = SaidDay::when($words, $lang, $today, null);
-        foreach ($when->days() as [$from, $to]) {
-            if ($from === $to) {
-                $this->readings[] = self::nearest($from, $words, [$old, $today]);
-            }
-        }
-        if ($isOldFine && $old !== '') {
-            return $when->kind() === 'day' && self::nearest($when->days()[0][0], $words, [$old, $today]) === $old;
-        }
-
-        return $when->kind() === 'day' && ! $when->past && ! $when->open && ! $when->expected;
-    }
-
-    /**
-     * "5 January", said on that day or about that day of the page, is this one and not the one a year later.
-     *
-     * @param  list<string>  $days
-     */
-    private static function nearest(string $day, string $words, array $days): string
-    {
-        $isYearSaid = preg_match('/\p{Nd}{4}/u', $words) === 1;
-
-        return array_find($days, static fn (string $one): bool => ! $isYearSaid && $one !== '' && substr($one, 4) === substr($day, 4) && (int) $day === (int) $one + 1) ?? $day;
-    }
-
-    /** The words of [$place] with what the second ear heard in the place of what the first one did. */
-    private static function asSecond(Span $place, Doubt $doubt): string
-    {
-        [$first, $second] = [$doubt->first, $doubt->second];
-        if ($first === null || $second === null || ! $place->holds($first->start, $first->end)) {
-            return '';
-        }
-
-        return mb_substr($place->text(), 0, $first->start - $place->from, 'UTF-8').$second->text.mb_substr($place->text(), $first->end - $place->from, null, 'UTF-8');
-    }
-
-    /**
-     * @param  list<Span>  $places
-     * @param  list<Fact>  $free
-     * @param  array<string, int|string>  $now
-     */
-    private function time(BothEars $ears, array $places, array $free, array $now): void
-    {
-        $said = self::factsIn($ears, $places, ['time']);
-        $this->isSure = $said !== [];
-        foreach ([...$said, ...array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'time' && $said !== [])] as $fact) {
-            [$readings, $isClear] = self::hours($fact);
-            $doubts = $ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end));
-            foreach ($doubts as $doubt) {
-                $readings = [...$readings, ...($doubt->second?->kind === 'time' ? self::hours($doubt->second)[0] : [])];
-            }
-            $this->readings = [...$this->readings, ...$readings];
-            $this->isSure = $this->isSure && $isClear && $doubts === [] && $fact->also === [];
-        }
-        $times = array_filter($this->readings, static fn (string $time): bool => $time !== ($now['time'] ?? null));
-        $this->isNow = $this->isSure && $times === [];
-        $this->readings = array_values($times);
     }
 
     /** @return array{0: list<string>, 1: bool} "five" is five in the morning or in the afternoon, "five in the afternoon" is one of them */
@@ -305,13 +242,39 @@ final class SaidValue
     }
 
     /**
+     * "At five" is an hour, and five percent only for a machine.
+     *
+     * @param  list<Span>  $places
+     * @return list<Fact>
+     */
+    private static function percents(Line $line, array $places, bool $bareIsMoney): array
+    {
+        return array_values(array_filter(self::factsAt($line, $places, $bareIsMoney ? ['percent'] : ['percent', 'number']), static fn (Fact $fact): bool => ! in_array('time', array_column($fact->also, 0), true)));
+    }
+
+    private static function amount(float|int $number, string $unit): string
+    {
+        return rtrim(rtrim(number_format($number, PageMoney::places($unit), '.', ''), '0'), '.');
+    }
+
+    /**
      * @param  list<Span>  $places
      * @param  list<string>  $kinds
      * @return list<Fact>
      */
     public static function factsIn(BothEars $ears, array $places, array $kinds): array
     {
-        return array_values(array_filter($ears->line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && array_any($places, static fn (Span $place): bool => $place->touches($fact->start, $fact->end))));
+        return self::factsAt($ears->line, $places, $kinds);
+    }
+
+    /**
+     * @param  list<Span>  $places
+     * @param  list<string>  $kinds
+     * @return list<Fact>
+     */
+    private static function factsAt(Line $line, array $places, array $kinds): array
+    {
+        return array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && array_any($places, static fn (Span $place): bool => $place->touches($fact->start, $fact->end))));
     }
 
     private static function isNear(float $one, float $other, int $factor = self::FACTOR): bool
