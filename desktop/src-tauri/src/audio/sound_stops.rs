@@ -20,6 +20,7 @@
 //! Not seen: a side that turns to nothing but zeros without a jump. It looks like a person who stopped speaking, and a listener at
 //! each pause would cost more than it brings. Every side that broke in three hours of a real recording (real-46) had a jump before.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -60,6 +61,14 @@ const OWN_BEGINNING: Duration = Duration::from_secs(1);
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
 /// microphone a moment. The same for one listener after the other, from the second time on when it brought nothing.
 const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
+/// A side may also break again and again without a stop, each time soon after it was opened. Openings and listeners that follow one
+/// another within this time are one row, also when the side was whole in between, and in a row they come ever more seldom.
+const ONE_ROW: Duration = Duration::from_secs(60);
+/// So many listeners of a row come at once: a side in pieces may be whole for a moment.
+const AT_ONCE: usize = 3;
+/// So many openings an hour without a new stop, each about a tenth of a second of the microphone. Then the holes are only told.
+/// Three hours of a real recording had 16, and each of them had a stop before it (real-37).
+const AN_HOUR: usize = 60;
 
 /// Whether a stop breaks a tap on this macOS: only on 26. There was never a macOS 16: 26 calls itself that before programs
 /// built with an older kit of Apple's.
@@ -354,6 +363,11 @@ pub struct Mending {
     broken_to_ns: u64,
     /// Openings that did not help, since the last stop that begins anew.
     in_vain: usize,
+    /// The last [`AN_HOUR`] openings that had no new stop before them.
+    by_itself: VecDeque<Instant>,
+    /// The last listeners of one row: how many, and when the last one was asked for.
+    asked: usize,
+    asked_at: Option<Instant>,
     /// The other side was not heard whole since the last opening, and a stop came in between already.
     unheard: bool,
     stopped_again: bool,
@@ -416,7 +430,12 @@ impl Mending {
             State::Listening(_) => false,
         } {
             self.listeners = 0;
-            self.listen(counted, now.checked_sub(Duration::from_millis(PIECES_MS)).unwrap_or(now), now);
+            // The marks need no listener for a side in pieces, and an opening may have to wait as well.
+            let after = if self.stop_ms > 0 || self.asked < AT_ONCE { Duration::ZERO } else { APART[(self.asked - AT_ONCE).min(2)] };
+            match self.asked_at.map(|at| at + after).filter(|begins| now < *begins) {
+                Some(begins) => self.state = State::Watching { begins, from: None },
+                None => self.listen(counted, now.checked_sub(Duration::from_millis(PIECES_MS)).unwrap_or(now), now),
+            }
         }
     }
 
@@ -438,6 +457,8 @@ impl Mending {
 
     fn listen(&mut self, ours: Counted, silent_from: Instant, now: Instant) {
         self.listener += 1;
+        self.asked = 1 + if self.asked_at.is_some_and(|at| now.saturating_duration_since(at) < ONE_ROW) { self.asked } else { 0 };
+        self.asked_at = Some(now);
         self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, doubtful: false });
     }
 
@@ -449,6 +470,25 @@ impl Mending {
         }
         (self.state, self.listeners, self.in_vain) = (State::Whole, 0, 0);
         (self.unheard, self.stopped_again, self.is_new, self.stop_ms) = (false, false, false, 0);
+    }
+
+    /// Whether the next opening has to wait.
+    fn is_too_early(&self, now: Instant) -> bool {
+        let (mut row, mut next) = (0_usize, now);
+        // Each new stop is answered: it broke what was whole.
+        if self.stop_ms == 0 {
+            if self.by_itself.len() == AN_HOUR && now.saturating_duration_since(self.by_itself[0]) < Duration::from_secs(3_600) {
+                return true;
+            }
+            for &at in self.by_itself.iter().rev() {
+                if next.saturating_duration_since(at) >= ONE_ROW {
+                    break;
+                }
+                (row, next) = (row + 1, at);
+            }
+        }
+        // The first one of a row may have been bad luck.
+        self.opened_at.is_some_and(|at| now.saturating_duration_since(at) < APART[self.in_vain.max(row.saturating_sub(1)).min(2)])
     }
 
     fn compare(&mut self, mut listening: Listening, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
@@ -473,7 +513,7 @@ impl Mending {
         // A second tap that comes in pieces too can tell nothing, but another one may be whole.
         listening.doubtful |= hears.is_some_and(|theirs| theirs.broken_to_ns > 0);
         // A stream that has not brought one block yet is not broken: the devices' own watch looks after it.
-        let too_early = counted.first_ns == 0 || self.opened_at.is_some_and(|at| since(at) < APART[self.in_vain.min(2)]);
+        let too_early = counted.first_ns == 0 || self.is_too_early(now);
         // Beside pieces all counts that the listener has, and for the recording the time before it as well.
         if is_broken && !stopped && !too_early {
             listening.theirs = listening.theirs.or(hears.map(|_| Counted::default()));
@@ -493,6 +533,10 @@ impl Mending {
             let is_behind = !is_broken || both.is_some_and(|(theirs, then)| counted.behind_ms(&listening.ours, &theirs, &then) >= AHEAD_MS);
             let sure_after = if self.is_new { SURE_OF_A_NEW_ONE } else if is_broken { Duration::ZERO } else { SURE_FOR };
             if is_behind && since(at) >= sure_after {
+                if self.stop_ms == 0 {
+                    self.by_itself.drain(..(self.by_itself.len() + 1).saturating_sub(AN_HOUR));
+                    self.by_itself.push_back(now);
+                }
                 return Some(Broken { in_pieces });
             }
             if !is_broken {
@@ -1057,6 +1101,30 @@ mod tests {
     }
 
     #[test]
+    fn without_a_new_stop_it_is_opened_sixty_times_an_hour_at_most() {
+        let never_helps = |mac: &mut Mac, tenths: u64| {
+            for _ in 0..tenths {
+                mac.step(None, Speak);
+                mac.tap = Zeros;
+            }
+        };
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        never_helps(&mut mac, 3 * 36_000);
+        let at = mac.at();
+        assert!(at[1..].windows(61).all(|some| some[60] - some[0] >= 36_000), "{at:?}");
+        assert!(at.len() > 170, "each hour has its own: {}", at.len());
+        // The first one was for the stop. And whoever has had all of them has one more for the next stop.
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        never_helps(&mut mac, 27_000);
+        assert_eq!(mac.opened.len(), 61, "all of them after half an hour, and then no more");
+        mac.step(Some(Zeros), Speak);
+        never_helps(&mut mac, 20);
+        assert_eq!(mac.opened.len(), 62);
+    }
+
+    #[test]
     fn a_device_that_always_jumps_at_its_beginning_is_not_opened_every_3_seconds() {
         let mut mac = Mac::new();
         mac.step(Some(Zeros), Speak);
@@ -1432,6 +1500,8 @@ mod tests {
                             beside.iter().for_each(|(_, theirs)| bring(theirs, block, theirs_late));
                             block += 1;
                         }
+                        // A listener each time, although they come more seldom in a row: this is about what one of them may do.
+                        mending.asked = 0;
                         let broken = mending.look(ours.so_far(), beside.as_ref().map(|(_, theirs)| theirs.so_far()), after(t0, look as u64 * 100));
                         assert_eq!(broken, None, "{on} and {off}, {pulsed} ms and then {whole} ms whole, {ours_late} and {theirs_late} ms late, look {look}");
                         if beside.as_ref().map(|(number, _)| *number) != mending.listener() {

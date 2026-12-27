@@ -283,6 +283,8 @@ pub fn of(recording: &str) -> Vec<Missing> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
     use super::super::sound_stops::{Counts, Mending};
@@ -332,6 +334,8 @@ mod tests {
         /// From when to when, in ms, and whether in pieces.
         holes: Vec<(u64, u64, bool)>,
         opened: usize,
+        /// When it was opened anew, in ms.
+        anew: Vec<u64>,
         listeners: u64,
     }
 
@@ -362,7 +366,7 @@ mod tests {
             missing.new_stream();
             let mut stream = (0, Counts::new(RATE), 0);
             let mut beside: Option<(u64, Counts, u64)> = None;
-            let (mut frame, mut jumped, mut listeners, mut found) = (0, 0, 0, Vec::new());
+            let (mut frame, mut jumped, mut listeners, mut found, mut anew) = (0, 0, 0, Vec::new(), Vec::new());
             for look in 1..=seconds * 10 {
                 while frame < look * 4_800 {
                     let ms = frame / 48;
@@ -388,6 +392,7 @@ mod tests {
                     mending.opens_anew(broken, ours);
                     mending.new_stream(true, now);
                     missing.new_stream();
+                    anew.push(look * 100);
                     stream = (stream.0 + 1, Counts::new(RATE), look * 100 + 100);
                 }
                 if beside.as_ref().map(|(number, ..)| *number) != mending.listener() {
@@ -399,7 +404,7 @@ mod tests {
             missing.ends();
             found.extend(missing.take());
             let ms = |ns: u64| (ns - BEGAN) / MS;
-            Came { holes: found.iter().map(|hole| (ms(hole.from_ns), ms(hole.to_ns), hole.in_pieces)).collect(), opened: stream.0, listeners }
+            Came { holes: found.iter().map(|hole| (ms(hole.from_ns), ms(hole.to_ns), hole.in_pieces)).collect(), opened: stream.0, anew, listeners }
         }
     }
 
@@ -761,6 +766,58 @@ mod tests {
         let broken = |tap| Mac { ours: Box::leak(Box::new(move |ms: u64, _| if ms >= 20_000 { tap } else { Whole })), stops: &[20_000], answers: None, ..HEALTHY }.records(40);
         assert_eq!(broken(Zeros).holes, [], "nobody can say that somebody spoke");
         one_hole(&broken(MEASURED), 20_000, 40_000, 60);
+    }
+
+    /// So many seconds of a Mac where every tap, the listener's too, comes in pieces a while after it opened, without a stop:
+    /// `whole(number)` is how long that one stays whole, in ms.
+    fn breaks_by_itself(seconds: u64, whole: impl Fn(u64) -> u64) -> Came {
+        let of = |begins: &RefCell<HashMap<u64, u64>>, ms: u64, number: u64| {
+            let from = *begins.borrow_mut().entry(number).or_insert(ms);
+            if ms > from + whole(number) { MEASURED } else { Whole }
+        };
+        let (ours, theirs) = (RefCell::default(), RefCell::default());
+        Mac { speaks: &talks, ours: &|ms, stream| of(&ours, ms, stream as u64), theirs: &|ms, number| of(&theirs, ms, number), ..HEALTHY }.records(seconds)
+    }
+
+    #[test]
+    fn a_side_that_breaks_soon_after_each_opening_is_opened_ever_more_seldom_and_told_all_the_same() {
+        for whole in [1_000, 2_000, 5_000] {
+            let came = breaks_by_itself(300, |_| whole);
+            let apart: Vec<u64> = came.anew.windows(2).map(|two| two[1] - two[0]).collect();
+            // The next one is as quick as ever; a listener that broke by then makes room for another one after three seconds.
+            assert!(apart[0] <= 6_500, "{whole}: {came:?}");
+            assert!((10_000..20_000).contains(&apart[1]) && apart[2..].iter().all(|apart| *apart >= 30_000), "{whole}: {apart:?}");
+            assert!(came.listeners <= 30, "{whole}: {} listeners in five minutes", came.listeners);
+            // And nothing of what is lost stays untold, but holes of less than a second.
+            let told: u64 = came.holes.iter().map(|(from, to, _)| to - from).sum();
+            let lost = 300_000 - (came.opened as u64 + 1) * (whole + 100);
+            assert!(told.abs_diff(lost) < 3_000, "{whole}: {told} of {lost} ms are told");
+        }
+    }
+
+    #[test]
+    fn a_side_that_held_for_a_minute_is_opened_anew_as_quickly_as_the_first_time() {
+        // Four that hold for a second, one that holds, and more.
+        let came = breaks_by_itself(180, |number| if number == 4 { 70_000 } else { 1_000 });
+        let held = came.anew.windows(2).position(|two| two[1] - two[0] >= 70_000).unwrap();
+        assert!(held == 3 && came.anew[3] - came.anew[2] >= 30_000, "{came:?}");
+        assert!(came.anew[4] - came.anew[3] < 71_500 && came.anew[5] - came.anew[4] <= 6_500, "{came:?}");
+    }
+
+    #[test]
+    fn pieces_and_whole_moments_in_turn_do_not_ask_for_a_listener_each_time() {
+        let came = Mac { speaks: &talks, ours: &|ms, _| if ms % 1_300 < 600 { MEASURED } else { Whole }, ..HEALTHY }.records(300);
+        assert!(came.listeners <= 15, "{} in five minutes", came.listeners);
+    }
+
+    #[test]
+    fn a_stop_has_its_listener_at_once_however_many_there_were_before_it() {
+        // Pieces and whole moments in turn, then a stop that breaks the side for good.
+        for stop in [40_000, 50_000, 60_000] {
+            let tap = |ms: u64, stream: usize| if stream == 0 && (ms >= stop || ms % 1_300 < 600) { MEASURED } else { Whole };
+            let came = Mac { speaks: &talks, ours: &tap, stops: &[stop], ..HEALTHY }.records(90);
+            assert!(came.opened == 1 && (stop..stop + 2_000).contains(&came.anew[0]), "{came:?}");
+        }
     }
 
     #[test]
