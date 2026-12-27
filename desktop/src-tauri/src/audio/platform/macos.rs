@@ -588,6 +588,8 @@ impl CaptureHost for MacHost {
                 true
             }
             Came::Failed(why) => {
+                // It opened and gave nothing: the next streams open without it, until the person tries again.
+                self.tap_held_back |= why == super::TAP_GAVE_NOTHING;
                 *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(why);
                 false
             }

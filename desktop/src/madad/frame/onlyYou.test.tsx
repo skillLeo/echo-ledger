@@ -13,6 +13,9 @@ describe("a call of which only the microphone is recorded", () => {
   it("is known from what the core says, and from nothing else", () => {
     expect(of({})).toBe("voice.onlyYouYet");
     expect(of({ missing: missing("permission") })).toBe("voice.onlyYou");
+    // The microphone is not allowed either: "only your microphone" and "Recording continues" would both be wrong.
+    for (const side of ["not_yet", "permission"] as const) expect(of({ missing: [{ kind: "microphone", sentence: "" }, ...missing(side)] })).toBe("voice.nothing");
+    expect(of({ missing: [{ kind: "microphone", sentence: "" }, ...missing("no_sound")] })).toBeNull();
     for (const over of [{ missing: [] }, { missing: undefined }, { missing: missing() }, { missing: missing("no_sound") }, { active: false }, { mode: "mic_note" as const }]) expect(of(over), JSON.stringify(over)).toBeNull();
   });
 
@@ -38,6 +41,8 @@ describe("a call of which only the microphone is recorded", () => {
     expect(screen.getByRole("status").textContent).toBe(word("voice.onlyYou", "en"));
     rerender(bar("paused", "voice.onlyYouYet"));
     expect(screen.getByRole("status").textContent).toBe(word("window.closedPaused", "en"));
+    rerender(bar("recording", "voice.nothing"));
+    expect(screen.getByRole("status").textContent).toBe("Nothing is recorded now. The microphone is off for EchoLedger.");
     rerender(bar("recording", null));
     expect(screen.getByRole("status").textContent).toBe(word("L.closedT", "en"));
   });
