@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       faults:
-        description: What goes wrong in the call (tools/madad-whole-call/faults.mjs), with commas between, or "all"
+        description: What goes wrong in the call (tools/madad-whole-call/faults.mjs), with commas between, or "all" (without change-three-hours, about 3 h 20 min)
         default: all
 
 permissions:
@@ -24,8 +24,9 @@ jobs:
   call:
     name: One call the whole way
     runs-on: ubuntu-24.04
-    # The first build of the app's core takes most of it; with the cache a run is a few minutes and the call itself.
-    timeout-minutes: 40
+    # The first build of the app's core takes most of it; with the cache a run is a few minutes and the call itself. The call of
+    # three hours is played only when somebody names it.
+    timeout-minutes: ${{ contains(inputs.faults, 'three-hours') && 240 || 40 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

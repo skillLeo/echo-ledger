@@ -17,6 +17,7 @@
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
 //   grant_s   how long a grant of it lasts; null for as long as the server gives it
 //   alone     it is played when all others are over: it would disturb them
+//   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
 //
 // Where a list of lines depends on the call, it is a function of it.
 
@@ -146,6 +147,14 @@ export const FAULTS = {
     starts: 2,
     says: 'nothing goes wrong, with the usual grants of 15 minutes, over their change',
   },
+  'change-three-hours': {
+    of: 'changes',
+    rounds: 342,
+    grant_s: null,
+    starts: 13,
+    by_hand: true,
+    says: 'nothing goes wrong for three hours, with the usual grants of 15 minutes, over twelve changes',
+  },
   'change-busy': {
     ...TWO_CHANGES,
     alone: true,
@@ -155,3 +164,6 @@ export const FAULTS = {
     one_ear: everyLine,
   },
 };
+
+/** What "all" plays. */
+export const ALL_FAULTS = Object.keys(FAULTS).filter((one) => !FAULTS[one].by_hand);

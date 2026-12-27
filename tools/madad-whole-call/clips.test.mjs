@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readCall } from './call.mjs';
 import { withoutPieces } from './checks.mjs';
+import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const [first, third, fifth] = [
   { n: 3, loudness: 3_000, start_ms: 9_200, end_ms: 11_700 },
@@ -27,4 +29,14 @@ test('each of the two once, with its own length and of its own line', () => {
 
 test('a line that was whole when it broke has no rest', () => {
   assert.deepEqual(left([[third, 400]], [{ start_ms: 40_500, ms: 2_500 }]), [400]);
+});
+
+test('three hours are played only by hand, and have a change of streams every quarter of an hour', () => {
+  assert.ok(!ALL_FAULTS.includes('change-three-hours') && ALL_FAULTS.includes('change-usual') && ALL_FAULTS.length === Object.keys(FAULTS).length - 1);
+  const { rounds, grant_s, starts } = FAULTS['change-three-hours'];
+  const { duration_ms, lines } = readCall('changes', { rounds, grant_s });
+  // The app asks for the next stream 880 s after one has opened (`stt/handover.rs`). Slower by 10 s at each change, there are as many.
+  for (const every_s of [880, 890]) assert.equal(1 + Math.floor(duration_ms / 1000 / every_s), starts);
+  assert.ok(duration_ms > 175 * 60_000 && duration_ms < 180 * 60_000, `${duration_ms / 60_000} minutes`);
+  assert.equal(lines.at(-1).n, lines.length);
 });
