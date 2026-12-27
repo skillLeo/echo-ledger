@@ -111,7 +111,7 @@ fn said_so(n: u32, riyals: u32) -> Value {
 
 /// One call with this text in it, and then these prices. What the app was sent.
 async fn call(place: Place, lang: &'static str, text: String, number: Option<&'static str>, model: Value, prices: &[u32]) -> Vec<Value> {
-    let world = World::with(move |_| model.clone()).await;
+    let world = World::with_days_off(move |_| model.clone()).await;
     world.files.has(&file(place, lang, &text));
     let mut app = world.call(&james()).await;
     if place == Place::Contact {

@@ -47,7 +47,7 @@ pub fn everything(rules: impl Fn(&str) -> bool) -> Value {
 
 /// A call with this pack open.
 pub fn open(pack: &Value, wall: Option<&str>) -> Checks {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     let mut call = call(pack["file_id"].as_str());
     if let Some(wall) = wall {
         call["wall"] = json!(wall);

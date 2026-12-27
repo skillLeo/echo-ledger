@@ -105,7 +105,7 @@ pub fn late_pack(checks: &mut Checks, pack: &Value) -> (Vec<LookId>, Vec<Out>) {
 
 /// A call with the file of the invented client open.
 pub fn open_call() -> Checks {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     give_pack(&mut checks, &pack());
     checks

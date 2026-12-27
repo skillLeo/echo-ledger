@@ -120,7 +120,7 @@ fn switched_off_a_day_off_has_no_card_and_says_why() {
     let mut wrong = Vec::new();
     for row in rows("days") {
         for (name_of_line, text) in lines(&row) {
-            let mut checks = opened(Checks::new(), &a_call(&row), &pack());
+            let mut checks = opened(Checks::new().with_extra_work(), &a_call(&row), &pack());
             let id = format!("{}-1", row["side"].as_str().expect("a side"));
             let out = hear(&mut checks, &line(&id, 0, &text), &row["look"]);
             let is_told = checks.counts().quiet.contains_key("day_off_is_switched_off");
@@ -137,7 +137,7 @@ fn a_word_the_other_side_may_not_know() {
     let mut wrong = Vec::new();
     for row in rows("other_words") {
         for (name_of_line, text) in lines(&row) {
-            let mut checks = opened(Checks::new(), &a_call(&row), &pack());
+            let mut checks = opened(Checks::new().with_extra_work(), &a_call(&row), &pack());
             let id = format!("{}-1", row["side"].as_str().expect("a side"));
             let out = hear(&mut checks, &line(&id, 0, &text), &row["look"]);
             let is: Vec<Value> = cards(&out).into_iter().map(|card| json!([card["check"], card["level"], card["title_key"], card["vars"]["clock"], card["vars"]["number"]])).collect();
