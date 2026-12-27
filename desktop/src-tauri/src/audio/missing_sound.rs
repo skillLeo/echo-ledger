@@ -445,8 +445,11 @@ mod tests {
         one_hole(&Mac { speaks: &talks, ours: &|ms, _| broken(ms), theirs: &|ms, _| broken(ms), ..HEALTHY }.records(90), 30_000, 49_300, 450);
     }
 
-    /// Whole moments in a side that is in pieces from 30 to 49.3 s, as measured and in other layouts: where a block is whole.
-    fn whole_moments() -> Vec<(&'static str, fn(u64) -> bool)> {
+    /// A layout by its name, and whether a block at this moment is whole.
+    type Layout = (&'static str, fn(u64) -> bool);
+
+    /// Whole moments in a side that is in pieces, as measured and in other layouts.
+    fn whole_moments() -> Vec<Layout> {
         // The same dice for each block.
         fn dice(ms: u64, of_a_hundred: u64) -> bool {
             (ms * 48 / BLOCK).wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) % 1_000_003 % 100 < of_a_hundred

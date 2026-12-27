@@ -1397,7 +1397,7 @@ mod tests {
                 let sound = sound(shape, rate, seed);
                 let from = |begins: usize| {
                     let counts = Counts::new(rate as u32);
-                    sound[begins..].chunks_exact(BLOCK).for_each(|block| counts.block(None, 1, BLOCK, block));
+                    sound[begins..].as_chunks::<BLOCK>().0.iter().for_each(|block| counts.block(None, 1, BLOCK, block));
                     counts.so_far()
                 };
                 let (one, none) = (from(0), Counted::default());
