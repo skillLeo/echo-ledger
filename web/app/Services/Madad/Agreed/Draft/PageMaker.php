@@ -13,6 +13,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\EngineWait;
+use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
@@ -26,6 +27,7 @@ use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
+use App\Services\Titles\GenericTitles;
 use Closure;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
@@ -355,9 +357,23 @@ final class PageMaker
             'countries' => [$country === '??' ? null : $country, Where::of($file)['country'] ?? null],
             'private' => self::private($door->privateRules()),
             'topics' => array_column($door->topics(), 'names', 'id'),
+            'people' => self::people($session, $owner),
         ];
 
         return ['session' => $session, 'file' => $file, 'owner' => $owner, 'door' => $door, 'lines' => $lines, 'about' => $about, 'call' => Points::call($lines, $about), 'hash' => CallReader::hash($transcript->segments ?? []), 'voice' => PageDrafts::voice($session, $file, $owner)];
+    }
+
+    /**
+     * The two of the page as far as their names are known, so that a line names them in both of its languages. What stands in a window or a
+     * calendar can be a meeting or an app.
+     *
+     * @return list<array<string, string>> by language
+     */
+    private static function people(CaptureSession $session, User $owner): array
+    {
+        $caller = in_array($session->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $session->caller_name) ? '' : trim((string) $session->caller_name);
+
+        return array_map(static fn (string $name): array => array_fill_keys(Body::LANGUAGES, $name), array_values(array_filter([trim((string) $owner->name), $caller])));
     }
 
     /** @param  World  $world */

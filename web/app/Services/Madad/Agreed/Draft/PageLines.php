@@ -129,7 +129,8 @@ final class PageLines
     }
 
     /**
-     * What the second reader calls wrong goes. What it is not sure of, or did not look at, is a question to the owner. What it
+     * What the second reader calls wrong goes. What it is not sure of, or did not look at, is a question to the owner, and so is a line
+     * in two languages of which it does not say that both are the same. What it
      * misses goes to the owner's list, and only when its words really stand in the call. What it misses and calls agreed is a line
      * with a question ([missed]), and never one without.
      *
@@ -150,6 +151,8 @@ final class PageLines
         $out = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::OtherMeaning, $line['fact']), array_values(array_diff_key($draft['lines'], $stays)));
         $isAsked = static fn (array $line): bool => array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']) !== [];
         $asked = array_map(static fn (array $line): array => $isSame($line) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
+        // Each of the two reads one language only. What code cannot compare ("two doors and one window") a reader has to call the same.
+        $asked = array_map(static fn (array $line): array => count($line['label']) < 2 || ($verdict['both'][$line['id']] ?? false) === true ? $line : [...$line, 'asks' => [...$line['asks'], Problem::BothLanguages->value]], $asked);
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] = $line;
@@ -351,7 +354,7 @@ final class PageLines
         }
         $looks = array_combine($languages, array_map(static fn (string $language): array => self::looked($point, $words[$language] ?? null, $language, $call), $languages));
         $why = array_find(array_merge(...array_values($looks)), static fn (Problem $problem): bool => $problem->stops());
-        if ($why === null && count($languages) === 2 && TwoLanguages::differ(self::says($words[$languages[0]]), $languages[0], self::says($words[$languages[1]]), $languages[1]) !== []) {
+        if ($why === null && count($languages) === 2 && TwoLanguages::differ(self::says($words[$languages[0]]), $languages[0], self::says($words[$languages[1]]), $languages[1], $call['people'] ?? []) !== []) {
             $why = Problem::Languages;
         }
         $fits = static fn (array $languages): bool => self::fitsAPage($point, array_intersect_key($words, array_flip($languages)), $languages, $lines);
@@ -379,7 +382,7 @@ final class PageLines
         if (! in_array($languages[0], $kept, true)) {
             return $why ?? Problem::NotWritten;
         }
-        $kept = count($kept) === 2 && TwoLanguages::differ(self::says($words[$kept[0]]), $kept[0], self::says($words[$kept[1]]), $kept[1]) !== [] ? [$kept[0]] : $kept;
+        $kept = count($kept) === 2 && TwoLanguages::differ(self::says($words[$kept[0]]), $kept[0], self::says($words[$kept[1]]), $kept[1], $call['people'] ?? []) !== [] ? [$kept[0]] : $kept;
         if (! $fits($kept)) {
             return $why ?? Problem::NotWritten;
         }
@@ -492,7 +495,7 @@ final class PageLines
         if (count($names) < count($languages) && ! $isMadeUp) {
             $names = array_filter(array_map(static fn (array $one): string => $one['label'], array_intersect_key($words, array_flip($languages))), $isName);
             // "Website without hosting" beside "الموقع مع الاستضافة": the owner would read only one of them.
-            if (count($names) === 2 && TwoLanguages::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1]) !== []) {
+            if (count($names) === 2 && TwoLanguages::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call['people'] ?? []) !== []) {
                 return null;
             }
         }

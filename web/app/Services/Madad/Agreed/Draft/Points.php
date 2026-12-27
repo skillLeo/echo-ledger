@@ -31,7 +31,7 @@ use Closure;
  * @phpstan-import-type Call from PointGate
  *
  * @phpstan-type Read array{id: string|null, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null, in_doubt?: bool}
- * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>}
+ * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>, people?: list<array<string, string>>}
  */
 final class Points
 {
@@ -119,7 +119,7 @@ final class Points
             $said[$line->ref] = ['side' => $line->side, 'lang' => $line->lang(), 'text' => $line->text, 'red' => ! $line->clear];
         }
 
-        return ['day' => $about['day'], 'private' => $about['private'], 'lines' => $said, 'ordered' => PointGate::ordered($said)];
+        return ['day' => $about['day'], 'private' => $about['private'], 'people' => $about['people'] ?? [], 'lines' => $said, 'ordered' => PointGate::ordered($said)];
     }
 
     /**

@@ -82,8 +82,8 @@ function honestLines(array $sent, array $languages): array
     return array_combine(array_column($sent, 'id'), array_map(static fn (array $point): array => array_fill_keys($languages, ['label' => array_first($point['about']) ?? 'It', 'text' => $point['program_writes'] === [] ? $point['quotes'][0]['words'] : '']), $sent));
 }
 
-/** @return array{same: array<string, bool>, missing: list<array<string, mixed>>, work: null, talked: list<string>} a second reader that finds everything right */
+/** @return array{same: array<string, bool>, both: array<string, bool>, missing: list<array<string, mixed>>, work: null, talked: list<string>} a second reader that finds everything right */
 function allTheSame(array $lines, array $missing = []): array
 {
-    return ['same' => array_fill_keys(array_column($lines, 'id'), true), 'missing' => $missing, 'work' => null, 'talked' => []];
+    return ['same' => $all = array_fill_keys(array_column($lines, 'id'), true), 'both' => $all, 'missing' => $missing, 'work' => null, 'talked' => []];
 }

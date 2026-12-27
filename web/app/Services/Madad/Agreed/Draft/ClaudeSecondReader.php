@@ -24,11 +24,12 @@ final class ClaudeSecondReader implements SecondReader
     public const INSTRUCTION = <<<'TEXT'
         You check the work of another writer. A page will be sent to two people who talked: "me" and "them". You get its LINES, each with the quotes behind it, the CALL, FORGOTTEN: things that people often forget to say, for each kind of work, and LANGUAGE: the one of me.
 
-        1. "lines": for each line answer one word in "is":
+        1. "lines": for each line answer in "is":
            "same": a careful person would say that the line, in each of its languages, and its quotes mean the same thing: the same thing it is about, the same action, the same person who does it, the same condition, the same strength (must, will, maybe), and a value that is for this very thing.
            "wrong": the line says something that was not said here: another thing, person or amount, a "not" or a condition that is gone or new. Or its quotes were a joke, an example, somebody else's deal or long ago, or the CALL takes it back later.
            "unsure": everything between the two, and whenever you cannot decide.
            "value" was printed by a program. "open" are questions that me still answers before the line is sent, and "choices" the answers me can tap. What is asked there is not missing in the line and makes it neither wrong nor unsure: a line "Start" whose day is still asked is "same" when they spoke of the day of the start. A line is short on purpose: a detail of the quotes that it leaves out makes it "unsure" only when somebody who reads the line alone would agree to something else.
+           And in "both": would two people, each of whom reads only one of its languages, agree to the same? Hold the languages of the line against each other, without the quotes: the same things, each with its own number and its own place in a row, the same one who does it, gets it or pays it, the same day and part of the day, the same "not", "only", "if", "before", "until" and "at least". "yes": you looked at all of it and nothing is different. "no": one of them says something else. "unsure": you cannot decide. "one": the line has only one language. Other words for the same thing, or another order of the words, are no difference. That its languages differ makes no line "wrong": me is asked about it.
         2. "missing": read the CALL once and find prices, payments, days, promises, things that are or are not included, and rules (when, where, how, what happens if) that these two put forward for this deal and that no line holds, also when they were only maybe, and also what a line that you call "wrong" should have said. One entry for one thing: a price and its day are two. Not: what was taken back or replaced later, other people's deals, small talk, health, religion, politics, family, passwords, codes and card numbers. For each entry:
            "line": the id of its line in the CALL. "quote": the shortest words of that line that say it, copied letter by letter, with the number, the day and every "not" and "if" that belong to it.
            "agreed": true only when the other one said yes to this very thing and nobody took it back, or when somebody promised to do it and nobody said no. false when it was only offered, asked for or maybe. When you cannot decide, true: me is asked.
@@ -46,18 +47,20 @@ final class ClaudeSecondReader implements SecondReader
         $text = ['type' => 'string'];
         $row = static fn (array $fields): array => ['type' => 'object', 'properties' => $fields, 'required' => array_keys($fields), 'additionalProperties' => false];
         $list = static fn (array $of): array => ['type' => 'array', 'items' => $of];
-        $schema = $row(['lines' => $list($row(['id' => $text, 'is' => ['type' => 'string', 'enum' => ['same', 'unsure', 'wrong']]])), 'missing' => $list($row(['line' => $text, 'quote' => $text, 'agreed' => ['type' => 'boolean'],
+        $schema = $row(['lines' => $list($row(['id' => $text, 'is' => ['type' => 'string', 'enum' => ['same', 'unsure', 'wrong']], 'both' => ['type' => 'string', 'enum' => ['yes', 'no', 'unsure', 'one']]])), 'missing' => $list($row(['line' => $text, 'quote' => $text, 'agreed' => ['type' => 'boolean'],
             'kind' => ['type' => 'string', 'enum' => self::KINDS], 'words' => $row(['label' => $text, 'text' => $text])])), 'work' => ['type' => ['string', 'null']], 'talked' => $list($text)]);
         $data = implode("\n", ['LINES', ...array_map(self::json(...), $shown), 'FORGOTTEN', ...array_map(static fn (string $work, array $things): string => self::json([$work, $things]), array_keys($forgotten), array_values($forgotten)),
             'LANGUAGE', $language, 'CALL: [id, who, words]', ...array_map(static fn (Line $line): string => self::json([$line->ref, $line->side ?? '?', $line->text]), $call)]);
         $answer = $this->question->ask('client_'.self::PURPOSE, self::MODEL, 'high', self::INSTRUCTION, $data, $schema, self::ROOM, self::SECONDS, $pay);
         $rows = static fn (string $name): array => array_values(array_filter(is_array($answer[$name] ?? null) ? $answer[$name] : [], is_array(...)));
         $same = [];
+        $both = [];
         $wrong = [];
         foreach ($rows('lines') as $one) {
             if (is_string($one['id'] ?? null)) {
                 // Named twice, once each way: it is not sure. Called wrong once, it is wrong.
                 $same[$one['id']] = ($one['is'] ?? null) === 'same' && ($same[$one['id']] ?? true);
+                $both[$one['id']] = ($one['both'] ?? null) === 'yes' && ($both[$one['id']] ?? true);
                 ($one['is'] ?? null) === 'wrong' ? $wrong[] = $one['id'] : null;
             }
         }
@@ -70,6 +73,7 @@ final class ClaudeSecondReader implements SecondReader
 
         return [
             'same' => $same,
+            'both' => $both,
             'wrong' => array_values(array_unique($wrong)),
             'missing' => array_slice($missing, 0, self::MISSING),
             'work' => is_string($answer['work'] ?? null) ? $answer['work'] : null,

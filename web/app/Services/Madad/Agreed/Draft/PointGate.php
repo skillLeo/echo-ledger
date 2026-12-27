@@ -27,7 +27,7 @@ use Closure;
  *
  * @phpstan-type Value array{money?: int, unit?: string, percent?: int, date?: string, time?: string, ...}
  * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, accepted?: bool, beside?: list<array{0: string, 1: string}>, options?: list<Value>}
- * @phpstan-type Call array{day: string, private?: list<array{0: int, 1: string}>, lines: array<string, array{side: string|null, lang: string, text: string, red?: bool}>, ordered?: array<string, bool>}
+ * @phpstan-type Call array{day: string, private?: list<array{0: int, 1: string}>, people?: list<array<string, string>>, lines: array<string, array{side: string|null, lang: string, text: string, red?: bool}>, ordered?: array<string, bool>}
  * @phpstan-type Quoted array{ref: string, side: string|null, quote: string, lang: string, line: string, around: non-empty-list<string>, sentence: non-empty-list<string>, days: list<string>, red: bool, answer: string|null, counts: bool, behind: string, accepted: bool, facts: list<Fact>}
  */
 final class PointGate

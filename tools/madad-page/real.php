@@ -31,7 +31,9 @@ use App\Services\Madad\Agreed\Draft\OftenForgotten;
 use App\Services\Madad\Agreed\Draft\PageLines;
 use App\Services\Madad\Agreed\Draft\PageQuestion;
 use App\Services\Madad\Agreed\Draft\Points;
+use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\Facts\Line;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\Reading\NotRead;
@@ -46,7 +48,7 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 $key = stream_isatty(STDIN) ? '' : trim((string) stream_get_contents(STDIN));
-$options = ['most' => '0', 'only' => '', 'languages' => '', 'say' => '', 'server' => '', 'numbers' => ''];
+$options = ['most' => '0', 'only' => '', 'languages' => '', 'say' => '', 'server' => '', 'numbers' => '', 'both' => ''];
 $places = [];
 foreach (array_slice($argv, 1) as $word) {
     if (preg_match('/^--(\w+)=(.*)$/', $word, $found) !== 1) {
@@ -176,7 +178,45 @@ $question = new class(app(CredentialVault::class), app(AiSteps::class), $line) e
 [$writer, $second, $isHonest] = [new ClaudePageWriter($question), new ClaudeSecondReader($question), $options['say'] === 'honest'];
 $pay = static fn (array $worst, Closure $send): array => $send(290_000);
 $only = array_values(array_filter(explode(',', $options['only'])));
-$sum = array_fill_keys(['calls', 'not asked', 'agreed', 'on the page', 'one tap', 'other value', 'left out', 'old way: there', 'lines', 'without a question', 'questions', 'brought back', 'wrong values', 'traps', 'only one side', 'out by the gates', 'out by the second reader', 'found missing'], 0);
+
+// ---- Only the question whether two languages say the same ---------------------------------------------------------------
+
+if ($options['both'] !== '') {
+    $cases = json_decode((string) file_get_contents("{$root}/web/tests/Unit/Madad/Agreed/Support/draft_cases.json"), true, flags: JSON_THROW_ON_ERROR);
+    $groups = [
+        'code sees nothing, and they differ' => $cases['two_languages_for_the_reader'], 'code holds them, and they are right' => $cases['two_languages_that_wait'],
+        ...array_combine(['more that differ', 'more that are right'], array_map(static fn (bool $same): array => array_filter(json_decode((string) file_get_contents(__DIR__.'/both.json'), true, flags: JSON_THROW_ON_ERROR)['rows'], static fn (array $row): bool => $row['same'] === $same), [false, true])),
+    ];
+    // Mixed by a rule that is always the same: a page has right lines and wrong ones beside each other.
+    $rows = array_merge(...array_values(array_map(static fn (array $of): array => array_column($of, null, 'id'), $groups)));
+    uksort($rows, static fn (string $a, string $b): int => sha1($a) <=> sha1($b));
+    $says = [];
+    foreach (array_chunk($rows, 18) as $n => $some) {
+        $line->call = "both-{$n}";
+        $shown = array_map(static fn (array $row, int $at): array => ['id' => "p{$at}", 'group' => 'terms', 'who' => null, 'words' => [$row['first_lang'] => $row['first'], $row['second_lang'] => $row['second']], 'value' => null, 'quotes' => [$row['first']], 'open' => [], 'choices' => []], $some, range(1, count($some)));
+        $talk = array_merge(...array_map(static fn (array $row, int $at): array => [new Line(ref: 'L'.(2 * $at + 1), text: $row['first'], side: 'me', language: $row['first_lang'], index: 2 * $at), new Line(ref: 'L'.(2 * $at + 2), text: 'Okay, agreed.', side: 'them', language: 'en', index: 2 * $at + 1)], $some, array_keys($some)));
+        try {
+            $both = $second->check($shown, $talk, OftenForgotten::asked(), 'en', $pay)['both'] ?? [];
+        } catch (NoMoreQuestions|NotRead $e) {
+            fwrite(STDERR, "  {$e->getMessage()}\n");
+
+            continue;
+        }
+        foreach ($some as $at => $row) {
+            $says[$row['id']] = ($both['p'.($at + 1)] ?? false) === true;
+        }
+    }
+    foreach ($groups as $name => $of) {
+        $asked = array_filter($of, static fn (array $row): bool => isset($says[$row['id']]));
+        $held = array_filter($asked, static fn (array $row): bool => ! $says[$row['id']]);
+        $other = array_filter($asked, static fn (array $row): bool => $says[$row['id']] !== $row['same']);
+        printf("%-38s %d of %d held back%s\n", $name, count($held), count($asked), $other === [] ? '' : '; not as it should be: '.implode(' ', array_column($other, 'id')));
+    }
+    printf("US\$%.4f in this folder.\n", $line->spent());
+    $line->stopped === null || printf("STOPPED: %s\n", $line->stopped);
+    exit;
+}
+$sum = array_fill_keys(['calls', 'not asked', 'agreed', 'on the page', 'one tap', 'other value', 'left out', 'old way: there', 'lines', 'without a question', 'questions', 'both languages asked', 'brought back', 'wrong values', 'traps', 'only one side', 'out by the gates', 'out by the second reader', 'found missing'], 0);
 $all = [];
 foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
     $sheet = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
@@ -251,6 +291,7 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
         $isSure = $row['asks'] === [];
         $sum['lines']++;
         $sum[$isSure ? 'without a question' : 'questions']++;
+        $sum['both languages asked'] += in_array(Problem::BothLanguages->value, $row['asks'], true) ? 1 : 0;
         $isIts = static fn (array $one): bool => $isNear($one['n'], $one['quote'], $row['proof'][0]);
         $facts = array_filter($sheet['facts'], $isIts);
         $isWrong = $isSure && $row['value'] !== [] && ! array_any($facts, static fn (array $one): bool => $isValue($row['value'], $one));

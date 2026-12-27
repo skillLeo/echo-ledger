@@ -23,7 +23,7 @@ require_once __DIR__.'/Support/short_calls.php';
  * @param  array<string, array<string, array{label: string, text: string}>|array{label: string, text: string}>  $written  by a word of the quote
  * @param  array<string, string>  $is  what the second reader says, by a word of the quote: same (as nothing), unsure, wrong, forgot
  * @param  list<array<string, mixed>>  $missing
- * @param  array<string, mixed>  $about  what is not as usual: lang, languages, topic, claimed_later, call (Points::of)
+ * @param  array<string, mixed>  $about  what is not as usual: lang, languages, topic, claimed_later, call (Points::of), verdict
  * @return array{lines: list<array<string, mixed>>, left_out: list<array<string, mixed>>}
  */
 function doubtDraft(array $said, array $claimed, array $written = [], array $is = [], array $missing = [], array $about = []): array
@@ -48,7 +48,8 @@ function doubtDraft(array $said, array $claimed, array $written = [], array $is 
     $says = static fn (array $line): ?string => array_find($is, static fn (string $one, string $word): bool => str_contains($line['proof'][0][1], $word));
     $looked = array_filter($draft['lines'], static fn (array $line): bool => $says($line) !== 'forgot');
     $verdict = ['same' => array_map(static fn (array $line): bool => ! in_array($says($line), ['unsure', 'wrong'], true), array_column($looked, null, 'id')),
-        'wrong' => array_column(array_filter($looked, static fn (array $line): bool => $says($line) === 'wrong'), 'id'), 'missing' => $missing, 'work' => null, 'talked' => []];
+        'both' => array_fill_keys(array_column($looked, 'id'), true),
+        'wrong' => array_column(array_filter($looked, static fn (array $line): bool => $says($line) === 'wrong'), 'id'), 'missing' => $missing, 'work' => null, 'talked' => [], ...$about['verdict'] ?? []];
 
     return PageLines::checked($draft, $verdict, $lines, $measured, isset($about['claimed_later']) ? Points::of($facts($about['claimed_later']), $lines, $known) : $points, $languages);
 }
@@ -466,6 +467,54 @@ it('offers no part of a price that nobody read', function () {
 });
 
 /* ---- Two languages ---- */
+
+/** A line whose two languages were written as this row has them, and nothing else is in doubt about it. */
+function doubtInTwo(array $row, array $verdict): array
+{
+    [$languages, $said] = [[$row['first_lang'], $row['second_lang']], ['me' => $row['first'], 'them' => 'Okay, agreed.']];
+    $words = [$row['first_lang'] => ['label' => $row['first'], 'text' => ''], $row['second_lang'] => ['label' => $row['second'], 'text' => '']];
+
+    return doubtDraft([['me', "{$said['me']}."], ['them', $said['them']]], [[1, $row['first'], 'condition', 2, 'agreed']], ['' => $words], about: ['lang' => $row['first_lang'], 'languages' => $languages, 'topic' => false, 'verdict' => $verdict]);
+}
+
+/** @return array<string, array{0: array<string, mixed>}> the rows that TwoLanguagesTest keeps true */
+function doubtRows(string $list): array
+{
+    $cases = json_decode((string) file_get_contents(__DIR__.'/Support/draft_cases.json'), true, flags: JSON_THROW_ON_ERROR);
+
+    return array_map(static fn (array $row): array => [$row], array_column($cases[$list], null, 'id'));
+}
+
+it('holds a line back and asks when the second reader does not say that both languages are the same', function (array $row, array $verdict) {
+    $yes = doubtInTwo($row, []);
+    $draft = doubtInTwo($row, $verdict);
+    $ask = Problem::BothLanguages->value;
+
+    // Code sees nothing in these. Only the reader stands between them and the other person, and it never takes a line or a word away.
+    expect($yes['lines'])->toHaveCount(1)->and($draft['lines'])->toHaveCount(1)->and($draft['left_out'])->toBe($yes['left_out'])->and($yes['lines'][0]['asks'])->not->toContain($ask)
+        ->and($draft['lines'][0])->toBe([...$yes['lines'][0], 'asks' => [...$yes['lines'][0]['asks'], $ask]])->and(goesOut($draft))->toBe([]);
+})->with(doubtRows('two_languages_for_the_reader'))->with(['no, or not sure' => [['both' => ['p1' => false]]], 'no answer about this line' => [['both' => []]], 'no answer at all' => [['both' => null]]]);
+
+it('releases no line that code holds back, though the second reader calls both languages the same', function (array $row) {
+    $draft = doubtInTwo($row, ['both' => ['p1' => true]]);
+
+    expect(array_filter($draft['lines'], static fn (array $line): bool => count($line['label']) === 2))->toBe([]);
+})->with(doubtRows('two_languages_that_wait'));
+
+it('asks nothing about two languages on a line that has only one', function () {
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, about: ['verdict' => ['both' => []]]);
+
+    expect(array_column($draft['lines'], 'asks'))->toBe([[]])->and(goesOut($draft))->toBe(['Website']);
+});
+
+it('knows the people of the page in both languages', function (string $english, array $people, int $languages) {
+    $words = ['en' => ['label' => 'Photos', 'text' => $english], 'ar' => ['label' => 'الصور', 'text' => 'إرسالها إلى نور']];
+    $draft = doubtDraft([['me', 'I will send the photos to Noor at the shop.'], ['them', 'Okay, agreed.']], [[1, 'I will send the photos to Noor at the shop', 'promise', 2, 'agreed']], ['photos' => $words], about: ['languages' => ['en', 'ar'], 'call' => ['people' => $people]]);
+
+    expect(array_map(static fn (array $line): int => count($line['label']), $draft['lines']))->toBe([$languages]);
+})->with([
+    'named in both' => ['Send them to Noor', [['en' => 'Noor', 'ar' => 'Noor']], 2], 'named in one' => ['Send them to the shop', [['en' => 'Noor', 'ar' => 'Noor']], 1], 'nobody knows the name' => ['Send them to the shop', [], 2],
+]);
 
 it('keeps the language whose words are right, and asks', function () {
     $words = ['en' => ['label' => 'Photos', 'text' => 'Send the photos'], 'ar' => ['label' => 'الصور', 'text' => 'إرسال 12 صورة']];

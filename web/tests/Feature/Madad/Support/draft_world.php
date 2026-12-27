@@ -82,6 +82,9 @@ final class PretendSecondReader implements SecondReader
     /** @var list<string> words of the quotes that it calls wrong */
     public array $wrong = [];
 
+    /** @var list<string> words of the quotes of lines whose two languages it does not call the same */
+    public array $apart = [];
+
     /** @var list<array{line: string, quote: string, kind?: string, agreed?: bool, words?: array{label: string, text: string}}> */
     public array $missing = [];
 
@@ -95,7 +98,7 @@ final class PretendSecondReader implements SecondReader
         $this->paid(ClaudeSecondReader::MODEL, $shown, $pay);
         $has = static fn (array $words): array => array_map(static fn (array $line): bool => array_any($words, static fn (string $word): bool => str_contains($line['quotes'][0], $word)), array_column($shown, null, 'id'));
 
-        return ['same' => array_map(static fn (bool $is): bool => ! $is, $has([...$this->different, ...$this->wrong])), 'wrong' => array_keys(array_filter($has($this->wrong))),
+        return ['same' => array_map(static fn (bool $is): bool => ! $is, $has([...$this->different, ...$this->wrong])), 'both' => array_map(static fn (bool $is): bool => ! $is, $has($this->apart)), 'wrong' => array_keys(array_filter($has($this->wrong))),
             'missing' => $this->missing, 'work' => $this->work, 'talked' => $this->talked];
     }
 }

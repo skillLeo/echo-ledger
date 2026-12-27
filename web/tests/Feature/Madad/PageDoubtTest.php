@@ -107,6 +107,23 @@ it('asks about a line that the second reader is not sure of, and one tap brings 
     expect(array_column(checkMade($w)['points'], 'id'))->toBe([$price['id'], $photos['id']]);
 });
 
+it('holds a line in two languages until its owner says that both are the same', function () {
+    $this->second->apart = ['photos'];
+    $w = doubtWorld([DRAFT_CALL[0], DRAFT_CALL[1], ['Me', 'I will send the photos.'], DRAFT_CALL[3]], ['en', 'ar']);
+    $photos = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['group'] === 'tasks');
+    $ask = Problem::BothLanguages->value;
+
+    expect(array_keys($photos['label']))->toBe(['en', 'ar'])->and($photos['asks'])->toBe([$ask]);
+    answerAllBut($w, array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['group'] === 'price_dates'), $ask);
+    checkOpen($w)->assertOk()->assertSee(Problem::BothLanguages->words()['en'], false);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'] ?? [], 'id'))->not->toContain($photos['id']);
+
+    checkPress($w, 'yes', $photos['id'], ['ask' => $ask])->assertStatus(303)->assertSessionHasNoErrors();
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['points'], 'id'))->toContain($photos['id'])->and(json_encode(checkMade($w)))->not->toContain('ask ');
+});
+
 it('looks once at a call of which nothing was read, and pays nothing for small talk', function (array $said, int $asked) {
     $w = doubtWorld($said);
 
