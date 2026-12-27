@@ -17,8 +17,8 @@ const PIECE: u64 = 160;
 
 /// The frame of the computer's one clock now.
 fn frame_now() -> u64 {
-    static SINCE: OnceLock<Instant> = OnceLock::new();
-    1_000_000 + SINCE.get_or_init(Instant::now).elapsed().as_micros() as u64 * 16 / 1_000
+    static BEGUN: OnceLock<Instant> = OnceLock::new();
+    1_000_000 + BEGUN.get_or_init(Instant::now).elapsed().as_micros() as u64 * 16 / 1_000
 }
 
 fn sound(frame: u64) -> f32 {
