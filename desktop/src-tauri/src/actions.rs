@@ -360,7 +360,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     }
     let state = app.state::<crate::AppState>();
     // One recording at a time: a call during a voice note saves the note and carries on in its pill.
-    let switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
+    let mut switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
         CallStart::AlreadyRecording => return Ok(false),
         CallStart::SaveNoteFirst => true,
         CallStart::Start => false,
@@ -383,37 +383,44 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // that waits for that leaves a voice note recording.
     crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
-    // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
-    // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
-    let note = if switch { stop_note_for_call(app).await } else { None };
-    if note.is_none() {
-        clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
-    }
-    // While the computer asks the person, the call can end: then its start ends as well.
-    let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
     let waits = (!auto).then_some(BY_HAND_WAITS);
-    let info = match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id, waits) {
-        Ok(Some(info)) => info,
-        // Another start was first while this one waited: that one does all that belongs to the beginning, once.
-        Ok(None) => {
-            if let Some(note) = note {
-                state.recording_switch.store(false, Ordering::SeqCst);
-                keep_note_without_its_call(app, note);
-            }
-            return Ok(false);
+    let mut note = None;
+    let (info, opening) = loop {
+        // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
+        // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
+        if switch {
+            note = stop_note_for_call(app).await;
         }
-        Err(e) => {
-            if switch {
-                // The call could not start: the note is still kept, and its pill closes with nothing recording.
-                state.recording_switch.store(false, Ordering::SeqCst);
-                crate::overlay::set_pill_visible(app, false);
-                emit_recording_state(app);
+        if note.is_none() {
+            clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
+        }
+        // While the computer asks the person, the call can end: then its start ends as well.
+        let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
+        match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id.clone(), waits) {
+            Ok(Some(info)) => break (info, opening),
+            // A note began to record since this call looked, in the last moment: it is saved as every note is, and the call begins.
+            Ok(None) if note.is_none() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,
+            // Another start was first while this one waited: that one does all that belongs to the beginning, once.
+            Ok(None) => {
+                if let Some(note) = note {
+                    state.recording_switch.store(false, Ordering::SeqCst);
+                    keep_note_without_its_call(app, note);
+                }
+                return Ok(false);
             }
-            if let Some(note) = note {
-                let note_ref = note.stopping.info().client_ref.clone();
-                keep_note_finishing(&state, note_ref, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+            Err(e) => {
+                if switch {
+                    // The call could not start: the note is still kept, and its pill closes with nothing recording.
+                    state.recording_switch.store(false, Ordering::SeqCst);
+                    crate::overlay::set_pill_visible(app, false);
+                    emit_recording_state(app);
+                }
+                if let Some(note) = note {
+                    let note_ref = note.stopping.info().client_ref.clone();
+                    keep_note_finishing(&state, note_ref, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+                }
+                return Err(e);
             }
-            return Err(e);
         }
     };
     // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
@@ -678,7 +685,8 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     }
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
-    // Another start was first while this one waited: that one does all that belongs to the beginning, once.
+    // Another start was first while this one waited, or a call takes the place of this one: that one does all that belongs to the
+    // beginning, once.
     let Some(info) = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS))? else { return Ok(()) };
     // A recording's start ends a practice and a call that is read only (as a call's does).
     crate::assist::live::end_practice(app);
@@ -4625,6 +4633,9 @@ mod pill_tests {
             assert!(second < start.find(step).unwrap(), "{step}");
         }
         assert!(start.contains("let waits = (!auto).then_some(BY_HAND_WAITS);"), "a start by itself ends with its call");
+        // What was first can be a note: then the call saves it and begins all the same, and only once more.
+        let after_note = start.find("Ok(None) if note.is_none() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,").unwrap();
+        assert!(start.find("let (info, opening) = loop {").unwrap() < start.find("note = stop_note_for_call(app).await;").unwrap() && after_note < second);
         let room = body(code(), "fn start_microphone_or_sound(");
         assert!(room.find("else { return Ok(()) };").unwrap() < room.find("bind_recording(").unwrap());
         // The watchdog never starts beside a start that still waits, and is not used up by it.
@@ -4641,6 +4652,7 @@ mod pill_tests {
         let [opens, asks, known, over] = ["let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));", "state.capture.start(", "state.auto_started.store(auto, Ordering::SeqCst);", "drop(opening);"]
             .map(|step| start.find(step).unwrap_or_else(|| panic!("{step}")));
         assert!(opens < asks && asks < known && known < over, "never a moment in which the end of the call does not know whose recording it is");
+        assert!(start.find("stop_note_for_call(app).await").unwrap() < opens, "the end of the call never stops the note that the person began");
         let stop = body(code(), "pub async fn stop_recording(");
         assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
         // Two can wait at a time (the watchdog's second try): the end of one is not the end of both.

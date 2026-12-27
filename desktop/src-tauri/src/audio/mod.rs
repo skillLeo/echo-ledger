@@ -327,12 +327,21 @@ fn missing_note(from_ms: u64, to_ms: Option<u64>) -> String {
     format!("The other side is missing from {} to {to}: this computer had not opened its sound", at(from_ms))
 }
 
+/// What opens the devices now.
+#[derive(Clone, Copy)]
+struct Opens {
+    /// The start of a note. It has recorded nothing yet.
+    is_note: bool,
+    /// A call began meanwhile: the note leaves the devices to it.
+    gives_way: bool,
+}
+
 /// What opens the devices for a start or a resume, one at a time. Nobody else waits for it.
 struct Turn<'a>(&'a CaptureController);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        *self.0.opens.lock().unwrap_or_else(|p| p.into_inner()) = false;
+        *self.0.opens.lock().unwrap_or_else(|p| p.into_inner()) = None;
         self.0.opened.notify_all();
     }
 }
@@ -340,8 +349,8 @@ impl Drop for Turn<'_> {
 pub struct CaptureController {
     /// Never held while a device opens: everybody asks through it.
     active: Mutex<Option<Active>>,
-    /// Whether a start or a resume opens the devices now.
-    opens: Mutex<bool>,
+    /// The start or the resume that opens the devices now.
+    opens: Mutex<Option<Opens>>,
     opened: std::sync::Condvar,
     /// Counts the stops and the pauses: what opens for a press before one of them is not wanted any more.
     ends: AtomicU64,
@@ -368,11 +377,26 @@ impl CaptureController {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The turn to open the devices, waited for as long as one opening may take; none when another one takes longer.
-    fn turn(&self) -> Option<Turn<'_>> {
-        let opens = self.opens.lock().unwrap_or_else(|p| p.into_inner());
-        let (mut opens, _) = self.opened.wait_timeout_while(opens, in_time::OPENS_WITHIN, |opens| *opens).unwrap_or_else(|p| p.into_inner());
-        (!std::mem::replace(&mut *opens, true)).then(|| Turn(self))
+    /// The turn to open the devices, waited for as long as one opening may take; none when another one takes longer. `starts`: the
+    /// recording that begins with it. A note that still opens makes room for a call, which waits for that as long as it `goes_on`.
+    fn turn(&self, starts: Option<RecordingMode>, goes_on: &dyn Fn() -> bool) -> Option<Turn<'_>> {
+        let (since, is_call) = (Instant::now(), starts == Some(RecordingMode::Call));
+        let mut opens = self.opens.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(other) = opens.as_mut() {
+            other.gives_way |= is_call && other.is_note;
+            let is_waited_for = if is_call && other.gives_way { goes_on() } else { since.elapsed() < in_time::OPENS_WITHIN };
+            if !is_waited_for {
+                return None;
+            }
+            opens = self.opened.wait_timeout(opens, in_time::LOOK_EVERY).unwrap_or_else(|p| p.into_inner()).0;
+        }
+        *opens = Some(Opens { is_note: starts.is_some() && !is_call, gives_way: false });
+        Some(Turn(self))
+    }
+
+    /// Whether the note that opens the devices now leaves them to a call.
+    fn gives_way(&self) -> bool {
+        self.opens.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|opens| opens.gives_way)
     }
 
     pub fn is_recording(&self) -> bool {
@@ -381,7 +405,7 @@ impl CaptureController {
 
     /// Whether a start or a resume opens the devices now: nothing may record yet, and it needs no other start.
     pub fn is_opening(&self) -> bool {
-        *self.opens.lock().unwrap_or_else(|p| p.into_inner())
+        self.opens.lock().unwrap_or_else(|p| p.into_inner()).is_some()
     }
 
     /// Whether the running recording's writer has stopped by itself (a write failed or it panicked): the recording still
@@ -544,10 +568,11 @@ impl CaptureController {
     }
 
     /// Starts a recording. None when one runs already that somebody else began while this start waited: whoever began it does all
-    /// that belongs to a beginning, once. While a question of the computer stands, it goes on for `waits`, none: until it is ended.
+    /// that belongs to a beginning, once. None for a note, too, when a call began while it still opened. While a question of the computer stands, it goes on for `waits`, none: until it is ended.
     pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>) -> AppResult<Option<RecordingInfo>> {
         let goes_on = self.goes_on(waits);
-        self.begin_on(root, mode, source_app, client_id, |streams, tx| platform::start_while(streams, tx, &goes_on)).map(|(info, is_new)| is_new.then_some(info))
+        let began = self.begin_on(root, mode, source_app, client_id, &goes_on, platform::start_while)?;
+        Ok(began.and_then(|(info, is_new)| is_new.then_some(info)))
     }
 
     /// Whether what opens the devices from now on is still wanted.
@@ -573,36 +598,51 @@ impl CaptureController {
         client_id: Option<String>,
         open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<RecordingInfo> {
-        self.begin_on(root, mode, source_app, client_id, open).map(|(info, _)| info)
+        let began = self.begin_on(root, mode, source_app, client_id, &|| true, |streams, tx, _| open(streams, tx))?;
+        began.map(|(info, _)| info).ok_or_else(|| AppError::msg("A call began in its place."))
     }
 
     /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own. The recording that runs then, and
-    /// whether this start began it.
+    /// whether this start began it; none when it was a note's, and a call takes the devices.
     fn begin_on(
         &self,
         root: &Path,
         mode: RecordingMode,
         source_app: &str,
         client_id: Option<String>,
-        open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
-    ) -> AppResult<(RecordingInfo, bool)> {
+        goes_on: &dyn Fn() -> bool,
+        open: impl FnOnce(Streams, Sender<AudioChunk>, &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
+    ) -> AppResult<Option<(RecordingInfo, bool)>> {
         let ends = self.ends.load(Ordering::SeqCst);
-        let turn = self.turn();
+        let turn = self.turn(Some(mode), goes_on);
         if let Some(info) = self.info() {
-            return Ok((info, false));
+            return Ok(Some((info, false)));
         }
-        // The start before this one still waits for the computer, and records by itself when that answers.
-        let Some(_turn) = turn else { return Err(AppError::Message(crate::words::tr(crate::permissions::STILL_OPENS))) };
+        let Some(_turn) = turn else {
+            if !goes_on() {
+                return Err(refused(types::CaptureError::NoAnswer));
+            }
+            // The start before this one still waits for the computer, and records by itself when that answers.
+            return Err(AppError::Message(crate::words::tr(crate::permissions::STILL_OPENS)));
+        };
         let client_ref = uuid::Uuid::new_v4().to_string();
         let dir = root.join(&client_ref);
         let (tx, rx) = channel::<AudioChunk>();
         let streams = streams_for(mode);
         // Nothing is held here: the app goes on while the computer thinks about it.
-        let backend = open(streams, tx.clone()).map_err(refused)?;
+        let backend = match open(streams, tx.clone(), &|| goes_on() && !self.gives_way()) {
+            Ok(backend) => backend,
+            Err(_) if self.gives_way() => return Ok(None),
+            Err(error) => return Err(refused(error)),
+        };
         let mut guard = self.lock();
-        if self.ends.load(Ordering::SeqCst) != ends {
+        let gives_way = self.gives_way();
+        if gives_way || self.ends.load(Ordering::SeqCst) != ends {
             drop(guard);
             drop(backend);
+            if gives_way {
+                return Ok(None);
+            }
             return Err(AppError::msg("Stopped before it began: nothing was recorded."));
         }
         let info = RecordingInfo {
@@ -678,7 +718,7 @@ impl CaptureController {
     fn resume_on(&self, open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>) -> AppResult<()> {
         let nothing = || AppError::msg("Nothing is paused.");
         let ends = self.ends.load(Ordering::SeqCst);
-        let turn = self.turn();
+        let turn = self.turn(None, &|| true);
         let (recording, streams, keepalive) = {
             let guard = self.lock();
             let active = guard.as_ref().filter(|a| a.backend.is_none()).ok_or_else(nothing)?;

@@ -21,7 +21,7 @@ pub const OPENS_WITHIN: Duration = Duration::from_secs(5);
 /// So long the devices have to close when a recording stops. After that it is finished without them.
 pub const CLOSES_WITHIN: Duration = Duration::from_millis(1_500);
 /// How often whoever waits looks whether that is still wanted.
-const LOOK_EVERY: Duration = Duration::from_millis(50);
+pub(super) const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 enum Slot<S, E> {
     /// It is not there yet.

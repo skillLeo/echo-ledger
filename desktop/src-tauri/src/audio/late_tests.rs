@@ -467,7 +467,7 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
 #[test]
 fn of_two_starts_one_begins_the_recording_and_the_other_one_knows_that_it_did_not() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
-    let start = || capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| false, &|| true)).unwrap();
+    let start = || capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| false, goes_on)).unwrap().unwrap();
     assert!(!capture.is_opening());
     let (first, second) = std::thread::scope(|scope| {
         let first = scope.spawn(start);
@@ -487,11 +487,96 @@ fn of_two_starts_one_begins_the_recording_and_the_other_one_knows_that_it_did_no
 #[test]
 fn a_second_press_is_told_that_the_recording_begins_by_itself() {
     let (dir, capture) = (tempfile::tempdir().unwrap(), CaptureController::default());
-    let opens = capture.turn().unwrap();
-    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |_, _| panic!("nothing opens beside it")).unwrap_err();
+    let opens = capture.turn(Some(RecordingMode::Call), &|| true).unwrap();
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| true, |_, _, _| panic!("nothing opens beside it")).unwrap_err();
     assert_eq!(told.to_string(), crate::permissions::STILL_OPENS);
     assert!(!told.to_string().contains("again") && told.to_string().contains("begins by itself"));
     drop(opens);
+    assert!(!capture.is_opening());
+}
+
+/// A voice note, or Record now in the room, still opens the microphone, and a call begins. The note has recorded nothing yet, so it
+/// makes room: the call is the one that records, from its beginning, and it is told that it does.
+#[test]
+fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
+    for note in [RecordingMode::MicNote, RecordingMode::VoiceNote] {
+        let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
+        // The question of the computer stands: without a call the note would wait for its answer.
+        let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+        let (noted, called) = std::thread::scope(|scope| {
+            let noted = scope.spawn(|| (start(note), Instant::now()));
+            soon("the note opens", || capture.is_opening());
+            wait_ms(50);
+            let since = Instant::now();
+            let called = scope.spawn(|| start(RecordingMode::Call));
+            let (noted, left) = noted.join().unwrap();
+            assert!(left - since < AT_ONCE * 2, "{note:?} makes room at once: {:?}", left - since);
+            soon("the call opens", || capture.is_opening());
+            computer.now(Does::Opens, Does::Opens);
+            (noted.unwrap(), called.join().unwrap().unwrap().unwrap())
+        });
+        assert!(noted.is_none(), "{note:?} did not begin, and that is no mistake to tell");
+        assert!(called.1 && called.0.mode == RecordingMode::Call, "{note:?}: the call's own start began it");
+        assert_eq!(capture.info().unwrap().client_ref, called.0.client_ref);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing is left of the note");
+        wait_ms(300);
+        capture.stop().unwrap().unwrap();
+        soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
+    }
+}
+
+/// The note was a moment faster, or another one is pressed meanwhile: the call's start finds the note and is told so, never "it
+/// begins by itself" of a recording that is not the call's.
+#[test]
+fn a_call_is_told_of_a_note_that_was_faster_and_never_waits_behind_a_second_one() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+    let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+    let note = start(RecordingMode::MicNote).unwrap().unwrap();
+    let (runs, is_new) = start(RecordingMode::Call).unwrap().unwrap();
+    assert!(note.1 && !is_new && runs.mode == RecordingMode::MicNote);
+    capture.stop().unwrap().unwrap();
+
+    // One opens, a second one waits behind it, and the call comes last: it is the one that records.
+    computer.now(Does::Hangs, Does::Hangs);
+    let called = std::thread::scope(|scope| {
+        let first = scope.spawn(|| start(RecordingMode::MicNote));
+        soon("the note opens", || capture.is_opening());
+        let second = scope.spawn(|| start(RecordingMode::MicNote));
+        wait_ms(100);
+        let called = scope.spawn(|| start(RecordingMode::Call));
+        assert!(first.join().unwrap().unwrap().is_none());
+        // The second one made room as well, or the call was before it: then it waits, and is told of the call.
+        wait_ms(200);
+        computer.now(Does::Opens, Does::Opens);
+        let second = second.join().unwrap().unwrap();
+        assert!(second.is_none_or(|(runs, is_new)| !is_new && runs.mode == RecordingMode::Call));
+        called.join().unwrap().unwrap().unwrap()
+    });
+    assert!(called.1 && called.0.mode == RecordingMode::Call);
+    capture.stop().unwrap().unwrap();
+}
+
+/// A device that cannot be interrupted (Windows) opens longer than anybody waits: the call goes on waiting for the note that makes
+/// room, until the call itself is over. A resume never makes room: its recording is there.
+#[test]
+fn a_call_waits_for_the_note_that_makes_room_as_long_as_the_call_goes_on() {
+    let capture = CaptureController::default();
+    let note = capture.turn(Some(RecordingMode::MicNote), &|| true).unwrap();
+    assert!(!capture.gives_way());
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| capture.turn(Some(RecordingMode::Call), &|| true).is_some());
+        soon("the note makes room", || capture.gives_way());
+        std::thread::sleep(super::in_time::OPENS_WITHIN + Duration::from_millis(500));
+        assert!(!call.is_finished(), "longer than one opening may take");
+        drop(note);
+        assert!(call.join().unwrap());
+    });
+    let note = capture.turn(Some(RecordingMode::VoiceNote), &|| true).unwrap();
+    assert!(capture.turn(Some(RecordingMode::Call), &|| false).is_none(), "the call is over");
+    drop(note);
+    let resume = capture.turn(None, &|| true).unwrap();
+    assert!(capture.turn(Some(RecordingMode::Call), &|| true).is_none() && !capture.gives_way());
+    drop(resume);
     assert!(!capture.is_opening());
 }
 
@@ -501,7 +586,7 @@ fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
     let since = Instant::now();
     let goes_on = capture.goes_on(Some(LIMIT * 8));
-    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| true, &goes_on)).unwrap_err();
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on)).unwrap_err();
     assert!(told.to_string().starts_with("Nothing is recorded: "), "{told}");
     assert!((LIMIT * 8..Duration::from_secs(20)).contains(&since.elapsed()), "neither earlier nor much later: {:?}", since.elapsed());
     computer.now(Does::Opens, Does::Opens);
