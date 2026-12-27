@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { checkCall } from '../madad-pretend-call/check.mjs';
 import { readCall as readMessages } from '../madad-pretend-call/state.mjs';
 import { keptOf, noYesOf } from './agreed.mjs';
-import { EVERY_LINE, lineOf, MODEL } from './call.mjs';
+import { EVERY_LINE, isEveryLine, lineOf, MODEL } from './call.mjs';
 
 /** The contract's 1.5 s from a line's end to `line.settled`, and what a busy machine may add to a timer. */
 const SETTLED_WITHIN_MS = 1500 + 150;
@@ -20,8 +20,9 @@ const MOST_AROUND_A_DOUBT_MS = 3700;
 
 /** From the moment a number is clear until its card: the 1.2 s in which the checking model has to answer, and a busy machine. */
 const CARD_WITHIN_MS = 1_200 + 300;
-/** From the end of a line until the text of the model for every line stands there, and a busy machine. */
-const TRANSLATED_WITHIN_MS = 1_950 + 150;
+/** From the end of a line until the text of the model for every line stands there, when the server says nothing else, and a busy machine. */
+const TRANSLATED_WITHIN_MS = 2_000;
+const BUSY_MS = 100;
 /** The number of the green card. */
 const BOTH_SAID_YES = 9;
 
@@ -340,7 +341,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
   // Without the server's word nobody asks that model for anything.
-  const [every, to_openai] = [everyLineOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8')), requests.filter(({ engine, method }) => engine === EVERY_LINE && method === 'POST')];
+  const [every, to_it] = [everyLineOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8')), requests.filter(isEveryLine)];
   if (ends_so) {
     const wanted = theirs.map(({ line }) => ends_so(line));
     const count = { asked: wanted.length, ...Object.fromEntries(['taken', 'late', 'refused', 'nobody'].map((end) => [end, wanted.filter((one) => one === end).length])) };
@@ -349,12 +350,13 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     const read = theirs.map(({ line, row }) => ({ n: line.n, texts: [...new Set(times.messages.map(({ data }) => data.line).filter((one) => one?.id === row?.id && one.translation?.state === 'settled').map((one) => one.translation.text))] }));
     add('a model translates every line', [
       ...Object.entries(count).filter(([end, lines]) => every?.[end] !== lines).map(([end, lines]) => `${every?.[end]} ${end}, and not ${lines}`),
-      to_openai.length !== count.asked && `${to_openai.length} questions for ${count.asked} lines`,
-      ...waits.filter((ms) => !(ms <= TRANSLATED_WITHIN_MS)).map((ms) => `a translation came after ${seconds(ms)} s`),
+      to_it.length !== count.asked && `${to_it.length} questions for ${count.asked} lines`,
+      to_it.some(({ body }) => JSON.parse(body.toString('utf8')).model !== call.by) && `another model than ${call.by} was asked`,
+      ...waits.filter((ms) => !(ms <= (call.within_ms ?? TRANSLATED_WITHIN_MS) + BUSY_MS)).map((ms) => `a translation came after ${seconds(ms)} s`),
       ...read.filter(({ texts }) => texts.length !== 1).map(({ n, texts }) => `line ${n} had ${texts.length} finished translations`),
     ].filter(Boolean), `${count.asked} asked, ${count.taken} taken, ${count.late} late, ${count.refused} refused, ${count.nobody} without an answer${waits.length ? `, there ${seconds(Math.max(...waits))} s after the line at the latest` : ''}`);
   } else {
-    add('nobody translates every line', [to_openai.length && `${to_openai.length} questions`, every?.asked && `${every.asked} lines were to be asked for`].filter(Boolean), 'the model for it was never asked');
+    add('nobody translates every line', [to_it.length && `${to_it.length} questions`, every?.asked && `${every.asked} lines were to be asked for`].filter(Boolean), 'the model for it was never asked');
   }
 
   const doubts = said.filter(({ line }) => line.ends);
@@ -450,7 +452,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
     call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
   ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips${call.file ? ` and ${sumOf(byModel, 'tries')} questions` : ''}`);
-  const questions = to_openai.length + requests.filter(({ engine, body }) => engine === MODEL && JSON.parse(body.toString('utf8')).max_tokens > 0).length;
+  const questions = requests.filter((one) => isEveryLine(one) || (one.engine === MODEL && one.method === 'POST' && JSON.parse(one.body.toString('utf8')).max_tokens > 0)).length;
   add('the numbers of the engines', [
     !server.madad_numbers.length && 'none',
     ...(wait ? wait.numbers : [tries !== clips.length && `${tries} tries for ${clips.length} clips`]),

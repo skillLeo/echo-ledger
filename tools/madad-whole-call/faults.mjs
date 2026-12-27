@@ -17,7 +17,9 @@
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
 //   grant_s   how long a grant of it lasts; null for as long as the server gives it
 //   ends_ms   how long it goes on after its last line
-//   openai    a model of OpenAI translates every finished line, and that is what it writes of one
+//   every_line a model translates every finished line, and that is what it writes of one
+//   by        its name for the server; without it that of OpenAI
+//   within_ms so long the server lets a line wait for it; without it the usual 2 s
 //   stands    what stands under a line at the end then; without it what the live engine wrote
 //   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
 //   alone     it is played when all others are over: it would disturb them
@@ -47,7 +49,7 @@ const TWO_CHANGES = { of: 'changes', rounds: 3, ends_ms: 14_000, starts: 3 };
 const LIVE_ENGINE = 'soniox-live';
 
 /** The call with a price that is wrong: four lines of the other side get a translation, two of them with a number. */
-const EVERY_LINE_TOO = { of: 'wrong-price', openai: ({ by_openai }) => by_openai };
+const EVERY_LINE_TOO = { of: 'wrong-price', every_line: ({ by_openai }) => by_openai };
 const HAS_NUMBER = /\d/;
 
 /** From the line `ears_away_from` on no company hears a line of the call again. */
@@ -59,6 +61,21 @@ export const FAULTS = {
   'every-line': {
     ...EVERY_LINE_TOO,
     says: 'nothing goes wrong, and a model of OpenAI translates every line',
+    stands: ({ by_openai }) => by_openai,
+    ends_so: () => 'taken',
+  },
+  'every-line-claude': {
+    ...EVERY_LINE_TOO,
+    says: 'nothing goes wrong, and a model of Anthropic translates every line',
+    by: 'claude-sonnet-5-6',
+    stands: ({ by_openai }) => by_openai,
+    ends_so: () => 'taken',
+  },
+  'every-line-slow': {
+    ...EVERY_LINE_TOO,
+    says: 'the model that translates every line answers after 2.3 s, and the server gives it 3 s',
+    within_ms: 3_000,
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 2_300 })]],
     stands: ({ by_openai }) => by_openai,
     ends_so: () => 'taken',
   },
@@ -77,7 +94,7 @@ export const FAULTS = {
   'every-line-wrong': {
     of: 'wrong-price',
     says: 'the model that translates every line writes another price',
-    openai: ({ by_openai }) => by_openai.replace(/\d+/, '9000'),
+    every_line: ({ by_openai }) => by_openai.replace(/\d+/, '9000'),
     stands: ({ by_openai, translated }) => (HAS_NUMBER.test(by_openai) ? translated : by_openai),
     ends_so: ({ by_openai }) => (HAS_NUMBER.test(by_openai) ? 'refused' : 'taken'),
   },

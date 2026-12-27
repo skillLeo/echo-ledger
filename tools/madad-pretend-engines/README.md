@@ -20,7 +20,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `gpt-6.3-astra`, a judge | `POST /v1/responses`, `DELETE /v1/responses/{id}` | 25 December 2026 |
 | `gpt-6-luna`, which only reads | `POST /v1/responses` in one piece when the request names this model, `GET /v1/models/gpt-6-luna` | 27 December 2026 |
 | `soniox-live` | WebSocket `/transcribe-websocket` (stt-rt), `POST /v1/auth/temporary-api-key` | 25 December 2026 |
-| `claude-messages`, which only reads | `POST /v1/messages`, as a stream or in one piece | 25 December 2026 |
+| `claude-messages`, which only reads | `POST /v1/messages`, as a stream or in one piece, and `GET /v1/models/claude-sonnet-5-6` | 25 December 2026, the second one 27 December |
 
 | Fault | What happens |
 |---|---|

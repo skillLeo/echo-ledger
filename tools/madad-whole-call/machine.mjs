@@ -243,7 +243,10 @@ export class Machine {
   async start() {
     const { call } = this;
     // Let through, OpenAI translates every line. In a practice it writes what the call says of it, or else the live engine's own text.
-    if (this.real?.keys.openai) call.openai ??= ({ by_openai, translated }) => by_openai ?? translated;
+    if (this.real?.keys.openai) {
+      call.every_line ??= ({ by_openai, translated }) => by_openai ?? translated;
+      call.by = EVERY_LINE;
+    }
     // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
     const answers = call.tapes ? [] : answersOf(call);
     // Beside real companies the checking model pretends too when it is none of them, and knows what each line of the script is about.
@@ -304,7 +307,7 @@ export class Machine {
       // The readers of finished calls and papers ask by the company's own SDK, past start.php: they go the same way out, and nowhere else.
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.openai && { MADAD_TRANSLATES: EVERY_LINE }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }) }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
