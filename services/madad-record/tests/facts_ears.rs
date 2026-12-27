@@ -734,12 +734,12 @@ fn the_same_words_leave_nothing_open() {
 }
 
 #[test]
-fn a_late_ear_opens_a_doubt_on_a_clear_fact() {
+fn a_late_ear_opens_a_doubt_on_a_fact_of_one_ear() {
     let names = names();
     let line = "المبلغ ١٢٬٥٠٠ درهم اليوم";
     let mut job = job(line, "ar", words(line, &[]), &names);
     job.facts = alone(&HeardLine { words: &job.words, ..heard(line, "ar") }, job.facts);
-    assert_eq!(job.facts.iter().map(state).collect::<Vec<_>>(), ["clear", "clear"], "one ear was enough");
+    assert_eq!(job.facts.iter().map(state).collect::<Vec<_>>(), ["held", "held"], "one ear is not enough");
     let late = with_late_ear2(&job, &ear2("المبلغ ٢٬٥٠٠ درهم اليوم"), &names);
     assert_eq!(short(&late)[0], "checking amount 12500 dirham «١٢٬٥٠٠ درهم» [12500 dirham=12,500 درهم(1) | 2500 dirham=2,500 درهم(1)]");
     let agreed = with_late_ear2(&job, &ear2("المبلغ 12500 درهم اليوم"), &names);
@@ -756,14 +756,14 @@ fn a_missing_confidence_is_neither_sure_nor_unsure() {
         alone(&line, finished(&line, &names).1).iter().map(state).collect::<Vec<_>>().join(" ")
     };
     let sure = words(line, &[]);
-    assert_eq!(states(&sure), "clear clear");
+    assert_eq!(states(&sure), "held held");
     // one ear is not enough when it did not say how sure it was: of no word, of one word of the fact, or without any words
     let without = |of: &dyn Fn(usize) -> bool| -> Vec<HeardWord> {
         sure.iter().enumerate().map(|(k, w)| HeardWord { conf: w.conf.filter(|_| !of(k)), ..w.clone() }).collect()
     };
     assert_eq!(states(&without(&|_| true)), "held held");
-    assert_eq!(states(&without(&|k| k == 1)), "held clear");
-    assert_eq!(states(&without(&|k| k == 2)), "held clear");
+    assert_eq!(states(&without(&|k| k == 1)), "held held");
+    assert_eq!(states(&without(&|k| k == 2)), "held held");
     assert_eq!(states(&[]), "held held");
     // and it is no doubt: two ears that agree are enough, and no word is marked where the engine was silent
     for line in [line, "We meet in the big hall at 9:30", "ہم پندرہ ہزار روپے دیں گے"] {
@@ -839,8 +839,8 @@ fn where_ear_2_heard_no_word_nothing_is_clear() {
     let line = HeardLine { words: &heard, ..facts_help::heard(price, "en") };
     assert_eq!(
         alone(&line, finished(&line, &names).1).iter().map(state).collect::<Vec<_>>(),
-        ["clear"],
-        "without an answer one ear is enough"
+        ["held"],
+        "one ear is not enough, also when no other one answers"
     );
     for silent in ["", " ", "-", "…"] {
         let got = settled(price, "en", silent);
@@ -937,7 +937,7 @@ fn what_stands_behind_the_point_can_be_misheard_too() {
     }
     assert_eq!(states("ندفع 11.7 بالمئة الحين", "ar"), "held", "سبعة and تسعة");
     for alone in ["4.3%", "3.4%", "4 riyals"] {
-        assert_eq!(states(&format!("We can pay {alone} first."), "en"), "clear", "{alone}");
+        assert_eq!(states(&format!("We can pay {alone} first."), "en"), "held", "{alone}");
     }
 }
 

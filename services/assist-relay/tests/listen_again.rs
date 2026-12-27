@@ -1451,8 +1451,14 @@ async fn a_not_whose_words_stand_two_times_in_the_line_stays_a_question() {
                 let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
                 assert!(!asked.is_empty(), "{one} / {two}: {line}");
                 for fact in asked {
-                    let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
-                    assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+                    let ears: Vec<u64> = fact["readings"].as_array().unwrap().iter().map(|reading| reading["ears"].as_u64().unwrap()).collect();
+                    assert_eq!(fact["state"], "ask", "{one} / {two}: {fact}");
+                    if one == right {
+                        assert_eq!(ears, [1, 1], "{one} / {two}: {fact}");
+                    } else {
+                        // Where ear 1 wrote them is known, so the judge may be asked about that place, and here it says the wrong ones too.
+                        assert!(ears[0] <= 1 + u64::from(judge.is_some()), "{one} / {two}: {fact}");
+                    }
                 }
             }
         }
