@@ -4,9 +4,9 @@
 mod talk;
 
 use madad_checks::{Checks, Look, LookId, Out, Step, Tap};
-use madad_record::record::Line;
+use madad_record::record::State;
 use serde_json::{Value, json};
-use talk::{answer, asked, json as sent, line, open_call};
+use talk::{answer, asked, json as sent, later, line, open_call};
 
 const ASKS: &str = "Can you do 4,000 riyals for the website?";
 const CARD: &str = "card-them-1-1";
@@ -37,12 +37,13 @@ struct Heard {
     id: &'static str,
     start_ms: u64,
     rev: u32,
+    state: State,
     text: &'static str,
     looks: Vec<(&'static str, Option<Value>)>,
 }
 
 fn in_turn(talk: &[Turn]) -> Vec<Heard> {
-    let heard = |(n, (id, text, look)): (usize, &Turn)| Heard { id, start_ms: 1_000 + 2_000 * n as u64, rev: 1, text, looks: vec![("", look.clone())] };
+    let heard = |(n, (id, text, look)): (usize, &Turn)| Heard { id, start_ms: 1_000 + 2_000 * n as u64, rev: 1, state: State::Clear, text, looks: vec![("", look.clone())] };
     talk.iter().enumerate().map(heard).collect()
 }
 
@@ -59,8 +60,8 @@ fn play(talk: &[Heard], comes: &[usize]) -> End {
     let (mut out, mut asked): (Vec<Out>, usize) = (Vec::new(), 0);
     let mut waiting: Vec<(usize, LookId)> = Vec::new();
     for now in 0..=talk.len() {
-        if let Some(Heard { id, start_ms, rev, text, .. }) = talk.get(now) {
-            let (step, more) = checks.line(&Line { rev: *rev, ..line(id, *start_ms, text) });
+        if let Some(Heard { id, start_ms, rev, state, text, .. }) = talk.get(now) {
+            let (step, more) = checks.line(&later(&line(id, *start_ms, text), *rev, *state));
             out.extend(more);
             if let Step::Look(look) = step {
                 waiting.push((now, look));
@@ -316,9 +317,9 @@ fn a_line_that_is_finished_later_stands_in_between_too() {
         for ours in ["Okay.", "Okay, 4,000.", "Alright my friend, for you I will do it."] {
             for (read, card) in [(yes_to(&["w1"]), Card::Comes), (yes_to(&[]), Card::IsGone), (None, Card::IsGone)] {
                 let talk = [
-                    Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
-                    Heard { id: "me-1", start_ms: 5_000, rev: 1, text: ours, looks: vec![(theirs, read), ("", yes_to(&["w1"]))] },
-                    Heard { id: "them-2", start_ms: 3_000, rev: 1, text: theirs, looks: vec![("", said())] },
+                    Heard { id: "them-1", start_ms: 1_000, rev: 1, state: State::Clear, text: ASKS, looks: vec![("", wish("t-website"))] },
+                    Heard { id: "me-1", start_ms: 5_000, rev: 1, state: State::Clear, text: ours, looks: vec![(theirs, read), ("", yes_to(&["w1"]))] },
+                    Heard { id: "them-2", start_ms: 3_000, rev: 1, state: State::Clear, text: theirs, looks: vec![("", said())] },
                 ];
                 all.extend(wrong_as_heard(&talk, card));
             }
@@ -336,10 +337,10 @@ fn a_line_that_is_heard_again_has_to_be_seen_again() {
         for (before, after, is_no) in [(first, now, true), (now, first, false)] {
             let (no, yes) = (yes_to(&[]), yes_to(&["w1"]));
             let talk = [
-                Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
-                Heard { id: "them-2", start_ms: 3_000, rev: 1, text: before, looks: vec![("", said())] },
-                Heard { id: "me-1", start_ms: 5_000, rev: 1, text: ours, looks: vec![(now, no), (first, yes)] },
-                Heard { id: "them-2", start_ms: 3_000, rev: 2, text: after, looks: vec![("", said())] },
+                Heard { id: "them-1", start_ms: 1_000, rev: 1, state: State::Clear, text: ASKS, looks: vec![("", wish("t-website"))] },
+                Heard { id: "them-2", start_ms: 3_000, rev: 1, state: State::Clear, text: before, looks: vec![("", said())] },
+                Heard { id: "me-1", start_ms: 5_000, rev: 1, state: State::Clear, text: ours, looks: vec![(now, no), (first, yes)] },
+                Heard { id: "them-2", start_ms: 3_000, rev: 2, state: State::Clear, text: after, looks: vec![("", said())] },
             ];
             all.extend(wrong_as_heard(&talk, if is_no { Card::IsGone } else { Card::Comes }));
         }
@@ -383,12 +384,12 @@ fn a_price_that_they_refuse_ends_no_wish() {
 #[test]
 fn a_question_that_is_still_right_is_asked_once() {
     let talk = [
-        Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
-        Heard { id: "them-2", start_ms: 3_000, rev: 1, text: "Please, my friend.", looks: vec![("", said())] },
-        Heard { id: "me-1", start_ms: 5_000, rev: 1, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
-        Heard { id: "them-2", start_ms: 3_000, rev: 2, text: "Please, my friend.", looks: vec![("", said())] },
-        Heard { id: "me-1", start_ms: 5_000, rev: 2, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
-        Heard { id: "them-3", start_ms: 7_000, rev: 1, text: "Wonderful, see you.", looks: vec![("", said())] },
+        Heard { id: "them-1", start_ms: 1_000, rev: 1, state: State::Clear, text: ASKS, looks: vec![("", wish("t-website"))] },
+        Heard { id: "them-2", start_ms: 3_000, rev: 1, state: State::Clear, text: "Please, my friend.", looks: vec![("", said())] },
+        Heard { id: "me-1", start_ms: 5_000, rev: 1, state: State::Clear, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
+        Heard { id: "them-2", start_ms: 3_000, rev: 2, state: State::Clear, text: "Please, my friend.", looks: vec![("", said())] },
+        Heard { id: "me-1", start_ms: 5_000, rev: 2, state: State::Clear, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
+        Heard { id: "them-3", start_ms: 7_000, rev: 1, state: State::Clear, text: "Wonderful, see you.", looks: vec![("", said())] },
     ];
     for comes in [[0, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6], [2, 2, 4, 4, 5, 6]] {
         let end = play(&talk, &comes);
@@ -482,4 +483,84 @@ fn what_our_line_may_be_a_yes_to_has_an_end() {
         let ours = checks.kept_bytes() - alone.kept_bytes();
         assert!((3_000..12_000).contains(&ours), "{ours} bytes for our line");
     }
+}
+
+/// A number or a "not" in it is still in doubt, so their line is not shown to the first look. Whoever reads our yes then has not seen all of the talk:
+/// as long as the doubt lasts there is no yes, and when it ends our line is asked about with their line in it.
+#[test]
+fn a_line_in_doubt_in_between_has_not_been_seen() {
+    let mut all = Vec::new();
+    // The second ear is still busy, or our user has to be asked: it makes no difference here.
+    let doubtful = [
+        ("Not the website, the app.", State::Checking),
+        ("No, I need it for the app, 2 languages.", State::Ask),
+        ("Sorry, I meant the app, 1,500 riyals.", State::Checking),
+        ("مو الموقع، التطبيق.", State::Ask),
+        ("ویب سائٹ نہیں، ایپ کے لیے۔", State::Checking),
+    ];
+    for (n, (between, doubt)) in doubtful.into_iter().enumerate() {
+        for ours in ["Okay.", "Okay, 4,000."] {
+            let theirs = |rev: u32, state: State| Heard { id: "them-2", start_ms: 3_000, rev, state, text: between, looks: vec![("", said())] };
+            // Whoever does not see their line says yes.
+            let talk = |read: Option<Value>, rest: Vec<Heard>| {
+                let mut talk = vec![
+                    Heard { id: "them-1", start_ms: 1_000, rev: 1, state: State::Clear, text: ASKS, looks: vec![("", wish("t-website"))] },
+                    theirs(1, doubt),
+                    Heard { id: "me-1", start_ms: 5_000, rev: 1, state: State::Clear, text: ours, looks: vec![(between, read), ("", yes_to(&["w1"]))] },
+                ];
+                talk.extend(rest);
+                talk
+            };
+            all.extend(wrong_as_heard(&talk(yes_to(&["w1"]), vec![]), Card::Never));
+            for (read, card) in [(yes_to(&["w1"]), Card::Comes), (yes_to(&[]), Card::Never), (None, Card::Never)] {
+                all.extend(wrong_as_heard(&talk(read, vec![theirs(2, State::Clear)]), card));
+            }
+            // It was clear when our yes was read, and the second ear hears something else.
+            for (states, card) in [(vec![doubt], Card::IsGone), (vec![doubt, State::Clear], Card::Comes)] {
+                // Five answers have 720 orders: one sentence is enough for that.
+                if states.len() > 1 && n > 0 {
+                    continue;
+                }
+                let mut talk = talk(yes_to(&["w1"]), states.iter().zip(2..).map(|(state, rev)| theirs(rev, *state)).collect());
+                talk[1].state = State::Clear;
+                all.extend(wrong_as_heard(&talk, card));
+            }
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// Our own question stands in doubt between their wish and our "okay", and their "yes" is one to that.
+#[test]
+fn a_line_of_ours_in_doubt_has_not_been_seen_either() {
+    let mut all = Vec::new();
+    let question = "Do you want the app for 1,500 riyals?";
+    for (rest, card) in [(None, Card::Never), (Some(yes_to(&[])), Card::Never), (Some(yes_to(&["w1"])), Card::Comes)] {
+        let asks = |rev: u32, state: State| Heard { id: "me-1", start_ms: 3_000, rev, state, text: question, looks: vec![("", said())] };
+        let mut talk = vec![
+            Heard { id: "them-1", start_ms: 1_000, rev: 1, state: State::Clear, text: ASKS, looks: vec![("", wish("t-website"))] },
+            asks(1, State::Checking),
+            Heard { id: "them-2", start_ms: 5_000, rev: 1, state: State::Clear, text: "Yes.", looks: vec![("", said())] },
+            Heard { id: "me-2", start_ms: 7_000, rev: 1, state: State::Clear, text: "Okay.", looks: vec![(question, rest.clone().flatten()), ("", yes_to(&["w1"]))] },
+        ];
+        talk.extend(rest.map(|_| asks(2, State::Clear)));
+        all.extend(wrong_as_heard(&talk, card));
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// The first look calls "3 weeks" the total of the website. That is no newer price, so our "okay" still has to be read.
+#[test]
+fn a_value_of_another_kind_ends_no_wish() {
+    let talk = |between, ours, read| [("them-1", ASKS, wish("t-website")), ("them-2", between, Some(answer("statement", &[("f1", "t-website")]))), ("me-1", ours, read)];
+    let mut all = Vec::new();
+    for ours in ["Okay.", "Okay, 4,000."] {
+        for (read, has_the_card) in [(yes_to(&["w1"]), true), (yes_to(&[]), false), (None, false)] {
+            all.extend(wrong(&talk("We need the website in 3 weeks.", ours, read.clone()), has_the_card));
+            // "5" could be a price that lost its money. When that answer comes only behind the card, it takes the card away.
+            let end = play(&in_turn(&talk("The website has 5 pages.", ours, read)), &[0, 1, 2]);
+            assert_eq!(end.open.len(), usize::from(has_the_card), "{ours}");
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
 }

@@ -172,7 +172,7 @@ pub(crate) struct Wish {
     /// The [`hash_of`] its value. Their line may be heard again and say something else: then nobody has agreed to that.
     pub value: u64,
     pub text: String,
-    /// What they had said between it and our line by then, as a hash: all that the answer has seen.
+    /// What had been said between it and our line by then, as a hash: all that the answer has seen.
     pub between: u64,
     /// The first look has read our line as a yes to it.
     pub is_agreed: bool,
