@@ -396,7 +396,8 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
     };
     let mornings = mornings(line);
     let more = |fact: &Fact| {
-        let is_plain = matches!(fact.state, State::Held | State::Clear) && fact.readings.len() <= 1;
+        // Not checked: the line got no second ear at all.
+        let is_plain = matches!(fact.state, State::Held | State::Clear | State::NotChecked) && fact.readings.len() <= 1;
         let of_it = |(id, _): &&(String, Reading)| is_plain && *id == fact.id;
         mornings.iter().find(of_it).map(|(_, more)| more.clone())
     };

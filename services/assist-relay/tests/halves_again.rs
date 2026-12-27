@@ -362,6 +362,46 @@ async fn a_morning_is_asked_also_when_nobody_can_listen() {
     }
 }
 
+/// There is no second ear for the line, the app hears so and settles it "not checked" at once: the call has no more clips, the second engine
+/// fails, or it has no key. As in a real call, where ear 1 wrote "صبح 3 لاکھ" for a "سوا تین لاکھ".
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_ends_not_checked_is_asked_too() {
+    let mut wrong = Vec::new();
+    for (line, one, more) in [
+        ("کیا آپ صبح 3 لاکھ روپے میں سے آدھے ابھی لے لیں گے؟", 300_000.0, 325_000.0),
+        ("کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+        ("Aap subah 3 lakh rupay dein ge.", 300_000.0, 325_000.0),
+    ] {
+        let lang = if line.is_ascii() { "ur-Latn" } else { "ur" };
+        for unsure in ["", "لاکھ", "lakh", "3", "تین"] {
+            for what in ["no clips left", "a fault", "silence", "no key"] {
+                let relay = relay_with(|config| {
+                    if what == "no clips left" {
+                        config.calls.clip_secs_per_call = 1;
+                    }
+                });
+                let ear2 = match what {
+                    "a fault" => fails(300, EngineError::Network),
+                    "silence" => says(600_000, line),
+                    _ => says(600, line),
+                };
+                relay.stage.does("mai-2.5", ear2);
+                if what == "no key" {
+                    relay.keys(&[]);
+                }
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(line, lang, unsure).await;
+                app.pass(12_000).await;
+                let end = end(&app, what);
+                if end.state != "ask" || end.values != [one, more] || !end.was_red {
+                    wrong.push(format!("{line} / {unsure:?}, {what}: {} {:?}, red {}", end.state, end.values, end.was_red));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The whole of listening again is switched off: nothing of it is there. A reader that knows this number as one that may be another one asks by itself.
 #[tokio::test(start_paused = true)]
 async fn with_listening_again_switched_off_all_is_as_before() {
