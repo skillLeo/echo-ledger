@@ -114,6 +114,7 @@ fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) -> JoinHandle<()> 
 /// Opens the stream, captures until `stop`, and transparently reopens after device loss or default-device change
 /// (each reopen leaves a gap the timeline fills with silence; `devices.rs` decides the waits and what is said).
 fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &Sender<AudioChunk>, log: &DeviceLog) {
+    let _first = SoundFirst::take(channel);
     if initialize_mta().is_err() {
         // Already initialized on this thread is fine; anything else surfaces on the first call below.
     }
@@ -165,6 +166,71 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
     }
 }
 
+/// The thread that takes the sound goes before other programs' work while this lives. Without it a computer whose
+/// processors are all full let it wait for many seconds, and what was said meanwhile was gone (27 December 2026). It needs
+/// next to nothing of the processor: it takes what is there and sleeps again.
+enum SoundFirst {
+    /// Windows' own service for sound ("Pro Audio").
+    Service(windows::Win32::Foundation::HANDLE),
+    /// That service said no: the thread's own priority.
+    Thread,
+    /// Both said no: as every other thread.
+    No,
+}
+
+impl SoundFirst {
+    /// For the calling thread, which also has to give it back.
+    fn take(channel: Channel) -> Self {
+        use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+        let mut task = 0;
+        match unsafe { AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut task) } {
+            Ok(given) => Self::Service(given),
+            Err(err) => {
+                eprintln!("[echoledger] {channel:?}: Windows' service for sound gives no priority: {err}");
+                Self::by_thread(channel)
+            }
+        }
+    }
+
+    fn by_thread(channel: Channel) -> Self {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+        match unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) } {
+            Ok(()) => Self::Thread,
+            Err(err) => {
+                eprintln!("[echoledger] {channel:?}: the recording's thread has no priority: {err}");
+                Self::No
+            }
+        }
+    }
+}
+
+impl Drop for SoundFirst {
+    fn drop(&mut self) {
+        use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL};
+        let _ = match self {
+            Self::Service(given) => unsafe { AvRevertMmThreadCharacteristics(*given) },
+            Self::Thread => unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL) },
+            Self::No => Ok(()),
+        };
+    }
+}
+
+/// How much sound Windows keeps for a recording that cannot take it at once: 2 s, in 100 ns. It makes nothing later,
+/// because Windows calls for each packet as before.
+const KEPT_HNS: i64 = 20_000_000;
+
+/// `open` with room for [`KEPT_HNS`]; when Windows refuses that, with the smallest buffer it has, as before. `open` makes
+/// a client of its own each time: one that was refused is not used again. The error is the one of the smallest buffer.
+fn with_room<T>(channel: Channel, mut open: impl FnMut(i64) -> Result<T, String>) -> Result<T, String> {
+    let refused = match open(KEPT_HNS) {
+        Ok(opened) => return Ok(opened),
+        Err(err) => err,
+    };
+    let opened = open(0)?;
+    eprintln!("[echoledger] {channel:?}: Windows keeps only its smallest buffer: {refused}");
+    Ok(opened)
+}
+
 /// What a stream tells `capture_loop` while it runs.
 enum StreamNews {
     /// It runs, on this device when it has one of its own; `followed` (with what the device is, for the log) when a look
@@ -185,16 +251,13 @@ const FOLLOWING_THE_CALL: &str = "the call plays on another device";
 /// move it.
 fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
     let format = WaveFormat::new(32, 32, &SampleType::Float, TARGET_RATE as usize, 1, None);
-    let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let mut follow_default = true;
     let mut followed: Option<DeviceKind> = None;
 
-    let (mut client, device_id, device_name): (AudioClient, Option<String>, Option<String>) = match channel {
-        Channel::System if process_loopback => {
-            // `false` = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE: everything except EchoLedger itself.
-            (AudioClient::new_application_loopback_client(std::process::id(), false).map_err(|e| e.to_string())?, None, None)
-        }
+    // No device: all the computer's sound but our own.
+    let (device, device_id, device_name): (Option<wasapi::Device>, Option<String>, Option<String>) = match channel {
+        Channel::System if process_loopback => (None, None, None),
         Channel::System => {
             // Windows 10: the device the call app plays on (`sound_route`); else the default one, followed when it
             // changes, as always.
@@ -211,7 +274,7 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
                 name = name.map(|n| sound_route::friendly(&n));
                 followed = Some(DeviceKind { form_factor: form_factor(&device), bus: sound_route::bus_of(instance_id(&device).as_deref()) });
             }
-            (device.get_iaudioclient().map_err(|e| e.to_string())?, id, name)
+            (Some(device), id, name)
         }
         Channel::Mic => {
             // The chosen microphone while it is connected, else the default communications device.
@@ -220,17 +283,26 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
                 follow_default = false;
                 let id = device.get_id().ok();
                 let name = device.get_friendlyname().ok();
-                (device.get_iaudioclient().map_err(|e| e.to_string())?, id, name)
+                (Some(device), id, name)
             } else {
                 let device = enumerator.get_default_device_for_role(&Direction::Capture, &Role::Communications).map_err(|e| e.to_string())?;
                 let id = device.get_id().ok();
                 let name = device.get_friendlyname().ok();
-                (device.get_iaudioclient().map_err(|e| e.to_string())?, id, name)
+                (Some(device), id, name)
             }
         }
     };
 
-    client.initialize_client(&format, &Direction::Capture, &mode).map_err(|e| e.to_string())?;
+    let client = with_room(channel, |buffer_duration_hns| {
+        let mut client = match &device {
+            Some(device) => device.get_iaudioclient(),
+            // `false` = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE: everything except EchoLedger itself.
+            None => AudioClient::new_application_loopback_client(std::process::id(), false),
+        }
+        .map_err(|e| e.to_string())?;
+        client.initialize_client(&format, &Direction::Capture, &StreamMode::EventsShared { autoconvert: true, buffer_duration_hns }).map_err(|e| e.to_string())?;
+        Ok(client)
+    })?;
     let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
     let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
     client.start_stream().map_err(|e| e.to_string())?;
@@ -1189,6 +1261,37 @@ pub(crate) fn process_identity(pid: u32) -> (String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recording_asks_for_two_seconds_and_takes_the_smallest_buffer_when_windows_refuses() {
+        let ask = |answers: [Result<(), &str>; 2]| {
+            let mut asked = Vec::new();
+            let answer = with_room(Channel::Mic, |room| {
+                asked.push(room);
+                answers[asked.len() - 1].map_err(str::to_string)
+            });
+            (answer, asked)
+        };
+        assert_eq!(ask([Ok(()), Err("never asked")]), (Ok(()), vec![20_000_000]));
+        assert_eq!(ask([Err("too large"), Ok(())]), (Ok(()), vec![20_000_000, 0]));
+        assert_eq!(ask([Err("too large"), Err("no device")]), (Err("no device".to_string()), vec![20_000_000, 0]), "what the smallest one says, as before");
+    }
+
+    #[test]
+    fn the_thread_that_takes_the_sound_goes_first_and_gives_it_back() {
+        use windows::Win32::System::Threading::{GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL};
+        let now = || unsafe { GetThreadPriority(GetCurrentThread()) };
+        std::thread::spawn(move || {
+            assert!(!matches!(SoundFirst::take(Channel::Mic), SoundFirst::No), "one of the two ways");
+            let first = SoundFirst::by_thread(Channel::Mic);
+            assert!(matches!(first, SoundFirst::Thread));
+            assert_eq!(now(), THREAD_PRIORITY_TIME_CRITICAL.0);
+            drop(first);
+            assert_eq!(now(), THREAD_PRIORITY_NORMAL.0);
+        })
+        .join()
+        .unwrap();
+    }
 
     /// Their voice the Windows 10 way, forced on a build that has process loopback: CI's Server 2022, which has no sound
     /// devices either. It starts, looks where the call plays (a call app that plays nowhere: this test), falls back to
