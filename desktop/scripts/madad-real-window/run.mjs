@@ -10,6 +10,8 @@
 //           lost or comes to the front there is the machine's own doing
 // - back    tests 2, 12 and 14 looked at for longer, and only when it is asked for: the page's process is ended while every processor
 //           is busy, and while the clock jumps, and it is watched for a minute whether and when the window is back
+// - stuck   the busy half of "back", five rounds of it, and only when it is asked for: whether the app itself stands still for ever
+//           (27 December 2026: 3 of 14 times). Its recording's files are measured every five seconds, and Windows is asked where it stands
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
@@ -25,13 +27,13 @@
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { availableParallelism, release } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { availableParallelism, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { alone, app as appHeld, back, busy, cameBack, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, app as appHeld, back, busy, cameBack, clock, changes, grown, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -207,7 +209,28 @@ function memory(pid) {
 // The setup screen of GitHub's Windows 11 lies in front of everything, and the search after it: no person types with them there.
 if (!mac) spawnSync("taskkill", ["/F", "/IM", "WWAHost.exe", "/IM", "SearchHost.exe", "/IM", "StartMenuExperienceHost.exe"], { stdio: "ignore" });
 
+/** The bytes of all sound files of the test's recording at this moment. The app keeps them in a folder with its own number. */
+function recorded(pid) {
+  try {
+    const folder = join(tmpdir(), `echoledger-smoke-${pid}`, "call-window");
+    return readdirSync(folder).reduce((sum, name) => sum + statSync(join(folder, name)).size, 0);
+  } catch { return null; }
+}
+
+/** Where every thread of a program stands, as Windows' own debugger sees it. It only looks, and lets the program go on. */
+function threads(pid, path) {
+  const debuggers = ["arm64", "x64"].map((one) => `C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\${one}\\cdb.exe`).filter(existsSync);
+  if (!debuggers.length) return "this machine has no debugger";
+  const seen = spawnSync(debuggers[0], ["-pv", "-p", String(pid), "-c", ".symfix; .reload; ~0kc 60; ~*kc 30; qd"], { encoding: "utf8", timeout: 240_000, maxBuffer: 1 << 26 });
+  writeFileSync(path, `${seen.stdout ?? ""}\n${seen.stderr ?? ""}\n${seen.error ?? ""}`);
+  return seen.error ? `the debugger did not end: ${seen.error.code}` : "written";
+}
+
 const tests = {
+  stuck() {
+    return tests.back([1, 2, 3, 4, 5].map((round) => ["busy", round]));
+  },
+
   async changes() {
     return changes(await smoke(program, ["--changes"]).ended);
   },
@@ -296,15 +319,17 @@ const tests = {
     }
   },
 
-  async back() {
+  async back(rounds = [["busy", 1], ["clock", 1], ["busy", 2], ["clock", 2], ["busy", 3]]) {
     const [workers, watched, tries] = [availableParallelism() * 2, 60_000, []];
-    for (const [how, round] of [["busy", 1], ["clock", 1], ["busy", 2], ["clock", 2], ["busy", 3]]) {
+    for (const [how, round] of rounds) {
       const burners = how === "busy" ? Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" })) : [];
       let [over, off] = [false, 0];
       const move = async (hours) => { if (mac) putClock(hours); else await laterPowershell("-Command", `Set-Date -Adjust ([TimeSpan]::FromHours(${hours})) | Out-Null`); off += hours; };
-      let [jumping, heard] = [null, null];
+      let [jumping, heard, measuring] = [null, null, 0];
+      const sound = [];
       try {
         const call = (heard = smoke(program, ["--stands", "300", "--slow", "4"], 900_000, { quiet: true }));
+        measuring = setInterval(() => { const bytes = recorded(call.pid); if (bytes !== null) sound.push({ at: now(), bytes }); }, 5_000);
         call.ended.then(() => (over = true));
         if (!(await stands(call, 3))) { tries.push({ how, round, result: "not measured", words: "the window did not stand" }); continue; }
         if (how === "clock") {
@@ -329,6 +354,8 @@ const tests = {
             const spoke = () => standing(call.lines).find((one) => one.at > free);
             while (!over && !spoke() && now() < free + 60_000) await sleep(100);
             const again = spoke();
+            tries.at(-1).sound = grown(sound, at);
+            if (!again && !over && !mac) console.log(`  where it stands: ${threads(call.pid, join(out, `threads-${how}-${round}.txt`))}`);
             const ended = again ? await call.ended : null;
             Object.assign(tries.at(-1), { again: again ? again.at - free : null, recording: ended?.lines.findLast(({ text }) => /recording ran through|call window failed/.test(text))?.text ?? null });
           }
@@ -342,8 +369,10 @@ const tests = {
         console.log(`  ${how} ${round}: ${error.message}`);
       } finally {
         over = true;
+        clearInterval(measuring);
         await jumping;
         writeFileSync(join(out, `back-${how}-${round}.json`), JSON.stringify(heard?.lines ?? []));
+        writeFileSync(join(out, `sound-${how}-${round}.json`), JSON.stringify(sound));
         if (off) putClock(-off);
         if (how === "clock") clockIsOurs(false);
         burners.forEach((one) => one.kill("SIGKILL"));

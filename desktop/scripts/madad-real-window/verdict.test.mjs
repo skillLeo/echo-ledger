@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { grown, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -73,6 +73,12 @@ test("back: when the window is there again with every line, and what is said whe
   const stood = back([{ ...one("busy"), ...still, again: null, recording: null }]);
   assert.equal(stood.result, "FAILED");
   assert.match(stood.words, /busy 1\.1: THE APP ITSELF SAID NOTHING while it was watched, and nothing in the minute after the computer was free/);
+  // Its recording is written by another part of the app: its files say whether that went on.
+  const looks = (after) => [0, 5, 10, 15, 20, 25, 30].map((s) => ({ at: s * 1_000, bytes: 64_000 * Math.min(s, 15) + after * Math.max(s - 15, 0) }));
+  assert.deepEqual(grown(looks(64_000), 15_000), { kept: 1, seconds: 15 });
+  assert.deepEqual(grown(looks(0), 15_000), { kept: 0, seconds: 15 });
+  assert.equal(grown(looks(0).slice(0, 5), 15_000), null, "one look says nothing");
+  assert.match(back([{ ...one("busy"), ...still, again: null, recording: null, sound: grown(looks(0), 15_000) }]).words, /; the recording's files grew at 0% of their speed for 15 s after it/);
   const went = back([{ ...one("busy"), ...still, again: 2_400, recording: "[echoledger] smoke test: ok: the recording ran through it all, 300.1 s without a gap" }]);
   assert.match(went.words, /and went on 2\.4 s after the computer was free \(ok: the recording ran through it all, 300\.1 s without a gap\)/);
   assert.equal(back([{ how: "busy", round: 1, result: "not measured", words: "the window did not stand" }]).result, "not measured");

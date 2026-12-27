@@ -95,12 +95,24 @@ export function cameBack(lines, { at, before }) {
   };
 }
 
+/**
+ * How the recording's files grew before `at` and after it, in bytes a second: `kept` 1 means that it went on as before. `looks` are
+ * the sizes every five seconds. None when there are too few of them to say anything.
+ */
+export function grown(looks, at) {
+  const [before, after] = [looks.filter((one) => one.at <= at), looks.filter((one) => one.at > at)];
+  const speed = (some) => (some.length < 2 ? null : ((some.at(-1).bytes - some[0].bytes) / (some.at(-1).at - some[0].at)) * 1000);
+  const [was, is] = [speed(before), speed(after)];
+  return was && is !== null ? { kept: Math.round((is / was) * 100) / 100, seconds: Math.round((after.at(-1).at - at) / 1000) } : null;
+}
+
 /** What became of all the endings. The limits are the ones of the app's own test, and one time over them is a failure. */
 export function back(tries) {
   const measured = tries.filter((one) => "after" in one);
   if (!measured.length) return unmeasured("no page's process was ended");
   const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
-  const quiet = ({ again, recording }) => `THE APP ITSELF SAID NOTHING while it was watched, ${again == null ? "and nothing in the minute after the computer was free" : `and went on ${s(again)} after the computer was free`}${recording ? ` (${recording.replace(/^.*?(ok|failed): /, "$1: ")})` : ""}`;
+  const file = (sound) => (sound ? `; the recording's files grew at ${Math.round(sound.kept * 100)}% of their speed for ${sound.seconds} s after it` : "");
+  const quiet = ({ again, recording, sound }) => `THE APP ITSELF SAID NOTHING while it was watched, ${again == null ? "and nothing in the minute after the computer was free" : `and went on ${s(again)} after the computer was free`}${recording ? ` (${recording.replace(/^.*?(ok|failed): /, "$1: ")})` : ""}${file(sound)}`;
   const say = (one) => {
     const { how, round, nth, after, notYet, shows, loads, silent } = one;
     const what = after !== null ? `back between ${s(notYet)} and ${s(after)}` : silent ? quiet(one) : `NOT back in ${s(notYet)}, ${shows === "window" ? "an empty window" : `it shows ${shows}`}`;
