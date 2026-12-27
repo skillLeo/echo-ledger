@@ -26,6 +26,10 @@ const HELD_UP_NS: u64 = 200_000_000;
 /// So long what waited beside the recorder may take to come (0.3 s).
 const COMES_WITHIN_NS: u64 = 300_000_000;
 
+/// And so long when it is held up again and again before that is over (1 s): a computer that stutters all the time still
+/// lets a quiet side have its silence.
+const COMES_AT_LAST_NS: u64 = 1_000_000_000;
+
 /// A side whose sound had no gap for this long, in frames (3 s), sends its quiet too.
 const ALWAYS_SENDS: u64 = RATE * 3;
 
@@ -40,8 +44,17 @@ pub struct QuietSides {
     runs: [(u64, u64); 2],
     /// When the recorder looked last (time awake).
     looked_ns: Option<u64>,
-    /// It was held up: the frame up to which a quiet side was quiet for sure before that, and until when it waits.
-    held_up: Option<(u64, u64)>,
+    held_up: Option<HeldUp>,
+}
+
+/// The recorder was held up, and waits for what may still come.
+#[derive(Clone, Copy, Debug)]
+struct HeldUp {
+    /// Up to this frame a quiet side was quiet for sure before that.
+    sure: u64,
+    /// When it ran again for the first time, and until when it waits (time awake).
+    since_ns: u64,
+    until_ns: u64,
 }
 
 impl QuietSides {
@@ -60,8 +73,9 @@ impl QuietSides {
         self.looked_ns = Some(awake_ns.max(last));
         if awake_ns.saturating_sub(last) > HELD_UP_NS {
             // Held up once more before all has come: what was sure the first time still is, and no more.
-            let sure = self.held_up.filter(|(_, until)| last < *until).map_or_else(|| now(last).saturating_sub(BEHIND), |(sure, _)| sure);
-            self.held_up = Some((sure, awake_ns + COMES_WITHIN_NS));
+            let waits = self.held_up.filter(|held| last < held.until_ns && last < held.since_ns + COMES_AT_LAST_NS);
+            let held = waits.unwrap_or_else(|| HeldUp { sure: now(last).saturating_sub(BEHIND), since_ns: awake_ns, until_ns: 0 });
+            self.held_up = Some(HeldUp { until_ns: awake_ns + COMES_WITHIN_NS, ..held });
         }
     }
 
@@ -72,7 +86,7 @@ impl QuietSides {
             return to;
         }
         match self.held_up {
-            Some((sure, until)) if awake_ns < until => sure,
+            Some(held) if awake_ns < held.until_ns => held.sure,
             _ => now.saturating_sub(BEHIND),
         }
     }

@@ -140,7 +140,10 @@ function cardsOf({ call, times: { messages, said }, file }) {
 export const startsOf = (duration_ms) => 1 + Math.floor(duration_ms / 880_000);
 
 /** When a busy computer held the app up, `[from ms of the call, for ms]` each: it explains late lines, and excuses none. */
-export const stoodStill = (times = []) => (times.length ? `the app stood still ${times.map(([at_ms, ms]) => `for ${seconds(ms)} s at second ${seconds(at_ms)}`).join(', ')}` : 'the app never stood still');
+export function stoodStill(times) {
+  if (!times) return 'this program does not say whether it stood still';
+  return times.length ? `the app stood still ${times.map(([at_ms, ms]) => `for ${seconds(ms)} s at second ${seconds(at_ms)}`).join(', ')}` : 'the app never stood still';
+}
 
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
 export function everywhere({ call, bytes, report, server, folder, secrets, starts = startsOf(call.duration_ms), asleep, heard = [], own = [] }) {

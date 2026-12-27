@@ -763,6 +763,22 @@ mod tests {
     }
 
     #[test]
+    fn a_computer_that_stutters_all_the_time_still_gives_a_quiet_side_its_silence() {
+        // Windows: the other side has said its word and sends nothing. The recorder stands still for 0.25 s in every 0.3 s.
+        let on_windows = |channel, at_ms: u64| (channel == Channel::Mic || at_ms < 1_000).then_some(0.5);
+        let holds: Vec<Hold> = (0..60).map(|n| Hold::new(3_000 + n * 300, 250, true)).collect();
+        let mut call = Call::new();
+        let mut stream = call.listen(Channel::System);
+        let mut given = 0;
+        for tenth in (33..210).step_by(3) {
+            call.play_steps(tenth * 10, on_windows, &holds);
+            given += stream.length();
+            let behind = tenth * RATE / 10 - given;
+            assert!(behind <= RATE * 2, "at {tenth} tenths: {behind} frames behind");
+        }
+    }
+
+    #[test]
     fn a_hold_changes_no_byte_of_the_recording() {
         let files = |holds: &[Hold], heard: bool| {
             let mut call = Call::new();
