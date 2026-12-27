@@ -218,6 +218,17 @@ it('shows the whole sentence as the proof, and only the quote when a word around
         ->and($quote(['them: '.str_repeat('We talk and talk ', 20).'5,000 riyals.']))->toBe('5,000 riyals');
 });
 
+it('shows the whole sentence that a yes is for, also when the yes names only half of it', function (string $line, string $quote, string $yes, string $shown) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments(["me: {$line}", "them: {$yes}"], 'en')), [new Claim('L1', $quote, 'condition', 'offered', topic: 'T1', topicWords: ['delivery'], yesRef: 'L2', yesQuote: $yes)]);
+    expect($passed->facts[0]->status)->toBe('accepted')->and($passed->facts[0]->quote->text())->toBe($shown);
+})->with([
+    // The half alone could lose what belongs to it: "we repair the roof, but the material is yours".
+    'half of the sentence' => ['The boxes go to the back door, in plastic crates.', 'in plastic crates', 'Plastic crates, okay, agreed.', 'The boxes go to the back door, in plastic crates.'],
+    'a but is never lost' => ['We repair the roof for the delivery, but the material is yours.', 'We repair the roof', 'The roof, okay, agreed.', 'We repair the roof for the delivery, but the material is yours.'],
+    'a yes to all of it' => ['The boxes go to the back door, in plastic crates.', 'in plastic crates', 'Agreed.', 'The boxes go to the back door, in plastic crates.'],
+    'a not is never lost' => ['The boxes do not go to the back door, only in plastic crates.', 'in plastic crates', 'Plastic crates, okay, agreed.', 'The boxes do not go to the back door, only in plastic crates.'],
+]);
+
 it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it', function (string $line, string $quote, array $unsure, ?string $shown) {
     $passed = Gates::run('call', Lines::ofCall(gateSegments([["them: {$line}", 'unsure' => $unsure]], 'en')), [new Claim('L1', $quote, 'condition', 'offered')]);
 
@@ -434,6 +445,8 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'is_now ar', 'is_now ur', 'is_now ur-Latn', 'we_say en', 'we_say ar', 'to_it en', 'to_it ar',
         'then_word en', 'then_word ar', 'for_one ar', 'for_it en', 'for_it ar', 'units en', 'units ar',
         'i_said en', 'i_said ar', 'order_tail ar', 'says_which ur', 'says_which ur-Latn',
+        // "A lamp", "a lot": only English counts with an "a". Arabic says "extra" behind the hour. "The night" and "the day" are Arabic.
+        'no_piece ar', 'no_piece ur', 'no_piece ur-Latn', 'one_more ar', 'how_much en', 'how_much ur', 'how_much ur-Latn', 'nights en', 'nights ur', 'nights ur-Latn',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

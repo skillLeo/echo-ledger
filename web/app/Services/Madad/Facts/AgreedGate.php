@@ -115,6 +115,9 @@ final class AgreedGate
             return Refusal::Doubt;
         }
         $answer = new Answer($line->text, $line->lang(), $offer, [$yes->from, $yes->to]);
+        if ($answer->isForAnother(array_values(array_filter(array_slice($lines, max(0, $at - self::NAMED_LINES), $yesAt - max(0, $at - self::NAMED_LINES)), static fn (Line $one): bool => $one->side === $said->side)))) {
+            return Refusal::NoYes;
+        }
         // One word of a condition says too little to look past other answers: "the papers are in the car".
         $isNamed = ($answer->isNamed() && $offer->value?->fact !== null) || ($answer->isForTopic() && self::isLastPrice($lines, $at, $yesAt, $offer));
         $between = $isNamed ? self::isTooFar($lines, $at, $yesAt, $answer) : self::cameFirst($lines, $at, $yesAt, $offer);

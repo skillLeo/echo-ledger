@@ -330,6 +330,11 @@ describe('what stands in the file at the end', () => {
     const gone = { ...talk, facts: [{ ...talk.facts[0], yes_gone: true }, talk.facts[1]] };
     assert.deepEqual(sum([row(1200, 1, yes), ink()], gone), { right: 2, yesGone: 1 });
     assert.deepEqual(sum([row(1200, 1, yes), ink()]), { right: 2, yesWrong: 1 });
+    // The sheet keeps the yes and has a line of its own that takes it back: both must be in the file.
+    const off = { id: 'off', topic: talk.facts[0].topic, kind: 'scope', value: { kind: 'scope', value: 'cancelled' }, status: 'said', n: 3, quote: talk.lines[2].text };
+    const back = { ...talk, facts: [{ ...talk.facts[0], status: 'accepted', yes: { n: 2, quote: talk.lines[1].text }, replaced_by: 'off' }, talk.facts[1], off] };
+    assert.deepEqual(sum([row(1200, 1, yes), ink()], back), { right: 2, missing: 1, wrongSure: 1, yes: 1, yesGone: 1 });
+    assert.deepEqual(sum([row(1200, 1, yes), ink(), { ...row(1200, 1), kind: 'scope', value: off.value, status: 'said', segment_index: 2, quote: off.quote }], back), { right: 3, yes: 1 });
     assert.deepEqual(sum([row(1200, 1), ink()], { ...talk, facts: [{ ...talk.facts[0], status: 'accepted', yes: { n: 2, quote: 'Okay, agreed.' } }, talk.facts[1]] }), { right: 2, yes: 1, yesMissing: 1 });
   });
   test('who lost a missing fact: the model, or a rule by its name', () => {

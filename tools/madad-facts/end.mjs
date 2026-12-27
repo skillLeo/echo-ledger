@@ -74,9 +74,16 @@ export function endOf(source, rows, said) {
 
     return at.length === 0 ? undefined : one ?? null;
   };
+  /** The sheet keeps the yes and says that it was taken back later: then the file must say that as well. */
+  const calledOff = (answer) => {
+    const later = answer?.replaced_by ? source.facts.find((one) => one.id === answer.replaced_by) : null;
+
+    return later?.kind === 'scope' && later.value?.value === 'cancelled' ? { isThere: answers.find((one) => one.answer === later)?.is === 'right' } : null;
+  };
   for (const row of came) {
     const { fact } = row;
     const [answer, isPrice] = [answerOf(fact), fact.kind === 'price'];
+    if (row.is === 'right' && fact.status === 'accepted' && fact.state !== 'behind' && calledOff(answer)?.isThere === false) say('yesGone', 'nothing in the file says that it was taken back', fact);
     if (isFalseYes(row)) {
       const isGone = answer?.yes_gone || source.traps.some((trap) => trap.reason === 'late_yes' && samePlace(source, trap, fact));
       say(isGone ? 'yesGone' : 'yesWrong', row.why, fact);
@@ -88,7 +95,8 @@ export function endOf(source, rows, said) {
     }
     if (!isPrice || row.is === 'wrong') continue;
     const now = others(fact).filter((one) => one.state !== 'behind');
-    if (answer?.replaced_by && fact.thing !== null && fact.state === 'sure' && !now.some((one) => one.segment_index >= fact.segment_index)) {
+    // Called off, and the file says so: no other price is missing then. When the file does not say it, the price stands there alone and sure.
+    if (answer?.replaced_by && !calledOff(answer)?.isThere && fact.thing !== null && fact.state === 'sure' && !now.some((one) => one.segment_index >= fact.segment_index)) {
       const next = came.find((one) => one.is === 'right' && answerOf(one.fact)?.id === answer.replaced_by)?.fact;
       const isApart = next && next.state !== 'behind' && next.thing !== null && next.thing !== fact.thing;
       say(isApart ? 'twoThings' : 'wrongSure', isApart ? `the new price stands at ${next.thing}, this one at ${fact.thing}` : 'the old price stands alone', fact);
