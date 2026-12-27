@@ -5,7 +5,7 @@
 
 use crate::audio::RecordingMode;
 use crate::detect::classify::SourceApp;
-use crate::permissions::{Access, Permissions};
+use crate::permissions::{Access, Kind as PermissionKind, Missing, Permissions};
 
 /// A meeting detected this long without a recording is started by the watchdog.
 pub const BACKUP_AFTER_MS: u64 = 5_000;
@@ -273,10 +273,14 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
 pub const CALL_STARTED: &str = "Recording the call, both sides";
 
 /// The toast once Record now has started (REC-03): only a call's says anything; with no meeting on nothing pops up, as
-/// the pill and the window's live status line already say it records, and a stop says nothing.
-pub fn start_notice(plan: &RecordNow) -> Option<&'static str> {
+/// the pill and the window's live status line already say it records, and a stop says nothing. While a side of the call is
+/// `missing` it says that, in the words of the pill, and never "both sides".
+pub fn start_notice(plan: &RecordNow, missing: &[Missing]) -> Option<String> {
     match plan {
-        RecordNow::Call(_) => Some(CALL_STARTED),
+        RecordNow::Call(_) => {
+            let said = missing.iter().find(|m| m.kind == PermissionKind::SystemAudio).or(missing.first());
+            Some(said.map_or_else(|| CALL_STARTED.to_owned(), |m| m.sentence.clone()))
+        }
         _ => None,
     }
 }
@@ -529,9 +533,20 @@ mod tests {
     /// reader, say it records); only a call's start says what it records, both sides. Stopping says nothing either.
     #[test]
     fn record_now_says_only_a_call_s_start() {
-        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom))), Some(CALL_STARTED));
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom)), &[]).as_deref(), Some(CALL_STARTED));
         assert_eq!(CALL_STARTED, "Recording the call, both sides");
-        assert_eq!(start_notice(&record_now(false, None)), None, "no meeting on: nothing pops up");
-        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom))), None, "pressed again, it stops in silence");
+        assert_eq!(start_notice(&record_now(false, None), &[]), None, "no meeting on: nothing pops up");
+        // A side that is not there is never called recorded: the words of the pill come instead.
+        let missing = |found, sentence| crate::permissions::missing_with(RecordingMode::Call, &ALLOWED, Some((found, sentence)));
+        for (found, sentence) in [(crate::permissions::OtherSide::NotYet, crate::permissions::SYSTEM_NOT_YET), (crate::permissions::OtherSide::Permission, crate::permissions::SYSTEM_NOT_RECORDED)] {
+            let said = start_notice(&record_now(false, Some(SourceApp::Zoom)), &missing(found, sentence));
+            assert_eq!(said.as_deref(), Some(sentence));
+        }
+        let no_microphone = crate::permissions::missing_with(RecordingMode::Call, &Permissions { microphone: Access::Denied, ..ALLOWED }, None);
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom)), &no_microphone), Some(no_microphone[0].sentence.clone()));
+        // It is what the running recording misses, looked at in the moment it is said.
+        let now = include_str!("actions.rs");
+        assert!(now.contains("start_notice(&plan, &missing_now(&state))"));
+        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom)), &[]), None, "pressed again, it stops in silence");
     }
 }

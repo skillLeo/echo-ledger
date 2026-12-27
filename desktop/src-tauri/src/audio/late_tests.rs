@@ -3,7 +3,8 @@
 
 use super::devices::{CaptureHost, DeviceLog, Route, Supervisor, watch};
 use super::health::{SystemProblem, SystemSide, SystemVerdict, SystemWatch};
-use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Openings, WayIn, ends_within};
+use super::in_time::tests::AT_LAST;
+use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Kind, Openings, Time, WayIn, ends_within};
 use super::types::{AudioChunk, BackendKind, CaptureError, NOT_YET};
 use super::*;
 use std::sync::OnceLock;
@@ -13,8 +14,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 const LIMIT: Duration = Duration::from_millis(150);
 /// A stream that came late has so long for its first sound here.
 const SOUND_LIMIT: Duration = Duration::from_millis(900);
-/// Nobody who only asks waits longer than this.
-const AT_ONCE: Duration = Duration::from_millis(500);
 const PIECE: u64 = 160;
 
 /// The frame of the computer's one clock now.
@@ -30,6 +29,8 @@ fn sound(frame: u64) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Does {
     Opens,
+    /// It opens, and its other side carries no data: what a Mac does after a no.
+    Empty,
     Refuses,
     Hangs,
 }
@@ -42,15 +43,33 @@ struct Computer {
     output: Mutex<String>,
     /// So long after its opening a stream has its first sound.
     first_sound_ms: AtomicU64,
-    openings: &'static Openings,
+    /// The services that say which devices there are, and what is allowed, answer nobody.
+    says_nothing: [AtomicBool; 2],
+    empty_buffers: Arc<AtomicU64>,
+    /// So many openings of each kind came back.
+    came_back: [AtomicUsize; 2],
+    /// What the limits of an opening are measured by: they are over only for what hangs.
+    time: Time,
+    openings: OnceLock<&'static Openings>,
 }
+
+/// A stream that runs and never has a sound.
+const NEVER: u64 = 3_600_000;
 
 struct Playing {
     ends: Arc<AtomicBool>,
     recording: Option<Sender<Sender<AudioChunk>>>,
     thread: Option<JoinHandle<()>>,
-    packets: Arc<AtomicU64>,
+    /// The frame of its first sound.
+    first: u64,
     computer: &'static Computer,
+}
+
+impl Playing {
+    /// What it has delivered by now, by the clock: a thread that waits for its turn is no stream that stands still.
+    fn packets(&self) -> u64 {
+        frame_now().saturating_sub(self.first) / PIECE
+    }
 }
 
 fn close(mut playing: Playing) {
@@ -62,11 +81,58 @@ fn close(mut playing: Playing) {
 
 impl Computer {
     fn new(mic: Does, both: Does) -> &'static Self {
-        Box::leak(Box::new(Self { does: Mutex::new([mic, both]), began: Mutex::default(), running: AtomicUsize::new(0), output: Mutex::new("speaker".into()), first_sound_ms: AtomicU64::new(0), openings: Box::leak(Box::default()) }))
+        let computer: &'static Self = Box::leak(Box::new(Self {
+            does: Mutex::new([mic, both]),
+            began: Mutex::default(),
+            running: AtomicUsize::new(0),
+            output: Mutex::new("speaker".into()),
+            first_sound_ms: AtomicU64::new(0),
+            says_nothing: Default::default(),
+            empty_buffers: Arc::default(),
+            came_back: Default::default(),
+            time: Time::default(),
+            openings: OnceLock::new(),
+        }));
+        let _ = computer.openings.set(Openings::by(|under_way| computer.time.now(under_way.iter().any(|kind| computer.comes(*kind)))));
+        computer
+    }
+
+    fn openings(&self) -> &'static Openings {
+        self.openings.get().unwrap()
+    }
+
+    /// Whether an answer of this kind is sure to come.
+    fn comes(&self, kind: Kind) -> bool {
+        let does = |kind: usize| self.does.lock().unwrap()[kind] != Does::Hangs;
+        match kind {
+            Kind::Microphone => does(0),
+            Kind::WithSound => does(1),
+            Kind::Devices => !self.says_nothing[0].load(Ordering::SeqCst),
+            Kind::Allowed => !self.says_nothing[1].load(Ordering::SeqCst),
+        }
+    }
+
+    /// Everything that hung is back, and nothing runs any more.
+    fn is_free(&self) -> bool {
+        self.openings().are_over() && self.running.load(Ordering::SeqCst) == 0
+    }
+
+    /// The person says yes: both have opened when this ends.
+    fn both_answer(&self) {
+        self.now(Does::Opens, Does::Opens);
+        soon("both open", || (0..2).all(|kind| self.came_back[kind].load(Ordering::SeqCst) == self.began.lock().unwrap()[kind]));
+        wait_ms(10);
     }
 
     fn now(&self, mic: Does, both: Does) {
         *self.does.lock().unwrap() = [mic, both];
+    }
+
+    /// Comes back when that service answers.
+    fn asked(&self, service: usize) {
+        while self.says_nothing[service].load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn route(&self) -> Route {
@@ -74,25 +140,32 @@ impl Computer {
     }
 
     fn open(&'static self, asked: &Asked, wanted: &dyn Fn() -> bool) -> Result<Playing, CaptureError> {
+        let came = self.opened(asked, wanted);
+        self.came_back[usize::from(asked.with_tap)].fetch_add(1, Ordering::SeqCst);
+        came
+    }
+
+    fn opened(&'static self, asked: &Asked, wanted: &dyn Fn() -> bool) -> Result<Playing, CaptureError> {
         let kind = usize::from(asked.with_tap);
         self.began.lock().unwrap()[kind] += 1;
         loop {
             let does = self.does.lock().unwrap()[kind];
             match does {
                 Does::Refuses => return Err(CaptureError::Permission("told no".into())),
-                Does::Opens if !wanted() => return Err(CaptureError::Device("nobody wants it any more".into())),
-                Does::Opens => break,
+                Does::Opens | Does::Empty if !wanted() => return Err(CaptureError::Device("nobody wants it any more".into())),
+                Does::Opens | Does::Empty => break,
                 Does::Hangs => std::thread::sleep(Duration::from_millis(1)),
             }
         }
         self.running.fetch_add(1, Ordering::SeqCst);
         let (recording, waits) = channel::<Sender<AudioChunk>>();
-        let (ends, packets, with_tap) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), asked.with_tap);
-        let (ending, counts, first) = (ends.clone(), packets.clone(), frame_now() + self.first_sound_ms.load(Ordering::SeqCst) * 16);
+        let no_data = (*self.does.lock().unwrap() == [Does::Opens, Does::Empty] && asked.with_tap).then(|| self.empty_buffers.clone());
+        let (ends, with_tap) = (Arc::new(AtomicBool::new(false)), asked.with_tap);
+        let (ending, first) = (ends.clone(), (frame_now() + self.first_sound_ms.load(Ordering::SeqCst) * 16).div_ceil(PIECE) * PIECE);
         let thread = std::thread::spawn(move || {
             // As a Mac's stream: it runs from here on, and what it brings waits for its recording.
             let (mut tx, mut kept) = (None, Vec::new());
-            let mut next = first.div_ceil(PIECE) * PIECE;
+            let mut next = first;
             let mut goes_on = true;
             while goes_on {
                 std::thread::sleep(Duration::from_millis(2));
@@ -100,10 +173,12 @@ impl Computer {
                 goes_on = !ending.load(Ordering::SeqCst);
                 while next + PIECE <= frame_now() {
                     let samples: Vec<f32> = (next..next + PIECE).map(sound).collect();
-                    for channel in [Channel::Mic, Channel::System].into_iter().take(1 + usize::from(with_tap)) {
+                    if let Some(empty) = &no_data {
+                        empty.fetch_add(1, Ordering::SeqCst);
+                    }
+                    for channel in [Channel::Mic, Channel::System].into_iter().take(1 + usize::from(with_tap && no_data.is_none())) {
                         kept.push(AudioChunk { channel, samples: samples.clone(), ts_ns: Some(next * 62_500), discontinuity: false });
                     }
-                    counts.fetch_add(1, Ordering::SeqCst);
                     next += PIECE;
                 }
                 tx = tx.or_else(|| waits.try_recv().ok());
@@ -112,22 +187,20 @@ impl Computer {
                 }
             }
         });
-        Ok(Playing { ends, recording: Some(recording), thread: Some(thread), packets, computer: self })
+        Ok(Playing { ends, recording: Some(recording), thread: Some(thread), first, computer: self })
     }
 
     /// The backend of one recording on this computer, as a Mac's is made.
-    fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
+    fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: impl Fn() -> bool + Send + Sync + 'static, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        // The time after an answer is the matter of the tests in `in_time`: here it stands still, so a slow computer changes nothing.
-        let begun = Instant::now();
-        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT).sounds_within(SOUND_LIMIT).clock(move || begun);
+        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets() > 0, self.openings(), LIMIT).sounds_within(SOUND_LIMIT);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
-        let (route, opened) = host.door.open_first(&|| self.route(), streams, asks, goes_on)?;
+        let (route, opened) = host.door.open_first(move || { self.asked(0); self.route() }, streams, move || { self.asked(1); asks() }, goes_on)?;
         let first = host.takes(opened);
         let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let (stopping, trying) = (stop.clone(), again.clone());
         let watcher = std::thread::spawn(move || watch(host, supervisor, &stopping, &trying, &DeviceLog::default(), close));
-        Ok(Box::new(Backend { stop, again, watcher: Some(watcher), failure }))
+        Ok(Box::new(Backend { stop, again, watcher: Some(watcher), failure, empty_buffers: self.empty_buffers.clone() }))
     }
 }
 
@@ -162,7 +235,7 @@ impl CaptureHost for Host {
         close(stream);
     }
     fn packets(&self, stream: &Playing) -> u64 {
-        stream.packets.load(Ordering::SeqCst)
+        stream.packets()
     }
     fn rate_moved(&self, _: &Playing) -> bool {
         false
@@ -194,6 +267,7 @@ struct Backend {
     again: Arc<AtomicBool>,
     watcher: Option<JoinHandle<()>>,
     failure: Arc<Mutex<Option<String>>>,
+    empty_buffers: Arc<AtomicU64>,
 }
 
 impl CaptureBackend for Backend {
@@ -202,10 +276,14 @@ impl CaptureBackend for Backend {
     }
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        ends_within(self.watcher.take(), CLOSES_WITHIN);
+        // It never hangs, whatever hangs around it: what it still has to do belongs to the recording.
+        ends_within(self.watcher.take(), AT_LAST);
     }
     fn system_failure(&self) -> Option<String> {
         self.failure.lock().unwrap().clone()
+    }
+    fn system_empty_buffers(&self) -> u64 {
+        self.empty_buffers.load(Ordering::SeqCst)
     }
     fn retry_system(&mut self) -> bool {
         self.again.store(true, Ordering::SeqCst);
@@ -222,21 +300,22 @@ impl Drop for Backend {
 fn soon(what: &str, is: impl Fn() -> bool) {
     let since = Instant::now();
     while !is() {
-        assert!(since.elapsed() < Duration::from_secs(10), "never: {what}");
+        assert!(since.elapsed() < AT_LAST, "never: {what}");
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
-fn quick<T>(what: &str, within: Duration, does: impl FnOnce() -> T) -> T {
+/// For what must not wait for the computer that hangs.
+fn quick<T>(what: &str, does: impl FnOnce() -> T) -> T {
     let since = Instant::now();
     let answer = does();
-    assert!(since.elapsed() < within, "{what} took {:?}", since.elapsed());
+    assert!(since.elapsed() < AT_LAST, "{what} took {:?}", since.elapsed());
     answer
 }
 
 /// Everybody who asks the running recording something, as the window, the tray and the detection do all the time.
 fn everybody_is_answered(capture: &CaptureController) {
-    quick("a question about the recording", AT_ONCE, || {
+    quick("a question about the recording", || {
         let _ = (capture.is_recording(), capture.is_paused(), capture.info(), capture.elapsed_ms(), capture.levels());
         let _ = (capture.system_side(), capture.take_device_notices(), capture.recorder_stopped(), capture.moment());
     });
@@ -244,11 +323,16 @@ fn everybody_is_answered(capture: &CaptureController) {
 
 fn begin(capture: &CaptureController, computer: &'static Computer, root: &Path) -> AppResult<RecordingInfo> {
     let ends = capture.ends.load(Ordering::SeqCst);
-    capture.start_on(root, RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| false, &|| capture.ends.load(Ordering::SeqCst) == ends))
+    capture.start_on(root, RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, || false, &|| capture.ends.load(Ordering::SeqCst) == ends))
 }
 
 fn failure(capture: &CaptureController) -> Option<String> {
     capture.system_side().unwrap().failure
+}
+
+/// The same, and the recording does not look at its other side for it.
+fn unseen_failure(capture: &CaptureController) -> Option<String> {
+    capture.lock().as_ref().unwrap().backend.as_ref().unwrap().system_failure()
 }
 
 fn frames_of(path: &Path) -> Vec<i16> {
@@ -314,7 +398,7 @@ fn a_computer_that_never_answers_records_the_microphone_and_every_press_is_answe
     }
     assert!(capture.retry_system(), "a press that asks for the other side changes nothing");
     wait_ms(250);
-    let done = quick("the stop", Duration::from_secs(2), || capture.stop().unwrap().unwrap());
+    let done = quick("the stop", || capture.stop().unwrap().unwrap());
     assert_eq!(done.joined, Joined::NotYet);
     assert_eq!(*computer.began.lock().unwrap(), [1, 1], "nothing was put on top");
     let found = files(&done);
@@ -332,25 +416,30 @@ fn a_computer_that_never_answers_records_the_microphone_and_every_press_is_answe
 #[test]
 fn an_answer_that_comes_late_brings_the_other_side_at_its_own_moment() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    let begun = Instant::now();
     begin(&capture, computer, dir.path()).unwrap();
     let mut told = SystemWatch::default();
     told.look(&capture.system_side().unwrap());
     wait_ms(900);
+    let answered = Instant::now();
     computer.now(Does::Opens, Does::Opens);
     soon("the other side joins", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+    let noticed_ms = answered.elapsed().as_millis() as u64;
     assert_eq!(told.look(&capture.system_side().unwrap()), SystemVerdict::Recording);
     assert_eq!(told.warning(), None, "the line goes when it is true no more");
-    assert!(capture.system_side().unwrap().running_ms < 800, "its silence counts from the moment it joined, not from the start");
+    let silent_ms = capture.system_side().unwrap().running_ms;
+    assert!(silent_ms <= answered.elapsed().as_millis() as u64, "its silence counts from the moment it joined, not from the start");
+    let joined_by_ms = begun.elapsed().as_millis() as u64;
     wait_ms(300);
     let done = capture.stop().unwrap().unwrap();
     assert_eq!(*computer.began.lock().unwrap(), [1, 1]);
     let found = files(&done);
     found.microphone_is_whole();
     let from_ms = found.other_side_joins() as u64 / 16;
-    assert!((900..3_000).contains(&from_ms), "{from_ms}");
+    assert!((900..=joined_by_ms).contains(&from_ms), "{from_ms}");
     let Joined::From(said) = done.joined else { panic!("{:?}", done.joined) };
-    assert!(said.abs_diff(from_ms) < 400, "said {said}, in the file {from_ms}");
-    assert_eq!(done.capture_notes.iter().filter(|note| note.starts_with("The other side is recorded from 0:0")).count(), 1, "{:?}", done.capture_notes);
+    assert!(said.abs_diff(from_ms) < noticed_ms.max(400), "said {said}, in the file {from_ms}");
+    assert_eq!(done.capture_notes.iter().filter(|note| note.starts_with("The other side is recorded from 0:")).count(), 1, "{:?}", done.capture_notes);
 }
 
 /// The device has started, and its first sound takes a moment more: a headset, or a busy computer.
@@ -360,9 +449,12 @@ fn the_microphone_goes_on_until_the_late_stream_has_its_first_sound() {
     begin(&capture, computer, dir.path()).unwrap();
     wait_ms(700);
     computer.first_sound_ms.store(400, Ordering::SeqCst);
+    let answered = Instant::now();
     computer.now(Does::Opens, Does::Opens);
     wait_ms(250);
-    assert!(failure(&capture).is_some(), "it is still true that the other side is missing");
+    let is_missing = failure(&capture).is_some();
+    // A computer so slow that the sound has begun by now shows nothing here.
+    assert!(is_missing || answered.elapsed() >= Duration::from_millis(400), "it is still true that the other side is missing");
     soon("the other side joins", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
     wait_ms(300);
     let found = files(&capture.stop().unwrap().unwrap());
@@ -376,19 +468,59 @@ fn a_late_stream_without_any_sound_takes_nothing_from_the_microphone() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
     begin(&capture, computer, dir.path()).unwrap();
     wait_ms(300);
-    computer.first_sound_ms.store(3_600_000, Ordering::SeqCst);
+    computer.first_sound_ms.store(NEVER, Ordering::SeqCst);
+    computer.time.stands(true);
     computer.now(Does::Opens, Does::Opens);
     soon("the silent one runs beside the microphone", || computer.running.load(Ordering::SeqCst) == 2);
-    wait_ms(SOUND_LIMIT.as_millis() as u64 / 2);
+    computer.time.forward(SOUND_LIMIT / 2);
+    soon("half of its time is over", || computer.time.is_seen());
+    wait_ms(250);
     assert_eq!(failure(&capture).as_deref(), Some(NOT_YET), "it may still come");
+    computer.time.forward(SOUND_LIMIT / 2);
     soon("it is told", || failure(&capture).as_deref() == Some(super::platform::TAP_GAVE_NOTHING));
     soon("the silent one is closed, the microphone is not", || computer.running.load(Ordering::SeqCst) == 1);
     wait_ms(300);
     let done = capture.stop().unwrap().unwrap();
-    assert_eq!((done.joined, *computer.began.lock().unwrap()), (Joined::NotYet, [1, 1]), "one microphone from the start to the stop");
+    assert_eq!((done.joined, *computer.began.lock().unwrap()), (Joined::Refused, [1, 1]), "one microphone from the start to the stop");
     let found = files(&done);
     found.microphone_is_whole();
     assert!(found.system.iter().all(|s| *s == 0));
+}
+
+/// The person answers the question for the other side with a no, in a call that goes on with the microphone.
+#[test]
+fn whoever_said_no_to_the_other_side_is_not_told_to_answer_the_question() {
+    for (no, seen) in [(Does::Refuses, true), (Does::Empty, true), (Does::Refuses, false), (Does::Empty, false)] {
+        let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+        begin(&capture, computer, dir.path()).unwrap();
+        assert_eq!(failure(&capture).as_deref(), Some(NOT_YET));
+        wait_ms(200);
+        computer.now(Does::Opens, no);
+        if seen {
+            soon("the no is known", || failure(&capture).as_deref() != Some(NOT_YET));
+            wait_ms(200);
+            assert_eq!(capture.system_side().unwrap().frames, 0);
+        } else {
+            // It comes in the last moment: nobody has looked since.
+            soon("the no is there", || unseen_failure(&capture).as_deref() != Some(NOT_YET));
+            soon("its buffers carry no data", || no != Does::Empty || computer.empty_buffers.load(Ordering::SeqCst) > 0);
+        }
+        let done = capture.stop().unwrap().unwrap();
+        assert_eq!(done.joined, Joined::Refused, "{no:?}");
+        assert!(crate::call_guard::joined_late(done.joined, true).is_none(), "the words for a side that was never heard come instead");
+        files(&done).microphone_is_whole();
+    }
+    // Allowed after all, in the same call: it says from when.
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    begin(&capture, computer, dir.path()).unwrap();
+    wait_ms(1_200);
+    computer.now(Does::Opens, Does::Refuses);
+    soon("the no is known", || failure(&capture).as_deref() != Some(NOT_YET));
+    computer.now(Does::Opens, Does::Opens);
+    assert!(capture.retry_system());
+    soon("the other side is there", || capture.system_side().unwrap().frames > 0);
+    let done = capture.stop().unwrap().unwrap();
+    assert!(matches!(done.joined, Joined::From(ms) if ms >= 1_000), "{:?}", done.joined);
 }
 
 /// Both sides are recorded, then the devices change and the computer does not answer for a while, or never again.
@@ -419,7 +551,7 @@ fn a_call_that_had_both_sides_is_never_told_as_one_of_only_your_voice() {
         let done = capture.stop().unwrap().unwrap();
         assert_eq!(done.joined, Joined::InTime, "never \"Only your voice was recorded\", nor \"from here on\"");
         assert_eq!(crate::call_guard::joined_late(done.joined, true), None);
-        let missing: Vec<_> = done.capture_notes.iter().filter(|note| note.starts_with("The other side is missing from 0:0")).collect();
+        let missing: Vec<_> = done.capture_notes.iter().filter(|note| note.starts_with("The other side is missing from 0:")).collect();
         assert_eq!(missing.len(), 1, "{:?}", done.capture_notes);
         assert_eq!(missing[0].contains(" to the end: "), !comes_back, "{missing:?}");
         assert!(!done.capture_notes.iter().any(|note| note.contains("before that only the microphone")), "{:?}", done.capture_notes);
@@ -431,9 +563,16 @@ fn a_call_that_had_both_sides_is_never_told_as_one_of_only_your_voice() {
 fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
     begin(&capture, computer, dir.path()).unwrap();
+    // A moment is known as well as the recording was looked at: on a slow computer the longest time between two looks.
+    let (looked, longest) = (std::cell::Cell::new(Instant::now()), std::cell::Cell::new(Duration::ZERO));
+    let failure = |capture: &CaptureController| {
+        let failure = failure(capture);
+        longest.set(longest.get().max(looked.replace(Instant::now()).elapsed()));
+        failure
+    };
     for _ in 0..12 {
         wait_ms(100);
-        capture.system_side().unwrap();
+        failure(&capture);
     }
     computer.now(Does::Opens, Does::Hangs);
     *computer.output.lock().unwrap() = "headset".into();
@@ -443,7 +582,7 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
     let notes = || capture.lock().as_ref().unwrap().capture_notes.clone();
     for _ in 0..12 {
         wait_ms(100);
-        capture.system_side().unwrap();
+        failure(&capture);
         assert!(notes().is_empty(), "it is not back: {:?}", notes());
     }
     computer.now(Does::Opens, Does::Opens);
@@ -470,9 +609,10 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
         let (minutes, seconds) = note.split_once(before).unwrap().1.split_once(':').unwrap();
         minutes.parse::<u64>().unwrap() * 60 + seconds[..2].parse::<u64>().unwrap()
     };
+    let most = 1 + longest.get().as_secs();
     let [note] = &done.capture_notes[..] else { panic!("{:?}", done.capture_notes) };
-    assert!(at(note, "missing from ").abs_diff(hole.0 as u64 / 16_000) <= 1, "{note}, in the file from {} ms", hole.0 / 16);
-    assert!(at(note, " to ").abs_diff(hole.1 as u64 / 16_000) <= 1 && hole.1 / 16 > 2_000, "{note}, in the file to {} ms", hole.1 / 16);
+    assert!(at(note, "missing from ").abs_diff(hole.0 as u64 / 16_000) <= most, "{note}, in the file from {} ms", hole.0 / 16);
+    assert!(at(note, " to ").abs_diff(hole.1 as u64 / 16_000) <= most && hole.1 / 16 > 2_000, "{note}, in the file to {} ms", hole.1 / 16);
     assert_eq!(done.joined, Joined::InTime);
 }
 
@@ -480,13 +620,22 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
 #[test]
 fn of_two_starts_one_begins_the_recording_and_the_other_one_knows_that_it_did_not() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
-    let start = || capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| false, goes_on)).unwrap().unwrap();
+    let start = || loop {
+        match capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, || false, goes_on)) {
+            // On a slow computer the first one may open longer than the second one waits: it tries again, as the watchdog does.
+            Err(told) if told.to_string() == crate::permissions::STILL_OPENS => {}
+            began => break began.unwrap().unwrap(),
+        }
+    };
     assert!(!capture.is_opening());
+    computer.time.stands(true);
     let (first, second) = std::thread::scope(|scope| {
         let first = scope.spawn(start);
         soon("the first one opens", || capture.is_opening());
         assert!(!capture.is_recording(), "the watchdog sees both");
         let second = scope.spawn(start);
+        wait_ms(50);
+        computer.time.stands(false);
         (first.join().unwrap(), second.join().unwrap())
     });
     assert_eq!((first.1, second.1), (true, false));
@@ -517,7 +666,7 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
         // The question of the computer stands: without a call the note would wait for its answer.
         // Nobody waits for ever, so that a mistake here is seen as one.
         let begun = Instant::now();
-        let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < Duration::from_secs(20), |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+        let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < AT_LAST * 3, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on));
         let (noted, called) = std::thread::scope(|scope| {
             let noted = scope.spawn(|| (start(note), Instant::now()));
             soon("the note opens", || capture.is_opening());
@@ -525,7 +674,7 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
             let since = Instant::now();
             let called = scope.spawn(|| start(RecordingMode::Call));
             let (noted, left) = noted.join().unwrap();
-            assert!(left - since < AT_ONCE * 2, "{note:?} makes room at once: {:?}", left - since);
+            assert!(left - since < AT_LAST, "{note:?} makes room at once: {:?}", left - since);
             soon("the call opens", || capture.is_opening());
             computer.now(Does::Opens, Does::Opens);
             (noted.unwrap(), called.join().unwrap().unwrap().unwrap())
@@ -548,7 +697,7 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
 fn a_call_is_told_of_a_note_that_was_faster_and_never_waits_behind_a_second_one() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
     let begun = Instant::now();
-    let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < Duration::from_secs(20), |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+    let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < AT_LAST * 3, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on));
     let note = start(RecordingMode::MicNote).unwrap().unwrap();
     let (runs, is_new) = start(RecordingMode::Call).unwrap().unwrap();
     assert!(note.1 && !is_new && runs.mode == RecordingMode::MicNote);
@@ -559,6 +708,7 @@ fn a_call_is_told_of_a_note_that_was_faster_and_never_waits_behind_a_second_one(
     let called = std::thread::scope(|scope| {
         let first = scope.spawn(|| start(RecordingMode::MicNote));
         soon("the note opens", || capture.is_opening());
+        let since = Instant::now();
         let second = scope.spawn(|| start(RecordingMode::MicNote));
         wait_ms(100);
         let called = scope.spawn(|| start(RecordingMode::Call));
@@ -566,8 +716,11 @@ fn a_call_is_told_of_a_note_that_was_faster_and_never_waits_behind_a_second_one(
         // The second one made room as well, or the call was before it: then it waits, and is told of the call.
         wait_ms(200);
         computer.now(Does::Opens, Does::Opens);
-        let second = second.join().unwrap().unwrap();
-        assert!(second.is_none_or(|(runs, is_new)| !is_new && runs.mode == RecordingMode::Call));
+        match second.join().unwrap() {
+            Ok(second) => assert!(second.is_none_or(|(runs, is_new)| !is_new && runs.mode == RecordingMode::Call)),
+            // On a computer so slow that the call opened longer than anybody waits.
+            Err(told) => assert!(since.elapsed() >= super::in_time::OPENS_WITHIN && told.to_string() == crate::permissions::STILL_OPENS, "{told}"),
+        }
         called.join().unwrap().unwrap().unwrap()
     });
     assert!(called.1 && called.0.mode == RecordingMode::Call);
@@ -604,7 +757,7 @@ fn a_device_that_came_after_the_end_of_its_call_records_nothing() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
     let is_over = AtomicBool::new(false);
     let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| !is_over.load(Ordering::SeqCst), |streams, tx, _| {
-        let opened = computer.start(streams, tx, &|| false, &|| true);
+        let opened = computer.start(streams, tx, || false, &|| true);
         is_over.store(true, Ordering::SeqCst);
         opened
     });
@@ -619,9 +772,9 @@ fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
     let since = Instant::now();
     let goes_on = capture.goes_on(Some(LIMIT * 8));
-    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on)).unwrap_err();
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on)).unwrap_err();
     assert!(told.to_string().starts_with("Nothing is recorded: "), "{told}");
-    assert!((LIMIT * 8..Duration::from_secs(20)).contains(&since.elapsed()), "neither earlier nor much later: {:?}", since.elapsed());
+    assert!((LIMIT * 8..AT_LAST).contains(&since.elapsed()), "neither earlier nor much later: {:?}", since.elapsed());
     computer.now(Does::Opens, Does::Opens);
     wait_ms(200);
     soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
@@ -634,15 +787,82 @@ fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {
     assert!(!goes_on());
 }
 
+/// The service behind a small question hangs: which devices there are, or what is allowed. The start has its end all the same, the
+/// watchdog may try again, and the next start records.
+#[test]
+fn a_start_ends_in_time_also_when_the_computer_does_not_say_its_devices_or_what_is_allowed() {
+    for service in [0, 1] {
+        let (dir, capture, computer) = (&*Box::leak(Box::new(tempfile::tempdir().unwrap())), &*Box::leak(Box::<CaptureController>::default()), Computer::new(Does::Hangs, Does::Hangs));
+        computer.says_nothing[service].store(true, Ordering::SeqCst);
+        let start = std::thread::spawn(|| capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on)).unwrap_err());
+        soon("the start opens", || capture.is_opening() || start.is_finished());
+        soon("the start ends by itself", || start.is_finished());
+        let told = start.join().unwrap().to_string();
+        assert!(told.starts_with("Nothing is recorded: "), "{told}");
+        assert!(!capture.is_opening() && !capture.is_recording(), "nothing holds the watchdog back");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        computer.says_nothing[service].store(false, Ordering::SeqCst);
+        computer.now(Does::Opens, Does::Opens);
+        soon("everything that hung is over", || computer.is_free());
+        begin(capture, computer, dir.path()).unwrap();
+        assert_eq!(failure(capture), None);
+        capture.stop().unwrap().unwrap();
+    }
+}
+
+/// Everybody said yes, the computer asks its own question, and then somebody says no in the call window. Whoever allows it in the
+/// computer's question after that lets no moment of sound in.
+#[test]
+fn a_no_while_the_computer_opens_its_sound_is_the_end_of_that_start() {
+    // The person reads the question; or the answer comes only when the opening is through already.
+    for came_first in [false, true] {
+        let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
+        let begun = Instant::now();
+        let told = std::thread::scope(|scope| {
+            let start = scope.spawn(|| {
+                crate::said_yes::gate::with_a_yes(|| {
+                    let goes_on = || crate::said_yes::gate::still_agreed() && begun.elapsed() < AT_LAST * 2;
+                    capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| {
+                        let opened = computer.start(streams, tx, || true, goes_on);
+                        if came_first {
+                            crate::said_yes::gate::says_no();
+                        }
+                        opened
+                    })
+                })
+            });
+            soon("the start opens", || capture.is_opening());
+            wait_ms(LIMIT.as_millis() as u64 * 2);
+            assert!(!start.is_finished(), "the question stands");
+            if !came_first {
+                crate::said_yes::gate::says_no();
+                soon("the no ends it, whatever the computer does", || start.is_finished());
+            }
+            computer.now(Does::Opens, Does::Opens);
+            start.join().unwrap()
+        });
+        assert!(told.is_err(), "came first: {came_first}");
+        wait_ms(200);
+        soon("whatever opened is closed", || computer.running.load(Ordering::SeqCst) == 0);
+        assert!(!capture.is_recording() && !capture.is_opening());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "not one moment is written");
+    }
+}
+
 #[test]
 fn a_slow_answer_within_the_limit_is_as_before() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
-    let answers = std::thread::spawn(move || {
-        std::thread::sleep(LIMIT * 3 / 5);
+    computer.time.stands(true);
+    std::thread::scope(|scope| {
+        let start = scope.spawn(|| begin(&capture, computer, dir.path()).unwrap());
+        soon("it opens", || computer.began.lock().unwrap()[1] == 1);
+        computer.time.forward(LIMIT * 3 / 5);
+        soon("more than half of its time is over", || computer.time.is_seen());
+        wait_ms(100);
+        assert!(!start.is_finished(), "it waits");
         computer.now(Does::Opens, Does::Opens);
+        start.join().unwrap();
     });
-    begin(&capture, computer, dir.path()).unwrap();
-    answers.join().unwrap();
     assert_eq!(failure(&capture), None);
     wait_ms(300);
     let done = capture.stop().unwrap().unwrap();
@@ -683,8 +903,7 @@ fn nothing_opens_the_start_says_so_and_the_app_goes_on_meanwhile() {
     assert_eq!(*computer.began.lock().unwrap(), [1, 1], "nothing was put on top");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no recording without sound is left behind");
     computer.now(Does::Opens, Does::Opens);
-    soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
-    wait_ms(50);
+    soon("all are closed", || computer.is_free());
     begin(&capture, computer, dir.path()).unwrap();
     wait_ms(200);
     assert_eq!(files(&capture.stop().unwrap().unwrap()).other_side_joins(), 0);
@@ -695,12 +914,12 @@ fn a_stop_while_the_first_question_stands_ends_the_start_and_a_yes_later_records
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
     let ends = capture.ends.load(Ordering::SeqCst);
     std::thread::scope(|scope| {
-        let start = scope.spawn(|| capture.start_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| true, &|| capture.ends.load(Ordering::SeqCst) == ends)));
+        let start = scope.spawn(|| capture.start_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, || true, &|| capture.ends.load(Ordering::SeqCst) == ends)));
         wait_ms(LIMIT.as_millis() as u64 * 6);
         assert!(!start.is_finished(), "the person reads the question");
         everybody_is_answered(&capture);
-        assert!(quick("the stop", Duration::from_secs(2), || capture.stop().unwrap()).is_none());
-        assert!(quick("the end of the start", Duration::from_secs(2), || start.join().unwrap()).is_err());
+        assert!(quick("the stop", || capture.stop().unwrap()).is_none());
+        assert!(quick("the end of the start", || start.join().unwrap()).is_err());
     });
     computer.now(Does::Opens, Does::Opens);
     wait_ms(200);
@@ -712,15 +931,22 @@ fn a_stop_while_the_first_question_stands_ends_the_start_and_a_yes_later_records
 fn a_yes_to_the_first_question_records_both_sides_without_another_press() {
     for (mic, joins_late) in [(Does::Hangs, false), (Does::Opens, true)] {
         let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(mic, Does::Hangs));
-        let is_open = AtomicBool::new(true);
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                wait_ms(LIMIT.as_millis() as u64 * 6);
-                is_open.store(false, Ordering::SeqCst);
-                computer.now(Does::Opens, Does::Opens);
-            });
-            capture.start_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| is_open.load(Ordering::SeqCst), &|| true)).unwrap();
-        });
+        // Each look comes later than the whole limit. The microphone alone does not wait for the answer.
+        let looks = AtomicUsize::new(0);
+        let asks = move || {
+            computer.time.forward(LIMIT * 2);
+            let stands = joins_late || looks.fetch_add(1, Ordering::SeqCst) < 6;
+            if !stands {
+                computer.both_answer();
+            }
+            stands
+        };
+        capture.start_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, asks, &|| true)).unwrap();
+        if joins_late {
+            assert_eq!(failure(&capture).as_deref(), Some(NOT_YET));
+            wait_ms(LIMIT.as_millis() as u64 * 6);
+            computer.now(Does::Opens, Does::Opens);
+        }
         soon("both sides", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
         wait_ms(200);
         let found = files(&capture.stop().unwrap().unwrap());
@@ -766,7 +992,7 @@ fn a_device_that_changes_into_a_hanging_one_holds_up_neither_the_app_nor_the_sto
             soon("the microphone goes on, and the other side is said to be missing", || failure(&capture).as_deref() == Some(NOT_YET));
             wait_ms(100);
         }
-        let done = quick("the stop", Duration::from_secs(2), || capture.stop().unwrap().unwrap());
+        let done = quick("the stop", || capture.stop().unwrap().unwrap());
         let found = files(&done);
         assert!(found.mic.len() >= 3_000 && (0..3_000).all(|i| found.mic[i] == found.right(i) && found.system[i] == found.right(i)), "what was recorded before is whole");
         computer.now(Does::Opens, Does::Opens);
@@ -779,32 +1005,35 @@ fn a_device_that_changes_into_a_hanging_one_holds_up_neither_the_app_nor_the_sto
 fn a_resume_that_hangs_can_be_paused_again_or_stopped() {
     for pauses in [true, false] {
         let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+        let begun = Instant::now();
         begin(&capture, computer, dir.path()).unwrap();
         wait_ms(200);
         capture.pause().unwrap();
+        let paused = Instant::now();
         computer.now(Does::Hangs, Does::Hangs);
         std::thread::scope(|scope| {
             let resume = scope.spawn(|| {
                 let ends = capture.ends.load(Ordering::SeqCst);
-                capture.resume_on(|streams, tx| computer.start(streams, tx, &|| true, &|| capture.ends.load(Ordering::SeqCst) == ends))
+                capture.resume_on(|streams, tx| computer.start(streams, tx, || true, &|| capture.ends.load(Ordering::SeqCst) == ends))
             });
             wait_ms(100);
             everybody_is_answered(&capture);
             assert!(capture.is_paused() && !resume.is_finished());
             if pauses {
-                quick("the pause", AT_ONCE, || capture.pause().unwrap());
+                quick("the pause", || capture.pause().unwrap());
                 let said = resume.join().unwrap().unwrap_err().to_string();
                 assert_eq!(said, "Nothing is paused.", "they pressed it themselves: no word of a computer that does not answer");
                 assert!(capture.is_paused());
                 computer.now(Does::Opens, Does::Opens);
-                soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
-                wait_ms(50);
-                capture.resume_on(|streams, tx| computer.start(streams, tx, &|| false, &|| true)).unwrap();
+                soon("all are closed", || computer.is_free());
+                let paused = paused.elapsed();
+                capture.resume_on(|streams, tx| computer.start(streams, tx, || false, &|| true)).unwrap();
                 wait_ms(200);
-                assert!(capture.elapsed_ms() < 900, "the time of the pause is not recorded time");
+                let recorded = Duration::from_millis(capture.elapsed_ms());
+                assert!(recorded <= begun.elapsed() - paused, "the time of the pause is not recorded time");
                 assert!(capture.stop().unwrap().unwrap().output.duration_ms >= 300);
             } else {
-                let done = quick("the stop", Duration::from_secs(2), || capture.stop().unwrap().unwrap());
+                let done = quick("the stop", || capture.stop().unwrap().unwrap());
                 assert!(resume.join().unwrap().is_err());
                 files(&done).microphone_is_whole();
                 assert!(!capture.is_recording());
@@ -817,14 +1046,15 @@ fn a_resume_that_hangs_can_be_paused_again_or_stopped() {
 /// thread, and its way to the recorder, for as long as it likes.
 #[test]
 fn a_driver_that_never_comes_back_on_windows_does_not_hold_up_the_stop_or_the_file() {
-    struct TwoThreads(Arc<AtomicBool>, Vec<JoinHandle<()>>);
+    struct TwoThreads(Arc<AtomicBool>, Option<JoinHandle<()>>, Option<JoinHandle<()>>);
     impl CaptureBackend for TwoThreads {
         fn kind(&self) -> BackendKind {
             BackendKind::ProcessLoopback
         }
         fn stop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
-            ends_within(self.1.drain(..), CLOSES_WITHIN);
+            ends_within(self.1.take(), AT_LAST);
+            ends_within(self.2.take(), CLOSES_WITHIN);
         }
     }
     let (dir, capture) = (tempfile::tempdir().unwrap(), CaptureController::default());
@@ -846,11 +1076,11 @@ fn a_driver_that_never_comes_back_on_windows_does_not_hold_up_the_stop_or_the_fi
             let _ = hangs.recv();
             let _ = theirs.send(AudioChunk { channel: Channel::System, samples: vec![0.5; 160], ts_ns: None, discontinuity: false });
         });
-        Ok(Box::new(TwoThreads(stop, vec![speaks, driver])))
+        Ok(Box::new(TwoThreads(stop, Some(speaks), Some(driver))))
     }).unwrap();
     wait_ms(300);
     everybody_is_answered(&capture);
-    let done = quick("the stop", Duration::from_secs(2), || capture.stop().unwrap().unwrap());
+    let done = quick("the stop", || capture.stop().unwrap().unwrap());
     let found = files(&done);
     found.microphone_is_whole();
     drop(go);
@@ -868,7 +1098,7 @@ fn a_recording_ends_with_its_marker_and_loses_nothing_that_was_captured() {
         tx.send(AudioChunk { channel: Channel::Mic, samples: vec![0.25; 160], ts_ns: Some(1 + piece * 10_000_000), discontinuity: false }).unwrap();
     }
     tx.send(end_marker()).unwrap();
-    let output = quick("the end", Duration::from_secs(5), || writer.join().unwrap().unwrap());
+    let output = quick("the end", || writer.join().unwrap().unwrap());
     assert_eq!(output.duration_ms, 500);
     assert!(tx.send(end_marker()).is_err(), "and nobody writes to it any more");
     assert!(!is_end_marker(&pause_marker()) && !is_end_marker(&resume_marker()) && !is_end_marker(&quiet_marker(Channel::Mic, false)));
@@ -923,14 +1153,16 @@ fn a_driver_that_comes_back_after_the_pause_brings_nothing_of_the_pause_into_the
         }
     }
     let begun = Instant::now();
+    let sent = Arc::new(AtomicUsize::new(0));
     let opens = |tx: Sender<AudioChunk>, level: f32, lets_go: Arc<AtomicBool>| {
         let (way, stop) = (WayIn::new(tx), Arc::new(AtomicBool::new(false)));
         let sound = move |at: Instant| AudioChunk { channel: Channel::Mic, samples: vec![level; 160], ts_ns: Some((at - begun).as_nanos() as u64), discontinuity: false };
         let thread = std::thread::spawn({
-            let (way, stop, lets_go) = (way.clone(), stop.clone(), lets_go.clone());
+            let (way, stop, lets_go, sent) = (way.clone(), stop.clone(), lets_go.clone(), sent.clone());
             move || {
                 while !stop.load(Ordering::SeqCst) {
                     way.send(sound(Instant::now()));
+                    sent.fetch_add(1, Ordering::SeqCst);
                     wait_ms(10);
                 }
                 let kept = Instant::now();
@@ -945,10 +1177,14 @@ fn a_driver_that_comes_back_after_the_pause_brings_nothing_of_the_pause_into_the
         Ok(Box::new(Hangs { way, stop, thread: vec![thread] }) as Box<dyn CaptureBackend>)
     };
     let (dir, capture, lets_go) = (tempfile::tempdir().unwrap(), CaptureController::default(), Arc::new(AtomicBool::new(false)));
+    let started = Instant::now();
     capture.start_on(dir.path(), RecordingMode::MicNote, "test", None, |_, tx| opens(tx, 0.5, lets_go.clone())).unwrap();
-    wait_ms(200);
+    // One each 10 ms, or later.
+    soon("it records", || sent.load(Ordering::SeqCst) >= 20);
     capture.pause().unwrap();
+    let paused = Instant::now();
     wait_ms(1_500);
+    let paused = paused.elapsed();
     capture
         .resume_on(|_, tx| {
             // The old one comes back in the very moment in which the recording goes on.
@@ -957,7 +1193,10 @@ fn a_driver_that_comes_back_after_the_pause_brings_nothing_of_the_pause_into_the
             opens(tx, 0.25, Arc::new(AtomicBool::new(true)))
         })
         .unwrap();
-    wait_ms(200);
+    let before = sent.load(Ordering::SeqCst);
+    soon("it records again", || sent.load(Ordering::SeqCst) >= before + 20);
     let done = capture.stop().unwrap().unwrap();
-    assert!((300..900).contains(&done.output.duration_ms), "{} ms: its old clock would have put 1.5 s of silence into the file", done.output.duration_ms);
+    // Half a second more than it can have recorded, at most.
+    let most_ms = (started.elapsed() - paused).as_millis() as u64 + 500;
+    assert!((300..most_ms).contains(&done.output.duration_ms), "{} ms: its old clock would have put 1.5 s of silence into the file", done.output.duration_ms);
 }

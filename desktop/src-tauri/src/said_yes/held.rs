@@ -64,6 +64,11 @@ impl Held {
         may_start(window_on, kind, yes) && (!window_on || yes.is_some_and(|yes| self.now.still(yes)))
     }
 
+    /// Whether nothing took `yes` back since it was given ([`Now::still`]).
+    pub fn still(&self, yes: &Yes) -> bool {
+        self.now.still(yes)
+    }
+
     /// A start that has no yes. True: the window opens with its question. `by_person`: pressed by somebody, not begun by the
     /// app. `follows`: the app follows this call, so its recording ends by itself.
     pub fn ask(&mut self, app: &str, kind: Kind, by_person: bool, follows: bool, wants: Wants) -> bool {

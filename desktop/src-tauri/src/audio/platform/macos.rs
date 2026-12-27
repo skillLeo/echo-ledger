@@ -662,7 +662,7 @@ impl MacBackend {
         let tap_empty = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let mut host = MacHost { streams, tx, door: door(tap_empty.clone()), stop: stop.clone(), system_failure: system_failure.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS, kept_away: KeptAway::default() };
-        let (route, opened) = host.door.open_first(&|| devices_now(streams), streams, &|| super::asks_for(streams), goes_on)?;
+        let (route, opened) = host.door.open_first(move || devices_now(streams), streams, move || super::asks_for(streams), goes_on)?;
         let first = host.takes(opened, false);
         let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let retry = Arc::new(AtomicBool::new(false));
@@ -1684,7 +1684,7 @@ mod tests {
         in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let counts = counts_on(crate::mac_check::native::version().0, device_rate);", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
         in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "no_side, true, Arc::default(), None, &wanted)", "stream.records(channel().0);", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
         in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
-        in_order(part("impl MacBackend {"), &["let (route, opened) = host.door.open_first(&|| devices_now(streams), streams, &|| super::asks_for(streams), goes_on)", "host.takes(opened, false)", "Supervisor::new(first, route, ", "watch(host, supervisor, &watching, &retrying, &notices, close_stream)"]);
+        in_order(part("impl MacBackend {"), &["let (route, opened) = host.door.open_first(move || devices_now(streams), streams, move || super::asks_for(streams), goes_on)", "host.takes(opened, false)", "Supervisor::new(first, route, ", "watch(host, supervisor, &watching, &retrying, &notices, close_stream)"]);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! can still be taken, and is closed when nobody wants it any more. While one hangs, no other one is put on top of it ([`Openings`]).
 //! [`Door`] decides what is recorded meanwhile: the microphone alone, and both sides as soon as the computer answers.
 
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -46,18 +47,23 @@ impl<S, E> Shared<S, E> {
 pub struct Opening<S, E> {
     shared: Arc<Shared<S, E>>,
     close: fn(S),
+    openings: &'static Openings,
 }
 
 impl<S: Send + 'static, E: Send + 'static> Opening<S, E> {
-    /// Runs `open` on a thread of its own. It is given a question it may ask before it starts anything: whether anybody still wants it.
-    pub fn begin(open: impl FnOnce(&dyn Fn() -> bool) -> Result<S, E> + Send + 'static, close: fn(S)) -> std::io::Result<Self> {
+    /// Runs `open` on a thread of its own, listed in `openings` as one of its `kind` until it comes back. It is given a question it may
+    /// ask before it starts anything: whether anybody still wants it.
+    pub fn begin(openings: &'static Openings, kind: Kind, open: impl FnOnce(&dyn Fn() -> bool) -> Result<S, E> + Send + 'static, close: fn(S)) -> std::io::Result<Self> {
         let shared = Arc::new(Shared { slot: Mutex::new(Slot::Waiting), came: Condvar::new() });
-        let opening = shared.clone();
+        let (opening, under_way) = (shared.clone(), openings.begins(kind));
         std::thread::Builder::new().name("el-audio-opening".into()).spawn(move || {
             let result = open(&|| !matches!(*opening.lock(), Slot::Done));
+            let at = openings.now();
             let mut slot = opening.lock();
+            // Whoever sees that it came finds nothing in the way of the next one, and the other way round.
+            drop(under_way);
             if matches!(*slot, Slot::Waiting) {
-                *slot = Slot::Came(result, Instant::now());
+                *slot = Slot::Came(result, at);
                 opening.came.notify_all();
                 return;
             }
@@ -66,16 +72,16 @@ impl<S: Send + 'static, E: Send + 'static> Opening<S, E> {
                 close(stream);
             }
         })?;
-        Ok(Self { shared, close })
+        Ok(Self { shared, close, openings })
     }
 }
 
 impl<S, E> Opening<S, E> {
     /// What came, once, waited for up to `within` and only while `goes_on`.
     pub fn wait(&mut self, within: Duration, goes_on: &dyn Fn() -> bool) -> Option<Result<S, E>> {
-        let until = Instant::now() + within;
+        let until = self.openings.now() + within;
         loop {
-            let left = until.saturating_duration_since(Instant::now());
+            let left = until.saturating_duration_since(self.openings.now());
             if self.has_come() || left.is_zero() || !goes_on() {
                 return self.take();
             }
@@ -99,7 +105,8 @@ impl<S, E> Opening<S, E> {
 
     /// It came so long ago.
     fn came_before(&self, long: Duration) -> bool {
-        matches!(&*self.shared.lock(), Slot::Came(_, at) if at.elapsed() >= long)
+        let now = self.openings.now();
+        matches!(&*self.shared.lock(), Slot::Came(_, at) if now.saturating_duration_since(*at) >= long)
     }
 
     fn take(&mut self) -> Option<Result<S, E>> {
@@ -124,18 +131,50 @@ impl<S, E> Drop for Opening<S, E> {
     }
 }
 
+/// What the computer may never come back from, each by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An opening of the microphone alone.
+    Microphone,
+    /// An opening with the computer's sound.
+    WithSound,
+    /// The question which devices there are now.
+    Devices,
+    /// The question what this app is allowed to do.
+    Allowed,
+}
+
+impl From<bool> for Kind {
+    fn from(with_tap: bool) -> Self {
+        if with_tap { Self::WithSound } else { Self::Microphone }
+    }
+}
+
 /// The openings of the whole app that are under way, whoever asked for them: a recording, the look at a permission, a listener.
+/// And the small questions beside them ([`Question`]).
 #[derive(Default)]
-pub struct Openings(Mutex<Listed>);
+pub struct Openings {
+    listed: Mutex<Listed>,
+    #[cfg(test)]
+    clock: Option<Clock>,
+}
+
+/// The time of the tests, given what is under way.
+#[cfg(test)]
+type Clock = Arc<dyn Fn(&[Kind]) -> Instant + Send + Sync>;
 
 #[derive(Default)]
 struct Listed {
     count: u64,
-    /// Its number, whether it is one with the computer's sound, and since when.
-    now: Vec<(u64, bool, Instant)>,
+    /// Its number, what it is, and since when.
+    now: Vec<(u64, Kind, Instant)>,
 }
 
-pub static OPENINGS: Openings = Openings(Mutex::new(Listed { count: 0, now: Vec::new() }));
+pub static OPENINGS: Openings = Openings {
+    listed: Mutex::new(Listed { count: 0, now: Vec::new() }),
+    #[cfg(test)]
+    clock: None,
+};
 
 /// Lives as long as one opening.
 pub struct UnderWay {
@@ -145,21 +184,45 @@ pub struct UnderWay {
 
 impl Openings {
     fn lock(&self) -> MutexGuard<'_, Listed> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.listed.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// One begins now, with the computer's sound or for the microphone alone.
-    pub fn begins(&'static self, with_tap: bool) -> UnderWay {
+    /// The time that every limit of an opening is measured by.
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(clock) = &self.clock {
+            let under_way: Vec<Kind> = self.lock().now.iter().map(|(_, kind, _)| *kind).collect();
+            return clock(&under_way);
+        }
+        Instant::now()
+    }
+
+    /// With a clock of the tests.
+    #[cfg(test)]
+    pub fn by(clock: impl Fn(&[Kind]) -> Instant + Send + Sync + 'static) -> &'static Self {
+        Box::leak(Box::new(Self { listed: Mutex::default(), clock: Some(Arc::new(clock)) }))
+    }
+
+    /// Whether nothing at all is under way.
+    #[cfg(test)]
+    pub fn are_over(&self) -> bool {
+        self.lock().now.is_empty()
+    }
+
+    /// One begins now.
+    pub fn begins(&'static self, kind: impl Into<Kind>) -> UnderWay {
+        let now = self.now();
         let mut all = self.lock();
         all.count += 1;
         let number = all.count;
-        all.now.push((number, with_tap, Instant::now()));
+        all.now.push((number, kind.into(), now));
         UnderWay { openings: self, number }
     }
 
     /// Whether one of this kind is under way for `after` already: another one would only wait behind it.
-    pub fn hangs(&self, with_tap: bool, after: Duration) -> bool {
-        self.lock().now.iter().any(|(_, tap, since)| *tap == with_tap && since.elapsed() >= after)
+    pub fn hangs(&self, kind: impl Into<Kind>, after: Duration) -> bool {
+        let (kind, now) = (kind.into(), self.now());
+        self.lock().now.iter().any(|(_, of, since)| *of == kind && now.saturating_duration_since(*since) >= after)
     }
 }
 
@@ -167,6 +230,49 @@ impl Drop for UnderWay {
     fn drop(&mut self) {
         self.openings.lock().now.retain(|(number, ..)| *number != self.number);
     }
+}
+
+/// A small question to the computer beside an opening: which devices there are, what is allowed. The answer is there at once, unless
+/// the service behind it hangs. So it is asked on a thread of its own and waited for only so long, as an opening is.
+struct Question<T> {
+    ask: Arc<dyn Fn() -> T + Send + Sync>,
+    kind: Kind,
+    openings: &'static Openings,
+    within: Duration,
+    /// Asked, and not answered yet.
+    coming: Option<(Opening<T, Infallible>, Instant)>,
+}
+
+impl<T: Send + 'static> Question<T> {
+    fn new(kind: Kind, ask: impl Fn() -> T + Send + Sync + 'static, openings: &'static Openings, within: Duration) -> Self {
+        Self { ask: Arc::new(ask), kind, openings, within, coming: None }
+    }
+
+    /// Asks it now, for an answer that is wanted later. Not while another one of its kind hangs: this one would only hang behind it.
+    fn begin(&mut self) {
+        if self.coming.is_some() || self.openings.hangs(self.kind, self.within * 4 / 5) {
+            return;
+        }
+        let (ask, since) = (self.ask.clone(), self.openings.now());
+        let asked = Opening::begin(self.openings, self.kind, move |_| Ok(ask()), drop);
+        self.coming = asked.ok().map(|asked| (asked, since));
+    }
+
+    /// The answer; none when it does not come within the limit, or nobody waits for it any more. One that is still to come is waited
+    /// for the next time, and not asked for again.
+    fn answer(&mut self, goes_on: &dyn Fn() -> bool) -> Option<T> {
+        self.begin();
+        let (asked, since) = self.coming.as_mut()?;
+        let left = self.within.saturating_sub(self.openings.now().saturating_duration_since(*since));
+        let answer = asked.wait(left, goes_on)?;
+        self.coming = None;
+        answer.ok()
+    }
+}
+
+/// What this app is allowed to do, asked by `ask` before a start: none when the computer does not say it in time.
+pub fn allowed<T: Send + 'static>(ask: impl Fn() -> T + Send + Sync + 'static) -> Option<T> {
+    Question::new(Kind::Allowed, ask, &OPENINGS, OPENS_WITHIN).answer(&|| true)
 }
 
 /// What one opening is to open.
@@ -207,25 +313,17 @@ pub struct Door<S: Send + 'static> {
     coming: [Option<(Asked, Opening<S, CaptureError>)>; 2],
     /// The microphone records alone, only because the computer's sound was not there in time.
     owes: Option<Streams>,
-    /// What says how long ago the person answered.
-    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
 impl<S: Send + 'static> Door<S> {
     pub fn new(open: impl Fn(&Asked, &dyn Fn() -> bool) -> Result<S, CaptureError> + Send + Sync + 'static, close: fn(S), delivers: fn(&S) -> bool, openings: &'static Openings, within: Duration) -> Self {
-        Self { open: Arc::new(open), close, delivers, sounds_within: super::devices::FIRST_PACKET_WITHIN, openings, within, refused: false, coming: [None, None], owes: None, clock: Arc::new(Instant::now) }
+        Self { open: Arc::new(open), close, delivers, sounds_within: super::devices::FIRST_PACKET_WITHIN, openings, within, refused: false, coming: [None, None], owes: None }
     }
 
     /// The same with another time for the first sound of a stream that came late.
     #[cfg(test)]
     pub fn sounds_within(self, sounds_within: Duration) -> Self {
         Self { sounds_within, ..self }
-    }
-
-    /// The same with a clock that the test moves.
-    #[cfg(test)]
-    pub fn clock(self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
-        Self { clock: Arc::new(clock), ..self }
     }
 
     pub fn owes_the_other_side(&self) -> bool {
@@ -273,11 +371,8 @@ impl<S: Send + 'static> Door<S> {
     }
 
     fn begin(&mut self, asked: Asked) -> Result<(), CaptureError> {
-        let (open, openings, what) = (self.open.clone(), self.openings, asked.clone());
-        let opening = Opening::begin(move |wanted| {
-            let _under_way = openings.begins(what.with_tap);
-            open(&what, wanted)
-        }, self.close);
+        let (open, what) = (self.open.clone(), asked.clone());
+        let opening = Opening::begin(self.openings, asked.with_tap.into(), move |wanted| open(&what, wanted), self.close);
         let slot = usize::from(asked.with_tap);
         self.coming[slot] = Some((asked, opening.map_err(|e| CaptureError::Device(e.to_string()))?));
         Ok(())
@@ -295,39 +390,53 @@ impl<S: Send + 'static> Door<S> {
     /// the person has all the time to read it: what they allow records without another press. From the look that finds it answered the
     /// computer has the whole limit once more, however long a look takes, and also when the answer came during the first wait. When it
     /// opens nothing and the devices changed meanwhile (`want`: those of now), it opens on the new ones, once. Handed over with the
-    /// devices it opened on.
-    pub fn open_first(&mut self, want: &dyn Fn() -> Route, streams: Streams, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<(Route, (S, Option<String>)), CaptureError> {
-        let (mut route, mut has_moved) = (want(), false);
-        let (mut is_open, mut answered_at) = (asks(), None);
+    /// devices it opened on. `want` and `asks` may hang as well ([`Question`]): then the start is over in time all the same.
+    pub fn open_first(
+        &mut self,
+        want: impl Fn() -> Route + Send + Sync + 'static,
+        streams: Streams,
+        asks: impl Fn() -> bool + Send + Sync + 'static,
+        goes_on: &dyn Fn() -> bool,
+    ) -> Result<(Route, (S, Option<String>)), CaptureError> {
+        let mut want = Question::new(Kind::Devices, want, self.openings, self.within);
+        let mut asks = Question::new(Kind::Allowed, asks, self.openings, self.within);
+        let mut route = want.answer(goes_on).ok_or(CaptureError::NoAnswer)?;
+        // Asked beside the first opening: one that comes at once does not wait for this.
+        asks.begin();
+        let (mut has_moved, mut is_open, mut answered_at) = (false, None, None);
         loop {
             let error = match self.open(&route, streams, false, goes_on) {
                 Ok(opened) => return Ok((route, opened)),
                 Err(error) => error,
             };
+            let mut is_open_now = is_open.or_else(|| asks.answer(goes_on)).unwrap_or(false);
             loop {
-                let was_open = std::mem::replace(&mut is_open, asks());
-                if was_open && !is_open {
-                    answered_at = Some((self.clock)());
+                let (was_open, looked) = (is_open_now, asks.answer(goes_on));
+                if looked.is_none() && !self.has_come() {
+                    // Nobody knows of a question that the person reads.
+                    return Err(error);
+                }
+                is_open_now = looked.unwrap_or(false);
+                is_open = Some(is_open_now);
+                if was_open && !is_open_now {
+                    answered_at = Some(self.openings.now());
                 }
                 let is_waited_for = matches!(error, CaptureError::NoAnswer) || self.coming.iter().any(Option::is_some);
                 if !goes_on() {
                     return Err(error);
                 }
                 if !is_waited_for {
-                    let now = want();
-                    if has_moved || now == route {
-                        return Err(error);
-                    }
+                    let Some(now) = want.answer(goes_on).filter(|now| !has_moved && *now != route) else { return Err(error) };
                     // What the devices of before answered says nothing about these.
                     (route, has_moved, self.refused) = (now, true, false);
                     break;
                 }
                 // What has come goes before any limit. An opening of another part of the app may have been in the way, too.
                 let was_in_the_way = !self.refused && self.coming[usize::from(streams.system)].is_none();
-                if self.has_come() || ((is_open || answered_at.is_some()) && was_in_the_way && !self.hangs(streams.system)) {
+                if self.has_come() || ((is_open_now || answered_at.is_some()) && was_in_the_way && !self.hangs(streams.system)) {
                     break;
                 }
-                if !is_open && answered_at.is_none_or(|at| (self.clock)().saturating_duration_since(at) >= self.within) {
+                if !is_open_now && answered_at.is_none_or(|at| self.openings.now().saturating_duration_since(at) >= self.within) {
                     return Err(error);
                 }
                 std::thread::sleep(LOOK_EVERY.min(self.within / 5));
@@ -420,8 +529,61 @@ pub fn ends_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Du
     }
 }
 
+/// The time of a pretend computer, for the tests: how fast the one is that runs them changes nothing. It stands still while something
+/// is on its way that is sure to come, so a limit is over only for what hangs, however long a thread waits for its turn.
 #[cfg(test)]
-mod tests {
+pub struct Time(Mutex<Passed>);
+
+#[cfg(test)]
+struct Passed {
+    now: Instant,
+    /// It goes on by so much as soon as nothing is on its way.
+    owed: Duration,
+    looked: Instant,
+    stands: bool,
+}
+
+#[cfg(test)]
+impl Default for Time {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self(Mutex::new(Passed { now, owed: Duration::ZERO, looked: now, stands: false }))
+    }
+}
+
+#[cfg(test)]
+impl Time {
+    /// `comes`: something is on its way that is sure to come.
+    pub fn now(&self, comes: bool) -> Instant {
+        let mut time = self.0.lock().unwrap();
+        let looked = Instant::now();
+        let passed = looked.duration_since(std::mem::replace(&mut time.looked, looked));
+        if !comes {
+            let owed = std::mem::take(&mut time.owed);
+            // Never more than the time between two looks of whoever waits.
+            let by_itself = if time.stands { Duration::ZERO } else { passed.min(LOOK_EVERY) };
+            time.now += owed + by_itself;
+        }
+        time.now
+    }
+
+    pub fn forward(&self, by: Duration) {
+        self.0.lock().unwrap().owed += by;
+    }
+
+    /// Everybody who waits has seen how far the test has moved it.
+    pub fn is_seen(&self) -> bool {
+        self.0.lock().unwrap().owed.is_zero()
+    }
+
+    /// From now on only the test moves it.
+    pub fn stands(&self, stands: bool) {
+        self.0.lock().unwrap().stands = stands;
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
     use super::*;
     use std::sync::atomic::AtomicU32;
     use std::sync::mpsc::{Receiver, channel};
@@ -431,24 +593,9 @@ mod tests {
     const BOTH: Streams = Streams { mic: true, system: true };
     /// How long the pretend devices are waited for.
     const WITHIN: Duration = Duration::from_millis(90);
-
-    /// A clock that only the test moves: how fast the computer is that runs the test changes nothing.
-    #[derive(Clone)]
-    struct Hand(Instant, Arc<AtomicU32>);
-
-    impl Hand {
-        fn new() -> Self {
-            Self(Instant::now(), Arc::default())
-        }
-
-        fn forward(&self, by: Duration) {
-            self.1.fetch_add(by.as_millis() as u32, Ordering::SeqCst);
-        }
-
-        fn reads(&self) -> Instant {
-            self.0 + Duration::from_millis(self.1.load(Ordering::SeqCst).into())
-        }
-    }
+    /// Only so that a test which hangs is red one day: whoever waits for what hangs is never back. No measure of speed, as a computer that
+    /// is busy with other things can take minutes.
+    pub const AT_LAST: Duration = Duration::from_secs(600);
 
     /// A pretend stream that counts how many of its kind were closed.
     struct Stream(&'static AtomicU32);
@@ -461,13 +608,17 @@ mod tests {
     fn always() -> bool {
         true
     }
+    /// A list of its own, by the usual clock.
+    fn list() -> &'static Openings {
+        Box::leak(Box::default())
+    }
 
     type Told = (Sender<Result<(), &'static str>>, Receiver<bool>, Opening<Stream, &'static str>);
 
     /// An opening that waits until the sender says what comes of it, and says whether it was wanted then.
     fn held(closed: &'static AtomicU32) -> Told {
         let ((go, waits), (says, wanted)) = (channel(), channel());
-        let opening = Opening::begin(move |is_wanted| {
+        let opening = Opening::begin(list(), Kind::WithSound, move |is_wanted| {
             let result: Result<(), &'static str> = waits.recv().unwrap();
             says.send(is_wanted()).unwrap();
             result.map(|()| Stream(closed))
@@ -477,7 +628,7 @@ mod tests {
 
     fn soon(is: impl Fn() -> bool) -> bool {
         let since = Instant::now();
-        while since.elapsed() < Duration::from_secs(10) {
+        while since.elapsed() < AT_LAST {
             if is() {
                 return true;
             }
@@ -490,11 +641,11 @@ mod tests {
     fn what_opens_in_time_is_there_at_once_and_stays_open() {
         let closed = closed();
         let since = Instant::now();
-        let mut opening = Opening::begin(|wanted| if wanted() { Ok::<_, &str>(Stream(closed)) } else { Err("nobody wants it") }, close).unwrap();
+        let mut opening = Opening::begin(list(), Kind::WithSound, |wanted| if wanted() { Ok::<_, &str>(Stream(closed)) } else { Err("nobody wants it") }, close).unwrap();
         assert!(matches!(opening.wait(LONG, &always), Some(Ok(_))));
-        let mut refused = Opening::begin(|_| Err::<Stream, _>("no device"), close).unwrap();
+        let mut refused = Opening::begin(list(), Kind::WithSound, |_| Err::<Stream, _>("no device"), close).unwrap();
         assert!(matches!(refused.wait(LONG, &always), Some(Err("no device"))));
-        assert!(since.elapsed() < Duration::from_secs(30), "nobody waits for the limit");
+        assert!(since.elapsed() < AT_LAST, "nobody waits for the limit");
         drop((opening, refused));
         assert_eq!(closed.load(Ordering::SeqCst), 0, "who took it closes it");
     }
@@ -540,14 +691,14 @@ mod tests {
         let (_go, _wanted, mut late) = held(closed());
         let since = Instant::now();
         assert!(late.wait(LONG, &|| since.elapsed() < SHORT).is_none());
-        assert!(since.elapsed() < Duration::from_secs(5));
+        assert!(since.elapsed() < AT_LAST);
     }
 
     #[test]
     fn whoever_is_first_no_stream_is_left_open_or_closed_two_times() {
         for round in 0..400_u32 {
             let closed = closed();
-            let mut opening = Opening::begin(move |_| {
+            let mut opening = Opening::begin(list(), Kind::WithSound, move |_| {
                 std::thread::sleep(Duration::from_micros(u64::from(round % 20) * 10));
                 Ok::<_, &str>(Stream(closed))
             }, close).unwrap();
@@ -563,7 +714,7 @@ mod tests {
 
     #[test]
     fn one_that_hangs_is_known_to_the_whole_app_until_it_comes_back() {
-        let openings: &'static Openings = Box::leak(Box::<Openings>::default());
+        let openings = list();
         let first = openings.begins(true);
         assert!(!openings.hangs(true, LONG), "a slow one is under way");
         assert!(openings.hangs(true, Duration::ZERO));
@@ -589,6 +740,11 @@ mod tests {
         /// What each kind does: the microphone alone, and with the computer's sound.
         does: Mutex<[Option<Does>; 2]>,
         began: Mutex<Vec<(bool, Option<String>)>>,
+        /// So many of each kind came back.
+        came_back: [AtomicU32; 2],
+        /// The service that is asked hangs ([`Service`]).
+        says_nothing: AtomicBool,
+        time: Time,
         closed: Mutex<Vec<u32>>,
         /// Nothing opens on this output any more.
         gone: Mutex<Option<String>>,
@@ -613,9 +769,25 @@ mod tests {
             self.does.lock().unwrap()[usize::from(with_tap)] = Some(does);
         }
 
+        /// The time by which this computer is measured: a limit is over only for what hangs.
+        fn openings(&'static self) -> &'static Openings {
+            Openings::by(move |under_way| self.time.now(under_way.iter().any(|kind| self.comes(*kind))))
+        }
+
+        fn comes(&self, kind: Kind) -> bool {
+            match kind {
+                Kind::Devices | Kind::Allowed => !self.says_nothing.load(Ordering::SeqCst),
+                kind => self.does.lock().unwrap()[usize::from(kind == Kind::WithSound)] != Some(Does::Hangs),
+            }
+        }
+
+        /// Both have come back when this ends, so whoever waits for the person's answer finds both, on a fast computer and on a slow
+        /// one. (When the microphone alone is there first it records, and the other side joins: other tests.)
         fn both_open(&self) {
             self.now(true, Does::Opens);
             self.now(false, Does::Opens);
+            assert!(soon(|| [false, true].into_iter().all(|kind| self.came_back[usize::from(kind)].load(Ordering::SeqCst) as usize == self.began(kind))));
+            std::thread::sleep(Duration::from_millis(10));
         }
 
         fn began(&self, with_tap: bool) -> usize {
@@ -623,12 +795,7 @@ mod tests {
         }
 
         fn door(&'static self) -> Door<Pretend> {
-            self.door_of(Box::leak(Box::<Openings>::default()))
-        }
-
-        fn door_by(&'static self, clock: &Hand) -> Door<Pretend> {
-            let clock = clock.clone();
-            self.door().clock(move || clock.reads())
+            self.door_of(self.openings())
         }
 
         fn door_of(&'static self, openings: &'static Openings) -> Door<Pretend> {
@@ -638,29 +805,32 @@ mod tests {
                     began.push((asked.with_tap, asked.route.output.clone()));
                     began.len() as u32
                 };
-                loop {
+                let came = loop {
                     let does = self.does.lock().unwrap()[usize::from(asked.with_tap)];
                     match does {
-                        Some(Does::Opens) if asked.route.output == *self.gone.lock().unwrap() => return Err(CaptureError::Device("gone".into())),
-                        Some(Does::Opens) => return Ok(Pretend { number, with_tap: asked.with_tap, devices: self }),
-                        Some(Does::Fails) => return Err(CaptureError::Permission("told no".into())),
+                        Some(Does::Opens) if asked.route.output == *self.gone.lock().unwrap() => break Err(CaptureError::Device("gone".into())),
+                        Some(Does::Opens) => break Ok(Pretend { number, with_tap: asked.with_tap, devices: self }),
+                        Some(Does::Fails) => break Err(CaptureError::Permission("told no".into())),
                         _ => std::thread::sleep(Duration::from_millis(1)),
                     }
-                }
+                };
+                self.came_back[usize::from(asked.with_tap)].fetch_add(1, Ordering::SeqCst);
+                came
             }, close_pretend, |_| true, openings, WITHIN)
         }
     }
 
     /// A question of our own app that is answered in this look. From each look to the next goes far more than the limit, also up to the
     /// one that finds the answer: a slow Mac. After that the clock stands still.
-    fn answered_in_look<'a>(answer: u32, clock: &'a Hand, then: impl Fn() + 'a) -> impl Fn() -> bool + 'a {
+    fn answered_in_look(answer: u32, time: &'static Time, then: impl Fn() + Send + Sync + 'static) -> impl Fn() -> bool + Send + Sync + 'static {
         let looks = AtomicU32::new(0);
         move || {
             let look = looks.fetch_add(1, Ordering::SeqCst) + 1;
             if look <= answer {
-                clock.forward(WITHIN * 10);
+                time.forward(WITHIN * 10);
             }
             if look == answer {
+                time.stands(true);
                 then();
             }
             look < answer
@@ -777,15 +947,16 @@ mod tests {
 
     #[test]
     fn the_next_recording_puts_nothing_on_top_and_gets_the_other_side_too() {
-        let openings: &'static Openings = Box::leak(Box::<Openings>::default());
         let devices = Devices::new(Does::Opens, Does::Hangs);
+        let openings = devices.openings();
         let mut first = devices.door_of(openings);
         first.open(&on("speaker"), BOTH, false, &always).ok().unwrap();
         drop(first);
         let mut second = devices.door_of(openings);
-        let since = Instant::now();
+        // At once: the time stands still, and it is told all the same.
+        devices.time.stands(true);
         assert_eq!(told(&second.open(&on("speaker"), BOTH, false, &always)), Some(NOT_YET));
-        assert!(since.elapsed() < Duration::from_secs(5));
+        devices.time.stands(false);
         assert_eq!(devices.began(true), 1);
         devices.now(true, Does::Opens);
         assert_eq!(came(&mut second, "speaker"), Came::Stream);
@@ -798,18 +969,18 @@ mod tests {
         let devices = Devices::new(Does::Hangs, Does::Hangs);
         let mut door = devices.door();
         let since = Instant::now();
-        let refused = door.open_first(&|| on("speaker"), BOTH, &|| false, &always).err();
-        assert!(matches!(refused, Some(CaptureError::NoAnswer)) && since.elapsed() < Duration::from_secs(5));
+        let refused = door.open_first(|| on("speaker"), BOTH, || false, &always).err();
+        assert!(matches!(refused, Some(CaptureError::NoAnswer)) && since.elapsed() < AT_LAST);
         assert_eq!(CaptureError::NoAnswer.to_string(), NOT_YET);
         // A device that says no is told at once, also while a question is open.
         let devices = Devices::new(Does::Fails, Does::Fails);
-        assert!(matches!(devices.door().open_first(&|| on("speaker"), BOTH, &always, &always).err(), Some(CaptureError::Permission(_))));
+        assert!(matches!(devices.door().open_first(|| on("speaker"), BOTH, always, &always).err(), Some(CaptureError::Permission(_))));
     }
 
     #[test]
     fn while_our_own_question_is_open_the_person_has_all_the_time_and_presses_nothing_again() {
-        let (devices, clock) = (Devices::new(Does::Hangs, Does::Hangs), Hand::new());
-        let opened = devices.door_by(&clock).open_first(&|| on("speaker"), BOTH, &answered_in_look(12, &clock, || devices.both_open()), &always);
+        let devices = Devices::new(Does::Hangs, Does::Hangs);
+        let opened = devices.door().open_first(|| on("speaker"), BOTH, answered_in_look(12, &devices.time, || devices.both_open()), &always);
         let (_, (stream, why)) = opened.ok().unwrap();
         assert!(stream.with_tap && why.is_none(), "both sides");
         assert_eq!((devices.began(true), devices.began(false)), (1, 1), "each asked for once");
@@ -817,33 +988,38 @@ mod tests {
         // The recording is given up while the question stands.
         let devices = Devices::new(Does::Hangs, Does::Hangs);
         let since = Instant::now();
-        assert!(devices.door().open_first(&|| on("speaker"), BOTH, &always, &|| since.elapsed() < SHORT * 6).is_err());
-        assert!(since.elapsed() < Duration::from_secs(5));
+        assert!(devices.door().open_first(|| on("speaker"), BOTH, always, &|| since.elapsed() < SHORT * 6).is_err());
+        assert!(since.elapsed() < AT_LAST);
     }
 
     #[test]
     fn from_the_answer_on_the_computer_has_the_whole_limit_also_when_it_came_during_the_first_wait() {
         // Look 1 is before anything opens. The answer comes in the first wait, and the devices need three more looks.
-        let (devices, clock, looks) = (Devices::new(Does::Hangs, Does::Hangs), Hand::new(), AtomicU32::new(0));
-        let opened = devices.door_by(&clock).open_first(&|| on("speaker"), BOTH, &|| {
-            let look = looks.fetch_add(1, Ordering::SeqCst) + 1;
-            if look == 5 {
-                devices.both_open();
+        let (devices, looks) = (Devices::new(Does::Hangs, Does::Hangs), AtomicU32::new(0));
+        let opened = devices.door().open_first(|| on("speaker"), BOTH, move || {
+            match looks.fetch_add(1, Ordering::SeqCst) + 1 {
+                2 => devices.time.stands(true),
+                5 => devices.both_open(),
+                look => return look == 1,
             }
-            look == 1
+            false
         }, &always);
         assert!(opened.expect("a yes in the first seconds counts like a later one").1.0.with_tap);
-        // Nothing comes after the answer: told when the limit is over, not before and not later.
-        let (devices, clock, answered) = (Devices::new(Does::Hangs, Does::Hangs), Hand::new(), Mutex::new(None));
-        let question = answered_in_look(4, &clock, || *answered.lock().unwrap() = Some(clock.reads()));
-        let opened = devices.door_by(&clock).open_first(&|| on("speaker"), BOTH, &|| {
-            if answered.lock().unwrap().is_some() {
-                clock.forward(WITHIN / 10);
+        // Nothing comes after the answer: told when the limit is over, not before and not later. Each look after it is a tenth of that.
+        let (devices, later) = (Devices::new(Does::Hangs, Does::Hangs), Arc::new(AtomicU32::new(0)));
+        let (question, is_answered) = (answered_in_look(4, &devices.time, || {}), Arc::new(AtomicBool::new(false)));
+        let looks = later.clone();
+        let opened = devices.door().open_first(|| on("speaker"), BOTH, move || {
+            if is_answered.load(Ordering::SeqCst) {
+                looks.fetch_add(1, Ordering::SeqCst);
+                devices.time.forward(WITHIN / 10);
             }
-            question()
+            let stands = question();
+            is_answered.store(!stands, Ordering::SeqCst);
+            stands
         }, &always);
         assert!(matches!(opened.err(), Some(CaptureError::NoAnswer)));
-        assert_eq!(clock.reads() - answered.lock().unwrap().unwrap(), WITHIN);
+        assert_eq!(later.load(Ordering::SeqCst), 10);
     }
 
     #[test]
@@ -851,9 +1027,10 @@ mod tests {
         // The headset is taken off while the question stands; then the person says yes.
         let answered = |now: &'static str| {
             let devices = Devices::new(Does::Hangs, Does::Hangs);
-            let (clock, output) = (Hand::new(), Mutex::new("headset"));
-            let opened = devices.door_by(&clock).open_first(&|| on(*output.lock().unwrap()), BOTH, &answered_in_look(12, &clock, || {
-                *output.lock().unwrap() = now;
+            let output = Arc::new(Mutex::new("headset"));
+            let changes = output.clone();
+            let opened = devices.door().open_first(move || on(*output.lock().unwrap()), BOTH, answered_in_look(12, &devices.time, move || {
+                *changes.lock().unwrap() = now;
                 *devices.gone.lock().unwrap() = Some("headset".into());
                 devices.both_open();
             }), &always);
@@ -869,14 +1046,14 @@ mod tests {
         assert_eq!((devices.began(true), devices.began(false)), (1, 1));
         let devices = Devices::new(Does::Fails, Does::Fails);
         let looks = AtomicU32::new(0);
-        assert!(devices.door().open_first(&|| on(&looks.fetch_add(1, Ordering::SeqCst).to_string()), BOTH, &always, &always).is_err());
+        assert!(devices.door().open_first(move || on(&looks.fetch_add(1, Ordering::SeqCst).to_string()), BOTH, always, &always).is_err());
         assert_eq!((devices.began(true), devices.began(false)), (2, 2), "once more, and only once");
     }
 
     #[test]
     fn a_refused_sound_is_not_asked_for_again_and_again_while_the_microphone_waits_for_its_answer() {
-        let (devices, clock) = (Devices::new(Does::Hangs, Does::Fails), Hand::new());
-        let opened = devices.door_by(&clock).open_first(&|| on("speaker"), BOTH, &answered_in_look(12, &clock, || devices.now(false, Does::Opens)), &always).map(|(_, opened)| opened);
+        let devices = Devices::new(Does::Hangs, Does::Fails);
+        let opened = devices.door().open_first(|| on("speaker"), BOTH, answered_in_look(12, &devices.time, || devices.now(false, Does::Opens)), &always).map(|(_, opened)| opened);
         assert_eq!(told(&opened), Some("permission denied for told no"));
         assert!(!opened.unwrap().0.with_tap);
         assert!(devices.began(true) <= 2 && devices.began(false) == 1, "{} openings of the sound", devices.began(true));
@@ -884,17 +1061,94 @@ mod tests {
 
     #[test]
     fn a_first_opening_that_waited_behind_another_part_of_the_app_opens_when_that_is_back() {
-        let openings: &'static Openings = Box::leak(Box::<Openings>::default());
-        let devices = Devices::new(Does::Hangs, Does::Opens);
+        let devices = Devices::new(Does::Hangs, Does::Hangs);
+        let openings = devices.openings();
         let other = openings.begins(true);
-        std::thread::sleep(SHORT);
+        devices.time.forward(WITHIN);
+        assert!(openings.hangs(true, WITHIN));
         let ends = std::thread::spawn(move || {
             std::thread::sleep(SHORT * 5);
+            assert_eq!(devices.began(true), 0, "nothing is put on top of it");
+            devices.now(true, Does::Opens);
             drop(other);
         });
-        let (_, (stream, why)) = devices.door_of(openings).open_first(&|| on("speaker"), Streams { mic: false, system: true }, &always, &always).ok().unwrap();
+        let (_, (stream, why)) = devices.door_of(openings).open_first(|| on("speaker"), Streams { mic: false, system: true }, always, &always).ok().unwrap();
         assert!(stream.with_tap && why.is_none());
         ends.join().unwrap();
+    }
+
+    /// A service of the computer that answers nobody until it is back; it counts who asked.
+    #[derive(Default)]
+    struct Service {
+        is_back: AtomicBool,
+        asked: AtomicU32,
+    }
+
+    impl Service {
+        fn stuck() -> &'static Self {
+            Box::leak(Box::default())
+        }
+
+        /// `devices`: whose time goes on now, as this one is not sure to come.
+        fn answers<T>(&self, devices: &Devices, answer: T) -> T {
+            devices.says_nothing.store(!self.is_back.load(Ordering::SeqCst), Ordering::SeqCst);
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            while !self.is_back.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            answer
+        }
+    }
+
+    /// What `does` gives, and none when it does not end: the test says so then, and does not hang itself.
+    fn ends<T: Send + 'static>(does: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || drop(tx.send(does())));
+        rx.recv_timeout(AT_LAST).ok()
+    }
+
+    #[test]
+    fn a_computer_that_does_not_even_say_its_devices_ends_the_start_in_time() {
+        let (devices, service) = (Devices::new(Does::Opens, Does::Opens), Service::stuck());
+        let openings = devices.openings();
+        let start = move || ends(move || devices.door_of(openings).open_first(|| service.answers(devices, on("speaker")), BOTH, always, &always).map(|(route, (stream, why))| (route, stream.with_tap, why)));
+        assert!(matches!(start().expect("the start has an end"), Err(CaptureError::NoAnswer)));
+        // Every further press is told the same at once: the time stands still, and it has its end all the same. It asks nothing on top of
+        // the one that hangs.
+        devices.time.stands(true);
+        for _ in 0..3 {
+            assert!(matches!(start().expect("this one too"), Err(CaptureError::NoAnswer)));
+        }
+        assert_eq!((service.asked.load(Ordering::SeqCst), devices.began.lock().unwrap().len()), (1, 0));
+        // The computer is back: the next press records.
+        service.is_back.store(true, Ordering::SeqCst);
+        assert!(soon(|| openings.are_over()));
+        let (route, both, why) = start().unwrap().expect("it records again");
+        assert!(route == on("speaker") && both && why.is_none());
+        // Somebody ends a start that waits for this answer. No limit does: the time stands still.
+        let (devices, service, since) = (Devices::new(Does::Opens, Does::Opens), Service::stuck(), Instant::now());
+        devices.time.stands(true);
+        let refused = ends(move || devices.door().open_first(|| service.answers(devices, on("speaker")), BOTH, always, &|| since.elapsed() < SHORT).err());
+        assert!(matches!(refused, Some(Some(CaptureError::NoAnswer))));
+    }
+
+    #[test]
+    fn a_computer_that_does_not_say_what_is_allowed_ends_the_start_in_time_and_holds_no_sound_up() {
+        // It answers so many times, and then never again: from the first look on, and in the middle of the person's question.
+        for answered in [0, 1, 3] {
+            let (devices, service, looks) = (Devices::new(Does::Hangs, Does::Hangs), Service::stuck(), AtomicU32::new(0));
+            let openings = devices.openings();
+            let asks = move || if looks.fetch_add(1, Ordering::SeqCst) < answered { true } else { service.answers(devices, true) };
+            let told = ends(move || devices.door_of(openings).open_first(|| on("speaker"), BOTH, asks, &always).err());
+            assert!(matches!(told.expect("the start has an end"), Some(CaptureError::NoAnswer)), "after {answered} answers");
+            assert_eq!(service.asked.load(Ordering::SeqCst), 1, "after {answered} answers");
+            // The next one does not ask on top of it, and records when the devices open.
+            devices.both_open();
+            assert!(soon(|| !openings.hangs(true, Duration::ZERO) && !openings.hangs(false, Duration::ZERO)));
+            let opened = ends(move || devices.door_of(openings).open_first(|| on("speaker"), BOTH, || service.answers(devices, true), &always).map(|(_, (stream, why))| (stream.with_tap, why)).ok());
+            assert_eq!(opened, Some(Some((true, None))), "after {answered} answers");
+            assert_eq!(service.asked.load(Ordering::SeqCst), 1);
+        }
     }
 
     #[test]
@@ -909,9 +1163,14 @@ mod tests {
             std::thread::sleep(SHORT);
             done.fetch_add(1, Ordering::SeqCst);
         });
-        ends_within([ends, hangs], SHORT * 10);
-        assert_eq!(done.load(Ordering::SeqCst), 1);
-        assert!(since.elapsed() >= SHORT * 9 && since.elapsed() < Duration::from_secs(5));
+        ends_within([ends], AT_LAST);
+        assert!(done.load(Ordering::SeqCst) == 1 && since.elapsed() < AT_LAST);
+        // One that hangs takes nothing from the next one.
+        let ended = std::thread::spawn(|| {});
+        assert!(soon(|| ended.is_finished()));
+        let since = Instant::now();
+        ends_within([hangs, ended], SHORT * 10);
+        assert!(since.elapsed() >= SHORT * 9 && since.elapsed() < AT_LAST);
         drop(go);
     }
 }

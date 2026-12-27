@@ -573,7 +573,16 @@ impl AppState {
     /// What the system allows now, taken into the memory of what was granted (a permission that went is said once).
     /// System audio that did not record although the privacy call allows it counts as off (`Memory::overlay`).
     pub fn permissions_now(&self) -> permissions::Permissions {
-        let now = self.permission_memory_now().overlay(permissions::read());
+        self.take_permissions(permissions::read())
+    }
+
+    /// The same before a start, which waits for nothing without a limit: none when the computer does not say it in time.
+    pub fn permissions_in_time(&self) -> Option<permissions::Permissions> {
+        audio::in_time::allowed(permissions::read).map(|read| self.take_permissions(read))
+    }
+
+    fn take_permissions(&self, read: permissions::Permissions) -> permissions::Permissions {
+        let now = self.permission_memory_now().overlay(read);
         if cfg!(target_os = "macos") {
             let screens_wanted = self.lock_settings().screen_moments;
             let (can_tell, run) = (permissions::can_tell_not_asked(), permissions::this_run());

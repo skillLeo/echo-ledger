@@ -71,6 +71,13 @@ pub fn before_start(app: &AppHandle, source_app: &str, auto: bool, captions: boo
     Err(AppError::WaitsForYes)
 }
 
+/// Whether the start that runs here may still take sound. Not once somebody said no, or the call is over or another one. Asked again
+/// and again while the computer opens its sound, as that may take minutes, and right before anything is written. With the call window
+/// off there is no yes that could go.
+pub fn still_agreed() -> bool {
+    agreed().is_none_or(|yes| held().still(&yes))
+}
+
 /// The capture of `recording` runs. False when its yes no longer counts (somebody said no while it started, or the call is
 /// over): the caller stops and deletes it.
 pub fn began(app: &AppHandle, recording: &str) -> bool {
@@ -298,6 +305,24 @@ pub async fn call_yes(window: WebviewWindow, press: Option<Press>) -> AppResult<
         tell(app);
     }
     Ok(Shown::of(&mut held()))
+}
+
+/// For the tests of a recording: `does` runs as the start of a call that everybody said yes to.
+#[cfg(test)]
+pub fn with_a_yes<T>(does: impl FnOnce() -> T) -> T {
+    let start = {
+        let mut held = held();
+        held.forget();
+        held.ask("zoom", Kind::Recording, true, false, Wants { captions: false, project: None });
+        held.yes(Question::RecordAndTranslate, 1).unwrap()
+    };
+    AGREED.sync_scope(Arc::new(start.yes), does)
+}
+
+/// "Someone said no", pressed in the call window.
+#[cfg(test)]
+pub fn says_no() {
+    held().no();
 }
 
 #[cfg(test)]

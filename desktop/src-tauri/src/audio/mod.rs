@@ -318,8 +318,16 @@ pub enum Joined {
     InTime,
     /// It never came so far.
     NotYet,
+    /// It never came, though the computer has answered: the person did not allow it, or it could not open.
+    Refused,
     /// Its first sound stands here in the recorded time.
     From(u64),
+}
+
+/// The computer has answered for the other side, and not with sound: it said no, or what it opened carries no data, as a Mac does
+/// after a no.
+fn has_answered(backend: &dyn CaptureBackend) -> bool {
+    backend.system_empty_buffers() > 0 || backend.system_failure().is_some_and(|why| why != types::NOT_YET)
 }
 
 /// The note of a recording whose other side joined late, with the moment.
@@ -510,7 +518,10 @@ impl CaptureController {
         let written = active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before);
         // Where the first of so many frames, the newest ones, stands.
         let began_ms = |frames: u64| recorded_ms.saturating_sub(frames * 1_000 / u64::from(types::TARGET_RATE));
-        if active.joined == Joined::NotYet && !waits && frames > 0 {
+        if active.joined == Joined::NotYet && active.backend.as_deref().is_some_and(has_answered) {
+            active.joined = Joined::Refused;
+        }
+        if matches!(active.joined, Joined::NotYet | Joined::Refused) && !waits && frames > 0 {
             active.joined = Joined::From(began_ms(frames));
             active.capture_notes.push(joined_note(began_ms(frames)));
         }
@@ -846,7 +857,11 @@ impl CaptureController {
             self.end_opening(); // a start or a resume that still opens the devices ends with it
             guard.take()?
         };
-        let Active { info, backend, keepalive, thread, notes, mut capture_notes, joined, missing_from, .. } = active;
+        let Active { info, backend, keepalive, thread, notes, mut capture_notes, mut joined, missing_from, .. } = active;
+        // It may have answered since the last look.
+        if joined == Joined::NotYet && backend.as_deref().is_some_and(has_answered) {
+            joined = Joined::Refused;
+        }
         capture_notes.extend(missing_from.map(|(from_ms, _)| missing_note(from_ms, None)));
         if let Some(mut backend) = backend {
             backend.stop(); // every captured packet is in the channel now
