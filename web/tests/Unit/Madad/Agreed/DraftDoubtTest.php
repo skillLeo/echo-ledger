@@ -142,6 +142,17 @@ it('asks which number was meant when the second reader finds one in short words'
         ->and($draft['lines'][1]['options'])->toBe([['money' => 2600, 'unit' => 'SAR'], ['money' => 2_600_000, 'unit' => 'SAR']]);
 });
 
+it('offers no amount to tap when nobody knows which number of the words is the price', function (string $words, array $options) {
+    $draft = doubtDraft([...DEAL, ['me', "{$words}."], ['them', 'Okay, agreed.']], DEAL_READ, missing: [misses(7, $words, 'price', 'Plants')]);
+
+    expect(array_column($draft['lines'][1]['options'] ?? [], 'money'))->toBe($options)->and(goesOut($draft))->toBe(['Website'])
+        ->and(array_column($draft['left_out'], 'words'))->toBe($options === [] ? [$words] : []);
+})->with([
+    'one of them is for each' => ['I can do fifty eight each, if you take all eighteen', [5800, 5_800_000]],
+    'none of them is' => ['The plants are eighteen or fifty eight', []],
+    'two amounts' => ['The plants are 500 riyals and the pots 90 riyals', []],
+]);
+
 it('puts them in the order of the call, however long it was', function () {
     $draft = doubtDraft(DEAL, [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']], missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), misses(1, 'The website is 5,000 riyals', 'price', 'Website')]);
 

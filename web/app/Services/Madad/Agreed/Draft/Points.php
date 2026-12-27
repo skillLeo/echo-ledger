@@ -163,7 +163,8 @@ final class Points
     /**
      * The amounts of a quote as the reading would hand them over, with every other right reading of them. A bare number counts only
      * where no amount and no percent stands: "two boxes, 500 riyals". "Twenty six, then" can be twenty six thousand, and only the
-     * lines before know.
+     * lines before know. Of several the one with its "each" is the price: "fifty eight each, for all eighteen". Else nobody
+     * knows which, and nothing is offered to tap.
      *
      * @return list<array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}>
      */
@@ -176,8 +177,10 @@ final class Points
             return [['kind' => 'percent', 'value' => 50, 'unit' => null, 'soft' => false, 'per' => null]];
         }
         $each = Times::each($quote->sentence());
+        $facts = $facts ?: $of('number');
+        $facts = count($facts) < 2 ? $facts : array_filter($facts, static fn (Fact $fact): bool => array_any($each, static fn (array $one): bool => $one['price']->start === $fact->start));
         $out = [];
-        foreach ($facts ?: $of('number') as $fact) {
+        foreach (count($facts) === 1 ? $facts : [] as $fact) {
             $short = $fact->kind === 'number' && (is_int($fact->value) || is_float($fact->value)) && $fact->value < 1000 ? [['number', $fact->value * 1000]] : [];
             $per = array_find($each, static fn (array $one): bool => $one['price']->start === $fact->start)['per'] ?? null;
             foreach ([[$fact->kind, $fact->value], ...$fact->also, ...$short] as [$as, $value]) {
