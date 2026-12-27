@@ -170,16 +170,18 @@ struct Test<'a> {
 impl Test<'_> {
     /// Waits until a look is as it should be, and says how long that took. The recording tells of itself meanwhile, as it does.
     fn wait(&self, what: &str, within: Duration, is_so: impl Fn(&Look) -> bool) -> Result<Duration, String> {
-        let (from, mut told, mut last) = (Instant::now(), Instant::now(), None);
+        self.wait_since(Instant::now(), what, within, is_so)
+    }
+
+    /// The same for something that began at `from`.
+    fn wait_since(&self, from: Instant, what: &str, within: Duration, is_so: impl Fn(&Look) -> bool) -> Result<Duration, String> {
+        let (within, mut told, mut last, mut late) = (within * self.slow, Instant::now(), None, None);
         loop {
-            if let Some(look) = look(self.app) {
-                if is_so(&look) {
-                    return Ok(from.elapsed());
-                }
-                last = Some(look);
-            }
-            if from.elapsed() > within * self.slow {
-                return Err(format!("{what} took longer than {} ms; the page has {last:?}", (within * self.slow).as_millis()));
+            let look = look(self.app);
+            let is_done = look.as_ref().is_some_and(&is_so);
+            last = look.or(last);
+            if let Some(result) = super::looked(what, within, from.elapsed(), is_done, &mut late, || format!("the page has {last:?}")) {
+                return result;
             }
             if told.elapsed() >= Duration::from_secs(1) {
                 (self.tell)(true);
@@ -268,15 +270,11 @@ pub fn measure(app: &tauri::AppHandle, slow: u32, tell: &dyn Fn(bool)) -> Result
     if !call::kill_page(app) {
         return Err("the page's process could not be found".into());
     }
+    // The old page is gone, so what answers now is the new one. One limit from the end of the process to the last line.
     let from = Instant::now();
-    while call::standing().pages == pages {
-        if from.elapsed() > call_back() * slow {
-            return Err("the page did not come back after its process was ended".into());
-        }
-        std::thread::sleep(LOOK_EVERY);
-    }
-    let rest = (call_back() * slow).saturating_sub(from.elapsed());
-    test.wait("every line after the page's process was ended", rest / slow, |look| look.has_each_once(said) && look.is_with(1))?;
+    test.wait_since(from, "every line after the page's process was ended", call_back(), |look| {
+        call::standing().pages > pages && look.has_each_once(said) && look.is_with(1)
+    })?;
     super::say(&format!("ok: page process ended with {said} lines: every line was back once after {} ms, and the second person's deal and sentence with them", from.elapsed().as_millis()));
     Ok(())
 }
