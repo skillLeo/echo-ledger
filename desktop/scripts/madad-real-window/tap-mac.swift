@@ -1,0 +1,147 @@
+// The computer's sound as the app takes it on a Mac (src-tauri/src/audio/platform/macos.rs, open_stream): a tap of every program,
+// and the microphone, in one private device. No sound is kept, only counted. tap-mac.mjs starts it and reads what it says.
+//   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
+//   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
+// kind: "app" as the app does it; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
+// Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device.
+import AudioToolbox
+import CoreAudio
+import Foundation
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let words = CommandLine.arguments
+let clock = { Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }
+func say(_ what: [String: Any]) {
+    let text = try! JSONSerialization.data(withJSONObject: what, options: [.sortedKeys])
+    print(String(data: text, encoding: .utf8)!)
+}
+
+if words.count > 3, words[1] == "--stop" {
+    let ids = words[3].split(separator: ",").compactMap { pid_t($0) }.filter { $0 > 1 }
+    // Whatever happens, they go on again.
+    signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN)
+    let from = clock()
+    ids.forEach { kill($0, SIGSTOP) }
+    usleep(UInt32(words[2])! * 1000)
+    ids.forEach { kill($0, SIGCONT) }
+    say(["stopped": (clock() - from).rounded()])
+    exit(0)
+}
+
+func address(_ what: AudioObjectPropertySelector) -> AudioObjectPropertyAddress { AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain) }
+func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ none: T) -> T {
+    var (place, value, size) = (address(what), none, UInt32(MemoryLayout<T>.size))
+    return withUnsafeMutablePointer(to: &value) { AudioObjectGetPropertyData(object, &place, 0, nil, &size, $0) } == 0 ? value : none
+}
+func uid(_ device: AudioObjectID) -> String {
+    var (place, value, size) = (address(kAudioDevicePropertyDeviceUID), nil as Unmanaged<CFString>?, UInt32(MemoryLayout<CFString?>.size))
+    return AudioObjectGetPropertyData(device, &place, 0, nil, &size, &value) == 0 ? (value?.takeRetainedValue() as String? ?? "") : ""
+}
+let system = AudioObjectID(kAudioObjectSystemObject)
+func ourselves() -> AudioObjectID? {
+    var (place, pid, found, size) = (address(kAudioHardwarePropertyTranslatePIDToProcessObject), getpid(), AudioObjectID(0), UInt32(4))
+    return AudioObjectGetPropertyData(system, &place, 4, &pid, &size, &found) == 0 && found != 0 ? found : nil
+}
+
+/// What a quarter of a second of blocks was like. `sound`: where in the last block with silence the sound stood, as [from, to] frames.
+struct Look {
+    var blocks = 0, frames = 0, silent = 0, micSilent = 0, partly = 0, whole = 0, jumps = 0, overloads = 0, short = 0
+    var jumped = 0.0, longest = 0.0, sound: [Int] = [], sizes = Set<Int>()
+}
+let queue = DispatchQueue(label: "com.echoledger.audio.io")
+var look = Look(), lastSample = -1.0, lastFrames = 0, lastAt = 0.0
+let quiet: Float = 1.0 / 65_536
+
+final class Capture {
+    var tap = AudioObjectID(0), device = AudioObjectID(0), io: AudioDeviceIOProcID?
+    let kind: String
+    var tapUid = ""
+    init(_ kind: String) { self.kind = kind }
+
+    func check(_ status: OSStatus, _ what: String) { if status != 0 { say(["error": "\(what): \(status)"]); exit(1) } }
+    func makeTap() {
+        let about = CATapDescription(stereoGlobalTapButExcludeProcesses: ourselves().map { [$0] } ?? [])
+        about.isPrivate = true
+        tapUid = about.uuid.uuidString
+        check(AudioHardwareCreateProcessTap(about, &tap), "tap")
+    }
+    func makeDevice() {
+        let output = uid(read(system, kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0)))
+        let input = uid(read(system, kAudioHardwarePropertyDefaultInputDevice, AudioObjectID(0)))
+        var parts: [[String: Any]] = [[kAudioSubDeviceUIDKey: output]]
+        if !input.isEmpty, input != output { parts.append([kAudioSubDeviceUIDKey: input, kAudioSubDeviceDriftCompensationKey: true]) }
+        let about: [String: Any] = [
+            kAudioAggregateDeviceUIDKey: UUID().uuidString, kAudioAggregateDeviceNameKey: "TapLook", kAudioAggregateDeviceMainSubDeviceKey: output,
+            kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: kind != "noauto",
+            kAudioAggregateDeviceSubDeviceListKey: parts,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUid, kAudioSubTapDriftCompensationKey: kind != "nodrift"]],
+        ]
+        check(AudioHardwareCreateAggregateDevice(about as CFDictionary, &device), "device")
+        var over = address(kAudioDeviceProcessorOverload)
+        AudioObjectAddPropertyListenerBlock(device, &over, queue) { _, _ in look.overloads += 1 }
+        let form: AudioStreamBasicDescription = read(tap, kAudioTapPropertyFormat, AudioStreamBasicDescription())
+        say(["opened": kind, "devices": parts.count, "rate": read(device, kAudioDevicePropertyNominalSampleRate, 0.0), "tapRate": form.mSampleRate, "tapSides": Int(form.mChannelsPerFrame),
+             "block": Int(read(device, kAudioDevicePropertyBufferFrameSize, UInt32(0))), "oursLeftOut": ourselves() != nil])
+    }
+    func start() {
+        queue.sync { lastSample = -1 }
+        check(AudioDeviceCreateIOProcIDWithBlock(&io, device, queue) { _, input, time, _, _ in
+            let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+            guard let last = list.last, let first = list.first else { return }
+            // The frames of a block that are silent on every side of it, and the first and last one with sound.
+            func count(_ one: AudioBuffer) -> (Int, Int, Int, Int) {
+                let sides = max(1, Int(one.mNumberChannels)), all = Int(one.mDataByteSize) / 4 / sides
+                guard let data = one.mData?.assumingMemoryBound(to: Float.self) else { return (0, 0, -1, -1) }
+                var (silent, from, to) = (0, -1, -1)
+                for frame in 0..<all {
+                    if (0..<sides).allSatisfy({ abs(data[frame * sides + $0]) <= quiet }) { silent += 1 } else { if from < 0 { from = frame }; to = frame }
+                }
+                return (all, silent, from, to)
+            }
+            let (all, silent, from, to) = count(last)
+            let (micAll, micSilent, _, _) = count(first)
+            let now = clock()
+            look.blocks += 1; look.frames += all; look.silent += silent; look.micSilent += micSilent; look.sizes.insert(all)
+            if all < micAll { look.short += 1 }
+            // A tone has an exact zero now and then, never eight of them in one block.
+            if silent >= 8 { if silent == all { look.whole += 1 } else { look.partly += 1; look.sound = [from, to] } }
+            if lastAt > 0 { look.longest = max(look.longest, now - lastAt) }
+            let sample = time.pointee.mSampleTime
+            if lastSample >= 0, abs(sample - lastSample - Double(lastFrames)) > 0.5 { look.jumps += 1; look.jumped += sample - lastSample - Double(lastFrames) }
+            (lastSample, lastFrames, lastAt) = (sample, micAll, now)
+        }, "sound")
+        check(AudioDeviceStart(device, io), "start")
+    }
+    func stop() { AudioDeviceStop(device, io); if let io { AudioDeviceDestroyIOProcID(device, io) } }
+    func dropDevice() { AudioHardwareDestroyAggregateDevice(device) }
+    func dropTap() { AudioHardwareDestroyProcessTap(tap) }
+    func obey(_ order: String) {
+        let from = clock()
+        stop()
+        if order != "io" { dropDevice() }
+        if order == "all" { dropTap(); makeTap() }
+        if order != "io" { makeDevice() }
+        start()
+        say(["done": order, "ms": (clock() - from).rounded()])
+    }
+}
+
+guard words.count > 3, let seconds = Double(words[2]) else { say(["error": "what for?"]); exit(2) }
+let capture = Capture(words[3])
+capture.makeTap(); capture.makeDevice(); capture.start()
+say(["ready": Int(getpid())])
+let begun = clock()
+var (done, next) = (0, begun + 250)
+while clock() < begun + seconds * 1000 {
+    usleep(10_000)
+    let orders = ((try? String(contentsOfFile: words[1], encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    while done < orders.count { if orders[done] == "end" { capture.stop(); capture.dropDevice(); capture.dropTap(); exit(0) }; capture.obey(orders[done]); done += 1 }
+    if clock() >= next {
+        next = clock() + 250
+        let one = queue.sync { let kept = look; look = Look(); return kept }
+        say(["at": (clock() - begun).rounded(), "blocks": one.blocks, "frames": one.frames, "silent": one.silent, "micSilent": one.micSilent, "partly": one.partly, "whole": one.whole, "short": one.short,
+             "sound": one.sound, "sizes": one.sizes.sorted(), "jumps": one.jumps, "jumped": one.jumped, "longest": one.longest.rounded(), "overloads": one.overloads,
+             "rate": read(capture.device, kAudioDevicePropertyActualSampleRate, 0.0)])
+    }
+}
+capture.stop(); capture.dropDevice(); capture.dropTap()

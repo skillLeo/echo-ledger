@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrival, full, grown, places, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -316,6 +316,17 @@ function stands(change = () => ({})) {
 test("standing: only whole reports are read", () => {
   assert.equal(standing(stands().lines).length, 20);
   assert.deepEqual(standing([{ at: 1, text: "stands {half" }, { at: 2, text: "it stands for 20 s" }]), []);
+});
+
+test("the computer's sound through a tap: whole, chopped as on macOS 26, silent, or nothing to hear", () => {
+  const look = (silent, micSilent = 0, frames = 12_000) => ({ frames, silent, micSilent });
+  assert.equal(throughTap([look(40), look(0)]), "whole", "a tone has a zero now and then");
+  assert.equal(throughTap([look(10_850), look(10_850)]), "chopped", "49 of 512 frames had sound");
+  assert.equal(throughTap([look(12_000), look(12_000)]), "silent");
+  assert.equal(throughTap([look(12_000, 12_000)]), "no tone", "the player had stopped: that is no fault of the tap");
+  assert.equal(throughTap([look(12_000, 12_000)], false), "silent", "a Mac whose microphone cannot hear the tone");
+  assert.equal(throughTap([look(0, 0, 0)]), "no blocks");
+  assert.equal(throughTap([]), "no blocks");
 });
 
 test("killed: the lines are back at once, late, or never", () => {

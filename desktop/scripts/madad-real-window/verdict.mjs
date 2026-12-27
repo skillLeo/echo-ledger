@@ -146,6 +146,19 @@ function gaps(part, peak) {
   return found;
 }
 
+/**
+ * How the computer's sound comes through a tap while a tone plays, from what tap-mac.swift said some times in a row: "whole",
+ * "chopped", "silent", or "no tone" when the microphone does not hear it either (`heard`: whether it can hear it on this machine).
+ */
+export function throughTap(looks, heard = true) {
+  const sum = (what) => looks.reduce((all, one) => all + one[what], 0);
+  const frames = sum("frames");
+  if (!frames) return "no blocks";
+  if (heard && sum("micSilent") > frames / 20) return "no tone";
+  const silent = sum("silent") / frames;
+  return silent <= 0.05 ? "whole" : silent < 0.98 ? "chopped" : "silent";
+}
+
 /** When the holes of a part stand, for a person who compares two sides: [seconds from `from`, ms], the first 60 of them. */
 export function places(samples, from, to) {
   const part = samples.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
