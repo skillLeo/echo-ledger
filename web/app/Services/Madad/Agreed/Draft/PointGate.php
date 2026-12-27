@@ -1,0 +1,347 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Agreed\Draft;
+
+use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageWords;
+use App\Services\Madad\Facts\Change;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Orders;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Sentences;
+use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Lists;
+
+/**
+ * May this point stand on the page? The words and the value of a point, in one language, are held against the very words of
+ * the call. In doubt it may not. Nothing here believes a model: not its quote, not its number, not that the other side said yes.
+ *
+ * @phpstan-type Value array{money?: int, unit?: string, percent?: int, date?: string, time?: string, ...}
+ * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, accepted?: bool, beside?: list<array{0: string, 1: string}>}
+ * @phpstan-type Call array{day: string, private?: list<array{0: int, 1: string}>, lines: array<string, array{side: string|null, lang: string, text: string, red?: bool}>, ordered?: array<string, bool>}
+ * @phpstan-type Quoted array{ref: string, side: string|null, quote: string, lang: string, line: string, around: non-empty-list<string>, sentence: non-empty-list<string>, days: list<string>, red: bool, answer: string|null, counts: bool, behind: string, accepted: bool, facts: list<Fact>}
+ */
+final class PointGate
+{
+    /** What the words of a line may not say when nobody said it in the call: numbers of any kind, and days of any kind. */
+    private const NUMBERS = ['amount', 'percent', 'number', 'duration', 'time', 'code'];
+
+    private const DAYS = ['date', 'weekday', 'day', 'month', 'event', 'prayer'];
+
+    /**
+     * `proof` begins with the words that say the point; a yes to it follows. `beside` are words of the call next to them, with
+     * their language: the line may name a number or a day from there too ("8 pages"), and nothing else counts from them. Without
+     * a `text` nothing is written yet, and only the value and the proof are looked at. `accepted`: the gate of the reading found
+     * that the words behind the first ones are a yes to exactly this (Facts\AgreedGate); what stops a yes here stops it still.
+     *
+     * @param  Asked  $point
+     * @param  Call  $call
+     * @return list<Problem> empty: fine
+     */
+    public static function problems(array $point, array $call): array
+    {
+        if ($point['proof'] === []) {
+            return [Problem::NoProof];
+        }
+        $ordered = $call['ordered'] ?? self::ordered($call['lines']);
+        $said = [];
+        foreach ($point['proof'] as $n => [$ref, $quote]) {
+            if (($ordered[$ref] ?? false) === true) {
+                return [Problem::Order];
+            }
+            $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref]), self::near($call['lines'], (string) $ref)) : Problem::NoQuote;
+            if ($one instanceof Problem) {
+                return [$one];
+            }
+            if ($point['accepted'] ?? false) {
+                $one['accepted'] = true;
+                // Not where it takes the yes back itself: "sold. No, wait".
+                $one['answer'] ??= $n > 0 && self::isOpen($one) ? 'yes' : null;
+            }
+            $said[] = $one;
+        }
+        $text = $point['text'] === null ? null : Said::squeezed($point['text']);
+        if ($text === '') {
+            return [Problem::NoWords];
+        }
+        $facts = array_merge(...array_column($said, 'facts'));
+        $value = $point['value'] ?? [];
+        // A yes has no "not" and no "if" of the point in it: "no problem" is one. What it holds is asked for below.
+        $itself = array_values(array_filter($said, static fn (array $one): bool => $one['answer'] !== 'yes')) ?: $said;
+        $beside = array_merge([], ...array_map(static fn (array $one): array => KeyFacts::read($one[0], Said::language($one[0], $one[1])), $point['beside'] ?? []));
+        $out = [...self::ofValue($value, $said, $facts, $call), ...$text === null ? [] : self::ofWords($text, $point['lang'], [...$facts, ...$beside], $itself)];
+        $isMaybe = static fn (array $one): bool => array_any([...$one['sentence'], ...$one['answer'] === 'yes' ? [$one['line']] : []], static fn (string $part): bool => Said::isMaybe($part, $one['lang']));
+        if (array_any($said, $isMaybe) && ($text === null || ! Said::isMaybe($text, $point['lang']))) {
+            $out[] = Problem::Maybe;
+        }
+        if (isset($value['money'], $value['unit'])) {
+            $money = static fn (array $one): array => array_filter($one['facts'], static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit']));
+            if (self::isTakenBack($itself[0], array_values($money($itself[0])), $value, $call['lines'])) {
+                return [Problem::Replaced];
+            }
+        }
+        if (isset($money) && array_any($itself, static fn (array $one): bool => array_any($money($one), static fn (Fact $fact): bool => Said::isAbout(Said::around($one['line'], $fact->start, $fact->end), $one['lang'])))) {
+            $out[] = Problem::About;
+        }
+        if (array_any($said, static fn (array $one): bool => $one['red'])) {
+            $out[] = Problem::Red;
+        }
+        if (($point['both_yes'] ?? false) && ! array_all(['me', 'them'], static fn (string $side): bool => array_any($said, static fn (array $one, int $n): bool => $one['side'] === $side && self::says($one, $value, isFirst: $n === 0)))) {
+            $out[] = Problem::OneSide;
+        }
+
+        return array_values(array_unique($out, SORT_REGULAR));
+    }
+
+    /**
+     * Which lines speak to the machine, and which stand right behind such a line (Orders::among). Asked once for a call.
+     *
+     * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines  in the order of the call
+     * @return array<string, bool>
+     */
+    public static function ordered(array $lines): array
+    {
+        return Orders::among(array_map(static fn (string $ref, array $line): Line => new Line(ref: $ref, text: $line['text'], side: $line['side'], language: $line['lang']), array_keys($lines), array_values($lines)));
+    }
+
+    /**
+     * The few lines around a line, for DayOnPage.
+     *
+     * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines  in the order of the call
+     * @return list<string>
+     */
+    public static function near(array $lines, string $ref): array
+    {
+        $at = array_search($ref, array_map(strval(...), array_keys($lines)), true);
+        if ($at === false) {
+            return [];
+        }
+
+        return array_column([...array_slice($lines, max(0, $at - DayOnPage::LINES), min($at, DayOnPage::LINES)), ...array_slice($lines, $at + 1, DayOnPage::LINES)], 'text');
+    }
+
+    /**
+     * A quote with all that the line says about it. It is cut at whole words, so "5,000" is not found in "15,000", and its values
+     * are read in the whole line. When it stands there more than once, every place counts.
+     *
+     * @param  array{side: string|null, lang: string, text: string, red?: bool}  $line
+     * @param  bool  $counts  a yes in it is a yes to the point, and not to an order right before it
+     * @param  list<string>  $near  the lines around it, for its day
+     * @return Quoted|Problem
+     */
+    private static function quoted(string $ref, array $line, string $quote, string $callDay, bool $counts, array $near): array|Problem
+    {
+        $text = Said::squeezed($line['text']);
+        $lang = Said::language($line['text'], $line['lang']);
+        $places = QuoteGate::places(new Line(ref: '', text: $text, language: $lang), Said::squeezed($quote));
+        if ($places === []) {
+            return Problem::NoQuote;
+        }
+        $all = KeyFacts::read($text, $lang);
+        $facts = array_map(static fn (Span $place): array => array_values(array_filter($all, static fn (Fact $fact): bool => $place->touches($fact->start, $fact->end))), $places);
+        $values = array_map(static fn (array $here): string => json_encode(array_map(static fn (Fact $fact): array => [$fact->kind, $fact->value, $fact->unit], $here), JSON_THROW_ON_ERROR), $facts);
+        if (count(array_unique($values)) > 1) {
+            return Problem::Unsure; // "5,000 riyals, or 5,000 dollars", and only "5,000" was copied
+        }
+        $days = array_map(static fn (Span $place): array => DayOnPage::in($text, $place->from, $place->to, $lang, $callDay, $near), $places);
+        $own = $places[0]->text();
+
+        return [
+            'ref' => $ref, 'side' => $line['side'], 'quote' => $own, 'lang' => $lang, 'line' => $text,
+            'around' => array_map(static fn (Span $place): string => Said::around($text, $place->from, $place->to), $places),
+            'sentence' => array_map(static fn (Span $place): string => Said::around($text, $place->from, $place->to, sentence: true), $places),
+            'days' => in_array([], $days, true) ? [] : array_values(array_unique(array_merge(...$days))),
+            'red' => $line['red'] ?? false, 'answer' => KeyFacts::answer($own, $lang), 'counts' => $counts,
+            'behind' => mb_substr($text, $places[0]->sentence()->from, null, 'UTF-8'), 'accepted' => false, 'facts' => $facts[0],
+        ];
+    }
+
+    /**
+     * @param  Value  $value
+     * @param  non-empty-list<Quoted>  $said
+     * @param  list<Fact>  $facts
+     * @param  Call  $call
+     * @return list<Problem>
+     */
+    private static function ofValue(array $value, array $said, array $facts, array $call): array
+    {
+        $out = [];
+        if (isset($value['money'], $value['unit'])) {
+            $hits = array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit']));
+            if ($hits === []) {
+                $out[] = in_array([$value['money'], $value['unit']], $call['private'] ?? [], true) ? Problem::Private : Problem::NoNumber;
+            } elseif (PageMoney::places($value['unit']) === 3 && array_any($hits, static fn (Fact $fact): bool => $fact->also !== []) || (PageMoney::places($value['unit']) === 3 && array_any($said, self::isThousandOrPart(...)))) {
+                $out[] = Problem::TwoReadings; // 12.500 dinar
+            }
+        }
+        if (isset($value['percent']) && ! array_any($facts, static fn (Fact $fact): bool => $fact->kind === 'percent' && $fact->value == $value['percent'])
+            && ($value['percent'] !== 50 || ! array_any($said, static fn (array $one): bool => Said::has('half', $one['quote'], $one['lang'])))) {
+            // "Make it fifty": that it is a part of the price stood in the line before.
+            $out[] = array_any($said[0]['facts'], static fn (Fact $fact): bool => $fact->kind === 'number' && $fact->value == $value['percent']) ? Problem::TwoReadings : Problem::NoNumber;
+        }
+        if (isset($value['time']) && ! array_any($facts, static fn (Fact $fact): bool => self::isTime($fact, $value['time']))) {
+            $out[] = Problem::NoNumber;
+        }
+        if (isset($value['date'])) {
+            $days = array_values(array_unique(array_merge(...array_column($said, 'days'))));
+            if (! in_array($value['date'], $days, true)) {
+                $out[] = Problem::OtherDay;
+            } elseif (count($said[0]['days']) > 1 || array_any($said, static fn (array $one, int $n): bool => ($one['days'] !== [] && ! in_array($value['date'], $one['days'], true)) || ($n > 0 && array_diff(PossibleDays::named($one['line'], $one['lang'], $call['day']), [$value['date']]) !== []))) {
+                $out[] = Problem::TwoDays; // "Yes, Thursday" says no other day, and "okay, Thursday or Friday" does
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<Fact>  $facts  of the quotes
+     * @param  non-empty-list<Quoted>  $itself  the quotes that are no yes
+     * @return list<Problem>
+     */
+    private static function ofWords(string $text, string $lang, array $facts, array $itself): array
+    {
+        $out = [];
+        $here = KeyFacts::read($text, $lang);
+        $isNew = static fn (array $kinds): bool => array_any($here, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! array_any($facts, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
+        if ($isNew(self::NUMBERS)) {
+            $out[] = Problem::NoNumber;
+        }
+        if ($isNew(self::DAYS)) {
+            $out[] = Problem::NoDay;
+        }
+        if (PageWords::forbidden($text) !== []) {
+            $out[] = Problem::Forbidden;
+        }
+        foreach ([['around', self::isNot(...), Problem::LostNot, Problem::NewNot], ['sentence', Said::isIf(...), Problem::LostIf, Problem::NewIf]] as [$part, $says, $lost, $new]) {
+            $places = array_map(static fn (array $one): array => array_unique(array_map(static fn (string $around): bool => $says($around, $one['lang']), $one[$part])), $itself);
+            $isSaid = array_any($places, static fn (array $one): bool => in_array(true, $one, true));
+            if ($isSaid !== $says($text, $lang)) {
+                $out[] = $isSaid ? $lost : $new;
+            } elseif (array_any($places, static fn (array $one): bool => count($one) > 1)) {
+                $out[] = $lost; // said with it and without it in one line
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * "The printer is 1,200. Sorry, not 1,200, I was wrong": whoever named the price takes it back, in the same line or later.
+     *
+     * @param  Quoted  $one  what says it
+     * @param  list<Fact>  $hits  the price in it
+     * @param  Value  $value
+     * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines
+     */
+    private static function isTakenBack(array $one, array $hits, array $value, array $lines): bool
+    {
+        $at = array_search($one['ref'], array_map(strval(...), array_keys($lines)), true);
+        foreach ($hits === [] || $at === false ? [] : array_slice($lines, $at, null, true) as $ref => $line) {
+            if ($line['side'] !== $one['side']) {
+                continue;
+            }
+            $isOwn = (string) $ref === $one['ref'];
+            $text = $isOwn ? $one['line'] : Said::squeezed($line['text']);
+            $here = new Line(ref: '', text: $text, language: $isOwn ? $one['lang'] : Said::language($line['text'], $line['lang']));
+            $facts = KeyFacts::read($text, $here->lang());
+            foreach ($facts as $fact) {
+                if ((! $isOwn || $fact->start >= $hits[0]->start) && in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit'])
+                    && (array_any($facts, static fn (Fact $not): bool => self::takesAway($not, $fact, $text, $here->lang())) || Change::isGone($here, $fact))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The "not" that takes this number away stands right beside it: "not 1,200" and مو 1200, but 1200 نہیں behind it in Urdu, where
+     * بغیر 340 is "340 without that". A comma between them ends it: "I do not agree, 1,000".
+     */
+    private static function takesAway(Fact $not, Fact $number, string $text, string $lang): bool
+    {
+        [$from, $to] = str_starts_with($lang, 'ur') ? [$number->end, $not->start] : [$not->end, $number->start];
+
+        return $not->kind === 'not' && $to >= $from && trim(mb_substr($text, $from, $to - $from, 'UTF-8')) === '';
+    }
+
+    /**
+     * The words turn something round. The "not" of "not 1,200 but 1,000" only takes the old price away, and "I do not agree" in
+     * front of "1,000 riyals" only answers: they say nothing about the thing.
+     */
+    private static function isNot(string $text, string $lang): bool
+    {
+        $answers = array_filter(Sentences::parts($text), static fn (array $part): bool => KeyFacts::answer(mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang) === 'no');
+        $line = new Line(ref: '', text: $text, language: $lang);
+        $facts = KeyFacts::read($text, $lang);
+        $old = array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && Change::isGone($line, $fact));
+
+        // What only answers has something behind it; "that is not in it" alone says it.
+        $length = mb_strlen(rtrim($text, ' .!۔'), 'UTF-8');
+        $isOnlyAnswer = static fn (Fact $fact): bool => array_any($answers, static fn (array $part): bool => $fact->start >= $part[0] && $fact->end <= $part[1] && $part[1] < $length);
+
+        return array_any($facts, static fn (Fact $fact): bool => Said::turns($fact, $text) && ! $isOnlyAnswer($fact) && ! array_any($old, static fn (Fact $number): bool => self::takesAway($fact, $number, $text, $lang)));
+    }
+
+    /**
+     * Whether one side stands behind the point: it said it, it says the same value again, or it says a clear yes. "Yes, but only
+     * if …" is neither, also when only its "yes" was copied; the whole line is asked. Where the gate of the reading found a yes to
+     * exactly this, a "no" to something else in front of it is none: "No sugar for me. Nine hundred, yes, agreed."
+     *
+     * @param  Quoted  $one
+     * @param  Value  $value
+     */
+    private static function says(array $one, array $value, bool $isFirst): bool
+    {
+        if (! self::isOpen($one, $isFirst)) {
+            return false;
+        }
+
+        return ($one['answer'] === 'yes' && $one['counts']) || match (true) {
+            isset($value['money'], $value['unit']) => array_any($one['facts'], static fn (Fact $fact): bool => ($fact->kind === 'amount' || ($isFirst && $fact->kind === 'number')) && self::isMoney($fact, $value['money'], $value['unit'])),
+            isset($value['date']) => $isFirst || in_array($value['date'], $one['days'], true),
+            default => $isFirst,
+        };
+    }
+
+    /**
+     * Whether nothing in the line takes back what the quote says.
+     *
+     * @param  Quoted  $one
+     */
+    private static function isOpen(array $one, bool $isFirst = false): bool
+    {
+        return ! in_array(KeyFacts::answer($one['accepted'] ? $one['behind'] : $one['line'], $one['lang']), $isFirst ? ['not yet'] : ['no', 'not yet'], true);
+    }
+
+    public static function isMoney(Fact $fact, int $coins, string $unit): bool
+    {
+        $is = is_int($fact->value) || is_float($fact->value) ? round($fact->value * 10 ** PageMoney::places($unit)) : null;
+
+        return $is !== null && $is === (float) $coins && ($fact->unit === null || $fact->unit === $unit || Lists::all()->sameMoney($fact->unit, $unit));
+    }
+
+    private static function isTime(Fact $fact, string $time): bool
+    {
+        [$hour, $minute] = array_map(intval(...), explode(':', $time));
+        $is = $hour * 60 + $minute;
+
+        return in_array($fact->kind, ['time', 'number'], true) && array_any([[$fact->kind, $fact->value], ...$fact->also], static fn (array $one): bool => $one[0] === 'time' && is_numeric($one[1]) && ((int) $one[1] === $is || (int) $one[1] % 720 === $is % 720));
+    }
+
+    /**
+     * "12.500": twelve and a half, or twelve thousand five hundred.
+     *
+     * @param  Quoted  $one
+     */
+    private static function isThousandOrPart(array $one): bool
+    {
+        return preg_match('/(?<![\d.,])\p{Nd}{1,3}[.٫]\p{Nd}{3}(?!\p{Nd})/u', $one['quote']) === 1;
+    }
+}

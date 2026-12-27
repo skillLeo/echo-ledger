@@ -45,7 +45,7 @@ final class NavFrame
     private const ROUTES = [
         'library' => ['filament.app.resources.sessions.*', 'filament.app.pages.shared-with-me', 'filament.app.pages.shared-by-me', 'filament.app.pages.shares', 'filament.app.pages.request-links', 'filament.app.pages.submissions',
             'filament.app.pages.recently-deleted', 'filament.app.pages.search', 'filament.app.pages.upload'],
-        'projects' => ['filament.app.resources.clients.*'],
+        'projects' => ['filament.app.resources.clients.*', ...PeoplePages::ROUTES],
         'live' => ['filament.app.pages.live', 'filament.app.pages.live-assist.*'],
         'ask' => ['filament.app.pages.ask'],
         'activity' => ['filament.app.pages.activity'],
@@ -154,7 +154,7 @@ final class NavFrame
                 'activity' => $activity['badge'] ?? null,
                 default => null,
             };
-            $places[] = ['key' => $key, 'label' => (string) $module['label'], 'icon' => (string) $module['icon'], 'url' => $module['url'], 'reason' => $module['reason'] ?? null,
+            $places[] = ['key' => $key, 'label' => (string) $module['label'], 'short' => (string) ($module['short'] ?? $module['label']), 'icon' => (string) $module['icon'], 'url' => $module['url'], 'reason' => $module['reason'] ?? null,
                 'badge' => $badge, 'shortcut' => $i + 1, 'active' => $here === $key,
                 'dot' => $key === 'settings' && self::needsSetup() && self::setupTabs() !== []];
         }

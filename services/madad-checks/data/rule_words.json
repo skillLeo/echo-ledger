@@ -1,0 +1,33 @@
+{
+ "version": 1,
+ "about": "Words that say on which side of a number the value lies. `at_most`: it is the number or less. `at_least`: it is the number or more. With a 'not' in the same part of the sentence each says the other: 'I can't pay more than 3,000'. `before` and `behind` the number. English words count in every language. A word is never written into the code.",
+ "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
+ "at_most": {
+  "before": {
+   "en": ["at most", "up to", "maximum", "max", "less than", "fewer than", "under", "below", "no more than", "not more than", "not over"],
+   "ar": ["كحد أقصى", "بحد أقصى", "لا يزيد عن", "ما يزيد عن", "ما تزيد عن", "أقل من", "تحت", "أقصى شي", "أقصى حد", "لين", "لحد"],
+   "ur": ["زیادہ سے زیادہ"],
+   "ur-Latn": ["zyada se zyada", "ziyada se ziyada"]
+  },
+  "behind": {
+   "en": ["at most", "maximum", "max", "tops", "or less"],
+   "ar": ["كحد أقصى", "بحد أقصى", "أو أقل", "وأقل"],
+   "ur": ["سے کم", "سے نیچے", "تک", "زیادہ سے زیادہ"],
+   "ur-Latn": ["se kam", "se neeche", "tak"]
+  }
+ },
+ "at_least": {
+  "before": {
+   "en": ["at least", "minimum", "min", "starting from", "starting at", "starts at", "starts from", "more than", "over", "above", "not less than", "no less than", "upwards of", "but", "except"],
+   "ar": ["على الأقل", "عالأقل", "كحد أدنى", "بحد أدنى", "لا يقل عن", "ما يقل عن", "ما تقل عن", "أكثر من", "فوق", "يبدأ من", "تبدأ من", "يبدي من", "ابتداء من", "إلا", "غير"],
+   "ur": ["کم از کم", "کم سے کم"],
+   "ur-Latn": ["kam az kam", "kam se kam"]
+  },
+  "behind": {
+   "en": ["at least", "minimum", "or more", "and up", "and above", "upwards"],
+   "ar": ["على الأقل", "عالأقل", "كحد أدنى", "بحد أدنى", "وفوق", "وأكثر", "وطالع", "أو أكثر"],
+   "ur": ["سے زیادہ", "سے اوپر", "سے شروع", "کم از کم", "کے علاوہ"],
+   "ur-Latn": ["se zyada", "se ziyada", "se upar", "se oopar", "se shuru", "ke ilawa"]
+  }
+ }
+}

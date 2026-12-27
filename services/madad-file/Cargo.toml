@@ -1,0 +1,10 @@
+[package]
+name = "madad-file"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Which person's file a call has open. What was made for another one, or for an earlier choice of the same one, cannot be read any more, however late it comes. No network, no clock, no log."
+
+[lib]
+path = "src/lib.rs"

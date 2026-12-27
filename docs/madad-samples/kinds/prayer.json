@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "me-71",
+      "side": "me",
+      "n": 71,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ar",
+      "ears": 2,
+      "heard": {"text": "نتكلم بعد المغرب."},
+      "shown": {"text": "نتكلم بعد المغرب.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "Let's talk after Maghrib.", "state": "settled"},
+      "facts": [
+        {
+          "id": "me-71/f1",
+          "kind": "prayer",
+          "value": "maghrib",
+          "unit": "after",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [6, 16],
+          "in_shown": [6, 16],
+          "in_translation": [11, 24],
+          "sound": [40400, 40900],
+          "readings": [{"value": "maghrib", "unit": "after", "text": "بعد المغرب", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

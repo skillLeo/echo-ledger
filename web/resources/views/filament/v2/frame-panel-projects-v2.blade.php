@@ -68,9 +68,9 @@
             </section>
         @endif
         @if ($panel['projects'] !== [])
-            <section class="v2-pv2-section" aria-label="{{ __('Projects') }}" data-projects-section="projects">
+            <section class="v2-pv2-section" aria-label="{{ \App\Support\PlaceNames::t('name') }}" data-projects-section="projects">
                 <div class="v2-pv2-section-head">
-                    <h3 class="v2-pv2-section-title">{{ __('Projects') }}</h3>
+                    <h3 class="v2-pv2-section-title">{{ \App\Support\PlaceNames::t('name') }}</h3>
                     <div class="v2-pv2-sort" x-data="{ menu: false }" x-on:keydown.escape.stop="menu = false" x-on:click.outside="menu = false">
                         <button type="button" class="v2-icon-btn v2-pv2-sort-btn" aria-haspopup="menu" aria-expanded="false" x-bind:aria-expanded="menu ? 'true' : 'false'"
                             x-on:click="menu = ! menu" aria-label="{{ $sortWords }}" title="{{ $sortWords }}" data-projects-sort>
@@ -87,7 +87,7 @@
                         </div>
                     </div>
                 </div>
-                <ul class="v2-pv2-list" aria-label="{{ __('Projects') }}">
+                <ul class="v2-pv2-list" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                     @foreach ($panel['projects'] as $project)
                         @include('filament.v2.projects-panel-row', ['project' => $project, 'archivedRow' => false])
                     @endforeach

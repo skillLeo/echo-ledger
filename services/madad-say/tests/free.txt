@@ -1,0 +1,152 @@
+# Harmless sentences on the card with the price, written by somebody who had not seen the word lists. A refused one costs little: the
+# ready sentence of the card takes its place. The test counts them, so that a change of the lists that refuses more is seen.
+en|The price for the website is 5,000 riyals, as we agreed on 1 December.
+en|On 1 December we both settled on 5,000 riyals for the website.
+en|What has changed since 1 December?
+en|I heard 4,000 riyals just now; on 1 December it was 5,000 riyals.
+en|Sorry, could you say that number once more?
+en|Thank you for telling me so openly.
+en|Let me check my notes from 1 December.
+en|You said 4,000 riyals, which is 1,000 less than we agreed.
+en|Can you tell me why the figure is different today?
+en|The website is the same, and the price is the same: 5,000 riyals.
+en|My understanding is 5,000 riyals for the website, just as on 1 December.
+en|Did something change on your side since we last spoke?
+en|I didn't catch that, please repeat it.
+en|Thanks, I appreciate you explaining it.
+en|I will look at what we wrote down and come back to you.
+en|So that I understand correctly: you are now saying 4,000 riyals for the website?
+en|We already have an agreement: 5,000 riyals for the website.
+en|That is 1,000 riyals less than on 1 December. What is the reason?
+en|The 5,000 riyals we agreed on 1 December still stands.
+en|Help me understand where the 4,000 riyals comes from.
+en|The line was bad for a second, what was the amount?
+en|Thank you for your time today.
+en|I'll go back to our conversation of 1 December and check.
+en|I'm staying with the 5,000 riyals we agreed.
+en|Is the website you need today different from the one we discussed on 1 December?
+en|One moment please, I am checking the date.
+en|Your words were 4,000 riyals, is that right?
+en|We agreed five thousand riyals for the website, and I am keeping to that.
+en|Has the plan for the website changed since then?
+en|Could you say it again a little slower, please?
+en|I want to be sure I heard you right: 4,000 riyals?
+en|Thanks for being clear with me.
+en|We talked it through on 1 December and agreed 5,000 riyals.
+en|For the website, the agreed price is 5,000 riyals.
+en|What made you go from 5,000 riyals to 4,000 riyals?
+en|I have 5,000 riyals written down for the website, dated 1 December.
+en|That's not the number I have from 1 December.
+en|Please say the last part again, I missed it.
+en|I understand you are saying 1,000 riyals less than before.
+en|Let me read back what we said on 1 December: 5,000 riyals for the website.
+en|I'll check that and let you know.
+en|Thank you, I have noted what you said.
+en|Nothing has changed on my side: the website is 5,000 riyals.
+en|When did the 5,000 riyals become 4,000 riyals for you?
+en|You and I agreed this price on 1 December.
+en|Good to talk to you again, thank you for calling.
+en|I was working from the 5,000 riyals we both agreed to.
+en|What happened between 1 December and today?
+en|Excuse me, was that 4,000 or 5,000 riyals?
+en|Our agreement of 1 December says 5,000 riyals for the website, and that is the price.
+ar|سعر الموقع 5,000 ريال كما اتفقنا في 1 ديسمبر.
+ar|اتفقنا في 1 ديسمبر على 5,000 ريال للموقع.
+ar|وش اللي تغيّر من 1 ديسمبر؟
+ar|ما الذي تغيّر منذ الأول من ديسمبر؟
+ar|ممكن تعيد الرقم مرة ثانية؟
+ar|شكرًا على صراحتك.
+ar|خلني أراجع ملاحظاتي من 1 ديسمبر.
+ar|قلتَ الآن 4,000 ريال، وهذا أقل بـ 1,000 ريال من اتفاقنا.
+ar|ليش الرقم اليوم مختلف عن اللي اتفقنا عليه؟
+ar|الموقع هو نفسه، والسعر هو نفسه: 5,000 ريال.
+ar|المسجّل عندي للموقع 5,000 ريال بتاريخ 1 ديسمبر.
+ar|هل استجدّ شيء من جهتكم بعد 1 ديسمبر؟
+ar|عفوًا، ما سمعتك زين، وش قلت؟
+ar|أشكرك على التوضيح.
+ar|سأرجع إلى ما كتبناه وأتأكد.
+ar|يعني أنت تقول الحين 4,000 ريال للموقع، صح؟
+ar|بيننا اتفاق واضح: 5,000 ريال للموقع الإلكتروني.
+ar|الفرق 1,000 ريال عن اتفاقنا، فما السبب؟
+ar|اتفاقنا في الأول من ديسمبر قائم: 5,000 ريال للموقع.
+ar|فهّمني من وين جا رقم 4,000 ريال.
+ar|انقطع الصوت لحظة، كم كان المبلغ؟
+ar|شكرًا على وقتك اليوم.
+ar|برجع لكلامنا يوم 1 ديسمبر وأتأكد.
+ar|أنا على الاتفاق: 5,000 ريال للموقع.
+ar|هل الموقع المطلوب اليوم غير الذي تحدثنا عنه في 1 ديسمبر؟
+ar|لحظة من فضلك، أتأكد من التاريخ.
+ar|ذكرتَ 4,000 ريال، هل سمعتك بشكل صحيح؟
+ar|اتفقنا على خمسة آلاف ريال للموقع، وأنا ملتزم بهذا الاتفاق.
+ar|هل تغيّرت خطة الموقع عندكم؟
+ar|ممكن تعيد كلامك أبطأ شوي؟
+ar|أبغى أتأكد إني سمعتك صح: 4,000 ريال؟
+ar|الله يعطيك العافية على التوضيح.
+ar|تكلمنا في الموضوع يوم 1 ديسمبر واتفقنا على 5,000 ريال.
+ar|السعر المتفق عليه للموقع هو 5,000 ريال.
+ar|وش خلّاك تنتقل من 5,000 ريال إلى 4,000 ريال؟
+ar|هذا ليس الرقم الذي اتفقنا عليه في 1 ديسمبر.
+ar|لو سمحت أعد الجملة الأخيرة، لم أسمعها جيدًا.
+ar|فهمت كلامك، تقول 4,000 ريال بدل 5,000 ريال.
+ar|دعني أعيد ما قلناه في 1 ديسمبر: 5,000 ريال للموقع.
+ar|بشيّك على الموضوع وأرد عليك.
+ar|وصلت ملاحظتك، شكرًا لك.
+ar|من جهتي ما تغيّر شيء، الموقع بـ 5,000 ريال.
+ar|متى تغيّر الرقم عندكم من 5,000 إلى 4,000 ريال؟
+ar|أنا وأنت اتفقنا على هذا السعر في 1 ديسمبر.
+ar|أهلًا بك، وشكرًا على اتصالك.
+ar|كنتُ أعمل على أساس الـ 5,000 ريال التي اتفقنا عليها.
+ar|وش صار بين 1 ديسمبر واليوم؟
+ar|عفوًا، قلت 4,000 ولا 5,000 ريال؟
+ar|كلامنا يوم 1 ديسمبر كان واضح: الموقع بـ 5,000 ريال.
+ar|سأتحقق من ذلك وأعود إليك.
+ur|ویب سائٹ کی قیمت 5,000 ریال ہے، جیسے ہم نے 1 دسمبر کو طے کیا تھا۔
+ur|یکم دسمبر کو ہم دونوں نے ویب سائٹ کے لیے 5,000 ریال طے کیے تھے۔
+ur|1 دسمبر کے بعد سے کیا بدلا ہے؟
+ur|معاف کیجیے، رقم ایک بار پھر بتا دیں۔
+ur|آپ نے کھل کر بات کی، اس کا شکریہ۔
+ur|میں 1 دسمبر والے اپنے نوٹس دیکھ لیتا ہوں۔
+ur|آپ نے ابھی 4,000 ریال کہا، یہ طے شدہ رقم سے 1,000 کم ہے۔
+ur|آج رقم الگ کیوں ہے، ذرا سمجھا دیں۔
+ur|ویب سائٹ وہی ہے اور قیمت بھی وہی ہے، 5,000 ریال۔
+ur|میرے پاس ویب سائٹ کے لیے 5,000 ریال لکھے ہیں، تاریخ 1 دسمبر۔
+ur|کیا آپ کی طرف سے کوئی نئی بات ہوئی ہے؟
+ur|آواز کٹ گئی تھی، دوبارہ کہیے گا۔
+ur|بتانے کا بہت شکریہ۔
+ur|جو ہم نے لکھا تھا، میں وہ دیکھ کر بتاتا ہوں۔
+ur|یعنی آپ اب ویب سائٹ کے 4,000 ریال کہہ رہے ہیں، میں ٹھیک سمجھا؟
+ur|ہمارے درمیان بات صاف ہے: ویب سائٹ کے 5,000 ریال۔
+ur|1,000 ریال کا فرق آ رہا ہے، اس کی وجہ کیا ہے؟
+ur|یکم دسمبر والی بات قائم ہے، ویب سائٹ کے 5,000 ریال۔
+ur|یہ 4,000 ریال کا عدد کہاں سے آیا؟
+ur|لائن میں شور تھا، آپ نے کتنی رقم کہی؟
+ur|آج وقت دینے کا شکریہ۔
+ur|میں 1 دسمبر کی گفتگو دوبارہ دیکھ لوں گی۔
+ur|میں اسی 5,000 ریال پر ہوں جو ہم نے طے کیے تھے۔
+ur|کیا آج والی ویب سائٹ اُس سے مختلف ہے جس پر 1 دسمبر کو بات ہوئی تھی؟
+ur|ایک منٹ دیجیے، میں تاریخ دیکھ رہی ہوں۔
+ur|آپ نے 4,000 ریال ہی کہا نا؟
+ur|ویب سائٹ کے پانچ ہزار ریال طے ہوئے تھے اور میں اسی پر قائم ہوں۔
+ur|کیا ویب سائٹ کا منصوبہ بدل گیا ہے؟
+ur|ذرا آہستہ سے دوبارہ بتا دیجیے۔
+ur|میں تسلی کرنا چاہتا ہوں کہ میں نے صحیح سنا: 4,000 ریال؟
+ur|صاف بات کرنے کا شکریہ۔
+ur|ہم نے 1 دسمبر کو تفصیل سے بات کی تھی اور 5,000 ریال پر اتفاق ہوا تھا۔
+ur|ویب سائٹ کی طے شدہ قیمت 5,000 ریال ہے۔
+ur|5,000 ریال سے 4,000 ریال پر بات کیسے آ گئی؟
+ur|1 دسمبر کو تو یہ رقم نہیں تھی۔
+ur|آخری جملہ پھر سے کہہ دیں، مجھ سے رہ گیا۔
+ur|میں آپ کی بات سمجھ گیا، آپ پہلے سے 1,000 ریال کم کہہ رہے ہیں۔
+ur|میں وہی دہرا دوں جو 1 دسمبر کو طے ہوا: ویب سائٹ کے 5,000 ریال۔
+ur|میں چیک کر کے آپ کو بتاتا ہوں۔
+ur|آپ کی بات نوٹ کر لی ہے، شکریہ۔
+ur|میری طرف سے کچھ نہیں بدلا، ویب سائٹ 5,000 ریال کی ہے۔
+ur|آپ کے ہاں رقم کب بدلی؟
+ur|یہ قیمت آپ نے اور میں نے مل کر 1 دسمبر کو طے کی تھی۔
+ur|فون کرنے کا شکریہ، آپ سے بات کر کے اچھا لگا۔
+ur|میں 5,000 ریال کے حساب سے چل رہا ہوں، جیسا طے ہوا تھا۔
+ur|1 دسمبر سے آج تک ایسا کیا ہوا؟
+ur|معذرت، آپ نے 4,000 کہا یا 5,000 ریال؟
+ur|ہمارا اتفاق 1 دسمبر کو 5,000 ریال پر ہوا تھا، ویب سائٹ کی قیمت یہی ہے۔
+ur|مجھے سمجھنا ہے کہ رقم 4,000 ریال کیسے ہوئی۔
+ur|میں اپنا ریکارڈ دیکھ رہا ہوں، ایک لمحہ۔

@@ -49,7 +49,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved name that AssemblyAI closed is read as the one that answers for it, `App\Stt\EngineNames`), `disfluencies: false`, `keyterms_prompt`. On Auto, a recording that is expected to be in Urdu goes to `universal-2` alone, because `assemblyai-stt-3-7` writes Urdu it was not told about in Hindi letters and the recording would be run, and paid for, twice. Its live captions decide, without them most of the last five recordings of its project, else of its person (`App\Stt\UrduExpected`); the language stays Auto. |
 | Completion | Webhook with a per-transcript HMAC token header; `stt:reconcile` polls if a webhook is missed. |
 | Keyterms | Final: up to 100 terms (≤ 50 characters, ≤ 6 words each). Live: up to 100 terms (≤ 50 characters), sent right after the session starts. |
-| Region | `assemblyai.region`: `us` or `eu`. The EU endpoint is excluded from model training by AssemblyAI's policy. |
+| Region | `assemblyai.region`: `us` or `eu`, for live and finished sound alike. A job that the European server took is stored as `eu_<their id>`, so its result, callback and deletion go there whatever the setting says later; an id without it is in the United States. When Europe gives no answer the next engine takes over, never the US server. AssemblyAI does not train on files sent to its European servers; its page does not say the same of live sound. |
 | Provider-side data | The server deletes each transcript after storing it (`DELETE /v2/transcript/{id}`), which also deletes the uploaded audio immediately. Without deletion: uploads expire after 24–48 h, transcripts after 30 days. Streaming has zero data retention when you opt out of model training (paid plans). |
 
 ### ElevenLabs Scribe
@@ -58,6 +58,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Live captions | Never: ElevenLabs keeps live sessions and has no call that deletes them. A stored `provider.live_captions` or `provider.dictation` of `elevenlabs` counts as AssemblyAI. |
 | Final transcript | `scribe_v2` batch (`elevenlabs.model_id`) with `use_multi_channel=true`, `diarize=false`, keyterms, and webhook delivery (`webhook_id` + metadata). |
+| Comparison runs | **Compare engines** and the Accuracy Lab can also run `scribe_v3` by name. New recordings run the model on Settings. |
 | Completion | Webhook verified with `elevenlabs-signature: t=…,v0=…` (HMAC-SHA256, 30-minute tolerance); `stt:reconcile` as fallback (ElevenLabs delivers STT webhooks once). |
 | Keyterms | Up to 1,000 terms (< 50 characters, ≤ 5 words). |
 | Provider-side data | The server deletes each transcript after storing it. ElevenLabs keeps deleted items in backups for up to 30 days; zero-retention mode is Enterprise-only. |
@@ -68,6 +69,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 |---|---|
 | Final transcript | Fast transcription, synchronous, one request per channel (WAV/FLAC, word timestamps, profanity filter off, keyterms as a phrase list). With `azure.model = standard`, a single stereo request with `channels: [0, 1]` is used instead. |
 | Settings | `azure.endpoint` (resource endpoint for fast transcription), `azure.region` (for live tokens), `azure.model` (`MAI-Transcribe-2` or `standard`). |
+| Comparison runs | **Compare engines** and the Accuracy Lab can also run `MAI-Transcribe-2` or `MAI-Transcribe-2.5` by name, whatever `azure.model` is. A stereo recording needs a WAV or one file per side for that. |
 | Live captions | The server can mint 10-minute Azure STS tokens, but the desktop and Android clients don't stream to Azure today. Use AssemblyAI for live captions and dictation. |
 | Provider-side data | Microsoft does not retain fast-transcription data, so there is nothing to delete remotely. |
 
@@ -113,19 +115,26 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 `[unclear: wrong script, re-transcribe]`, never as Hindi.
 
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
-Urdu, Arabic, Other (the More languages) and, optionally, Auto, tried in order. An engine without a key, or one that
-does not support the language, is skipped; the transcript records which engine was used and which one was wanted
-(`meta.route`). Defaults until the Accuracy Lab says otherwise:
+Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
+the language, or one the person's plan leaves out is skipped (ElevenLabs and Gemini need premium engines; for Arabic
+every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default); the
+transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
+the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
+console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest
+first, Arabic on the engine that is best on Gulf Arabic); a test keeps this table equal to the code. A list saved in
+Settings wins over its default, language by language, so the server's own order is the one that setting shows.
 
 | Language | 1st | 2nd | 3rd | 4th |
 |---|---|---|---|---|
-| English | AssemblyAI (Universal-3.5 Pro) | Groq Whisper large-v3 | ElevenLabs Scribe v2 | Soniox |
+| English | Groq Whisper large-v3 | Soniox | AssemblyAI (Universal-3.5 Pro) | ElevenLabs Scribe v2 |
 | Urdu | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI (Universal-2) |
-| Arabic | ElevenLabs Scribe v2 | Soniox | Groq Whisper large-v3 | AssemblyAI |
-| Other | ElevenLabs Scribe v2 | Soniox | Groq Whisper large-v3 | AssemblyAI |
+| Arabic | ElevenLabs Scribe v2 | Groq Whisper large-v3 | Soniox | AssemblyAI |
+| Other | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI |
+| Auto | Groq Whisper large-v3 | Soniox | AssemblyAI | ElevenLabs Scribe v2 |
 
-Auto with no Auto list keeps the provider chosen when the recording was created. Azure MAI and Parakeet are offered
-for English only.
+Auto has its own list: Whisper finds each side's language over the whole side (`App\Stt\ChannelLanguage`), and a
+language whose own list starts with another engine is then run there. Azure MAI and Parakeet are offered for English
+only; Gemini is in no default list until the Accuracy Lab picks it.
 
 | Choice | AssemblyAI | ElevenLabs Scribe | Soniox | Groq Whisper |
 |---|---|---|---|---|
@@ -159,9 +168,14 @@ engine for the language).
 and Latin text is lower-cased, so English loanwords in Urdu speech are found. Highlights still mark the original text.
 
 **Compare engines (console).** On a recording: **⋯ → Compare engines**, a language and up to three engines. Each run
-is kept as a comparison run (never searched or shared). **Engine results** lists them side by side with the cost per
-run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
-one becomes the second version).
+is kept as a comparison run (never searched or shared). **Engine results** lists them side by side with the cost and,
+for a recording with an Accuracy Lab reference, the score of each run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
+one becomes the second version). A run of a model that new recordings do not use says so in place of **Make default**.
+Two versions of one engine, such as Scribe v2 and Scribe v3, can be picked together: they run one after the other, and both
+results stay. A new run of the same version replaces its earlier one on that recording; an engine as set on Settings and
+the same model by its name are one version. A version that is at its engine is not started again until it has ended, so one
+result is never paid twice. A run is shown and scored with the words its engine wrote. The vocabulary's replacements are
+applied when it becomes the transcript. Finished runs are in the person's **Export my data**.
 
 ## Vocabulary
 

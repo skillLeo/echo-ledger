@@ -218,7 +218,7 @@ fn opus_tags() -> Vec<u8> {
     tags
 }
 
-/// A stream serial number from the file's name: any value works, this one is just stable for the same name.
+/// A stream serial number from the file's whole path: any value works, this one is just stable for the same place.
 fn serial_for(path: &Path) -> u32 {
     let name = path.to_string_lossy();
     name.bytes().fold(0x811c_9dc5u32, |hash, b| (hash ^ u32::from(b)).wrapping_mul(0x0100_0193))

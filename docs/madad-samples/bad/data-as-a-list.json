@@ -1,0 +1,8 @@
+{
+  "wrong": "data: an empty object is {}, not []",
+  "v": 1,
+  "command": "agreed.read_back",
+  "command_id": "k-91",
+  "call": "c_7f3k",
+  "data": []
+}

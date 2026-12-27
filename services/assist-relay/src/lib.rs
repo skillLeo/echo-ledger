@@ -6,11 +6,13 @@
 pub mod auth;
 pub mod background;
 pub mod budget;
+pub mod checks;
 pub mod config;
 pub mod context;
 pub mod domain;
 pub mod error_reports;
 pub mod eval;
+pub mod hearing;
 pub mod internal;
 pub mod latency;
 pub mod logging;
@@ -37,6 +39,7 @@ use std::time::Duration;
 
 use auth::TokenVerifier;
 use config::{RelayConfig, Secret, Shared};
+use hearing::Calls;
 use internal::ReportSink;
 use pack::Pack;
 use provider::Providers;
@@ -71,7 +74,7 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 /// Builds the shared state of a relay.
 pub fn app_state(parts: Parts) -> AppState {
-    let verifier = Arc::new(TokenVerifier::new(parts.secrets, parts.issuer));
+    let verifier = Arc::new(TokenVerifier::new(parts.secrets, parts.issuer.clone()));
     let deps = SessionDeps {
         config: parts.config.clone(),
         pack: Arc::new(Shared::new(parts.pack)),
@@ -81,6 +84,7 @@ pub fn app_state(parts: Parts) -> AppState {
         verifier: verifier.clone(),
         latency: Arc::default(),
     };
+    let calls = Calls::new(parts.config.clone(), parts.issuer, hearing::ears::engines(&deps));
     AppState {
         registry: Registry::new(deps),
         verifier,
@@ -88,6 +92,7 @@ pub fn app_state(parts: Parts) -> AppState {
         telemetry: parts.telemetry,
         connections: Arc::default(),
         awaiting_auth: Arc::default(),
+        calls,
     }
 }
 

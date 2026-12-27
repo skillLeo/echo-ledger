@@ -1,0 +1,16 @@
+{"id": "short-ur-1", "order": 214, "source": "call", "recording": "two_channels", "language": "ur", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["پرنٹر", "printer"]}, "answer": {"names": ["قیمت", "صحیح قیمت", "price"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "پرنٹر کتنے کا ہے؟"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "پرنٹر 1200 ریال کا ہے۔ سوری، 1200 نہیں، شاید 1000 ریال، مجھے دیکھنا پڑے گا۔"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "ذرا دیکھ کر بتائیں۔"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "میں کل آپ کو صحیح قیمت بھیج دوں گا۔"},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "شکریہ۔"}
+ ],
+ "facts": [
+  {"id": "send", "topic": "answer", "kind": "promise", "value": {"kind": "day", "value": "tomorrow"}, "status": "said", "n": 4, "quote": "میں کل آپ کو صحیح قیمت بھیج دوں گا", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 2, "quote": "1200 ریال", "why": "He takes it back."},
+  {"id": "t2", "reason": "maybe", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "n": 2, "quote": "1000 ریال", "why": "Only maybe."}
+ ]
+}

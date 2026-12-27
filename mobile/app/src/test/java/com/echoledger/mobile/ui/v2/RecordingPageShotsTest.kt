@@ -46,6 +46,7 @@ import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.SessionMarkerDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.ui.ScaffoldBody
 import com.echoledger.mobile.ui.v2.library.RecordingHead
 import com.echoledger.mobile.ui.v2.library.TranscriptState
@@ -131,6 +132,8 @@ class RecordingPageShotsTest {
         )
     }
 
+    private var tools by mutableStateOf(TranscriptTools(available = listOf("roman", "urdu"), onFind = {}))
+
     private fun page(frame: @Composable (@Composable () -> Unit) -> Unit = { it() }) = compose.setContent {
         val base = LocalContext.current
         val config = LocalConfiguration.current
@@ -162,7 +165,7 @@ class RecordingPageShotsTest {
         onCopy = {},
         onMore = {},
         onRename = {},
-        tools = TranscriptTools(available = listOf("roman", "urdu"), onFind = {}),
+        tools = tools,
         head = RecordingHead(
             device = "Galaxy S25 Ultra",
             bookmarks = listOf(SessionMarkerDto("m1", 83_000, "Price")),
@@ -199,6 +202,35 @@ class RecordingPageShotsTest {
         each("scrolled") {
             compose.onNode(hasScrollToIndexAction()).performScrollToIndex(12)
         }
+    }
+
+    /** The English view with three lines to check: an amount with the words said, one the translation added, a date. */
+    @Test
+    fun aTranslationToCheck() {
+        val english = segments.indices.map { i ->
+            when (i) {
+                0 -> "The price is 50,000 rupees"
+                1 -> "The budget is 50,000 riyals"
+                2 -> "Yes, 20 of them, on the 5th"
+                else -> "Yes, the same price."
+            }
+        }
+        tools = TranscriptTools(
+            available = listOf("roman", "english"),
+            showAs = com.echoledger.mobile.ui.ShowAs.ENGLISH,
+            onFind = {},
+            shown = english,
+            checks = mapOf(
+                0 to listOf(ViewCheckDto("amount", "پندرہ ہزار روپے", "50,000 rupees", listOf(13, 26))),
+                1 to listOf(ViewCheckDto("amount", "خمستعش ألف ريال", "50,000 riyals", listOf(14, 27))),
+                2 to listOf(ViewCheckDto("number", null, "20", listOf(5, 7)), ViewCheckDto("date", "پندرہ تاریخ", "5th", listOf(24, 27)))
+            )
+        )
+        page()
+        each("check") {
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        }
+        compose.onNode(hasText("The price is 50,000 rupees", substring = true)).assertExists()
     }
 
     /**

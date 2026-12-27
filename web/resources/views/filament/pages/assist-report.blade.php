@@ -21,6 +21,7 @@
         'budget' => __("This month's allowance was used up, so the AI did not write the summary, the better answers or the email."),
         'not_set_up' => __('The AI is not set up on the server, so this report has no summary, better answers or email.'),
         'unavailable' => __('The AI could not write its part of this report. The rest is below.'),
+        \App\Services\Usage\AiRest::REASON => __(\App\Services\Usage\AiRest::REPORT),
         'nothing_said' => __('Nothing you said was heard, so there is nothing to coach.'),
         default => null,
     };
@@ -235,12 +236,23 @@
             @if (is_array($r['follow_up_email'] ?? null) && ! is_array($r['follow_up'] ?? null))
                 @php($copyEmail = '{ text: '.\Illuminate\Support\Js::from($r['follow_up_email']['subject']."\n\n".$r['follow_up_email']['body']).', copied: '.\Illuminate\Support\Js::from(__('Copied')).' }')
                 <x-filament::section :heading="__('Follow-up email')">
+                    @if (($r['follow_up_email']['left_out'] ?? []) !== [])
+                        <p style="{{ $muted }}margin:0 0 .75rem" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
+                            @foreach ($r['follow_up_email']['left_out'] as $sentence)<bdi>“{{ $sentence }}”</bdi>@if (! $loop->last), @endif @endforeach</p>
+                    @endif
                     <p style="margin:0 0 .5rem;font-weight:600" dir="auto">{{ $r['follow_up_email']['subject'] }}</p>
                     <p style="margin:0;white-space:pre-line" dir="auto">{{ $r['follow_up_email']['body'] }}</p>
                     <div style="margin-top:.75rem">
                         <x-filament::button color="gray" size="sm" icon="heroicon-o-clipboard" :x-data="$copyEmail"
                             x-on:click="window.navigator.clipboard.writeText(text); $tooltip(copied, { timeout: 1500 })">{{ __('Copy email') }}</x-filament::button>
                     </div>
+                </x-filament::section>
+            @endif
+
+            @if (($r['email_left_out'] ?? []) !== [] && ! is_array($r['follow_up'] ?? null))
+                <x-filament::section :heading="__('Follow-up email')">
+                    <p style="{{ $muted }}margin:0" data-assist-left-out>{{ __('Left out, because nobody said this in the call:') }}
+                        @foreach ($r['email_left_out'] as $sentence)<bdi>“{{ $sentence }}”</bdi>@if (! $loop->last), @endif @endforeach</p>
                 </x-filament::section>
             @endif
 

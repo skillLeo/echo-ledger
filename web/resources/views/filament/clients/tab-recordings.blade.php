@@ -1,5 +1,9 @@
 {{-- The project's subfolders, then its recordings (search and sort since v1.5), as Library rows. --}}
 <div style="display: flex; flex-direction: column; gap: var(--space-4); max-width: 880px">
+    @if (\App\Livewire\Madad\OldCalls::shownFor($client))
+        {{-- What reading its earlier calls costs, how far it is, and which voice is the person's (MM-15c). --}}
+        @livewire(\App\Livewire\Madad\OldCalls::class, ['clientId' => (string) $client->id], key('old-calls-'.$client->id))
+    @endif
     @if ($subfolders->isNotEmpty())
         <section aria-label="{{ __('Subfolders') }}">
             <h3 class="el-card-title" style="margin-bottom: var(--space-2)">{{ __('Subfolders') }}</h3>

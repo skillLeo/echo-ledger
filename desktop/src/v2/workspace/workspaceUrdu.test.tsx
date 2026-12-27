@@ -98,7 +98,7 @@ const KEPT = [
   "Qureshi Textiles", "March order", "Payment terms for the March shipment", "Cutting schedule", "Proforma March.pdf", "House rules", "Scan.docx",
   "Ship 40,000 metres of cotton lawn in March.", "Packing done by 21 March", "40% advance", "40% in advance, the balance against the bill of lading",
   "Which bank opens the LC?", "Delivery moved to the 25th", "Qureshi", "Ayesha Siddiqui", "ayesha@qureshitextiles.pk", "Ana Siddiqui",
-  "ana@qureshitextiles.pk", "sara@acme.pk", "bilal@qureshitextiles.pk", "EchoLedger", "Zoom", "PDF", "Word", "Markdown", "MB", "Pro",
+  "ana@qureshitextiles.pk", "sara@acme.pk", "bilal@qureshitextiles.pk", "EchoLedger", "Zoom", "PDF", "Word", "Excel", "Markdown", "MB", "Pro",
   ...WRITTEN_TEXTS,
 ].sort((a, b) => b.length - a.length);
 /**
@@ -321,7 +321,7 @@ describe("a project's page in Urdu", () => {
     await urdu();
     await show();
     await openTab("فائلیں");
-    expect(screen.getByTestId("file-drop").textContent).toBe("یہاں PDF، Word، ٹیکسٹ یا Markdown فائلیں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔");
+    expect(screen.getByTestId("file-drop").textContent).toBe("یہاں PDF، Word، Excel، ٹیکسٹ یا Markdown فائلیں یا تصویریں چھوڑیں۔ EchoLedger انہیں بریف اور پوچھیں کے لیے پڑھتا ہے۔");
     expect(screen.getByRole("button", { name: "فائلیں شامل کریں" })).toBeInTheDocument();
     const files = screen.getByRole("list", { name: "فائلیں" });
     expect(within(files).getAllByRole("listitem").map((r) => r.querySelector(".el-row__meta")?.textContent))

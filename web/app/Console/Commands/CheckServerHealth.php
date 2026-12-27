@@ -9,6 +9,7 @@ use App\Mail\ServerHealthMail;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\Documents\PdfTool;
+use App\Services\Documents\PopplerTool;
 use App\Services\Health\ServerHealth;
 use Illuminate\Console\Command;
 use Illuminate\Mail\Mailable;
@@ -56,6 +57,13 @@ final class CheckServerHealth extends Command
             $this->info('PDF reader (qpdf): '.$qpdf.'.');
         } else {
             $this->warn('PDF reader (qpdf): not found. Get ready refuses PDFs until ASSIST_QPDF_BINARY points to qpdf.');
+        }
+        // A project's PDFs are read page by page with poppler (MADAD_POPPLER_DIR); without it as before.
+        $poppler = app(PopplerTool::class);
+        if ($poppler->available()) {
+            $this->info('PDF text (pdftotext): '.$poppler->version().'.');
+        } else {
+            $this->warn('PDF text (pdftotext): '.$poppler->trouble().'. PDFs are not read page by page until MADAD_POPPLER_DIR points to the programs of deploy/poppler.');
         }
 
         $web = $this->option('web') ? $this->askWeb() : null;

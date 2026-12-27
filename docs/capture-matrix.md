@@ -10,6 +10,7 @@ line each window says, and the manual checks for the device slot, with their res
 |---|---|---|---|
 | Live Assist card | Private | Private | on the card (its header) |
 | Captions | Private | Private | on the captions (their header) |
+| Call window and its small bar (`md_window`) | Private | Private | on the call window (one toggle for both, not the captions') |
 | Recording controls (the pill) | **Private (new)** | **Private (new)** | **on the pill (a small lock, new)** |
 | Main window | **Private (new)** | Visible | **the title row, next to the avatar (new)** |
 | After-call card | Visible | Visible | none |
@@ -153,6 +154,7 @@ else shows, in screen shares and in the person's own screenshots and screen reco
 | Tray and menu-bar menus, tooltips, the input indicator (windows the system makes for EchoLedger) | **shown** | nothing | read-only | not affected |
 | Captions | **hidden** | only its own window: "Show in screen shares" on the captions, until they close (never kept, never by a setting) | none | `WDA_EXCLUDEFROMCAPTURE` (a black box at least on Windows before 2004) |
 | Live Assist card | **hidden** | only its own window: "Show in screen shares" on the card, until it closes (never kept, never by a setting) | none | `WDA_EXCLUDEFROMCAPTURE` (a black box at least on Windows before 2004) |
+| Call window and its small bar (`md_window`) | **hidden** | only its own window: its switch in the call window, for both, until they close (never kept, never by a setting; the captions' switch never shows them) | none | `WDA_EXCLUDEFROMCAPTURE`; before Windows 2004 a black box, and a closed call window is taken away so that it leaves none |
 | Live Translate | **hidden** | Settings › Screen-share privacy › Live Translate (`hideFromSharing`), and "Show Live Translate for 10 min" | none | `WDA_EXCLUDEFROMCAPTURE` |
 | Share Check test window and test card | hidden | nothing (they measure the flag) | none | `WDA_EXCLUDEFROMCAPTURE` |
 | Share Check green control | shown | nothing | read-only | `WDA_NONE` |

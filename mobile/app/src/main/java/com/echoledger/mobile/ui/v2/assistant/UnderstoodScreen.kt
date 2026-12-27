@@ -105,7 +105,13 @@ internal fun ColumnScope.Understood(
         return
     }
     if (state == ReadyState.Failed || result == null) {
-        val line = stringResource(if (build?.error == "budget_exhausted") R.string.ca_err_budget_prep else R.string.ca_err_prep_failed)
+        val line = stringResource(
+            when (build?.error) {
+                "budget_exhausted" -> R.string.ca_err_budget_prep
+                "turned_off" -> R.string.ca_err_paused
+                else -> R.string.ca_err_prep_failed
+            }
+        )
         EchoCard(Modifier.testTag(FAILED_TAG)) {
             Text(
                 line,

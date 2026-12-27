@@ -80,6 +80,12 @@ final class CredentialVault
         unset($this->memo[$provider.'.'.$key]);
     }
 
+    /** Reads every key again from the table: a job that runs for minutes must see one that somebody else took away. */
+    public function flush(): void
+    {
+        $this->memo = [];
+    }
+
     /** Human status without revealing the secret, e.g. "Stored · ends …a1b2 · updated 2 hours ago". */
     public function describe(string $provider, string $key): string
     {

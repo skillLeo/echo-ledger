@@ -1,0 +1,8 @@
+{
+  "wrong": "data: the day our user takes",
+  "v": 1,
+  "command": "card.day",
+  "command_id": "k-95",
+  "call": "c_7f3k",
+  "data": {"card_id": "card-9"}
+}

@@ -141,7 +141,7 @@ final class TranscriptNormalizer
     }
 
     /**
-     * Cross-channel echoes, the same rule as the desktop app's (stt/echo.rs). On a call through the
+     * Cross-channel echoes, the same rule as the desktop app's (services/madad-ear, echo.rs). On a call through the
      * computer's speakers the microphone hears the other person too, so one sentence can come back as "Me" as well as
      * "Client"; the other way round, the other person's speaker can play your voice back into their call.
      *

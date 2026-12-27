@@ -21,6 +21,16 @@
         "$type": "color",
         "$value": "{color.ink.875}",
         "$description": "Side panels: the sidebar and the player bar"
+      },
+      "call": {
+        "$type": "color",
+        "$value": "{color.ink.900}",
+        "$description": "The call window: behind our user's own captions"
+      },
+      "call-raised": {
+        "$type": "color",
+        "$value": "{color.ink.875}",
+        "$description": "The call window: behind the other person's captions, in both themes the lighter of the two"
       }
     },
     "border": {
@@ -351,7 +361,6 @@
       "$description": "Label colours: text on fill reaches 4.5:1, the dot 3:1 on every background."
     },
     "avatar": {
-      "$description": "DES-08: the initials circle's 8 colours, 0-7 in the order the server stores (avatar_color, BE-06), each with white text at 4.5:1 or more in light and dark. The plan's indigo (2) and purple (3) are cyan and olive here: the accent and avatar rule bans purple, indigo and violet (hue 225-300).",
       "0": {
         "$type": "color",
         "$value": "#0F766E",
@@ -392,6 +401,7 @@
         "$value": "#475569",
         "$description": "slate"
       },
+      "$description": "DES-08: the initials circle's 8 colours, 0-7 in the order the server stores (avatar_color, BE-06), each with white text at 4.5:1 or more in light and dark. The plan's indigo (2) and purple (3) are cyan and olive here: the accent and avatar rule bans purple, indigo and violet (hue 225-300).",
       "text": {
         "$type": "color",
         "$value": "#FFFFFF",
@@ -476,6 +486,29 @@
         "$type": "color",
         "$value": "#FF8A80",
         "$description": "Stop and delete, a problem line"
+      }
+    },
+    "call": {
+      "$description": "The call window's cards: the line around a card, in the colour of what it says (heard well but different from the deal, not sure what was heard, both agreed)",
+      "line-warn": {
+        "$type": "color",
+        "$value": "#FDB02261",
+        "$description": "Around a card about something different from the deal"
+      },
+      "line-doubt": {
+        "$type": "color",
+        "$value": "#F9706666",
+        "$description": "Around a card about a word not heard clearly"
+      },
+      "line-agreed": {
+        "$type": "color",
+        "$value": "#4ADE8052",
+        "$description": "Around the card both sides said yes to"
+      },
+      "word-changed": {
+        "$type": "color",
+        "$value": "#252528",
+        "$description": "Behind a word that changed once after Listen again. Solid: where a number and its unit overlap, no seam shows"
       }
     }
   }

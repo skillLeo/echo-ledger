@@ -6,17 +6,23 @@
 
 pub mod captions;
 pub mod catch_up;
-pub mod echo;
+pub mod ear_clock;
 pub mod handover;
+pub mod heard;
+pub mod kept;
 pub mod latency;
 pub mod one_stream;
 pub mod practice_mic;
 pub mod protocol;
+pub mod resume;
 pub mod seam;
 pub mod shared;
-pub mod sound_time;
+pub mod sounds;
 pub mod stream;
 pub mod terms;
+
+/// The parts of the first ear that need nothing of this computer.
+pub use madad_ear::{cut, echo};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +33,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
+use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
@@ -191,7 +198,7 @@ impl RunUsage {
         let so_far: Vec<SessionUsage> = self
             .sockets
             .iter()
-            .map(|(clock, used)| used.unwrap_or(SessionUsage { open_ms: clock.open_ms().unwrap_or(0), provider_session_s: None }))
+            .map(|(clock, used)| used.unwrap_or(SessionUsage { open_ms: clock.open_ms().unwrap_or(0), provider_session_s: None, ..SessionUsage::default() }))
             .collect();
         if !so_far.iter().any(SessionUsage::opened) {
             return None;
@@ -225,8 +232,8 @@ fn spawn_checkpoints(run: Arc<Mutex<RunUsage>>, sink: UsageSink) {
 }
 
 struct Live {
-    /// The runs of its chain still listed: the one hearing, and during a hand-over the next one (`handover`). A stop
-    /// stops them all.
+    /// The runs of its chain still listed: the one hearing, during a hand-over the next one (`handover`), and one that handed
+    /// over until it has ended. A stop stops them all.
     runs: Vec<Arc<handover::Run>>,
     provider: Option<String>,
     /// The one stream's run this is (`shared::SharedStream`); 0 for dictation.
@@ -234,9 +241,17 @@ struct Live {
     /// Its sockets still open, every run of the chain's, to wait for its own last turns ([`Closing`]).
     open: Arc<RunOpen>,
     chain: Arc<handover::Chain>,
+    /// How its runs are asked for, and the sign-in of its first token: another language opens the next one at once.
+    spec: RunSpec,
+    sign_in: crate::owner::SignIn,
 }
 
 impl Live {
+    /// The run of its chain that hears now (none: it has not started yet, or it broke and the stream opens another).
+    fn hearing(&self) -> Option<Arc<handover::Run>> {
+        self.runs.iter().find(|run| self.chain.is_current(run.serial) && run.hears()).cloned()
+    }
+
     /// Asks every socket of every listed run to terminate (they flush their final turn first).
     fn stop(self) {
         for run in self.runs {
@@ -286,6 +301,39 @@ struct Granted {
     /// The sign-in the token was asked for in, read with the API client that asked ([`crate::AppState::api_signed_in`]):
     /// the run's every report is its account's, whoever is signed in when it is sent.
     sign_in: crate::owner::SignIn,
+    /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
+    translated: bool,
+}
+
+impl Granted {
+    /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
+    fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false }
+    }
+
+    /// Whether every one of `channels` has a stream this app can open.
+    fn hears(&self, channels: &[Channel]) -> bool {
+        channels.iter().all(|channel| self.grants.iter().any(|(granted, grant)| granted == channel && stream::Protocol::from_grant(grant).is_some()))
+    }
+}
+
+/// How long a call's translated streams are waited for: captions then start without a translation.
+const TRANSLATED_WAIT: Duration = Duration::from_secs(5);
+
+/// The answer of `asked` when it comes within `limit`. None: it didn't, and what it still brings goes to `late`.
+pub async fn in_time<T: Send + 'static>(asked: impl Future<Output = AppResult<T>> + Send + 'static, limit: Duration, late: impl FnOnce(T) + Send + 'static) -> Option<AppResult<T>> {
+    let mut asked = tauri::async_runtime::spawn(asked);
+    match tokio::time::timeout(limit, &mut asked).await {
+        Ok(answer) => answer.ok(),
+        Err(_) => {
+            tauri::async_runtime::spawn(async move {
+                if let Ok(Ok(answer)) = asked.await {
+                    late(answer);
+                }
+            });
+            None
+        }
+    }
 }
 
 /// Whether a token asked for in sign-in `asked` may start its run with `now` the sign-in here (pure): only on a positive
@@ -342,7 +390,18 @@ pub struct LiveCaptions {
     idle: Arc<Notify>,
     /// A Call Assistant session's names for the recording's captions (V23-32): its live captions sockets listen.
     pub terms: Arc<terms::AssistTerms>,
+    /// The call whose sound is kept while its stream is opened again (`kept`; none with its flags off).
+    kept: Mutex<Option<KeptCall>>,
 }
+
+/// A call's kept sound, and the senders the capture gives it to for the whole recording.
+struct KeptCall {
+    kept: Arc<kept::Kept>,
+    inputs: [UnboundedSender<Vec<u8>>; 2],
+}
+
+/// How long a stream that is opened again waits for the last words of the one before: they say where its sound starts.
+const LAST_WORDS: Duration = Duration::from_millis(3_500);
 
 /// What every run of one start shares (a recording's captions, a dictation, a practice), so a run can open the next
 /// one itself before its grant runs out (API 2.0.0-by, `handover`): how it hears and where its words go, and what its
@@ -367,6 +426,13 @@ struct RunSpec {
     running: Arc<AtomicUsize>,
     idle: Arc<Notify>,
     terms: Arc<terms::AssistTerms>,
+    /// The call's record hears the recording's words (`heard`; none with its flags off, and for anything but a
+    /// recording's captions).
+    heard: Option<heard::Recording>,
+    /// Its sound, kept while no stream hears it (only with `heard`).
+    kept: Option<Arc<kept::Kept>>,
+    /// Another language was picked: this one run is translated as these say. The call itself says so only once it hears.
+    anew: Option<heard::Languages>,
 }
 
 impl RunSpec {
@@ -376,9 +442,66 @@ impl RunSpec {
         listens_for_terms(&self.use_case).then(|| self.terms.listen(self.session_id.as_deref()))
     }
 
-    /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9).
+    /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9). A call that is translated asks for its
+    /// translated streams first.
     async fn grants(&self, fallback: bool) -> AppResult<Granted> {
-        grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+        if !fallback && let Some(granted) = self.translated_grants().await {
+            return granted;
+        }
+        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+    }
+
+    /// Who the recorded call is with, asked for anew for every stream: another person can be picked at any time.
+    fn person(&self) -> Option<String> {
+        let recording = self.record_turns.as_deref().filter(|_| self.use_case == "live_captions")?;
+        crate::madad::after::person_of(&self.app, recording)
+    }
+
+    /// The grants of the streams that translate what they hear. None: this isn't a call that is translated, or the server
+    /// gave none in time, and captions start as they always do; its answer, when it still comes, is settled at nothing.
+    async fn translated_grants(&self) -> Option<AppResult<Granted>> {
+        let heard = self.heard.as_ref()?;
+        let session = self.token_session.clone()?;
+        let sides = match &self.anew {
+            Some(languages) => heard.sides(languages, &self.channels),
+            None => heard.translated(&self.channels, Instant::now())?,
+        };
+        let state = self.app.state::<crate::AppState>();
+        let (api, sign_in) = state.api_signed_in().ok()?;
+        let (person, project) = (self.person(), state.settings().client_id.clone());
+        let asked = {
+            let session = session.clone();
+            async move {
+                let ask = |file: Option<String>| {
+                    let (api, session, sides) = (&api, &session, &sides);
+                    async move { api.call_ear(session, sides, file.as_deref()).await }
+                };
+                match with_person(person, &ask).await {
+                    Some(answer) => answer,
+                    None => ask(project).await,
+                }
+            }
+        };
+        let late = {
+            let (app, use_case, session, channels, sign_in) = (self.app.clone(), self.token_use_case.clone(), session.clone(), self.channels.clone(), sign_in.clone());
+            move |token| unopened(&app, &use_case, Some(session), &Granted::of(token, &channels, sign_in))
+        };
+        match in_time(asked, TRANSLATED_WAIT, late).await? {
+            Ok(token) => {
+                let granted = Granted { translated: true, ..Granted::of(token, &self.channels, sign_in) };
+                if granted.hears(&self.channels) {
+                    return Some(openable(&self.app, &self.token_use_case, Some(session), granted));
+                }
+                // A side would have no captions at all.
+                unopened(&self.app, &self.token_use_case, Some(session), &granted);
+                None
+            }
+            Err(error) => {
+                eprintln!("[echoledger] captions: no translated streams ({}), they start without", error.status().map_or("no answer".into(), |status| status.to_string()));
+                heard.not_translated(&error, Instant::now());
+                None
+            }
+        }
     }
 
     /// The chain's first run on `granted`: its sockets, and the relays its channels' audio goes through for the whole
@@ -388,13 +511,19 @@ impl RunSpec {
         // A recording's captions and a practice keep finished turns: a turn a hand-over cuts is kept as one (`seam`). A
         // dictation joins its words itself.
         if let Some(recording) = self.record_turns.clone() {
-            let (app, targets) = (self.app.clone(), self.targets);
-            chain.seams.keep_with(Arc::new(move |channel, words| keep_cut_half(&app, channel, targets, &recording, words)));
+            let (app, targets, heard) = (self.app.clone(), self.targets, self.heard.clone());
+            chain.seams.keep_with(Arc::new(move |channel, words| {
+                let told = heard.as_ref().map(|_| words.clone());
+                let became = keep_cut_half(&app, channel, targets, &recording, words);
+                if let (Some(heard), Some(words)) = (&heard, told) {
+                    heard.kept(channel, &words, &became);
+                }
+            }));
         }
         let open = Arc::new(RunOpen::default());
         let start = Instant::now();
         let timelines: Vec<_> = granted.grants.iter().map(|(channel, _)| (*channel, handover::Timeline::new(base_offset_ms, start))).collect();
-        let provider = granted.provider.clone();
+        let (provider, sign_in) = (granted.provider.clone(), granted.sign_in.clone());
         let run = self.spawn_run(granted, chain.clone(), true, &timelines, names, open.clone(), asked_at);
         let mut senders = Vec::new();
         let mut relays = Vec::new();
@@ -407,13 +536,13 @@ impl RunSpec {
         }
         chain.set_relays(relays);
         let generation = self.hooks.as_ref().map_or(0, |h| h.generation);
-        (senders, Live { runs: vec![run], provider, generation, open, chain })
+        (senders, Live { runs: vec![run], provider, generation, open, chain, spec: self.clone(), sign_in })
     }
 
     /// Hands the chain's first run over before its grant runs out, and every run after it in its turn (`handover`).
     fn hand_over(&self, live: &Live, sign_in: crate::owner::SignIn) {
         let Some(run) = live.runs.first().cloned() else { return };
-        let opener = Arc::new(AppOpener { spec: self.clone(), open: live.open.clone(), sign_in });
+        let opener = Arc::new(AppOpener { spec: self.clone(), open: live.open.clone(), sign_in, anew: Mutex::default() });
         handover::spawn_hand_over(opener, run, one_stream::HandoverTiming::GRANTS, latency::enabled());
     }
 
@@ -439,6 +568,13 @@ impl RunSpec {
         if let Some(names) = names {
             options = options.with_terms(names);
         }
+        options = options.with_words(self.heard.is_some());
+        // The same calls' streams go on by themselves after a drop, where their engine can (Soniox).
+        options = options.with_resume(self.heard.is_some().then_some(resume::ResumeTiming::SONIOX));
+        // The kept sound is there before the stream has started.
+        if self.kept.is_some() {
+            options = options.with_pre_begin(kept::KEPT_MAX);
+        }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && self.use_case == "live_captions";
         let mut sockets = Vec::new();
@@ -454,6 +590,7 @@ impl RunSpec {
         let usage = Arc::new(Mutex::new(RunUsage::new(self.token_use_case.clone(), self.token_session.clone(), granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), granted.sign_in.clone(), 0).with_clocks(clocks)));
         let provider_name = provider.clone().unwrap_or_default();
         let run = if first { handover::Run::first(chain, sockets, provider_name, asked_at) } else { handover::Run::next(chain, sockets, provider_name, asked_at) };
+        run.translates.store(granted.translated, Ordering::SeqCst);
         if !granted.grants.is_empty() {
             spawn_checkpoints(usage.clone(), sink.clone());
         }
@@ -464,8 +601,9 @@ impl RunSpec {
             let channel = run.sockets[index].channel;
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
             let hear = {
-                let (app, spec, run) = (app.clone(), self.clone(), run.clone());
+                let (app, spec, run, ear) = (app.clone(), self.clone(), run.clone(), ear.clone());
                 let event_probe = probe.clone();
                 let said_started = std::sync::atomic::AtomicBool::new(false);
                 move |event: SttEvent| {
@@ -493,6 +631,13 @@ impl RunSpec {
                         }
                         return;
                     }
+                    // The words behind the captions (only a stream that keeps them says any) are the call's record's.
+                    if matches!(event, SttEvent::Line(_) | SttEvent::Translated { .. }) {
+                        if let Some(ear) = &ear {
+                            ear.words(event, socket.timeline.get().0, socket.moved_on(), Instant::now());
+                        }
+                        return;
+                    }
                     // Once the audio moved on to the next run, this one's in-progress words would only fight its; its
                     // last turn still comes, timed where it was said.
                     if matches!(event, SttEvent::Partial { .. }) && socket.moved_on() {
@@ -506,10 +651,29 @@ impl RunSpec {
                     {
                         app.state::<crate::AppState>().stream.heard(recording, channel, *end_ms);
                     }
-                    let said = caption.as_ref().and_then(seam::Said::of);
-                    run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
-                        on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())
+                    let part = ear.as_ref().and_then(|ear| {
+                        let (base_ms, since) = socket.timeline.get();
+                        ear.part(caption.as_ref(), base_ms + since.elapsed().as_millis() as u64)
                     });
+                    let said = caption.as_ref().and_then(seam::Said::of).map(|said| said.with(part.as_ref()));
+                    run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
+                        let told = part.map(|part| (part, treat.clone()));
+                        let became = on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref());
+                        if let (Some(ear), Some((part, treat))) = (&ear, told) {
+                            ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
+                        }
+                    });
+                    // What is finished is never heard again.
+                    if let Some(kept) = &spec.kept {
+                        match &event {
+                            SttEvent::Final { end_ms: Some(end), .. } => kept.finished(channel, socket.timeline.get().0 + end),
+                            SttEvent::Final { .. } => kept.finished_before_the_pause(channel),
+                            _ => {}
+                        }
+                        if let Some(to) = ear.as_ref().and_then(|ear| ear.finished_to()) {
+                            kept.finished(channel, to);
+                        }
+                    }
                 }
             };
             let end = {
@@ -530,12 +694,25 @@ impl RunSpec {
             };
             let (running, idle, open) = (self.running.clone(), self.idle.clone(), open.clone());
             let (seams, serial) = (run.chain.seams.clone(), run.serial);
+            let (chain, broke) = (run.chain.clone(), (app.clone(), self.clone()));
             running.fetch_add(1, Ordering::SeqCst);
             open.opened();
-            spawn_socket(SocketTask { run: socket_run, index, grant, pcm: pcm_rx, stop: stop_rx, options, usage: usage.clone(), sink: sink.clone() }, hear, move |result| {
+            spawn_socket(SocketTask { run: socket_run, index, grant, pcm: pcm_rx, stop: stop_rx, options, usage: usage.clone(), sink: sink.clone() }, hear, move |result, unheard| {
                 // A turn's half a hand-over cut that waited for this socket is kept before its end goes anywhere, and
                 // before a stop that waits for its last turns hears it closed.
                 seams.ended(channel, serial);
+                // What it had not finished goes to the next stream, and what it had is a turn of its own.
+                let (app, spec) = broke;
+                if let (Some(_), Some(ear), Some(recording)) = (&spec.kept, &ear, &spec.record_turns)
+                    && chain.is_current(serial)
+                    && let Some(half) = ear.heard_again()
+                {
+                    keep_cut_half(&app, channel, spec.targets, recording, half);
+                }
+                if let Some(ear) = &ear {
+                    // Only the end of the run that hears is a break: for one that handed over, another hears the side.
+                    ear.ended(result.as_ref().is_some_and(|result| result.is_err() || unheard));
+                }
                 // Only the end of the run that hears now is the stream's: one that handed over, or one that never took
                 // over, ends quietly.
                 if let Some(result) = result {
@@ -593,6 +770,8 @@ struct AppOpener {
     /// The sign-in the chain's first token was asked for in: a token of another sign-in takes over only for the same
     /// known account ([`still_theirs`]).
     sign_in: crate::owner::SignIn,
+    /// What the next run is asked for with, once ([`RunSpec::anew`]).
+    anew: Mutex<Option<heard::Languages>>,
 }
 
 impl AppOpener {
@@ -611,7 +790,8 @@ impl AppOpener {
 
 impl handover::Opener for AppOpener {
     fn open_next(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, Result<Arc<handover::Run>, String>> {
-        let (spec, open, sign_in, run) = (self.spec.clone(), self.open.clone(), self.sign_in.clone(), run.clone());
+        let (mut spec, open, sign_in, run) = (self.spec.clone(), self.open.clone(), self.sign_in.clone(), run.clone());
+        spec.anew = self.anew.lock().unwrap_or_else(|p| p.into_inner()).take();
         Box::pin(async move {
             let names = spec.names();
             let asked_at = Instant::now();
@@ -638,7 +818,21 @@ impl handover::Opener for AppOpener {
     }
 
     fn took_over(&self, next: &handover::Run) {
-        self.with_live(&next.chain, |live| live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty()));
+        self.with_live(&next.chain, |live| {
+            live.provider = Some(next.provider.clone()).filter(|p| !p.is_empty());
+            live.spec.language.clone_from(&self.spec.language);
+        });
+        // The next run may translate no more, or again: the stream hears nothing of a hand-over, so the window is told here.
+        if self.spec.record_turns.as_deref().and_then(shared::read_only_run).is_some() {
+            crate::read_only::app::stream_changed(&self.spec.app);
+        }
+    }
+
+    fn until_early(&self, run: &Arc<handover::Run>) -> futures_util::future::BoxFuture<'static, ()> {
+        match &self.spec.heard {
+            Some(heard) if run.translates.load(Ordering::SeqCst) => Box::pin(heard.until_turned_off(run.asked_at)),
+            _ => Box::pin(std::future::pending()),
+        }
     }
 }
 
@@ -655,8 +849,9 @@ struct SocketTask {
 }
 
 /// Streams one socket of a run until it ends: `hear` gets its events, its usage goes to its run's report (the run's
-/// last socket sends it), and `ended` gets its result when that end is the stream's (the run hearing now), else none.
-fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'static, ended: impl FnOnce(Option<Result<(), String>>) + Send + 'static) {
+/// last socket sends it), and `ended` gets its result when that end is the stream's (the run hearing now), else none, and
+/// whether some of its sound may never have been heard ([`SessionUsage::unheard`]).
+fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'static, ended: impl FnOnce(Option<Result<(), String>>, bool) + Send + 'static) {
     let SocketTask { run, index, grant, pcm, stop, options, usage: run_usage, sink } = task;
     let probe = options.probe.clone();
     let channel = run.sockets[index].channel;
@@ -667,7 +862,7 @@ fn spawn_socket(task: SocketTask, hear: impl Fn(SttEvent) + Send + Sync + 'stati
             eprintln!("[echoledger] {} (channel {})", probe.summary().line(), channel.grant_name());
         }
         let reported = run.socket_ended();
-        ended(reported.then_some(result));
+        ended(reported.then_some(result), usage.unheard);
         // The run's last socket: its report, which drops its checkpoint (API 2.0.0-bx).
         let (report, sign_in) = {
             let mut run_usage = run_usage.lock().unwrap_or_else(|p| p.into_inner());
@@ -688,10 +883,17 @@ impl LiveCaptions {
         self.live.lock().ok()?.as_ref()?.provider.clone()
     }
 
+    /// Whether the run that hears now translates what it hears. None: none hears.
+    pub fn translates(&self) -> Option<bool> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        Some(live.as_ref()?.hearing()?.translates.load(Ordering::SeqCst))
+    }
+
     /// What every run of a start shares ([`RunSpec`]).
     #[allow(clippy::too_many_arguments)]
     fn spec(&self, app: &AppHandle, use_case: &str, channels: &[Channel], targets: &'static [&'static str], record_turns: Option<String>, session_id: Option<String>, language: Option<String>, hooks: Option<RunHooks>) -> RunSpec {
         let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));
+        let heard = self.heard(app, use_case, record_turns.as_deref());
         RunSpec {
             app: app.clone(),
             use_case: use_case.to_string(),
@@ -707,7 +909,30 @@ impl LiveCaptions {
             running: self.running.clone(),
             idle: self.idle.clone(),
             terms: self.terms.clone(),
+            heard,
+            kept: None,
+            anew: None,
         }
+    }
+
+    /// Who hears the words of `recording` for the call's record: nobody with its flags off, nor for a dictation or a
+    /// practice. Only its streams keep their words; every other says exactly what it always said.
+    fn heard(&self, app: &AppHandle, use_case: &str, recording: Option<&str>) -> Option<heard::Recording> {
+        let recording = recording.filter(|recording| use_case == "live_captions" && *recording != shared::PRACTICE_RUN)?;
+        let state = app.state::<crate::AppState>();
+        heard::wanted(&crate::ui_flags::cached(&state)).then(|| {
+            let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
+            // A line of one or two words is too short to be found out as an echo: the levels over it say which side spoke.
+            let (app, read_only) = (app.clone(), shared::read_only_run(recording).is_some());
+            let heard = heard::ears().start(recording, everybody);
+            // No relay says for this call what it is translated into, and the call before it may still end.
+            let heard = if read_only { heard.with_languages(crate::hearing::app::read_only_translated(recording, state.settings().transcription_language.as_deref())) } else { heard };
+            heard.with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
+                let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now_ms(), channel, text: String::new(), start_ms: 0, end_ms: length_ms });
+                let levels = if read_only { crate::read_only::app::levels(&app, from, to) } else { app.state::<crate::AppState>().capture.levels_between(from, to) };
+                heard::is_the_other_side(channel, levels)
+            }))
+        })
     }
 
     /// Starts provider sessions for `channels` and returns PCM senders to attach to the capture.
@@ -772,12 +997,16 @@ impl LiveCaptions {
         let generation = hooks.generation;
         let fallback = hooks.fallback;
         // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
-        let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));
+        let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));
+        let inputs = self.kept_call(app, &mut spec, &recording, base_offset_ms);
         // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
         // beside this recording).
         let names = spec.names();
         let asked_at = Instant::now();
         let granted = spec.grants(fallback).await?;
+        if spec.kept.is_some() {
+            self.wait_closed(LAST_WORDS).await;
+        }
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
@@ -790,10 +1019,82 @@ impl LiveCaptions {
             old.stop();
         }
         let sign_in = granted.sign_in.clone();
-        let (senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
+        let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
+        if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
+            for (channel, sender) in &mut senders {
+                kept.hand(*channel, std::mem::replace(sender, inputs[channel.index()].clone()));
+                if let Some(socket) = entry.runs[0].sockets.iter().find(|socket| socket.channel == *channel) {
+                    kept.timed_by(*channel, socket.timeline.clone());
+                }
+            }
+        }
         spec.hand_over(&entry, sign_in);
         *live = Some(entry);
         Ok(senders)
+    }
+
+    /// The captions of `recording` go on in `language` from the next pause between words, without a gap: the next run is
+    /// opened at once, and the one that hears now goes on until then. `languages`: what a call that is translated is
+    /// translated into from there. `None`: nothing hears it at this moment (captions are off, or only start), so there is
+    /// nothing to hand over. Err: the next run could not be opened, and the one that hears goes on.
+    pub async fn speaks(&self, recording: &str, language: Option<String>, languages: Option<heard::Languages>) -> Result<Option<handover::Changed>, String> {
+        let (chain, opener) = {
+            let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            let of_call = |live: &&Live| live.spec.use_case == "live_captions" && live.spec.record_turns.as_deref() == Some(recording) && live.hearing().is_some();
+            let Some(live) = live.as_ref().filter(of_call) else { return Ok(None) };
+            let is_translated = live.spec.heard.as_ref().is_some_and(|heard| heard.translated(&live.spec.channels, Instant::now()).is_some());
+            let spec = RunSpec { language, ..live.spec.clone() };
+            let opener = AppOpener { spec, open: live.open.clone(), sign_in: live.sign_in.clone(), anew: Mutex::new(languages.filter(|_| is_translated)) };
+            (live.chain.clone(), Arc::new(opener))
+        };
+        let current = {
+            let (live, chain) = (self.live.clone(), chain.clone());
+            move || live.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|live| Arc::ptr_eq(&live.chain, &chain)).and_then(Live::hearing)
+        };
+        handover::hand_over_now(opener, chain, current, handover::NowTiming::LANGUAGE, one_stream::HandoverTiming::GRANTS, latency::enabled()).await.map(Some)
+    }
+
+    /// The kept sound of `recording` for `spec`'s runs, when the words behind its captions are kept too, and the senders
+    /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
+    fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(heard) = spec.heard.as_ref().filter(|_| sound_waits(recording)) else {
+            *call = None;
+            return None;
+        };
+        if call.as_ref().is_none_or(|call| call.kept.recording() != recording) {
+            let kept = Arc::new(kept::Kept::new(recording, at_ms).measured_by(heard.sounds().clone()));
+            let inputs = [Channel::Mic, Channel::System].map(|channel| {
+                let app = app.clone();
+                kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
+            });
+            // From here on, not from the moment a stream is there: what is said while the first one opens is kept too.
+            for channel in &spec.channels {
+                app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink(*channel, inputs[channel.index()].clone())));
+            }
+            *call = Some(KeptCall { kept, inputs });
+        }
+        let call = call.as_ref()?;
+        spec.kept = Some(call.kept.clone());
+        Some(call.inputs.clone())
+    }
+
+    /// The stream ends now. `goes_on`: captions still want it, so what is said until the next one opens is kept. Returns
+    /// whether it is: the capture keeps its senders then.
+    pub fn keep_sound(&self, goes_on: bool) -> bool {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if !goes_on {
+            *call = None;
+        }
+        call.iter().for_each(|call| call.kept.park());
+        call.is_some()
+    }
+
+    /// `to` as the capture takes it, when it is `channel`'s sender of the kept call.
+    pub fn kept_sink(&self, channel: Channel, to: &UnboundedSender<Vec<u8>>) -> Option<LiveSink> {
+        let call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let call = call.as_ref().filter(|call| call.inputs[channel.index()].same_channel(to))?;
+        Some(call.kept.sink(channel, to.clone()))
     }
 
     /// The timelines of run `generation` of the one stream, one per channel; none once another one runs.
@@ -843,22 +1144,38 @@ impl LiveCaptions {
     }
 }
 
+/// The answer to `ask` for the person the call is with. None: nobody was picked, or the server does not know them for this
+/// account, and the stream is asked for as if nobody was.
+async fn with_person<T, F, Fut>(person: Option<String>, ask: F) -> Option<AppResult<T>>
+where
+    F: Fn(Option<String>) -> Fut,
+    Fut: Future<Output = AppResult<T>>,
+{
+    match ask(Some(person?)).await {
+        Err(e) if e.code() == Some("client_not_found") => None,
+        answer => Some(answer),
+    }
+}
+
 /// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
 /// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
 /// the next config read).
-async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
+async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     // The client and the sign-in it is, together: the grant is that sign-in's account's.
     let (api, sign_in) = state.api_signed_in()?;
     let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
     let client_id = state.settings().client_id.clone();
     let session_id = session_id.map(str::to_string);
-    let fetched = crate::net::api::with_client_fallback(client_id, |client| {
+    let ask = |client: Option<String>| {
         let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
         let use_case = use_case.to_string();
         async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback).await }
-    })
-    .await;
+    };
+    let fetched = match with_person(person, &ask).await {
+        Some(answer) => answer.map(|token| (token, None)),
+        None => crate::net::api::with_client_fallback(client_id, &ask).await,
+    };
     let token = match fetched {
         Ok((token, cleared)) => {
             if let Some(client) = cleared {
@@ -882,7 +1199,13 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
         };
         return Err(AppError::msg(message));
     }
-    let granted = Granted { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in };
+    openable(app, use_case, session_id, Granted::of(token, channels, sign_in))
+}
+
+/// `granted`, when its sockets may open: for whoever is signed in now, on engines this app speaks. Else it is settled at
+/// nothing.
+fn openable(app: &AppHandle, use_case: &str, session_id: Option<String>, granted: Granted) -> AppResult<Granted> {
+    let state = app.state::<crate::AppState>();
     // Someone signed in or out while it came: settled for the account it was asked for as (held for it), never opened.
     if !still_theirs(&granted.sign_in, &state.signed_in_now()) {
         unopened(app, use_case, session_id, &granted);
@@ -969,8 +1292,8 @@ pub fn report_refusal(app: &AppHandle, kind: &'static str, source: RefusalSource
 
 /// `caption`: what a provider event became for the windows ([`caption_event`]), and `treat` what is kept of it around a
 /// hand-over (`seam`); `probe`: the latency probe (development only), whose word id follows its caption to the window.
-fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat, probe: Option<&latency::Probe>) {
-    on_caption(app, channel, targets, record_turns, caption, treat);
+fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat, probe: Option<&latency::Probe>) -> heard::Became {
+    let became = on_caption(app, channel, targets, record_turns, caption, treat);
     if let Some(probe) = probe
         && let Some(id) = probe.take_unreported()
     {
@@ -980,6 +1303,7 @@ fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turn
             eprintln!("[echoledger] {}", probe.summary().line());
         }
     }
+    became
 }
 
 /// The caption event a provider event becomes for the windows (pure apart from the clock): the speaker and channel
@@ -996,7 +1320,8 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
             Some(CaptionEvent::Final { speaker, channel: index, text: text.clone(), start_ms: start, end_ms: end })
         }
         // The provider's words are never shown: the run that hears an error says it in its own (`one_stream`).
-        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated => None,
+        // The words behind a caption are no caption (`heard`).
+        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated | SttEvent::Line(_) | SttEvent::Translated { .. } => None,
     }
 }
 
@@ -1039,11 +1364,15 @@ fn assist_heard(app: &AppHandle, channel: Channel, words: &seam::Words, heard: &
 }
 
 /// A turn's half that a hand-over cut and nothing followed (`seam`): shown when it came, kept now on its own as any
-/// final is. One that turns out to be an echo, or to replace one, takes that line back from the windows.
-fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording: &str, words: seam::Words) {
+/// final is. One that turns out to be an echo, or to replace one, takes that line back from the windows. Returns what
+/// became of it.
+fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording: &str, words: seam::Words) -> Heard {
     if recording == shared::PRACTICE_RUN {
         practice_heard(app, channel, Some(&seam::Said::Final(words)));
-        return;
+        return Heard::Kept;
+    }
+    if let Some(run) = shared::read_only_run(recording) {
+        return crate::read_only::app::cut_half(app, run, channel, &words);
     }
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
@@ -1051,22 +1380,23 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
     assist_heard(app, channel, &words, &heard);
     let running = state.capture.info().map(|i| i.client_ref);
     if !shows_turn(Some(recording), running.as_deref(), state.recording_switch.load(Ordering::SeqCst)) {
-        return;
+        return heard;
     }
-    let back = match heard {
+    let back = match &heard {
         Heard::Kept => None,
         Heard::Echo { .. } => Some((channel, words.text)),
-        Heard::Replaced { echo } => Some((echo.channel, echo.text)),
+        Heard::Replaced { echo } => Some((echo.channel, echo.text.clone())),
     };
     if let Some((channel, text)) = back {
         app.state::<CaptionHub>().send(targets, CaptionEvent::Retract { channel: (channel.index() + 1) as u8, text });
     }
+    heard
 }
 
 /// A caption of `channel` (none: a provider event that is none) for the windows `targets` and, as `treat` says, for
-/// what keeps the words of `recording` (none: a dictation's).
-fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat) {
-    let Some(caption) = caption else { return };
+/// what keeps the words of `recording` (none: a dictation's). Returns what became of it.
+fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, caption: Option<CaptionEvent>, treat: seam::Treat) -> heard::Became {
+    let Some(caption) = caption else { return heard::Became::default() };
     // What is kept of it: itself, its turn joined across a hand-over, the in-progress line with the cut half in front,
     // or nothing yet (`seam`). The windows show it as it came.
     let kept = treat.kept(&caption);
@@ -1074,7 +1404,12 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     // (no recording's captions, no screen moments, no dictation).
     if recording == Some(shared::PRACTICE_RUN) {
         practice_heard(app, channel, kept.as_ref());
-        return;
+        return heard::Became::default();
+    }
+    // A call that is read only: its words go to its own window (`heard`), and nowhere else either. Nothing of them is kept
+    // to copy, to send or to answer.
+    if let Some(run) = recording.and_then(shared::read_only_run) {
+        return crate::read_only::app::heard(app, run, channel, &caption, kept.as_ref());
     }
     let hub = app.state::<CaptionHub>();
     let state = app.state::<crate::AppState>();
@@ -1129,7 +1464,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
         _ => {}
     }
     if !shows {
-        return;
+        return heard::Became { heard, partial };
     }
     // A turn joined across a hand-over that was an echo: its half shown before goes too.
     if let (Heard::Echo { .. }, seam::Treat::Joined { shown_before, .. }) = (&heard, &treat) {
@@ -1138,6 +1473,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     for event in shown_events(caption, &heard, partial.as_ref()) {
         hub.send(targets, event);
     }
+    heard::Became { heard, partial }
 }
 
 /// What the caption windows are sent for a caption (pure). A final the echo of the other channel's line is held back,
@@ -1159,6 +1495,12 @@ pub fn shown_events(caption: CaptionEvent, heard: &Heard, partial: Option<&echo:
     }
 }
 
+/// Whether what is said while `recording`'s stream is away may wait for the next one: never in a call that keeps nothing
+/// (`read_only`), whose sound goes to a stream or to nobody.
+fn sound_waits(recording: &str) -> bool {
+    shared::read_only_run(recording).is_none()
+}
+
 /// Whether a turn heard in `recording` shows in the caption windows (pure): one of no recording (dictation's), or of
 /// the recording `running` now, or the last ones after a recording stopped. Never another's, and never in the moment a
 /// call takes over from a voice note (`switching`: nothing records yet, and the note's late turns are not the call's).
@@ -1173,6 +1515,66 @@ fn shows_turn(recording: Option<&str>, running: Option<&str>, switching: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_that_keeps_nothing_keeps_no_sound_between_two_streams() {
+        assert!(sound_waits("rec-1"), "a call with Madad: what is said in a break comes late, but it comes");
+        assert!(!sound_waits(&shared::read_only_name(3)));
+        // Asked before any sound is kept.
+        let code = include_str!("mod.rs");
+        let call = &code[code.find("fn kept_call(").unwrap()..];
+        assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
+    }
+
+    /// The languages themselves: `hearing::app`; that they stay its own: `tests/stt_heard.rs`.
+    #[test]
+    fn a_call_that_is_read_only_asks_with_its_own_languages_and_its_window_hears_of_each_hand_over() {
+        let code = include_str!("mod.rs");
+        let of = |name: &str| code[code.find(name).unwrap()..].split("\n    }\n").next().unwrap();
+        let heard = of("fn heard(&self, app: &AppHandle");
+        assert!(heard.contains("if read_only { heard.with_languages(crate::hearing::app::read_only_translated(recording, state.settings().transcription_language.as_deref())) } else { heard };"), "{heard}");
+        assert!(heard.contains("read_only) = (app.clone(), shared::read_only_run(recording).is_some());"));
+        // Its record goes by the same two languages: the engine never says into which one it translated.
+        let record = include_str!("../madad/mod.rs");
+        let record = record[record.find("fn read_now(").unwrap()..].split("\n}\n").next().unwrap();
+        assert!(record.contains("let reads = languages::reads(&read.name);") && record.contains(".transcription_language,"), "{record}");
+        let took_over = of("fn took_over(&self, next: &handover::Run)");
+        assert!(took_over.contains("and_then(shared::read_only_run).is_some() {\n            crate::read_only::app::stream_changed(&self.spec.app);"), "{took_over}");
+    }
+
+    #[tokio::test]
+    async fn a_stream_is_asked_for_with_the_person_of_the_call_and_without_them_only_when_the_server_does_not_know_them() {
+        async fn asks(person: Option<&str>, answers: Result<&'static str, (u16, &'static str)>) -> (Option<Result<&'static str, Option<String>>>, Vec<String>) {
+            let asked = Mutex::new(Vec::new());
+            let answer = with_person(person.map(str::to_owned), |person| {
+                asked.lock().unwrap().push(person.unwrap());
+                async move { answers.map_err(|(status, code)| AppError::Server { status, code: Some(code.into()), message: "No".into(), retry_after_secs: None }) }
+            })
+            .await;
+            (answer.map(|answer| answer.map_err(|e| e.code().map(str::to_owned))), asked.into_inner().unwrap())
+        }
+        let once = vec!["f-1".to_owned()];
+        assert_eq!(asks(None, Ok("a stream")).await, (None, vec![]), "nobody was picked: as always");
+        assert_eq!(asks(Some("f-1"), Ok("a stream")).await, (Some(Ok("a stream")), once.clone()));
+        assert_eq!(asks(Some("f-1"), Err((404, "client_not_found"))).await, (None, once.clone()), "of another account, or deleted: as always");
+        assert_eq!(asks(Some("f-1"), Err((402, "budget_exceeded"))).await, (Some(Err(Some("budget_exceeded".into()))), once), "any other no is the answer, and nobody asks twice");
+    }
+
+    #[test]
+    fn both_ways_to_a_stream_ask_for_the_person_of_the_call_anew_each_time_before_the_project_of_the_settings() {
+        let src = include_str!("mod.rs");
+        let of = |start: &str| src[src.find(start).unwrap()..].split("\n    }\n").next().unwrap().split("\n}\n").next().unwrap();
+        for (way, asks) in [("async fn translated_grants(&self)", "api.call_ear("), ("async fn grants_for(", "api.stt_token_with(")] {
+            let way = of(way);
+            let person = way.find("with_person(person, &ask).await").unwrap_or_else(|| panic!("the person first: {way}"));
+            assert!(way.find(asks).unwrap() < person, "{way}");
+            assert!(way[person..].contains("None => "), "then as always: {way}");
+        }
+        assert!(of("async fn translated_grants(&self)").contains("let (person, project) = (self.person(), "));
+        assert!(of("async fn grants(&self, fallback: bool)").contains("grants_for(&self.app, self.person(), "));
+        // A dictation and the speech of a practice have nobody.
+        assert!(of("fn person(&self)").contains("self.record_turns.as_deref().filter(|_| self.use_case == \"live_captions\")?;"));
+    }
 
     #[test]
     fn a_recording_s_turn_shows_only_while_it_records_and_never_in_a_call_s_takeover_gap() {
@@ -1212,7 +1614,7 @@ mod tests {
         assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.session_id.as_deref()), ("live_captions", "assemblyai", Some("s1")));
         assert_eq!((report.report_id.as_str(), report.grant_id.as_deref()), ("r1", Some("G1")), "it names its token's grant (API 2.0.0-bx)");
         // A socket that opened: its own time, as before (the one that never did adds nothing).
-        let one = [SessionUsage { open_ms: 4_000, provider_session_s: None }, SessionUsage::default()];
+        let one = [SessionUsage { open_ms: 4_000, provider_session_s: None, ..SessionUsage::default() }, SessionUsage::default()];
         let report = usage_report("r2", "dictation", "soniox", None, None, &one, at).unwrap();
         assert_eq!((report.streamed_ms, report.channels, report.grant_id), (4_000, 1, None));
         // No grant: nothing to close.
@@ -1232,7 +1634,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default() };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1251,7 +1653,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default() };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 
@@ -1284,12 +1686,12 @@ mod tests {
         assert_eq!((second.report_id.as_str(), second.channels), (first.report_id.as_str(), 2));
         assert!(second.streamed_ms >= first.streamed_ms);
         // The microphone's ends first: as it ended; the other still so far.
-        assert!(run.finish_one(0, SessionUsage { open_ms: 10_000, provider_session_s: None }).is_none());
+        assert!(run.finish_one(0, SessionUsage { open_ms: 10_000, provider_session_s: None, ..SessionUsage::default() }).is_none());
         let third = run.checkpoint(at).unwrap();
         assert_eq!((third.report_id.as_str(), third.channels), (first.report_id.as_str(), 2));
         assert!(third.streamed_ms >= 40_000, "{third:?}");
         // The last socket's end: the run's report, under the same id, naming the same grant; no checkpoint after it.
-        let last = run.finish_one(1, SessionUsage { open_ms: 41_000, provider_session_s: Some(42) }).expect("the run's report");
+        let last = run.finish_one(1, SessionUsage { open_ms: 41_000, provider_session_s: Some(42), ..SessionUsage::default() }).expect("the run's report");
         assert_eq!((last.report_id.as_str(), last.grant_id.as_deref(), last.streamed_ms, last.channels), (first.report_id.as_str(), Some("G1"), 42_000, 2));
         assert!(run.checkpoint(at).is_none(), "its report is on its way");
         assert!(run.ended.notified().now_or_never().is_some(), "its checkpoints are told to stop");
@@ -1351,7 +1753,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a) };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();
@@ -1394,7 +1796,7 @@ mod tests {
         assert!(spawn.contains("if spec.hooks.is_none() && run.chain.is_current(run.serial) {"), "a dictation's error line only from the run hearing");
         assert!(spawn.contains("if let Some(result) = result {\n                    end(result);"), "{spawn}");
         let socket = &src[src.find("fn spawn_socket(").unwrap()..src.find("impl LiveCaptions {").unwrap()];
-        assert!(socket.contains("let reported = run.socket_ended();\n        ended(reported.then_some(result));"), "{socket}");
+        assert!(socket.contains("let reported = run.socket_ended();\n        ended(reported.then_some(result), usage.unheard);"), "{socket}");
         // Every start opens its chain's first run and hands it over; the next token is asked for as the run's was.
         for start in ["pub async fn start(", "pub async fn start_shared("] {
             let body = &src[src.find(start).unwrap()..];
@@ -1418,9 +1820,13 @@ mod tests {
         // Every caption of a run goes through its chain's seams; what waited for a socket is kept before its end goes
         // anywhere (and before a stop waiting for its last turns hears it closed).
         let spawn = &src[src.find("    fn spawn_run(").unwrap()..src.find("    /// Socket `index` of `run` asks this when its token ran out").unwrap()];
-        assert!(spawn.contains("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {\n                        on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())"));
+        let seam = spawn.find("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {").expect("through its seam");
+        let heard = spawn.find("on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())").expect("then on");
+        assert!(seam < heard && !spawn[seam..heard].contains("});"), "under the seam's lock");
         let ended = spawn.find("seams.ended(channel, serial);").expect("the socket's end at its seam");
         assert!(ended < spawn.find("if let Some(result) = result {").unwrap() && ended < spawn.find("open.closed_one();").unwrap());
+        // A run that was stopped before its engine had heard all that waited is a break for the call's record, as a lost one is.
+        assert!(spawn.contains("ear.ended(result.as_ref().is_some_and(|result| result.is_err() || unheard));"));
         // Only a chain whose finals are kept holds: a dictation joins its words itself.
         let first = &src[src.find("    fn open_first(").unwrap()..src.find("    fn hand_over(").unwrap()];
         assert!(first.contains("if let Some(recording) = self.record_turns.clone() {") && first.contains("chain.seams.keep_with("));

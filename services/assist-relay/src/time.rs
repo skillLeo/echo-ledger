@@ -19,6 +19,28 @@ pub fn iso8601(unix: i64) -> String {
     )
 }
 
+/// The time of day with milliseconds in the time zone of another one: that of `like`, such as `2026-12-22T11:05:00+03:00`.
+/// Without a zone in it the time is that of the world, `+00:00`.
+pub fn wall(unix_ms: i64, like: &str) -> String {
+    let zone = zone(like).unwrap_or("+00:00");
+    let minutes = |at: std::ops::Range<usize>| zone.get(at).and_then(|part| part.parse::<i64>().ok()).unwrap_or(0);
+    let ahead = (minutes(1..3) * 60 + minutes(4..6)) * if zone.starts_with('-') { -1 } else { 1 };
+    let local = iso8601(unix_ms.div_euclid(1_000) + ahead * 60);
+    let seconds = local.strip_suffix("+00:00").unwrap_or(&local);
+    format!("{seconds}.{:03}{zone}", unix_ms.rem_euclid(1_000))
+}
+
+/// `+03:00` at the end of a time of day.
+fn zone(wall: &str) -> Option<&str> {
+    let zone = wall.get(wall.len().checked_sub(6)?..)?;
+    let is_zone = zone.bytes().enumerate().all(|(at, byte)| match at {
+        0 => matches!(byte, b'+' | b'-'),
+        3 => byte == b':',
+        _ => byte.is_ascii_digit(),
+    });
+    is_zone.then_some(zone)
+}
+
 /// Howard Hinnant's days-to-civil conversion (proleptic Gregorian calendar).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
@@ -48,6 +70,16 @@ mod tests {
         assert_eq!(iso8601(1_763_283_600), "2025-11-16T09:00:00+00:00");
         assert_eq!(iso8601(951_782_400), "2000-02-29T00:00:00+00:00");
         assert_eq!(iso8601(4_107_542_399), "2100-02-28T23:59:59+00:00");
+    }
+
+    #[test]
+    fn a_time_of_day_stands_in_the_zone_of_another_one() {
+        let at = 1_763_283_600_042;
+        assert_eq!(wall(at, "2026-12-22T11:05:00+03:00"), "2025-11-16T12:00:00.042+03:00");
+        assert_eq!(wall(at, "2026-12-22T11:05:00.5-04:30"), "2025-11-16T04:30:00.042-04:30");
+        for none in ["2026-12-22T11:05:00Z", "", "+3:00", "ab+1a:00"] {
+            assert_eq!(wall(at, none), "2025-11-16T09:00:00.042+00:00", "{none}");
+        }
     }
 
     #[test]

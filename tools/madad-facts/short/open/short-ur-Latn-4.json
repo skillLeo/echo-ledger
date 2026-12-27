@@ -1,0 +1,14 @@
+{"id": "short-ur-Latn-4", "order": 83, "source": "call", "recording": "two_channels", "language": "ur-Latn", "about": "no with a number", "start": "2026-11-10T10:00", "tz": "Asia/Karachi", "currency": "PKR", "topics": {"website": {"names": ["website"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "website 50,000 rupay ki hai."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "theek hai, manzoor hai."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "zabardast."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "nahi, main raazi nahi, 40,000 rupay."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "me", "text": "40,000 mein nahi ho sakta."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 50000, "unit": "rupee"}, "status": "offered", "n": 1, "quote": "50,000 rupay", "yes_gone": true},
+  {"id": "theirs", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 40000, "unit": "rupee"}, "status": "offered", "n": 4, "quote": "40,000 rupay", "optional": true}
+ ],
+ "traps": []
+}

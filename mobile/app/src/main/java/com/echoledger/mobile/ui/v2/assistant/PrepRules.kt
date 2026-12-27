@@ -291,6 +291,8 @@ object PrepRules {
 
         "prep_unavailable" -> res.getString(R.string.ca_err_prep_failed)
 
+        "turned_off" -> res.getString(R.string.ca_err_paused)
+
         else -> null
     }
 
@@ -299,6 +301,7 @@ object PrepRules {
         "pdf_pages_unknown" -> res.getString(R.string.ca_err_pdf_pages)
         "limit_reached" -> res.getString(R.string.ca_limit_reached)
         "budget_exhausted" -> res.getString(R.string.ca_err_budget_prep)
+        "turned_off" -> res.getString(R.string.ca_err_paused)
         else -> res.getString(R.string.ca_err_file_unreadable)
     }
 

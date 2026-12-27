@@ -12,9 +12,9 @@ use std::time::Duration;
 use assist_relay::config::{RelayConfig, TranscriptScope};
 use assist_relay::context::{CallContext, ContextBuilder, Task, Transcript};
 use assist_relay::domain::{Mode, ProviderKind};
-use assist_relay::internal::ProviderKeys;
+use assist_relay::internal::{ProviderKeys, Report, ReportRecorder};
 use assist_relay::pack::Pack;
-use assist_relay::provider::{CompletionRequest, ProviderError, Providers, Purpose, Retry, StreamEvent, Usage};
+use assist_relay::provider::{CompletionRequest, ProviderError, Providers, Purpose, Refusal, Retry, StreamEvent, Usage};
 use common::mock_http::{ANTHROPIC, GEMINI_FLASH, GROQ, MockHttp, OPENAI, Reply};
 use common::*;
 use futures_util::StreamExt;
@@ -258,6 +258,57 @@ async fn without_keys_the_app_is_told_to_ask_its_admin_and_the_vendor_stays_in_t
     let record = h.telemetry.suggestions().pop().expect("a record");
     assert_eq!((record.provider, record.error), (ProviderKind::Groq, Some("provider_not_configured")), "the fallback's provider, in the log");
     assert!(server.requests(ANTHROPIC).is_empty() && server.requests(GROQ).is_empty());
+}
+
+const NO_CREDIT: Reply = Reply::Error {
+    code: 400,
+    body: r#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}"#,
+};
+
+#[tokio::test]
+async fn an_account_without_credit_is_asked_once_while_groq_answers_every_session() {
+    let server = MockHttp::start().await;
+    let reports = ReportRecorder::default();
+    let providers = Providers::live_telling(keys(), &server.endpoints(), Retry::default(), Arc::new(reports.clone()));
+    server.push(ANTHROPIC, NO_CREDIT);
+    for session in ["s-empty-1", "s-empty-2"] {
+        let h = harness_on(RelayConfig::built_in(), providers.clone());
+        let mut s = h.connect(fast_claims(session));
+        assert_eq!(s.next().await["type"], "ready");
+        s.send(json!({"type": "context_update", "settings": {"mode": "fast"}})).await;
+        s.drain(Duration::from_millis(50)).await;
+        server.push(GROQ, Reply::sse("groq_answer.sse"));
+        s.send(final_turn("o-1", "other", QUESTION)).await;
+        let seen = s.until("suggestion_end").await;
+        assert!(of_type(&seen, "error").is_empty(), "{seen:?}");
+        assert_eq!(text_of(&seen, seen.last().unwrap()["suggestion_id"].as_str().unwrap()), "One month, from Groq.");
+        s.drain(Duration::from_millis(50)).await;
+        let usage = h.reports.reports().into_iter().find_map(|r| if let Report::Usage(u) = r { Some(u) } else { None }).expect("a usage record");
+        assert!(!usage.estimated, "the refused request bills nothing: {usage:?}");
+    }
+    assert_eq!(server.requests(ANTHROPIC).len(), 1, "one question, then nobody asks");
+    let told: Vec<_> = reports.reports().into_iter().filter(|r| matches!(r, Report::Refused(Refusal::NoCredit))).collect();
+    assert_eq!(told.len(), 1, "the server is told once");
+}
+
+#[tokio::test]
+async fn without_credit_and_without_a_second_company_the_app_hears_that_suggestions_are_paused() {
+    let server = MockHttp::start().await;
+    let only_one = Arc::new(ProviderKeys::default());
+    only_one.replace(BTreeMap::from([(ProviderKind::Anthropic, "test-anthropic-key".to_owned())]));
+    server.push(ANTHROPIC, NO_CREDIT);
+    let h = harness_on(RelayConfig::built_in(), Providers::live(only_one, &server.endpoints(), Retry::default()));
+    let mut s = h.connect(fast_claims("s-empty"));
+    assert_eq!(s.next().await["type"], "ready");
+    s.send(json!({"type": "context_update", "settings": {"mode": "fast"}})).await;
+    s.drain(Duration::from_millis(50)).await;
+    for turn in ["o-1", "o-2"] {
+        s.send(final_turn(turn, "other", QUESTION)).await;
+        let error = s.until("error").await.pop().unwrap();
+        assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("turned_off"), Some(false)), "{error}");
+        assert_eq!(error["message"], "Suggestions are paused for now. Your recording and captions go on.");
+    }
+    assert_eq!(server.requests(ANTHROPIC).len(), 1);
 }
 
 #[tokio::test]

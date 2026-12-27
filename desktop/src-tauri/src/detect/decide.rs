@@ -213,6 +213,11 @@ pub struct CallTracker {
     left: Vec<Left>,
     /// The recording of the tree followed here has been seen running.
     running: bool,
+    /// What [`Self::over`] says next, and what it says once that takes nothing from another call ([`Self::say_who_is_over`]).
+    over: Vec<SourceApp>,
+    gone: Vec<SourceApp>,
+    /// Beside the call stopped by hand another app holds the microphone.
+    others: bool,
 }
 
 impl Default for CallTracker {
@@ -223,7 +228,7 @@ impl Default for CallTracker {
 
 impl CallTracker {
     pub fn new() -> Self {
-        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None, adopted_free: None, left: Vec::new(), running: false }
+        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None, adopted_free: None, left: Vec::new(), running: false, over: Vec::new(), gone: Vec::new(), others: false }
     }
 
     pub fn state(&self) -> MicUseState {
@@ -241,6 +246,7 @@ impl CallTracker {
     /// The user chose "Record" for an unknown tree: follow it like a call labelled `other`, so the recording stops
     /// when that tree releases the microphone.
     pub fn adopt(&mut self, root_pid: u32) {
+        self.takes_the_place(root_pid);
         self.adopted = Some(root_pid);
         self.adopted_free = None;
     }
@@ -254,9 +260,60 @@ impl CallTracker {
             self.machine.record(SourceApp::Other);
             self.candidate_pid = Some(root_pid);
             self.recorded = Some((root_pid, SourceApp::Other));
-            self.adopt(root_pid);
+            // It took its place as it was pressed ([`Self::adopt`]): that is said once, or its own question would go with it.
+            (self.adopted, self.adopted_free) = (Some(root_pid), None);
         }
         self.running = true;
+    }
+
+    /// The person's Record for the tree waits (the call window asks for everybody's yes first): it is followed from now on as
+    /// after its start, so nothing starts it a second time.
+    pub fn waits(&mut self, root_pid: u32) {
+        self.started(root_pid);
+        self.running = false;
+    }
+
+    /// A recording runs that ends with its call and was begun by the call window, not by a start from here: the call that was
+    /// stopped by hand or refused before is followed again, or nothing would end it.
+    pub fn begun_again(&mut self) {
+        if self.recorded().is_some() || self.adopted.is_some() {
+            return;
+        }
+        if let Some(Left { root_pid, app, .. }) = self.left.pop() {
+            self.machine.record(app);
+            self.candidate_pid = Some(root_pid);
+            self.recorded = Some((root_pid, app));
+        }
+    }
+
+    /// Whether it is known which call a recording is of that begins now. Not when one was stopped by hand and another app holds
+    /// the microphone too: a start may mean either, so only the person ends it, and never the end of the wrong one.
+    pub fn knows_which(&self) -> bool {
+        self.recorded().is_some() || self.adopted.is_some() || self.left.is_empty() || !self.others
+    }
+
+    /// The apps whose call is no longer the one the call window asks about, since this was asked last: stopped by hand and over
+    /// now, or another one takes its place. The end of a call that is followed is [`Self::tick`]'s.
+    pub fn over(&mut self) -> Vec<SourceApp> {
+        std::mem::take(&mut self.over)
+    }
+
+    /// The tree's call is the one asked about from now on: not one stopped by hand, nor one that still waits.
+    fn takes_the_place(&mut self, root_pid: u32) {
+        let waiting = self.recorded().filter(|_| !self.running);
+        let before: Vec<_> = self.left.iter().map(|l| (l.root_pid, l.app)).chain(waiting).collect();
+        self.over.extend(before.into_iter().filter(|(pid, _)| *pid != root_pid).map(|(_, app)| app));
+    }
+
+    /// Calls that were stopped by hand are over ([`Self::gone`]). The call window knows a call by its app only, and one without
+    /// a known app by nothing: while such a one is followed, or another one of the same app is, or was stopped and is still
+    /// there, what was answered may be that one's. It is said after that.
+    fn say_who_is_over(&mut self) {
+        let followed = self.recorded().map(|(_, app)| app).or(self.adopted.map(|_| SourceApp::Other));
+        let waits = |app: &SourceApp| followed.is_some_and(|there| there == *app || there == SourceApp::Other) || self.left.iter().any(|l| l.app == *app);
+        let (later, now): (Vec<_>, Vec<_>) = std::mem::take(&mut self.gone).into_iter().partition(waits);
+        self.gone = later;
+        self.over.extend(now);
     }
 
     /// What records now, before a look decides anything: a recording that ended while its call goes on was stopped, so that
@@ -338,11 +395,17 @@ impl CallTracker {
                 self.adopted_free = None;
             }
         }
+        let gone = &mut self.gone;
         self.left.retain_mut(|l| {
             let free_ms = l.free_since.map_or(0, |since| now_ms.saturating_sub(since));
             l.free_since = if holds_mic(trees, l.root_pid) { None } else { l.free_since.or(Some(now_ms)) };
+            if free_ms >= NEW_CALL_AFTER_MS && !gone.contains(&l.app) {
+                gone.push(l.app);
+            }
             free_ms < NEW_CALL_AFTER_MS
         });
+        self.say_who_is_over();
+        self.others = self.left.last().is_some_and(|l| trees.iter().any(|t| t.capture_active && t.root_pid != l.root_pid));
         match self.machine.state() {
             MicUseState::Idle | MicUseState::Candidate { .. } => {
                 let pick = self.adopted.map(|pid| (pid, SourceApp::Other)).or_else(|| self.candidate(trees, verdicts));
@@ -353,6 +416,7 @@ impl CallTracker {
                 self.candidate_pid = pid;
                 let event = self.machine.update(now_ms, pick.map(|(_, app)| app));
                 if let (Some(MicUseEvent::Start(app)), Some(pid)) = (event, pid) {
+                    self.takes_the_place(pid);
                     self.recorded = Some((pid, app));
                 }
                 event

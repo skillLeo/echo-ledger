@@ -20,6 +20,9 @@ use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Where;
 use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
@@ -95,6 +98,12 @@ function deletedByThePerson(): array
         'contact' => fn (DeletionWorld $w) => $w->contact->delete(),
         'key_term' => fn (DeletionWorld $w) => $w->keyTerm->delete(),
         'memory_line' => fn (DeletionWorld $w) => $w->memoryLine->delete(),
+        'own_rule' => fn (DeletionWorld $w) => ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, $w->person->id)->removeRule($w->ownRule->id),
+        'topic' => fn (DeletionWorld $w) => $w->topic->delete(),
+        'fact' => fn (DeletionWorld $w) => $w->fact->delete(),
+        'agreement' => fn (DeletionWorld $w) => ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, $w->person->id)->takeBack($w->agreement->id),
+        'place' => fn (DeletionWorld $w) => Where::say($w->project, null),
+        'agreement_deleted' => fn (DeletionWorld $w) => $w->agreement->delete(),
         'filing_rule' => fn (DeletionWorld $w) => $change(FilingRules::class)->remove($w->filingRule),
         'label_list' => fn (DeletionWorld $w) => $change(LabelLists::class)->delete($w->list->workspace_id, $w->person->id, $w->list->label_key),
         'saved_view' => fn (DeletionWorld $w) => CurrentWorkspace::runAs($w->view->workspace_id, fn () => app(SavedViews::class)->delete($w->view->workspace_id, $w->person->id, $w->view->id), $w->person->id),
@@ -110,6 +119,7 @@ function deletedByThePerson(): array
         'share_link' => fn (DeletionWorld $w) => $change(ShareLinks::class)->revoke($w->shareLink),
         'request_link' => fn (DeletionWorld $w) => $change(RequestLinks::class)->revoke($w->requestLink),
         'invite_link' => fn (DeletionWorld $w) => $w->inviteLink->forceFill(['revoked_at' => now()])->save(),
+        'agreement_link' => fn (DeletionWorld $w) => $change(AgreementLinks::class)->takeBack($w->agreement->id, (int) $w->project->workspace_id, $w->person->id),
         'invitation' => fn (DeletionWorld $w) => $w->invitation->delete(),
         'member' => fn (DeletionWorld $w) => $workspaces()->removeMember($w->team, $w->mate),
         'role_owner' => fn (DeletionWorld $w) => $workspaces()->setRole($w->team, $w->mate, WorkspaceRole::Owner),
@@ -158,7 +168,8 @@ function rowsThatDiffer(array $site, array $copy, DeletedKind $kind): array
     $copy['settings'] = array_values(array_filter($copy['settings'], static fn (array $row): bool => $row['key'] !== RestoredAccounts::SETTING));
     $same = static function (string $column, mixed $there, mixed $here) use ($kind): bool {
         // In Trash the time counts on from the first time. What is gone for good only has to be gone.
-        if ($kind->back === null && str_ends_with($column, '_at')) {
+        // Done again, a deletion is noted for the packs of the calls that run at that moment.
+        if (($kind->back === null && str_ends_with($column, '_at')) || $column === 'facts_saved_ms') {
             return ($there === null) === ($here === null);
         }
 

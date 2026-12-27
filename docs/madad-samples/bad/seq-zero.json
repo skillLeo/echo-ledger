@@ -1,0 +1,9 @@
+{
+  "wrong": "seq: the first message has the number 1",
+  "v": 1,
+  "seq": 0,
+  "type": "line.gone",
+  "call": "c_7f3k",
+  "at_ms": 131300,
+  "data": {"line_id": "me-61", "reason": "echo"}
+}

@@ -3,6 +3,7 @@ package com.echoledger.mobile.recording
 import android.content.Context
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.ApiJson
+import com.echoledger.mobile.readonly.ReadOnlyTraces
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -165,6 +166,8 @@ object CallJournal {
     data class Book(
         /** When this phone started keeping the journal: calls before it are never judged. */
         val since: Long = 0,
+        /** The end of the last call that was read only ([ReadOnlyTraces]): no call from before it is looked for any more. */
+        val quietUntil: Long = 0,
         val calls: List<Call> = emptyList(),
         val marks: List<Mark> = emptyList(),
         val settings: List<SettingsMark> = emptyList()
@@ -449,6 +452,8 @@ object CallJournal {
     // Each one takes its time when it is called, not when the I/O thread gets to it.
 
     fun seen(context: Context, id: String, app: String, seenBy: String) {
+        // One that is read only is in no journal, and what comes later about it finds nothing here.
+        if (ReadOnlyTraces.quiet) return
         val at = System.currentTimeMillis()
         update(context, at) { seen(it, id, app, seenBy, at) }
     }

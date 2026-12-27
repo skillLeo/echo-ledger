@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Admin\Pages;
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Admin\AiRestBanner;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\SttRefusalBanner;
 use App\Models\User;
@@ -54,6 +55,7 @@ class Dashboard extends FilamentDashboard
         return $schema->components([
             // ADM-01: AssemblyAI refused live sessions for no credit or a bad key in the last 24 hours.
             ...SttRefusalBanner::components(),
+            ...AiRestBanner::components(),
             ...($problems === [] ? [] : [View::make('filament.admin.server-health')->viewData(['problems' => $problems])]),
             ...($copies === [] ? [] : [View::make('filament.admin.copies-not-deleted')->viewData(['copies' => $copies])]),
             ...($noMail ? [View::make('filament.admin.mail-not-set-up')->viewData(['settings' => Settings::getUrl(panel: 'admin')])] : []),

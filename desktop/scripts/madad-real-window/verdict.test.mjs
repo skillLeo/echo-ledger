@@ -1,0 +1,694 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
+import { arrived, busy, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+
+/** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
+const lines = [
+  { at: 100, text: "smoke test: starting" },
+  { at: 1400, text: "smoke test: call window: open 400 ms after the recording started" },
+  { at: 9000, text: "smoke test: ok" }
+];
+const good = { code: 0, lines };
+const times = Array.from({ length: 100 }, (_, i) => i * 100);
+const numbers = times.map((_, i) => FIRST + i);
+const text = (without = []) => numbers.filter((n) => !without.includes(n)).join(" ");
+
+test("the recording's start is worked out from the line of the open window", () => {
+  assert.deepEqual(moments(lines), { recording: 1000, open: 1400, end: 9000 });
+  assert.equal(moments([lines[0]]), null);
+});
+
+test("typing: every number there", () => {
+  assert.equal(typing(good, { text: text(), times }).result, "passed");
+});
+
+test("typing: one number that went to our window is a failure, with its moment", () => {
+  const { result, words } = typing(good, { text: text([FIRST + 12]), times });
+  assert.equal(result, "FAILED");
+  assert.match(words, /1 of 81 numbers.*200 ms after the recording started/);
+});
+
+test("typing: half a number is a missing one", () => {
+  assert.equal(typing(good, { text: text().replace("10030", "130"), times }).result, "FAILED");
+  assert.deepEqual(arrived("10000 102", [1, 2, 3]).missing.map((m) => m.number), [10001, 10002]);
+});
+
+test("typing: what went astray before the recording is said and is no failure", () => {
+  const { result, words } = typing(good, { text: text([FIRST + 3, FIRST + 4]), times });
+  assert.equal(result, "passed");
+  assert.match(words, /2 went astray as the app itself started/);
+});
+
+test("typing: numbers in another order are a failure", () => {
+  assert.equal(typing(good, { text: text().replace("10050 10051", "10051 10050"), times }).result, "FAILED");
+});
+
+test("typing: a program that lost the front between two keys is a failure too", () => {
+  const front = (at) => typing(good, { text: text(), times, lostFront: [{ at, to: "echoledger-test" }] }).result;
+  assert.equal(front(5000), "FAILED");
+  assert.equal(front(500), "passed");
+});
+
+test("typing: what the test itself took by its press in our window is told, and only that", () => {
+  // Number 50 was done at 5000, and the one before it at 4900.
+  const press = (from, to) => ({ code: 0, lines: [...lines.slice(0, 2), { at: 5_100, text: `smoke test:   a press in the window had the keyboard from ${from} to ${to}` }, lines[2]] });
+  const lost = (n, from, to) => typing(press(from, to), { text: text([FIRST + n]), times });
+  assert.equal(lost(50, 4_950, 5_040).result, "passed");
+  assert.match(lost(50, 4_950, 5_040).words, /every one arrived, but 1 in the moment the test itself pressed into our window$/);
+  assert.equal(lost(52, 4_950, 5_040).result, "FAILED", "a moment later");
+  assert.equal(lost(48, 4_950, 5_040).result, "FAILED", "a moment before");
+  assert.equal(lost(50, 3_000, 5_040).result, "FAILED", "no press takes two seconds");
+  assert.equal(typing(good, { text: text([FIRST + 50]), times }).result, "FAILED", "an older build does not say it");
+});
+
+test("typing: a lost number is a failure wherever it went, and it is said whether our window had the keyboard", () => {
+  const saw = (spans) => typing({ code: 0, lines: [...lines, { at: 9_500, text: `smoke test:   the call window had the keyboard at ${spans}` }] }, { text: text([FIRST + 50]), times });
+  assert.equal(saw("[[4950,5010]]").result, "FAILED");
+  assert.match(saw("[[4950,5010]]").words, /our window had the keyboard at 1 of them/);
+  assert.equal(saw("[]").result, "FAILED");
+  assert.match(saw("[[1000,1200]]").words, /our window had the keyboard at 0 of them/);
+  assert.doesNotMatch(typing(good, { text: text([FIRST + 50]), times }).words, /our window/, "an older build does not say it");
+});
+
+test("typing: nothing typed in the call is not a pass", () => {
+  assert.equal(typing(good, { text: "10000 10001", times: [10, 20] }).result, "not measured");
+  assert.equal(typing({ code: 0, lines: [lines[0], lines[2]] }, { text: text(), times }).result, "not measured");
+});
+
+test("the app's own test counts first, in its own words", () => {
+  const bad = { code: 12, lines: [...lines.slice(0, 2), { at: 5000, text: "smoke test: call window failed: closing took longer than 2000 ms" }] };
+  assert.match(typing(bad, { text: text(), times }).words, /closing took longer/);
+  assert.equal(clock(bad, [{ at: 2000, hours: 1 }]).result, "FAILED");
+  assert.equal(clock({ code: 0, lines: lines.slice(0, 2) }, [{ at: 2000, hours: 1 }]).result, "FAILED", "ended without its ok");
+});
+
+test("clock: only a jump that was really there while the call was recorded counts", () => {
+  const jumps = [{ at: 2000, hours: 1 }, { at: 8000, hours: 1 }];
+  assert.equal(clock(good, jumps, { run: withLines(), jumps }).result, "passed");
+  assert.equal(clock(good, [{ at: 2000, hours: 0 }]).result, "not measured", "the system put it right at once");
+  assert.equal(clock(good, [{ at: 9500, hours: 1 }]).result, "not measured");
+  assert.equal(clock(good, []).result, "not measured");
+});
+
+const big = { x: 24, y: 24, width: 1000, height: 700, onTop: true };
+const looks = (without = []) => Array.from({ length: 20 }, (_, i) => ({ at: i * 5000, windows: without.includes(i) ? [{ ...big, width: 520, height: 84 }] : [big] }));
+const recorded = { summary: { failures: [] }, seen: looks(), done: [{ what: "headset out" }], startedAt: 0, endedAt: 95_000 };
+
+test("the call window is neither the main window nor the small bar", () => {
+  assert.equal(callWindow([{ ...big, onTop: false }, { ...big, width: 520, height: 84 }]), null);
+  assert.equal(callWindow([{ ...big, onTop: false }, big]), big);
+});
+
+test("call: a good recording with the window standing", () => {
+  assert.equal(call(recorded, { words: "so", needs: ["headset out"] }).result, "passed");
+  assert.equal(call({ ...recorded, seen: looks([1, 2]) }, { words: "so" }).result, "passed", "it may take its time to come");
+});
+
+/** Fifty calls, 5 s apart: 49 of 20 s and the last of 3 minutes. The window comes 3 s after each start, and the app's windows are listed every second. */
+const fifty = Array.from({ length: 50 }, (_, i) => ({ startedAt: i * 25_000, endedAt: i * 25_000 + (i < 49 ? 20_000 : 180_000) }));
+/** `stands(n, into)`: does the window stand in call n, so many seconds after its start? */
+const listed = (stands, twice = []) => Array.from({ length: 49 * 25 + 185 }, (_, second) => {
+  const n = Math.min(49, Math.floor(second / 25)) + 1;
+  return { at: second * 1000, windows: stands(n, second - (n - 1) * 25) ? Array(twice.includes(n) ? 2 : 1).fill(big) : [{ ...big, onTop: false }] };
+});
+const over = (n) => (n < 50 ? 20 : 180);
+const watched = (without = [], twice = []) => listed((n, into) => into >= 3 && into <= over(n) && !without.includes(n), twice);
+const summary50 = { calls: 50, failures: [] };
+
+test("many calls: the window comes in each of them, never two at once, and goes again", () => {
+  const good = manyCalls({ summary: summary50, calls: fifty, seen: watched() }, 50);
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^50 calls in one run of the app: .* in every one .*, never two at once; .* after 49 of 49/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([7, 31]) }, 50).words, /never came in 2 of 50 calls: 7, 31$/);
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: watched([], [12]) }, 50).words, /two call windows at once in call 12$/);
+});
+
+test("many calls: a window that is hardly there, comes late or goes early is a failure", () => {
+  const say = (stands) => manyCalls({ summary: summary50, calls: fifty, seen: listed(stands) }, 50);
+  assert.match(say((n, into) => into >= 3 && into <= over(n)).words, /every one of them within 3 s \(10 are allowed\) and stood until its end/);
+  assert.match(say((n, into) => into === 3).words, /^the call window went away before the end of 50 of 50 calls: 1 \(after 4 s\), 2 /);
+  assert.match(say((n, into) => into >= 3 && into <= (n === 50 ? 8 : 20)).words, /^the call window went away before the end of 1 of 50 calls: 50 \(after 9 s\)$/);
+  assert.match(say((n, into) => into >= (n >= 30 ? 18 : 3) && into <= over(n)).words, /^the call window came later than 10 s in 21 of 50 calls: 30 \(18 s\), 31 /);
+  assert.match(say((n, into) => into >= 3 && into <= over(n) && !(n === 12 && into === 9)).words, /^the call window went away before the end of 1 of 50 calls: 12 \(after 9 s\)$/, "it blinks once");
+  assert.equal(say((n, into) => into >= 10 && into <= over(n) - 4).result, "passed", "the last moment it may come, and the first it may go");
+});
+
+test("many calls: a window that stays between two calls is told, and is no failure by itself", () => {
+  const stays = watched().map((one) => ({ ...one, windows: [big] }));
+  assert.match(manyCalls({ summary: summary50, calls: fifty, seen: stays }, 50).words, /after 0 of 49/);
+});
+
+test("many calls: fewer than were asked for is a failure, also when the script says nothing else", () => {
+  assert.match(manyCalls({ summary: { calls: 12, failures: [] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^only 12 of 50 calls/);
+  assert.match(manyCalls({ summary: { calls: 12, failures: ["The app stopped in call 13 of 50."] }, calls: fifty.slice(0, 13), seen: watched() }, 50).words, /^The app stopped in call 13 of 50\. \(12 of 50 calls were made and sent\)$/);
+  assert.equal(manyCalls({ summary: null, calls: [], seen: [] }, 50).result, "not measured");
+  assert.equal(manyCalls({ summary: summary50, calls: fifty, seen: watched().filter(({ at }) => at < 500_000 || at > 530_000) }, 50).result, "not measured", "nobody looked in call 21");
+});
+
+test("call: a window that goes away, or never comes, is a failure", () => {
+  assert.match(call({ ...recorded, seen: looks([9]) }, { words: "so" }).words, /not there 1 of 15 times, the first time 45 s/);
+  assert.match(call({ ...recorded, seen: looks([...Array(20).keys()]) }, { words: "so" }).words, /never came/);
+});
+
+test("call: what the recording's own script found counts, but for what had to happen", () => {
+  const summary = { failures: ["mic.wav grew 3.1 s in minute 2.", "The app panicked: x"] };
+  assert.match(call({ ...recorded, summary }, { words: "so", expected: (words) => /^mic\.wav grew/.test(words) }).words, /^The app panicked: x$/);
+  assert.equal(call({ ...recorded, summary: { failures: summary.failures.slice(0, 1) } }, { words: "so", expected: (words) => /^mic\.wav grew/.test(words) }).result, "passed");
+});
+
+/** What soak-*.mjs and .ps1 say of a recording of four minutes, from how much each side grew in each minute and how long it is. */
+function said({ grew, silent = [], long }) {
+  const failures = grew.flatMap((seconds, i) => (seconds < 50 ? ["mic", "system"].map((side) => `${side}.wav grew ${seconds} s in minute ${i + 1}.`) : []));
+  failures.push(...silent.map((minute) => `The microphone side was silent in minute ${minute} (-91 dB over the last 10 s).`));
+  if (Math.abs(long - 240.2) > 2) failures.push(`The recording says it is ${long} s long; it recorded for 240.2 s.`, `The Ogg file plays ${long} s; it recorded for 240.2 s.`);
+  return call({ ...recorded, summary: { failures } }, { words: "so", expected: heldStill });
+}
+
+test("held: the minute that stood still may be missing, and nothing else", () => {
+  assert.equal(said({ grew: [60, 10.1, 49.8, 60], long: 180.3 }).result, "passed");
+  assert.equal(said({ grew: [60, 10.1, 49.8, 60], silent: [2, 3], long: 240 }).result, "passed", "the minute is counted, as silence");
+  assert.match(said({ grew: [60, 10, 0, 0], long: 70 }).words, /^mic\.wav grew 0 s in minute 4\. · system\.wav grew 0 s in minute 4\. · The recording says it is 70 s long/, "it never came back");
+  assert.match(said({ grew: [60, 10, 50, 60], silent: [4], long: 180 }).words, /silent in minute 4/, "it came back without a voice");
+  assert.equal(said({ grew: [60, 10, 50, 60], long: 160 }).result, "FAILED", "more is missing than that minute");
+  assert.equal(said({ grew: [60, 10, 50, 60], long: 250 }).result, "FAILED", "it is longer than it recorded");
+  assert.equal(said({ grew: [40, 10, 50, 60], long: 180 }).result, "FAILED", "the first minute was no part of it");
+  assert.equal(heldStill("The app stopped during minute 3."), false);
+});
+
+test("call: what was not done or not looked at is not a pass", () => {
+  assert.equal(call(recorded, { words: "so", needs: ["headset out", "headset in"] }).result, "not measured");
+  assert.equal(call({ ...recorded, seen: [] }, { words: "so" }).result, "not measured");
+  assert.equal(call({ ...recorded, summary: null }, { words: "so" }).result, "not measured");
+});
+
+/** A window that stands for 20 s from second 2 on, with one more line every second. `change` may alter one of its reports. */
+function stands(change = () => ({})) {
+  const seen = Array.from({ length: 20 }, (_, i) => {
+    const at = 2_000 + i * 1_000;
+    const one = { shows: "window", pages: 1, visible: true, place: [1000, 400], size: [900, 640], display: [0, 0, 1920, 1080], left_out: "Hidden", page: { lines: i + 1 } };
+    return { at, text: `[echoledger] smoke test: stands ${JSON.stringify({ ...one, ...change(at, one) })}` };
+  });
+  return { code: 0, lines: [{ at: 100, text: "smoke test: starting" }, ...seen, { at: 30_000, text: "[echoledger] smoke test: ok" }] };
+}
+
+test("standing: only whole reports are read", () => {
+  assert.equal(standing(stands().lines).length, 20);
+  assert.deepEqual(standing([{ at: 1, text: "stands {half" }, { at: 2, text: "it stands for 20 s" }]), []);
+});
+
+test("killed: the lines are back at once, late, or never", () => {
+  const at = 10_500;
+  const after = (ms, lines) => stands((t, one) => (t < at ? {} : t < at + ms ? { page: null } : { pages: 2, page: { lines: lines ?? one.page.lines } }));
+  assert.equal(killed(after(1_000), at).result, "passed");
+  assert.match(killed(after(6_000), at).words, /only after 6500 ms/);
+  assert.match(killed(after(1_000, 3), at).words, /never came back/);
+});
+
+test("killed: a page that is still the same one proves nothing", () => {
+  assert.equal(killed(stands(), 10_500).result, "not measured");
+  assert.equal(killed(stands(() => ({ page: { lines: 0 } })), 10_500).result, "not measured");
+});
+
+test("smaller: the window moves, stays outside, or is gone", () => {
+  const at = 10_500;
+  const small = { display: [0, 0, 1280, 720] };
+  assert.equal(smaller(stands((t) => (t < at ? {} : { ...small, place: [380, 80] })), at).result, "passed");
+  assert.match(smaller(stands((t) => (t < at ? {} : small)), at).words, /still stood partly outside/);
+  assert.match(smaller(stands((t) => (t < at ? {} : { ...small, place: [380, 80], visible: t < 18_000 })), at).words, /was gone/);
+});
+
+test("smaller: a screen that did not change, and a window that never had to move, prove nothing", () => {
+  assert.equal(smaller(stands(), 10_500).result, "not measured");
+  assert.equal(smaller(stands((t) => ({ place: [0, 0], display: t < 10_500 ? [0, 0, 1920, 1080] : [0, 0, 1280, 720] })), 10_500).result, "not measured");
+});
+
+test("narrow: all of it in the window, or what was not", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const look = (change = () => ({})) => narrow(stands((t) => ({ ...small, ...change(t) })), { letters: 200, picture: "narrow.png" });
+  assert.equal(look().result, "passed");
+  assert.match(look().words, /1024 wide.*all 17 times; to look at: narrow\.png$/);
+  // The first 3 s are the page's own, and a screen with more dots counts the same.
+  assert.equal(look((t) => (t < 5_000 ? { page: { ...page, cut: 2 } } : {})).result, "passed");
+  assert.equal(look(() => ({ place: [160, 120], size: [1720, 1240], display: [0, 0, 2048, 1536], scale: 2 })).result, "passed");
+  for (const [wrong, words] of [[{ cut: 1 }, /a line was cut off/], [{ beyond: true }, /moved sideways/], [{ newest: false }, /newest line was not/]]) {
+    const run = look((t) => (t > 19_000 ? { page: { ...page, ...wrong } } : {}));
+    assert.equal(run.result, "FAILED");
+    assert.match(run.words, words);
+    assert.match(run.words, /2 of 17 times/);
+  }
+  assert.match(look(() => ({ place: [200, 60] })).words, /partly outside the screen/);
+});
+
+/** What the app asks its page (PAGE in stands.rs), of a page 512 × 310 with these lists of lines: `[left, top, right, bottom]` each. */
+function pageSays(lists, window, ids = []) {
+  const asks = readFileSync(new URL("../../src-tauri/src/smoke/stands.rs", import.meta.url), "utf8").match(/const PAGE: &str = r#"(.*?)"#;/s)[1];
+  const at = ([left, top, right, bottom]) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const lines = lists.flatMap(({ box, lines }) => {
+    const list = box && { getBoundingClientRect: () => at(box) };
+    return lines.map((line, i) => ({ __reactFiber$1: { key: null, return: { key: ids[i] ?? null, return: null } }, getBoundingClientRect: () => at(line), closest: (what) => (what === ".mdb-box" ? list : null) }));
+  });
+  const page = { querySelectorAll: (what) => (what === ".mdw-line" ? lines : []), documentElement: { scrollWidth: 512 } };
+  const { cut, newest, told, missing, twice, times } = JSON.parse(new Function("document", "window", "innerWidth", "innerHeight", "devicePixelRatio", `return ${asks}`)(page, window ?? {}, 512, 310, 2));
+  return window ? { told, missing, twice, times } : { cut, newest };
+}
+
+test("the page counts a line as there only where its own list shows it", () => {
+  const me = { box: [0, 40, 180, 170], lines: [[10, 60, 170, 90], [10, 120, 170, 160]] };
+  const them = { box: [180, 40, 512, 170], lines: [[190, 20, 500, 60], [190, 100, 500, 168]] };
+  assert.deepEqual(pageSays([me, them]), { cut: 0, newest: true });
+  // Inside the window, and behind the strip and the bottom bar.
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 180, 500, 220]] }]), { cut: 0, newest: false });
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 150, 170, 190]] }, them]), { cut: 0, newest: false }, "the other side's newest line does not speak for this one");
+  assert.deepEqual(pageSays([me, { ...them, lines: [[190, 0, 500, 38]] }]), { cut: 0, newest: false }, "scrolled away at the top");
+  // Inside the window, and under what stands beside the list.
+  assert.deepEqual(pageSays([{ ...me, lines: [[10, 120, 200, 160]] }, them]), { cut: 1, newest: true });
+  // A list that reaches out of the window shows only what is in the window.
+  assert.deepEqual(pageSays([{ box: [180, 40, 560, 340], lines: [[190, 280, 540, 330]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([{ box: null, lines: [[10, 60, 170, 90]] }]), { cut: 1, newest: false });
+  assert.deepEqual(pageSays([]), { cut: 0, newest: false });
+});
+
+test("narrow: ordinary letters, a wide screen, no line and an older build prove nothing", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const small = { place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page };
+  const asked = { letters: 200, picture: null };
+  for (const change of [{ page: { ...page, wide: 860 } }, { display: [0, 0, 1920, 1080] }, { page: { ...page, lines: 0 } }, { page: null }]) {
+    assert.equal(narrow(stands(() => ({ ...small, ...change })), asked).result, "not measured", JSON.stringify(change));
+  }
+  const older = narrow(stands(() => ({ ...small, page: { lines: 5, wide: 430, beyond: false } })), asked);
+  assert.equal(older.result, "FAILED", "a page that does not say it is no pass");
+  assert.equal(narrow(good, asked).result, "not measured");
+});
+
+test("narrow: a line that just came has until the next look, and one that stays behind does not", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const look = (page_) => narrow(stands((t) => ({ place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page: { ...page, ...page_((t - 2_000) / 1_000) } })), { letters: 200, picture: null });
+  const grows = (second) => 1 + Math.floor(second / 2);
+  // A new line every other second, and in the look at that moment the list is still on its way to it.
+  assert.equal(look((second) => ({ lines: grows(second), newest: second % 2 === 1 })).result, "passed");
+  assert.match(look((second) => ({ lines: grows(second), newest: second < 10 })).words, /newest line was not in the window \(10 of 17 times\)|newest line was not in the window \(9 of 17 times\)/);
+  assert.equal(look((second) => ({ lines: grows(second), newest: second !== 11 })).result, "FAILED", "no line came in that second");
+  assert.equal(look((second) => ({ lines: second + 1, newest: second < 10 })).result, "FAILED", "one line after the other, and none of them is ever there");
+});
+
+test("narrow: the window's own words have to be in the language that was asked for", () => {
+  const page = { lines: 5, wide: 430, high: 310, beyond: false, cut: 0, newest: true };
+  const look = (lang, more) => narrow(stands(() => ({ place: [80, 60], size: [860, 620], display: [0, 0, 1024, 768], scale: 1, page: { ...page, ...more } })), { letters: 200, picture: null, lang }).result;
+  assert.equal(look("ur", { lang: "ur" }), "passed");
+  assert.equal(look("ur", { lang: "en" }), "not measured");
+  assert.equal(look("ur", {}), "not measured", "an older build knows no --urdu and shows English");
+  assert.equal(look("en", {}), "passed");
+});
+
+test("changes: each step has to say that it was good, and an older build proves nothing", () => {
+  const steps = [
+    "ok: another person in the call: nothing of the first one after 80 ms, nor for 22 s of late news of them",
+    "ok: a second call during the first: this one goes on, and nothing of the other stands in it",
+    "ok: page process ended with 34 lines: every line was back once after 900 ms, and the second person's deal and sentence with them"
+  ].map((text, i) => ({ at: 2_000 + i, text: `[echoledger] smoke test: ${text}` }));
+  const run = (some) => ({ code: 0, lines: [...lines.slice(0, 2), ...some, lines[2]] });
+  assert.equal(changes(run(steps)).result, "passed");
+  assert.match(changes(run(steps)).words, /34 lines: every line was back once after 900 ms/);
+  for (const i of [0, 1, 2]) assert.equal(changes(run(steps.toSpliced(i, 1))).result, "not measured", steps[i].text);
+  assert.equal(changes(good).result, "not measured");
+  const left = "[echoledger] smoke test: call window failed: the call is with another person for 2000 ms, and the first one is in the window";
+  assert.match(changes({ code: 12, lines: [...lines.slice(0, 2), { at: 3_000, text: left }] }).words, /the first one is in the window$/);
+});
+
+test("ownPart: what the machine stood still at the same time is not the page's own, and is taken away once", () => {
+  assert.equal(ownPart([1_000, 200], []), 200);
+  assert.equal(ownPart([1_000, 200], [[5_000, 300]]), 200, "at another time");
+  assert.equal(ownPart([1_000, 200], [[1_000, 200]]), 0);
+  assert.equal(ownPart([1_000, 200], [[1_100, 40]]), 160, "only what it really stood still, and nothing around it");
+  assert.equal(ownPart([1_000, 200], [[1_100, 40], [1_100, 40], [1_120, 30]]), 150);
+  assert.equal(ownPart([1_000, 135], [[1_050, 26]]), 109, "a hiccup of the machine does not hide a freeze");
+  assert.equal(ownPart([1_000, 90], [[975, 85]]), 30, "only what lies in it");
+  assert.equal(ownPart([1_000, 90], [[975, 85]], 30), 5, "the places of the two clocks may be 30 ms apart");
+});
+
+/** Twelve minutes with an open window: a report every second, a line every two. `change` may alter one of them. */
+function longRun(change = () => ({})) {
+  const seen = Array.from({ length: 720 }, (_, second) => {
+    const one = { shows: "window", pages: 1, visible: true, second, said: Math.floor(second / 2) + 1, page: { lines: 20, newest: true, told: Math.floor(second / 2) + 1, missing: [], twice: 0 }, late: second ? [] : null, machine: [] };
+    return { at: 2_000 + second * 1_000, text: `[echoledger] smoke test: stands ${JSON.stringify({ ...one, ...change(second) })}` };
+  });
+  return { code: 0, lines: [...seen, { at: 730_000, text: "[echoledger] smoke test: ok" }] };
+}
+const flat = (more = () => ({})) => Array.from({ length: 11 }, (_, i) => ({ minute: i + 1, app: 150 + i, page: 200 + i, ...more(i + 1) }));
+const judged = (change, memory = flat()) => long(longRun(change), memory, { minutes: 12 });
+
+test("long: flat, calm and whole", () => {
+  const { result, words } = judged();
+  assert.equal(result, "passed", words);
+  assert.match(words, /^12 minutes, watched for 719 s, 360 lines; app 153\.0 MB in minute 4, 160\.0 MB in minute 11; page 203\.0 MB in minute 4, 210\.0 MB in minute 11; 0 freezes/);
+});
+
+test("long: a freeze of the page's own is a failure with its place, one of the whole machine is only told", () => {
+  const one = judged((second) => (second === 300 ? { late: [[299_500, 81]] } : {}));
+  assert.equal(one.result, "FAILED");
+  assert.match(one.words, /^1 freezes over 50 ms: 81 ms at 4:59/);
+  const hiccup = judged((second) => (second % 60 === 59 ? { late: [[second * 1_000 - 500, 135]], machine: [[second * 1_000 - 450, 26]] } : {}));
+  assert.equal(hiccup.result, "FAILED");
+  assert.match(hiccup.words, /^12 freezes over 50 ms: 109 ms at 0:58/);
+  const beside = judged((second) => (second === 300 ? { late: [[299_500, 75], [299_700, 66]], machine: [[299_474, 26]] } : {}));
+  assert.equal(beside.result, "passed", "the timer's own wait and the two clocks may be all of it");
+  assert.match(beside.words, /0 freezes of the page's own over 50 ms, 2 that may have been over it \(at most 75 ms\)$/);
+  assert.equal(judged((second) => (second === 300 ? { late: [[299_500, 67]] } : {})).result, "FAILED");
+  const both = judged((second) => (second === 300 ? { late: [[299_500, 81]], machine: [[299_490, 90]] } : {}));
+  assert.equal(both.result, "passed");
+  assert.match(both.words, /0 freezes of the page's own over 50 ms, 1 more while the machine itself stood still$/);
+});
+
+test("long: what grows, goes away, loads again or falls behind is a failure", () => {
+  assert.match(judged(undefined, flat((minute) => ({ page: 200 + minute * 14 }))).words, /^the page grew by 98\.0 MB from minute 4 to 11, 96 are allowed/);
+  assert.match(judged(undefined, flat((minute) => ({ app: 150 + minute * 7 }))).words, /^the app grew by 49\.0 MB/);
+  assert.match(judged((second) => (second === 400 ? { visible: false } : {})).words, /^the window was gone 1 of 720 times/);
+  assert.match(judged((second) => (second > 400 ? { pages: 2 } : {})).words, /^its page was loaded 1 times more/);
+  const page = (second, more) => ({ page: { lines: 20, newest: true, told: Math.floor(second / 2) + 1, missing: [], twice: 0, ...more } });
+  assert.match(judged((second) => (second === 400 ? page(second, { newest: false }) : {})).words, /^the newest line was not in the window 1 of 717 times/);
+  assert.match(judged((second) => page(second, { lines: 1, missing: second > 3 ? [2_000, 4_000] : [] })).words, /^a line that was said was not on the screen 715 of 720 times/, "one line drawn of 360");
+  assert.match(judged((second) => page(second, { told: Math.min(100, Math.floor(second / 2) + 1) })).words, /^a line that was said was not on the screen/);
+  assert.match(judged((second) => (second === 400 ? page(second, { twice: 1 }) : {})).words, /^a line was drawn twice 1 times/);
+  assert.equal(judged((second) => (second === 400 ? { page: null } : {})).result, "passed", "a look without an answer is no missing line");
+});
+
+test("long: too little time, too few lines, a page nobody watched and no memory are no pass", () => {
+  for (const [what, change, memory] of [
+    ["a build that does not watch", () => ({ late: undefined })],
+    ["a page that did not answer in the last ten seconds", (second) => (second >= 710 ? { late: null } : {})],
+    ["a page that was watched only after ten seconds", (second) => (second < 10 ? { late: null } : {})],
+    ["a page that hardly answers", (second) => (second % 8 ? {} : { page: null })],
+    ["a build that does not say which lines are drawn", () => ({ page: { lines: 20, newest: true } })],
+    ["lines that stopped", (second) => ({ said: Math.min(100, second) })],
+    ["no memory", undefined, []],
+    ["memory of a program that was not found", undefined, flat(() => ({ page: 0 }))]
+  ]) assert.equal(judged(change, memory).result, "not measured", what);
+  assert.equal(long(longRun(), flat(), { minutes: 180 }).result, "not measured", "it ended after twelve minutes");
+  assert.equal(long(good, flat(), { minutes: 12 }).result, "not measured");
+});
+
+test("long: an answer that did not come is no hole when the next one has it all, and what stood still in between counts", () => {
+  const silent = (second) => second > 400 && second < 460;
+  assert.equal(judged((second) => (silent(second) ? { late: null } : {})).result, "passed");
+  const froze = judged((second) => (silent(second) ? { late: null, page: null } : second === 460 ? { late: [[401_000, 58_000]] } : {}));
+  assert.equal(froze.result, "FAILED");
+  assert.match(froze.words, /1 freezes over 50 ms: 58000 ms at 6:41/);
+});
+
+const placesOf = (count) => Array.from({ length: count }, (_, n) => [n * 2_000, n * 2_000 + 1_200]);
+/** A page with `count` lines, all of them drawn. */
+const drew = (count, more) => ({ lines: count, newest: true, told: count, missing: [], twice: 0, times: placesOf(count).slice(-20), at: count * 2_000 + 6_000, ...more });
+/** Thirty seconds with lines: one every two seconds, a look every second. The window opened six seconds into the call. */
+const withLines = (change = () => ({})) => ({ code: 0, lines: [...lines.slice(0, 2), ...Array.from({ length: 30 }, (_, second) => {
+  const count = Math.floor(second / 2) + 1;
+  return { at: 2_000 + second * 1_000, text: `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", visible: true, pages: 1, second, said: count, page: drew(count), ...change(second, count) })}` };
+}), { at: 33_000, text: "[echoledger] smoke test: ok" }] });
+
+test("linesHeld: every line said is drawn once, and a busy computer may be late but not lose one", () => {
+  assert.match(linesHeld(withLines()).words, /^15 lines said and each on the screen once$/);
+  const onItsWay = withLines((second, count) => (second % 2 ? {} : { page: drew(count, { missing: [(count - 1) * 2_000], newest: count === 1 }) }));
+  assert.equal(linesHeld(withLines((second, count) => (second % 2 ? {} : { page: drew(count, { missing: [(count - 1) * 2_000] }) }))).result, "passed", "a line that just came has until the next look");
+  assert.equal(linesHeld(onItsWay, { mayBeLate: true }).result, "passed");
+  const late = withLines((second, count) => ([12, 13].includes(second) ? { page: drew(count, { missing: [12_000] }) } : {}));
+  assert.match(linesHeld(late).words, /^a line that was said was not on the screen \(1 times\)/);
+  assert.match(linesHeld(late, { mayBeLate: true }).words, /each on the screen once, some later than a second \(1 of 30 looks\)$/);
+  const silent = withLines((second) => (second === 14 ? { page: null } : {}));
+  assert.match(linesHeld(silent).words, /the page did not answer at once 1 of 30 times$/, "nobody saw anything wrong");
+  assert.equal(linesHeld(silent).result, "passed");
+  for (const [what, change] of [
+    ["two of fifteen lines drawn", (_, count) => ({ page: drew(count, { lines: Math.min(2, count), missing: placesOf(count).slice(2).map(([start]) => start) }) })],
+    ["one of fifteen", (_, count) => ({ page: drew(count, { lines: 1, missing: placesOf(count).slice(1).map(([start]) => start) }) })],
+    ["each drawn three times", (_, count) => ({ page: drew(count, { lines: 3 * count, twice: 2 * count }) })],
+    ["the page never heard of the last ones", (_, count) => ({ page: drew(Math.min(count, 9)) })],
+    ["another page", (second) => (second > 20 ? { pages: 2 } : {})],
+    ["the small bar", (second) => (second === 20 ? { shows: "bar" } : {})],
+    ["the newest one never in sight", (second, count) => (second > 25 ? { page: drew(count, { newest: false }) } : {})]
+  ]) for (const mayBeLate of [true, false]) assert.equal(linesHeld(withLines(change), { mayBeLate }).result, "FAILED", what);
+  for (const [what, change] of [
+    ["one answer in thirty", (second) => (second === 20 ? {} : { page: null })],
+    ["no answer", () => ({ page: null })],
+    ["no answer at the end", (second) => (second > 25 ? { page: null } : {})],
+    ["two lines", () => ({ said: 2 })],
+    ["a build that does not say which lines are drawn", (_, count) => ({ page: { lines: count, newest: true } })],
+    ["a page whose lines nobody can tell apart", (_, count) => ({ page: drew(count, { missing: null }) })]
+  ]) for (const mayBeLate of [true, false]) assert.equal(linesHeld(withLines(change), { mayBeLate }).result, "not measured", what);
+  assert.equal(linesHeld(good).result, "not measured");
+});
+
+test("clock and busy: without lines in the window only the recording was measured, and that is no pass", () => {
+  const slow = { code: 0, lines: [{ at: 1, text: "  every limit is 4 times as long: this computer is kept busy on purpose" }, ...lines] };
+  const how = { workers: 8, slow: 4 };
+  assert.equal(busy(good, how, withLines()).result, "not measured", "a build that does not know the longer limits");
+  assert.match(busy(slow, how).words, /^only the window was .*no line stood in it$/);
+  assert.equal(busy(slow, how).result, "not measured");
+  assert.equal(busy(slow, how, withLines()).result, "passed");
+  assert.equal(busy(slow, how, withLines((second) => (second > 20 ? { pages: 2 } : {}))).result, "FAILED");
+  const jumps = Array.from({ length: 5 }, (_, i) => ({ at: 3_000 + i * 1_500, hours: 1 }));
+  assert.equal(clock(good, jumps).result, "not measured");
+  assert.match(clock(good, jumps).words, /no line stood in the window$/);
+  assert.equal(clock(good, jumps, { run: withLines(), jumps }).result, "passed");
+  assert.match(clock(good, jumps, { run: withLines(), jumps }).words, /all 15 came with the place they were given, and the call's age went on as before/);
+  assert.equal(clock(good, jumps.slice(0, 1), { run: withLines(), jumps }).result, "not measured", "one look at it is no hour on");
+  assert.equal(clock(good, jumps, { run: withLines(), jumps: jumps.slice(0, 1) }).result, "not measured");
+  for (const [what, more] of [
+    ["an hour on", (count) => ({ times: [...placesOf(count - 1), [3_600_000 + (count - 1) * 2_000, null]] })],
+    ["a line left out", (count) => ({ times: placesOf(count + 1).toSpliced(1, 1) })],
+    ["the call an hour older", () => ({ at: 3_609_300 })],
+    ["the call without an age", () => ({ at: null })]
+  ]) assert.equal(clock(good, jumps, { run: withLines((second, count) => (second === 9 ? { page: drew(count, more(count)) } : {})), jumps }).result, "FAILED", what);
+  assert.equal(clock(good, jumps, { run: withLines(), jumps: [] }).result, "not measured");
+  assert.equal(clock(good, jumps, { run: withLines((second) => (second === 9 ? { visible: false } : {})), jumps }).result, "FAILED");
+});
+
+test("the page keeps where each line stands, as it was told last, and passes every message on", () => {
+  const hears = readFileSync(new URL("../../src-tauri/src/smoke/stands.rs", import.meta.url), "utf8").match(/const HEARS: &str = r#"(.*?)"#;/s)[1];
+  const [callbacks, got] = [new Map(), []];
+  const window = { __TAURI_INTERNALS__: { callbacks } };
+  new Function("window", "console", "performance", hears)(window, { error() {} }, performance);
+  callbacks.set(7, (data) => got.push(data));
+  const say = (index, at_ms, line) => callbacks.get(7)({ index, message: { seq: index + 1, at_ms, data: line ? { line } : { state: "live" } } });
+  say(0, 10, { id: "them-1", start_ms: 0 });
+  say(1, 1_210, { id: "them-1", start_ms: 0, end_ms: 1_200 });
+  say(2, 1_300);
+  callbacks.get(7)({ event: "call:ask", payload: null });
+  callbacks.get(7)({ index: 3, message: { seq: 4, at_ms: 5_000, data: { part: 1, lines: [{ id: "them-2", start_ms: 4_000 }, { id: "me-1", start_ms: 2_000, end_ms: 3_200 }] } } });
+  assert.deepEqual(window.smokeHeard.times, { "them-1": [0, 1_200], "them-2": [4_000, null], "me-1": [2_000, 3_200] });
+  assert.equal(window.smokeHeard.at, 5_000);
+  assert.equal(got.length, 5);
+  const says = (...drawn) => pageSays([{ box: [0, 0, 512, 310], lines: drawn.map(() => [10, 60, 170, 90]) }], window, drawn);
+  assert.deepEqual(says("them-1", "me-1", "them-2"), { told: 3, missing: [], twice: 0, times: [[0, 1_200], [2_000, 3_200], [4_000, null]] });
+  assert.deepEqual(says("them-1", "me-1").missing, [4_000]);
+  assert.deepEqual(says("them-2", "them-2"), { told: 3, missing: [2_000], twice: 1, times: [[0, 1_200], [2_000, 3_200], [4_000, null]] }, "a list draws its newest lines, and the other one draws none");
+  assert.equal(says(null, "me-1").missing, null);
+  callbacks.get(7)({ index: 4, message: { seq: 5, at_ms: 6_000, data: { line_id: "me-1", reason: "echo" } } });
+  assert.deepEqual(Object.keys(window.smokeHeard.times), ["them-1", "them-2"], "one that was taken back is not missed");
+});
+
+/** The page's own watch (LATE in smoke/freezes.rs), in this program: it has a clock and a timer too. */
+test("the watch in the page sees every freeze over the limit, wherever it begins, and keeps what nobody read", async () => {
+  const source = readFileSync(new URL("../../src-tauri/src/smoke/freezes.rs", import.meta.url), "utf8");
+  const script = source.match(/const LATE: &str = r#"(.*?)"#;/s)[1].replace("PAGE_MS", source.match(/PAGE_MS: u64 = (\d+);/)[1]);
+  const window = {};
+  const asks = (seen) => JSON.parse(new Function("window", "performance", "setTimeout", `return ${script.replace("SEEN", seen)}`)(window, performance, (go, ms) => over || setTimeout(go, ms)));
+  let over = false;
+  assert.deepEqual(asks(0), [0, null], "from here on it is watched");
+  const stand = (ms) => { for (const until = performance.now() + ms; performance.now() < until;); };
+  for (let i = 0; i < 20; i++) {
+    await new Promise((go) => setTimeout(go, 21 + i * 0.7));
+    stand(55);
+  }
+  await new Promise((go) => setTimeout(go, 30));
+  const [count, all] = asks(0);
+  assert.ok(count >= 20, `${count} of 20 freezes of 55 ms`);
+  assert.equal(all.length, count);
+  assert.ok(all.every(([ago, ms]) => ms > 50 && ago >= ms), JSON.stringify(all));
+  assert.equal(asks(0)[1].length, count, "asked again, it has them all");
+  assert.deepEqual(asks(count), [count, []]);
+  over = true;
+});
+
+test("shared: the window keeps its promise, or stands in the picture", () => {
+  const picture = (more) => ({ way: "the new way", control: 1, around: 1, paper: 1, one: 1, ...more });
+  assert.equal(shared(stands(), [picture()]).result, "passed");
+  assert.equal(shared(stands(), [picture({ paper: 0 })]).result, "passed", "a black box shows nothing of it either");
+  const seen = shared(stands(), [picture(), picture({ way: "the old way", paper: 0.02, one: 0.6 })]);
+  assert.equal(seen.result, "FAILED");
+  assert.match(seen.words, /taken with the old way$/);
+  const honest = stands(() => ({ left_out: "Shown" }));
+  assert.equal(shared(honest, [picture({ paper: 0, one: 0.6 })]).result, "passed");
+  assert.equal(shared(honest, [picture()]).result, "FAILED");
+});
+
+test("shared: a picture without the control window is none", () => {
+  assert.equal(shared(stands(), [{ way: "a", control: 0, around: 1, paper: 1, one: 1 }]).result, "not measured");
+  assert.equal(shared(stands(), [{ way: "a", why: "not allowed" }]).result, "not measured");
+  assert.equal(shared(good, [{ way: "a", control: 1, around: 1, paper: 1, one: 1 }]).result, "not measured");
+});
+
+test("the app without --stands runs its own test, and that is no pass for these", () => {
+  for (const run of [killed(good, 5_000), smaller(good, 5_000), narrow(good, {})]) assert.match(run.words, /does not keep its window open/);
+});
+
+/** A program that says what the app would, one line every 50 ms. `forever`: it does not end by itself. */
+function pretend(lines, { forever = false } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), "madad-pretend-"));
+  const program = join(folder, "app");
+  writeFileSync(program, `#!/usr/bin/env node
+const lines = ${JSON.stringify(lines)};
+const next = () => { if (lines.length) { console.log(lines.shift()); setTimeout(next, 50); } else if (${forever}) setInterval(() => {}, 1000); };
+next();
+`, { mode: 0o755 });
+  return { program, gone: () => rmSync(folder, { recursive: true }) };
+}
+const line = (pages, lines) => `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", pages, visible: true, page: { lines } })}`;
+// These machines start a program by its first line. Windows does not, and the rules are the same there.
+const here = { skip: process.platform === "win32" };
+
+test("from the app's lines to the verdict: the window stands, its page is ended, its lines are back", here, async () => {
+  const { program, gone } = pretend([line(1, 1), line(1, 2), line(1, 3), ...Array(8).fill(line(1, 3)), line(2, 3), "[echoledger] smoke test: ok"]);
+  try {
+    const app = smoke(program, ["--stands", "20"]);
+    assert.equal(await stoodTimes(app, 2), true);
+    const at = now();
+    const verdict = killed(await app.ended, at);
+    assert.equal(verdict.result, "passed", verdict.words);
+    const short = smoke(program, []);
+    assert.equal(await stoodTimes(short, 99), false, "the app ended before");
+  } finally { gone(); }
+});
+
+test("a test that breaks leaves no app behind", here, async () => {
+  const { program, gone } = pretend([line(1, 1)], { forever: true });
+  try {
+    const app = smoke(program, []);
+    assert.equal(await stoodTimes(app, 1), true);
+    await endAll();
+    assert.equal((await app.ended).code, null);
+    assert.throws(() => process.kill(app.pid, 0), { code: "ESRCH" });
+    await endAll();
+  } finally { gone(); }
+});
+
+test("every answer of the Windows tools is one that can be read", () => {
+  // The answers are texts put together in C#, in words that JavaScript reads the same way.
+  const text = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
+  const answers = [...text.matchAll(/public static string (\w+)\(.*?\n    \}/gs)].flatMap(([body, name]) => [...body.matchAll(/return (.+?);(?=\s|$)/gm)].map(([, made]) => [name, made]));
+  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Keep", "Count"]);
+  const csharp = {
+    Join: (between, all) => all.join(between),
+    Format: (_, form, ...values) => form.replaceAll(/\{\{|\}\}|\{(\d)[^}]*\}/g, (found, i) => (i === undefined ? found[0] : String(values[i])))
+  };
+  const read = ([, made]) => answer(new Function("string", "mode", "all", "there", "seen", "around", "CultureInfo", `return ${made}`)(csharp, { Width: 1024, Height: 768 }, ["[1024,768]", "[800,600]"], [0.5, 0.25], [1], [0.99], {}));
+  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
+  // Its answer is made in PowerShell: "" is a quotation mark there.
+  const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
+  assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
+  assert.throws(() => answer("ok"), /that is no answer: ok/);
+  // Windows PowerShell takes the first two of "}}}" for a brace inside the number's format, and writes "F1}" and no number.
+  const memory = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/'(\{\{"app".*)', \$mb/)[1];
+  const framework = (form, ...values) => form.replaceAll(/\{\{|\{(\d):((?:[^}]|\}\})*)\}|\}\}/g, (found, i, how) => (i === undefined ? found[0] : /^F\d$/.test(how) ? values[i].toFixed(how[1]) : how.replaceAll("}}", "}")));
+  assert.deepEqual(answer(framework(memory, 68.72, 12.3)), { app: 68.7, page: 12.3 });
+  assert.equal(framework('{{"app":{0:F1},"page":{1:F1}}}', 68.72, 12.3), '{"app":68.7,"page":F1}', "as it was measured on Windows 11");
+});
+
+test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
+  const folder = mkdtempSync(join(tmpdir(), "which-"));
+  const file = join(folder, "build.txt");
+  const which = (text, env = {}) => {
+    writeFileSync(file, text);
+    const ran = spawnSync("sh", [fileURLToPath(new URL("which.sh", import.meta.url)), file], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
+    return ran.status === 0 ? ran.stdout.trim().split("\n") : ran.status;
+  };
+  const usual = ["only=plain,typing,clock,killed,changes,screen,narrow,busy,shared", "calls=headset,held,server", "minutes=180"];
+  try {
+    assert.deepEqual(which("ci/madad-desktop-9\n"), usual);
+    assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty", usual[2]]);
+    assert.deepEqual(which("ci/madad-desktop-9\r\ncalls: fifty\r\n"), [usual[0], "calls=fifty", usual[2]]);
+    assert.deepEqual(which("ci/madad-desktop-9\ncalls: fifty\n", { CALLS: "long", ONLY: "" }), [usual[0], "calls=long", usual[2]]);
+    assert.deepEqual(which("ci/madad-39\nonly: none\ncalls: long\nminutes: 10\n"), ["only=none", "calls=long", "minutes=10"]);
+    assert.deepEqual(which("ci/madad-39\ncalls: long\nminutes: 10\n", { MINUTES: "30" }), [usual[0], "calls=long", "minutes=30"]);
+    assert.equal(which("ci/madad-39\nminutes: 10;id\n"), 1);
+    assert.equal(which("ci/madad-desktop-9\ncalls: $(id)\n"), 1);
+  } finally { rmSync(folder, { recursive: true }); }
+});
+
+test("nothing of this starts on anybody's own computer", () => {
+  const { GITHUB_ACTIONS, RUNNER_ENVIRONMENT, ...own } = process.env;
+  for (const script of ["run.mjs", "call.mjs"]) {
+    for (const env of [own, { ...own, GITHUB_ACTIONS: "true" }, { ...own, GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }]) {
+      const ran = spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), "--app", "none", "--out", "none"], { env, encoding: "utf8" });
+      assert.equal(ran.status, 2, script);
+      assert.match(ran.stderr, /on a machine of GitHub's only/);
+    }
+  }
+  // Those that do something to a computer ask for themselves as well, before anything else they do.
+  const tools = [["screen-mac.swift", "CGMainDisplayID"], ["screen-windows.ps1", "Add-Type"], ["computer-windows.ps1", "Add-Type"], ["typist-windows.ps1", "Add-Type"], ["typist-mac.js", "Application("], ["say-yes-mac.js", "Application("], ["headset.swift", "switch "]];
+  for (const [script, first] of tools) {
+    const text = readFileSync(new URL(script, import.meta.url), "utf8");
+    const asks = text.indexOf("github-hosted");
+    assert.ok(asks > 0 && asks < text.indexOf(first), script);
+    if (!script.startsWith("screen-")) continue;
+    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The (whole )?screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
+  }
+  // The one picture that is kept is of the place where the call window stands, with the lines that the app made up itself.
+  const windows = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
+  const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
+  assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
+  assert.ok(keep.includes("new Bitmap(call.Width, call.Height,") && keep.includes("Take(picture, call.Location);") && keep.includes(".Save("));
+  // As much of the screen as the picture is large, from there on, and nothing else copies the screen.
+  assert.ok(windows.includes("BitBlt(to, 0, 0, picture.Width, picture.Height, screen, from.X, from.Y,"));
+  assert.equal(windows.split("BitBlt(to,").length, 2);
+  assert.ok(!windows.includes(".CopyFromScreen("));
+});
+
+/** The recording's bar stands on top in both apps, whatever else does. */
+const bar = { ...big, width: 420, height: 84 };
+const captionsOfToday = { ...big, width: 460, height: 146 };
+const showing = (...windows) => looks().map((one) => ({ ...one, windows: [{ ...big, onTop: false }, bar, ...windows] }));
+/** One measured run: `took` is the app's own share and its page's, minute by minute; the first minute is the start. */
+const measured = (app, took, more = {}) => ({
+  app, summary: { failures: [] }, startedAt: 0, endedAt: 95_000, seen: showing(app === "today" ? captionsOfToday : big),
+  minutes: [[90, 90], ...took].map(([own, page], i) => ({ minute: String(i + 1), phase: "recording", app_cpu_pct: String(own), webview_cpu_pct: String(page) })), ...more
+});
+const steady = (own, page) => Array.from({ length: 4 }, () => [own, page]);
+const four = (today, now, last = now) => [measured("today", today), measured("new", now), measured("today", today), measured("new", last)];
+
+test("processor: at most a tenth more than today's app, the app and its page together", () => {
+  const same = processor(four(steady(12, 8), steady(13, 8.4)));
+  assert.equal(same.result, "passed", same.words);
+  assert.match(same.words, /today's app 20\.0 and 20\.0 %, the new one 21\.4 and 21\.4 % \(\+7 %/);
+  assert.match(processor(four(steady(12, 8), steady(14, 9))).words, /\(\+15 %/);
+  assert.equal(processor(four(steady(12, 8), steady(14, 9))).result, "FAILED");
+  assert.equal(processor(four(steady(12, 8), steady(9, 8))).result, "passed", "less is good");
+  assert.equal(processor(four(steady(2, 1), steady(2.5, 1.2))).result, "passed", "less than one point of a core");
+  assert.equal(processor(four([[12, 8], [12, 8], [70, 60], [12, 8]], steady(12, 8))).result, "passed", "one wild minute decides nothing");
+});
+
+test("processor: what was not measured is not passed", () => {
+  const good = steady(12, 8);
+  assert.equal(processor(four(good, steady(13, 8), steady(20, 12))).result, "not measured", "the new app's two runs are too far apart");
+  assert.equal(processor(four(good, good).slice(0, 3)).result, "not measured", "the new app ran once");
+  assert.match(processor([measured("today", good, { seen: showing() }), ...four(good, good).slice(1)]).words, /^run 1 \(today app\): its captions window was not there 1\d of/, "only the bar");
+  assert.equal(processor([measured("today", good), measured("new", steady(8, 6), { seen: showing() }), ...four(good, steady(8, 6)).slice(2)]).result, "not measured", "the new app shows only its bar, and takes less");
+  assert.equal(processor([measured("today", good), measured("new", good, { seen: showing(captionsOfToday) }), ...four(good, good).slice(2)]).result, "not measured", "the new app shows the window of today");
+  assert.equal(processor([measured("today", steady(12, 8)), measured("new", steady(20, 12)), measured("today", steady(25, 15)), measured("new", steady(20, 13))]).result, "not measured", "a restless machine does not pass either");
+  assert.equal(processor([measured("today", good, { summary: null }), ...four(good, good).slice(1)]).result, "not measured");
+  assert.equal(processor([measured("today", [[12, 8]]), ...four(good, good).slice(1)]).result, "not measured", "one minute only");
+  assert.equal(processor([measured("today", steady(0, 0)), ...four(good, good).slice(1)]).result, "not measured", "nothing was read");
+  const stopped = { summary: { failures: ["The app stopped."] } };
+  assert.deepEqual(processor([measured("today", good, stopped), ...four(good, good).slice(1)]), { result: "not measured", words: "run 1 (today app): The app stopped." });
+  assert.deepEqual(processor([measured("today", good), measured("new", good, stopped), ...four(good, good).slice(2)]), { result: "FAILED", words: "run 2 (new app): The app stopped." });
+});
+
+test("the rows of a measurement are read by their names, from both systems", () => {
+  const row = { minute: "2", phase: "recording", app_cpu_pct: "12.5", webview_cpu_pct: "" };
+  assert.deepEqual(minutes("minute,phase,app_cpu_pct,webview_cpu_pct\n2,recording,12.5,\n"), [row]);
+  assert.deepEqual(minutes('"minute","phase","app_cpu_pct","webview_cpu_pct"\r\n"2","recording","12.5",""\r\n'), [row]);
+});

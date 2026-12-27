@@ -1,16 +1,21 @@
 package com.echoledger.mobile.ui.v2
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.data.WordDto
 import com.echoledger.mobile.ui.v2.library.TranscriptRow
 import com.echoledger.mobile.ui.v2.library.lines
@@ -102,5 +107,57 @@ class V2TranscriptLineParityTest {
         val rate = layout.getBoundingBox(words.text.indexOf("Rate") + 1)
         compose.onNodeWithText("forty", substring = true, useUnmergedTree = true).performTouchInput { click(rate.center) }
         assertEquals(listOf(6_000L, 5_000L), played)
+    }
+
+    private val price = ViewCheckDto("amount", "پندرہ ہزار روپے", "50,000 rupees", listOf(13, 26))
+
+    private fun translated(checks: Map<Int, List<ViewCheckDto>>) = lines(
+        listOf(SegmentDto(2, "Client", 5_000, 9_000, "قیمت پندرہ ہزار روپے ہے")),
+        listOf("The price is 50,000 rupees"),
+        emptyMap(),
+        text,
+        activeIndex = -1,
+        positionMs = 0,
+        foundIndex = null,
+        kept = emptySet(),
+        checks = checks
+    ).single()
+
+    @Test
+    fun aTranslatedAmountToCheckSaysSoWithTheWordsThatWereSaidAndPlaysTheLine() {
+        val played = mutableListOf<Long>()
+        var language by mutableStateOf(EchoLanguage.English)
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = language) {
+                TranscriptRow(translated(mapOf(0 to listOf(price))), canPlay = true, onPlay = { played += it }, onActions = {})
+            }
+        }
+        val mark = "Check amount: \u2068پندرہ ہزار روپے\u2069"
+        // One line for screen readers: the translation and its mark together.
+        compose.onNode(hasText("The price is 50,000 rupees") and hasText(mark)).assertExists()
+        compose.onNodeWithText(mark, useUnmergedTree = true).performTouchInput { click() }
+        assertEquals(listOf(5_000L), played)
+        // The original's words have the letters of their script, the label the phone's own.
+        val spans = layoutOf("Check amount").layoutInput.text.spanStyles
+        assertEquals(1, spans.size)
+        assertEquals("Check amount: ".length, spans.single().start)
+        language = EchoLanguage.Urdu
+        compose.onNodeWithText("عدد چیک کریں: \u2068پندرہ ہزار روپے\u2069", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun aLineWithNothingToCheckHasNoMark() {
+        val line = translated(emptyMap())
+        assertTrue(line.checks.isEmpty())
+        // The original words are never marked, whatever the answer says.
+        val said = lines(segments, null, emptyMap(), text, -1, 0, null, emptySet(), mapOf(0 to listOf(price)))
+        assertTrue(said.all { it.checks.isEmpty() })
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                TranscriptRow(line, canPlay = true, onPlay = {}, onActions = {})
+            }
+        }
+        compose.onNodeWithText("The price is 50,000 rupees", substring = true).assertExists()
+        compose.onNodeWithText("Check", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 }

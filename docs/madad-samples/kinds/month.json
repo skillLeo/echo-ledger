@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "both-69",
+      "side": "both",
+      "n": 69,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ar",
+      "ears": 2,
+      "heard": {"text": "سننتهي قبل نهاية ديسمبر."},
+      "shown": {"text": "سننتهي قبل نهاية ديسمبر.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "We will finish before the end of December.", "state": "settled"},
+      "facts": [
+        {
+          "id": "both-69/f1",
+          "kind": "month",
+          "value": 12,
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [17, 23],
+          "in_shown": [17, 23],
+          "in_translation": [33, 41],
+          "sound": [40400, 40900],
+          "readings": [{"value": 12, "text": "ديسمبر", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

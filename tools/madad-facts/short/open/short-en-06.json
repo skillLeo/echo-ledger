@@ -1,0 +1,14 @@
+{"id": "short-en-06", "order": 425, "source": "call", "recording": "two_channels", "language": "en", "about": "second price", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "pay": {"names": ["payment", "down payment", "the rest"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The printer is 1,200 riyals, you pay 500 riyals now and the rest when it comes."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Okay, agreed."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "Thank you, bye."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "Bye."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "1,200 riyals", "yes": {"n": 2, "quote": "Okay, agreed."}},
+  {"id": "now", "topic": "pay", "kind": "payment", "value": {"kind": "amount", "value": 500, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "500 riyals now", "topic_ok": ["printer"], "yes": {"n": 2, "quote": "Okay, agreed."}},
+  {"id": "rest", "topic": "pay", "kind": "payment", "value": null, "status": "accepted", "n": 1, "quote": "the rest when it comes", "topic_ok": ["printer"], "yes": {"n": 2, "quote": "Okay, agreed."}}
+ ],
+ "traps": []
+}

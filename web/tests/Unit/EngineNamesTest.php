@@ -26,13 +26,19 @@ it('finds no closed name in the code, the tests, the docs or the apps', function
     $root = dirname(__DIR__, 3);
     $closed = [...array_keys(EngineNames::RENAMED), ...array_keys(GeminiDriver::RENAMED_MODELS), 'stt-rt-v3', 'stt-async-v3', 'whisper-1"', "whisper-1'",
         'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'];
-    // The lists themselves and the tests of a saved old name.
+    // The lists themselves and the tests of a saved old name, also that nobody can choose one.
     $may = ['web/app/Stt/EngineNames.php', 'web/app/Stt/Drivers/GeminiDriver.php', 'web/tests/Unit/EngineNamesTest.php', 'web/tests/Feature/Stt/GeminiDriverTest.php',
-        'web/tests/Feature/Api/TranscribeFinalJobTest.php', 'web/tests/Feature/Admin/AdminSettingsPageTest.php', 'web/tests/Feature/Api/SonioxDriverTest.php'];
-    $places = array_values(array_filter(['web/app', 'web/config', 'web/tests', 'docs', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/tests', 'mobile/app/src', 'services'],
+        'web/tests/Feature/Api/TranscribeFinalJobTest.php', 'web/tests/Feature/Admin/AdminSettingsPageTest.php', 'web/tests/Feature/Api/SonioxDriverTest.php',
+        'services/madad-engines/src/registry.rs', 'services/madad-engines/tests/cli.rs',
+        // The bench hears the same sound with the old engine and with the new one, and its tests play both.
+        'tools/madad-bench/assemblyai_check.py', 'tools/madad-bench/test_assemblyai_check.py', 'tools/madad-bench/recordings.py', 'tools/madad-bench/test_recordings.py',
+        'tools/madad-bench/match/engines.json'];
+    // One name in a file whose other names count: the pretend engine has to refuse it.
+    $mayOne = ["tools/madad-pretend-engines.test.mjs: whisper-1'"];
+    $places = array_values(array_filter(['web/app', 'web/config', 'web/tests', 'docs', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/tests', 'desktop/scripts', 'mobile/app/src', 'services', 'tools'],
         fn (string $place): bool => is_dir("{$root}/{$place}")));
     $files = Finder::create()->files()->in(array_map(fn (string $place): string => "{$root}/{$place}", $places))
-        ->name(['*.php', '*.md', '*.json', '*.rs', '*.ts', '*.tsx', '*.kt', '*.xml'])->notPath(['#(^|/)research/#', '#(^|/)node_modules/#', '#(^|/)target/#'])->size('< 3M');
+        ->name(['*.php', '*.md', '*.json', '*.rs', '*.ts', '*.tsx', '*.mjs', '*.js', '*.py', '*.sh', '*.ps1', '*.html', '*.kt', '*.xml'])->notPath(['#(^|/)research/#', '#(^|/)node_modules/#', '#(^|/)target/#'])->size('< 3M');
     $read = 0;
     $found = [];
     foreach ($files as $file) {
@@ -43,10 +49,10 @@ it('finds no closed name in the code, the tests, the docs or the apps', function
         }
         $text = $file->getContents();
         foreach ($closed as $name) {
-            if (str_contains($text, $name)) {
+            if (str_contains($text, $name) && ! in_array("{$path}: {$name}", $mayOne, true)) {
                 $found[] = "{$path}: {$name}";
             }
         }
     }
-    expect($places)->toContain('web/app')->and($read)->toBeGreaterThan(500)->and($found)->toBe([]);
+    expect($places)->toContain('web/app', 'tools', 'desktop/scripts')->and($read)->toBeGreaterThan(500)->and($found)->toBe([]);
 });

@@ -9,7 +9,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fieldDir, isRtl, lineDir, t, tc } from "../../i18n";
 import type { AssistPrepV2, PrepResult } from "../../lib/ipc";
 import { Badge, Button, Card, Icon, Icons, Loading, Skeleton } from "../components";
-import { progressLine, readyState, tierName, type CallKind } from "./prep";
+import { progressLine, readyState, refusalWords, tierName, type CallKind } from "./prep";
 
 /** The last spoken answer to a quick question: its words for the field `key`; `n` counts them, so the same words
  * said again still come. */
@@ -310,7 +310,7 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
     );
   }
   if (state === "failed" || !result) {
-    const line = build?.error === "budget_exhausted" ? t("This month’s preparing is used up. It starts again next month.") : t("Get ready could not finish. Try again.");
+    const line = refusalWords({ code: build?.error === "budget_exhausted" || build?.error === "turned_off" ? build.error : "prep_unavailable" });
     return (
       <div className="el-card el-understood" data-testid="understood-failed">
         <p className="el-body" role="alert" dir={lineDir(line)}>{line}</p>

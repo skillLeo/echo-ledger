@@ -1,0 +1,43 @@
+{
+  "wrong": "data.line.facts[0].state: nobody heard how the sentence goes on",
+  "v": 1,
+  "seq": 842,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 201460,
+  "data": {
+    "line": {
+      "id": "them-88",
+      "side": "them",
+      "n": 88,
+      "rev": 6,
+      "state": "not_checked",
+      "start_ms": 196200,
+      "end_ms": 198100,
+      "lang": "en",
+      "cut": true,
+      "ears": 2,
+      "ear2": {"ms": 910, "agrees": true},
+      "heard": {"text": "We can pay 4,000 riyals"},
+      "shown": {"text": "We can pay 4,000 riyals", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "يمكننا دفع 4,000 ريال", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-88/f1",
+          "kind": "amount",
+          "value": 4000,
+          "unit": "riyal",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [11, 23],
+          "in_shown": [11, 23],
+          "in_translation": [11, 21],
+          "sound": [197100, 198000],
+          "readings": [{"value": 4000, "unit": "riyal", "text": "4,000 riyals", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

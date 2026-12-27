@@ -1,0 +1,15 @@
+{"id": "short-ur-Latn-3", "order": 417, "source": "call", "recording": "two_channels", "language": "ur-Latn", "about": "second price", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "ink": {"names": ["ink", "ink cartridge"]}, "day": {"names": ["delivery", "din"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "printer aur ink ki qeemat bata dein."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "printer 1200 riyal ka hai. sorry, ink 340 riyal ki hai, batana bhool gaya tha."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "kab tak mil jaye ga?"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "jumerat ko."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "shukriya."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 2, "quote": "1200 riyal"},
+  {"id": "ink", "topic": "ink", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 2, "quote": "340 riyal"},
+  {"id": "day", "topic": "day", "kind": "date", "value": {"kind": "weekday", "value": "thursday"}, "status": "offered", "n": 4, "quote": "jumerat ko", "kind_ok": ["promise"], "topic_ok": ["printer"]}
+ ],
+ "traps": []
+}

@@ -1,0 +1,26 @@
+{
+  "wrong": "data.card.proof: no proof, no card",
+  "v": 1,
+  "seq": 1410,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 312400,
+  "data": {
+    "card": {
+      "id": "card-7",
+      "check": 1,
+      "level": "amber",
+      "title_key": "check.price_changed",
+      "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+      "vars": {
+        "agreed": {"kind": "amount", "value": 5000, "unit": "SAR"},
+        "now": {"kind": "amount", "value": 4000, "unit": "SAR"},
+        "difference": {"kind": "amount", "value": 1000, "unit": "SAR"}
+      },
+      "proof": [],
+      "file_id": "p_james",
+      "why": {"line_id": "them-188", "fact_id": "them-188/f1"},
+      "since_ms": 312400
+    }
+  }
+}

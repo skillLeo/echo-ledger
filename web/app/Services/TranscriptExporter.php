@@ -7,8 +7,10 @@ namespace App\Services;
 use App\Models\CaptureSession;
 use App\Models\SessionMarker;
 use App\Models\Transcript;
+use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
+use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -17,7 +19,10 @@ use ZipArchive;
 /**
  * Transcript exports (docs/API.md "GET /api/transcripts/{id}/export", since v1.1): TXT, Markdown, SRT, VTT, JSON,
  * DOCX and a print-ready HTML page (the browser or the app saves it as PDF, which keeps Urdu and Hindi shaping
- * right). Speaker names come from the session's renames.
+ * right). Speaker names come from the session's renames. A translated line whose number may not be what was said carries
+ * "Check amount" behind it (since Madad, App\Services\Views\CheckMarks); JSON has it as the line's `check`.
+ *
+ * @phpstan-import-type Check from CheckMarks
  */
 final class TranscriptExporter
 {
@@ -33,16 +38,25 @@ final class TranscriptExporter
         'html' => 'text/html; charset=UTF-8',
     ];
 
+    /** The "Check amount" mark in a file: readable on paper, in Word and on a white page. */
+    public const CHECK_COLOUR = '#B54708';
+
     /** The "Note: [?word] = …" line of this export, when the console has it on and the text has markers (plan A4). */
     private ?string $noteLine = null;
 
     /** The zone this export prints its time in (the `zone` option), else the asking person's (requestTimezone). */
     private ?string $zone = null;
 
+    /** The export is in the Arabic view (made; since Madad), so its Arabic lines are tagged Arabic and set in Naskh. */
+    private bool $arabicView = false;
+
+    /** Naskh first for Arabic lines, then the faces Mac and Windows have; never the Urdu Nastaliq. */
+    private const NASKH = '"Noto Naskh Arabic","Geeza Pro","Traditional Arabic","Arial",sans-serif';
+
     public function __construct(private readonly TranscriptEditor $editor, private readonly SettingsRepository $settings) {}
 
     /**
-     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null, zone?: string}  $options  `view`: roman or english (Show as), when ready; `zone`: the time's zone, for an export nobody asks for in a request (the account's)
+     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null, zone?: string}  $options  `view`: a Show as view (roman, urdu, english, arabic), when ready; `zone`: the time's zone, for an export nobody asks for in a request (the account's)
      * @return array{body: string, mime: string, filename: string}
      */
     public function export(Transcript $transcript, string $format, array $options = []): array
@@ -55,6 +69,7 @@ final class TranscriptExporter
         $speakers = $options['speakers'] ?? true;
         $lines = $this->lines($transcript, $session, $options['view'] ?? null);
         $this->zone = $options['zone'] ?? null;
+        $this->arabicView = ($options['view'] ?? null) === 'arabic' && app(TranscriptViews::class)->textsFor($transcript, 'arabic') !== null;
         $markers = UnsureMarkers::settings($this->settings);
         $this->noteLine = $markers['note'] && $markers['style'] !== 'off' && array_filter($lines, fn (array $l): bool => UnsureMarkers::hasMarkers($l['text'])) !== []
             ? UnsureMarkers::note($markers['style']) : null;
@@ -65,27 +80,32 @@ final class TranscriptExporter
             'vtt' => $this->vtt($lines, $speakers),
             'json' => $this->json($session, $transcript, $lines),
             'docx' => $this->docx($session, $lines, $timestamps, $speakers),
-            'html' => $this->html($session, $lines, $timestamps, $speakers),
+            'html' => $this->html($session, $lines, $timestamps, $speakers, LanguageChoice::normalize($transcript->language)),
         };
 
         return ['body' => $body, 'mime' => self::MIME[$format], 'filename' => self::filename($session, $format)];
     }
 
     /**
-     * The segments with the speaker names applied, in the "Show as" view when one is asked for and ready.
+     * The segments with the speaker names applied, in the "Show as" view when one is asked for and ready. `text` is the
+     * line alone; `check` is there only for a translated line with something to check (since Madad), and whoever writes
+     * the line for people writes it too (CheckMarks::line or html).
      *
-     * @return list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string}>
+     * @return list<array{index: int, speaker: string, label: string, channel: int, start_ms: int, end_ms: int, text: string, check?: list<Check>}>
      */
     public function lines(Transcript $transcript, CaptureSession $session, ?string $view = null): array
     {
         $names = $this->editor->speakerNames($session);
-        $texts = $view !== null ? app(TranscriptViews::class)->textsFor($transcript, $view) : null;
+        $state = $view !== null ? app(TranscriptViews::class)->state($transcript) : null;
+        $texts = $state !== null && $state['status'] === 'ready' ? ($state[$view] ?? null) : null;
+        $checks = $texts !== null ? CheckMarks::of($state, $view) : [];
         // Unsure words are marked in the text ("[?word]", or the console's style), in the original and in every view.
         $markers = UnsureMarkers::settings($this->settings);
         $lines = [];
         foreach ($transcript->segments ?? [] as $i => $segment) {
             $label = (string) ($segment['speaker'] ?? '');
-            $text = trim(UnsureMarkers::restyle((string) ($texts[$i] ?? UnsureMarkers::mark($segment, $markers['threshold'])), $markers['style']));
+            $write = fn (string $line): string => trim(UnsureMarkers::restyle($line, $markers['style']));
+            $text = $write((string) ($texts[$i] ?? UnsureMarkers::mark($segment, $markers['threshold'])));
             if ($text === '') {
                 continue;
             }
@@ -97,6 +117,7 @@ final class TranscriptExporter
                 'start_ms' => max(0, (int) ($segment['start_ms'] ?? 0)),
                 'end_ms' => max(0, (int) ($segment['end_ms'] ?? 0)),
                 'text' => $text,
+                ...(isset($texts[$i], $checks[$i]) ? ['check' => CheckMarks::placed($checks[$i], (string) $texts[$i], $write)] : []),
             ];
         }
 
@@ -141,11 +162,20 @@ final class TranscriptExporter
         return $rtl > 0 && $rtl >= $ltr;
     }
 
+    /**
+     * Whether a line of the Arabic view is Arabic (since Madad), so it reads right to left also with an English brand name
+     * first: any Arabic letter, and none only Urdu writes (a line that kept its original words).
+     */
+    public static function isArabicViewLine(string $text): bool
+    {
+        return preg_match('/\p{Arabic}/u', $text) === 1 && ! TranscriptViews::hasUrduLetters($text);
+    }
+
     /** @param list<array<string, mixed>> $lines */
     private function txt(array $lines, bool $timestamps, bool $speakers): string
     {
         return ($this->noteLine !== null ? $this->noteLine."\n\n" : '').implode("\n", array_map(fn (array $l): string => trim(
-            ($timestamps ? '['.self::clock($l['start_ms']).'] ' : '').($speakers ? $l['speaker'].': ' : '').$l['text']
+            ($timestamps ? '['.self::clock($l['start_ms']).'] ' : '').($speakers ? $l['speaker'].': ' : '').CheckMarks::line($l)
         ), $lines))."\n";
     }
 
@@ -159,7 +189,7 @@ final class TranscriptExporter
         foreach ($lines as $l) {
             $who = $speakers ? '**'.self::mdEscape($l['speaker']).'**' : '';
             $at = $timestamps ? ' `'.self::clock($l['start_ms']).'`' : '';
-            $out .= trim($who.$at).($who.$at !== '' ? ': ' : '').self::mdEscape($l['text'])."\n\n";
+            $out .= trim($who.$at).($who.$at !== '' ? ': ' : '').self::mdEscape(CheckMarks::line($l))."\n\n";
         }
         $markers = $this->markers($session);
         if ($markers !== []) {
@@ -178,7 +208,7 @@ final class TranscriptExporter
         $out = [];
         foreach ($lines as $i => $l) {
             $end = max($l['end_ms'], $l['start_ms'] + 500);
-            $out[] = ($i + 1)."\n".self::cueTime($l['start_ms'], ',').' --> '.self::cueTime($end, ',')."\n".($speakers ? $l['speaker'].': ' : '').$l['text'];
+            $out[] = ($i + 1)."\n".self::cueTime($l['start_ms'], ',').' --> '.self::cueTime($end, ',')."\n".($speakers ? $l['speaker'].': ' : '').CheckMarks::line($l);
         }
 
         return implode("\n\n", $out)."\n";
@@ -190,7 +220,7 @@ final class TranscriptExporter
         $out = "WEBVTT\n";
         foreach ($lines as $l) {
             $end = max($l['end_ms'], $l['start_ms'] + 500);
-            $text = str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $l['text']);
+            $text = str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], CheckMarks::line($l));
             $voice = str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $l['speaker']);
             $out .= "\n".self::cueTime($l['start_ms'], '.').' --> '.self::cueTime($end, '.')."\n".($speakers ? "<v {$voice}>" : '').$text."\n";
         }
@@ -240,8 +270,10 @@ final class TranscriptExporter
 
             return '<w:p>'.($props !== '' ? '<w:pPr>'.$props.'</w:pPr>' : '').$runs.'</w:p>';
         };
-        $r = static function (string $text, bool $bold = false, bool $rtl = false, string $colour = ''): string {
-            $props = ($bold ? '<w:b/>' : '').($colour !== '' ? '<w:color w:val="'.$colour.'"/>' : '').($rtl ? '<w:rtl/>' : '');
+        $r = static function (string $text, bool $bold = false, bool $rtl = false, string $colour = '', bool $arabic = false): string {
+            // An Arabic line names its language, so Word shapes, checks and sets it as Arabic, a size up.
+            $props = ($bold ? '<w:b/>' : '').($colour !== '' ? '<w:color w:val="'.$colour.'"/>' : '')
+                .($arabic ? '<w:szCs w:val="24"/>' : '').($rtl ? '<w:rtl/>' : '').($arabic ? '<w:lang w:bidi="ar-SA"/>' : '');
 
             return '<w:r>'.($props !== '' ? '<w:rPr>'.$props.'</w:rPr>' : '').'<w:t xml:space="preserve">'.htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</w:t></w:r>';
         };
@@ -250,12 +282,20 @@ final class TranscriptExporter
             $body .= $p($r($this->noteLine, false, false, '666666'));
         }
         foreach ($lines as $l) {
-            $rtl = self::isRtl($l['text']);
+            $arabic = $this->arabicView && self::isArabicViewLine($l['text']);
+            $rtl = $arabic || self::isRtl($l['text']);
             $runs = ($timestamps ? $r(self::clock($l['start_ms']).'  ', false, false, '888888') : '')
                 .($speakers ? $r($l['speaker'].': ', true) : '')
-                .$r($l['text'], false, $rtl);
+                .$r($l['text'], false, $rtl, '', $arabic).$this->docxCheck($l['check'] ?? [], $r);
             $body .= $p($runs, $rtl);
         }
+
+        return self::wordFile($body);
+    }
+
+    /** A Word file of [$body] (its paragraphs and tables as WordprocessingML), on A4, with our own few styles. */
+    public static function wordFile(string $body): string
+    {
         $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
             .'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>'
@@ -299,15 +339,35 @@ final class TranscriptExporter
         return $bytes;
     }
 
+    /**
+     * A line's mark in Word: the words, and the original's words in a run of their own, set in their own direction.
+     *
+     * @param  list<Check>  $checks
+     * @param  callable(string, bool, bool, string): string  $run
+     */
+    private function docxCheck(array $checks, callable $run): string
+    {
+        $colour = ltrim(self::CHECK_COLOUR, '#');
+        $out = '';
+        foreach (CheckMarks::notes($checks) as $i => $note) {
+            $out .= $run(($i === 0 ? ' [' : '; ').$note['label'].($note['heard'] !== null ? ': ' : ''), false, false, $colour)
+                .($note['heard'] !== null ? $run($note['heard'], false, self::isRtl($note['heard']), $colour) : '');
+        }
+
+        return $out === '' ? '' : $out.$run(']', false, false, $colour);
+    }
+
     /** @param list<array<string, mixed>> $lines */
-    private function html(CaptureSession $session, array $lines, bool $timestamps, bool $speakers): string
+    private function html(CaptureSession $session, array $lines, bool $timestamps, bool $speakers, ?string $language): string
     {
         $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $rows = '';
         foreach ($lines as $l) {
             $who = $speakers ? '<span class="who spk-'.($l['channel'] === 2 ? 2 : 1).'">'.$e($l['speaker']).'</span>' : '';
             $at = $timestamps ? '<span class="at">'.$e(self::clock($l['start_ms'])).'</span>' : '';
-            $rows .= '<p dir="auto">'.$at.$who.'<span class="text">'.$e($l['text']).'</span></p>'."\n";
+            // An Arabic line of the Arabic view reads right to left and is set in Naskh, never in Nastaliq.
+            $arabic = $this->arabicView && self::isArabicViewLine($l['text']);
+            $rows .= '<p dir="'.($arabic ? 'rtl' : 'auto').'">'.$at.$who.'<span class="text"'.($arabic ? ' lang="ar"' : '').'>'.CheckMarks::html($l, $language).'</span></p>'."\n";
         }
 
         return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -316,6 +376,8 @@ final class TranscriptExporter
             .'h1{font-size:22px;margin:0 0 4px}.facts{color:#666;margin:0 0 24px}p{margin:0 0 10px}'
             .'.at{color:#888;font-variant-numeric:tabular-nums;margin-inline-end:10px}.who{font-weight:600;margin-inline-end:6px}'
             .'.spk-1{color:#5b21b6}.spk-2{color:#0e7490}@media print{body{margin:0;max-width:none}.noprint{display:none}}'
+            .($this->arabicView ? '.text:lang(ar){font-family:'.self::NASKH.';font-size:17px;line-height:1.75}' : '')
+            .(array_column($lines, 'check') !== [] ? CheckMarks::css(self::CHECK_COLOUR) : '')
             .'</style></head><body><h1 dir="auto">'.$e($session->outsideTitle()).'</h1><p class="facts">'.$e(implode(' · ', $this->facts($session))).'</p>'
             ."\n".($this->noteLine !== null ? '<p class="facts">'.$e($this->noteLine).'</p>'."\n" : '').$rows.'</body></html>';
     }

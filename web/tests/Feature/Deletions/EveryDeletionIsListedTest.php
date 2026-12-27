@@ -14,19 +14,35 @@ use App\Models\AssistUsage;
 use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
+use App\Models\ClientAgreementAnswer;
+use App\Models\ClientAgreementEvent;
+use App\Models\ClientAgreementFile;
+use App\Models\ClientAgreementPaper;
 use App\Models\ClientBrief;
+use App\Models\ClientFact;
+use App\Models\ClientFactSource;
+use App\Models\ClientPageCheck;
+use App\Models\ClientPageDraft;
+use App\Models\ClientRule;
+use App\Models\ClientSentences;
+use App\Models\ClientTopic;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
 use App\Models\DevicePairingCode;
 use App\Models\DeviceReport;
 use App\Models\DeviceSignInCode;
 use App\Models\EmailCode;
+use App\Models\EngineRun;
 use App\Models\FreemiusLicense;
 use App\Models\InterfaceFlag;
 use App\Models\KnownBrowser;
 use App\Models\LabelColor;
 use App\Models\LabelListUndo;
 use App\Models\LiveTokenAnswer;
+use App\Models\MadadCall;
+use App\Models\MadadCheckNumber;
+use App\Models\MadadNumber;
+use App\Models\MadadScreenNumber;
 use App\Models\MissedRecording;
 use App\Models\Plan;
 use App\Models\PracticeSpeechGrant;
@@ -49,7 +65,9 @@ use App\Models\StorageDeletion;
 use App\Models\SttGrant;
 use App\Models\SttRefusal;
 use App\Models\Transcript;
+use App\Models\TranscriptLineRecords;
 use App\Models\TranscriptRevision;
+use App\Models\UnsavedCall;
 use App\Models\UpgradeRequest;
 use App\Models\UsageLedgerEntry;
 use App\Models\UserAddon;
@@ -84,9 +102,19 @@ function modelsWithoutAKind(): array
         AssistSuggestion::class => $sameContent,
         AssistTurn::class => $sameContent,
         CallNote::class => $sameContent,
+        ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
+        ClientAgreementEvent::class => $sameContent.' (what was pressed on a page after a call; it is only added to)',
+        ClientAgreementPaper::class => $sameContent.' (the PDF of an agreed page; it is made once and never changed)',
         ClientBrief::class => $sameContent,
+        ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
+        ClientAgreementFile::class => 'goes with the project of its page, which is erased again; one that was never sent is cleared by its date, in a restored copy too',
+        ClientPageDraft::class => $sameContent.' (a page after a call while it is prepared, made from the words of the call)',
+        ClientPageCheck::class => 'the same row as ClientPageDraft: the column that only its owner writes',
+        ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
+        EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
         Transcript::class => $sameContent.' (a second version holds the same words again)',
+        TranscriptLineRecords::class => $sameContent.' (the last record of each line of a call)',
         TranscriptRevision::class => $sameContent,
         ShareLinkView::class => $sameContent,
         CallDeclinedOffer::class => 'forgotten all at once: the kind `declined_offers`, by its person',
@@ -104,11 +132,13 @@ function modelsWithoutAKind(): array
         AiExport::class => $byDate,
         DeviceReport::class => $byDate,
         LabelListUndo::class => $byDate,
+        MadadCall::class => $byDate.' (ids, times and cents of a call with captions)',
         MissedRecording::class => $byDate,
         PracticeSpeechGrant::class => $byDate,
         RequestSend::class => $byDate,
         RetranscribeJob::class => $byDate,
         ShareCheckResult::class => $byDate,
+        UnsavedCall::class => $byDate.' (that a call read without saving was running: nothing of the call)',
 
         AdminNote::class => $books,
         AssistUncharged::class => $books,
@@ -127,6 +157,9 @@ function modelsWithoutAKind(): array
         Credential::class => $server,
         InterfaceFlag::class => $server,
         LiveTokenAnswer::class => $server,
+        MadadCheckNumber::class => $server,
+        MadadNumber::class => $server,
+        MadadScreenNumber::class => $server,
         Plan::class => $server,
         PromoCode::class => $server,
         ProviderRequest::class => $server,
@@ -171,7 +204,7 @@ it('has a kind for every folder of stored files', function () {
     $folders = (new ReflectionClassConstant(Backups::class, 'ENCRYPTED_FOLDERS'))->getValue();
     $kinds = [
         'files/' => 'audio', 'screens/' => 'screen', 'client-files/' => 'file', 'payment-proofs/' => 'receipt', 'avatars/' => 'picture',
-        'assist-library/' => 'saved_cv', 'assist-prep/' => 'prep_item', 'request-held/' => 'request_message',
+        'assist-library/' => 'saved_cv', 'assist-prep/' => 'prep_item', 'request-held/' => 'request_message', 'page-files/' => 'project',
     ];
 
     expect(array_diff($kinds, array_keys(DeletedKinds::all())))->toBe([])
@@ -194,11 +227,26 @@ it('writes a line where rows are deleted by a query, which tells no model event'
         'Services/Assist/AssistReport.php: ClientMemoryItem' => ['made anew from the same call'],
         'Services/CallRules.php: CallRule' => ['a rule that got this one\'s name takes its place'],
         'Services/ClientAi/ClientWorkspace.php: ClientMemoryItem' => ['made anew from the same call'],
+        'Services/Madad/ProjectFacts.php: ClientFact' => ['what an earlier reading of these words found and nobody answered: the next reading takes its place, nobody deleted it'],
+        'Services/Madad/ProjectFacts.php: ClientTopic' => ['named by nothing but a call that went to another file: a restored copy has the call, and what was read in it, where they were'],
         'Services/Screens/ScreenStore.php: Screen' => ['delete() writes the line', 'eraseFor() goes with the recording'],
         'Services/TempFileSweeper.php: RequestUpload' => ['never sent: cleared by its date, in a restored copy too'],
         'Services/Workspaces/WorkspaceEraser.php: WorkspaceMember' => ['goes with the workspace, which is erased again'],
         'Services/Workspaces/Workspaces.php: WorkspaceMember' => ['removeMember() writes the line'],
     ]), $what);
+});
+
+it('sees a query behind a class\'s own way to its rows, and no row that is there as a model', function () {
+    $code = <<<'PHP'
+        <?php
+        $this->rows(ClientFact::class)->whereNull('seen_at')->delete();
+        $this->rows(\App\Models\ClientRule::class)->where('text', '')->delete();
+        $this->rows(ClientTopic::class)->firstOrFail()->delete();
+        $this->one(ClientTopic::class, $id)->delete();
+        $this->rows(Client::class)->delete();
+        PHP;
+
+    expect(BulkQueries::deleting([ClientFact::class, ClientRule::class, ClientTopic::class], ['Door.php' => $code]))->toBe(['Door.php: ClientFact' => 1, 'Door.php: ClientRule' => 1]);
 });
 
 it('writes a line where something ends by a query or a quiet save, which tell no model event', function () {
@@ -217,6 +265,10 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Deletions/DeletedKinds.php: deleted_at' => [$again],
         'Services/Deletions/DeletedKinds.php: message_removed_at' => [$again, $again],
         'Services/Deletions/DeletedKinds.php: removed_at' => [$again, $again],
+        'Services/Madad/AgreementLinks.php: withdrawn_at' => [$told],
+        'Services/Madad/PageLinks.php: withdrawn_at' => [$told],
+        'Services/Madad/ProjectFacts.php: withdrawn_at' => [$told],
+        'Services/Madad/Sending/SendPage.php: email' => ['the address the owner typed is kept, and none is ever taken away'],
         'Services/RetentionPolicy.php: audio_deleted_at' => ['moveGuarded() writes the line'],
         'Services/RetentionPolicy.php: deleted_at' => ['moveGuarded() tells the model\'s events itself'],
         'Services/ShareLinks.php: revoked_at' => [$told],
@@ -227,5 +279,6 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Workspaces/Workspaces.php: revoked_at' => [$told, $told],
         'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'ownerAfter() writes the new owner\'s', 'the other one\'s account is erased again',
             'transfer() writes the new owner\'s', 'and the old one\'s'],
+        'Services/Workspaces/Workspaces.php: withdrawn_at' => [$told],
     ]), $what);
 });

@@ -1,0 +1,33 @@
+{
+  "title": "A price below the agreed one, both sides speak English",
+  "sides": {
+    "me": { "speaks": "en", "reads": "ar" },
+    "them": { "speaks": "en", "reads": "en", "name": "James" }
+  },
+  "project": "James · Harbour Works",
+  "names": [
+    { "id": "n-omar", "kind": "person", "forms": ["Omar", "عمر"] },
+    { "id": "n-harbour", "kind": "company", "forms": ["Harbour Works"] }
+  ],
+  "file": {
+    "topics": [
+      { "slug": "website", "kind": "price", "names": { "en": "Website", "ar": "الموقع", "ur": "ویب سائٹ" }, "words": { "en": ["website", "site"], "ar": ["الموقع"], "ur": ["ویب سائٹ"] } }
+    ],
+    "agreed": { "topic": "website", "value": 5000, "unit": "SAR", "at_ms": 872000, "quote": "Five thousand for the website is fine with us." },
+    "rule": { "topic": "website", "value": 3210, "unit": "SAR", "text": "Never go below 3,210 riyals with James" }
+  },
+  "starts_ms": 1500,
+  "pause_ms": 1600,
+  "ends_ms": 9000,
+  "lines": [
+    { "side": "them", "ms": 2400, "text": "Good morning Omar, can you hear me well?", "translated": "صباح الخير عمر، هل تسمعني جيدًا؟" },
+    { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well." },
+    { "side": "them", "ms": 2520, "text": "So the website is four thousand riyals, right?", "translated": "إذن الموقع بـ 4,000 ريال، صحيح؟",
+      "look": { "act": "question", "topic": "website", "asks_me": true, "answer_from": "file" },
+      "card": { "check": 1, "title_key": "check.price_changed", "agreed": 5000, "now": 4000, "closed_by": 5 } },
+    { "side": "me", "ms": 2700, "text": "We agreed on five thousand riyals for the website.", "look": { "act": "statement", "topic": "website" } },
+    { "side": "them", "ms": 2250, "text": "You are right, the website is five thousand riyals.", "translated": "معك حق، الموقع بـ 5,000 ريال.", "look": { "act": "accept", "topic": "website" } },
+    { "side": "me", "ms": 2010, "text": "And the mobile app is two thousand riyals.", "look": { "act": "offer", "new_topic": "mobile app" } },
+    { "side": "them", "ms": 1500, "text": "That is fine for us.", "translated": "هذا يناسبنا." }
+  ]
+}

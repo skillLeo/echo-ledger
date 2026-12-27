@@ -1,0 +1,9 @@
+{
+  "wrong": "data: the last part says how many lines were left out",
+  "v": 1,
+  "seq": 1420,
+  "type": "call.snapshot",
+  "call": "c_7f3k",
+  "at_ms": 315300,
+  "data": {"part": 2, "last": true, "lines": []}
+}

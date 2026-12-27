@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "seq": 1786,
+  "type": "say.gone",
+  "call": "c_7f3k",
+  "at_ms": 471500,
+  "data": {"id": "say-16", "reason": "fact_changed"}
+}

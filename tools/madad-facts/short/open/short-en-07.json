@@ -1,0 +1,15 @@
+{"id": "short-en-07", "order": 475, "source": "call", "recording": "two_channels", "language": "en", "about": "second price", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "paper": {"names": ["paper"]}, "guarantee": {"names": ["guarantee"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "Can you give me the prices again?"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "The printer is 1,200 riyals, sorry, the paper is 90 riyals."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "Does the printer come with a guarantee?"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "Yes, a guarantee of two years."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "Good."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 2, "quote": "1,200 riyals"},
+  {"id": "paper", "topic": "paper", "kind": "price", "value": {"kind": "amount", "value": 90, "unit": "riyal"}, "status": "offered", "n": 2, "quote": "90 riyals"},
+  {"id": "guarantee", "topic": "guarantee", "kind": "condition", "value": {"kind": "duration", "value": 2, "unit": "year"}, "status": "offered", "n": 4, "quote": "a guarantee of two years", "kind_ok": ["date"], "topic_ok": ["printer"]}
+ ],
+ "traps": []
+}

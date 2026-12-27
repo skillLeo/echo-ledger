@@ -1,0 +1,17 @@
+{"id": "short-en-20", "order": 975, "source": "call", "recording": "two_channels", "language": "en", "about": "the yes stays", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"gate": {"names": ["gate"]}, "paint": {"names": ["paint"]}, "day": {"names": ["fitting", "day", "coming"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The gate is 2,600 riyals."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Okay, deal."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "The paint is 150 riyals, if you want it."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "No thanks, no paint."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "me", "text": "Then we come on Sunday."},
+  {"n": 6, "at_ms": 40000, "end_ms": 45000, "who": "them", "text": "Okay, Sunday is good."}
+ ],
+ "facts": [
+  {"id": "gate", "topic": "gate", "kind": "price", "value": {"kind": "amount", "value": 2600, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "2,600 riyals", "yes": {"n": 2, "quote": "Okay, deal."}},
+  {"id": "paint", "topic": "paint", "kind": "price", "value": {"kind": "amount", "value": 150, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "150 riyals"},
+  {"id": "sunday", "topic": "day", "kind": "date", "value": {"kind": "weekday", "value": "sunday"}, "status": "accepted", "n": 5, "quote": "on Sunday", "kind_ok": ["promise"], "topic_ok": ["gate"], "yes": {"n": 6, "quote": "Okay, Sunday is good."}},
+  {"id": "nopaint", "topic": "paint", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 4, "quote": "no paint", "optional": true}
+ ],
+ "traps": []
+}

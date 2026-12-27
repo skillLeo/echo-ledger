@@ -152,6 +152,9 @@ pub struct AccountReply {
     pub retry_after: Option<u64>,
     /// Until when a refusal holds (`409 email_change_locked {"until"}`: a new address waits for the restore window).
     pub until: Option<String>,
+    /// What a `403 turned_off` or `feature_not_in_plan` names, for the app itself.
+    #[serde(skip)]
+    pub feature: Option<String>,
     /// Two-step sign-in's QR code, drawn from `otpauth_uri`: each row of dark (`1`) and light (`0`) modules.
     pub qr: Option<Vec<String>>,
 }
@@ -184,6 +187,7 @@ impl AccountReply {
             errors: body.get("errors").cloned().unwrap_or(serde_json::Value::Null),
             retry_after,
             until: body.get("until").and_then(serde_json::Value::as_str).map(str::to_string),
+            feature: body.get("feature").and_then(serde_json::Value::as_str).map(str::to_string),
             qr: None,
         }
     }

@@ -239,12 +239,17 @@ pub fn drop_files(path: &str) -> Vec<u8> {
 }
 
 /// Hands the text and the saved voice to the system's share and waits for its answer.
-#[allow(unused_variables)]
 pub async fn share(app: &tauri::AppHandle, text: &str, path: &str) -> Native {
+    share_from(app, crate::lifecycle::MAIN, text, path).await
+}
+
+/// The same for any file, shown on the window `from`: the main one may be closed while another window shares.
+#[allow(unused_variables)]
+pub async fn share_from(app: &tauri::AppHandle, from: &str, text: &str, path: &str) -> Native {
     #[cfg(target_os = "macos")]
-    let native = mac::share(app, text, path).await;
+    let native = mac::share(app, from, text, path).await;
     #[cfg(windows)]
-    let native = win::share(app, text, path).await;
+    let native = win::share(app, from, text, path).await;
     #[cfg(not(any(windows, target_os = "macos")))]
     let native = Native::Unavailable("no share on this system".into());
     if let Native::Unavailable(why) = &native {

@@ -1,0 +1,171 @@
+{
+  "v": 1,
+  "seq": 1420,
+  "type": "call.snapshot",
+  "call": "c_7f3k",
+  "at_ms": 315300,
+  "data": {
+    "part": 1,
+    "last": false,
+    "call": {
+      "contract": "1.3.0",
+      "state": "live",
+      "captions": "on",
+      "checks": "on",
+      "wall": "2026-12-25T11:07:25.300+03:00",
+      "level": "needed",
+      "sides": {
+        "me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA", "city": "riyadh"},
+        "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB", "city": "london"}
+      },
+      "file_id": "p_james",
+      "recording_id": "r_25dec",
+      "pack": {"state": "ready", "read": 7, "of": 7},
+      "app": "Zoom",
+      "device": "Headset"
+    },
+    "agreed": {
+      "state": "draft",
+      "file_id": "p_james",
+      "items": [
+        {
+          "id": "ag-1",
+          "version": 1,
+          "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+          "deal": {
+            "value": {"kind": "amount", "value": 5000, "unit": "SAR"},
+            "proof": [
+              {
+                "kind": "call",
+                "recording_id": "r_1dec",
+                "start_ms": 872000,
+                "end_ms": 875400,
+                "said_by": "them",
+                "quote": "Five thousand for the website is fine.",
+                "quote_lang": "en",
+                "at": "2026-12-01T15:12:00+03:00",
+                "playable": true
+              }
+            ]
+          },
+          "offer": {
+            "value": {"kind": "amount", "value": 4000, "unit": "SAR"},
+            "by": "them",
+            "state": "proposed",
+            "proof": [
+              {
+                "kind": "this_call",
+                "line_id": "them-188",
+                "fact_id": "them-188/f1",
+                "start_ms": 308100,
+                "end_ms": 311900,
+                "said_by": "them",
+                "quote": "So it's four thousand for everything.",
+                "quote_lang": "en"
+              }
+            ]
+          }
+        },
+        {
+          "id": "ag-2",
+          "version": 0,
+          "topic": {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}}
+        }
+      ]
+    },
+    "card": {
+      "id": "card-7",
+      "check": 1,
+      "level": "amber",
+      "title_key": "check.price_changed",
+      "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+      "vars": {
+        "agreed": {"kind": "amount", "value": 5000, "unit": "SAR"},
+        "now": {"kind": "amount", "value": 4000, "unit": "SAR"},
+        "difference": {"kind": "amount", "value": 1000, "unit": "SAR"}
+      },
+      "proof": [
+        {
+          "kind": "call",
+          "recording_id": "r_1dec",
+          "start_ms": 872000,
+          "end_ms": 875400,
+          "said_by": "them",
+          "quote": "Five thousand for the website is fine.",
+          "quote_lang": "en",
+          "at": "2026-12-01T15:12:00+03:00",
+          "playable": true
+        },
+        {
+          "kind": "document",
+          "file_id": "f_q2",
+          "name": "Quotation-v2.pdf",
+          "page": 2,
+          "quote": "Mobile app: separate price.",
+          "quote_lang": "en"
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-188", "fact_id": "them-188/f1"},
+      "since_ms": 312400
+    },
+    "say": {
+      "id": "say-12",
+      "purpose": "reply",
+      "lang": "en",
+      "text": "We agreed 5,000 riyals for the website on 1 December. The app has its own price. Shall I send it today?",
+      "meaning": {
+        "lang": "ar",
+        "text": "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل. هل أرسله لك اليوم؟"
+      },
+      "card_id": "card-7",
+      "file_id": "p_james",
+      "why": {"line_id": "them-188", "fact_id": "them-188/f1"}
+    },
+    "lines": [
+      {
+        "id": "me-97",
+        "side": "me",
+        "n": 97,
+        "rev": 2,
+        "state": "moving",
+        "start_ms": 314900,
+        "lang": "ar",
+        "ears": 1,
+        "shown": {"text": "لحظة من", "from": "ear1", "stable": 4},
+        "translation": {"lang": "en", "text": "", "state": "moving", "stable": 0},
+        "facts": []
+      },
+      {
+        "id": "them-188",
+        "side": "them",
+        "n": 188,
+        "rev": 7,
+        "state": "clear",
+        "start_ms": 308100,
+        "end_ms": 311900,
+        "lang": "en",
+        "ears": 2,
+        "heard": {"text": "So it's four thousand for everything."},
+        "shown": {"text": "So it's four thousand for everything.", "from": "ear1"},
+        "translation": {"lang": "ar", "text": "إذن 4,000 لكل شيء.", "state": "settled"},
+        "facts": [
+          {
+            "id": "them-188/f1",
+            "kind": "amount",
+            "value": 4000,
+            "unit": "riyal",
+            "state": "clear",
+            "ears": 2,
+            "tries": 0,
+            "in_heard": [8, 21],
+            "in_shown": [8, 21],
+            "in_translation": [4, 9],
+            "sound": [308500, 309000],
+            "readings": [{"value": 4000, "text": "four thousand", "ears": 2}]
+          }
+        ]
+      }
+    ]
+  }
+}

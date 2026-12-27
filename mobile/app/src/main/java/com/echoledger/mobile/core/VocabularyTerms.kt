@@ -15,15 +15,18 @@ object VocabularyTerms {
 
     /**
      * Words the edit added that were not in the line [before]: capitalised or with a digit, at most three, no punctuation.
-     * Never a bare number: an engine leans towards its vocabulary and would hear 5,000 where 4,000 was said.
+     * Never a bare number: an engine leans towards its vocabulary and would hear 5,000 where 4,000 was said. With
+     * [neverNumbers] ("Remember for Khalid:", behind md_people) none with a digit at all.
      */
-    fun newTerms(before: String, after: String): List<String> {
+    fun newTerms(before: String, after: String, neverNumbers: Boolean = false): List<String> {
         fun clean(word: String) = word.replace(edges, "")
         val old = before.split(spaces).map { clean(it).lowercase() }.toSet()
         val terms = mutableListOf<String>()
         for (word in after.split(spaces).map(::clean)) {
             if (word.length < 2 || word.lowercase() in old || word in terms || number.matches(word)) continue
-            if (capital.containsMatchIn(word) || digit.containsMatchIn(word)) terms += word
+            val numbered = digit.containsMatchIn(word)
+            if (numbered && neverNumbers) continue
+            if (numbered || capital.containsMatchIn(word)) terms += word
         }
         return terms.take(MAX)
     }

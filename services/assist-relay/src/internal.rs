@@ -26,6 +26,9 @@ use tokio::sync::{Semaphore, mpsc};
 
 use crate::config::{Catalog, RelayConfig, Secret, Shared};
 use crate::domain::{Mode, ProviderKind};
+use crate::hearing::keys::Given;
+use crate::hearing::room::Rows;
+use crate::hearing::ticket::PublicKey;
 use crate::protocol::{Latency, SuggestionKind, UsageReport};
 use crate::time::unix_now;
 
@@ -40,6 +43,10 @@ pub const SUGGESTIONS_PATH: &str = "/api/internal/assist/suggestions";
 pub const FACTS_PATH: &str = "/api/internal/assist/facts";
 pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
 pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
+pub const REFUSED_PATH: &str = "/api/internal/assist/refused";
+pub const CALL_KEYS_PATH: &str = "/api/internal/madad/call-keys";
+pub const ENGINE_KEYS_PATH: &str = "/api/internal/madad/engine-keys";
+pub const ENGINE_ROWS_PATH: &str = "/api/internal/madad/engines";
 
 const REFRESH_EVERY: Duration = Duration::from_secs(600);
 const RETRY_FIRST_FETCH: Duration = Duration::from_secs(30);
@@ -58,7 +65,7 @@ pub fn sign(secret: &Secret, timestamp: i64, method: &str, path: &str, body: &[u
 /// The server's check, for tests and for anyone mirroring it: the timestamp within ±60 s and the signature equal in
 /// constant time.
 pub fn verify(secret: &Secret, timestamp: i64, now: i64, method: &str, path: &str, body: &[u8], signature: &str) -> bool {
-    if (now - timestamp).abs() > TIMESTAMP_WINDOW_SECS {
+    if !is_recent(timestamp, now) {
         return false;
     }
     let Some(tag) = decode_hex(signature) else {
@@ -68,6 +75,11 @@ pub fn verify(secret: &Secret, timestamp: i64, now: i64, method: &str, path: &st
     mac.update(format!("{timestamp}\n{method}\n{path}\n").as_bytes());
     mac.update(body);
     mac.verify_slice(&tag).is_ok()
+}
+
+/// Whether a request signed at `timestamp` counts at `now`. It can be asked before there is a body to check.
+pub fn is_recent(timestamp: i64, now: i64) -> bool {
+    now.abs_diff(timestamp) <= TIMESTAMP_WINDOW_SECS.unsigned_abs()
 }
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
@@ -224,8 +236,35 @@ impl InternalApi {
         serde_json::from_slice(&body).map_err(|_| InternalError::Body)
     }
 
+    /// The public keys that tickets for captioned calls are signed with, newest first. None: no key is set there.
+    pub async fn call_keys(&self) -> Result<Vec<PublicKey>, InternalError> {
+        #[derive(Deserialize)]
+        struct Keys {
+            keys: Vec<PublicKey>,
+        }
+        let body = self.send(reqwest::Method::GET, CALL_KEYS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map(|Keys { keys }| keys).map_err(|_| InternalError::Body)
+    }
+
+    /// The keys of the companies that may hear a call. One that may not, or has none, is not in it.
+    pub async fn engine_keys(&self) -> Result<Given, InternalError> {
+        let body = self.send(reqwest::Method::GET, ENGINE_KEYS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map_err(|_| InternalError::Body)
+    }
+
+    /// The engines that are open now, and their room at each company.
+    pub async fn engine_rows(&self) -> Result<Rows, InternalError> {
+        let body = self.send(reqwest::Method::GET, ENGINE_ROWS_PATH, Vec::new()).await?;
+        serde_json::from_slice(&body).map_err(|_| InternalError::Body)
+    }
+
     pub async fn post(&self, path: &str, body: Vec<u8>) -> Result<(), InternalError> {
-        self.send(reqwest::Method::POST, path, body).await.map(|_| ())
+        self.ask(path, body).await.map(|_| ())
+    }
+
+    /// Posts `body` and gives the answer back.
+    pub async fn ask(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, InternalError> {
+        self.send(reqwest::Method::POST, path, body).await
     }
 }
 
@@ -373,6 +412,8 @@ pub enum Report {
     Facts(FactsReport),
     Summary(SummaryReport),
     Uncharged(UnchargedTime),
+    /// `POST /api/internal/assist/refused`: the provider takes no request of our account for now (provider/rest.rs).
+    Refused(crate::provider::Refusal),
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -399,6 +440,7 @@ impl Report {
             Report::Facts(_) => FACTS_PATH,
             Report::Summary(_) => SUMMARY_PATH,
             Report::Uncharged(_) => UNCHARGED_PATH,
+            Report::Refused(_) => REFUSED_PATH,
         }
     }
 
@@ -409,6 +451,7 @@ impl Report {
             Report::Facts(_) => "facts",
             Report::Summary(_) => "summary",
             Report::Uncharged(_) => "uncharged",
+            Report::Refused(_) => "refused",
         }
     }
 
@@ -419,6 +462,7 @@ impl Report {
             Report::Facts(facts) => serde_json::to_vec(facts),
             Report::Summary(summary) => serde_json::to_vec(summary),
             Report::Uncharged(time) => serde_json::to_vec(time),
+            Report::Refused(why) => serde_json::to_vec(&serde_json::json!({"kind": why.as_str()})),
         }
         .unwrap_or_default()
     }

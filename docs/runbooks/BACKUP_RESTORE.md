@@ -9,7 +9,7 @@ backup itself is described in docs/ADMIN_GUIDE.md §7c; this page is for the day
 |---|---|---|---|
 | **Database** (accounts, recordings' details, transcripts, notes, settings), gzipped and encrypted with `BACKUP_ENCRYPTION_KEY` | on the server (`storage/app/backups/db/`) **and** in the off-site bucket (`db/`) | every night, 02:00 PKT (`echoledger:backup`) | 7 on the server, 30 days off-site |
 | **The list of deletions**: what was deleted, ended or taken back, each as a kind, an internal number and a time, never a name or a word of what it held | on the server (`storage/app/private/deletions/`, a file a day) **and** in the off-site bucket (`deletions/`), there encrypted with `BACKUP_ENCRYPTION_KEY` | within a minute of each deletion (`echoledger:send-deletions`, from the cron) | 60 days, and never shorter than the oldest database backup |
-| **Stored files**: recordings, screens, project files, payment receipts, profile pictures, the Call Assistant's saved documents (`assist-library/`) and prep files (`assist-prep/`), and the files a request message keeps itself (`request-held/`), once it is sent. They are encrypted already with the recordings key and are copied as they are | off-site bucket (`recordings/`); a file erased on the server moves to `removed/<date>/` | every night, only new or changed files | while they exist, then 30 days |
+| **Stored files**: recordings, screens, project files, payment receipts, profile pictures, the Call Assistant's saved documents (`assist-library/`) and prep files (`assist-prep/`), the files a request message keeps itself (`request-held/`), once it is sent, and the files somebody added to their answer on a page after a call (`page-files/`), once that is sent. They are encrypted already with the recordings key and are copied as they are | off-site bucket (`recordings/`); a file erased on the server moves to `removed/<date>/` | every night, only new or changed files | while they exist, then 30 days |
 | **The whole hosting account** (Hostinger's own backups) | Hostinger | daily (Business plan and higher), weekly on smaller plans | 7 days (daily), 7 weeks (weekly) |
 | **The keys**: `APP_KEY`, `ECHOLEDGER_RECORDINGS_KEY`, `BACKUP_ENCRYPTION_KEY`, and the connector's `storage/oauth-private.key` and `oauth-public.key` | the owner's password manager | once, and whenever one changes | always |
 | **Relay server settings** | the relay VPS (`/var/backups/echoledger-relay/`); a copy on the Mac when the server admin runs `deploy/vps/pull-backup.sh` by hand (once a week) | every day on the VPS | 14 on the VPS, 30 on the Mac |
@@ -236,7 +236,11 @@ the time of the backup:
 - Admin → Settings (prices and limits too), Admin → Interface flags, Admin → API Credentials: a provider key that was
   replaced since is the old one again;
 - recordings' words, titles, labels and projects that people changed since;
-- who turned emails off, and which workspace someone had open.
+- who turned emails off, and which workspace someone had open;
+- in a project's memory, what people said about a fact since ("Right", a corrected number). An agreement sent since is not
+  in the copy, and neither is a new version of one: its client's link opens nothing, so its person sends it again;
+- a client's answer to an agreement, given since: the agreement stands as "sent" again and its link asks once more. A missing
+  yes is not a no.
 
 What was deleted in the last minute or two before the server was lost may not have reached the bucket. If people ask,
 delete it again.

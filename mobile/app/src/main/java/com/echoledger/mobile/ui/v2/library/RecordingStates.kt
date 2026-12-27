@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.RowProgress
 import com.echoledger.mobile.core.TranscriptText
@@ -156,11 +157,12 @@ fun stepLine(res: Resources, item: LibraryItem, transcript: TranscriptDto?, step
     }
 }
 
-/** A view's name in the screen's language: Roman Urdu, Urdu, English. */
+/** A view's name in the screen's language: Roman Urdu, Urdu, English, Arabic. */
 fun viewWords(res: Resources, key: String?): String = when (key) {
     "roman" -> res.getString(R.string.v2_rec_view_roman)
     "urdu" -> res.getString(R.string.v2_rec_view_urdu)
     "english" -> res.getString(R.string.v2_rec_view_english)
+    "arabic" -> res.getString(R.string.v2_rec_view_arabic)
     else -> key.orEmpty()
 }
 
@@ -661,7 +663,11 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
             when (note.status) {
                 "pending" -> Text(stringResource(R.string.v2_ws_notes_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
-                "failed", "skipped" -> Text(stringResource(R.string.v2_ws_notes_skipped), style = EchoV2.type.meta, color = c.textSecondary)
+                "failed", "skipped" -> Text(
+                    stringResource(if (note.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary
+                )
 
                 else -> if (note.sections.isEmpty()) {
                     Text(stringResource(R.string.v2_ws_notes_nothing), style = EchoV2.type.meta, color = c.textSecondary)

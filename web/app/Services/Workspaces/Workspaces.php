@@ -7,6 +7,7 @@ namespace App\Services\Workspaces;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
+use App\Models\ClientAgreementLink;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\Plan;
@@ -296,6 +297,10 @@ final class Workspaces
             ->with(['captureSession', 'client'])->lockForUpdate()->get()->each(static fn (ShareLink $link) => $link->update(['revoked_at' => now()]));
         RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')
             ->lockForUpdate()->get()->each(static fn (RequestLink $link) => $link->update(['revoked_at' => now()]));
+        // One by one: each tells the list of deletions. In an older copy the person may have to stay, when all who could take
+        // the workspace over came later; their links do not open again.
+        ClientAgreementLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('withdrawn_at')->lockForUpdate()->get()
+            ->each(static fn (ClientAgreementLink $link) => $link->update(['withdrawn_at' => now()]));
     }
 
     /**

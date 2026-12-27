@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "seq": 1718,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 457300,
+  "data": {
+    "id": "say-16",
+    "purpose": "answer",
+    "command_id": "k-88",
+    "note": {"lang": "ar", "text": "نعم، ضريبة القيمة المضافة في السعودية 15%."},
+    "why": {"line_id": "them-222"},
+    "sources": [
+      {
+        "kind": "web",
+        "url": "https://example.com/vat",
+        "title": "VAT in short",
+        "quote": "The standard rate is 15%.",
+        "checked_at": "2026-12-25T11:09:46+03:00"
+      }
+    ]
+  }
+}

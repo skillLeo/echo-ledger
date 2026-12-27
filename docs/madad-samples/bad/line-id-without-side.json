@@ -1,0 +1,40 @@
+{
+  "wrong": "data.line.id: <side>-<n>",
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "63",
+      "side": "them",
+      "n": 63,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ur-Latn",
+      "ears": 2,
+      "heard": {"text": "Pehle 15 percent denge."},
+      "shown": {"text": "Pehle 15 percent denge.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "They will pay 15% first.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-63/f1",
+          "kind": "percent",
+          "value": 15,
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [6, 16],
+          "in_shown": [6, 16],
+          "in_translation": [14, 17],
+          "sound": [40400, 40900],
+          "readings": [{"value": 15, "text": "15 percent", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

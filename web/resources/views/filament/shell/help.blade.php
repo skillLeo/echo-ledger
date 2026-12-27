@@ -13,7 +13,7 @@
             [$mac ? '⌘ K' : 'Ctrl K', __('Search recordings, transcripts, pages and settings, or type a command')],
             ['/', __('Search the list on this page')],
             ...($framed ? [
-                [$mac ? '⌘ 1…6' : 'Ctrl 1…6', __('Library, Projects, Assistant, Ask, Activity, Settings')],
+                [$mac ? '⌘ 1…6' : 'Ctrl 1…6', \App\Support\PlaceNames::t('keys')],
                 [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
                 // UX-02 (v21_panel_flyout): ⌃⌘S too, the Mac's own Show/Hide Sidebar.
                 [$mac ? (\App\Filament\Support\ConsoleV2::panelFlyout() ? '⌘ \\  ⌃⌘ S  [' : '⌘ \\  [') : 'Ctrl \\  [', __('Hide or show the panel')],

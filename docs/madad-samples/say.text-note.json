@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "seq": 1830,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 498000,
+  "data": {
+    "id": "say-17",
+    "purpose": "reply",
+    "note": {"lang": "en", "text": "James agrees. You can go on."},
+    "why": {"line_id": "them-230", "fact_id": "them-230/f1"}
+  }
+}

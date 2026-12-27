@@ -40,8 +40,9 @@ pub struct ImportSummary {
     pub failed: usize,
 }
 
-/// What a client's workspace takes (docs/API.md `POST /api/clients/{id}/files`): PDF, Word, text and Markdown.
-pub const CLIENT_FILE_EXTENSIONS: [&str; 4] = ["pdf", "docx", "txt", "md"];
+/// What a client's workspace takes (docs/API.md `POST /api/clients/{id}/files`): PDF, Word, Excel, text, Markdown and
+/// photos of papers.
+pub const CLIENT_FILE_EXTENSIONS: [&str; 9] = ["pdf", "docx", "xlsx", "txt", "md", "jpg", "jpeg", "png", "webp"];
 
 /// The largest file a client's workspace takes.
 pub const MAX_CLIENT_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -51,8 +52,12 @@ pub fn client_file_mime(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "pdf" => Some("application/pdf"),
         "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         "txt" => Some("text/plain"),
         "md" => Some("text/markdown"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "webp" => Some("image/webp"),
         _ => None,
     }
 }
@@ -232,7 +237,7 @@ pub async fn pick_import_files(app: &AppHandle) -> Vec<PathBuf> {
 /// cancelled.
 #[cfg(any(windows, target_os = "macos"))]
 pub async fn pick_client_files(app: &AppHandle) -> Vec<PathBuf> {
-    let chosen = file_dialog(app, |dialog| dialog.set_title("Add files for this project").add_filter("PDF, Word, text and Markdown", &CLIENT_FILE_EXTENSIONS).pick_files()).await;
+    let chosen = file_dialog(app, |dialog| dialog.set_title("Add files for this project").add_filter("PDF, Word, Excel, photos and text", &CLIENT_FILE_EXTENSIONS).pick_files()).await;
     chosen.flatten().unwrap_or_default().iter().map(|f| f.path().to_path_buf()).collect()
 }
 
@@ -341,7 +346,12 @@ mod tests {
         assert_eq!(client_file_mime(Path::new("brief.docx")), Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
         assert_eq!(client_file_mime(Path::new("rules.txt")), Some("text/plain"));
         assert_eq!(client_file_mime(Path::new("notes.Md")), Some("text/markdown"));
-        for name in ["old.doc", "sheet.xlsx", "photo.png", "call.mp3", "no_extension", ".pdf"] {
+        assert_eq!(client_file_mime(Path::new("Prices.XLSX")), Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        assert_eq!(client_file_mime(Path::new("IMG_0412.JPG")), Some("image/jpeg"));
+        assert_eq!(client_file_mime(Path::new("offer.jpeg")), Some("image/jpeg"));
+        assert_eq!(client_file_mime(Path::new("offer.png")), Some("image/png"));
+        assert_eq!(client_file_mime(Path::new("offer.webp")), Some("image/webp"));
+        for name in ["old.doc", "old.xls", "IMG_0412.heic", "call.mp3", "no_extension", ".pdf"] {
             assert_eq!(client_file_mime(Path::new(name)), None, "{name}");
         }
         for ext in CLIENT_FILE_EXTENSIONS {

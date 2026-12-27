@@ -17,6 +17,7 @@ use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Livewire\ActivityBell;
+use App\Livewire\Madad\OwnRules;
 use App\Livewire\Shell\Sidebar;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
@@ -25,6 +26,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
+use App\Models\ClientRule;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\FilingRule;
@@ -116,6 +118,7 @@ const SEC_CONSOLE_ID_METHODS = [
     Sidebar::class.'::objectAction' => 'sidebar',
     ActivityBell::class.'::getNotification' => 'bell',
     ListDevices::class.'::signInAgainForm' => 'devices',
+    OwnRules::class.'::mount' => 'own rules',
 ];
 
 /** A parameter named like one of these takes a record's id (or a list of them). */
@@ -274,6 +277,7 @@ function secBobUntouched(array $b): array
             'memory pinned' => ! (bool) ClientMemoryItem::query()->find($b['bobMemory']->id)?->pinned,
             'filing rule' => FilingRule::query()->find($b['bobFilingRule']->id) !== null,
             'project file' => ClientFile::query()->find($b['bobFile']->id) !== null,
+            'own rules' => ClientRule::query()->where('client_id', $b['client']->id)->get()->map(fn (ClientRule $r): bool => str_contains($r->text, 'MARKRULEBOB'))->all() === [true],
             'sent item' => SentItem::query()->find($b['sent']->id)?->revoked_at === null,
             'sent to A' => SentItem::query()->find($b['bobSent']->id)?->revoked_at === null,
             'prep item' => AssistPrepItem::query()->find($b['assistPrepItem']->id)?->text === 'BOB-SECRET-JOB',
@@ -390,6 +394,13 @@ it('never lets a person change or see another person\'s items through a console 
     $html['project retryViews'] = secCall(ViewClient::class, $myProject, 'retryViews', [$s]);
     $html['project removeFile action'] = secRunAction(ViewClient::class, $myProject, 'removeFile', ['file' => $b['bobFile']->id]);
 
+    // The person's own rules in a file of People & projects: B's file, on a door that is open for A.
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    $theirs = Livewire::test(OwnRules::class, ['projectId' => (string) $b['client']->id])->assertStatus(404);
+    $html['own rules mount'] = (string) $theirs->html();
+    $html['own rules add'] = secCall(OwnRules::class, ['projectId' => (string) $b['client']->id], 'add', ['Never below 100 dollars', 'at_least', 'price']);
+
     // All projects: B's project through each pick of a card's menu.
     foreach (ListClients::OBJECT_ACTIONS['project'] as $action) {
         $html["projects {$action}"] = secCall(ListClients::class, [], 'objectAction', ['project', $action, (string) $b['client']->id, null]);
@@ -443,6 +454,9 @@ it('does what the same calls ask for with the person\'s own ids, so that the cas
     secCall(ViewCaptureSession::class, ['record' => $s->id], 'useTranscriptVersion', [$b['aliceEarlier']->id]);
     secCall(ViewClient::class, ['record' => $b['aliceClient']->id], 'togglePin', [$s->id]);
     secCall(ListClients::class, [], 'objectAction', ['project', 'project.pin', (string) $b['aliceClient']->id, null]);
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    secCall(OwnRules::class, ['projectId' => (string) $b['aliceClient']->id], 'add', ['Never below 100 dollars', 'at_least', 'price']);
 
     expect($code)->toContain('"pairing"')
         ->and(unscoped(fn () => DevicePairingCode::query()->where('bound_device_id', $b['aliceOldDevice']->id)->count()))->toBe(1)
@@ -450,5 +464,6 @@ it('does what the same calls ask for with the person\'s own ids, so that the cas
         ->and($b['aliceRule']->fresh())->toBeNull()
         ->and(unscoped(fn () => Transcript::query()->find($b['aliceEarlier']->id)?->kind))->toBe(TranscriptKind::Final)
         ->and((bool) unscoped(fn () => CaptureSession::query()->find($s->id)?->pinned))->toBeTrue()
-        ->and((bool) unscoped(fn () => Client::query()->find($b['aliceClient']->id)?->pinned))->toBeTrue();
+        ->and((bool) unscoped(fn () => Client::query()->find($b['aliceClient']->id)?->pinned))->toBeTrue()
+        ->and(unscoped(fn () => ClientRule::query()->where('client_id', $b['aliceClient']->id)->count()))->toBe(1);
 });

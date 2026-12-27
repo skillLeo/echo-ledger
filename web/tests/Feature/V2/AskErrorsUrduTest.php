@@ -131,7 +131,7 @@ it('says a project page\'s other errors in Urdu: a name taken, a file and a rule
     $page->set('ruleKind', 'contact')->set('ruleValue', 'nobody')->call('addRule');
     expect($page->errors()->first('ruleValue'))->toBe('فون نمبر یا ای میل پتا دیں۔');
     $page->set('upload', UploadedFile::fake()->create('song.zip', 4, 'application/zip'));
-    expect($page->errors()->first('upload'))->toContain('ٹیکسٹ یا مارک ڈاؤن فائل شامل کریں۔');
+    expect($page->errors()->first('upload'))->toContain('ٹیکسٹ یا مارک ڈاؤن فائل، یا کوئی تصویر شامل کریں۔');
 
     $page->call('setTab', 'settings')->set('settingsName', 'Beta')->call('saveSettings');
     expect($page->errors()->first('settingsName'))->toBe('اس فولڈر میں اس نام کا پروجیکٹ پہلے سے موجود ہے۔');

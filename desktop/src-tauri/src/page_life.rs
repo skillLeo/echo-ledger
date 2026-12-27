@@ -102,8 +102,18 @@ pub fn ended<R: Runtime>(window: WebviewWindow<R>) {
     });
 }
 
+/// The call window and its small bar have a watch of their own (`overlay::call::crash`), which also finds a page that hangs
+/// and gives one up that keeps failing. Two would load each page twice, and close a window the other one builds. On a Mac
+/// theirs is told nothing, so [`ended`] loads the page there, as the window library did.
+fn has_its_own_watch(label: &str) -> bool {
+    crate::overlay::call::WINDOWS.contains(&label)
+}
+
 /// Watches the window's processes for as long as it is open (Windows; a Mac tells the app: `lib.rs`).
 pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
+    if has_its_own_watch(window.label()) {
+        return;
+    }
     #[cfg(windows)]
     {
         let watched = window.clone();
@@ -324,6 +334,23 @@ mod tests {
         assert_eq!(next(1, None, false), Next::Nothing, "a window whose page never says it, or one that is gone");
         // Both steps fit into what the smoke test waits.
         assert!(BACK_AFTER * 2 < crate::smoke::BACK_WITHIN);
+    }
+
+    #[test]
+    fn the_call_window_is_watched_once() {
+        for label in crate::overlay::call::WINDOWS {
+            assert!(has_its_own_watch(label), "{label}");
+        }
+        for label in crate::lifecycle::LABELS.into_iter().chain([crate::translate::WINDOW]) {
+            assert!(!has_its_own_watch(label), "{label}");
+        }
+        let own = include_str!("page_life.rs");
+        let watch = &own[own.find("pub fn watch<").unwrap()..];
+        assert!(watch.find("if has_its_own_watch(window.label()) {\n        return;\n    }").unwrap() < watch.find("add_ProcessFailed(").unwrap());
+        assert!(include_str!("overlay/call/mod.rs").contains("core.add_ProcessFailed("), "its own");
+        // A Mac's: loaded once each time, never built again from here (no window of the two says that it listens there).
+        assert!(crate::overlay::call::WINDOWS.iter().all(|label| !crate::lifecycle::LABELS.contains(label)));
+        assert_eq!(next(1, None, false), Next::Nothing);
     }
 
     #[test]

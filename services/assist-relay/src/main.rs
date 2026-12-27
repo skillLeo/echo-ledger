@@ -6,7 +6,7 @@ use std::sync::Arc;
 use assist_relay::config::{ProviderMode, RelayConfig, Settings, Shared};
 use assist_relay::internal::{InternalApi, NoReports, ProviderKeys, ReportSink, Reporter, spawn_provider_refresh};
 use assist_relay::pack::Pack;
-use assist_relay::provider::{Endpoints, MockStats, Providers, Retry};
+use assist_relay::provider::{Endpoints, Providers, Retry};
 use assist_relay::telemetry::LogSink;
 
 fn main() -> ExitCode {
@@ -58,10 +58,6 @@ async fn run(settings: Settings) -> ExitCode {
     // With a server, the provider keys and the model catalog come from it, and usage goes back to it. Without one,
     // there are no keys and every live provider answers "not configured".
     let keys = Arc::new(ProviderKeys::default());
-    let providers = match settings.providers {
-        ProviderMode::Live => Providers::live(keys.clone(), &Endpoints::default(), Retry::default()),
-        ProviderMode::Mock => Providers::mock(&file, Arc::new(MockStats::default())).0,
-    };
     let reports: Arc<dyn ReportSink> = match &settings.server_url {
         None => Arc::new(NoReports),
         Some(url) => match InternalApi::new(url, settings.secrets.clone()) {
@@ -76,6 +72,10 @@ async fn run(settings: Settings) -> ExitCode {
             }
         },
     };
+    let providers = match settings.providers {
+        ProviderMode::Live => Providers::live_telling(keys, &Endpoints::default(), Retry::default(), reports.clone()),
+        ProviderMode::Mock => Providers::mock_service(&file),
+    };
     let pack_version = pack.version.clone();
     let state = assist_relay::app_state(assist_relay::Parts {
         config,
@@ -86,6 +86,27 @@ async fn run(settings: Settings) -> ExitCode {
         secrets: settings.secrets.clone(),
         issuer: settings.token_issuer.clone(),
     });
+    // For captioned calls the server also gives the keys of their tickets, and those of the companies that hear a line
+    // again, and it says which of their engines are open and which call must stop. The checks of a call get the pack of its
+    // file from it. Nothing is asked while calls are switched off. It gets what both sides agreed in a call, and what each
+    // call counted and cost.
+    if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
+        let api = Arc::new(api);
+        state.calls.fetch_keys(api.clone());
+        // The website is where the server is: its page of a call reads along here.
+        if let Some(address) = &settings.server_url {
+            state.calls.for_website(address);
+        }
+        state.calls.fetch_engine_rows(api.clone());
+        state.calls.fetch_engine_keys(api.clone());
+        state.calls.fetch_packs(api.clone());
+        state.calls.save_agreements(api.clone());
+        state.calls.ask_who_must_stop(api.clone());
+        state.calls.send_numbers(api);
+    }
+    if state.calls.enabled() {
+        assist_relay::hearing::compare::get_ready();
+    }
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,
         Err(error) => {

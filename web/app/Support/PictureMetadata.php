@@ -29,6 +29,14 @@ final class PictureMetadata
         return strlen($clean);
     }
 
+    /** How a JPEG is turned (1–8), as its camera says; 1 when it says nothing, and for every other picture. */
+    public static function orientationOf(string $bytes): int
+    {
+        $at = str_starts_with($bytes, "\xFF\xD8\xFF") ? strpos(substr($bytes, 0, 256 * 1024), "Exif\0\0") : false;
+
+        return $at === false ? 1 : (self::orientation(substr($bytes, $at + 6, 64 * 1024)) ?? 1);
+    }
+
     public static function strip(string $bytes): string
     {
         return match (true) {

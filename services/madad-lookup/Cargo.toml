@@ -1,0 +1,22 @@
+[package]
+name = "madad-lookup"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "A question about a public fact (a tax rate, a holiday, a notice period): what may go to a web search, and what of the answer may be shown."
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+# The same HTTP client as the relay's (services/assist-relay/Cargo.toml): TLS through rustls with ring, HTTP/1.1.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

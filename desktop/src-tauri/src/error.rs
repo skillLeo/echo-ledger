@@ -10,6 +10,10 @@ pub enum AppError {
     Coded { code: String, detail: serde_json::Value },
     #[error("This computer is not signed in to an EchoLedger server yet.")]
     NotPaired,
+    /// A call's start that waits: the call window came with its question (`said_yes::gate`). Nothing failed and nothing
+    /// started, so whoever asked for the recording does not go on as if one ran.
+    #[error("Nothing is recorded yet. The call window asks first whether everybody said yes.")]
+    WaitsForYes,
     /// A request that didn't reach the server, or whose answer didn't come back: said in the app's own words
     /// ([`Connection`]), its transport text logged once where it happened (DP-B8).
     #[error("{0}")]
@@ -48,7 +52,7 @@ const PLAIN_CODES: [&str; 13] = [
 /// that know more (which project has the rule, which address has no account) say that instead.
 const CODE_TEXT: [(&str, &str); 44] = [
     ("invalid_parent", "A project can't go inside itself or one of its own folders. Pick another folder."),
-    ("too_deep", "Projects can be nested 4 levels deep at most. Pick a folder higher up."),
+    ("too_deep", "A project can be nested 4 levels deep at most. Pick a folder higher up."),
     ("rule_exists", "Another project already has this rule. Remove it there first, or file these recordings by something else."),
     ("rule_not_found", "That filing rule is no longer there."),
     ("recipient_not_found", "One of these emails has no account on this server, so nothing was sent. Check the addresses."),
@@ -503,7 +507,7 @@ mod server_text_tests {
     #[test]
     fn project_and_sharing_errors_read_as_the_app_s_own_plain_words() {
         assert_eq!(server(422, "The parent is invalid.", Some("invalid_parent")).to_string(), "A project can't go inside itself or one of its own folders. Pick another folder.");
-        assert_eq!(server(422, "", Some("too_deep")).to_string(), "Projects can be nested 4 levels deep at most. Pick a folder higher up.");
+        assert_eq!(server(422, "", Some("too_deep")).to_string(), "A project can be nested 4 levels deep at most. Pick a folder higher up.");
         assert!(server(409, "Duplicate.", Some("rule_exists")).to_string().starts_with("Another project already has this rule."));
         assert_eq!(server(404, "No query results", Some("rule_not_found")).to_string(), "That filing rule is no longer there.");
         assert!(server(404, "Recipient missing", Some("recipient_not_found")).to_string().contains("nothing was sent"));

@@ -24,6 +24,7 @@ use App\Models\CallNote;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientBrief;
 use App\Models\ClientContact;
 use App\Models\ClientFile;
@@ -39,12 +40,19 @@ use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
 use App\Services\AuditLog;
 use App\Services\CallRules;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\CallLines;
+use App\Services\Madad\KnownForExport;
+use App\Services\Madad\Pack\Sentences;
+use App\Services\Madad\PageDrafts;
+use App\Services\Madad\Papers\AgreedPapers;
+use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -64,11 +72,12 @@ use ZipArchive;
 /**
  * "Export my data" (since v1.5, docs/API.md "Your account"): one ZIP with every recording of the account (its
  * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, with every
- * version they had, its labels and bookmarks, its screens and call notes), every project of it (notes, brief, memory,
- * contacts, words, filing rules and files), since v1.9 its Live Assist (settings, preps with their documents, and every
- * session with its lines, suggestions, facts, summary, report and usage, in every workspace) and since 2.0.0-p its lists
- * and saved Library views (library.json, every workspace), with a manifest.json listing it all. The ZIP is built in a
- * working folder of its own, stored encrypted on the recordings disk (exports/) and its link emailed.
+ * version they had, the finished runs of Compare engines, its labels and bookmarks, its screens and call notes), every
+ * project of it (notes, brief, memory, contacts, words, filing rules, files, and what is known: facts, the person's own
+ * rules and the agreements with their answers), since v1.9 its Live Assist (settings, preps with their documents, and
+ * every session with its lines, suggestions, facts, summary, report and usage, in every workspace) and since 2.0.0-p its
+ * lists and saved Library views (library.json, every workspace), with a manifest.json listing it all. The ZIP is built in
+ * a working folder of its own, stored encrypted on the recordings disk (exports/) and its link emailed.
  */
 final class AccountExporter
 {
@@ -112,6 +121,7 @@ final class AccountExporter
         private readonly ScreenStore $screens,
         private readonly SettingsRepository $settings,
         private readonly AuditLog $audit,
+        private readonly EngineRuns $runs,
     ) {}
 
     public static function workDirectory(string $exportId): string
@@ -184,7 +194,7 @@ final class AccountExporter
     private function recording(CaptureSession $session, string $work, User $user): array
     {
         $folder = $this->uniqueName('recordings/'.$session->started_at->format('Y-m-d').' '.self::safe($session->displayTitle(), 60));
-        $files = [];
+        $files = $closed = [];
         foreach ($session->audio_deleted_at !== null ? [] : $session->recordings()->get() as $recording) {
             /** @var Recording $recording */
             // (Audio in Trash is not exported: it waits to be restored or erased.)
@@ -225,6 +235,38 @@ final class AccountExporter
                     $this->addText($name, $this->exporter->export($transcript, $format, ['view' => $view, 'zone' => $this->settings->timezoneFor($user)])['body']);
                     $files[] = $name;
                 }
+            }
+            if ($transcript->kind !== TranscriptKind::Live) {
+                continue;
+            }
+            $name = "{$folder}/live-captions-records.json";
+            try {
+                $lines = app(CallLines::class)->of($session);
+            } catch (Throwable $e) {
+                // One row that cannot be opened never keeps the rest from the person; the manifest names it.
+                report($e);
+                $closed[] = $name;
+                $lines = [];
+            }
+            if ($lines !== []) {
+                $this->addText($files[] = $name, (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
+            }
+        }
+
+        // Runs of Compare engines: the words of the same recording as other engines wrote them.
+        foreach ($this->runs->of($session)->where('status', TranscriptStatus::Completed) as $run) {
+            $base = "{$folder}/comparison-".self::safe(implode('-', array_filter([(string) $run->provider, EngineRuns::version($run)])), 60).'-'.Str::lower(substr($run->id, -6));
+            try {
+                $run->setRelation('captureSession', $session);
+                $bodies = array_map(fn (string $format): string => $this->exporter->export($run, $format, ['zone' => $this->settings->timezoneFor($user)])['body'], ['txt' => 'txt', 'json' => 'json']);
+            } catch (Throwable $e) {
+                report($e); // as above: a row that cannot be opened keeps nothing else back
+                $closed[] = $base.'.txt';
+
+                continue;
+            }
+            foreach ($bodies as $format => $body) {
+                $this->addText($files[] = "{$base}.{$format}", $body);
             }
         }
 
@@ -268,7 +310,7 @@ final class AccountExporter
             'bookmarks' => $bookmarks,
             'folder' => $folder,
             'files' => $files,
-        ];
+        ] + ($closed === [] ? [] : ['could_not_be_opened' => $closed]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -311,7 +353,24 @@ final class AccountExporter
                 }
                 $files[] = $name;
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'folder' => $folder, 'files' => $files];
+            // What other people added to their answers on its pages after a call.
+            foreach (ClientAgreementFile::acrossPeople()->where('client_id', $project->id)->whereNotNull('press')->whereNotNull('path')->orderBy('sent_at')->orderBy('id')->get() as $file) {
+                if (Storage::disk('recordings')->exists((string) $file->path)) {
+                    // A long name is cut before its ending, which says what the file really is (PageFiles).
+                    $files[] = $name = $this->uniqueName("{$folder}/files/".self::safe(Str::beforeLast($file->name, '.'), 70).'.'.Str::afterLast($file->name, '.'), file: true);
+                    $plain = $work.'/'.$file->id.'.file';
+                    $this->addPlain($plain, $name, $this->files->decryptToFile((string) $file->path, $plain, $file->id));
+                }
+            }
+            $known = KnownForExport::of($project);
+            foreach ($known['files'] as $name => $rows) {
+                $this->addText($files[] = "{$folder}/{$name}", (string) json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE));
+            }
+            foreach (AgreedPapers::ofProject($project->id, $project->user_id) as $name => $pdf) {
+                $pdf === null ? $known['closed'][] = "agreed/{$name}" : $this->addText($files[] = "{$folder}/agreed/{$name}", $pdf);
+            }
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
+                + ($known['closed'] === [] ? [] : ['could_not_be_opened' => array_map(fn (string $name): string => "{$folder}/{$name}", $known['closed'])]);
         }
 
         return $entries;

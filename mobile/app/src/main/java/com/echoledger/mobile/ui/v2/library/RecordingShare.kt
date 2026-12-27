@@ -46,10 +46,12 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.core.TranscriptText
+import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ScreenDto
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.ViewCheckDto
 import com.echoledger.mobile.share.WhatsAppShare
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.SendSheet
@@ -89,7 +91,9 @@ object RecordingCopy {
         /** The view on screen ("roman"…), null for the original words: Copy for AI's Language line names it. */
         view: String? = null,
         /** False: no note line (several recordings copied at once have one, [forAiMany]). */
-        withNote: Boolean = true
+        withNote: Boolean = true,
+        /** What to check in the view's lines ("Check amount"), said behind each of them. */
+        checks: Map<Int, List<ViewCheckDto>> = emptyMap()
     ): String {
         val body = TranscriptText.copied(
             segments,
@@ -100,7 +104,8 @@ object RecordingCopy {
             noteOn = settings.unsureNote,
             forAi = kind == CopyKind.ForAi,
             screens = screens,
-            withNote = withNote
+            withNote = withNote,
+            checks = checks
         )
         return if (kind == CopyKind.ForAi) aiHeader(item, segments, speakerNames, view) + "\n\n" + body else body
     }
@@ -499,14 +504,13 @@ internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settin
         val id = summary.finalTranscriptId?.takeIf { summary.finalStatus == "completed" } ?: return null
         val transcript = vm.transcript(id)?.takeIf { it.segments.isNotEmpty() } ?: return null
         val view = summary.views?.takeIf { it.status == "ready" }?.default?.takeIf { it != "original" }
-        val shown = view?.let { key ->
-            vm.transcriptViews(id)?.let { v ->
-                when (key) {
-                    "roman" -> v.roman
-                    "urdu" -> v.urdu
-                    "english" -> v.english
-                    else -> null
-                }
+        val views = view?.let { vm.transcriptViews(id) }
+        val shown = views?.let { v ->
+            when (view) {
+                "roman" -> v.roman
+                "urdu" -> v.urdu
+                "english" -> v.english
+                else -> null
             }
         }
         val screens = if ((item.screenCount ?: 0) > 0) vm.screens(item.id) else emptyList()
@@ -518,7 +522,8 @@ internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settin
             settings,
             screens,
             view = view.takeIf { shown != null },
-            withNote = false
+            withNote = false,
+            checks = ViewChecks.of(views, view)
         )
     }
 }

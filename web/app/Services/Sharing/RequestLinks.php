@@ -15,6 +15,7 @@ use App\Exceptions\ApiError;
 use App\Jobs\HoldRequestUploadJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\Recording;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
@@ -81,7 +82,7 @@ final class RequestLinks
     public const ABANDONED = 'This file was not finished. Send it again.';
 
     /** Bytes of the first chunk looked at to tell what a file really is. */
-    private const SNIFF_BYTES = 64 * 1024;
+    public const SNIFF_BYTES = 64 * 1024;
 
     /** Since 2.0.0-cc: what a message page's screenshot may be. */
     public const SCREENSHOTS = ['image/png', 'image/jpeg', 'image/webp'];
@@ -213,9 +214,7 @@ final class RequestLinks
         if ($audioMime !== null) {
             app(PlanLimits::class)->assertUploadsToday($link->workspace_id, $link->user_id);
         }
-        // The last part of a path, without control or direction-changing characters (they can make a name read as another).
-        $name = (string) preg_replace('/\p{C}+/u', '', basename(str_replace('\\', '/', $file['name'])));
-        $name = mb_substr(trim($name), 0, 255) ?: 'File';
+        $name = self::fileName($file['name']);
 
         return DB::transaction(function () use ($link, $project, $audioMime, $document, $name, $size, $sha, $send, $part): RequestUpload {
             // One start at a time in a workspace, then for its owner's storage (their links in every workspace), and the
@@ -535,16 +534,22 @@ final class RequestLinks
 
             return (string) $upload->mime;
         }
-        $mime = self::sniffDocument($head, $upload->name);
-        $word = $mime === self::DOCUMENTS['docx'] ? self::wordBodySize($plain) : null;
-        if ($mime === null || ($mime === self::DOCUMENTS['docx'] && $word === null) || ($upload->part === 'screenshot' && ! in_array($mime, self::SCREENSHOTS, true))) {
+        $mime = $this->documentIn($upload, $plain);
+        if ($upload->part === 'screenshot' && ! in_array($mime, self::SCREENSHOTS, true)) {
             $this->refuse($upload, self::REFUSED);
-        }
-        if ($word !== null && $word > ClientWorkspace::MAX_WORD_BODY_BYTES) {
-            $this->refuse($upload, ClientWorkspace::WORD_TOO_LARGE, 413, 'too_large');
         }
 
         return $mime;
+    }
+
+    /** What the assembled document at [$plain] really is, or the upload is refused. */
+    private function documentIn(RequestUpload $upload, string $plain): string
+    {
+        try {
+            return self::checkedDocument($plain, $upload->name);
+        } catch (ApiError $e) {
+            $this->refuse($upload, $e->getMessage(), $e->getStatusCode(), $e->apiCode());
+        }
     }
 
     /** Every file still held on [$link], before the link goes (an erased account or workspace). */
@@ -589,13 +594,9 @@ final class RequestLinks
         if ($index < 0 || $index >= $upload->total_chunks) {
             throw new ApiError(422, 'validation_failed', 'Chunk index out of range.');
         }
-        $expected = $index === $upload->total_chunks - 1 ? $upload->size_bytes - $index * $upload->chunk_size_bytes : $upload->chunk_size_bytes;
-        $bytes = (string) stream_get_contents($body, $expected + 1);
-        if (strlen($bytes) !== $expected || ! hash_equals(strtolower($sha256), hash('sha256', $bytes))) {
-            throw new ApiError(422, 'validation_failed', 'The chunk does not match its size or checksum. Send it again.');
-        }
+        $bytes = self::part($body, $index, $upload->size_bytes, $upload->chunk_size_bytes, $sha256);
         if ($upload->request_send_id !== null && ! in_array($index, $upload->received_chunks ?? [], true)) {
-            $this->assertRoom($upload->link, $expected);
+            $this->assertRoom($upload->link, strlen($bytes));
         }
         app(RecordingFiles::class)->putPart($upload->partsDirectory().'/'.$index.'.part', $bytes);
         $head = substr($bytes, 0, self::SNIFF_BYTES);
@@ -682,20 +683,15 @@ final class RequestLinks
         $plain = $this->uploads->tempPath('request');
         try {
             $this->assemble($upload, $plain);
-            $mime = self::sniffDocument((string) file_get_contents($plain, false, null, 0, self::SNIFF_BYTES), $upload->name);
-            $word = $mime === self::DOCUMENTS['docx'] ? self::wordBodySize($plain) : null;
-            if ($mime === null || ($mime === self::DOCUMENTS['docx'] && $word === null)) {
-                $this->refuse($upload, self::REFUSED);
-            }
-            if ($word !== null && $word > ClientWorkspace::MAX_WORD_BODY_BYTES) {
-                $this->refuse($upload, ClientWorkspace::WORD_TOO_LARGE, 413, 'too_large');
-            }
+            $mime = $this->documentIn($upload, $plain);
             $project = $this->project($upload->link);
             if ($project === null) {
                 $this->refuse($upload, self::NEEDS_PROJECT);
             }
-            $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $mime, $upload->size_bytes, $upload->link->user_id);
-            $upload->update(['client_file_id' => $file->id]);
+            // Saved in the same moment as its place: whoever looks at the new file, as Madad does before it reads one, sees that
+            // somebody else sent it.
+            app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, $mime, $upload->size_bytes, $upload->link->user_id,
+                stored: static fn (ClientFile $file): bool => $upload->update(['client_file_id' => $file->id]));
         } finally {
             @unlink($plain);
         }
@@ -803,13 +799,68 @@ final class RequestLinks
 
     private function assemble(RequestUpload $upload, string $plain): void
     {
+        if (! self::together($upload->partsDirectory(), $upload->total_chunks, $upload->size_bytes, $upload->sha256, $plain)) {
+            $upload->update(['received_chunks' => []]);
+            app(RecordingFiles::class)->eraseFolder($upload->partsDirectory());
+            throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED);
+        }
+    }
+
+    // ---- The checks of a document, also for a file on a page after a call (App\Services\Madad\PageFiles) ---------------
+
+    /** The last part of a path, without control or direction-changing characters (they can make a name read as another). */
+    public static function fileName(string $name): string
+    {
+        $name = (string) preg_replace('/\p{C}+/u', '', basename(str_replace('\\', '/', $name)));
+
+        return mb_substr(trim($name), 0, 255) ?: 'File';
+    }
+
+    /**
+     * The part [$index] of a file of [$size] bytes that comes in parts of [$partBytes]: exactly as long as it must be, and whole.
+     *
+     * @param  resource  $body
+     */
+    public static function part($body, int $index, int $size, int $partBytes, string $sha256): string
+    {
+        $expected = min($partBytes, $size - $index * $partBytes);
+        $bytes = (string) stream_get_contents($body, $expected + 1);
+        if (strlen($bytes) !== $expected || ! hash_equals(strtolower($sha256), hash('sha256', $bytes))) {
+            throw new ApiError(422, 'validation_failed', 'The chunk does not match its size or checksum. Send it again.');
+        }
+
+        return $bytes;
+    }
+
+    /**
+     * What the whole document at [$path] really is, by its content and not by its name.
+     *
+     * @throws ApiError when it is none that is taken, or a Word file with too much in it
+     */
+    public static function checkedDocument(string $path, string $name): string
+    {
+        $mime = self::sniffDocument((string) file_get_contents($path, false, null, 0, self::SNIFF_BYTES), $name);
+        $word = $mime === self::DOCUMENTS['docx'] ? self::wordBodySize($path) : null;
+        if ($mime === null || ($mime === self::DOCUMENTS['docx'] && $word === null)) {
+            throw new ApiError(422, 'unsupported_type', self::REFUSED);
+        }
+        if ($word !== null && $word > ClientWorkspace::MAX_WORD_BODY_BYTES) {
+            throw new ApiError(413, 'too_large', ClientWorkspace::WORD_TOO_LARGE);
+        }
+
+        return $mime;
+    }
+
+    /** Puts the [$parts] parts in [$folder] together at [$plain]; false when that is not the file of [$bytes] bytes that was announced. */
+    public static function together(string $folder, int $parts, int $bytes, string $sha256, string $plain): bool
+    {
         $files = app(RecordingFiles::class);
         $out = fopen($plain, 'wb');
         $hash = hash_init('sha256');
         $size = 0;
         try {
-            for ($i = 0; $i < $upload->total_chunks; $i++) {
-                $files->readPart($upload->partsDirectory().'/'.$i.'.part', static function ($part) use ($out, $hash, &$size): void {
+            for ($i = 0; $i < $parts; $i++) {
+                $files->readPart($folder.'/'.$i.'.part', static function ($part) use ($out, $hash, &$size): void {
                     while (! feof($part)) {
                         $buffer = (string) fread($part, 1024 * 1024);
                         $size += strlen($buffer);
@@ -821,11 +872,8 @@ final class RequestLinks
         } finally {
             fclose($out);
         }
-        if ($size !== $upload->size_bytes || ! hash_equals($upload->sha256, hash_final($hash))) {
-            $upload->update(['received_chunks' => []]);
-            $files->eraseFolder($upload->partsDirectory());
-            throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED);
-        }
+
+        return $size === $bytes && hash_equals($sha256, hash_final($hash));
     }
 
     /** The type a document is stored as, from its extension or the browser's type; null when the link takes no such file. */

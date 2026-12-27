@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use super::RunHooks;
 use super::captions::{CaptionEvent, CaptionHub, PlanOffer};
-use super::one_stream::{Ended, Feature, Phase, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
+use super::one_stream::{Ended, Feature, Phase, Reads, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
 use super::practice_mic::PracticeRelay;
 use crate::audio::RecordingMode;
 use crate::audio::live_feed::LiveSink;
@@ -27,6 +27,20 @@ pub const STALE_RUN: &str = "This caption run has ended.";
 
 /// The run a practice's words belong to (V23-08): no recording, so its turns go to Live Assist only (`on_caption`).
 pub const PRACTICE_RUN: &str = "practice";
+
+/// The runs of a call that is read only (`read_only`) have this name with the number of its start: no recording either,
+/// so their words go to the call's window and nowhere else (`read_only::app::heard`).
+const READ_ONLY_RUN: &str = "read-only:";
+
+/// The name of the runs of start `run` of "Read only".
+pub fn read_only_name(run: u64) -> String {
+    format!("{READ_ONLY_RUN}{run}")
+}
+
+/// The start of "Read only" that `recording` names; none for a recording and for a practice.
+pub fn read_only_run(recording: &str) -> Option<u64> {
+    recording.strip_prefix(READ_ONLY_RUN)?.parse().ok()
+}
 
 /// How long the language chip rests before the stream reopens in the new language (a few clicks through the
 /// languages reopen it once).
@@ -82,6 +96,9 @@ pub trait Carrier {
     /// token was asked for, none when it had none) stops or is parked, with its own line on the card; a session started
     /// meanwhile goes on. The stream has stopped already and never asks for another token.
     fn practice_stopped(&self, _stop: PracticeStop, _practice: Option<String>) {}
+    /// Where the stream stands may have changed for a call that is read only. Told under the stream's order: whoever hears
+    /// it looks at [`SharedStream::reads`] later, never from here.
+    fn read_only_changed(&self) {}
 }
 
 #[derive(Default)]
@@ -278,6 +295,11 @@ impl SharedStream {
         lock(&self.plan)
     }
 
+    /// How the captions of the call that is read only stand.
+    pub fn reads(&self) -> Reads {
+        self.plan().reads()
+    }
+
     /// Live captions are on (whatever the connection is doing).
     pub fn captions_on(&self) -> bool {
         self.plan().wants(Feature::Captions)
@@ -322,8 +344,8 @@ impl SharedStream {
     }
 
     /// `feature` needs the stream: the session that runs (or lingers) is used, else one opens. Nothing opens for a
-    /// recording that has ended (or with none). Practice is the other way round: only while no recording runs, on the
-    /// microphone alone; a recording's feature that comes meanwhile ends the practice's run first (its own opens then).
+    /// recording that has ended (or with none). Practice and "Read only" are the other way round: only while no recording
+    /// runs, each alone; a recording's feature that comes meanwhile ends their run first (its own opens then).
     pub fn want(&self, app: &impl Carrier, feature: Feature) {
         let recording = app.recording();
         if feature == Feature::Practice {
@@ -351,6 +373,14 @@ impl SharedStream {
         self.stop_practice_mic();
         self.practice_held.store(0, Ordering::SeqCst);
         *lock(&self.practice_language) = None;
+    }
+
+    /// The call that was read only is over: its run ends at once, also one that lingers through a pause.
+    pub fn end_read_only(&self, app: &impl Carrier) {
+        self.change(app, |plan| {
+            plan.release(Feature::ReadOnly, Instant::now());
+            if plan.listening() { Vec::new() } else { plan.stop() }
+        });
     }
 
     /// Practice listens in `language` from now on (none: the recordings' language): its run reopens in it at once when
@@ -395,6 +425,11 @@ impl SharedStream {
     /// Practice wants the stream now (its run opens on the microphone alone).
     pub fn practicing(&self) -> bool {
         self.plan().wants(Feature::Practice)
+    }
+
+    /// "Read only" wants the stream now (its run opens for both sides of a call nobody records).
+    pub fn reading_only(&self) -> bool {
+        self.plan().wants(Feature::ReadOnly)
     }
 
     /// A recording's feature (captions, a call's Live Assist) wants the stream.
@@ -674,7 +709,7 @@ impl SharedStream {
                 && let Some(kind) = result.as_ref().err().and_then(|e| refusal_kind(e))
                 && self.first_report(recording, kind)
             {
-                app.refused(kind, if plan.wants(Feature::Captions) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
+                app.refused(kind, if plan.wants(Feature::Captions) || plan.wants(Feature::ReadOnly) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
             }
             let was_live = matches!(plan.phase(), Phase::Open);
             let steps = plan.ended(how, Instant::now());
@@ -895,6 +930,7 @@ impl SharedStream {
             }
             _ => {}
         }
+        app.read_only_changed();
         if !self.ticking.swap(true, Ordering::SeqCst) {
             app.start_ticking();
         }
@@ -908,16 +944,25 @@ impl Carrier for AppHandle {
 
     fn terminate(&self, end: &dyn Fn() -> u64) {
         let state = self.state::<crate::AppState>();
+        // A call whose stream is opened again goes on giving its sound: it is kept for the next stream.
+        let kept = state.live.keep_sound(state.stream.call_wants());
         state.live.stop_through(end);
-        state.capture.set_live_sink(Channel::Mic, None);
-        state.capture.set_live_sink(Channel::System, None);
+        if !kept {
+            state.capture.set_live_sink(Channel::Mic, None);
+            state.capture.set_live_sink(Channel::System, None);
+        }
+        crate::read_only::app::unhear(self);
         // Practice's microphone: the stream parks or stops it with this Terminate (SharedStream::apply).
     }
 
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         let state = self.state::<crate::AppState>();
+        // A call whose words are kept keeps its sound itself (`kept`): the capture goes on giving to it.
+        let kept = state.live.keep_sound(state.stream.call_wants());
         state.live.stop_through(end);
-        state.capture.keep_live_sound();
+        if !kept {
+            state.capture.keep_live_sound();
+        }
     }
 
     fn forget_sound(&self) {
@@ -970,6 +1015,10 @@ impl Carrier for AppHandle {
         if let Some(practice) = practice {
             crate::assist::live::stop_practice(self, stop, &practice);
         }
+    }
+
+    fn read_only_changed(&self) {
+        crate::read_only::app::stream_changed(self);
     }
 
     fn practice_ms(&self) -> u64 {
@@ -1145,6 +1194,21 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenF
     Ok(())
 }
 
+/// The run of a call that is read only: live captions of both sides with the call's own server session, which keeps
+/// nothing. No recording and no file: the sound comes from `audio::both_sides`, which opens only once this run listens, and
+/// the words go to the call's window alone (`read_only::app::heard`).
+async fn open_read_only_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
+    let state = app.state::<crate::AppState>();
+    let generation = hooks.generation;
+    // It ended while the run was on its way here.
+    let Some(call) = crate::read_only::app::open_call(app) else { return Err(AppError::msg(STALE_RUN).into()) };
+    let language = state.settings().transcription_language;
+    // No window of the live captions of a recording hears of it.
+    let senders = state.live.start_shared(app, "live_captions", &sides(RecordingMode::Call, &state.server_caption_channels()), &[], call.since_ms, Some(call.id), language, hooks, read_only_name(call.run)).await?;
+    crate::read_only::app::hear(app, senders, || state.stream.is_current(generation));
+    Ok(())
+}
+
 /// What an open of the stream is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunKind {
@@ -1155,25 +1219,32 @@ pub enum RunKind {
     /// Only practice wants the stream but a recording runs now: the practice ends and nothing opens (its run never
     /// hears the call).
     EndPractice,
+    /// The run of a call that is read only (nothing records).
+    ReadOnly,
     /// Nothing to open for.
     Stale,
 }
 
-/// What an open does (pure): `recording` runs, `practicing` wants the stream, `call_wants` a recording's feature does.
-pub fn run_kind(recording: bool, practicing: bool, call_wants: bool) -> RunKind {
+/// What an open does (pure): `recording` runs, `practicing` wants the stream, `reading_only` does, `call_wants` a
+/// recording's feature does. A call that is recorded is never read only.
+pub fn run_kind(recording: bool, practicing: bool, reading_only: bool, call_wants: bool) -> RunKind {
     match (recording, practicing) {
         (true, true) if !call_wants => RunKind::EndPractice,
+        (true, false) if reading_only && !call_wants => RunKind::Stale,
         (true, _) => RunKind::Recording,
         (false, true) => RunKind::Practice,
+        (false, false) if reading_only => RunKind::ReadOnly,
         (false, false) => RunKind::Stale,
     }
 }
 
 /// What a want does to the plan (pure): none when it may not open (a recording's feature with no recording, or one
-/// that ended; practice during a recording), else its steps, a practice's run ended first for a recording's feature.
+/// that ended; practice or "Read only" during a recording, or while the other one has the stream), else its steps, their
+/// run ended first for a recording's feature.
 pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&str>, ended_for: Option<&str>, now: Instant) -> Option<Vec<Step>> {
-    if feature == Feature::Practice {
-        if recording.is_some() {
+    let alone = [Feature::Practice, Feature::ReadOnly];
+    if alone.contains(&feature) {
+        if recording.is_some() || alone.iter().any(|other| *other != feature && plan.wants(*other)) {
             return None;
         }
         return Some(plan.want(feature, now));
@@ -1182,7 +1253,7 @@ pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&st
         return None;
     }
     let mut steps = Vec::new();
-    if plan.wants(Feature::Practice) {
+    if alone.iter().any(|other| plan.wants(*other)) {
         steps.extend(plan.stop());
     }
     steps.extend(plan.want(feature, now));
@@ -1206,7 +1277,7 @@ pub fn sides(mode: RecordingMode, policy: &str) -> Vec<Channel> {
 async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let state = app.state::<crate::AppState>();
     let info = state.capture.info();
-    match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants()) {
+    match run_kind(info.is_some(), state.stream.practicing(), state.stream.reading_only(), state.stream.call_wants()) {
         // No recording: a practice's run, on the microphone alone.
         RunKind::Practice => return open_practice_run(app, hooks).await,
         // Never the recording's two-sided stream for a practice.
@@ -1215,13 +1286,14 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
             state.stream.end_practice(app);
             return Ok(());
         }
+        RunKind::ReadOnly => return open_read_only_run(app, hooks).await,
         RunKind::Stale => return Err(AppError::msg(STALE_RUN).into()),
         RunKind::Recording => {}
     }
     let Some(info) = info else { return Err(AppError::msg(STALE_RUN).into()) };
     let channels = sides(info.mode, &state.server_caption_channels());
     let session_id = if state.server_is_v1_1() { Some(crate::actions::ensure_server_session(app, &info).await?) } else { None };
-    let language = state.recording_language(&info.client_ref);
+    let language = state.call_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let (generation, listens) = (hooks.generation, hooks.audio.clone());
     let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
@@ -1231,14 +1303,22 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
         let timelines = state.live.timelines(generation);
         let resumes = state.stream.resumes();
         let given: Vec<Channel> = senders.iter().map(|(channel, _)| *channel).collect();
+        let mut own = false;
         for (channel, to) in senders {
-            let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
-            let begins = timeline.map(|timeline| Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
-            // After a break: what was said since the side's last finished line comes first.
-            let since = resumes.then(|| state.stream.heard_until(&info.client_ref, channel));
-            state.capture.set_live_sink(channel, Some(LiveSink { to, begins, since, listens: Some(listens.clone()) }));
+            // A call whose words are kept has its own sound (`kept`): what was said while its stream was gone went to this
+            // run already, and the capture goes on giving to it.
+            let kept = state.live.kept_sink(channel, &to);
+            own |= kept.is_some();
+            let sink = kept.unwrap_or_else(|| {
+                let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
+                let begins = timeline.map(|timeline| Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
+                // After a break: what was said since the side's last finished line comes first.
+                let since = resumes.then(|| state.stream.heard_until(&info.client_ref, channel));
+                LiveSink { to, begins, since, listens: Some(listens.clone()) }
+            });
+            state.capture.set_live_sink(channel, Some(sink));
         }
-        if resumes {
+        if resumes && !own {
             // A side this run does not hear keeps nothing.
             for channel in [Channel::Mic, Channel::System].into_iter().filter(|channel| !given.contains(channel)) {
                 state.capture.set_live_sink(channel, None);

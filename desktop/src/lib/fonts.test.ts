@@ -17,7 +17,7 @@ describe("the Urdu and Arabic faces, fetched as the card's window opens", () => 
 
   it("our Nastaliq has a name no computer has: WebKit draws a Mac's own Noto Nastaliq Urdu instead of a face of that name", () => {
     const src = join(dirname(fileURLToPath(import.meta.url)), "..");
-    for (const sheet of ["styles.css", "tokens.css", "v2/styles/v2.css"]) {
+    for (const sheet of ["styles.css", "tokens.css", "v2/styles/v2.css", "madad/captions.css", "madad/styles.ts"]) {
       const css = readFileSync(join(src, sheet), "utf8");
       expect(css, sheet).toContain('"EL Nastaliq"');
       expect(css, sheet).not.toMatch(/["']Noto Nastaliq Urdu["']/);

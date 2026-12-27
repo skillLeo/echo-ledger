@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "seq": 1466,
+  "type": "check.gone",
+  "call": "c_7f3k",
+  "at_ms": 331800,
+  "data": {"card_id": "card-7", "reason": "answered"}
+}

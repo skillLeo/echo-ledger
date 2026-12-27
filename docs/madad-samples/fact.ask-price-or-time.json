@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "seq": 1022,
+  "type": "fact.ask",
+  "call": "c_7f3k",
+  "at_ms": 226300,
+  "data": {
+    "line": {
+      "id": "them-109",
+      "side": "them",
+      "n": 109,
+      "rev": 10,
+      "state": "ask",
+      "start_ms": 220100,
+      "end_ms": 222300,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "The delivery is five riyals."},
+      "shown": {"text": "The delivery is five riyals or five AM?", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "التوصيل بخمسة ريالات أو الخامسة صباحًا؟", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-109/f1",
+          "kind": "amount",
+          "value": 5,
+          "unit": "riyal",
+          "state": "ask",
+          "ears": 1,
+          "tries": 3,
+          "in_heard": [16, 27],
+          "in_shown": [16, 39],
+          "in_translation": [8, 39],
+          "sound": [220500, 221000],
+          "readings": [
+            {"value": 5, "unit": "riyal", "text": "five riyals", "ears": 1},
+            {"kind": "time", "value": {"min": 300, "half": "am"}, "text": "five AM", "ears": 1}
+          ],
+          "question": {
+            "lang": "en",
+            "text": "The price or the time?",
+            "meaning": {"lang": "ar", "text": "السعر أم الوقت؟"}
+          }
+        }
+      ]
+    },
+    "fact_id": "them-109/f1"
+  }
+}

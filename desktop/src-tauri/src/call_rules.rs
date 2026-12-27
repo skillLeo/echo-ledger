@@ -401,6 +401,8 @@ pub fn rule_gone(e: &AppError) -> bool {
 
 /// The account's answer read again after a rule turned out to be gone.
 #[derive(Debug)]
+// One at a time and read at once: a box would only add a step.
+#[allow(clippy::large_enum_variant)]
 pub enum Reread {
     Read(CallRules),
     /// `404 not_found`: the flag is off now.
@@ -645,6 +647,8 @@ pub async fn sync(app: &AppHandle) {
 
 /// What a sync came to.
 #[derive(Debug, PartialEq)]
+// One at a time and read at once: a box would only add a step.
+#[allow(clippy::large_enum_variant)]
 pub enum Synced {
     /// The flag is off (the config says so, or the route is not there): what was kept is gone (`forgot`: there was
     /// some, and the window and status are to follow).

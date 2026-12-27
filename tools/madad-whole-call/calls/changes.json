@@ -1,0 +1,28 @@
+{
+  "title": "Seven minutes about a new shop, over ten changes of the live streams",
+  "sides": {
+    "me": { "speaks": "en", "reads": "ar" },
+    "them": { "speaks": "en", "reads": "en", "name": "Dana" }
+  },
+  "project": "Corner Shop order",
+  "names": [
+    { "id": "n-dana", "kind": "person", "forms": ["Dana", "دانا"] },
+    { "id": "n-shop", "kind": "company", "forms": ["Corner Shop"] }
+  ],
+  "grant_s": 60,
+  "rounds": 13,
+  "starts": 11,
+  "starts_ms": 1500,
+  "pause_ms": 1600,
+  "ends_ms": 9000,
+  "lines": [
+    { "side": "them", "ms": 2400, "text": "We open the new shop in Dammam in spring.", "translated": "نفتتح المتجر الجديد في الدمام في الربيع." },
+    { "side": "me", "ms": 2100, "text": "That is good news for both of us." },
+    { "side": "them", "ms": 2500, "text": "The first order is four thousand riyals.", "translated": "الطلب الأول 4,000 ريال." },
+    { "side": "me", "ms": 1900, "text": "Fine, we can do that for you." },
+    { "side": "them", "ms": 1800, "text": "Please do not send it on Friday.", "translated": "من فضلك لا ترسله يوم الجمعة." },
+    { "side": "me", "ms": 2600, "text": "Understood, I will send it on Sunday." },
+    { "side": "them", "ms": 2200, "text": "Who is going to meet the driver?", "translated": "من سيقابل السائق؟" },
+    { "side": "me", "ms": 3000, "text": "My brother is waiting at the gate with the papers." }
+  ]
+}

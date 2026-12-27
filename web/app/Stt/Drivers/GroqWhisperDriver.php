@@ -161,17 +161,14 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
                         : LanguageChoice::normalize(SessionMarkers::languageAt($this->marks, (int) round($chunk['keep_from'] * 1000), $language));
                     $heard[$i] = [$chunkLanguage, $this->transcribeChunk($chunk, $chunkLanguage, $chunkLanguage === $language ? $prompt : self::stylePrompt($chunkLanguage, $request->keyterms))];
                 }
-                // Auto: one language for the whole side; the chunks Whisper heard otherwise run again in it.
+                // Auto: one language for the whole side; the chunks Whisper heard otherwise run again in it, but for a
+                // side that goes on in another language.
                 $auto = array_keys(array_filter($heard, fn (array $h): bool => $h[0] === null));
                 if ($auto !== []) {
                     $summary = fn (int $i): array => ['language' => $heard[$i][1]['language'], 'text' => self::textOf($heard[$i][1]['segments']), 'seconds' => $list[$i]['end'] - $list[$i]['start']];
                     $side = ChannelLanguage::decide(array_map($summary, $auto));
                     $sideLanguages[$channel] = $side;
-                    foreach ($auto as $i) {
-                        $as = ChannelLanguage::rerunAs($side, $summary($i));
-                        if ($as === null) {
-                            continue;
-                        }
+                    foreach (ChannelLanguage::reruns($side, array_combine($auto, array_map($summary, $auto))) as $i => $as) {
                         $again = $this->transcribeChunk($list[$i], $as, self::stylePrompt($as, $request->keyterms));
                         $again['requests'] += $heard[$i][1]['requests'];
                         $again['forced'] += $heard[$i][1]['forced'] + 1;

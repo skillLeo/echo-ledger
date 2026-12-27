@@ -1,0 +1,34 @@
+{
+  "wrong": "data.card.vars.part.names: en, ar and ur",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 401700,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 3,
+      "level": "amber",
+      "title_key": "check.extra_work",
+      "vars": {
+        "part": {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال"}},
+        "own_price": {"kind": "amount", "value": 150, "unit": "SAR", "per": "hour"}
+      },
+      "proof": [
+        {
+          "kind": "document",
+          "file_id": "f_q2",
+          "name": "Quotation-v2.pdf",
+          "page": 2,
+          "quote": "Mobile app: separate price.",
+          "quote_lang": "en",
+          "at": "2026-11-28T09:00:00+03:00"
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-205"},
+      "since_ms": 401700
+    }
+  }
+}

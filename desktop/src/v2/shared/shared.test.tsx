@@ -634,6 +634,27 @@ describe("a shared recording, open read-only", () => {
     expect(screen.queryByRole("radiogroup", { name: "Show as" })).toBeNull();
   });
 
+  it("transcript: a translated line to check is marked with the original's words, plays when pressed and says so in a copy (GT-02)", async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    const said = "خمستعش ألف ريال";
+    respond("transcript_detail", makeTranscript({ language: "ar", views: { available: ["english"], status: "ready", default: "english" } }));
+    respond("transcript_views", { status: "ready", available: ["english"], roman: null, english: ["The budget is 50,000 riyals", "Hi Sam.", null, null], model: null, made_at: null, error: null, kept: {},
+      check: { english: { "0": [{ kind: "amount", heard: said, shown: "50,000 riyals", at: [14, 27] }] } } });
+    await openReader();
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Show as" })).getByRole("radio", { name: "English" }));
+    await act(flushAsync);
+    const mark = document.querySelector(".el-doubt-note")!;
+    expect(mark).toHaveTextContent(`· Check amount: ${said}`);
+    expect(mark.closest(".el-segment__text")).toHaveTextContent(`The budget is 50,000 riyals · Check amount: ${said}`);
+    expect([...document.querySelectorAll(".el-doubt")].map((e) => e.textContent)).toEqual(["50,000 riyals"]);
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "Find and copy" })).getByRole("button", { name: "Copy text" }));
+    await act(flushAsync);
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`The budget is 50,000 riyals [Check amount: \u2068${said}\u2069]\n`));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Show as" })).getByRole("radio", { name: "Original" }));
+    expect(document.querySelector(".el-doubt-note")).toBeNull();
+  });
+
   it("transcript: what a second transcription heard shows under its line", async () => {
     respond("transcript_detail", makeTranscript({ segments: [{ ...CALL_SEGMENTS[0], check: { provider: "groq", label: "Groq Whisper", text: "Hello, this is Tam." } }] }));
     await openReader();

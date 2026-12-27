@@ -1,0 +1,24 @@
+{
+  "wrong": "data.card: a card with a rule as proof is private",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 401700,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 3,
+      "level": "amber",
+      "title_key": "check.extra_work",
+      "vars": {
+        "part": {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}},
+        "own_price": {"kind": "amount", "value": 150, "unit": "SAR", "per": "hour"}
+      },
+      "proof": [{"kind": "rule", "rule_id": "rule-8", "text": "The app is never included."}],
+      "file_id": "p_james",
+      "why": {"line_id": "them-205"},
+      "since_ms": 401700
+    }
+  }
+}

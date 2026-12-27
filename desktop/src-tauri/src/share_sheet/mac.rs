@@ -19,7 +19,7 @@ use super::{MAC_WHATSAPP_BUNDLES, Native, SHARE_WAIT, after_wait, failed_text, i
 
 struct Ivars {
     answer: RefCell<Option<oneshot::Sender<Native>>>,
-    /// The main window: the extension's sheet is shown on it.
+    /// The window that shares: the extension's sheet is shown on it.
     window: Option<Retained<NSWindow>>,
 }
 
@@ -80,13 +80,16 @@ thread_local! {
     static RUNNING: RefCell<Option<(Retained<ShareDelegate>, Retained<NSSharingService>)>> = const { RefCell::new(None) };
 }
 
-pub async fn share(app: &AppHandle, text: &str, path: &str) -> Native {
+pub async fn share(app: &AppHandle, from: &str, text: &str, path: &str) -> Native {
     // The native window, asked for here (not on the main thread) and carried as a number.
-    let window = app.get_webview_window(crate::lifecycle::MAIN).and_then(|w| w.ns_window().ok()).map(|p| p as usize);
+    let window = app.get_webview_window(from).and_then(|w| w.ns_window().ok()).map(|p| p as usize);
     let (tx, rx) = oneshot::channel();
     let (text, path) = (text.to_string(), path.to_string());
+    let (still, from) = (app.clone(), from.to_string());
     let started = app.run_on_main_thread(move || {
         let Some(mtm) = MainThreadMarker::new() else { return };
+        // Windows go on this thread too: one that is still there now stays until `start` has it.
+        let window = window.filter(|_| still.get_webview_window(&from).is_some());
         start(mtm, window, &text, &path, tx);
     });
     if let Err(e) = started {
@@ -118,7 +121,7 @@ fn items(text: &str, path: &str) -> Retained<NSArray> {
 }
 
 fn start(mtm: MainThreadMarker, window: Option<usize>, text: &str, path: &str, tx: oneshot::Sender<Native>) {
-    // SAFETY: the pointer is Tauri's own NSWindow for the main window, alive while the app runs.
+    // SAFETY: the pointer is Tauri's own NSWindow for a window of this app that is still open (`share`).
     let window: Option<Retained<NSWindow>> = window.and_then(|p| unsafe { Retained::retain(p as *mut NSWindow) });
     let items = items(text, path);
     let (services, titles) = services_for(&items);

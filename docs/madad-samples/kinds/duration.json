@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "me-64",
+      "side": "me",
+      "n": 64,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ar",
+      "ears": 2,
+      "heard": {"text": "نسلّم خلال أسبوعين تقريبًا."},
+      "shown": {"text": "نسلّم خلال أسبوعين تقريبًا.", "from": "ear1"},
+      "translation": {"lang": "en", "text": "We deliver in about two weeks.", "state": "settled"},
+      "facts": [
+        {
+          "id": "me-64/f1",
+          "kind": "duration",
+          "value": 2,
+          "unit": "week",
+          "soft": true,
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [11, 18],
+          "in_shown": [11, 18],
+          "in_translation": [20, 29],
+          "sound": [40400, 40900],
+          "readings": [{"value": 2, "unit": "week", "text": "أسبوعين", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

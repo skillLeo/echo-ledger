@@ -4,6 +4,8 @@
 <paths>
     <cache-path name="exports" path="exports/" />
     <cache-path name="whatsapp" path="whatsapp/" />
+    <!-- The picture of an agreement's card on its way to the share sheet, deleted after a day (madad/agreed/ShareDoor). -->
+    <cache-path name="agreed" path="agreed/" />
     <!-- A profile photo taken with the camera app, read once and deleted (Settings › Profile). -->
     <cache-path name="camera" path="camera/" />
 </paths>

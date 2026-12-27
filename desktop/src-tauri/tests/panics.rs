@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+use desktop_lib::madad::apart::Apart;
 use desktop_lib::panics::end_the_app;
 
 const CASE: &str = "ECHOLEDGER_TEST_PANIC_CASE";
@@ -41,6 +42,10 @@ fn one_case() {
         "a worker" => drop(runtime.block_on(runtime.spawn(async { panic!("broke") }))),
         "a blocking worker" => drop(runtime.block_on(runtime.spawn_blocking(|| panic!("broke")))),
         "caught by a library" => drop(std::panic::catch_unwind(|| panic!("broke"))),
+        "work that may break" => {
+            let (mut apart, ()) = Apart::start("el-test-apart", || ((), ())).unwrap();
+            assert!(apart.with(|()| panic!("broke")).is_err());
+        }
         #[cfg(target_os = "macos")]
         "the system" => {
             let caught = runtime.block_on(runtime.spawn(async {
@@ -68,6 +73,13 @@ fn a_panic_of_our_own_ends_the_app_once_it_is_written_down() {
         #[cfg(unix)]
         assert_eq!(std::os::unix::process::ExitStatusExt::signal(&done.status), Some(6), "{case}\n{}", said(&done));
     }
+}
+
+#[test]
+fn work_that_may_break_does_not_end_the_app() {
+    let (done, note) = run("work that may break");
+    assert!(done.status.success() && said(&done).contains(GOES_ON), "{}", said(&done));
+    assert_eq!(note, None, "its words are in no report");
 }
 
 #[cfg(target_os = "macos")]

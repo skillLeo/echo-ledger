@@ -39,6 +39,8 @@ class EchoLedgerApp : Application() {
         com.echoledger.mobile.ui.v2.shell.AppLook.load(this)
         // The capture journal (since v1.8): a call the last process left open was lost with it.
         com.echoledger.mobile.recording.CallJournal.processStarted(this)
+        // A call that the last process read only may still go on: nothing here writes down that it does.
+        com.echoledger.mobile.readonly.ReadOnlyTraces.appStarts(this)
         graph = AppGraph(this)
         // Send error reports follows the settings as saved, newest last (liveSettings: the store publishes a save only if no
         // later one was), and the kept copy is corrected once the settings are first read; turned off, reports stop at once.
@@ -59,6 +61,8 @@ class EchoLedgerApp : Application() {
         // API 2.0.0-bx: a live stream the last process left running (a crash, a kill) is reported as it was last
         // checkpointed, and the usage worker sends it.
         graph.scope.launch(Dispatchers.IO) { runCatching { graph.liveUsage.recover() } }
+        // ... and a read-only call it left open on the server is ended there.
+        graph.scope.launch(Dispatchers.IO) { runCatching { com.echoledger.mobile.readonly.ReadOnlyEndWorker.ifNeeded(this@EchoLedgerApp) } }
         // ADM-01: a live session the provider refused is reported to the server; signed out, nothing is (and nothing waits).
         com.echoledger.mobile.net.SttRefusals.install(
             graph.scope,
@@ -242,7 +246,8 @@ class AppGraph(val context: Context) {
         val token = settings.token() ?: return null
         val key = "$url|${s.pins.joinToString()}|${token.hashCode()}|${s.deviceId}"
         cached?.let { (k, client) -> if (k == key) return client }
-        return ApiClient(url, s.pins, token, account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)).also {
+        val account = com.echoledger.mobile.data.UsageAccount.of(url, s.deviceId)
+        return ApiClient(url, s.pins, token, account = account, deleted = { recordings.lines.forgetSessions(it) }).also {
             cached =
                 key to it
         }

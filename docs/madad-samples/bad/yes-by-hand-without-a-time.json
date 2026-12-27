@@ -1,0 +1,36 @@
+{
+  "wrong": "data.items[0].deal.proof[2]: at, when our user said it",
+  "v": 1,
+  "seq": 2133,
+  "type": "agreed.changed",
+  "call": "c_7f3k",
+  "at_ms": 581900,
+  "data": {
+    "state": "agreed",
+    "agreed_at": "2026-12-25T11:11:52+03:00",
+    "file_id": "p_james",
+    "items": [
+      {
+        "id": "ag-1",
+        "version": 2,
+        "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+        "deal": {
+          "value": {"kind": "amount", "value": 4500, "unit": "SAR"},
+          "proof": [
+            {
+              "kind": "this_call",
+              "line_id": "me-140",
+              "start_ms": 552000,
+              "end_ms": 563700,
+              "said_by": "me",
+              "quote": "الموقع بـ4,500 ريال",
+              "quote_lang": "ar"
+            },
+            {"kind": "user", "text": "I said it", "at": "2026-12-25T11:11:40+03:00", "said_by": "me"},
+            {"kind": "user", "text": "I heard their yes", "said_by": "them"}
+          ]
+        }
+      }
+    ]
+  }
+}

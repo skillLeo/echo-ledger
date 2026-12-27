@@ -80,6 +80,9 @@ data class UiFlags(
          */
         const val LABELS_V2 = "labels_v2"
 
+        /** The call window (docs/MADAD_CONTRACT.md): a recorded call gets its record, its checks and its own screen. Off by default. */
+        const val CALL_WINDOW = "md_window"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

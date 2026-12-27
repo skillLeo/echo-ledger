@@ -242,6 +242,17 @@ object Headphones {
      */
     fun inUse(route: Int?, outputs: Collection<Int>): Boolean = if (route != null) route in IN_EARS else outputs.any { it in PLUGGED }
 
+    /** Whether the call plays on the phone's own loudspeaker now: a system call too. */
+    fun loudspeaker(context: Context): Boolean = runCatching {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn
+        }
+    }.getOrDefault(false)
+
     /** [inUse] for the output now: a system call, so never on the recording's capture thread ([HeadphonesWatch] asks). */
     fun now(context: Context): Boolean = runCatching {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
@@ -258,6 +269,10 @@ object Headphones {
 class HeadphonesWatch(private val context: Context, private val look: () -> Boolean = { Headphones.now(context) }) {
     /** Whether the call plays in headphones, as last looked up. */
     @Volatile var inUse = false
+        private set
+
+    /** Whether it plays on the phone's loudspeaker: then the microphone hears the other side too. */
+    @Volatile var loud = false
         private set
 
     private val main = Handler(Looper.getMainLooper())
@@ -296,6 +311,7 @@ class HeadphonesWatch(private val context: Context, private val look: () -> Bool
     /** Looks again now (the main thread). */
     fun refresh() {
         inUse = runCatching(look).getOrDefault(false)
+        loud = !inUse && Headphones.loudspeaker(context)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)

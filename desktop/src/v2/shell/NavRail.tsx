@@ -9,6 +9,7 @@ import type { IconType } from "../components/Button";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
+import { peopleNames, placeText } from "../../lib/placeNames";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "./projectSort";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { isolate, isRtl, t } from "../../i18n";
@@ -50,7 +51,7 @@ export const entryName = (entry: RailEntry): string => (entry === "help" ? t("He
 export function placeName(place: Place): string {
   switch (place) {
     case "library": return t("Library");
-    case "projects": return t("Projects");
+    case "projects": return placeText("name");
     case "live": return newNames() ? t("Tools") : t("Live");
     case "coach": return t("Coach");
     case "ask": return t("Ask");
@@ -58,6 +59,8 @@ export function placeName(place: Place): string {
     case "settings": return t("Settings");
   }
 }
+/** An item's name under its icon in the rail: its own, or a shorter one where that does not fit. */
+export const railName = (entry: RailEntry): string => (entry === "projects" ? placeText("rail") : entryName(entry));
 /** A name read out in parts ("Activity, 3, something failed"), joined as the window's language joins them. */
 export const spokenParts = (parts: readonly (string | null | undefined | false)[]) => parts.filter(Boolean).join(t("shell_context.separator"));
 /** "something failed", in the window's language. */
@@ -80,8 +83,10 @@ export const placeSpokenName = (place: Place): string | undefined => (place === 
  * badge (Activity's, the only one) or a dot (Live's red while recording, Settings' when setup needs something). Its
  * tooltip, after 500 ms or on keyboard focus, gives the name and the shortcut ("Library ⌘1").
  */
-export function RailItem({ icon, label, name: spoken, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place, fresh = false, locked }: {
+export function RailItem({ icon, label, name: spoken, whole = label, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place, fresh = false, locked }: {
   icon: IconType; label: string;
+  /** The name for its tooltip, where the one under the icon is a shorter one ("People" for "People & projects"). */
+  whole?: string;
   /** What assistive tools hear in place of the short name (Coach: "Live Assist, interview and meeting coach"). */
   name?: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
   /** The number's colour: red only when something failed (UX-08); the accent otherwise. */
@@ -101,12 +106,12 @@ export function RailItem({ icon, label, name: spoken, current, onClick, count, c
 }) {
   // Red says something failed: so do the name and the tooltip (UX-08), as colour alone can't.
   const failed = !!count && countTone === "danger";
-  const called = spoken ?? label;
+  const called = spoken ?? whole;
   // The New dot only where no other dot or number is (Live's red, Settings' amber, Activity's count say more).
   const isNew = fresh && !count && !dot;
   const name = count ? spokenParts([called, String(count), failed && failedWords()]) : dot && dotLabel ? spokenParts([called, dotLabel])
     : isNew ? spokenParts([called, t("new")]) : locked ? spokenParts([called, locked]) : called;
-  const [tipProps, tip] = useTip(spokenParts([shortcut ? `${label} ${keysIn(shortcut)}` : label, failed && failedWords()]));
+  const [tipProps, tip] = useTip(spokenParts([shortcut ? `${whole} ${keysIn(shortcut)}` : whole, failed && failedWords()]));
   return (
     <>
       <button type="button" className="el-rail__item" aria-current={current ? "page" : undefined} aria-label={name} aria-expanded={expanded}
@@ -126,7 +131,7 @@ export function RailItem({ icon, label, name: spoken, current, onClick, count, c
 }
 
 export function railItemProps(place: Place) {
-  return { label: placeName(place), name: placeSpokenName(place), shortcut: placeKey(place), keys: placeShortcut(place) };
+  return { label: railName(place), whole: placeName(place), name: placeSpokenName(place), shortcut: placeKey(place), keys: placeShortcut(place) };
 }
 
 /**
@@ -308,7 +313,7 @@ export function PlacePanel({ place, menu, actions, onHide, flyout, onClose, chil
       data-testid="nav-panel">
       {/* The panel's top cell of the title row: its empty part and its name move the window (UX-20). */}
       <div className="el-panel__head" data-tauri-drag-region="deep">
-        <h2 className="el-panel__title">{placeName(place)}</h2>
+        <h2 className={`el-panel__title${place === "projects" && peopleNames() ? " el-panel__title--long" : ""}`}>{placeName(place)}</h2>
         {actions}
         {menu && menu.length > 0 && <Menu label={t("More for :name", { name: placeName(place) })} items={menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />}
         {pin && <Button size="sm" variant="quiet" icon={pin.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")}
@@ -440,7 +445,7 @@ export function ProjectsPanel({ projects, current, onAll, allCurrent, onOpen, on
             <div className="el-nav-section__head">
               <h3 className="el-nav-section__heading" id={`${head}-all`}>
                 <button type="button" className="el-nav-section__link el-caption" aria-current={allCurrent ? "page" : undefined} aria-label={t("All projects")} title={t("All projects")}
-                  onClick={onAll}>{t("Projects")}</button>
+                  onClick={onAll}>{placeText("name")}</button>
               </h3>
               <Menu label={t("Sort projects")} align="start"
                 items={PROJECT_SORTS.map((s) => ({ label: t(s.label), radio: true, checked: s.value === sort, onPick: () => setSort(s.value) }))}
@@ -453,7 +458,7 @@ export function ProjectsPanel({ projects, current, onAll, allCurrent, onOpen, on
               </Loading>
             ) : error && projects.length === 0 ? (
               <p className="el-caption el-secondary el-panel__none" role="status">{t("Couldn't load the projects.")}</p>
-            ) : rest.length > 0 && tree(withFolders(rest, unpinned), current, onOpen, { label: t("Projects"), order })}
+            ) : rest.length > 0 && tree(withFolders(rest, unpinned), current, onOpen, { label: placeText("name"), order })}
           </section>
           {archived.length > 0 && (
             <section className="el-nav-section" aria-labelledby={`${head}-archived`}>

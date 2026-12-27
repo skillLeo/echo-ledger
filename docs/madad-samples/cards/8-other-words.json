@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 91600,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 8,
+      "level": "teal",
+      "title_key": "check.other_words",
+      "vars": {"said": "one lakh", "number": 100000},
+      "why": {"line_id": "them-44", "fact_id": "them-44/f1"},
+      "since_ms": 91600
+    }
+  }
+}

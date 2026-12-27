@@ -9,6 +9,7 @@ pub mod gemini;
 pub mod http;
 pub mod mock;
 pub mod openai_compat;
+pub mod rest;
 pub mod unconfigured;
 
 use std::collections::BTreeMap;
@@ -22,13 +23,14 @@ use thiserror::Error;
 use crate::config::RelayConfig;
 use crate::context::Context;
 use crate::domain::ProviderKind;
-use crate::internal::ProviderKeys;
+use crate::internal::{NoReports, ProviderKeys, ReportSink};
 
 pub use anthropic::Anthropic;
 pub use gemini::Gemini;
 pub use http::Retry;
 pub use mock::{MockBehavior, MockProvider, MockStats};
 pub use openai_compat::OpenAiCompatible;
+pub use rest::Refusal;
 pub use unconfigured::Unconfigured;
 
 /// The user part of a request as one text, with the Now block (the per-request settings and task) last: providers
@@ -190,9 +192,21 @@ pub enum ProviderError {
     /// The provider refused the request's picture (413, or a 400 about the image): no other model would take it.
     #[error("the model provider refused the picture")]
     ImageRejected,
+    /// The provider takes no request of our account for now (`rest`): not processed, so not billed.
+    #[error("the model provider takes no request of our account for now")]
+    Resting(Refusal),
 }
 
 impl ProviderError {
+    /// What to say when the next model failed too, after this one: that the AI rests, when the next one is only not set
+    /// up (nobody can do anything about that during a call); else the next one's own reason.
+    pub fn then(self, next: ProviderError) -> ProviderError {
+        match (self, next) {
+            (ProviderError::Resting(_), ProviderError::NotConfigured(_)) => self,
+            _ => next,
+        }
+    }
+
     /// The `error.code` the app gets.
     pub fn code(self) -> &'static str {
         match self {
@@ -200,6 +214,7 @@ impl ProviderError {
             ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol | ProviderError::Invalid | ProviderError::ImageRejected => "provider_unavailable",
             ProviderError::Timeout => "provider_timeout",
             ProviderError::Declined => "model_declined",
+            ProviderError::Resting(_) => "turned_off",
         }
     }
 }
@@ -248,9 +263,14 @@ impl Providers {
     /// The real providers, reading their keys from `keys` (filled from the server's Admin -> API Credentials) at each
     /// request. A provider without a key answers "not configured".
     pub fn live(keys: Arc<ProviderKeys>, endpoints: &Endpoints, retry: Retry) -> Self {
+        Self::live_telling(keys, endpoints, retry, Arc::new(NoReports))
+    }
+
+    /// [`Providers::live`], telling `reports` when a provider takes no request of our account.
+    pub fn live_telling(keys: Arc<ProviderKeys>, endpoints: &Endpoints, retry: Retry, reports: Arc<dyn ReportSink>) -> Self {
         let client = http::client();
         let mut by_kind: BTreeMap<ProviderKind, Arc<dyn Provider>> = BTreeMap::new();
-        by_kind.insert(ProviderKind::Anthropic, Arc::new(Anthropic::new(&endpoints.anthropic, keys.clone(), client.clone(), retry)));
+        by_kind.insert(ProviderKind::Anthropic, Arc::new(Anthropic::new(&endpoints.anthropic, keys.clone(), client.clone(), retry).telling(reports)));
         for (kind, base) in [(ProviderKind::Groq, &endpoints.groq), (ProviderKind::Openai, &endpoints.openai)] {
             by_kind.insert(kind, Arc::new(OpenAiCompatible::new(kind, base, keys.clone(), client.clone(), retry)));
         }
@@ -264,6 +284,17 @@ impl Providers {
             ProviderKind::ALL.into_iter().map(|kind| (kind, Arc::new(MockProvider::new(kind, config, stats.clone())))).collect();
         let by_kind = mocks.iter().map(|(kind, mock)| (*kind, mock.clone() as Arc<dyn Provider>)).collect();
         (Providers { by_kind }, mocks)
+    }
+
+    /// The same mocks for a relay that runs on them for as long as it likes (`RELAY_PROVIDERS=mock`): nobody looks at what
+    /// they were asked, so they keep none of it.
+    pub fn mock_service(config: &RelayConfig) -> Self {
+        let stats = Arc::new(MockStats::default());
+        let by_kind = ProviderKind::ALL
+            .into_iter()
+            .map(|kind| (kind, Arc::new(MockProvider::forgetful(kind, config, stats.clone())) as Arc<dyn Provider>))
+            .collect();
+        Providers { by_kind }
     }
 
     pub fn get(&self, kind: ProviderKind) -> Arc<dyn Provider> {

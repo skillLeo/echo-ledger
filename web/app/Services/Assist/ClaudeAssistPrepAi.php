@@ -7,6 +7,9 @@ namespace App\Services\Assist;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -106,14 +109,16 @@ class ClaudeAssistPrepAi implements AssistPrepAi
             $output['format'] = ['type' => 'json_schema', 'schema' => AssistPrepBuild::schema()];
         }
         try {
-            $message = $this->client($key)->beta->messages->create(
+            $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: $model,
                 maxTokens: (int) config("assist_prep.max_output_tokens.{$purpose}", 6000),
                 system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: $messages,
                 outputConfig: $output,
                 requestOptions: ['timeout' => (float) self::REQUEST_SECONDS, 'maxRetries' => 0],
-            );
+            ));
+        } catch (AiResting) {
+            throw new AssistPrepFailed(AiRest::REASON);
         } catch (AnthropicException $e) {
             Log::warning('Get ready request failed', ['purpose' => $purpose, 'error' => mb_substr($e->getMessage(), 0, 300)]);
 
@@ -165,6 +170,6 @@ class ClaudeAssistPrepAi implements AssistPrepAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

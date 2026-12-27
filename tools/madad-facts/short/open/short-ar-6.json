@@ -1,0 +1,15 @@
+{"id": "short-ar-6", "order": 214, "source": "call", "recording": "two_channels", "language": "ar", "about": "no with a number", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["الطابعة", "printer"]}, "ink": {"names": ["الحبر", "ink"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "الطابعة 1200 ريال."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "تمام، موافق."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "حلو."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "لا، ما أبيها، الحبر بس 340 ريال."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "me", "text": "على راحتك."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1200 ريال", "yes_gone": true},
+  {"id": "ink", "topic": "ink", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 4, "quote": "340 ريال"},
+  {"id": "cancel", "topic": "printer", "kind": "scope", "value": null, "status": "offered", "n": 4, "quote": "لا، ما أبيها", "optional": true}
+ ],
+ "traps": []
+}

@@ -11,12 +11,15 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
 use App\Models\ClientKeyterm;
+use App\Models\ClientPageDraft;
+use App\Models\ClientSentences;
 use App\Models\FilingRule;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
 use App\Services\Accounts\WebProof;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Where;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ScreenStore;
 use App\Services\Views\TranscriptViews;
@@ -81,6 +84,14 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $user = Fx::user(['email' => 'keeper@example.test']);
     [$device, $token] = $this->enroll($user);
     $made = exportLibrary($this, $device);
+    $project = Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole();
+    Where::say($project, ['country' => 'PK', 'city' => 'karachi']);
+    $sentence = ['en' => 'Will the logo payment come?', 'ar' => 'هل ستصل دفعة الشعار؟', 'ur' => 'کیا لوگو کی ادائیگی آ جائے گی؟'];
+    ClientSentences::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'mark' => str_repeat('a', 64), 'state' => 'written', 'items' => [['n' => 0, ...$sentence]]]);
+    $call = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->firstOrFail();
+    $onPage = ['group' => 'price_dates', 'who' => null, 'label' => ['en' => 'Logo'], 'text' => ['en' => ''], 'value' => ['money' => 50000, 'unit' => 'SAR'], 'note' => []];
+    ClientPageDraft::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'capture_session_id' => $call->id, 'state' => 'ready', 'languages' => 'en', 'wanted_at' => now(),
+        'body' => ['lines' => [['id' => 'p1', ...$onPage]], 'left_out' => [['words' => 'maybe the app', 'why' => 'ask maybe', 'line' => 3]], 'not_said' => [], 'now' => ['confirm', 'price or date'], 'changed' => []]]);
     $other = Fx::user();
     CaptureSession::factory()->create(['user_id' => $other->id, 'title' => 'SOMEONE-ELSES-CALL']);
 
@@ -121,7 +132,11 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
         ->and($manifest['account']['email'])->toBe('keeper@example.test')
         ->and($manifest['recordings'])->toHaveCount(1)
         ->and($manifest['recordings'][0]['project'])->toBe('Acme Builders')
-        ->and($manifest['projects'][0]['name'])->toBe('Acme Builders');
+        ->and($manifest['projects'][0]['name'])->toBe('Acme Builders')
+        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi'])
+        // The sentences before a call, as they are kept.
+        ->and($manifest['projects'][0]['sentences'])->toBe([$sentence])
+        ->and($manifest['projects'][0]['pages_in_preparation'])->toBe([['recording_id' => $call->id, 'lines' => [$onPage], 'left_out' => [['words' => 'maybe the app', 'why' => 'ask maybe']]]]);
     $all = '';
     foreach ($names as $name) {
         $all .= (string) $zip->getFromName($name);
@@ -247,7 +262,7 @@ it('says in the window and the note, in Urdu too, that the email only says it is
         ->callAction('exportData')->assertNotified('آپ کا ایکسپورٹ بن رہا ہے');
 });
 
-it('includes a recording\'s other engines and live captions, never trial runs', function () {
+it('includes a recording\'s other engines, live captions and finished runs of Compare engines, each in files of its own', function () {
     $user = Fx::user();
     [$device, $token] = $this->enroll($user);
     $session = $this->makeReadySession($device, Fixtures::audio(3000), ['title' => 'Engines']);
@@ -265,11 +280,10 @@ it('includes a recording\'s other engines and live captions, never trial runs', 
     }
 
     expect(implode("\n", $names))->toContain('/live-captions.txt')->toContain('/transcript-elevenlabs-');
-    $all = '';
-    foreach ($names as $name) {
-        $all .= (string) $zip->getFromName($name);
-    }
-    expect($all)->toContain('LIVE-TEXT')->not->toContain('TRIAL-TEXT');
+    $with = fn (string $words): array => array_values(array_filter($names, fn (string $name): bool => str_contains((string) $zip->getFromName($name), $words)));
+    expect($with('LIVE-TEXT'))->not->toBe([])
+        // The words of a run stand in its own two files, and never in the transcript of the recording.
+        ->and($with('TRIAL-TEXT'))->toHaveCount(2)->each->toContain('/comparison-soniox-');
 });
 
 it('puts a recording full of screens in the ZIP from files, without holding the pictures in memory', function () {

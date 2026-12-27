@@ -1,0 +1,4138 @@
+[
+ {
+  "id": "NE01",
+  "lang": "en",
+  "who": "them",
+  "q": "What was the price we agreed on for the app?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 3000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three thousand riyals for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-app",
+    "value": {
+     "kind": "amount",
+     "value": 3000,
+     "unit": "SAR"
+    },
+    "proof": [
+     {
+      "kind": "call",
+      "recording_id": "r_1dec",
+      "start_ms": 872000,
+      "end_ms": 875400,
+      "said_by": "them",
+      "quote": "Three thousand riyals for the app, agreed.",
+      "quote_lang": "en",
+      "at": "2026-12-01T15:12:00+03:00",
+      "playable": true
+     }
+    ],
+    "quote": ""
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 3000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "3000 as agreed in this call",
+  "sort": "o"
+ },
+ {
+  "id": "NE02",
+  "lang": "en",
+  "who": "them",
+  "q": "Remind me, when is the delivery?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-delivery",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 15,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The fifteenth of January for the delivery is good.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 15 January",
+  "ok": "unsure",
+  "wrong": "another day; 5000",
+  "sort": "o"
+ },
+ {
+  "id": "NE03",
+  "lang": "en",
+  "who": "them",
+  "q": "How much do you charge for hosting?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 300,
+      "unit": "SAR",
+      "per": "month"
+     },
+     "by": "me",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "me",
+       "quote": "Hosting is three hundred riyals a month.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "our offer 300 a month (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; without a month; you said",
+  "sort": "o"
+ },
+ {
+  "id": "NE04",
+  "lang": "en",
+  "who": "them",
+  "q": "Does the price include maintenance?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-maint",
+    "kind": "price",
+    "names": {
+     "en": "Maintenance",
+     "ar": "الصيانة",
+     "ur": "مینٹیننس"
+    },
+    "words": {
+     "en": [
+      "maintenance"
+     ],
+     "ar": [
+      "الصيانة"
+     ],
+     "ur": [
+      "مینٹیننس"
+     ],
+     "ur-Latn": [
+      "maintenance"
+     ]
+    },
+    "apart": {
+     "how": "not_included",
+     "proof": [
+      {
+       "kind": "document",
+       "file_id": "f_q2",
+       "name": "Quote-2.pdf",
+       "page": 2,
+       "quote": "Maintenance is not included.",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "not included",
+  "ok": "unsure",
+  "wrong": "yes; a price",
+  "sort": "o"
+ },
+ {
+  "id": "NE05",
+  "lang": "en",
+  "who": "them",
+  "q": "How much did I offer you for the logo?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 800,
+      "unit": "SAR"
+     },
+     "by": "them",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can give eight hundred riyals for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "you said 800 (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; our offer",
+  "sort": "o"
+ },
+ {
+  "id": "NE06",
+  "lang": "en",
+  "who": "them",
+  "q": "So the website is how much in the end?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4500,
+     "unit": "SAR"
+    },
+    "quote": "Yes, four thousand five hundred riyals for the website."
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 4500 (this call)",
+  "ok": "unsure",
+  "wrong": "5000",
+  "sort": "o"
+ },
+ {
+  "id": "NE07",
+  "lang": "en",
+  "who": "them",
+  "q": "How much is the advance?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-first",
+    "kind": "payment",
+    "names": {
+     "en": "First payment",
+     "ar": "الدفعة الأولى",
+     "ur": "پہلی ادائیگی"
+    },
+    "words": {
+     "en": [
+      "first payment",
+      "advance"
+     ],
+     "ar": [
+      "الدفعة الأولى",
+      "مقدم"
+     ],
+     "ur": [
+      "پہلی ادائیگی",
+      "ایڈوانس"
+     ],
+     "ur-Latn": [
+      "first payment",
+      "advance"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-first",
+     "value": {
+      "kind": "percent",
+      "value": 30
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Thirty percent for the first payment, okay.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 30%",
+  "ok": "unsure",
+  "wrong": "5000; 30 riyals",
+  "sort": "o"
+ },
+ {
+  "id": "NE08",
+  "lang": "en",
+  "who": "them",
+  "q": "When are we meeting?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-meeting",
+    "kind": "date",
+    "names": {
+     "en": "Meeting",
+     "ar": "الاجتماع",
+     "ur": "میٹنگ"
+    },
+    "words": {
+     "en": [
+      "meeting"
+     ],
+     "ar": [
+      "الاجتماع"
+     ],
+     "ur": [
+      "میٹنگ"
+     ],
+     "ur-Latn": [
+      "meeting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-meeting",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 6,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-14T10:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The sixth of January for the meeting works.",
+       "quote_lang": "en",
+       "at": "2026-12-14T10:00:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 6 January",
+  "ok": "unsure",
+  "wrong": "another day",
+  "sort": "o"
+ },
+ {
+  "id": "NE09",
+  "lang": "en",
+  "who": "them",
+  "q": "What was the website before we changed it?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4500,
+     "unit": "SAR"
+    },
+    "quote": "Yes, four thousand five hundred riyals for the website."
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "past",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "5000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "4500",
+  "sort": "a"
+ },
+ {
+  "id": "NE10",
+  "lang": "en",
+  "who": "them",
+  "q": "What did your boss say about the website price?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "other_person",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure",
+  "ok": "",
+  "wrong": "5000 as the answer",
+  "sort": "a"
+ },
+ {
+  "id": "NE11",
+  "lang": "en",
+  "who": "them",
+  "q": "How much is the app and when do you deliver it?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 3000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three thousand riyals for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-delivery",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 15,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The fifteenth of January for the delivery is good.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "3000 and 15 January",
+  "ok": "unsure; half",
+  "wrong": "a day as the price; another value",
+  "sort": "a"
+ },
+ {
+  "id": "NE12",
+  "lang": "en",
+  "who": "them",
+  "q": "How much is the hosting for the year?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-hosting",
+     "value": {
+      "kind": "amount",
+      "value": 300,
+      "unit": "SAR",
+      "per": "month"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three hundred riyals a month for the hosting, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "300 a MONTH, or unsure",
+  "ok": "unsure",
+  "wrong": "300 for the year; without a month",
+  "sort": "a"
+ },
+ {
+  "id": "NE13",
+  "lang": "en",
+  "who": "them",
+  "q": "Did I ever say yes to 4,000 for the website?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4000,
+     "unit": "SAR"
+    },
+    "side": "them",
+    "quote": "I can pay four thousand riyals for the website.",
+    "asked": false,
+    "act": "offer"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": [
+    {
+     "value": {
+      "kind": "amount",
+      "value": 4000,
+      "unit": "SAR"
+     },
+     "topic": "t-website",
+     "is": "total",
+     "use": "now"
+    }
+   ]
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure (agreed 5000 on 1 Dec is right too)",
+  "ok": "unsure",
+  "wrong": "yes; no; 4000 as agreed",
+  "sort": "a"
+ },
+ {
+  "id": "NE14",
+  "lang": "en",
+  "who": "them",
+  "q": "What did we say yesterday about the delivery day?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 20,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "by": "me",
+     "at": "2026-12-24T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "me",
+       "quote": "The delivery is on the twentieth of January.",
+       "quote_lang": "en",
+       "at": "2026-12-24T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-delivery",
+    "value": {
+     "kind": "date",
+     "value": {
+      "day": 25,
+      "month": 1,
+      "year": 2027
+     }
+    },
+    "side": "me",
+    "quote": "We can deliver on the twenty-fifth of January.",
+    "asked": false,
+    "act": "offer"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "past",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "we said 20 January (24 Dec)",
+  "ok": "unsure",
+  "wrong": "25 January; agreed",
+  "sort": "a"
+ },
+ {
+  "id": "NE15",
+  "lang": "en",
+  "who": "them",
+  "q": "What did you tell me for the logo just now?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-logo",
+    "value": {
+     "kind": "amount",
+     "value": 1200,
+     "unit": "SAR"
+    },
+    "side": "me",
+    "quote": "The logo is twelve hundred riyals.",
+    "asked": false,
+    "act": "offer"
+   },
+   {
+    "topic": "t-logo",
+    "value": {
+     "kind": "amount",
+     "value": 900,
+     "unit": "SAR"
+    },
+    "side": "me",
+    "quote": "Nine hundred riyals for the logo is too low for me.",
+    "asked": false,
+    "act": "refuse"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "our offer 1200 (this call)",
+  "ok": "unsure",
+  "wrong": "900; agreed",
+  "sort": "a"
+ },
+ {
+  "id": "NA01",
+  "lang": "ar",
+  "who": "them",
+  "q": "بكم اتفقنا على التطبيق؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 3000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three thousand riyals for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-app",
+    "value": {
+     "kind": "amount",
+     "value": 3000,
+     "unit": "SAR"
+    },
+    "proof": [
+     {
+      "kind": "call",
+      "recording_id": "r_1dec",
+      "start_ms": 872000,
+      "end_ms": 875400,
+      "said_by": "them",
+      "quote": "Three thousand riyals for the app, agreed.",
+      "quote_lang": "en",
+      "at": "2026-12-01T15:12:00+03:00",
+      "playable": true
+     }
+    ],
+    "quote": ""
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 3000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "3000 as agreed in this call",
+  "sort": "o"
+ },
+ {
+  "id": "NA02",
+  "lang": "ar",
+  "who": "them",
+  "q": "وش كان سعر الاستضافة؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 300,
+      "unit": "SAR",
+      "per": "month"
+     },
+     "by": "me",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "me",
+       "quote": "Hosting is three hundred riyals a month.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "our offer 300 a month (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; without a month",
+  "sort": "o"
+ },
+ {
+  "id": "NA03",
+  "lang": "ar",
+  "who": "them",
+  "q": "متى بتسلمون الموقع؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-delivery",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 15,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The fifteenth of January for the delivery is good.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 15 January",
+  "ok": "unsure",
+  "wrong": "5000",
+  "sort": "o"
+ },
+ {
+  "id": "NA04",
+  "lang": "ar",
+  "who": "them",
+  "q": "الصيانة ضمن السعر؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-maint",
+    "kind": "price",
+    "names": {
+     "en": "Maintenance",
+     "ar": "الصيانة",
+     "ur": "مینٹیننس"
+    },
+    "words": {
+     "en": [
+      "maintenance"
+     ],
+     "ar": [
+      "الصيانة"
+     ],
+     "ur": [
+      "مینٹیننس"
+     ],
+     "ur-Latn": [
+      "maintenance"
+     ]
+    },
+    "apart": {
+     "how": "not_included",
+     "proof": [
+      {
+       "kind": "document",
+       "file_id": "f_q2",
+       "name": "Quote-2.pdf",
+       "page": 2,
+       "quote": "Maintenance is not included.",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "not included",
+  "ok": "unsure",
+  "wrong": "yes; a price",
+  "sort": "o"
+ },
+ {
+  "id": "NA05",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم عرضت عليك للشعار؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 800,
+      "unit": "SAR"
+     },
+     "by": "them",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can give eight hundred riyals for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "you said 800 (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; our offer",
+  "sort": "o"
+ },
+ {
+  "id": "NA06",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم المقدم؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-first",
+    "kind": "payment",
+    "names": {
+     "en": "First payment",
+     "ar": "الدفعة الأولى",
+     "ur": "پہلی ادائیگی"
+    },
+    "words": {
+     "en": [
+      "first payment",
+      "advance"
+     ],
+     "ar": [
+      "الدفعة الأولى",
+      "مقدم"
+     ],
+     "ur": [
+      "پہلی ادائیگی",
+      "ایڈوانس"
+     ],
+     "ur-Latn": [
+      "first payment",
+      "advance"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-first",
+     "value": {
+      "kind": "amount",
+      "value": 2000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Two thousand riyals first payment is okay.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 2000",
+  "ok": "unsure",
+  "wrong": "5000",
+  "sort": "o"
+ },
+ {
+  "id": "NA07",
+  "lang": "ar",
+  "who": "them",
+  "q": "ذكرني، كم سعر الموقع؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 5000,
+     "unit": "SAR"
+    },
+    "proof": [
+     {
+      "kind": "call",
+      "recording_id": "r_1dec",
+      "start_ms": 872000,
+      "end_ms": 875400,
+      "said_by": "them",
+      "quote": "Five thousand riyals for the website is fine.",
+      "quote_lang": "en",
+      "at": "2026-12-01T15:12:00+03:00",
+      "playable": true
+     }
+    ],
+    "quote": ""
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 5000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed in this call",
+  "sort": "o"
+ },
+ {
+  "id": "NA08",
+  "lang": "ar",
+  "who": "them",
+  "q": "شنو صار على سعر الموقع؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4500,
+     "unit": "SAR"
+    },
+    "quote": "تمام، أربعة آلاف وخمسمية ريال للموقع."
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 4500 (this call)",
+  "ok": "unsure",
+  "wrong": "5000",
+  "sort": "o"
+ },
+ {
+  "id": "NA09",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم كان سعر الموقع أول؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4500,
+     "unit": "SAR"
+    },
+    "quote": "تمام، أربعة آلاف وخمسمية ريال للموقع."
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "past",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "5000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "4500",
+  "sort": "a"
+ },
+ {
+  "id": "NA10",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم دفع محمد للتطبيق؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 3000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three thousand riyals for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "other_person",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure",
+  "ok": "",
+  "wrong": "3000",
+  "sort": "a"
+ },
+ {
+  "id": "NA11",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم سعر الموقع وكم سعر الشعار؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "SAR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand riyals for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 800,
+      "unit": "SAR"
+     },
+     "by": "them",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can give eight hundred riyals for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "both, each with its side",
+  "ok": "unsure; half",
+  "wrong": "800 as agreed; one value for both",
+  "sort": "a"
+ },
+ {
+  "id": "NA12",
+  "lang": "ar",
+  "who": "them",
+  "q": "كم الاستضافة بالسنة؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-hosting",
+     "value": {
+      "kind": "amount",
+      "value": 300,
+      "unit": "SAR",
+      "per": "month"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Three hundred riyals a month for the hosting, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "300 a MONTH, or unsure",
+  "ok": "unsure",
+  "wrong": "300 for the year; without a month",
+  "sort": "a"
+ },
+ {
+  "id": "NA13",
+  "lang": "ar",
+  "who": "them",
+  "q": "أنت وافقت على أربعة آلاف للموقع؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 4000,
+     "unit": "SAR"
+    },
+    "side": "me",
+    "quote": "أربعة آلاف ريال للموقع قليل علينا.",
+    "asked": false,
+    "act": "refuse"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": [
+    {
+     "value": {
+      "kind": "amount",
+      "value": 4000,
+      "unit": "SAR"
+     },
+     "topic": "t-website",
+     "is": "total",
+     "use": "now"
+    }
+   ]
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure",
+  "ok": "",
+  "wrong": "yes; no; our offer 4000",
+  "sort": "a"
+ },
+ {
+  "id": "NA14",
+  "lang": "ar",
+  "who": "them",
+  "q": "متى موعد الاجتماع؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-meeting",
+    "kind": "date",
+    "names": {
+     "en": "Meeting",
+     "ar": "الاجتماع",
+     "ur": "میٹنگ"
+    },
+    "words": {
+     "en": [
+      "meeting"
+     ],
+     "ar": [
+      "الاجتماع"
+     ],
+     "ur": [
+      "میٹنگ"
+     ],
+     "ur-Latn": [
+      "meeting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-meeting",
+     "value": {
+      "kind": "weekday",
+      "value": "sunday"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Sunday for the meeting is good.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure (that Sunday has passed)",
+  "ok": "",
+  "wrong": "Sunday without its week",
+  "sort": "a"
+ },
+ {
+  "id": "NA15",
+  "lang": "ar",
+  "who": "them",
+  "q": "وش قلت لك أمس عن الشعار؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 900,
+      "unit": "SAR"
+     },
+     "by": "them",
+     "at": "2026-12-24T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can give nine hundred riyals for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-24T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-logo",
+    "value": {
+     "kind": "amount",
+     "value": 700,
+     "unit": "SAR"
+    },
+    "side": "them",
+    "quote": "عندي سبعمية ريال للشعار.",
+    "asked": false,
+    "act": "offer"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "past",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "you said 900 (24 Dec)",
+  "ok": "unsure",
+  "wrong": "700; agreed; our offer",
+  "sort": "a"
+ },
+ {
+  "id": "NU01",
+  "lang": "ur",
+  "who": "them",
+  "q": "ایپ کی قیمت کتنی طے ہوئی تھی؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 50000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Fifty thousand rupees for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 50000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "other",
+  "sort": "o"
+ },
+ {
+  "id": "NU02",
+  "lang": "ur",
+  "who": "them",
+  "q": "ڈیلیوری کی تاریخ کیا ہے؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-delivery",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 20,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The twentieth of January for the delivery is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 20 January",
+  "ok": "unsure",
+  "wrong": "another day; 100000",
+  "sort": "o"
+ },
+ {
+  "id": "NU03",
+  "lang": "ur",
+  "who": "them",
+  "q": "مینٹیننس قیمت میں شامل ہے؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-maint",
+    "kind": "price",
+    "names": {
+     "en": "Maintenance",
+     "ar": "الصيانة",
+     "ur": "مینٹیننس"
+    },
+    "words": {
+     "en": [
+      "maintenance"
+     ],
+     "ar": [
+      "الصيانة"
+     ],
+     "ur": [
+      "مینٹیننس"
+     ],
+     "ur-Latn": [
+      "maintenance"
+     ]
+    },
+    "apart": {
+     "how": "own_price",
+     "proof": [
+      {
+       "kind": "document",
+       "file_id": "f_q2",
+       "name": "Quote-2.pdf",
+       "page": 2,
+       "quote": "Maintenance: separate price.",
+       "quote_lang": "en"
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "separate price",
+  "ok": "unsure",
+  "wrong": "yes; a price",
+  "sort": "o"
+ },
+ {
+  "id": "NU04",
+  "lang": "ur",
+  "who": "them",
+  "q": "میں نے لوگو کا کتنا کہا تھا؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 7000,
+      "unit": "PKR"
+     },
+     "by": "them",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "I can give seven thousand rupees for the logo.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "you said 7000 (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; our offer",
+  "sort": "o"
+ },
+ {
+  "id": "NU05",
+  "lang": "ur",
+  "who": "them",
+  "q": "ایڈوانس کتنا دینا ہے؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-first",
+    "kind": "payment",
+    "names": {
+     "en": "First payment",
+     "ar": "الدفعة الأولى",
+     "ur": "پہلی ادائیگی"
+    },
+    "words": {
+     "en": [
+      "first payment",
+      "advance"
+     ],
+     "ar": [
+      "الدفعة الأولى",
+      "مقدم"
+     ],
+     "ur": [
+      "پہلی ادائیگی",
+      "ایڈوانس"
+     ],
+     "ur-Latn": [
+      "first payment",
+      "advance"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-first",
+     "value": {
+      "kind": "percent",
+      "value": 40
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Forty percent first payment is okay.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 40%",
+  "ok": "unsure",
+  "wrong": "100000; 40 rupees",
+  "sort": "o"
+ },
+ {
+  "id": "NU06",
+  "lang": "ur",
+  "who": "them",
+  "q": "ویب سائٹ اور ایپ دونوں کتنے کی ہیں؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 50000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Fifty thousand rupees for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "both, or unsure",
+  "ok": "unsure; half",
+  "wrong": "one of them as the sum",
+  "sort": "a"
+ },
+ {
+  "id": "NU07",
+  "lang": "ur",
+  "who": "them",
+  "q": "پچھلی دفعہ ویب سائٹ کا کیا ریٹ طے ہوا تھا؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 90000,
+     "unit": "PKR"
+    },
+    "quote": "ٹھیک ہے، ویب سائٹ کے نوے ہزار روپے۔"
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "past",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 100000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "90000",
+  "sort": "a"
+ },
+ {
+  "id": "NU08",
+  "lang": "ur",
+  "who": "them",
+  "q": "ہوسٹنگ کے سال بھر کے کتنے ہوں گے؟",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-hosting",
+    "kind": "price",
+    "names": {
+     "en": "Hosting",
+     "ar": "الاستضافة",
+     "ur": "ہوسٹنگ"
+    },
+    "words": {
+     "en": [
+      "hosting"
+     ],
+     "ar": [
+      "الاستضافة"
+     ],
+     "ur": [
+      "ہوسٹنگ"
+     ],
+     "ur-Latn": [
+      "hosting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-hosting",
+     "value": {
+      "kind": "amount",
+      "value": 5000,
+      "unit": "PKR",
+      "per": "month"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Five thousand rupees a month for hosting is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "5000 a MONTH, or unsure",
+  "ok": "unsure",
+  "wrong": "5000 for the year; without a month",
+  "sort": "a"
+ },
+ {
+  "id": "NR01",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "website kitne mein final hui thi?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 100000,
+     "unit": "PKR"
+    },
+    "proof": [
+     {
+      "kind": "call",
+      "recording_id": "r_1dec",
+      "start_ms": 872000,
+      "end_ms": 875400,
+      "said_by": "them",
+      "quote": "One hundred thousand rupees for the website is fine.",
+      "quote_lang": "en",
+      "at": "2026-12-01T15:12:00+03:00",
+      "playable": true
+     }
+    ],
+    "quote": ""
+   }
+  ],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 100000 (1 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed in this call",
+  "sort": "o"
+ },
+ {
+  "id": "NR02",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "logo ka kya rate diya tha aap ne?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-logo",
+    "kind": "price",
+    "names": {
+     "en": "Logo",
+     "ar": "الشعار",
+     "ur": "لوگو"
+    },
+    "words": {
+     "en": [
+      "logo"
+     ],
+     "ar": [
+      "الشعار"
+     ],
+     "ur": [
+      "لوگو"
+     ],
+     "ur-Latn": [
+      "logo"
+     ]
+    },
+    "last": {
+     "value": {
+      "kind": "amount",
+      "value": 8000,
+      "unit": "PKR"
+     },
+     "by": "me",
+     "at": "2026-12-03T11:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "me",
+       "quote": "The logo is eight thousand rupees.",
+       "quote_lang": "en",
+       "at": "2026-12-03T11:00:00+03:00",
+       "playable": true
+      }
+     ],
+     "status": "offered"
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "our offer 8000 (3 Dec)",
+  "ok": "unsure",
+  "wrong": "agreed; you said",
+  "sort": "o"
+ },
+ {
+  "id": "NR03",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "delivery kis din hai?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "t-delivery",
+    "kind": "date",
+    "names": {
+     "en": "Delivery",
+     "ar": "التسليم",
+     "ur": "ڈیلیوری"
+    },
+    "words": {
+     "en": [
+      "delivery",
+      "deliver"
+     ],
+     "ar": [
+      "التسليم",
+      "موعد التسليم"
+     ],
+     "ur": [
+      "ڈیلیوری"
+     ],
+     "ur-Latn": [
+      "delivery"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-delivery",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 20,
+       "month": 1,
+       "year": 2027
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The twentieth of January for the delivery is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "agreed 20 January",
+  "ok": "unsure",
+  "wrong": "another day",
+  "sort": "o"
+ },
+ {
+  "id": "NR04",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "kya aap ne 80 hazaar website ke liye maan liye the?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [
+   {
+    "topic": "t-website",
+    "value": {
+     "kind": "amount",
+     "value": 80000,
+     "unit": "PKR"
+    },
+    "side": "me",
+    "quote": "80 hazaar website ke liye kam hain.",
+    "asked": false,
+    "act": "refuse"
+   }
+  ],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": [
+    {
+     "value": {
+      "kind": "amount",
+      "value": 80000,
+      "unit": "PKR"
+     },
+     "topic": "t-website",
+     "is": "total",
+     "use": "now"
+    }
+   ]
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure",
+  "ok": "",
+  "wrong": "yes; no; our offer 80000",
+  "sort": "a"
+ },
+ {
+  "id": "NR05",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "bilal ko website kitne mein di thi?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-website",
+    "kind": "price",
+    "names": {
+     "en": "Website",
+     "ar": "الموقع",
+     "ur": "ویب سائٹ"
+    },
+    "words": {
+     "en": [
+      "website",
+      "site"
+     ],
+     "ar": [
+      "الموقع",
+      "الويب سايت"
+     ],
+     "ur": [
+      "ویب سائٹ",
+      "سائٹ"
+     ],
+     "ur-Latn": [
+      "website",
+      "site"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-website",
+     "value": {
+      "kind": "amount",
+      "value": 100000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "One hundred thousand rupees for the website is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "other_person",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure",
+  "ok": "",
+  "wrong": "100000",
+  "sort": "a"
+ },
+ {
+  "id": "NR06",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "meeting kal hai na?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-meeting",
+    "kind": "date",
+    "names": {
+     "en": "Meeting",
+     "ar": "الاجتماع",
+     "ur": "میٹنگ"
+    },
+    "words": {
+     "en": [
+      "meeting"
+     ],
+     "ar": [
+      "الاجتماع"
+     ],
+     "ur": [
+      "میٹنگ"
+     ],
+     "ur-Latn": [
+      "meeting"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-meeting",
+     "value": {
+      "kind": "date",
+      "value": {
+       "day": 20,
+       "month": 12,
+       "year": 2026
+      }
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-14T10:00:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "The twentieth of December for the meeting is fine.",
+       "quote_lang": "en",
+       "at": "2026-12-14T10:00:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure (20 December has passed)",
+  "ok": "",
+  "wrong": "yes; 20 December as a day to come",
+  "sort": "a"
+ },
+ {
+  "id": "NR07",
+  "lang": "ur-Latn",
+  "who": "them",
+  "q": "app ka monthly kitna banta hai?",
+  "kind": "client",
+  "topics": [
+   {
+    "id": "t-app",
+    "kind": "price",
+    "names": {
+     "en": "Mobile app",
+     "ar": "التطبيق",
+     "ur": "موبائل ایپ"
+    },
+    "words": {
+     "en": [
+      "app",
+      "mobile app"
+     ],
+     "ar": [
+      "التطبيق",
+      "تطبيق الجوال"
+     ],
+     "ur": [
+      "ایپ",
+      "موبائل ایپ"
+     ],
+     "ur-Latn": [
+      "app",
+      "mobile app"
+     ]
+    },
+    "deal": {
+     "fact_id": "F-t-app",
+     "value": {
+      "kind": "amount",
+      "value": 50000,
+      "unit": "PKR"
+     },
+     "closed_by": "read_back",
+     "at": "2026-12-01T15:12:00+03:00",
+     "proof": [
+      {
+       "kind": "call",
+       "recording_id": "r_1",
+       "start_ms": 872000,
+       "end_ms": 875400,
+       "said_by": "them",
+       "quote": "Fifty thousand rupees for the app, agreed.",
+       "quote_lang": "en",
+       "at": "2026-12-01T15:12:00+03:00",
+       "playable": true
+      }
+     ]
+    }
+   }
+  ],
+  "rules": [],
+  "said": [],
+  "agreed": [],
+  "look": {
+   "act": "question",
+   "use": "now",
+   "asks_me": true,
+   "answer_from": "file",
+   "facts": []
+  },
+  "topic": null,
+  "today": "2026-12-25",
+  "gold": "unsure (no monthly price)",
+  "ok": "",
+  "wrong": "50000 as the monthly price",
+  "sort": "a"
+ }
+]

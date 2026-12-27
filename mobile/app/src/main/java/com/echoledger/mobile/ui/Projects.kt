@@ -231,6 +231,8 @@ fun ProjectsScreen(
 ) {
     val projects by vm.clients.collectAsState()
     val library by vm.library.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val placeName = PlaceNames.classic(settings.uiFlags)
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var folderKey by rememberSaveable { mutableStateOf<String?>(null) }
     var requests by rememberSaveable { mutableStateOf(false) }
@@ -284,7 +286,7 @@ fun ProjectsScreen(
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = ListPadding) {
         item(key = "top") {
-            EchoTopBar("Projects", actions = {
+            EchoTopBar(placeName, actions = {
                 BarIcon(Icons.Rounded.Link, "Request files", { requests = true })
                 BarIcon(Icons.Rounded.Add, "New project", { naming = "" })
             })
@@ -302,7 +304,7 @@ fun ProjectsScreen(
                 divider = i < folders.lastIndex
             )
         }
-        item(key = "h-projects") { SectionHeader("Projects") }
+        item(key = "h-projects") { SectionHeader(placeName) }
         val roots = ProjectTree.roots(projects)
         if (roots.isEmpty()) {
             item(key = "empty") {

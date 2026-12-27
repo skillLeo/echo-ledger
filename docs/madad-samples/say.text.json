@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "seq": 1412,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 313700,
+  "data": {
+    "id": "say-12",
+    "purpose": "reply",
+    "lang": "en",
+    "text": "We agreed 5,000 riyals for the website on 1 December. The app has its own price. Shall I send it today?",
+    "meaning": {
+      "lang": "ar",
+      "text": "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. التطبيق له سعر منفصل. هل أرسله لك اليوم؟"
+    },
+    "card_id": "card-7",
+    "file_id": "p_james",
+    "why": {"line_id": "them-188", "fact_id": "them-188/f1"}
+  }
+}

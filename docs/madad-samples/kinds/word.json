@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-77",
+      "side": "them",
+      "n": 77,
+      "rev": 4,
+      "state": "held",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "We need the banner before the opening."},
+      "shown": {"text": "We need the banner before the opening.", "from": "ear1"},
+      "translation": {"lang": "ur", "text": "ہمیں افتتاح سے پہلے بینر چاہیے۔", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-77/f1",
+          "kind": "word",
+          "state": "held",
+          "ears": 1,
+          "tries": 0,
+          "in_heard": [12, 18],
+          "in_shown": [12, 18],
+          "in_translation": [20, 24],
+          "sound": [40400, 40900],
+          "readings": [{"text": "banner", "ears": 1}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "v": 1,
+  "seq": 1731,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 461200,
+  "data": {
+    "id": "say-17",
+    "purpose": "answer",
+    "command_id": "k-91",
+    "note": {"lang": "en", "text": "The hosting: 300 SAR a month."},
+    "file_id": "p_james",
+    "why": {"line_id": "them-222"},
+    "sources": [
+      {
+        "kind": "voice_note",
+        "recording_id": "r_20dec",
+        "start_ms": 4000,
+        "end_ms": 9500,
+        "said_by": "them",
+        "quote": "Three hundred a month for the hosting is fine with me.",
+        "quote_lang": "en",
+        "at": "2026-12-20T18:02:00+03:00",
+        "playable": true
+      }
+    ]
+  }
+}

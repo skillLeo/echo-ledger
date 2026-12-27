@@ -78,7 +78,7 @@ private fun buttonColors(kind: EchoButtonKind, enabled: Boolean): ButtonColors {
 }
 
 /**
- * A text button, 48 dp high (the touch minimum). While [loading] it is disabled and its label becomes [loadingText]
+ * A text button, at least 48 dp high and wide (the touch minimum). While [loading] it is disabled and its label becomes [loadingText]
  * ("Loading" by default, or the task: "Uploading"), so a second tap can't send the action twice. No spinner: the only
  * looping animation in v2 is the recording dot.
  */
@@ -101,7 +101,7 @@ fun EchoButton(
         onClick = onClick,
         enabled = enabled && !loading,
         modifier = modifier
-            .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
+            .defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
             .semantics {
                 role = Role.Button
                 if (loading) stateDescription = loadingLabel

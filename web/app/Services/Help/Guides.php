@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Help;
 
+use App\Support\PlaceNames;
 use Illuminate\Support\Str;
 
 /**
@@ -50,7 +51,7 @@ final class Guides
             $sections[] = $current;
         }
 
-        return $this->sections = array_map(fn (array $s): array => [...$s, 'markdown' => trim($s['markdown'])], $sections);
+        return $this->sections = array_map(fn (array $s): array => [...$s, 'title' => PlaceNames::guide($s['title']), 'markdown' => PlaceNames::guide(trim($s['markdown']))], $sections);
     }
 
     /**
@@ -68,7 +69,7 @@ final class Guides
         $key = 'help_context.'.$section['id'];
         $heading = __($key);
 
-        return is_string($heading) && $heading !== $key ? $heading : $section['title'];
+        return is_string($heading) && $heading !== $key ? PlaceNames::guide($heading) : $section['title'];
     }
 
     /** @return array{id: string, title: string, markdown: string}|null */

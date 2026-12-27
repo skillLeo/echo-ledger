@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "command": "say.ask",
+  "command_id": "k-88",
+  "call": "c_7f3k",
+  "data": {"text": "هل أدفع ضريبة القيمة المضافة؟"}
+}

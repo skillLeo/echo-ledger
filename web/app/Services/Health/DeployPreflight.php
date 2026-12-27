@@ -6,6 +6,7 @@ namespace App\Services\Health;
 
 use App\Jobs\AssembleRecordingJob;
 use App\Jobs\BuildAssistPrepJob;
+use App\Jobs\CompareAfterCallJob;
 use App\Jobs\DescribeScreenJob;
 use App\Jobs\DoubleCheckJob;
 use App\Jobs\EngineFallbackJob;
@@ -13,21 +14,26 @@ use App\Jobs\ExtractClientFileJob;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Jobs\HoldRequestUploadJob;
 use App\Jobs\MakeAccountExportJob;
+use App\Jobs\MakeAgreedPaperJob;
 use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
 use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\MakeCallNotesJob;
+use App\Jobs\MakeNameFormsJob;
+use App\Jobs\MakePageDraftJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ProcessFreemiusWebhookJob;
 use App\Jobs\ProcessSttWebhookJob;
 use App\Jobs\ReadAssistPrepItemJob;
+use App\Jobs\ReadForFactsJob;
 use App\Jobs\RefreshClientBriefJob;
 use App\Jobs\ScoreAccuracyJob;
 use App\Jobs\ShortNoteCheckJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Jobs\UpdateLiveFactsJob;
 use App\Jobs\UpdateLiveSummaryJob;
+use App\Jobs\WriteSentencesJob;
 use App\Services\Accounts\Turnstile;
 use App\Services\Assist\PrepVoice;
 use App\Services\Assist\PromptPack;
@@ -64,6 +70,12 @@ final class DeployPreflight
      */
     public const OWN_QUEUES = ['assist-reports', 'assist-prep', 'ai-exports', 'transcript-views'];
 
+    /** @return list<string> those that have a worker here: the one that reads calls for facts runs only while Madad is open */
+    public static function ownQueues(): array
+    {
+        return [...self::OWN_QUEUES, ...(config('madad.open') === true ? [ReadForFactsJob::QUEUE] : [])];
+    }
+
     /**
      * The default worker's --timeout (routes/console.php, docs/DEPLOY_VPS.md): a queued mail, or a job with no $timeout
      * of its own, runs that long at most.
@@ -78,6 +90,7 @@ final class DeployPreflight
      */
     public const JOBS = [
         AssembleRecordingJob::class => null,
+        CompareAfterCallJob::class => null,
         DescribeScreenJob::class => null,
         DoubleCheckJob::class => null,
         EngineFallbackJob::class => null,
@@ -85,8 +98,10 @@ final class DeployPreflight
         FileRequestSubmissionJob::class => null,
         HoldRequestUploadJob::class => null,
         MakeAccountExportJob::class => null,
+        MakeAgreedPaperJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,
+        MakeNameFormsJob::class => null,
         MakeSuggestedFixesJob::class => null,
         ProcessFreemiusWebhookJob::class => null,
         ProcessSttWebhookJob::class => null,
@@ -96,11 +111,14 @@ final class DeployPreflight
         TranscribeFinalJob::class => null,
         UpdateLiveFactsJob::class => null,
         UpdateLiveSummaryJob::class => null,
+        WriteSentencesJob::class => null,
         MakeAssistReportJob::class => MakeAssistReportJob::QUEUE,
         BuildAssistPrepJob::class => BuildAssistPrepJob::QUEUE,
         ReadAssistPrepItemJob::class => BuildAssistPrepJob::QUEUE,
         MakeAiExportJob::class => MakeAiExportJob::QUEUE,
         MakeTranscriptViewsJob::class => MakeTranscriptViewsJob::QUEUE,
+        ReadForFactsJob::class => ReadForFactsJob::QUEUE,
+        MakePageDraftJob::class => ReadForFactsJob::QUEUE,
     ];
 
     /**
@@ -482,7 +500,7 @@ final class DeployPreflight
             $name = 'Queue retry window ('.($connection === $default ? 'default' : $connection).')';
 
             return $this->guard($name, fn (): array => $this->retryWindow($name, $connection, $longest[$connection] ?? self::DEFAULT_WORKER_SECONDS, $connection === $default));
-        }, [$default, ...self::OWN_QUEUES]);
+        }, [$default, ...self::ownQueues()]);
     }
 
     /** @return array{check: string, ok: bool, line: string} */
@@ -534,7 +552,7 @@ final class DeployPreflight
         if (config("queue.connections.{$connection}.driver") === 'sync') {
             return [self::result('Queue workers', true, 'jobs run in the request (sync): no worker needed.')];
         }
-        $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::OWN_QUEUES]));
+        $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::ownQueues()]));
 
         return array_map(fn (string $queue): array => $this->guard('Queue worker ('.$queue.')', fn (): array => $this->beat('Queue worker ('.$queue.')',
             Cache::get(Uptime::WORKER.$queue), 'a worker runs queue:work for it (Supervisor, or the scheduler with QUEUE_VIA_SCHEDULER)',

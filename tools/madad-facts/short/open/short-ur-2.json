@@ -1,0 +1,15 @@
+{"id": "short-ur-2", "order": 357, "source": "call", "recording": "two_channels", "language": "ur", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["پرنٹر", "printer"]}, "delivery": {"names": ["ڈیلیوری", "delivery"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "پرنٹر 1200 ریال کا ہے۔ 1200 نہیں بلکہ 1000 ریال، میں پرانی لسٹ دیکھ رہا تھا۔"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "ڈیلیوری اس میں شامل ہے؟"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "جی، ڈیلیوری شامل ہے۔"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "شکریہ، خدا حافظ۔"}
+ ],
+ "facts": [
+  {"id": "price", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1000 ریال"},
+  {"id": "delivery", "topic": "delivery", "kind": "scope", "value": {"kind": "scope", "value": "included"}, "status": "offered", "n": 3, "quote": "ڈیلیوری شامل ہے", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 1, "quote": "1200 ریال", "why": "Taken back in the same breath."}
+ ]
+}

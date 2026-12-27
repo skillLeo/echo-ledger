@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Storage;
 
 use App\Models\CaptureSession;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientFile;
 use App\Models\Recording;
 use App\Models\Screen;
@@ -44,6 +45,8 @@ final class StorageMeter
         ClientFile::created(fn (ClientFile $f) => $meter()->refresh((int) $f->user_id));
         ClientFile::updated(fn (ClientFile $f) => ! $f->wasChanged('size_bytes') || $meter()->refresh((int) $f->user_id));
         ClientFile::deleted(fn (ClientFile $f) => $meter()->refresh((int) $f->user_id));
+        ClientAgreementFile::created(fn (ClientAgreementFile $f) => $meter()->refresh($f->user_id));
+        ClientAgreementFile::deleted(fn (ClientAgreementFile $f) => $meter()->refresh($f->user_id));
         // A recording erased with its rows (the database removes them without events) or given to someone else.
         CaptureSession::forceDeleted(fn (CaptureSession $s) => $meter()->refresh((int) $s->user_id));
         // To Trash: a file another recording still in use reads is counted there, not as Trash (STO-E).
@@ -76,13 +79,19 @@ final class StorageMeter
         // Project files, and since 1.9.0-t Get ready's stored originals (prep files and saved CVs; not yet there while
         // older migrations recount).
         $files = (int) DB::table('client_files')->where('user_id', $userId)->sum('size_bytes');
+        // The newest of these tables: where it is, the others are too, and nothing more is asked than before there were pages after a call.
+        $isWhole = Schema::hasTable('client_agreement_files');
         // Since 2.0.0-cc: files sent through the person's request links and kept with their submission (not yet filed,
         // or no project to file them in).
-        if (Schema::hasTable('request_submissions')) {
+        if ($isWhole || Schema::hasTable('request_submissions')) {
             $files += (int) DB::table('request_uploads as u')->join('request_submissions as m', 'm.id', '=', 'u.request_submission_id')
                 ->where('m.user_id', $userId)->whereNotNull('u.path')->sum('u.size_bytes');
         }
-        if (Schema::hasTable('assist_library_files')) {
+        // What the other person added to their changes on a page after a call, from the moment it begins to come.
+        if ($isWhole) {
+            $files += (int) DB::table('client_agreement_files')->where('user_id', $userId)->sum('size_bytes');
+        }
+        if ($isWhole || Schema::hasTable('assist_library_files')) {
             $files += (int) DB::table('assist_prep_items')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes')
                 + (int) DB::table('assist_library_files')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes');
         }
@@ -285,6 +294,9 @@ final class StorageMeter
         if (Schema::hasTable('request_submissions')) {
             $add(DB::table('request_uploads as u')->join('request_submissions as m', 'm.id', '=', 'u.request_submission_id')->whereNotNull('u.path')
                 ->groupBy('m.user_id')->selectRaw('m.user_id AS user_id, COALESCE(SUM(u.size_bytes), 0) AS bytes')->get());
+        }
+        if (Schema::hasTable('client_agreement_files')) {
+            $add(DB::table('client_agreement_files')->groupBy('user_id')->selectRaw('user_id, COALESCE(SUM(size_bytes), 0) AS bytes')->get());
         }
 
         return $totals;

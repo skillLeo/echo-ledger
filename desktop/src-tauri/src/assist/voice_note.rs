@@ -22,8 +22,9 @@ use crate::error::{AppError, AppResult};
 /// ([`sweep_leftovers`]).
 pub struct TempAudio(PathBuf);
 
-/// How a note's temporary file is named: `echoledger-voice-<uuid>.wav`.
-const FILE_PREFIX: &str = "echoledger-voice-";
+/// How a note's temporary file is named: `echoledger-voice-<uuid>.wav`. EchoLedger Test's (package.rs) begin with its own,
+/// since each app deletes what begins with its own at its start and both write into the same folder.
+const FILE_PREFIX: &str = if crate::package::TEST_APP { "echoledger-test-voice-" } else { "echoledger-voice-" };
 
 impl TempAudio {
     /// A new file name in `dir` (nothing is written yet).

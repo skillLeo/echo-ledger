@@ -132,6 +132,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     afterCall: "ask",
     afterCallNotice: false,
     askWhen: "after",
+    callWindowOpens: "always",
     cardHintSeen: true,
     cardStreak: null,
     alwaysOffered: false,

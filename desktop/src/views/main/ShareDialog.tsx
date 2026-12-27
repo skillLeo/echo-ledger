@@ -26,7 +26,7 @@ const audiences = (): readonly (readonly [ShareAudience, string])[] => [
   ["people", t("Only people I choose")],
 ];
 /** A transcript view's name. */
-const viewName = (view: TranscriptView) => (view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : t("Urdu"));
+const viewName = (view: TranscriptView) => (view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : view === "arabic" ? t("Arabic") : t("Urdu"));
 
 export function ShareDialog({ target, notify, onClose, start = "link", view = null }: {
   target: ShareTarget;

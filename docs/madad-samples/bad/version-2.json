@@ -1,0 +1,9 @@
+{
+  "wrong": "v: 1 in every contract 1.x",
+  "v": 2,
+  "seq": 612,
+  "type": "line.gone",
+  "call": "c_7f3k",
+  "at_ms": 131300,
+  "data": {"line_id": "me-61", "reason": "echo"}
+}

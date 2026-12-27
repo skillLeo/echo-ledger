@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Deletions\DeletedKinds;
+use App\Services\Madad\Reading\ReadPapers;
 use App\Services\RetentionPolicy;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
@@ -391,11 +392,13 @@ final class RequestSubmissionChanges
 
     /**
      * [$file]'s row goes, and what it holds stays with the submission. Quietly: its model would say that it is gone for good
-     * (Deletions\DeletedKinds). Gives its stored file, to erase once this is saved; who calls counts the storage again.
+     * (Deletions\DeletedKinds). Only the reader of papers hears of it, so the project forgets at once what it said. Gives its
+     * stored file, to erase once this is saved; who calls counts the storage again.
      */
     private static function leaveProject(ClientFile $file): ?string
     {
         $file->deleteQuietly();
+        ReadPapers::gone($file);
 
         return $file->path;
     }

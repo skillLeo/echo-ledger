@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-75",
+      "side": "them",
+      "n": 75,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "Khaled will send it."},
+      "shown": {"text": "Khalid will send it.", "from": "ear1", "names": true},
+      "translation": {"lang": "ar", "text": "سيرسلها خالد.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-75/f1",
+          "kind": "name",
+          "value": "Khalid",
+          "ref": "n_khalid",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [0, 6],
+          "in_shown": [0, 6],
+          "in_translation": [8, 12],
+          "sound": [40400, 40900],
+          "readings": [{"value": "Khaled", "text": "Khaled", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

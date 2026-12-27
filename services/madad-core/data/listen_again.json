@@ -1,0 +1,826 @@
+{
+ "version": 1,
+ "about": "Shared cases for the listen-again loop. answers = [delay in ms, value, worked] in the order the engine is used.",
+ "cases": [
+  {
+   "id": "L01",
+   "name": "both ears agree",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    9000
+   ],
+   "ear2": [
+    "mai",
+    9000
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": false,
+   "answers": {},
+   "end": "clear",
+   "shown": 9000,
+   "word_changes": 0,
+   "tries": 0,
+   "max_ms": 0,
+   "note": "no red line at all"
+  },
+  {
+   "id": "L02",
+   "name": "ear 1 was wrong, all others hear 9000",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    7000
+   ],
+   "ear2": [
+    "mai",
+    9000
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      9000,
+      true
+     ]
+    ],
+    "sada": [
+     [
+      1100,
+      9000,
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      9000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 9000,
+   "word_changes": 1,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "7 and 9 sound alike in Arabic, so 2 against 1 is not enough: the judge must agree too"
+  },
+  {
+   "id": "L03",
+   "name": "not a sound-alike: 2 against 1 is enough",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    7000
+   ],
+   "ear2": [
+    "mai",
+    12000
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      12000,
+      true
+     ]
+    ],
+    "sada": [
+     [
+      1100,
+      12000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 12000,
+   "word_changes": 1,
+   "tries": 2,
+   "max_ms": 1500,
+   "note": ""
+  },
+  {
+   "id": "L04",
+   "name": "longer clip changes ear 2's mind",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    60000
+   ],
+   "ear2": [
+    "mai",
+    7000
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      500,
+      60000,
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      1200,
+      60000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 60000,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 1500,
+   "note": "the caption was right: the red line goes away and no word moves"
+  },
+  {
+   "id": "L05",
+   "name": "still split after 3 tries",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    15
+   ],
+   "ear2": [
+    "mai",
+    50
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      50,
+      true
+     ]
+    ],
+    "sada": [
+     [
+      900,
+      15,
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      50,
+      true
+     ]
+    ]
+   },
+   "end": "ask",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "show 15% or 50% and one question"
+  },
+  {
+   "id": "L06",
+   "name": "one engine is down",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    7000
+   ],
+   "ear2": [
+    "mai",
+    9000
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      9000,
+      true
+     ]
+    ],
+    "sada": [
+     [
+      400,
+      null,
+      false
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      9000,
+      true
+     ]
+    ]
+   },
+   "end": "ask",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "only 2 against 1 on a sound-alike pair: ask, do not guess"
+  },
+  {
+   "id": "L07",
+   "name": "all second engines are too slow",
+   "lang": "en",
+   "ear1": [
+    "soniox",
+    13
+   ],
+   "ear2": [
+    "mai",
+    30
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      9000,
+      30,
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      9000,
+      30,
+      true
+     ]
+    ]
+   },
+   "end": "ask",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 6000,
+   "note": "stops at 6 seconds"
+  },
+  {
+   "id": "L08",
+   "name": "a lost 'no'",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    null
+   ],
+   "ear2": [
+    "mai",
+    "not"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      "not",
+      true
+     ]
+    ],
+    "sada": [
+     [
+      900,
+      "not",
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": "not",
+   "word_changes": 1,
+   "tries": 2,
+   "max_ms": 1500,
+   "note": "ear 1 dropped the word 'not'"
+  },
+  {
+   "id": "L09",
+   "name": "an invented 'no'",
+   "lang": "en",
+   "ear1": [
+    "soniox",
+    "not"
+   ],
+   "ear2": [
+    "mai",
+    null
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      600,
+      null,
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      800,
+      null,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": null,
+   "word_changes": 1,
+   "tries": 2,
+   "max_ms": 1500,
+   "note": ""
+  },
+  {
+   "id": "L10",
+   "name": "three different answers",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    25000
+   ],
+   "ear2": [
+    "mai",
+    50000
+   ],
+   "sounds_alike": true,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      500,
+      50000,
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      900,
+      55000,
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1400,
+      null,
+      false
+     ]
+    ]
+   },
+   "end": "ask",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "the judge said: I can't tell"
+  },
+  {
+   "id": "L11",
+   "name": "late answer after the end",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    3000
+   ],
+   "ear2": [
+    "mai",
+    3000000
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      300,
+      3000,
+      true
+     ]
+    ],
+    "sada": [
+     [
+      2500,
+      3000000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 3000,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 500,
+   "note": "the late answer must not move the word"
+  },
+  {
+   "id": "L12",
+   "name": "quiet check: a third engine agrees",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    9000
+   ],
+   "ear2": [
+    "mai",
+    9000
+   ],
+   "sounds_alike": true,
+   "not_sure": true,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": false,
+   "answers": {
+    "sada": [
+     [
+      900,
+      9000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 9000,
+   "word_changes": 0,
+   "tries": 1,
+   "max_ms": 1000,
+   "note": "the user sees nothing"
+  },
+  {
+   "id": "L13",
+   "name": "quiet check finds a mistake",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    7000
+   ],
+   "ear2": [
+    "mai",
+    7000
+   ],
+   "sounds_alike": true,
+   "not_sure": true,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "sada": [
+     [
+      900,
+      9000,
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      9000,
+      true
+     ]
+    ]
+   },
+   "end": "ask",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 3000,
+   "note": "2 against 2: ask"
+  },
+  {
+   "id": "L14",
+   "name": "quiet check, third engine is down",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    25000
+   ],
+   "ear2": [
+    "mai",
+    25000
+   ],
+   "sounds_alike": true,
+   "not_sure": true,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": false,
+   "answers": {
+    "gpt_transcribe": [
+     [
+      300,
+      null,
+      false
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      25000,
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 25000,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 2000,
+   "note": "the judge gives the third vote"
+  },
+  {
+   "id": "L15",
+   "name": "quiet check, all extra engines are down",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    25000
+   ],
+   "ear2": [
+    "mai",
+    25000
+   ],
+   "sounds_alike": true,
+   "not_sure": true,
+   "ordinary": false,
+   "show_words": false,
+   "red_line": false,
+   "answers": {
+    "gpt_transcribe": [
+     [
+      300,
+      null,
+      false
+     ]
+    ],
+    "judge": [
+     [
+      300,
+      null,
+      false
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": 25000,
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 1000,
+   "note": "nobody disagrees, so go on"
+  },
+  {
+   "id": "L16",
+   "name": "ordinary word: a third engine decides, nobody sees it",
+   "lang": "en",
+   "ear1": [
+    "soniox",
+    "desire"
+   ],
+   "ear2": [
+    "mai",
+    "design"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": true,
+   "show_words": false,
+   "red_line": false,
+   "answers": {
+    "mai": [
+     [
+      500,
+      "design",
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      700,
+      "design",
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": "design",
+   "word_changes": 1,
+   "tries": 2,
+   "max_ms": 1000,
+   "note": "the word changes once, softly"
+  },
+  {
+   "id": "L17",
+   "name": "ordinary word: ear 1 was right",
+   "lang": "ar",
+   "ear1": [
+    "soniox",
+    "تصميم"
+   ],
+   "ear2": [
+    "mai",
+    "تسليم"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": true,
+   "show_words": false,
+   "red_line": false,
+   "answers": {
+    "mai": [
+     [
+      500,
+      "تصميم",
+      true
+     ]
+    ],
+    "sada": [
+     [
+      900,
+      "تصميم",
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": "تصميم",
+   "word_changes": 0,
+   "tries": 2,
+   "max_ms": 1000,
+   "note": "nothing moves"
+  },
+  {
+   "id": "L18",
+   "name": "ordinary word stays open",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    "مال"
+   ],
+   "ear2": [
+    "mai",
+    "سال"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": true,
+   "show_words": false,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      500,
+      "سال",
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      700,
+      "حال",
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      null,
+      false
+     ]
+    ]
+   },
+   "end": "unsure",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "red line, Not heard clearly, no question"
+  },
+  {
+   "id": "L19",
+   "name": "setting show: the red line comes at once and goes away",
+   "lang": "en",
+   "ear1": [
+    "soniox",
+    "desire"
+   ],
+   "ear2": [
+    "mai",
+    "design"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": true,
+   "show_words": true,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      500,
+      "design",
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      700,
+      "design",
+      true
+     ]
+    ]
+   },
+   "end": "clear",
+   "shown": "design",
+   "word_changes": 1,
+   "tries": 2,
+   "max_ms": 1000,
+   "note": "doubt.words = show"
+  },
+  {
+   "id": "L20",
+   "name": "setting show: the word stays open",
+   "lang": "ur",
+   "ear1": [
+    "soniox",
+    "مال"
+   ],
+   "ear2": [
+    "mai",
+    "سال"
+   ],
+   "sounds_alike": false,
+   "not_sure": false,
+   "ordinary": true,
+   "show_words": true,
+   "red_line": true,
+   "answers": {
+    "mai": [
+     [
+      500,
+      "سال",
+      true
+     ]
+    ],
+    "gpt_transcribe": [
+     [
+      700,
+      "حال",
+      true
+     ]
+    ],
+    "judge": [
+     [
+      1500,
+      null,
+      false
+     ]
+    ]
+   },
+   "end": "unsure",
+   "shown": null,
+   "word_changes": 0,
+   "tries": 3,
+   "max_ms": 3000,
+   "note": "also with this setting there is no question for an ordinary word"
+  }
+ ]
+}

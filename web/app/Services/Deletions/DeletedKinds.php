@@ -16,6 +16,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreementLink;
 use App\Models\ClientContact;
 use App\Models\ClientFile;
 use App\Models\ClientKeyterm;
@@ -50,6 +51,7 @@ use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
@@ -182,6 +184,7 @@ final class DeletedKinds
             DeletedKind::deleted('contact', ClientContact::class, 'contacts'),
             DeletedKind::deleted('key_term', ClientKeyterm::class, 'key terms'),
             DeletedKind::deleted('memory_line', ClientMemoryItem::class, 'memory lines'),
+            ...ProjectFacts::deletions(),
             DeletedKind::deleted('filing_rule', FilingRule::class, 'filing rules', static fn (FilingRule $rule) => app(FilingRules::class)->remove($rule)),
             DeletedKind::deleted('label_list', LabelList::class, 'lists', static function (LabelList $list): void {
                 app(LabelLists::class)->delete($list->workspace_id, $list->user_id, $list->label_key);
@@ -203,6 +206,7 @@ final class DeletedKinds
             DeletedKind::ended('share_link', ShareLink::class, 'revoked_at', 'share links switched off', static fn (ShareLink $link) => app(ShareLinks::class)->revoke($link)),
             DeletedKind::ended('request_link', RequestLink::class, 'revoked_at', 'request links switched off', static fn (RequestLink $link) => app(RequestLinks::class)->revoke($link)),
             DeletedKind::ended('invite_link', WorkspaceInviteLink::class, 'revoked_at', 'invite links switched off'),
+            DeletedKind::ended('agreement_link', ClientAgreementLink::class, 'withdrawn_at', 'links to an agreement taken back'),
 
             new DeletedKind('member', WorkspaceMember::class, new DeletedStep('people removed from a workspace',
                 static fn (WorkspaceMember $member): bool => ! $member->isOnlyOwner() || self::heir($member) !== null, self::removeMember(...)), group: 'member'),

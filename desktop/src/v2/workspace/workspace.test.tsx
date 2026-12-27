@@ -276,8 +276,25 @@ describe("parity with today's project page", () => {
 });
 
 describe("the new project page does what today's does", () => {
+  it("files: a photo of an iPhone says what to do with it, beside another kind both are said, and the others are added", async () => {
+    respond("client_file_upload", { data: { id: "f3", name: "Offer.pdf", mime: "application/pdf", size_bytes: 1, pages: 1, status: "extracting", error: null, instructions: false, created_at: null } });
+    await show();
+    await openTab("Files");
+    const add = async (...paths: string[]) => {
+      respond("client_files_pick", paths);
+      fireEvent.click(screen.getByRole("button", { name: "Add files" }));
+      await act(flushAsync);
+      return screen.getByRole("alert").textContent;
+    };
+    const heic = "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.";
+    expect(await add("/x/IMG_0412.HEIC", "/x/Offer.pdf")).toContain(heic);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Only PDF");
+    expect(await add("/x/IMG_0413.heif", "/x/logo.svg")).toContain(`${heic} Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.`);
+    expect(callsOf("client_file_upload")).toEqual([{ id: "c1", path: "/x/Offer.pdf" }]);
+  });
+
   it("files: Add files uploads what was picked; a dropped file is added while Files is open; Remove asks first", async () => {
-    respond("client_files_pick", ["/Users/ayesha/Documents/Proforma April.pdf", "/Users/ayesha/Pictures/logo.png"]);
+    respond("client_files_pick", ["/Users/ayesha/Documents/Proforma April.pdf", "/Users/ayesha/Pictures/logo.svg"]);
     respond("client_file_upload", { data: { id: "f3", name: "Proforma April.pdf", mime: "application/pdf", size_bytes: 1, pages: 1, status: "extracting", error: null, instructions: false } });
     respond("client_file_delete", null);
     await show();
@@ -285,7 +302,7 @@ describe("the new project page does what today's does", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add files" }));
     await act(flushAsync);
     expect(callsOf("client_file_upload")).toEqual([{ id: "c1", path: "/Users/ayesha/Documents/Proforma April.pdf" }]);
-    expect(screen.getByRole("alert")).toHaveTextContent("Only PDF, Word (.docx), text and Markdown files can be added.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.");
     expect(within(screen.getByRole("list", { name: "Files" })).getByText("Proforma April.pdf")).toBeInTheDocument();
 
     // Files dropped on the window go to this project while Files is open (the main window hands them to the claim).
@@ -303,6 +320,26 @@ describe("the new project page does what today's does", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Proforma March.pdf" }));
     await act(flushAsync);
     expect(callsOf("client_file_delete")).toEqual([{ id: "c1", file: "f1" }]);
+  });
+
+  it("files: an Excel file and a photo of a paper go up like a PDF, each with its kind; a voice note opens the import sheet with this project chosen", async () => {
+    respond("client_file_upload", { data: { id: "f3", name: "Prices.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size_bytes: 200_000, pages: null, status: "ready", error: null, instructions: false } });
+    respond("import_voice_notes", { queued: 1, duplicates: 0, unsupported: 0, failed: 0 });
+    await show();
+    await openTab("Files");
+    await act(async () => fileDropClaim()!(["/a/Prices.xlsx", "/a/IMG_0412.JPG", "/a/PTT-20261225-WA0001.opus"]));
+    await act(flushAsync);
+    expect(callsOf("client_file_upload")).toEqual([{ id: "c1", path: "/a/Prices.xlsx" }, { id: "c1", path: "/a/IMG_0412.JPG" }]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Files" })).getByText("Excel · 0.2 MB")).toBeInTheDocument();
+
+    const sheet = within(screen.getByRole("dialog", { name: "Import 1 file" }));
+    expect(sheet.getByText("PTT-20261225-WA0001.opus")).toBeInTheDocument();
+    fireEvent.click(sheet.getByRole("button", { name: "Import" }));
+    await act(flushAsync);
+    expect(callsOf("import_voice_notes")).toEqual([{ pathsList: ["/a/PTT-20261225-WA0001.opus"], clientId: "c1", language: null }]);
+    expect(screen.queryByRole("dialog", { name: "Import 1 file" })).toBeNull();
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Importing 1 file.");
   });
 
   it("instructions are pasted with a name, and removed after asking", async () => {

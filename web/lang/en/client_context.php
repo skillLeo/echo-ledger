@@ -11,4 +11,6 @@ declare(strict_types=1);
 return [
     // The project form's folder field: which folder the project goes in.
     'field_inside' => 'Inside',
+    // What a file of the project is: a plain text file.
+    'kind_text' => 'Text',
 ];

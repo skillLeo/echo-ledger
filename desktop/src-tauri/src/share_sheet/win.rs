@@ -1,9 +1,9 @@
-//! Windows: the text and the voice go to the Share window (`DataTransferManager` for the main window), where WhatsApp
+//! Windows: the text and the voice go to the Share window (`DataTransferManager` for the window that shares), where WhatsApp
 //! is a target. The share is shown on the main thread (the window's own); the file is looked up on a thread of its own
 //! under the request's deferral; the package's ShareCompleted / ShareCanceled answer through a channel. Before build
 //! 20348 nothing says a closed Share window, so there the answer is `Opened` as soon as the window is shown.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ::windows::ApplicationModel::DataTransfer::{DataPackage, DataRequestedEventArgs, DataTransferManager, ShareCompletedEventArgs};
@@ -25,8 +25,8 @@ use super::{Native, SHARE_TITLE, SHARE_WAIT, WINDOWS_WHATSAPP_FAMILY, after_wait
 
 type Answer = Arc<Mutex<Option<oneshot::Sender<Native>>>>;
 
-/// The DataRequested handler of the last share (the manager is the window's for good: one handler at a time).
-static HANDLER: AtomicI64 = AtomicI64::new(0);
+/// The DataRequested handler of each window's last share (the manager is the window's for good: one handler at a time).
+static HANDLERS: Mutex<BTreeMap<isize, i64>> = Mutex::new(BTreeMap::new());
 
 fn answer(to: &Answer, native: Native) {
     let tx = to.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -43,12 +43,12 @@ fn whatsapp_installed() -> bool {
     (status == ERROR_SUCCESS || status == ERROR_INSUFFICIENT_BUFFER) && count > 0
 }
 
-pub async fn share(app: &AppHandle, text: &str, path: &str) -> Native {
+pub async fn share(app: &AppHandle, from: &str, text: &str, path: &str) -> Native {
     if !whatsapp_installed() {
         return Native::Unavailable("WhatsApp is not installed".into());
     }
-    let Some(hwnd) = app.get_webview_window(crate::lifecycle::MAIN).and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize) else {
-        return Native::Unavailable("no main window to share from".into());
+    let Some(hwnd) = app.get_webview_window(from).and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize) else {
+        return Native::Unavailable("no window to share from".into());
     };
     let (tx, rx) = oneshot::channel();
     let to: Answer = Arc::new(Mutex::new(Some(tx)));
@@ -67,13 +67,14 @@ pub async fn share(app: &AppHandle, text: &str, path: &str) -> Native {
     after_wait(tokio::time::timeout(SHARE_WAIT, rx).await.ok().map(Result::ok))
 }
 
-fn show(hwnd: isize, text: String, path: String, says_cancel: bool, to: Answer) -> ::windows::core::Result<()> {
-    let hwnd = HWND(hwnd as *mut _);
+fn show(window: isize, text: String, path: String, says_cancel: bool, to: Answer) -> ::windows::core::Result<()> {
+    let hwnd = HWND(window as *mut _);
+    let handlers = || HANDLERS.lock().unwrap_or_else(|p| p.into_inner());
     let interop = ::windows::core::factory::<DataTransferManager, IDataTransferManagerInterop>()?;
-    // SAFETY: the main window's handle, on its own thread.
+    // SAFETY: the handle of one of this app's windows, on its own thread.
     let manager: DataTransferManager = unsafe { interop.GetForWindow(hwnd) }?;
-    let old = HANDLER.swap(0, Ordering::SeqCst);
-    if old != 0 {
+    let old = handlers().remove(&window);
+    if let Some(old) = old {
         let _ = manager.RemoveDataRequested(old);
     }
     let text = HSTRING::from(text);
@@ -115,7 +116,7 @@ fn show(hwnd: isize, text: String, path: String, says_cancel: bool, to: Answer) 
         });
         Ok(())
     }))?;
-    HANDLER.store(token, Ordering::SeqCst);
+    handlers().insert(window, token);
     // SAFETY: as above.
     unsafe { interop.ShowShareUIForWindow(hwnd) }
 }

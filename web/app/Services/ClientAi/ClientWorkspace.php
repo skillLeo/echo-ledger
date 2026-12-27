@@ -24,9 +24,14 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
+use App\Services\ConsoleUploads;
 use App\Services\CredentialVault;
 use App\Services\Deletions\DeletedKinds;
 use App\Services\Documents\DocumentText;
+use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetText;
+use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
@@ -34,19 +39,27 @@ use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
+use App\Services\Views\SaidNumbers;
+use App\Services\Views\SureWords;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 use ZipArchive;
 
@@ -59,13 +72,46 @@ final class ClientWorkspace
 {
     public const DEFAULT_BUDGET_USD = 5.0;
 
-    /** Files the brief and Ask can read. */
+    /** Behind a line of the notes, the memory and the brief that somebody has to check. */
+    private const VERIFY = '(verify)';
+
+    public const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    /** Files the brief and Ask can read; the pictures are photos of a paper. */
     public const FILE_TYPES = [
         'application/pdf' => 'pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        self::XLSX => 'xlsx',
         'text/plain' => 'txt',
         'text/markdown' => 'md',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
     ];
+
+    /** Extensions also taken for a type. */
+    private const MORE_EXTENSIONS = ['markdown' => 'text/markdown', 'jpeg' => 'image/jpeg'];
+
+    private const SHEET_BROKEN = 'This Excel file could not be opened.';
+
+    private const SHEET_TOO_LARGE = 'This Excel file is too large to read.';
+
+    /** Why an Excel file is not read, by SheetText's state; any other state says SHEET_BROKEN. */
+    private const SHEET_SAYS = [
+        SheetText::OLD => 'This is an old Excel file. Save it as .xlsx and add it again.',
+        PopplerTool::PASSWORD => 'This Excel file has a password. Save it without one and add it again.',
+        SheetText::TOO_LARGE => self::SHEET_TOO_LARGE,
+        PopplerTool::TOO_SLOW => self::SHEET_TOO_LARGE,
+    ];
+
+    /** The most letters of an Excel file that are kept as its text: about 300 full pages. */
+    private const SHEET_LETTERS = 1_000_000;
+
+    /** A sound or film file dropped on a project's documents. */
+    public const A_RECORDING = 'This is a recording. Import it as a recording and pick this project: what is said in it is written down there.';
+
+    /** A photo as an iPhone keeps it. Nothing here opens it, so the person is told what to do. */
+    public const A_HEIC_PHOTO = "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.";
 
     public const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -150,6 +196,7 @@ final class ClientWorkspace
         if (AiPause::on()) {
             throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));
         }
+        AiRest::refuse(AiRest::AI);
         $budget = $this->budget($workspaceId);
         if ($budget['spent_usd'] >= $budget['budget_usd']) {
             throw new ApiError(403, 'ai_budget_reached', app(PlanLimits::class)->aiCredits($workspaceId) !== null
@@ -182,14 +229,16 @@ final class ClientWorkspace
      * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
      * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
      * @param  Closure(): T  $call
+     * @param  (Closure(): void)|null  $may  throws when another limit is reached; asked before it is booked, in the same transaction
      * @return T
      */
-    private function spend(array $payer, string $purpose, array $worst, Closure $call): array
+    public function spend(array $payer, string $purpose, array $worst, Closure $call, ?Closure $may = null): array
     {
-        $row = DB::transaction(function () use ($payer, $purpose, $worst): UsageLedgerEntry {
+        $row = DB::transaction(function () use ($payer, $purpose, $worst, $may): UsageLedgerEntry {
             // One request of a workspace at a time is checked and booked.
             Workspace::query()->whereKey($payer['workspace'])->lockForUpdate()->first();
             $this->assertCanSpend($payer['workspace']);
+            $may === null ?: $may();
 
             return $this->charge($payer, $purpose, $worst);
         });
@@ -390,7 +439,9 @@ final class ClientWorkspace
 
             return $note;
         }
-        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => self::cleanNotes($result['sections'], $segments)])->save();
+        $names = [$client->name, ...array_values(array_unique(array_column($lines, 'speaker')))];
+        $sections = self::cleanNotes($result['sections'], $segments, LanguageChoice::normalize($transcript->language), $note->language, $names);
+        $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => $sections])->save();
         $this->remember($note, $session);
         $this->suggestFixes($transcript, $client);
         if ($brief?->edited !== true && ! self::briefFiles($client->id)->exists()) {
@@ -401,15 +452,23 @@ final class ClientWorkspace
     }
 
     /**
-     * Keeps only well-formed items whose lines exist, with the moment of their first line.
+     * Keeps only well-formed items whose lines exist, with the moment of their first line. An item with a number, amount,
+     * percent, date or time that none of its lines says, or a currency nobody named in the call, is marked "verify" too,
+     * with the reason in `check`; the mark of the model is never taken away and the words are never changed.
      *
      * @param  array<string, mixed>  $sections
      * @param  list<array<string, mixed>>  $segments
+     * @param  string|null  $call  the call's language (null = Auto)
+     * @param  string  $notes  the language the notes are written in
+     * @param  list<string>  $names  the speakers and the project, which may have a number in their name
      * @return array<string, list<array<string, mixed>>>
      */
-    public static function cleanNotes(array $sections, array $segments): array
+    public static function cleanNotes(array $sections, array $segments, ?string $call = null, string $notes = 'en', array $names = []): array
     {
         $out = [];
+        // The words as the engine kept them, without the signs of a word it was not sure of ("[?fifteen] thousand").
+        $words = array_map(fn (array $s): string => preg_replace('/\[\?([^\]]*)\]/u', '$1', TranscriptViews::withoutAlternatives((string) ($s['text'] ?? ''))) ?? '', $segments);
+        $numbers = new NoteCheck($words, $call, $notes, $names);
         foreach (array_keys(CallNote::SECTIONS) as $key) {
             $items = [];
             foreach (is_array($sections[$key] ?? null) ? $sections[$key] : [] as $item) {
@@ -431,12 +490,38 @@ final class ClientWorkspace
                 if ($key === 'changes') {
                     $clean['kind'] = in_array($item['kind'] ?? null, ['add', 'remove', 'modify'], true) ? $item['kind'] : 'modify';
                 }
+                // All its lines and its whole text: a number cut in half at the end would look like a wrong one.
+                $check = self::neverCosts(fn (): array => $numbers->doubts($text, $lines));
+                if ($check === null) {
+                    // Not checked must not look like right.
+                    $clean['verify'] = $clean['verify'] || preg_match('/\p{N}/u', $text) !== 0;
+                } elseif ($check !== []) {
+                    $clean['verify'] = true;
+                    $clean['check'] = $check;
+                }
                 $items[] = $clean;
             }
             $out[$key] = $items;
         }
 
         return $out;
+    }
+
+    /**
+     * What [$check] of the notes' numbers says, or null when it breaks: the notes are paid for by then, and stay.
+     *
+     * @param  Closure(): list<array{kind: string, shown: string, heard: string|null}>  $check
+     * @return list<array{kind: string, shown: string, heard: string|null}>|null
+     */
+    private static function neverCosts(Closure $check): ?array
+    {
+        try {
+            return $check();
+        } catch (Throwable $e) {
+            Log::warning('The numbers of a call note were not checked', ['error' => $e::class]); // never its words
+
+            return null;
+        }
     }
 
     /** The memory lines of one call: its decisions, changes and open points, dated and citing their moment. */
@@ -454,7 +539,7 @@ final class ClientWorkspace
                     'workspace_id' => $note->workspace_id,
                     'client_id' => $note->client_id,
                     'kind' => $kind,
-                    'text' => mb_substr($prefix.$item['text'].(($item['verify'] ?? false) ? ' (verify)' : ''), 0, 500),
+                    'text' => mb_substr($prefix.$item['text'].(($item['verify'] ?? false) ? ' '.self::VERIFY : ''), 0, 500),
                     'happened_on' => $day,
                     'source_type' => 'call',
                     'source_id' => $session->id,
@@ -582,7 +667,7 @@ final class ClientWorkspace
             return $brief;
         }
         $brief->fill([
-            'sections' => ClientBrief::clean($result['sections']),
+            'sections' => $notes === [] || ! NumberChecks::on() ? ClientBrief::clean($result['sections']) : self::signed(ClientBrief::clean($result['sections']), $notes),
             'status' => 'ready',
             'error' => null,
             'edited' => false,
@@ -594,14 +679,70 @@ final class ClientWorkspace
     }
 
     /**
-     * The files a brief is made from: all but images (since v1.5 from request links), which have no text. A project
-     * with only images keeps its brief from the call notes.
+     * A brief made from call notes, with "(verify)" behind each line that comes from a line to check (it is nearer to one
+     * than to any sure line), or that has a number no sure line of the notes has: the model dropped the sign, or the
+     * number is its own.
+     *
+     * @param  array<string, mixed>  $sections  as ClientBrief::clean() gives them
+     * @param  list<string>  $notes  noteText() of each call
+     * @return array<string, mixed>
+     */
+    private static function signed(array $sections, array $notes): array
+    {
+        $sure = $unsure = [];
+        foreach (explode("\n", implode("\n", $notes)) as $line) {
+            if (! str_starts_with($line, '- ')) {
+                continue;
+            }
+            if (str_contains($line, self::VERIFY)) {
+                $unsure[] = self::wordsOf(str_replace(self::VERIFY, '', $line));
+            } else {
+                // Without the moment at the end: "[12:30]" is no time anybody named.
+                $sure[] = preg_replace('/ \[\d+(?::\d\d)+\]$/', '', $line) ?? $line;
+            }
+        }
+        $sureWords = array_map(self::wordsOf(...), $sure);
+        $toCheck = function (string $line) use ($unsure, $sureWords): bool {
+            $near = self::nearest($line, $unsure);
+
+            // A line without a number has to be mostly the same words: two lines that only share "the" are strangers.
+            return $near > self::nearest($line, $sureWords) && ($near >= 0.5 || preg_match('/\p{N}/u', $line) === 1);
+        };
+        // Notes are in English or Roman Urdu (read as Urdu, both are), the brief is in English.
+        $sign = fn (string $line): string => str_contains($line, self::VERIFY) || (! $toCheck($line) && SureWords::keepsNumbers($line, $sure, 'ur', 'en')) ? $line
+            : mb_substr($line, 0, ClientBrief::MAX_LINE - mb_strlen(self::VERIFY) - 1).' '.self::VERIFY;
+
+        return array_map(fn (mixed $section): mixed => is_array($section) ? array_map($sign, $section) : $sign((string) $section), $sections);
+    }
+
+    /**
+     * How near [$line] is to the nearest of [$others]: the share of the words of both that both have, 0 to 1.
+     *
+     * @param  list<array<string, int>>  $others  wordsOf() of each
+     */
+    private static function nearest(string $line, array $others): float
+    {
+        $words = self::wordsOf($line);
+
+        return max([0.0, ...array_map(fn (array $of): float => count(array_intersect_key($words, $of)) / max(1, count($words + $of)), $others)]);
+    }
+
+    /** @return array<string, int> the words of a line, each once */
+    private static function wordsOf(string $line): array
+    {
+        return array_flip(preg_split('/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower($line), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+    }
+
+    /**
+     * The files a brief is made from: all but images without words (those from request links, since v1.5, are not read).
+     * A project with only such images keeps its brief from the call notes.
      *
      * @return Builder<ClientFile>
      */
     private static function briefFiles(string $clientId): Builder
     {
-        return ClientFile::query()->withoutGlobalScopes()->where('client_id', $clientId)->where('mime', 'not like', 'image/%');
+        return ClientFile::query()->withoutGlobalScopes()->where('client_id', $clientId)
+            ->where(static fn (Builder $read) => $read->where('mime', 'not like', 'image/%')->orWhereNotNull('text'));
     }
 
     /** @return list<string> the latest ready notes of a client as plain text, oldest first */
@@ -623,7 +764,7 @@ final class ClientWorkspace
             $lines[] = $section['heading'].':';
             foreach ($section['items'] as $item) {
                 $lines[] = '- '.(isset($item['kind']) ? ucfirst((string) $item['kind']).': ' : '').$item['text']
-                    .' ['.self::clock((int) ($item['at_ms'] ?? 0)).']'.(($item['verify'] ?? false) ? ' (verify)' : '');
+                    .' ['.self::clock((int) ($item['at_ms'] ?? 0)).']'.(($item['verify'] ?? false) ? ' '.self::VERIFY : '');
             }
         }
 
@@ -635,26 +776,63 @@ final class ClientWorkspace
     /**
      * Stores an uploaded file encrypted and reads its text on the queue. It is kept as what its own first bytes are
      * (DocumentText::sniff), never only as what the upload says: the console's upload says nothing useful. A Word file
-     * whose body would unpack into too much is refused here too.
+     * whose body would unpack into too much is refused here too, and so are a picture with too many pixels and an Excel
+     * file that is old or locked.
      */
     public function addFile(Client $client, UploadedFile $upload, int $userId): ClientFile
     {
         $name = $upload->getClientOriginalName() ?: 'File';
         $declared = self::fileType($upload->getClientMimeType(), $name);
-        if ($declared === null) {
-            throw self::refusedFile('Add a PDF, Word (.docx), text or Markdown file.');
-        }
         $path = (string) $upload->getRealPath();
-        $mime = DocumentText::sniff((string) file_get_contents($path), $declared);
+        if ($declared === null) {
+            throw self::refusedFile(match (true) {
+                ConsoleUploads::storedMime($name, $upload->getClientMimeType()) !== null => self::A_RECORDING,
+                self::isHeic($path, $name) => self::A_HEIC_PHOTO,
+                strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'xls' => self::SHEET_SAYS[SheetText::OLD],
+                default => 'Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.',
+            });
+        }
+        $bytes = (string) file_get_contents($path);
+        $mime = $declared === self::XLSX ? self::sheetType($bytes) : DocumentText::sniff($bytes, $declared);
+        if ($mime !== null && DocumentText::isImage($mime) && DocumentText::photoPixels($bytes) > DocumentText::MAX_PHOTO_PIXELS) {
+            throw self::refusedFile(DocumentText::PHOTO_TOO_LARGE);
+        }
         $body = $mime === DocumentText::DOCX ? self::wordFileBodySize($path) : null;
         if ($mime === null || ($mime === DocumentText::DOCX && $body === null)) {
-            throw self::refusedFile(self::NOT_WHAT_IT_SAYS);
+            throw self::refusedFile(self::isHeic($path) ? self::A_HEIC_PHOTO : self::NOT_WHAT_IT_SAYS);
         }
         if ($body !== null && $body > self::MAX_WORD_BODY_BYTES) {
             throw self::refusedFile(self::WORD_TOO_LARGE);
         }
 
-        return $this->storeFile($client, $path, $name, $mime, (int) $upload->getSize(), $userId);
+        return $this->storeFile($client, $path, $name, $mime, (int) $upload->getSize(), $userId, readPhoto: true);
+    }
+
+    /** Whether [$bytes] are an Excel file: its type, or null. One that nobody can read says why at once. */
+    private static function sheetType(string $bytes): ?string
+    {
+        if (str_starts_with($bytes, "\xD0\xCF\x11\xE0")) {
+            // The box of an old Excel file and of a locked one: looked at from outside only, nothing is unpacked.
+            throw self::refusedFile(self::SHEET_SAYS[SheetText::read($bytes)->state] ?? self::SHEET_BROKEN);
+        }
+
+        return str_starts_with($bytes, "PK\x03\x04") && str_contains($bytes, 'xl/workbook.xml') ? self::XLSX : null;
+    }
+
+    /** Whether the file at [$path] is a HEIC photo, by its [$name] or by its first box: the kind it names, or for a general one what else it can be read as. */
+    private static function isHeic(string $path, string $name = ''): bool
+    {
+        if (in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), ['heic', 'heif'], true)) {
+            return true;
+        }
+        $head = (string) file_get_contents($path, length: 64);
+        if (substr($head, 4, 4) !== 'ftyp') {
+            return false;
+        }
+        $kinds = str_split(substr($head, 8, max(0, min(64, (int) hexdec(bin2hex(substr($head, 0, 4)))) - 8)), 4);
+        $heic = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
+
+        return in_array($kinds[0] ?? '', $heic, true) || (in_array($kinds[0] ?? '', ['mif1', 'msf1'], true) && array_intersect($kinds, $heic) !== []);
     }
 
     private static function refusedFile(string $message): ApiError
@@ -678,13 +856,15 @@ final class ClientWorkspace
 
     /**
      * Stores a file already on disk encrypted, and reads its text on the queue. Images (since v1.5, from request
-     * links) are kept as they are: there is no text to read. Since STO-B `507 storage_full` when the person's storage
+     * links) are kept as they are, and nothing is paid for them; only with [$readPhoto], for a photo the person added
+     * themselves, its words are read. Since STO-B `507 storage_full` when the person's storage
      * cannot hold it. [$counted] bytes of it are counted already (since 2.0.0-cc, a request message's part, held with
      * its submission): only what the file adds needs room, and a file that adds nothing is never refused.
      */
-    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0): ClientFile
+    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0, bool $readPhoto = false, ?Closure $stored = null): ClientFile
     {
         $image = str_starts_with($mime, 'image/');
+        $isRead = ! $image || $readPhoto;
         if ($image) {
             // Kept as sent, but without what it says beyond its pixels (where a photo was taken, the camera).
             $size = PictureMetadata::stripFile($plainPath);
@@ -699,25 +879,34 @@ final class ClientWorkspace
             'name' => mb_substr($name, 0, 200),
             'mime' => $mime,
             'size_bytes' => $size,
-            'status' => $image ? 'ready' : 'extracting',
+            'status' => $isRead ? 'extracting' : 'ready',
         ]);
         $relative = 'client-files/'.$client->id.'/'.$file->id.'.elr';
         $files = app(RecordingFiles::class);
         try {
             $files->encryptInto($plainPath, $relative, $file->id);
+            // Storing takes its time, so only what follows is one transaction: nobody waits for the bytes of a file.
+            $isThere = DB::transaction(static function () use ($file, $relative, $stored): bool {
+                // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
+                if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+                    return false;
+                }
+                $stored === null ?: $stored($file);
+
+                return true;
+            });
         } catch (Throwable $e) {
             // No row without its file. A bucket may have kept what it was sent with only its answer lost: that goes too.
             $files->erase($relative);
             $file->delete();
             throw $e;
         }
-        // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
-        if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+        if (! $isThere) {
             $files->erase($relative);
             throw new ApiError(404, 'client_not_found', 'Project not found.');
         }
         $file->refresh();
-        if (! $image) {
+        if ($isRead) {
             ExtractClientFileJob::dispatch($file->id);
         }
 
@@ -742,7 +931,7 @@ final class ClientWorkspace
         return $file;
     }
 
-    /** Reads a stored file's text (PDFs through Claude Haiku, Word and text files here), then refreshes the brief. */
+    /** Reads a stored file's text (PDFs and photos through Claude Haiku, Word, Excel and text files here), then refreshes the brief. */
     public function extract(ClientFile $file): void
     {
         $client = Client::query()->withoutGlobalScopes()->find($file->client_id);
@@ -759,6 +948,13 @@ final class ClientWorkspace
                 $file->forceFill(['text' => $result['text'], 'pages' => $result['pages']]);
             } elseif ($file->mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
                 $file->forceFill(['text' => self::docxText($bytes)]);
+            } elseif ($file->mime === self::XLSX) {
+                $file->forceFill(['text' => self::sheetText($bytes)]);
+            } elseif (DocumentText::isImage($file->mime)) {
+                $photo = DocumentText::scaledPhoto($bytes);
+                $result = $this->spend(self::payer($client), 'file', self::worst('', ClaudeClientAi::MAX_OUTPUT['photo'], 1, ClaudeClientAi::CHEAP_MODEL),
+                    fn () => $this->ai->photoText($photo, $file->name));
+                $file->forceFill(['text' => $result['text'] === '' ? null : $result['text']]);
             } else {
                 $file->forceFill(['text' => mb_convert_encoding($bytes, 'UTF-8', 'UTF-8')]);
             }
@@ -768,7 +964,22 @@ final class ClientWorkspace
 
             return;
         }
-        $this->briefAfterFiles($client);
+        // A photo without words brings the brief nothing new.
+        if ($file->text !== null) {
+            $this->briefAfterFiles($client);
+        }
+    }
+
+    /** What a person sees in an Excel file, sheet by sheet and row by row, each cell with its place: read by code alone. */
+    private static function sheetText(string $bytes): string
+    {
+        $sheet = SheetText::read($bytes);
+        if (! $sheet->ok()) {
+            throw new RuntimeException(self::SHEET_SAYS[$sheet->state] ?? self::SHEET_BROKEN);
+        }
+        $text = $sheet->text();
+
+        return mb_strlen($text) <= self::SHEET_LETTERS ? $text : throw new RuntimeException(self::SHEET_TOO_LARGE);
     }
 
     private function briefAfterFiles(Client $client): void
@@ -831,7 +1042,7 @@ final class ClientWorkspace
             }
         }
 
-        return $ext === 'markdown' ? 'text/markdown' : null;
+        return self::MORE_EXTENSIONS[$ext] ?? null;
     }
 
     /** The words of a Word file: its paragraphs, one per line (DocumentText, shared with Get ready). */
@@ -933,6 +1144,8 @@ final class ClientWorkspace
                 fn () => $this->ai->ask($name, $brief, $memory, $sent, $question, $language, $scope));
         } catch (ApiError $e) {
             throw $e;
+        } catch (AiResting) {
+            throw AiRest::refusal(AiRest::AI);
         } catch (Throwable $e) {
             throw new ApiError(502, 'provider_error', $e instanceof AnswerCut ? AnswerCut::MESSAGE : 'The AI could not answer right now. Try again in a minute.');
         }
@@ -949,7 +1162,61 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return ['answer' => $result['answer'], 'citations' => array_values($citations)];
+        $answer = NumberChecks::on() ? $this->withDoubts($result['answer'], $result['parts'] ?? [], $brief, $memory, $passages, $question, $language) : $result['answer'];
+
+        return ['answer' => $answer, 'citations' => array_values($citations)];
+    }
+
+    /**
+     * An answer with "(verify)" behind each sentence that has a number, price, date or time nobody said: read against the
+     * lines the sentence names, or against everything the model was given when it names none.
+     *
+     * @param  list<array{start: int, end: int, from: list<array{passage: int, first: int, last: int}>}>  $parts
+     * @param  array<string, mixed>  $brief
+     * @param  list<string>  $memory
+     * @param  list<array<string, mixed>>  $passages
+     */
+    private function withDoubts(string $answer, array $parts, array $brief, array $memory, array $passages, string $question, string $language): string
+    {
+        $calls = array_values(array_unique(array_column(array_filter($passages, static fn (array $p): bool => $p['kind'] === 'call'), 'id')));
+        $languages = $calls === [] ? [] : Transcript::query()->withoutGlobalScopes()->whereIn('capture_session_id', $calls)
+            ->where('kind', TranscriptKind::Final)->distinct()->pluck('language')->map(LanguageChoice::normalize(...))->unique()->values()->all();
+        $spoken = count($languages) === 1 ? $languages[0] : null;
+        $lines = $first = $label = $names = [];
+        foreach ($passages as $p => $passage) {
+            $first[$p] = count($lines);
+            foreach ($passage['blocks'] as $block) {
+                // "[2:05] Ali: ..." without the clock, which nobody said.
+                $line = (string) preg_replace('/^\[[\d:]+\]\s*/u', '', $block);
+                if ($passage['kind'] === 'call' && preg_match('/^([^:]{1,60}): /u', $line, $m) === 1) {
+                    $names[$m[1]] = true;
+                    $line = mb_substr($line, mb_strlen($m[0]));
+                }
+                $lines[] = $line;
+            }
+        }
+        foreach ($passages as $p => $passage) {
+            // "On 12 December you agreed": the day of the call stands in its name.
+            $label[$p] = count($lines);
+            $lines[] = (string) $passage['label'];
+        }
+        $context = count($lines);
+        array_push($lines, ...array_values(array_filter(Arr::flatten($brief), is_string(...))), ...array_merge([], ...array_map(static fn (string $m): array => preg_split('/\R/u', $m) ?: [], $memory)));
+        $sources = [];
+        foreach ($parts as $part) {
+            $from = [];
+            foreach ($part['from'] as $at) {
+                if (isset($first[$at['passage']])) {
+                    array_push($from, ...range($first[$at['passage']] + $at['first'], $first[$at['passage']] + min($at['last'], count($passages[$at['passage']]['blocks']) - 1)));
+                    $from[] = $label[$at['passage']];
+                } elseif ($at['passage'] < 0 && $context < count($lines)) {
+                    array_push($from, ...range($context, count($lines) - 1));
+                }
+            }
+            $sources[] = ['start' => $part['start'], 'end' => $part['end'], 'lines' => $from];
+        }
+
+        return SaidNumbers::of($lines, $spoken, $answer, $language, array_keys($names), $question)->signed($answer, $sources);
     }
 
     /** "Copy for AI": the brief, the memory and the last [$notes] call notes, ready to paste into a chat project. */

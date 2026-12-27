@@ -18,6 +18,7 @@ use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestLinks;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
@@ -73,6 +74,8 @@ const ENVELOPE_INNER_CODES = [
     'conflict', 'invalid_event', 'invalid_signature', 'not_configured', 'service_unavailable', 'wrong_product',
     // The invitation and invite link pages, the transcript's Find and replace, the student offer, a decided payment.
     'invitation_closed', 'link_closed', 'find_empty', 'not_university_email', 'student_email_in_use', 'wrong_kind',
+    // Admin › API Credentials: the key that signs the tickets of captioned calls.
+    'key_change_running',
     // The console's and a request link's own upload script: any other refusal of the framework.
     'upload_refused',
 ];
@@ -482,6 +485,13 @@ function produceError(object $test, string $code): TestResponse
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
 
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
+        case 'keep_nothing':
+            app(InterfaceFlags::class)->set(UnsavedCalls::FLAG, true, 0, [], [], 'everyone');
+            $id = $test->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertCreated()->json('session.id');
+
+            return $test->patchJson("/api/sessions/{$id}", ['title' => 'Kept after all']);
+        case 'session_saved':
+            return $test->deleteJson('/api/sessions/'.$test->makeReadySession($test->device, $test->bytes)->id.'?forever=1');
         default:
             throw new LogicException("No scenario for {$code}.");
     }

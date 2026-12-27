@@ -22,30 +22,30 @@ use desktop_lib::tray::{TrayState, tray_state};
 
 // ---- clock -------------------------------------------------------------------------------------------------------
 
+/// The system's clocks after `seconds` awake, no sleep ever.
+fn awake(seconds: u64) -> Reading {
+    Reading { awake_ns: seconds * 1_000_000_000, asleep_ns: 0 }
+}
+
 #[test]
 fn the_clock_leaves_out_paused_time() {
-    let t0 = Instant::now();
-    let mut clock = RecordingClock::new(t0);
-    clock.pause(t0 + Duration::from_secs(5));
-    clock.resume(t0 + Duration::from_secs(15));
-    assert_eq!(clock.elapsed_ms(t0 + Duration::from_secs(20)), 10_000);
+    let mut clock = RecordingClock::new(awake(0));
+    clock.pause(awake(5));
+    clock.resume(awake(15));
+    assert_eq!(clock.elapsed_ms(awake(20)), 10_000);
 }
 
 #[test]
 fn pausing_twice_or_resuming_twice_changes_nothing() {
-    let t0 = Instant::now();
-    let mut clock = RecordingClock::new(t0);
-    clock.pause(t0 + Duration::from_secs(2));
-    clock.pause(t0 + Duration::from_secs(4));
+    let mut clock = RecordingClock::new(awake(0));
+    clock.pause(awake(2));
+    clock.pause(awake(4));
     assert!(clock.is_paused());
-    assert_eq!(
-        clock.elapsed_ms(t0 + Duration::from_secs(9)),
-        2_000,
-        "time stands still while paused"
-    );
-    clock.resume(t0 + Duration::from_secs(10));
-    clock.resume(t0 + Duration::from_secs(11));
-    assert_eq!(clock.elapsed_ms(t0 + Duration::from_secs(12)), 4_000);
+    assert_eq!(clock.elapsed_ms(awake(9)), 2_000, "time stands still while paused");
+    assert_eq!(clock.paused_ms(awake(10)), 8_000);
+    clock.resume(awake(10));
+    clock.resume(awake(11));
+    assert_eq!((clock.elapsed_ms(awake(12)), clock.paused_ms(awake(12))), (4_000, 0));
 }
 
 // ---- recorder pause ----------------------------------------------------------------------------------------------
@@ -270,6 +270,114 @@ fn a_device_clock_that_stops_in_sleep_loses_nothing() {
     let (output, mic, system) = feed.finish();
     near(output.duration_ms, 6_000, "all of it");
     assert!((0..59).all(|i| sounds_at(&mic, i as f64 * 0.1) && sounds_at(&system, i as f64 * 0.1)), "no hole anywhere");
+}
+
+// ---- the clock beside the file -------------------------------------------------------------------------------------
+
+/// A call on Windows, whose device clock runs through a sleep, with the recording's clock beside its recorder.
+struct Call {
+    feed: Feed,
+    clock: RecordingClock,
+    /// The device's clock, in seconds.
+    at: f64,
+}
+
+impl Call {
+    fn begins() -> Self {
+        let feed = Feed::new(DeviceClock::RunsInSleep);
+        feed.clock.set_awake(1.0);
+        Self { clock: RecordingClock::new(feed.clock.read()), feed, at: 1.0 }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.clock.elapsed_ms(self.feed.clock.read())
+    }
+
+    fn records(&mut self, seconds: f64) {
+        self.feed.run(self.at, self.at + seconds, |_| vec![Channel::Mic, Channel::System]);
+        self.at += seconds;
+    }
+
+    /// Awake with nothing to record.
+    fn waits(&mut self, seconds: f64) {
+        self.at += seconds;
+        self.feed.clock.set_awake(self.at - self.feed.clock.asleep_s());
+    }
+
+    fn sleeps(&mut self, seconds: f64) {
+        self.at += seconds;
+        self.feed.clock.sleep(seconds);
+    }
+
+    fn pauses(&mut self) {
+        self.feed.recorder.mark_resume().unwrap();
+        self.clock.pause(self.feed.clock.read());
+    }
+
+    /// It goes on: how long the pause was.
+    fn resumes(&mut self) -> u64 {
+        let now = self.feed.clock.read();
+        let paused_ms = self.clock.paused_ms(now);
+        self.clock.resume(now);
+        paused_ms
+    }
+
+    /// The clock and the file say the same.
+    fn ends(self, want_ms: i64, why: &str) {
+        near(self.now_ms(), want_ms, &format!("{why}, the clock"));
+        near(self.feed.finish().0.duration_ms, want_ms, &format!("{why}, the file"));
+    }
+}
+
+#[test]
+fn the_clock_and_the_file_agree_without_a_sleep() {
+    let mut call = Call::begins();
+    call.records(3.0);
+    call.pauses();
+    call.waits(5.0);
+    near(call.resumes(), 5_000, "the pause");
+    call.records(3.0);
+    call.ends(6_000, "no sleep at all");
+}
+
+#[test]
+fn the_clock_stands_still_while_the_computer_sleeps_as_the_file_does() {
+    let mut call = Call::begins();
+    call.records(3.0);
+    call.sleeps(60.0);
+    near(call.now_ms(), 3_000, "right after the sleep");
+    call.records(3.0);
+    near(call.now_ms(), 6_000, "one sleep");
+    call.sleeps(7_200.0);
+    call.records(2.0);
+    call.ends(8_000, "two sleeps");
+}
+
+#[test]
+fn a_sleep_inside_a_pause_is_part_of_the_pause() {
+    let mut call = Call::begins();
+    call.records(3.0);
+    call.pauses();
+    call.waits(2.0);
+    call.sleeps(60.0);
+    call.waits(1.0);
+    near(call.now_ms(), 3_000, "paused");
+    near(call.resumes(), 63_000, "the pause, with the sleep in it");
+    call.records(3.0);
+    call.ends(6_000, "a sleep in a pause");
+}
+
+#[test]
+fn a_pause_right_after_a_sleep_begins_where_the_recording_stood() {
+    let mut call = Call::begins();
+    call.records(3.0);
+    call.sleeps(60.0);
+    call.pauses();
+    near(call.now_ms(), 3_000, "paused");
+    call.waits(2.0);
+    near(call.resumes(), 2_000, "the pause, without the sleep before it");
+    call.records(3.0);
+    call.ends(6_000, "a pause after a sleep");
 }
 
 /// The 60-minute soak (Day 5 bug bash): an hour of both channels with a slowly drifting system clock, jitter and a

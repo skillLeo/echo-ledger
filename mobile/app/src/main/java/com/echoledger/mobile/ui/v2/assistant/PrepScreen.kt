@@ -41,6 +41,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.settings.hintLine
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.serialization.json.JsonPrimitive
@@ -236,7 +237,7 @@ private fun Under(page: PrepPage, session: PrepSession, host: PrepHost) {
             value = page.name,
             onValueChange = session::setName,
             label = stringResource(R.string.ca_your_name),
-            supportingText = stringResource(R.string.ca_your_name_hint),
+            supportingText = hintLine(page.name) ?: stringResource(R.string.ca_your_name_hint),
             error = page.errors[PrepSession.NAME],
             modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) session.saveName() }
         )
@@ -338,8 +339,8 @@ private fun MoreOptions(page: PrepPage, session: PrepSession) {
     )
     LanguageHelpRow(p?.languageHelp ?: "off") { session.saveField("language_help", JsonPrimitive(it)) }
     SavedField(stringResource(R.string.ca_field_title), p?.title.orEmpty(), "title", session)
-    SavedField(stringResource(R.string.ca_field_with), p?.counterpart.orEmpty(), "counterpart", session)
-    SavedField(stringResource(R.string.ca_field_company), p?.company.orEmpty(), "company", session)
+    SavedField(stringResource(R.string.ca_field_with), p?.counterpart.orEmpty(), "counterpart", session, name = true)
+    SavedField(stringResource(R.string.ca_field_company), p?.company.orEmpty(), "company", session, name = true)
     SavedField(stringResource(R.string.ca_field_goals), p?.goals.orEmpty(), "goals", session, long = true)
     SavedField(stringResource(R.string.ca_field_done), p?.done.orEmpty(), "done", session, long = true)
     SavedField(stringResource(R.string.ca_field_not_done), p?.notDone.orEmpty(), "not_done", session, long = true)
@@ -347,15 +348,23 @@ private fun MoreOptions(page: PrepPage, session: PrepSession) {
     page.errors[PrepSession.MORE]?.let { Problem(it) }
 }
 
-/** A field of the brief: kept when the person leaves it, when it changed. */
+/** A field of the brief: kept when the person leaves it, when it changed. A [name] is listened for, never its number. */
 @Composable
-private fun SavedField(label: String, saved: String, key: String, session: PrepSession, long: Boolean = false, hint: String? = null) {
+private fun SavedField(
+    label: String,
+    saved: String,
+    key: String,
+    session: PrepSession,
+    long: Boolean = false,
+    hint: String? = null,
+    name: Boolean = false
+) {
     var value by rememberSaveable(key) { mutableStateOf(saved) }
     EchoTextField(
         value = value,
         onValueChange = { value = it.take(MAX_FIELD) },
         label = label,
-        supportingText = hint,
+        supportingText = if (name) hintLine(value) else hint,
         singleLine = !long,
         modifier = Modifier.fillMaxWidth().onFocusChanged {
             if (!it.isFocused &&

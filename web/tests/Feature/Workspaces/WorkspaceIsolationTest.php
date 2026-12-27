@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Madad\People;
 use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Models\AssistPrep;
@@ -197,7 +198,12 @@ it('never shows workspace B in any console resource, page, widget or global sear
         }
         $response = $this->get($page::getUrl());
         // The card payment's thank-you page is not there at all while card payments are off for the person.
-        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        $expected = match (true) {
+            $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) => [404],
+            // People & projects is an unknown address too while it is off (open: PeoplePageTest, FactsStayPrivateTest).
+            $page === People::class && config('madad.open') !== true => [404],
+            default => [200, 403],
+        };
         if (! in_array($response->status(), $expected, true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }

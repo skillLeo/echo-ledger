@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Exceptions\ApiError;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Rules\CertificatePin;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Assist\RelaySecret;
 use App\Services\CredentialVault;
+use App\Services\Madad\CallKeys;
+use App\Services\Madad\EngineKeyCheck;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Stt\GroqPacer;
@@ -27,6 +30,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -48,6 +52,9 @@ class ApiCredentials extends Page
 
     /** @var array<string, mixed>|null */
     public ?array $data = [];
+
+    /** @var array<string, string> what the last test of a provider's key said, until the page is left */
+    public array $tested = [];
 
     public static function canAccess(): bool
     {
@@ -74,6 +81,46 @@ class ApiCredentials extends Page
             ->modalSubmitAction(false)
             ->modalCancelActionLabel('Done')
             ->modalWidth('lg');
+    }
+
+    /** The key of the calls' tickets (CallKeys): made here and never shown, as the relay reads its public half itself. */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('newCallKey')->label('New key for calls')->icon(Heroicon::OutlinedSparkles)->color('gray')
+                ->visible(fn (): bool => config('madad.open') === true)
+                ->requiresConfirmation()
+                ->modalHeading('New key for calls')
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine(app(CallKeys::class)->status().' It signs the tickets that let a call use checks. Making a new one stops no call, and there is nothing to copy.'))
+                ->modalSubmitActionLabel('Make the key')
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    try {
+                        app(CallKeys::class)->rotate((int) auth()->id());
+                    } catch (ApiError $e) {
+                        Notification::make()->title('No new key made')->body($e->getMessage())->warning()->send();
+
+                        return;
+                    }
+                    Notification::make()->title('New key made')->body(app(CallKeys::class)->status())->success()->send();
+                }),
+            // Only while there is an old one: for a key somebody may have.
+            Action::make('endOldCallKey')->label('End the old key now')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                ->visible(fn (): bool => config('madad.open') === true && app(CallKeys::class)->hasPrevious())
+                ->requiresConfirmation()
+                ->modalHeading('End the old key now')
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine('Do this only when somebody may have the old key. Otherwise it ends by itself. Running calls lose their checks for up to 10 minutes; captions and recording go on.'))
+                ->modalSubmitActionLabel('End it now')
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    app(CallKeys::class)->endPrevious();
+                    Notification::make()->title('The old key has ended')->success()->send();
+                }),
+        ];
     }
 
     public function mount(): void
@@ -108,6 +155,22 @@ class ApiCredentials extends Page
         ];
 
         foreach (CredentialVault::FIELDS as $provider => $fields) {
+            $name = match ($provider) {
+                'assemblyai' => 'AssemblyAI (default)',
+                'elevenlabs' => 'ElevenLabs',
+                'soniox' => 'Soniox (optional)',
+                'groq' => 'Groq (Whisper large-v3, for Urdu)',
+                'anthropic' => 'Anthropic (Claude, for Show as: Roman Urdu and English)',
+                'azure' => 'Azure Speech',
+                'whispercpp' => 'whisper.cpp server',
+                'openai' => 'OpenAI (optional)',
+                'gemini' => 'Google Gemini (optional, an Urdu challenger)',
+                'google' => 'Google sign-in (optional)',
+                'turnstile' => 'Turnstile (optional, the web sign-up\'s check against robots)',
+                'moonshot' => 'Moonshot (Kimi, optional, for Call Assistant later)',
+                'assist_relay' => 'Call Assistant relay',
+                'freemius' => 'Freemius (card payments, optional)',
+            };
             $inputs = [];
             foreach ($fields as $key => $label) {
                 $input = TextInput::make("{$provider}__{$key}")
@@ -118,7 +181,10 @@ class ApiCredentials extends Page
                     // Password managers fill saved passwords into password boxes despite new-password; these opt out.
                     ->extraInputAttributes(['data-1p-ignore' => 'true', 'data-lpignore' => 'true', 'data-bwignore' => 'true', 'data-form-type' => 'other'])
                     ->maxLength(4096)
-                    ->helperText(fn (): string => $vault->describe($provider, $key));
+                    ->helperText(fn (): string => $vault->describe($provider, $key).($key === 'api_key' && isset($this->tested[$provider]) ? ' · '.$this->tested[$provider] : ''));
+                if ($key === 'api_key' && EngineKeyCheck::knows($provider)) {
+                    $input->hintAction($this->test($provider, Str::before($name, ' (')));
+                }
                 if (in_array("{$provider}.{$key}", CredentialVault::GENERATABLE, true)) {
                     $input->hintAction(Action::make("generate_{$provider}_{$key}")
                         ->label('Generate')
@@ -142,22 +208,7 @@ class ApiCredentials extends Page
                 }
                 $inputs[] = $input;
             }
-            $section = Section::make(match ($provider) {
-                'assemblyai' => 'AssemblyAI (default)',
-                'elevenlabs' => 'ElevenLabs',
-                'soniox' => 'Soniox (optional)',
-                'groq' => 'Groq (Whisper large-v3, for Urdu)',
-                'anthropic' => 'Anthropic (Claude, for Show as: Roman Urdu and English)',
-                'azure' => 'Azure Speech',
-                'whispercpp' => 'whisper.cpp server',
-                'openai' => 'OpenAI (optional)',
-                'gemini' => 'Google Gemini (optional, an Urdu challenger)',
-                'google' => 'Google sign-in (optional)',
-                'turnstile' => 'Turnstile (optional, the web sign-up\'s check against robots)',
-                'moonshot' => 'Moonshot (Kimi, optional, for Call Assistant later)',
-                'assist_relay' => 'Call Assistant relay',
-                'freemius' => 'Freemius (card payments, optional)',
-            })->columns(2)->collapsible()->schema($inputs);
+            $section = Section::make($name)->columns(2)->collapsible()->schema($inputs);
             if ($provider === 'groq') {
                 $section->description(fn (): ?string => self::groqUse());
             }
@@ -189,6 +240,19 @@ class ApiCredentials extends Page
 
         // "Confirm it's you" before keys change (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
         return $schema->statePath('data')->components([...$sections, ConfirmItsYou::field()]);
+    }
+
+    /** One small request to the company with the saved key: at most EngineKeyCheck::PER_HOUR an hour, whoever asks. */
+    private function test(string $provider, string $name): Action
+    {
+        return Action::make("test_{$provider}")->label('Test')->icon(Heroicon::OutlinedSignal)
+            ->visible(fn (CredentialVault $vault): bool => $vault->has($provider, 'api_key'))
+            ->action(function (EngineKeyCheck $check) use ($provider, $name): void {
+                abort_unless(self::canAccess(), 403);
+                ['state' => $state, 'text' => $text] = $check->checkOwn($provider);
+                $this->tested[$provider] = $text;
+                Notification::make()->title($name)->body($text)->status(['works' => 'success', 'limited' => 'warning', 'no' => 'danger'][$state])->send();
+            });
     }
 
     /**
@@ -287,6 +351,7 @@ class ApiCredentials extends Page
                 continue;
             }
             $vault->put($provider, $key, $value, (int) auth()->id());
+            unset($this->tested[$provider]);
         }
         $saved = count($typed);
         $this->form->fill();

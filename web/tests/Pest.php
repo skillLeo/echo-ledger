@@ -196,3 +196,9 @@ function rowsNow(string $flag, array $rows): array
 {
     return app(InterfaceFlags::class)->forEveryone($flag) ? $rows : [];
 }
+
+/** Turns on the server's care for numbers (flag gt_numbers, App\Services\NumberChecks), which is off until the admin does. */
+function checkNumbers(): void
+{
+    app(InterfaceFlags::class)->set(InterfaceFlags::GT_NUMBERS, true, 0, [], [], 'everyone');
+}

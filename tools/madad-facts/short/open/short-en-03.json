@@ -1,0 +1,17 @@
+{"id": "short-en-03", "order": 275, "source": "call", "recording": "two_channels", "language": "en", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "answer": {"names": ["price", "exact price", "the exact price"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "What does the printer cost?"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "The printer is 1,200 riyals. Sorry, not 1,200 but maybe 1,000 riyals, I have to check with the shop."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "Please check, I need the exact price."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "I'll send you the exact price on Monday."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "Thanks."}
+ ],
+ "facts": [
+  {"id": "send", "topic": "answer", "kind": "promise", "value": {"kind": "weekday", "value": "monday"}, "status": "said", "n": 4, "quote": "I'll send you the exact price on Monday", "topic_ok": ["printer"]},
+  {"id": "check", "topic": "answer", "kind": "promise", "value": null, "status": "said", "n": 2, "quote": "I have to check with the shop", "topic_ok": ["printer"], "optional": true}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 2, "quote": "1,200 riyals", "why": "He takes it back."},
+  {"id": "t2", "reason": "maybe", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "n": 2, "quote": "1,000 riyals", "why": "Only maybe."}
+ ]
+}

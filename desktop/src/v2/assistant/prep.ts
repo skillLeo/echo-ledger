@@ -254,6 +254,8 @@ export function refusalWords(e: unknown, limits: PrepLimits | null = null, planN
     }
     case "storage_full":
       return t("Your storage is full.");
+    case "turned_off":
+      return t("Get ready is paused for now. Your recordings are safe: try again later.");
     case "voice_not_set_up":
       return t("Voice notes are not set up on the server yet.");
     case "prep_not_set_up":
@@ -284,6 +286,7 @@ export function itemErrorWords(code: string | null): string {
     case "limit_reached":
       return t("Your plan's limit is reached.");
     case "budget_exhausted":
+    case "turned_off":
       return refusalWords({ code });
     default:
       return refusalWords({ code: "file_unreadable" });

@@ -2,24 +2,27 @@
 // recording and the style page (size, lines, position, width, hiding, background, compact, the speakers' colours),
 // each change saved at once, with the caption drawn as the captions window draws it.
 import { useId } from "react";
-import type { CaptionStyle, Corner, Settings } from "../../../lib/ipc";
-import { setting } from "../../../lib/settingsRegistry";
+import type { CallWindowOpens, CaptionStyle, Corner, Settings } from "../../../lib/ipc";
+import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { COLOUR_PRESETS, CaptionPreview, captionsShareLine } from "../../../views/main/CaptureSettings";
 import { usePrivacyMode } from "../../../components/ShareVisibility";
 import { ListRow } from "../../components";
 import { Group, LinkSetting, ResetDefaults, SegmentedSetting, SelectSetting, SliderSetting, SwitchSetting, type Patch } from "./rows";
 import { t } from "../../../i18n";
 
-export function CaptionsPageV2({ settings, patch, onStyle }: { settings: Settings; patch: Patch; onStyle: () => void }) {
+export function CaptionsPageV2({ settings, patch, onStyle, available }: { settings: Settings; patch: Patch; onStyle: () => void; available: (entry: SettingEntry) => boolean }) {
   const privacyMode = usePrivacyMode();
+  const callWindow = available(setting("captions.call_window"));
   return (
     <>
       <CaptionPreview style={settings.captionStyle} lines={settings.captionLines} />
       <Group footer={<><p>{t(captionsShareLine(privacyMode))}</p><p>{t("You can also right-click the captions while recording to change their style.")}</p></>}>
         <SwitchSetting id="captions.enabled" on={settings.captionsOnRecord} onChange={(v) => void patch({ captionsOnRecord: v })} />
+        {/* An app from before this choice has none: its window opens for every call. */}
+        {callWindow && <SelectSetting<CallWindowOpens> id="captions.call_window" value={settings.callWindowOpens ?? "always"} onChange={(v) => void patch({ callWindowOpens: v })} />}
         <LinkSetting id="captions.style" onOpen={onStyle} />
       </Group>
-      <ResetDefaults page={t("Captions")} onReset={() => void patch({ captionsOnRecord: true })} />
+      <ResetDefaults page={t("Captions")} onReset={() => void patch({ captionsOnRecord: true, ...(callWindow && { callWindowOpens: "always" }) })} />
     </>
   );
 }

@@ -906,7 +906,8 @@ complain:
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
   An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
   with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
-- **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
+- **Export my data** makes a ZIP of everything the person owns, the finished runs of **Compare engines** on their
+  recordings included. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
 ## 7. The server's scheduled commands
@@ -939,6 +940,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
+- `php artisan calls:alarm` every hour at :25: emails the super admins when more than 2 of 100 lines of a language that
+  were sent to be translated got no translation, or when a clear fact was wrong and had no mark. It looks at this week and
+  the one before, says the same thing again after a day at the earliest, and switches nothing off. The numbers are under
+  **Usage → Calls: how well we hear**.
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical
@@ -1155,7 +1160,7 @@ gets only the kind of error.
 | Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
-| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
+| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views`, and `madad-reading` while Madad is open (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
 ## 7f. After a release: the downloads check (since 2.3)

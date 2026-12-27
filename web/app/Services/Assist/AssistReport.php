@@ -13,8 +13,14 @@ use App\Models\Client;
 use App\Models\ClientMemoryItem;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\Http\Pricing;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
+use App\Services\Views\SaidNumbers;
+use App\Stt\LanguageChoice;
+use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +77,7 @@ final class AssistReport
         // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
         $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
+        $sign = NumberChecks::on() ? self::signer($turns) : static fn (string $text): string => $text;
 
         return [
             'version' => self::VERSION,
@@ -83,7 +90,8 @@ final class AssistReport
             'seconds' => $session->seconds(),
             'turns' => $turns->count(),
             'ai' => $ai,
-            'summary' => $words['summary'] !== '' ? $words['summary'] : $session->summary,
+            // The summary written during the call stands in for one that is missing: it is checked like it.
+            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : $sign($session->summary)),
             'summary_translation' => $words['summary_translation'],
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
@@ -92,6 +100,8 @@ final class AssistReport
             'action_items' => $words['action_items'],
             'memory_added' => $memory,
             'follow_up_email' => $words['follow_up_email'],
+            // Only when nothing of the email was left: what it said.
+            ...array_filter(['email_left_out' => $words['email_left_out'] ?? []]),
             // Since V23-30: the follow-up message, the questions to practice again and what came up from the prep.
             'follow_up' => FollowUpDraft::wanted($prep instanceof AssistPrep ? $prep : null, $session->practice) ? $words['follow_up'] : null,
             'practice_again' => self::practiceAgain($qa, $session->practice || ($prep instanceof AssistPrep && $prep->meeting_type === 'interview')),
@@ -100,8 +110,8 @@ final class AssistReport
                 ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
                     $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
                 : null,
-            'facts' => $session->facts ?? [],
-            'running_summary' => $session->summary,
+            'facts' => array_map(fn (mixed $fact): mixed => is_string($fact) ? $sign($fact) : $fact, $session->facts ?? []),
+            'running_summary' => $session->summary === null ? null : $sign($session->summary),
             // Since L1: every suggestion shown and what was done with it.
             'suggestions' => $suggestions->filter(fn (AssistSuggestion $s): bool => $s->text !== null)
                 ->map(fn (AssistSuggestion $s): array => [
@@ -267,6 +277,10 @@ final class AssistReport
         if (AiPause::on()) {
             return self::without('skipped', 'budget', $runs, $previous);
         }
+        // The AI answers nothing for now: MakeAssistReportJob asks again later.
+        if (AiRest::on()) {
+            return self::without('skipped', AiRest::REASON, $runs, $previous);
+        }
         $input = $this->input($session, $prep, $turns, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
         // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
@@ -284,6 +298,10 @@ final class AssistReport
         }
         try {
             $answer = $this->ai->write($input);
+        } catch (AiResting) {
+            $this->budget->release($reservation);
+
+            return self::without('skipped', AiRest::REASON, $runs, $previous);
         } catch (AssistReportFailed $e) {
             if ($e->usage !== null || $e->unknownCost) {
                 // Billed (a refusal, an answer that is not the report), or sent with no answer back (its worst case,
@@ -306,7 +324,91 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input), true];
+        $words = self::clean($answer['data'], $qa, $prep, $session->practice, $input);
+
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words, true];
+    }
+
+    /**
+     * The model's part with "(verify)" behind each sentence that has a number, price, date or time nobody said in the
+     * call. The email goes to somebody else: there such a sentence is left out, and `left_out` says which.
+     *
+     * @param  array<string, mixed>  $words
+     * @param  Collection<int, AssistTurn>  $turns
+     * @param  array<string, mixed>  $input  what the model read
+     * @return array<string, mixed>
+     */
+    private static function withDoubts(array $words, Collection $turns, array $input): array
+    {
+        $said = array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all());
+        $spoken = self::spoken($turns->all());
+        $meeting = array_filter((array) ($input['meeting'] ?? []), 'is_string');
+        $hints = array_filter(array_column((array) ($input['questions'] ?? []), 'hint'), 'is_string');
+        $known = [...$said, ...array_values(array_map('strval', (array) ($input['facts'] ?? []))), ...array_values($meeting), ...array_values($hints)];
+        // One reader for all texts of a language: each line of the call is read once.
+        $readers = [];
+        $of = function (string $text, bool $prepared = false, bool $advice = false) use (&$readers, $said, $known, $spoken): SaidNumbers {
+            $reader = SaidNumbers::of([], $spoken, $text);
+
+            return $readers[$reader->written.($prepared ? '+' : '').($advice ? '?' : '')]
+                ??= SaidNumbers::of($prepared ? $known : $said, $spoken, $text, names: ['Me', 'Them'], advice: $advice);
+        };
+        $sign = fn (string $text, bool $prepared = false, bool $advice = false): string => $text === '' ? '' : $of($text, $prepared, $advice)->signed($text);
+
+        $words['summary'] = $sign($words['summary']);
+        if ($words['summary_translation'] !== null) {
+            $words['summary_translation']['text'] = $sign($words['summary_translation']['text']);
+        }
+        $words['promises'] = array_map($sign, $words['promises']);
+        $words['action_items'] = array_map($sign, $words['action_items']);
+        // What is right, and a better answer, may come from what the person prepared.
+        $words['mistakes'] = array_map(fn (array $m): array => ['said' => $sign($m['said']), 'fact' => $sign($m['fact'], true)], $words['mistakes']);
+        $words['qa'] = array_map(fn (array $v): array => [...$v, 'better_answer' => $sign($v['better_answer'], prepared: true, advice: true)], $words['qa']);
+        if ($words['follow_up_email'] !== null) {
+            $reader = $of($words['follow_up_email']['body']);
+            [$subject, $body] = [$reader->without($words['follow_up_email']['subject']), $reader->without($words['follow_up_email']['body'])];
+            $left = [...$subject['left_out'], ...$body['left_out']];
+            if (preg_match('/\p{L}/u', $body['text']) === 1) {
+                $words['follow_up_email'] = [
+                    'subject' => $subject['text'] !== '' || $subject['left_out'] === [] ? $subject['text'] : 'Following up on our call',
+                    'body' => $body['text'],
+                    ...array_filter(['left_out' => $left]),
+                ];
+            } else {
+                [$words['follow_up_email'], $words['email_left_out']] = [null, $left];
+            }
+        }
+
+        return $words;
+    }
+
+    /**
+     * Puts the sign into a text about the call. One reader for each language: each line of the call is read once.
+     *
+     * @param  Collection<int, AssistTurn>  $turns
+     * @return Closure(string): string
+     */
+    private static function signer(Collection $turns): Closure
+    {
+        $said = array_values($turns->map(fn (AssistTurn $t): string => $t->text)->all());
+        $spoken = self::spoken($turns->all());
+        $readers = [];
+
+        return function (string $text) use ($said, $spoken, &$readers): string {
+            return ($readers[SaidNumbers::of([], $spoken, $text)->written] ??= SaidNumbers::of($said, $spoken, $text, names: ['Me', 'Them']))->signed($text);
+        };
+    }
+
+    /**
+     * The language of the call, when all of it is in one.
+     *
+     * @param  array<int, AssistTurn>  $turns
+     */
+    public static function spoken(array $turns): ?string
+    {
+        $all = array_values(array_unique(array_filter(array_map(fn (AssistTurn $t): ?string => LanguageChoice::normalize($t->language), $turns))));
+
+        return count($all) === 1 ? $all[0] : null;
     }
 
     /**
@@ -535,7 +637,7 @@ final class AssistReport
             'summary' => (string) ($report['summary'] ?? ''), 'summary_translation' => $report['summary_translation'] ?? null, 'qa' => $qa,
             'mistakes' => (array) ($report['mistakes'] ?? []), 'promises' => (array) ($report['promises'] ?? []),
             'grammar' => (array) ($report['coaching']['grammar'] ?? []), 'action_items' => (array) ($report['action_items'] ?? []),
-            'follow_up_email' => $report['follow_up_email'] ?? null,
+            'follow_up_email' => $report['follow_up_email'] ?? null, 'email_left_out' => (array) ($report['email_left_out'] ?? []),
             'follow_up' => $report['follow_up'] ?? null,
         ];
     }
@@ -570,7 +672,8 @@ final class AssistReport
                     'workspace_id' => $session->workspace_id,
                     'client_id' => $project->id,
                     'kind' => 'decision',
-                    'text' => mb_substr('My action: '.$item, 0, 500),
+                    // The sign to check stays with it, always in the same letters: the project's memory reads it.
+                    'text' => mb_substr('My action: '.str_replace(SaidNumbers::VERIFY_URDU, SaidNumbers::VERIFY, $item), 0, 500),
                     'happened_on' => $day,
                     // The recording made with it, when there is one, is the call the line cites.
                     'source_type' => $session->capture_session_id !== null ? 'call' : 'user',

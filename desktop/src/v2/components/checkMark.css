@@ -1,0 +1,10 @@
+/* "Check amount" on a translated line (GT-02). Design values only (tokens.css). */
+.el-doubt {
+  text-decoration: underline solid; text-decoration-color: var(--el-role-warning-default);
+  text-decoration-thickness: var(--el-space-2); text-underline-offset: var(--el-space-4);
+}
+/* One block: a mark that does not fit goes to the next line whole. */
+.el-doubt-note { display: inline-block; max-inline-size: 100%; margin-inline-start: 0; color: var(--el-role-warning-default); font-weight: var(--el-text-label-weight); }
+/* The original's words in the letters of their language, whatever the line's is. */
+.el-root .el-doubt-note__heard:lang(ur) { font-family: var(--el-text-urdu-body-font); font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+.el-root .el-doubt-note__heard:lang(ar) { font-family: var(--el-text-arabic-body-font); font-size: var(--el-text-arabic-caption-size); line-height: var(--el-text-arabic-caption-line); }

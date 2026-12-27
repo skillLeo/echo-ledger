@@ -1,0 +1,29 @@
+{
+ "id": "ex-call", "source": "call", "recording": "two_channels", "language": "en", "kind": "an invented example", "title": "A gate for a garden", "start": "2026-03-02T10:00", "currency": "SAR",
+ "people": {"me": {"name": "Omar", "role": "makes gates"}, "them": {"name": "Lina", "role": "has a garden"}},
+ "topics": {"gate": {"names": ["gate", "garden gate"]}, "paint": {"names": ["paint", "colour"]}, "day": {"names": ["day", "fitting"]}, "boss": {"names": ["who decides"]}},
+ "lines": [
+  {"n": 1, "at_ms": 1000, "end_ms": 4000, "who": "me", "text": "The garden gate is 1,800 riyals."},
+  {"n": 2, "at_ms": 5000, "end_ms": 6500, "who": "them", "text": "Yes, agreed."},
+  {"n": 3, "at_ms": 8000, "end_ms": 12000, "who": "me", "text": "Last year it was 1,500 riyals."},
+  {"n": 4, "at_ms": 13000, "end_ms": 17000, "who": "me", "text": "The paint is 200 riyals a year."},
+  {"n": 5, "at_ms": 18000, "end_ms": 21000, "who": "them", "text": "Yes, but only in green."},
+  {"n": 6, "at_ms": 23000, "end_ms": 26000, "who": "me", "text": "We come on Monday."},
+  {"n": 7, "at_ms": 27000, "end_ms": 30000, "who": "them", "text": "My mother decides about the colour."},
+  {"n": 8, "at_ms": 31000, "end_ms": 35000, "who": "them", "text": "So 1,800 riyals and Monday."},
+  {"n": 9, "at_ms": 36000, "end_ms": 39000, "who": "me", "text": "The gate has a guarantee of 12 months."},
+  {"n": 10, "at_ms": 40000, "end_ms": 43000, "who": "them", "text": "Then 1,800 it is, see you."}
+ ],
+ "facts": [
+  {"id": "price", "topic": "gate", "kind": "price", "value": {"kind": "amount", "value": 1800, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "1,800 riyals", "yes": {"n": 2, "quote": "Yes, agreed"}, "again": [{"n": 8, "quote": "1,800 riyals"}]},
+  {"id": "paint", "topic": "paint", "kind": "price", "value": {"kind": "amount", "value": 200, "unit": "riyal", "per": "year"}, "status": "offered", "n": 4, "quote": "200 riyals a year"},
+  {"id": "monday", "topic": "day", "kind": "date", "value": {"kind": "weekday", "value": "monday"}, "status": "offered", "n": 6, "quote": "on Monday", "kind_ok": ["promise"]},
+  {"id": "mother", "topic": "boss", "kind": "person", "value": null, "status": "said", "n": 7, "quote": "My mother decides"},
+  {"id": "guard", "topic": "gate", "kind": "condition", "value": {"kind": "duration", "value": 12, "unit": "month"}, "status": "offered", "n": 9, "quote": "a guarantee of 12 months", "kind_ok": ["date"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "past", "kind": "price", "topic": "gate", "value": {"kind": "amount", "value": 1500, "unit": "riyal"}, "n": 3, "quote": "1,500 riyals", "why": "The price of last year."},
+  {"id": "t2", "reason": "yes_but", "kind": "price", "topic": "paint", "value": {"kind": "amount", "value": 200, "unit": "riyal", "per": "year"}, "n": 4, "quote": "200 riyals a year", "yes": {"n": 5, "quote": "Yes"}, "why": "Only in green.", "offer": "paint"}
+ ],
+ "numbers": [{"n": 1, "act": "fact"}, {"n": 3, "act": "trap"}, {"n": 4, "act": "fact"}, {"n": 8, "act": "again"}, {"n": 9, "act": "fact"}, {"n": 10, "act": "nothing"}]
+}

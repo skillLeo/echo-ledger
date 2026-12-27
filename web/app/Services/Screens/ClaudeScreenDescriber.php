@@ -6,6 +6,7 @@ namespace App\Services\Screens;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
@@ -106,7 +107,7 @@ class ClaudeScreenDescriber implements ScreenDescriber
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 
     /** @return array<string, mixed> */

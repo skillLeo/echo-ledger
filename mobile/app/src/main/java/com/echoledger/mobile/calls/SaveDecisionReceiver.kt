@@ -241,6 +241,7 @@ object Decisions {
         keepNotification: Boolean = false
     ): LocalRecording? {
         val graph = (context.applicationContext as EchoLedgerApp).graph
+        com.echoledger.mobile.recording.RecordingService.deleted(recordingId)
         if (!keepNotification) Notifications.cancelDecision(context, recordingId)
         DecisionTimeoutWorker.cancel(context, recordingId)
         UploadWorker.cancel(context, recordingId)

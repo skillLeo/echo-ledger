@@ -3,7 +3,10 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cw (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cz (2026-12-27; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cz (proposed 2026-12-27, accepted when merged; built on 2.0.0-cy; see "Usage and monthly limit"; docs/API_ASSIST.md 1.10.12): while the AI provider takes no request of the server's account, one request finds out, then nothing is sent for 5 minutes, then one request tries again. Meanwhile client workspace AI, views, Ask about a call and Get ready answer `403 turned_off` with `reason: "resting"` and a `message` that says what is paused and that the recording is safe; a view, a note, a brief or a PDF of a project that was already on its way fails with the same sentence as its `error`. A Live Assist or Practice session still starts: the second provider may answer. Recording, uploads, transcripts, live captions, dictation and Live Translate go on. No new code and no new field to read: an app that shows a `403 turned_off` message as it comes is right already.
+2.0.0-cy (proposed 2026-12-26, accepted when merged; built on 2.0.0-cx; see "`POST /api/sessions`", "`GET /api/transcripts/{id}/views`", "`GET /api/sessions/{id}/notes`" and the error table): what Madad added, written down in one place. **A call read without saving:** `POST /api/sessions` takes `keep: "nothing"` while the interface flag `gt_read_only` is on for the person; whatever would keep something of such a call answers `409 keep_nothing`. **Numbers that differ:** the views and the notes gain `check`, the amounts, dates and times that are not what was said. **Translated captions:** the paid feature `call_translate`, on for Pro, Business and the trial and off for Free, listed only while `gt_captions` is on. Additions only: an app that sends no `keep` and reads no `check` needs no change.
+2.0.0-cx (proposed 2026-12-25, accepted when merged; built on 2.0.0-cw; see "`POST /api/clients/{id}/files`"): a project takes Excel files (.xlsx) and photos of papers (JPEG, PNG, WebP) too. An Excel file is read by the server's own code, sheet by sheet, and costs nothing; the words on a photo are read once, like a PDF's. What cannot be read is refused with what to do: an old .xls, a file with a password, a picture with too many pixels, a sound (import it as a recording). Additions only: no field, no code and no status is new. **Clients:** offer the new types in the file picker, and send a dropped voice note to the import with the project chosen.
 2.0.0-cw (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv; see "Your own transcription key" and "Usage and monthly limit"): Free is "120 minutes a month, then your own Groq key". On the free plan with transcription on EchoLedger, a final transcript that the month's minutes do not hold any more runs on the person's own Groq key when one is saved, bills nothing and counts no minutes; without a key it fails with `budget_exceeded`, as before. A paid plan never turns to the key. `plan.own_key_after_minutes` in `GET /api/me/entitlements` says whether the person's plan works so; the estimates of `POST /api/sessions/transcribe-estimate` and `transcribe_estimate` give 0 minutes for a recording the key takes. Clients need no change.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
@@ -177,8 +180,8 @@ Every addition below is marked **(since v1.1)**.
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker); since 2.0.0-ck, from Soniox's cutoff (`2027-01-14T10:00:00Z`), `live-translate/token` for an app that does not list `soniox_rt_header`: "Live Translate needs the latest version of the app." | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
-| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai` | Show the message; try again later, not in a loop |
-| 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
+| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai`; with Madad also `call_checks` and, for a call read without saving, `read_only`. Since 2.0.0-cz also, with `reason: "resting"` and no `feature`, while the AI provider takes no request of the server's account: client workspace AI, views, and Live Assist (docs/API_ASSIST.md 1.10.12) | Show the message; try again later, not in a loop |
+| 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`; since 2.0.0-cy also `call_translate`) | Hide the feature; show the message once |
 | 403 | `seat_limit_reached` | Since v1.5: an invitation would pass the plan's seats | Show the message |
 | 404 | `not_found` | Unknown route | Permanent |
 | 404 | `session_not_found` | Session unknown, deleted, or (finish, stt/token) not created by this device | finish: create a new session with a new `client_ref`; delete: treat as done |
@@ -217,6 +220,8 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `cannot_retranscribe` | `sessions/{id}/retranscribe`: the recording's audio is not on the server (not uploaded yet, or erased; since v1.2) | Retry once the upload has finished |
 | 409 | `ai_unavailable` | Since v1.4: client notes, brief or Ask without an Anthropic key in API Credentials | Show the message; retry after the key is added |
 | 409 | `no_client` | Since v1.4: `POST sessions/{id}/notes` for a recording not filed under a project | File it under a project first |
+| 409 | `keep_nothing` | Since 2.0.0-cy: the call is only read and nothing of it is kept, so nothing can be added to it, sent, shared or read later; also a create or an upload with the `client_ref` of such a call, up to 30 days after it | Throw away what was meant for it; do not retry |
+| 409 | `session_saved` | Since 2.0.0-cy: `DELETE sessions/{id}?forever=1` for a recording that is saved already | Say that it is deleted from the Library |
 | 409 | `ask_in_progress` | Since 2.0.0-bg: the same question (or `Idempotency-Key`) from the same person is still being answered | Wait a moment, then send it again with the same key |
 | 409 | `no_transcript` | Since 2.0.0-o: `POST sessions/{id}/ask` for a recording with no finished transcript, or `POST /api/ask` when none of the person's recordings has one | Say there is nothing to ask about yet; ask again once a transcript is ready |
 | 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended; since 2.0.0-cc also a submission part's restore after its 7 days; since 2.0.0-ce a list's restore after its minute | Permanent: the recording, part or list is gone |
@@ -432,7 +437,8 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
   while `export_proof` is on, checked whenever sent) → `202 {"id": "01JF…", "status": "making"}`; `GET
   /api/account/export/{id}` → `{"id", "status": "making" | "ready" | "failed", "url": "…" | null, "expires_at"}`:
   one ZIP with every recording's audio, transcripts (all views made, and `…-history.json` with every version of an
-  edited one), screens, project files and notes, each project's `contacts.json`, `words.json` and `filing-rules.json`
+  edited one), finished runs of Compare engines (`comparison-<engine>-<model>-….txt` and `.json`), screens, project
+  files and notes, each project's `contacts.json`, `words.json` and `filing-rules.json`
   (only what has something in it), and a `manifest.json` (with each recording's labels, bookmarks and whether it is
   pinned); since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
   lines, suggestions, facts, summary, report and usage, from every workspace), and since 2.0.0-p a `library.json` with
@@ -559,7 +565,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   `student_offer` (see "Free trial and student offer (since 2.0.0-aq)").
 - Feature keys: free — `record`, `organise`, `search`, `share_links`, `export`, `ready_check`; paid —
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
-  `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`.
+  `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`; since 2.0.0-cy
+  `call_translate` (Translated captions: Pro, Business and the trial), listed only while the interface flag `gt_captions` is on.
 - Errors: `403 feature_not_in_plan` with `"feature"` and `"lowest_plan"` (the badge the app shows); `403
   limit_reached` with `"limit"` (a key above), replacing `budget_exceeded`, `storage_limit_reached` and
   `device_limit_reached` (still sent to apps older than v1.6 by their old codes).
@@ -1646,6 +1653,15 @@ have no recordings; they become tombstones like any delete. Sessions in status `
 ### `POST /api/sessions` — `sessions:write`
 Idempotent on `(device, client_ref)`: repeating the call returns `200` with the existing session.
 
+**A call read without saving (since 2.0.0-cy)**: with `keep: "nothing"`, `client_ref` and, if known, `language`, while the interface
+flag `gt_read_only` is on for the person. `201` (`200` for a repeat) with `{"session": {"id", "client_ref", "keep": "nothing", "status":
+"recording", "language", "started_at"}, "recordings": [], "required_artifacts": []}`. It is no recording: it is in no list, search or
+export, and it ends with `DELETE /api/sessions/{id}`, or by itself 4 hours after its start. Every other field of a create (`title`,
+`caller`, `client_id`, `artifacts`, `markers`, …) is `422 validation_failed`. `403 turned_off` with `feature: "read_only"` while the flag
+is off, `409 session_active` while the Call Assistant runs on this device (it keeps what it hears), `409 keep_nothing` for a call that
+has ended already. **Clients** check `session.keep == "nothing"` in the answer: an older server ignores the field and opens a normal
+recording, which the app then deletes. An app never turns such a call into a recording by itself.
+
 **One-shot create (v1, still valid)** — with `artifacts` (1–3), status `uploading`:
 ```json
 // request
@@ -2516,7 +2532,7 @@ need `label`, `delete` makes tombstones exactly like `DELETE /api/sessions/{id}`
 `{"ids": [...], "format": "txt|md|srt|vtt|json|docx|html"}` (`html` since 2.0.0-h, as `GET /api/transcripts/{id}/export` has it) → `200 application/zip` with one file per finished final
 transcript (names as in `GET /api/transcripts/{id}/export`, numbered when two match) and the header
 `X-Export-Count`. Recordings without a finished transcript are skipped; when none has one, `409 nothing_to_export`.
-Since v1.4 an optional `"view"` (roman | english | urdu) exports each transcript in that Show as view when it is
+Since v1.4 an optional `"view"` (roman | english | urdu; `arabic` since Madad, where made) exports each transcript in that Show as view when it is
 ready (the others keep their own words), with the same unsure-word markers.
 
 ### `POST /api/clients` — `sessions:write` (since v1.1)
@@ -3035,7 +3051,7 @@ unless a share link of the recording allows downloads.
 - Labels everywhere (pack, ZIP, text, connector): `Screen N at t — description`, or `Screen N at t` without one.
 
 ### Meeting pack (since v1.5)
-- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|original&include_audio=0|1` — `library:read`:
+- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|arabic|original&include_audio=0|1` — `library:read`:
   - `html`: one self-contained page, ready to print: a title page (title, date, length, people, project), then the
     transcript in the view, each screen placed at its moment with the label "[Screen 7 at 14:32]" (images embedded,
     print CSS, Urdu in Noto Nastaliq right to left). The apps make the **PDF** from it the way transcript PDFs are
@@ -3156,6 +3172,17 @@ effective names). With
 the session's speaker names applied. `md` and `json` include the bookmarks; `docx` marks Urdu and other
 right-to-left lines as right-to-left; `html` is a print-ready page: the apps and browsers save it as PDF, which keeps
 Urdu and Hindi shaping right. `409 transcript_not_ready` until the transcript is `completed`.
+
+With `view` = `english` or `urdu`, a translated line whose number, amount, percent, date or time still differs from what
+was said (the view's `check`) carries a mark behind it, with the original's words: `[Check amount: …]`, `[Check number: …]`
+(a plain number or a code), `[Check date: …]` (a month alone too) or `[Check time: …]`; without the original's words when the translation
+added a number. `html` also underlines the number.
+`json` leaves the line's `text` as it is and adds `check` to it: `[{"kind", "heard", "shown", "at"}]`, with `kind` =
+`amount` | `number` | `percent` | `duration` | `code` | `date` | `month` | `time`, `heard` the original's words (`null`
+when the translation added a number), `shown` the translation's (`null` when it left the number out), and `at` = `[start, end)` in
+UTF-16 units of `text`, or `null`. The marks are in English, as the rest of the file. The meeting pack, the shared page
+and the WhatsApp text carry the same mark; `ai_zip` and `ai_pdf` hold the original words, so they have none. A line with
+nothing to check has no `check`, and a file without such a line is byte for byte what it was before.
 
 #### For AI, with screens: `format=ai_zip` | `ai_pdf` (since 2.1, AIX-01)
 The transcript and the recording's screen moments as one package an AI tool can read without guessing which picture
@@ -3452,7 +3479,12 @@ the transcript: `roman` (Roman Urdu), `english` and `urdu` (translations).
 (not finished), `none`, `making`, `ready` or `failed` (with `error`); `available` lists the views this transcript can
 have (`roman`, `urdu` and `english` for Urdu, `urdu` for English, `english` and `urdu` for Arabic, `english` for the
 other languages; as made since v1.3);
-when ready, each available view is a list aligned with the segments (`null` for an empty line); `default` is the view
+when ready, each available view is a list aligned with the segments (`null` for an empty line); since 2.0.0-cy `check` is an object,
+view → line index → a list of `{"kind","heard","shown","at"}`: the numbers, amounts, percents, dates, months and times of that line that
+still differ from the original's after the second try (`{}` when there is nothing to check; the translation is kept). `kind` is `amount`,
+`percent`, `number`, `duration`, `time`, `date`, `month` or `code`; `heard` the original's words (`null` when the translation added it);
+`shown` the translation's words and `at` their place `[start, end)` in that line, in UTF-16 units (both `null` when it left them out).
+Apps mark the line "Check amount" with `heard` beside it; `default` is the view
 the apps open it in (console setting, `original` unless that view is available). An edit to the transcript makes the
 views stale (`none`) until they are made again. Every transcript carries `views: {"available", "status", "default"}`.
 Since 2.0.0-n (U19): `making` also while the default view is about to be made: for 20 minutes after the transcript is
@@ -3464,6 +3496,20 @@ starts it again. Apps show "Converting to Roman Urdu… 60%" (with a spinner) wh
 and "Couldn't convert to Roman Urdu · Try again" on `failed`. Copies (Copy text, with timestamps, Copy for AI, WhatsApp
 text) use the default view once it is `ready` and the original words before; Copy for AI's header then says
 `Language: Roman Urdu`.
+**Arabic view (Madad; proposed, the contract revision is given at merge).** While the interface flag `gt_captions` is on
+for the person whose recording it is, English and Urdu calls get one more view, `arabic`: a translation into Modern
+Standard Arabic, as Gulf business email is written, last in `available` (`urdu`, `arabic` for English; `roman`, `urdu`,
+`english`, `arabic` for Urdu). The state gains the key `arabic` (a list aligned with the segments when ready, else
+`null`), `progress` gains its entry while `making`, and Copy for AI's header says `Language: Arabic`. Views made before
+it was offered keep what they had: `available` then lists `arabic` only once the views are made again (an edit). A line
+whose Arabic is written in Urdu letters (ی ک ہ ۃ ے ٹ ڈ ڑ ں ھ), or has no Arabic letter for three words or more, is asked
+once more and then keeps its original words (`kept`); its amounts, dates and times are checked like the other views' (`check`).
+Export (`view=arabic`), share links (`view: "arabic"`), the meeting
+pack and `get_recording` take it; Word marks its lines Arabic and right to left, and the HTML export, the share page and
+the meeting pack set them in Naskh (Noto Naskh Arabic), never in the Urdu Nastaliq. Its words are searchable like the
+other views'. While the flag is off nothing changes: no `arabic` in `available`, `null` for `arabic`, and the AI is asked
+for the same three views as before. Apps: show it as "العربية" (its own name, as اردو), its lines with `lang="ar"`, right
+to left, in Naskh; an app that does not know the key leaves it out.
 
 ### `POST /api/transcripts/{id}/views` — `sessions:write` (since v1.2)
 Starts making the views on the queue: `202` with the state (`making`), or `200` when they are ready.
@@ -3476,7 +3522,7 @@ They start again next month; the transcript is here in its own words."); a trans
 edit the views are made once the transcript has not changed for 2 minutes (Wait after an edit, 0 to 600 seconds), so a
 run of edits makes them once; the state reads `making` meanwhile, and a `POST` makes them at once. Each run's usage row
 is written before each request at its worst case and set right after it, so a run stopped at its time limit is counted. `GET /api/transcripts/{id}/export`
-takes `view=roman|english|urdu` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
+takes `view=roman|english|urdu|arabic` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
 takes `view` (share links have `view`): the page opens in that view once it is made, with a label, and in the original
 words until then.
 
@@ -3489,6 +3535,9 @@ first; the provider's text stays restorable (`POST /api/transcripts/{id}/restore
 calendar entry) names the far side after them: the session starts with `speaker_names.Client` = the caller's name,
 unless a name was already given. Double-check (`accuracy.double_check_clients`, on by default) also runs for every
 recording filed under a client when the general switch is off.
+No number is ever suggested to a speech engine: of "Studio 54" or "Omar 0500000000" it gets `Studio` and `Omar`, and "5,000"
+or "10Pearls" is not sent at all. The words stay stored as they were typed. After an edit no word with a number is
+offered for the vocabulary, and no rule (`learn`) that changes one: "covid 19" → "COVID-19" is offered, "4,000" → "5,000" is not.
 
 ### `GET /api/vocabulary?client_id=` — `library:read` (since v1.1)
 `200 {"keyterms": [...], "replacements": [{"from","to","match_case","whole_word"}], "client": {"id","keyterms","replacements"} | null}`.
@@ -3530,6 +3579,10 @@ The disk fields are `null` when the server cannot read them.
 job still running for it is cancelled and its provider-side copy deleted, retried by `stt:reconcile` until the
 provider accepts **(since v1.1)**. Any device of the owner may delete. A repeated delete is
 `404 session_not_found`: clients treat it as done.
+
+With `forever=1` a recording that is still open, of which nothing was saved yet, goes for good, past the undo bin: the
+person chose to keep nothing after the call had started. One that was saved answers `409 session_saved`: say that it is
+deleted from the Library. A call read without saving ends here and is gone, with or without `forever`.
 
 ### `GET /api/recordings/{id}/audio?expires=…&signature=…` — temporary signed URL (no bearer)
 Decrypted audio, `Content-Type` = stored MIME, HTTP Range supported, `Cache-Control: private, no-store`.
@@ -3600,10 +3653,21 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `204`; `404 memory_not_found`.
 
 ### `POST /api/clients/{id}/files` — `sessions:write` (since v1.4)
-Multipart `file` (PDF, Word .docx, text or Markdown, ≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name":
-"Rules"}` for pasted instructions (≤ 100 000 characters). Files are stored encrypted like recordings; their text is
-read on the queue (PDFs through Claude Haiku, page by page) and the brief is refreshed unless edited.
-`201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+Multipart `file` (PDF, Word .docx, text or Markdown, and since 2.0.0-cx Excel .xlsx and photos as JPEG, PNG or WebP,
+≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name": "Rules"}` for pasted instructions (≤ 100 000 characters). Files
+are stored encrypted like recordings; their text is read on the queue (PDFs and photos through Claude Haiku) and the
+brief is refreshed unless edited. `201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+
+Since 2.0.0-cx:
+- A file is kept as what its first bytes are, never only as what its name or the sender says.
+- An Excel file is read by the server's own code: every sheet, row by row, each cell with its place ("B2: 5,000
+  riyals"). Hidden sheets, rows, columns and cells are not in it. Nothing is paid for it.
+- A photo is turned upright, made smaller and read once; it books usage `client_file`, like a PDF. A word or digit that
+  cannot be read for certain is `[?]`, never a guess. A photo without words is `ready` and stays out of the brief. The
+  place where it was taken is removed before it is stored. A picture that came through a request link is not read.
+- `422 validation_failed` (`errors.file`) says what to do for an old .xls, an Excel file with a password, a picture of
+  more than 25 megapixels, and a sound or video ("This is a recording. Import it as a recording and pick this project
+  …"). A file that turns out to be broken or too long to read is `status` `failed` with its reason in `error`.
 
 ### `DELETE /api/clients/{id}/files/{file}` — `sessions:write` (since v1.4)
 Deletes the file and its encrypted original. `204`; `404 file_not_found`. A file that came with a request message goes
@@ -3657,6 +3721,9 @@ with the last `notes` (0–20, default 5) call notes, ready to paste into a chat
 
 ### `GET /api/sessions/{id}/notes` — `library:read` (since v1.4)
 `200 {"data": <notes, with "session">}`; `404 notes_not_found` when none were written; `404 session_not_found`.
+Since 2.0.0-cy an item may have `check`, a list of `{"kind","shown","heard"}`: what the item says and none of its lines does (`kind` as in
+the transcript views, `shown` the item's words, `heard` the call's words or `null`). It is only there when there is something to check, and
+`verify` is then `true`.
 
 ### `POST /api/sessions/{id}/notes` — `sessions:write` (since v1.4)
 `{"language": "roman_urdu"}` (optional, en | roman_urdu): writes the recording's notes again on the queue.
@@ -4489,6 +4556,14 @@ the usage ledger:
   final transcript not yet sent fails with `error_code` `turned_off`; titles are the first words. What is on its way
   finishes; the person's own Groq key is not affected. docs/runbooks/AI_SPEND_SWITCHES.md lists every paid feature
   with its switch and its budget stop.
+- **The AI answers nothing for now (since 2.0.0-cz):** when the AI provider refuses a request because of the server's own
+  account (no credit left, or its spend limit is reached), nobody asks again for 5 minutes; then one request tries, and an
+  answer ends the pause at once. Meanwhile every new AI action is refused when it starts: views, client workspace AI,
+  Ask about a call and Get ready `403 turned_off` with `reason: "resting"`; titles
+  are the first words; screens keep the device's text; a call report comes without the AI's part and asks for it again
+  each hour. A Live Assist or Practice session starts as always. Suggestions, Practice's questions and screen help are answered by the second provider where they have one,
+  else a stream error `turned_off` (`retry: false`). The admin console says it once, on the dashboard and in Settings.
+  Recording, uploads, transcripts and captions never wait for it.
 
 ---
 
@@ -4512,6 +4587,8 @@ the usage ledger:
   most 160 characters, one line of the view per line, no speaker names) once that view is `ready` and was made after the
   last edit, else the transcript's own words as before. `transcript.preview_view` says which: `"roman"`, `"urdu"`,
   `"english"` or `"original"` (always present; `"original"` also when there is no transcript yet).
+  With Madad a line whose number differs from what was said (`check`) is in its original words here: a row is cut where the
+  screen ends, and a mark behind the number would be cut off.
 - **Views progress.** While a view is being made, `views.progress` carries `{"roman": {"done": 12, "total": 20}}` (lines
   done of lines), `{}` otherwise. `views.status` is unchanged.
 - **Views only transliterate.** The Roman Urdu, English and Urdu views keep every word of the original: a view line whose
@@ -4601,7 +4678,7 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 |---|---|---|
 | `list_projects` | `parent_id` (optional) | Projects with id, name, path, recording count and last recording date. |
 | `search` | `query` (2–200 characters), `project_id` (optional), `limit` (1–25, default 10) | Matches in titles, transcript text and screen text: recording id, title, date, project, the matching line and its time. |
-| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
+| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`, `arabic`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
 | `get_project_brief` | `project_id` | The project's brief, notes and instructions, contacts, file names, memory and the latest call notes (memory and call notes only when AI notes are in the plan). |
 | `list_recent` | `n` (1–50, default 10), `project_id` (optional) | The latest recordings: id, title, date, length, project and app. |
 

@@ -826,6 +826,7 @@ fun SessionScreen(
                             val lineLanguage = when (showAs) {
                                 ShowAs.ORIGINAL -> t.language
                                 ShowAs.URDU -> "ur"
+                                ShowAs.ARABIC -> "ar"
                                 else -> "en"
                             }
                             Box(Modifier.padding(start = 36.dp)) {

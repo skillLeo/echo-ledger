@@ -1,0 +1,51 @@
+{
+  "title": "The first test call: a price below the agreed one, 15 or 50, and a contract on Sunday",
+  "sides": {
+    "me": { "speaks": "en", "reads": "ur" },
+    "them": { "speaks": "en", "reads": "en", "name": "James" }
+  },
+  "project": "Harbour Works website",
+  "names": [
+    { "id": "n-omar", "kind": "person", "forms": ["Omar", "عمر"] },
+    { "id": "n-james", "kind": "person", "forms": ["James", "جیمز"] },
+    { "id": "n-harbour", "kind": "company", "forms": ["Harbour Works"] }
+  ],
+  "file": {
+    "on": "2026-12-01",
+    "topics": [
+      { "slug": "website", "kind": "price", "names": { "en": "Website", "ar": "الموقع", "ur": "ویب سائٹ" }, "words": { "en": ["website", "site"], "ar": ["الموقع"], "ur": ["ویب سائٹ"] } },
+      { "slug": "mobile-app", "kind": "price", "names": { "en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ" }, "words": { "en": ["mobile app", "app"], "ar": ["التطبيق"], "ur": ["ایپ"] } }
+    ],
+    "agreed": { "topic": "website", "value": 5000, "unit": "SAR", "at_ms": 872000, "quote": "Five thousand riyals for the website is fine with us, half of it first." },
+    "also": [{ "topic": "mobile-app", "value": 2000, "unit": "SAR", "at_ms": 905000, "quote": "And the mobile app is separate, two thousand riyals." }]
+  },
+  "starts_ms": 1500,
+  "pause_ms": 2000,
+  "ends_ms": 9000,
+  "lines": [
+    { "side": "them", "ms": 2400, "text": "Good morning Omar, can you hear me well?", "translated": "صبح بخیر عمر، کیا آپ کو میری آواز ٹھیک آ رہی ہے؟", "sees": { "translated": true } },
+    { "side": "me", "ms": 4200, "text": "Good morning James. Yes, very well. I am recording this call for my notes. Is that all right?", "sees": {} },
+    { "side": "them", "text": "Yes, that is fine.", "only_voices": true },
+    { "side": "them", "text": "We looked at the first pages. The colours are good and the text is easy to read.", "only_voices": true },
+    { "side": "me", "text": "Thank you. The home page is finished. This week we do the contact page.", "only_voices": true },
+    { "side": "them", "ms": 3800, "text": "A friend of mine paid nine thousand for his shop, and he was not happy with it.", "translated": "میرے ایک دوست نے اپنی دکان کے لیے 9,000 دیے، اور وہ اس سے خوش نہیں تھا۔", "sees": { "no_card": true } },
+    { "side": "me", "text": "I am sorry to hear that.", "only_voices": true },
+    { "side": "them", "ms": 3300, "text": "So for our website it is four thousand riyals, as we said.", "other_words": "As we said, the website costs us four thousand riyals.", "translated": "تو ہماری ویب سائٹ کے لیے 4,000 ریال ہیں، جیسا کہ ہم نے کہا تھا۔",
+      "look": { "act": "offer", "topic": "website" },
+      "say": { "speak": "On 1 December we agreed 5,000 riyals for the website. Did something change for you?", "read": "یکم دسمبر کو ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔ کیا آپ کی طرف کچھ بدل گیا ہے؟" },
+      "sees": { "card": { "title_key": "check.price_changed", "agreed": 5000, "now": 4000, "gone_after": 10, "ready_made": "We agreed 5,000 riyals for the website on 1 December. Can we keep it like that?" } } },
+    { "side": "me", "ms": 3400, "text": "In our call on the first of December we said five thousand for the website.", "other_words": "We agreed on five thousand for the website when we spoke on the first of December.", "look": { "act": "statement", "topic": "website", "f": "f3" } },
+    { "side": "them", "ms": 3100, "text": "Ah yes, you are right. Five thousand for the website.", "other_words": "Oh, that is true, the website was five thousand.", "translated": "جی ہاں، آپ درست کہتے ہیں۔ ویب سائٹ کے لیے 5,000۔", "look": { "act": "accept", "topic": "website", "f": "f2" } },
+    { "side": "them", "ms": 2200, "text": "I can pay fifteen percent first.", "again": "I can pay fifty percent first.", "translated": "میں پہلے 15% دے سکتا ہوں۔", "sees": { "sure": { "value": 50, "not": 15, "until": 13 } } },
+    { "side": "me", "ms": 1700, "text": "Sorry, was that fifteen or fifty?" },
+    { "side": "them", "ms": 3000, "text": "Fifty. Five, zero. Half of it.", "translated": "پچاس۔ پانچ، صفر۔ اس کا آدھا۔" },
+    { "side": "them", "ms": 2700, "text": "And the mobile app has a separate price, correct?", "translated": "اور موبائل ایپ کی قیمت الگ ہے، درست؟" },
+    { "side": "me", "ms": 1900, "text": "Correct, the app is two thousand riyals.", "look": { "act": "statement", "topic": "mobile-app" }, "sees": { "no_card": true } },
+    { "side": "them", "ms": 4600, "text": "Good. Send me the contract, please. I cannot sign before I have read it.", "translated": "اچھا۔ براہ کرم مجھے معاہدہ بھیج دیں۔ پڑھنے سے پہلے میں دستخط نہیں کر سکتا۔", "sees": { "words": "cannot|can't|can not", "in_translation": "نہیں" } },
+    { "side": "me", "ms": 1300, "text": "I will send it on Sunday." },
+    { "side": "them", "ms": 4400, "text": "So, five thousand for the website, fifty percent first, and the contract on Sunday.", "translated": "تو ویب سائٹ کے لیے 5,000، پہلے 50%، اور معاہدہ اتوار کو۔", "look": { "act": "offer", "topic": "website" } },
+    { "side": "me", "ms": 900, "text": "Yes, agreed.", "look": { "act": "accept" }, "sees": { "no_card": true, "deal": { "topic": "website", "value": 5000 }, "not_looked_at": "fifty percent first, and the contract on Sunday, each with its line" } },
+    { "side": "them", "text": "Thank you, Omar. Goodbye.", "only_voices": true },
+    { "side": "me", "text": "Goodbye, James.", "only_voices": true }
+  ]
+}

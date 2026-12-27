@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "seq": 1911,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 529400,
+  "data": {
+    "id": "say-19",
+    "purpose": "missed",
+    "command_id": "k-96",
+    "lang": "ar",
+    "why": {"line_id": "them-236"},
+    "points": [
+      {"line_id": "them-233", "text": "يسأل متى يبدأ العمل."},
+      {"line_id": "me-128", "text": "قلت إن فريقك جاهز يوم الأحد."},
+      {"line_id": "them-236", "text": "يريد الشعار بلون أزرق."}
+    ]
+  }
+}

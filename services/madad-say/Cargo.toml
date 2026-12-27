@@ -1,0 +1,15 @@
+[package]
+name = "madad-say"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "The ready sentences for each warning card in English, Arabic and Urdu, and the check that every sentence passes before it is shown. No network, no clock, no log."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -34,7 +34,9 @@ class SttStreamer(
     private val terms: AssistTerms.Listener? = null,
     private val onEnd: (SttCapacity.End) -> Unit = {},
     private val openTimeoutMs: Long = OPEN_TIMEOUT_MS,
-    private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS
+    private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS,
+    /** Every message of the provider as it came, before [onEvent] says what captions make of it. Nobody asks: null. */
+    private val onRaw: ((String) -> Unit)? = null
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
@@ -49,6 +51,9 @@ class SttStreamer(
     private val sonioxOpening = if (soniox != null) SttCapacity.sonioxOpening(grant) else null
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
     private val pending = ByteArrayOutputStream()
+
+    /** Bytes [capPending] let go: the provider's times don't count them. */
+    @Volatile private var letGo = 0L
     private var socket: WebSocket? = null
 
     @Volatile private var started = false
@@ -112,6 +117,9 @@ class SttStreamer(
 
     fun opened(): Boolean = openedAtMs != null
 
+    /** So much of the audio it was given never went to the provider, in ms: its times count from behind that. */
+    fun letGoMs(): Long = letGo / (16 * 2)
+
     fun start() {
         val url = grant.wsUrl ?: error("grant has no ws_url")
         val opening = Request.Builder().url(url).header("User-Agent", "EchoLedger-Android")
@@ -154,6 +162,7 @@ class SttStreamer(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            onRaw?.invoke(text)
             soniox?.let {
                 heardSoniox(webSocket, it.take(text))
                 return
@@ -287,6 +296,7 @@ class SttStreamer(
         val all = pending.toByteArray()
         pending.reset()
         pending.write(all, all.size - frameBytes * 200, frameBytes * 200)
+        letGo += all.size - frameBytes * 200
     }
 
     @Synchronized

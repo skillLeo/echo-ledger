@@ -39,3 +39,20 @@ describe("the soak scripts run on a GitHub runner only", () => {
     expect(guardInCode).toBeLessThan(first(code, /\b(mkdirSync|writeFileSync|appendFileSync|copyFileSync|rmSync|execFileSync|spawnSync|spawn)\(/));
   });
 });
+
+describe("which app the soak scripts sign in", () => {
+  // The name stands once in each script, as what is taken when nobody names another.
+  it("is EchoLedger, unless another build is named", () => {
+    const mac = script("soak-mac.mjs");
+    expect(mac).toContain('const identifier = options.identifier ?? "com.echoledger.desktop";');
+    const windows = script("soak-windows.ps1");
+    expect(windows).toContain("[string]$Identifier = 'com.echoledger.desktop'");
+    expect(windows).toContain('$target = "device-token.$Identifier"');
+    expect(windows).toContain("$dataDir = Join-Path $env:APPDATA $Identifier");
+    for (const text of [mac, windows]) {
+      const code = text.split("\n").filter((line) => !/^\s*(#|\/\/)/.test(line)).join("\n");
+      expect(code.match(/com\.echoledger\.desktop/g)).toHaveLength(1);
+    }
+    expect(readFileSync(resolve(__dirname, "../../.github/workflows/desktop-soak.yml"), "utf8")).not.toMatch(/identifier/i);
+  });
+});

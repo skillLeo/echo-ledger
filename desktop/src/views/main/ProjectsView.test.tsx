@@ -338,12 +338,12 @@ describe("the project menu", () => {
   });
 
   it("shows the server's refusal of a move in plain words and keeps the dialog open", async () => {
-    fail("client_update", "Projects can be nested 4 levels deep at most. Pick a folder higher up.");
+    fail("client_update", "A project can be nested 4 levels deep at most. Pick a folder higher up.");
     await renderProjects({ open: "c3" });
     menu("Move…");
     fireEvent.click(screen.getByRole("radio", { name: /Top level/ }));
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("Projects can be nested 4 levels deep at most. Pick a folder higher up.", true));
+    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("A project can be nested 4 levels deep at most. Pick a folder higher up.", true));
     expect(screen.getByRole("dialog", { name: "Move Invoices" })).toBeInTheDocument();
   });
 
@@ -626,6 +626,15 @@ describe("Files", () => {
     expect(within(files).getByText("Reading…")).toBeInTheDocument();
   });
 
+  it("says what to do with a photo of an iPhone", async () => {
+    respond("client_files_pick", ["C:\\docs\\IMG_0412.HEIC"]);
+    await renderProjects();
+    tab("Files");
+    fireEvent.click(screen.getByRole("button", { name: "Add files" }));
+    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.", true, undefined));
+    expect(callsOf("client_file_upload")).toEqual([]);
+  });
+
   it("adds picked files, and refuses types the workspace cannot read", async () => {
     respond("client_files_pick", ["C:\\docs\\scope v2.pdf", "C:\\docs\\setup.exe"]);
     respondWith("client_file_upload", ({ path }) => ({ data: { id: "f9", name: String(path).split("\\").pop(), mime: "application/pdf", size_bytes: 10, pages: null, status: "extracting", error: null, instructions: false, created_at: null } }));
@@ -633,7 +642,7 @@ describe("Files", () => {
     tab("Files");
     fireEvent.click(screen.getByRole("button", { name: "Add files" }));
     await waitFor(() => expect(callsOf("client_file_upload")).toEqual([{ id: "c1", path: "C:\\docs\\scope v2.pdf" }]));
-    expect(props.notify).toHaveBeenCalledWith("Only PDF, Word (.docx), text and Markdown files can be added.", false, undefined);
+    expect(props.notify).toHaveBeenCalledWith("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.", false, undefined);
     expect(await screen.findByText("scope v2.pdf")).toBeInTheDocument();
     expect(screen.getAllByText("Reading…").length).toBeGreaterThan(0);
   });

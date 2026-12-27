@@ -1,10 +1,13 @@
 # Runs the built Windows app's smoke test (src-tauri/src/smoke.rs): the app starts against a temporary folder with no
 # account, opens its windows, waits until they are ready, quits and exits 0. The test fails on a non-zero exit, on a
 # hang past the limit, and on a new "Application Error" for it in the Windows event log.
-#   pwsh -File desktop/scripts/smoke-windows.ps1 path\to\echoledger-desktop.exe [seconds]
+# The words of -More are handed to the app: --call-window runs the call window's own test (overlay/call) instead, and with
+# '--stands 60 --words 3000' behind it that window is measured (src-tauri/src/smoke/words.rs).
+#   pwsh -File desktop/scripts/smoke-windows.ps1 path\to\echoledger-desktop.exe [seconds] [-More '--call-window']
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
-  [int]$Limit = 180
+  [int]$Limit = 180,
+  [string]$More = ''
 )
 $ErrorActionPreference = 'Stop'
 $version = [System.Environment]::OSVersion.Version
@@ -18,7 +21,8 @@ $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetT
 $out = Join-Path $temp 'smoke-out.txt'
 $err = Join-Path $temp 'smoke-err.txt'
 $started = Get-Date
-$process = Start-Process -FilePath $Exe -ArgumentList '--smoke-test' -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+$arguments = @('--smoke-test') + @($More -split ' ' | Where-Object { $_ })
+$process = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
 $null = $process.Handle # keeps the exit code readable after it ended
 $finished = $process.WaitForExit($Limit * 1000)
 if (-not $finished) {

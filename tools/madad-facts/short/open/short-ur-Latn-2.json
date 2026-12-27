@@ -1,0 +1,14 @@
+{"id": "short-ur-Latn-2", "order": 583, "source": "call", "recording": "two_channels", "language": "ur-Latn", "about": "for the thing", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "cable": {"names": ["cable"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "printer 1200 riyal ka hai."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "aur kuch?"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "ek cable printer ke liye 340 riyal ki hai."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "cable to mere paas hai."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1200 riyal"},
+  {"id": "cable", "topic": "cable", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "340 riyal"},
+  {"id": "nocable", "topic": "cable", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 4, "quote": "cable to mere paas hai", "optional": true}
+ ],
+ "traps": []
+}

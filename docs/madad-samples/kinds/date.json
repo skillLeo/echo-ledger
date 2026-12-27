@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-66",
+      "side": "them",
+      "n": 66,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "It opens on 15 January 2027 and closes on the 20th of Ramadan."},
+      "shown": {"text": "It opens on 15 January 2027 and closes on the 20th of Ramadan.", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "يفتح في 15 يناير 2027 ويغلق في 20 رمضان.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-66/f1",
+          "kind": "date",
+          "value": {"day": 15, "month": 1, "year": 2027},
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [12, 27],
+          "in_shown": [12, 27],
+          "in_translation": [8, 21],
+          "sound": [40400, 40900],
+          "readings": [{"value": {"day": 15, "month": 1, "year": 2027}, "text": "15 January 2027", "ears": 2}]
+        },
+        {
+          "id": "them-66/f2",
+          "kind": "date",
+          "value": {"day": 20, "month": "ramadan"},
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [42, 61],
+          "in_shown": [42, 61],
+          "in_translation": [31, 39],
+          "sound": [41100, 41600],
+          "readings": [{"value": {"day": 20, "month": "ramadan"}, "text": "the 20th of Ramadan", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

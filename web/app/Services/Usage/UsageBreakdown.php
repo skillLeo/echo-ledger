@@ -43,6 +43,12 @@ final class UsageBreakdown
         'client_ask' => 'Ask',
         'client_fixes' => 'Suggested fixes',
         'client_file' => 'Reading files',
+        'client_call_facts' => 'Facts from calls',
+        'client_paper_facts' => 'Facts from files',
+        'client_paper_pages' => 'Reading files',
+        'client_call_sentences' => 'Sentences before a call',
+        'client_page_write' => 'Pages after a call, written',
+        'client_page_check' => 'Pages after a call, checked',
         'live_captions' => 'Live captions',
         'dictation' => 'Dictation',
         'final_transcript' => 'Final transcripts',
@@ -51,6 +57,8 @@ final class UsageBreakdown
         'watch_translate' => 'Watch translate',
         // Since v1.9 (L1): what the relay's suggestions cost.
         'live_assist' => 'Call Assistant',
+        'call_checks' => 'Checks during calls',
+        'sentence_tries' => 'Try a sentence',
         // Since 2.0.0-ax: the speech a practice's answers were heard with.
         'practice' => 'Practice',
     ];

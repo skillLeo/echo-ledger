@@ -416,6 +416,53 @@ describe('the session\'s captions block', function () {
             ->assertJsonPath('captions.keyterms', $withProject['keyterms'])->assertJsonPath('captions.assemblyai', $withProject['assemblyai']);
     });
 
+    it('finds the same words while numbers are kept from the engines, and sends none with a digit', function () {
+        checkNumbers();
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, [], [], ["We deploy on AWS with S3 and EC2 at our office in London SW1A 1AA.\n"
+            ."Skills: ES6, Vue3, Web3, HTML5, Java17, Win10\nHandles: Ali786, Pak123\n"
+            .'The key is AKIAIOSFODNN7EXAMPLE and the password is Passw0rdX for AyeshaMalik92 on Supercalifragilisticexpialidocious.']);
+
+        $found = PrepKeyTerms::candidates((string) $prep->items()->withoutGlobalScopes()->value('text'));
+
+        expect($found)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'HTML5', 'Java17', 'Win10')
+            ->and($found)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Ali786', 'Pak123', 'Supercalifragilisticexpialidocious');
+        foreach ($found as $term) {
+            expect($term)->not->toMatch('/\p{L}*\d\p{L}+\d*|\S{21,}/u');
+        }
+        // An engine gets none of those with a digit.
+        $sent = app(PrepKeyTerms::class)->forPrep($prep);
+        expect($sent)->toContain('AWS')->and(implode(' ', $sent))->not->toMatch('/\d/');
+    });
+
+    it('sends a typed name without its number, and no name whose only word has a digit, while numbers are kept from the engines', function () {
+        checkNumbers();
+        $device = assistPerson('pro');
+        $names = fn (array $fields): array => app(PrepKeyTerms::class)->forPrep(keytermPrep($device, $fields));
+
+        expect($names(['company' => '10Pearls', 'counterpart' => 'Sara Khan']))->toBe(['Sara Khan'])
+            ->and($names(['company' => 'Zong 4G', 'counterpart' => 'Nadia']))->toBe(['Zong', 'Nadia'])
+            ->and($names(['company' => 'Channel 4']))->toBe(['Channel'])
+            ->and($names(['company' => 'Supercalifragilisticexpialidocious']))->toBe(['Supercalifragilisticexpialidocious']);
+    });
+
+    it('gives the engines no number from the prep\'s files, its typed names or the project', function () {
+        checkNumbers();
+        $device = assistPerson('pro');
+        $recording = keytermRecording($device);
+        keytermProject($device, $recording)->keyterms()->create(['term' => 'SAR 9,750']);
+        $prep = keytermPrep($device, ['company' => 'Studio 54', 'counterpart' => 'Sara Khan'], [],
+            ["Our fee is EGP50 for each page, and VAT15 and FY27 apply.\nSkills: Laravel, Vue3\nRates: 4,500 AED, 15%\n"]);
+
+        $captions = $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id,
+            'recording_session_id' => $recording->id])->assertCreated()->json('captions');
+
+        expect($captions['keyterms'])->toContain('Studio', 'Sara Khan', 'Acme Holdings', 'Laravel')
+            ->and($captions['assemblyai']['update']['keyterms_prompt'])->toBe($captions['keyterms'])
+            ->and($captions['assemblyai']['restore']['keyterms_prompt'])->toBe(['Acme Holdings'])
+            ->and(implode(' ', $captions['keyterms']))->not->toMatch('/[\p{N}%\p{Sc}]|EGP|VAT|FY/u');
+    });
+
     it('is null for Practice and a session without a recording, whose own captions carry the terms', function () {
         $device = assistPerson('pro');
         $api = $this->api(Fx::token($device));

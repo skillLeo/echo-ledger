@@ -7,6 +7,8 @@ export {
   LucideSearchIcon as SearchIcon,
   LucideXIcon as CloseIcon,
   LucideCheckIcon as CheckIcon,
+  // People & projects: agreed, both sides said yes.
+  LucideCheckCheckIcon as BothAgreedIcon,
   LucideChevronRightIcon as ChevronEndIcon,
   // PARITY 46: Windows' menu button (shell/AppMenu.tsx).
   LucideMenuIcon as MenuIcon,

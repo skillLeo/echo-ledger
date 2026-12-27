@@ -271,7 +271,8 @@ it('keeps the raised limit when the process is within 32 MB of its old one, rath
     } finally {
         ini_set('memory_limit', (string) $limit);
     }
-    expect($after)->toBe((string) ScreenStore::DECODE_MEMORY);
+    // Late in a long run this process alone can hold more than a picture may take: then its own limit is the higher one, and it stays.
+    expect($after)->toBe((int) $tight * 1024 * 1024 > ScreenStore::DECODE_MEMORY ? $tight : (string) ScreenStore::DECODE_MEMORY);
 });
 
 it('decodes at most 2 pictures at a time: a third waits, then answers 503 server_busy', function () {

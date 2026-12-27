@@ -47,7 +47,7 @@ final class GetRecording extends Tool
     {
         return [
             'id' => $schema->string()->required()->description('The recording\'s id.'),
-            'view' => $schema->string()->enum(['original', 'roman', 'english', 'urdu'])->description('Which words to show: the original, Roman Urdu, English or Urdu. Default: the view the console opens it in, when it is made.'),
+            'view' => $schema->string()->enum(['original', 'roman', 'english', 'urdu', 'arabic'])->description('Which words to show: the original, Roman Urdu, English, Urdu or Arabic. Default: the view the console opens it in, when it is made.'),
             'include_screens' => $schema->boolean()->default(true)->description('Put the screens in. Default true.'),
         ];
     }

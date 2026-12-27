@@ -20,6 +20,7 @@ use App\Stt\Drivers\ParakeetLocalDriver;
 use App\Stt\Drivers\SonioxDriver;
 use App\Stt\Drivers\WhisperCppLocalDriver;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Support\Facades\Log;
 
 /** Resolves STT drivers per use-case (admin-selected on the Settings page). */
 final class SttManager
@@ -50,17 +51,25 @@ final class SttManager
 
     /**
      * The client's keyterms, then the global vocabulary (duplicates dropped). Each provider trims the list to what it
-     * accepts, so the client's terms are kept first.
+     * accepts, so the client's terms are kept first. While the server takes numbers out of them (KeytermPolicy::toSend()),
+     * how many terms had one is logged, never which.
      *
+     * @param  bool  $neverNumbers  a call of Madad: no number goes to its engine, whatever the server's switch says
      * @return list<string>
      */
-    public function keytermsFor(?Client $client): array
+    public function keytermsFor(?Client $client, bool $neverNumbers = false): array
     {
-        return KeytermPolicy::sanitize([
+        $terms = KeytermPolicy::sanitize([
             ...($client?->keytermList() ?? []),
             ...($client !== null ? self::learnedTerms($client) : []),
             ...app(SettingsRepository::class)->globalKeyterms(),
         ]);
+        $sent = $neverNumbers ? KeytermPolicy::forEngines($terms) : KeytermPolicy::toSend($terms);
+        if ($sent !== $terms) {
+            Log::info('Numbers taken out of word hints', ['count' => count(array_filter($terms, KeytermPolicy::carriesNumber(...)))]);
+        }
+
+        return $sent;
     }
 
     /**

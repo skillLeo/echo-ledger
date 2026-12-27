@@ -28,6 +28,21 @@ pub enum Feature {
     Assist,
     /// Practice (V23-08): the microphone alone with no recording (`audio::mic_only`), only while none runs.
     Practice,
+    /// "Read only" (`read_only`): both sides of a call that nobody records, only while none runs.
+    ReadOnly,
+}
+
+/// How the captions of a call that is read only stand ([`StreamPlan::reads`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// They listen.
+    Live,
+    /// They connect, or connect again by themselves.
+    Coming,
+    /// They connect again and again in vain, and still try: no start may wait for them any longer.
+    Failing,
+    /// They were refused, or something else has the stream: they do not come by themselves.
+    Gone,
 }
 
 /// How a provider session ended, as far as trying again goes.
@@ -168,6 +183,15 @@ pub struct Handover {
     pub switch_by: Instant,
     /// When the grant ends (the engine ends the stream there).
     pub ends_at: Instant,
+}
+
+impl Handover {
+    /// The same steps when the run must hand over at `now` already, not only before its grant ends (pure): never later
+    /// than they were.
+    pub fn brought_forward(self, now: Instant, timing: &HandoverTiming) -> Self {
+        let ends_at = self.ends_at.min(now + timing.lead);
+        Self { ask_at: self.ask_at.min(now), switch_by: self.switch_by.min(ends_at - timing.margin), ends_at }
+    }
 }
 
 /// When a run hands over (pure): from each socket's connect (`None` before it connected) and its grant's
@@ -311,6 +335,16 @@ impl StreamPlan {
                 n if n < UNAVAILABLE_AFTER => Shown::Reconnecting,
                 _ => Shown::Unavailable,
             },
+        }
+    }
+
+    /// How the captions of the call that is read only stand.
+    pub fn reads(&self) -> Reads {
+        match (self.shown(Feature::ReadOnly), self.phase) {
+            (Shown::Live, _) => Reads::Live,
+            (Shown::Off, _) | (_, Phase::GaveUp) => Reads::Gone,
+            (Shown::Unavailable, _) => Reads::Failing,
+            (Shown::Connecting | Shown::Starting | Shown::Reconnecting, _) => Reads::Coming,
         }
     }
 

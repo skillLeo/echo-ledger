@@ -1,3 +1,5 @@
+{{-- `privacy` and `terms`: their names in a language that the site itself does not have (a page after a call in Arabic). --}}
+@props(['privacy' => null, 'terms' => null])
 <x-mail::layout>
 {{-- Header --}}
 <x-slot:header>
@@ -23,9 +25,9 @@
 <x-slot:footer>
 <x-mail::footer>
 @if (\App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale()))
-<span dir="rtl">@brand · [{{ __('Privacy') }}]({{ url('/privacy') }}) · [{{ __('Terms') }}]({{ url('/terms') }})</span>
+<span dir="rtl">@brand · [{{ $privacy ?? __('Privacy') }}]({{ url('/privacy') }}) · [{{ $terms ?? __('Terms') }}]({{ url('/terms') }})</span>
 @else
-@brand · [{{ __('Privacy') }}]({{ url('/privacy') }}) · [{{ __('Terms') }}]({{ url('/terms') }})
+@brand · [{{ $privacy ?? __('Privacy') }}]({{ url('/privacy') }}) · [{{ $terms ?? __('Terms') }}]({{ url('/terms') }})
 @endif
 
 <span dir="ltr" data-mail-company>{{ \App\Support\Company::legalName() }} · [{{ \App\Support\Company::supportEmail() }}](mailto:{{ \App\Support\Company::supportEmail() }})</span>

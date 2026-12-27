@@ -5,6 +5,10 @@ declare(strict_types=1);
 use App\Enums\CompletionMode;
 use App\Stt\Data\ProviderCapabilities;
 use App\Stt\KeytermPolicy;
+use Tests\TestCase;
+
+// With the app: forProvider() asks a switch of the server when a term has a number in it.
+uses(TestCase::class);
 
 /** Capabilities with explicit keyterm limits; everything else is irrelevant to the policy. */
 function keytermLimits(int $count, int $chars, int $words, int $rtCount = 100, int $rtChars = 50): ProviderCapabilities

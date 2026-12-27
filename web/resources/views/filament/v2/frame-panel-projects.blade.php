@@ -34,11 +34,11 @@
         @php $findable = count($panel['projects']) + count($panel['archived']) > 10; @endphp
         @if ($panel['projects'] !== [])
             <div class="v2-sb-group">
-                <p class="v2-panel-group-title">{{ __('Projects') }}</p>
+                <p class="v2-panel-group-title">{{ \App\Support\PlaceNames::t('name') }}</p>
                 @if ($findable)
                     <input type="search" class="v2-panel-find" x-model="find" placeholder="{{ __('Find a project') }}" aria-label="{{ __('Find a project') }}" data-panel-find>
                 @endif
-                <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
+                <ul class="v2-sb-sub" aria-label="{{ \App\Support\PlaceNames::t('name') }}">
                     @foreach ($panel['projects'] as $project)
                         <li x-bind:hidden="find !== '' && ! @js(mb_strtolower($project['name'])).includes(find.toLowerCase())" @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                             <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])

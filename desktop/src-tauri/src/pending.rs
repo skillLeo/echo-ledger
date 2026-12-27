@@ -805,6 +805,11 @@ impl SessionLink {
         self.session.clone().filter(|_| self.recording.as_deref() == Some(client_ref))
     }
 
+    /// [`Self::session_for`], also while its stop is still finishing the files.
+    pub fn session_of(&self, client_ref: &str) -> Option<String> {
+        self.session_for(client_ref).or_else(|| self.had.get(client_ref).cloned())
+    }
+
     pub fn attach(&mut self, client_ref: &str, session_id: &str) -> Attach {
         if self.recording.as_deref() == Some(client_ref) {
             self.session = Some(session_id.to_string());
@@ -859,6 +864,7 @@ mod tests {
         link.attach("call", "s-call");
         assert_eq!(link.begin_stop().as_deref(), Some("s-call"), "handed over as before, and lost where the stop fails");
         assert_eq!(link.attach("call", "s-late"), Attach::Deferred);
+        assert_eq!((link.session_for("call"), link.session_of("call").as_deref()), (None, Some("s-call")), "still known while its files are finished");
         assert_eq!(link.end_failed_stop("call"), ["s-call", "s-late"]);
         assert_eq!(link.end_failed_stop("note"), ["s-note"], "each its own");
         // Once decided nothing is known of it any more.

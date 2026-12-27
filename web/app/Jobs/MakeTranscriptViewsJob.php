@@ -6,7 +6,7 @@ namespace App\Jobs;
 
 use App\Enums\TranscriptKind;
 use App\Models\CaptureSession;
-use App\Models\Transcript;
+use App\Models\EngineRun;
 use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -40,7 +40,7 @@ final class MakeTranscriptViewsJob implements ShouldQueue
 
     public function handle(TranscriptViews $views): void
     {
-        $transcript = Transcript::query()->find($this->transcriptId);
+        $transcript = EngineRun::transcript($this->transcriptId);
         if ($transcript === null) {
             return;
         }

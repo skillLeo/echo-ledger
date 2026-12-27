@@ -9,7 +9,7 @@
         {{-- Back points the way the page reads: left in English, right in Urdu. --}}
         <p class="crumbs"><a href="{{ $backUrl }}">{{ \App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale()) ? '→' : '←' }} {{ __('All recordings') }}</a></p>
     @endif
-    <div class="card" @if ($languageCode ?? null) lang="{{ $languageCode }}" @endif>
+    <div class="card" @if ($languageCode ?? null) lang="{{ $languageCode }}" @endif>{!! array_column($lines, 'check') !== [] ? view('share.check-style')->render() : '' !!}
         <h1 dir="auto">{{ $session->outsideTitle() }}</h1>
         {{-- Each fact on its own (bdi): in Urdu the time zone after a time stays with it, not with the length after it. --}}
         <p class="facts">
@@ -32,7 +32,7 @@
                 <p class="muted">{{ __(':view view, written by AI from the transcript. The transcript itself is unchanged.', ['view' => $viewLabel]) }}</p>
             @endif
             @foreach ($lines as $line)
-                <p class="line" dir="auto"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span> <span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span> <span>{{ $line['text'] }}</span></p>
+                <p class="line" dir="{{ ($rtlLines ?? false) && \App\Services\TranscriptExporter::isArabicViewLine($line['text']) ? 'rtl' : 'auto' }}"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span> <span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span> <span>{!! \App\Services\Views\CheckMarks::html($line, $spokenCode ?? null) !!}</span></p>
             @endforeach
         @endif
     </div>

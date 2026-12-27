@@ -42,7 +42,7 @@ const wanted = (scene) => !scenes || scenes.some((s) => scene === s || (s.endsWi
  */
 const KEPT = ["EchoLedger", "WhatsApp Business", "WhatsApp Web", "WhatsApp", "Google Meet", "Google", "Meet", "Zoom", "Microsoft Teams", "Teams", "Groq",
   "macOS", "Windows", "Free", "Pro", "Business", "MB", "GB", "KB", "EN", "UR",
-  "PDF", "Word", "Markdown", "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM", "TXT", "DOCX", "Work laptop"];
+  "PDF", "Word", "Excel", "Markdown", "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM", "TXT", "DOCX", "Work laptop"];
 /**
  * The fixture's own words (scripts/screens/data.ts): its people, projects, recordings' titles and what was said, emails,
  * files, a brief, memory and answers. Every text in them, but the app's enums, ids, dates and the labels the server

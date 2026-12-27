@@ -163,6 +163,9 @@ server_tokens off;    # nginx's version stays out of every header and error page
 # Per address: open relay connections, and new connections a minute (a WebSocket is one request when it opens).
 limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
 limit_req_zone  $binary_remote_addr zone=relay_open:10m rate=30r/m;
+# "Try a sentence": all of them come from the one address of the web server, so they have zones of their own.
+limit_conn_zone $binary_remote_addr zone=relay_try_conn:1m;
+limit_req_zone  $binary_remote_addr zone=relay_try:1m rate=10r/s;
 
 server {
     listen 80;
@@ -195,6 +198,51 @@ server {
         proxy_send_timeout 90s;
         # Assist tokens travel in the Authorization header or the first message, never in the URL,
         # so the access log holds no token.
+    }
+
+    # The app's line of a call (only with `[calls] enabled = true`). The same as above: the ticket is in the header.
+    location = /v1/call {
+        limit_conn relay_conn 20;
+        limit_req zone=relay_open burst=20 nodelay;
+        limit_conn_status 429;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 90s;
+        proxy_send_timeout 90s;
+    }
+
+    # A page of the website that follows a call: an answer that goes on for the whole call. The relay writes a comment every
+    # 15 s, and every message has to leave at once. Its ticket is in the header too, never in the address.
+    location = /v1/call/view {
+        limit_conn relay_conn 20;
+        limit_req zone=relay_open burst=20 nodelay;
+        limit_conn_status 429;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 90s;
+        proxy_send_timeout 90s;
+    }
+
+    # Only the web server asks here, and signs each request (docs/MADAD_API.md, "Try a sentence"). nginx takes the whole body
+    # before it passes it on (proxy_request_buffering is on by default): keep that, a slow sender then takes no place at the relay.
+    location = /v1/madad/try {
+        limit_conn relay_try_conn 32;
+        limit_req zone=relay_try burst=40 nodelay;
+        client_max_body_size 288k;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_read_timeout 15s;
     }
 
     location = /healthz {

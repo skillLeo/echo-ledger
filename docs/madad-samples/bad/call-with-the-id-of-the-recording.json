@@ -1,0 +1,9 @@
+{
+  "wrong": "call: the name the app gives its record, c_7f3k. The id of the recording at the server is recording_id",
+  "v": 1,
+  "seq": 612,
+  "type": "line.gone",
+  "call": "r_25dec",
+  "at_ms": 131300,
+  "data": {"line_id": "me-61", "reason": "echo"}
+}

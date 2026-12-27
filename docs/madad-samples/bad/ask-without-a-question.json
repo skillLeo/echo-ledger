@@ -1,0 +1,43 @@
+{
+  "wrong": "data.line.facts[0]: the question our user can ask",
+  "v": 1,
+  "seq": 845,
+  "type": "fact.ask",
+  "call": "c_7f3k",
+  "at_ms": 184050,
+  "data": {
+    "line": {
+      "id": "them-88",
+      "side": "them",
+      "n": 88,
+      "rev": 9,
+      "state": "ask",
+      "start_ms": 178200,
+      "end_ms": 181100,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "I can pay fifteen percent first."},
+      "shown": {"text": "I can pay fifteen percent or fifty percent? first.", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "أستطيع دفع 15% أو 50%؟ أولًا.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-88/f1",
+          "kind": "percent",
+          "value": 15,
+          "state": "ask",
+          "ears": 1,
+          "tries": 3,
+          "in_heard": [10, 25],
+          "in_shown": [10, 43],
+          "in_translation": [11, 22],
+          "sound": [178600, 179100],
+          "readings": [
+            {"value": 15, "text": "fifteen percent", "ears": 1},
+            {"value": 50, "text": "fifty percent", "ears": 1}
+          ]
+        }
+      ]
+    },
+    "fact_id": "them-88/f1"
+  }
+}

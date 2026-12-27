@@ -6,9 +6,12 @@ use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\ClientTopic;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\ProjectFacts;
 use App\Services\RecordingCipher;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
@@ -16,12 +19,14 @@ use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
 use App\Services\TempFileSweeper;
 use App\Stt\Audio\AudioPrep;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
 
 require_once __DIR__.'/Support/request_submission_helpers.php';
+require_once __DIR__.'/../Madad/Support/paper_world.php';
 
 /*
  * docs/API.md "Request messages" (since 2.0.0-cc): DELETE /api/request-submissions/{id}/parts/{part} takes one part out
@@ -76,6 +81,57 @@ it('takes a document out of the project\'s Files to Trash, and puts it back', fu
         ->and(app(RecordingFiles::class)->exists($held))->toBeFalse();
     // Put back again: as it is.
     ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk();
+});
+
+/** What a document of a request says about a price, found in it as the paper reader finds it. */
+function partsRead(object $test, ClientFile $file): ProjectFacts
+{
+    config(['madad.open' => true]);
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $plain = RecordingFiles::tempPath('test');
+    file_put_contents($plain, 'The website is 5,000 riyals.');
+    app(RecordingFiles::class)->encryptInto($plain, (string) $file->path, $file->id);
+    @unlink($plain);
+    $w = ['client' => $test->project->refresh(), 'user' => $test->device->user];
+    readPaper($w, $file, paperReader(new PaperModel));
+    expect(paperFacts($file))->toBe(['L1 website-price 5000 ok']);
+
+    return ProjectFacts::of($test->project->id, (int) $test->project->workspace_id, (int) $test->device->user_id);
+}
+
+it('takes along at once what a document said when it leaves the project', function (string $name, bool $isOpen, Closure $leave) {
+    $submission = ownerSend($this);
+    $file = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', $name)->sole();
+    $door = partsRead($this, $file);
+    config(['madad.open' => $isOpen]);
+
+    $leave($this, $submission->fresh(), $file);
+
+    expect(ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->exists())->toBeFalse()
+        ->and($door->facts())->toBe([])->and(paperState($file))->toBeNull()
+        ->and(ClientTopic::query()->withoutGlobalScopes()->where('client_id', $this->project->id)->count())->toBe(0);
+})->with([
+    'the document, to Trash' => ['scope.txt', true],
+    'the document, while Madad is shut' => ['scope.txt', false],
+    'the message' => ['Message from Ahmed.txt', true],
+])->with([
+    'one part' => [fn (object $test, RequestSubmission $submission, ClientFile $file) => app(RequestSubmissionChanges::class)
+        ->removePart($submission, RequestUpload::query()->where('client_file_id', $file->id)->value('id') ?? 'message', $test->device->user)],
+    'all of it, back to its message' => [fn (object $test, RequestSubmission $submission) => app(RequestSubmissionChanges::class)->move($submission, null, null, $test->device->user)],
+]);
+
+it('forgets nothing of a document that stays in the project after all', function () {
+    $submission = ownerSend($this);
+    $file = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', 'Message from Ahmed.txt')->sole();
+    $door = partsRead($this, $file);
+
+    expect(fn () => DB::transaction(function () use ($submission): void {
+        app(RequestSubmissionChanges::class)->removePart($submission, 'message', $this->device->user);
+        throw new RuntimeException('not saved');
+    }))->toThrow(RuntimeException::class, 'not saved');
+
+    expect($door->facts())->toHaveCount(1)->and(paperState($file)['state'])->toBe('read');
 });
 
 it('takes a document out for good when its stored original is gone', function () {

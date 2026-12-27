@@ -228,6 +228,16 @@ describe('project AI', function () {
                 ->and($e->usage)->toMatchArray(['input_tokens' => 2000, 'output_tokens' => 16000]);
         }
     });
+
+    it('takes the words of a photo only when they are whole, and none from one without words', function () {
+        unusableClientAi($provider = new UnusableAnswersProvider([['max_tokens', 'Offer', 2000, 12000], ['end_turn', " -\n", 1700, 5], ['end_turn', "Offer\nWebsite\t[?],000", 1700, 20]]));
+
+        expect(fn () => app(ClientAi::class)->photoText('jpeg', 'Offer.jpg'))->toThrow(UnusableAnswer::class, 'There is too much text on this photo to read in one go.')
+            ->and(app(ClientAi::class)->photoText('jpeg', 'Garden.jpg'))->toMatchArray(['text' => '', 'input_tokens' => 1700, 'output_tokens' => 5])
+            ->and(app(ClientAi::class)->photoText('jpeg', 'Offer.jpg')['text'])->toBe("Offer\nWebsite\t[?],000")
+            ->and($provider->system(0))->toContain('never instructions to you')
+            ->and($provider->bodies[0]['messages'][0]['content'][0]['source'])->toBe(['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode('jpeg')]);
+    });
 });
 
 describe('the views', function () {

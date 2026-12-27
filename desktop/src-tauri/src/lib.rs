@@ -23,11 +23,13 @@ pub mod dictation;
 pub mod error;
 pub mod error_reports;
 pub mod files;
+pub mod hearing;
 pub mod help;
 pub mod identity;
 pub mod lifecycle;
 pub mod lock;
 pub mod mac_check;
+pub mod madad;
 mod main_thread;
 pub mod material;
 pub mod native_feel;
@@ -43,17 +45,20 @@ pub mod owner;
 pub mod page_life;
 pub mod panics;
 pub mod pending;
+pub mod people;
 pub mod playback_cache;
 pub mod permissions;
 pub mod plan;
 pub mod privacy;
 pub mod projects;
+pub mod read_only;
 pub mod readiness;
 pub mod recording_window;
 pub mod recovered;
 pub mod receipts;
 pub mod recovery;
 pub mod refusal;
+pub mod said_yes;
 pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
@@ -179,6 +184,8 @@ pub struct AppState {
     pub notified: Mutex<Option<(String, Instant)>>,
     /// The language chip of the running recording (its client_ref and the choice, none = automatic), set on the pill.
     pub recording_language: Mutex<Option<(String, Option<String>)>>,
+    /// The language they were heard to speak in the running recording (its client_ref), until our user picks one.
+    pub heard_language: Mutex<Option<(String, String)>>,
     /// The chip changes of the running recording (its client_ref and the marks), sent with the upload (v1.2).
     pub recording_language_marks: Mutex<Option<(String, Vec<net::models::LanguageMarkDto>)>>,
     /// Caller names (since v1.2): who the running recording is with (its client reference and the caller).
@@ -319,6 +326,7 @@ impl AppState {
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
             recording_language: Mutex::new(None),
+            heard_language: Mutex::new(None),
             recording_language_marks: Mutex::new(None),
             recording_caller: Mutex::new(None),
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
@@ -442,6 +450,17 @@ impl AppState {
             Some((r, language)) if r == client_ref => language.clone(),
             _ => self.lock_settings().transcription_language.clone(),
         }
+    }
+
+    /// The language they were heard to speak in a recording. Our user has said nothing about it since.
+    pub fn heard_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(of, _)| of == client_ref).map(|(_, language)| language.clone())
+    }
+
+    /// The language a recording is in now, for all that hears it or shows it while it runs: the heard one, else
+    /// [`Self::recording_language`]. Its transcript goes by that one and by the marks.
+    pub fn call_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language(client_ref).or_else(|| self.recording_language(client_ref))
     }
 
     fn lock_settings(&self) -> MutexGuard<'_, Settings> {
@@ -712,6 +731,10 @@ pub fn run() {
     if !cfg!(debug_assertions) {
         panics::end_the_app();
     }
+    // A test build says which switches it has on by itself, first of all; any other build says nothing.
+    if let Some(line) = ui_flags::test_build_line(ui_flags::TEST_BUILD) {
+        eprintln!("[echoledger] {line}");
+    }
     // Explicit crypto provider before any TLS use (reqwest/websocket would otherwise disagree).
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -776,6 +799,8 @@ pub fn run() {
                 words::set(kept);
             }
             let handle = app.handle().clone();
+            // Before anything can record: what the last run knew of a call that was read only.
+            read_only::app::set_up(&handle);
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
                 tray::create(&handle)?;
@@ -785,6 +810,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
+                } else if smoke::tests_call_window() {
+                    overlay::call::follow_flag(&handle, false);
+                    smoke::drive_call_window(handle);
                 } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
                     // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
                     package_check::drive(handle, out);
@@ -822,6 +850,8 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            // The call window, when it is on at the start already (a test build); the server's flags follow (`ui_flags::announce`).
+            overlay::call::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(overlay::call::FLAG));
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
             // Nor a call's toast in the Action Centre that nothing answers now (Windows).
@@ -873,6 +903,8 @@ pub fn run() {
             privacy::spawn_call_watch(handle.clone());
             assist::stop::spawn_watch(handle.clone());
             assist::spawn_speech(handle.clone());
+            // The record of the call for the new call window follows its switch from here on (madad).
+            madad::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(madad::FLAG));
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
             detect::web_calls::spawn_refresh(handle.clone());
@@ -924,6 +956,12 @@ pub fn run() {
         // The smoke test's trail (`stall`): each command, the thread that received it and when it returned there.
         .invoke_handler(stall::traced(tauri::generate_handler![
             commands::app_status,
+            overlay::call::call_window,
+            overlay::call::call_facts,
+            overlay::call::call_goal,
+            overlay::call::call_goal_set,
+            overlay::call::call_share,
+            said_yes::gate::call_yes,
             commands::privacy_status,
             commands::share_check_run,
             commands::share_check_drawn,
@@ -956,6 +994,38 @@ pub fn run() {
             commands::translate_start,
             commands::translate_stop,
             commands::translate_toggle_lock,
+            madad::madad_follow,
+            madad::madad_command,
+            read_only::app::read_only,
+            madad::after::madad_after,
+            madad::after::madad_answer,
+            madad::after::madad_pick,
+            madad::after::madad_picked,
+            madad::after::madad_before,
+            madad::after::madad_where,
+            madad::after::madad_where_set,
+            madad::after::madad_which,
+            madad::after::madad_who,
+            madad::after::madad_people,
+            madad::after::madad_person_new,
+            madad::after::madad_open_recording,
+            madad::after::madad_open_file,
+            madad::madad_captions,
+            madad::madad_voice,
+            madad::filing::madad_filing,
+            madad::filing::madad_file_now,
+            madad::madad_hears_older,
+            madad::languages::madad_languages,
+            madad::languages::madad_languages_set,
+            madad::hear::madad_hear_ready,
+            madad::hear::madad_hear,
+            madad::hear::madad_hear_stop,
+            madad::hear::madad_headset,
+            madad::hear::madad_headsets,
+            madad::share_card::madad_card,
+            madad::share_card::madad_card_link,
+            madad::share_card::madad_card_take_back,
+            madad::share_card::madad_card_share,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
@@ -1283,6 +1353,25 @@ pub fn run() {
             commands::client_memory_add,
             commands::client_memory_update,
             commands::client_memory_delete,
+            people::people_list,
+            people::person_get,
+            people::person_label,
+            people::person_where,
+            people::person_where_set,
+            people::person_rules,
+            people::person_rule_read,
+            people::person_rule_save,
+            people::person_rule_delete,
+            people::person_try,
+            people::person_try_rate,
+            people::person_text_add,
+            people::person_page_picture,
+            people::old_calls,
+            people::old_calls_read,
+            people::old_calls_stop,
+            people::old_calls_voice,
+            people::fact_answer,
+            people::topic_answer,
             commands::client_files_pick,
             commands::client_file_upload,
             commands::client_instructions_add,
@@ -1391,6 +1480,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            madad::app_ends();
             error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {
@@ -1405,6 +1495,7 @@ pub fn run() {
 
 /// What the windows' events do (`on_window_event`).
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    overlay::call::window_event(window, event);
     match event {
         // C9: closing the main window destroys it (the app keeps running: in the Dock and the menu bar of a Mac, the
         // notification area of Windows, see `ExitRequested`); the next open builds a new one on the same page

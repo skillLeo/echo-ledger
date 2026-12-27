@@ -80,6 +80,130 @@ max_connections = 1000
 # relay.
 max_awaiting_auth = 100
 
+[calls]
+# The sound of captioned calls at /v1/call (PROTOCOL.md, "The sound of a call"): a second engine hears finished lines
+# again. Off, there is no such address. The server's catalog may switch it (`calls`: true or false).
+# Every limit is there for the live answers in the same process: above one, that call alone loses its checks ("Checks
+# are paused. Captions continue."), never an answer.
+enabled = false
+# The server signs the tickets, and names its public keys to the relay (at the start, then every 10 minutes). Keys named
+# here are used instead, for a test without a server: keys = [{ kid = "…", alg = "EdDSA", public = "…" }]
+# Calls at once for everybody, apart from max_connections above, and for one person. 200 have room for the sound and the
+# lines of each of them in the 2 GB of the unit; the next one has its captions, and its app asks again for a place. A
+# bigger server: raise this and all_calls_bytes together.
+max_calls = 200
+calls_per_user = 3
+# One side of a call sends about 6 KB a second (Opus, 48 kbit/s). At once: the 5 s an app keeps while it reconnects.
+side_bytes_per_second = 25000
+side_burst_bytes = 50000
+# Everything one connection may send; past it the relay reads slower.
+read_bytes_per_second = 75000
+read_burst_bytes = 300000
+# Sound held in memory (nothing goes to a disk): 90 s of both sides are about 1.1 MB, a clip of 4 s 0.15 MB.
+call_bytes = 4000000
+# The lines of a call that its checks look back at, 3000 bytes and more for each: about four hours of talk. Above it the
+# oldest go.
+call_lines_bytes = 15000000
+# Sound and lines of all calls together. With 1000 live sessions at their most (1 MiB) and every call open this stays
+# under 80 % of the unit's MemoryMax of 2 GB. When less than a tenth is free, a call with more than 1 MB of lines
+# forgets its oldest ones; only when nothing is free does a call lose its sound for pause_secs.
+all_calls_bytes = 530000000
+# A call over a limit gets its checks back after this long.
+pause_secs = 10
+# A call without a connection is kept this long (at most 120); its sound goes with it.
+wait_secs = 120
+# Once the recording is paused or over, the last sound is kept this long: its last line ends within 2 s and is listened
+# to for at most 6 s more. When the call has ended or the checks are switched off, the sound goes at once.
+last_lines_secs = 8
+# Seconds of clips one call may have heard again in all, whatever jobs its app gives; after that its lines are "busy". It
+# is also at most 1.5 s of clips a second, and 90 s at once. A second engine is paid by the second.
+clip_secs_per_call = 10800
+# Cutting a clip decodes sound (a few ms): this many at the same time, for all calls together.
+cuts_at_once = 2
+
+# Which engine hears a line of a captioned call again, the best first. The next one is asked too when the one before has no
+# answer after patience_ms, or fails. An engine is asked only while the server gives its company's key, when it hears the
+# language, and never when it is of the family that wrote the words live.
+[ears]
+# Start 0.3 s after the other side stops speaking, before the live engine has finished the line. When they go on, the
+# answer is thrown away, but its clip is paid: at most two for a line. It also decodes all sound of that side once.
+early = true
+# Whose voices this relay hears: "customers", or "test" for invented ones, which more engines may hear. A relay says "test" only
+# when it takes no ticket of the server: it does not start without keys of its own in [calls].
+sound = "customers"
+[ears.row]
+# Whisper at Groq was measured with Arabic, Urdu and English (25 December 2026), but its account hears 100 clips a day: about ten
+# minutes of one call. So AssemblyAI stands before it, once it may be asked (below).
+# A line that nobody here can hear again is "not checked", never red.
+ar = ["mai-2.5", "assemblyai-sync", "groq-whisper", "sada", "munsit", "scribe-v3"]
+# Arabic with English words in it.
+"ar+en" = ["mai-2.5", "assemblyai-sync", "groq-whisper", "munsit-en-ar", "scribe-v3", "sada"]
+ur = ["mai-2.5", "assemblyai-sync", "groq-whisper", "gpt-transcribe", "scribe-v3"]
+en = ["mai-2.5", "assemblyai-sync", "groq-whisper", "gpt-transcribe", "scribe-v3"]
+other = ["mai-2.5", "gpt-transcribe", "scribe-v3"]
+
+# The time in which an engine answers 95 of 100 clips, at most 900: a line is settled 1.5 s after its end, and the next
+# engine needs about 0.6 s. 900 until the bench has measured each of them (plan 10-ACCURACY).
+[ears.engines."mai-2.5"]
+model = "MAI-Transcribe-2"
+patience_ms = 900
+[ears.engines.assemblyai-sync]
+patience_ms = 900
+# AssemblyAI learns from what it hears until a paid account says no. It hears nothing before somebody has checked that switch
+# in our account: with a server the console says so, and this line counts only without one.
+opted_out = false
+[ears.engines.sada]
+patience_ms = 900
+[ears.engines.munsit]
+patience_ms = 900
+[ears.engines.munsit-en-ar]
+patience_ms = 900
+[ears.engines.gpt-transcribe]
+patience_ms = 900
+[ears.engines.scribe-v3]
+patience_ms = 900
+# ElevenLabs learns from what it hears until the account says no. It hears nothing before somebody has checked that switch
+# in our account: with a server the console says so, and this line counts only without one.
+opted_out = false
+[ears.engines.groq-whisper]
+# Not large-v3-turbo: only large-v3 was measured with Arabic and Urdu.
+model = "whisper-large-v3"
+patience_ms = 900
+
+# A judge: an AI that hears the clip and says which of two readings was spoken. Google learns from what it gets until billing
+# is on for the project of the key: like ElevenLabs it hears nothing before somebody has checked that, and has said so in the
+# console (without a server: here).
+[ears.engines."gemini-3.8-flash"]
+opted_out = false
+
+# What two engines heard differently is listened to again, up to three times in six seconds: by the second engine with more
+# sound around the line, by an engine of another company, and by a judge. Then it is clear, or both readings stay with one
+# question. Who listens: the row of the language above. Off, the question comes at once.
+[again]
+enabled = true
+judges = ["gemini-3.8-flash", "gpt-6.3-astra"]
+# An ordinary word that differs gets its red line at once, like a price. Off, nobody sees it unless listening again fails.
+show_words = false
+# Facts that are listened to at the same time: of one call, and of all calls.
+loops_per_call = 4
+loops_at_once = 40
+# The most it may cost, in US dollars: one call, all calls of one person in 24 hours (so that nobody can use up what is there
+# for everybody), and all calls of this relay in 24 hours. A fact costs about one cent.
+# The highest price of a clip is set aside before it leaves; past a limit no clip leaves, and the question comes at once.
+usd_per_call = 0.30
+usd_per_person = 2.0
+usd_per_day = 20.0
+
+# A model translates a line of a captioned call when the app asks for it: the live engine has no translation of it, a wrong
+# one, or one of other words. It also needs the right `translate` in the ticket, and `translation` in what the server says a
+# model may be asked. `first`: who does it. `again`: who does it when the app's own check of the numbers, the names, "not" and
+# "yes" says that the first one is not right. thinking = false: the model answers at once, which Claude Sonnet 5.6 cannot.
+[translate]
+first = { model = "claude-haiku-5-5", effort = "low", thinking = false }
+again = { model = "claude-sonnet-5-6", effort = "low" }
+# The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
+in_time_ms = 3000
+
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
 # the client's brief), one per practice_next, then sends practice_done. Fast model, short questions.
@@ -277,6 +401,8 @@ provider = "anthropic"
 hold_until_complete = true
 first_token_timeout_ms = 6000
 price = { input = 4.00, cache_write = 5.00, cache_read = 0.20, output = 20.00 }
+# Asked with speed "fast": only the sentences of a call do that.
+fast = { input = 8.00, cache_write = 10.00, cache_read = 0.40, output = 40.00 }
 options = { effort = "low" }
 mock = { first_token_ms = 1100, token_ms = 25 }
 

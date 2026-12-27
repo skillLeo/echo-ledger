@@ -1,6 +1,7 @@
 package com.echoledger.mobile.overlay
 
 import android.annotation.SuppressLint
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
@@ -25,6 +26,15 @@ internal class WindowHost(compose: ComposeView, owner: OverlayOwner, private val
         isSoundEffectsEnabled = compose.isSoundEffectsEnabled
         isHapticFeedbackEnabled = compose.isHapticFeedbackEnabled
         addView(compose)
+    }
+
+    /** Back, while the window has the keyboard. */
+    var onBack: (() -> Unit)? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val back = onBack?.takeIf { event.keyCode == KeyEvent.KEYCODE_BACK } ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) back()
+        return true
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

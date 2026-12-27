@@ -961,7 +961,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     // V23-08: practice hears the person on the microphone alone, so never during a recording, and never without the
     // microphone.
-    if let Some(refusal) = practice_refusal(practice, running.is_some(), state.permissions_now().microphone == crate::permissions::Access::Denied) {
+    if let Some(refusal) = practice_refusal(practice, running.is_some() || crate::read_only::app::is_on(app), state.permissions_now().microphone == crate::permissions::Access::Denied) {
         // In the window's language (src/i18n/coreWords.json).
         return Err(AppError::msg(crate::words::tr(refusal)));
     }
@@ -1217,6 +1217,11 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // A practice listens on the microphone alone (V23-08: no recording, no file). A recording that started while the
     // server answered ends it here, before its microphone is asked for (a recording's start ends a practice it finds).
     if practice && state.capture.info().is_some() {
+        end_practice(app);
+        return Err(AppError::msg(crate::words::tr(PRACTICE_DURING_RECORDING)));
+    }
+    // Nor while a call is read only, chosen while the server answered.
+    if practice && crate::read_only::app::is_on(app) {
         end_practice(app);
         return Err(AppError::msg(crate::words::tr(PRACTICE_DURING_RECORDING)));
     }
@@ -1660,6 +1665,10 @@ async fn recording_session(app: &AppHandle, attempt: &mut Attempt) -> AppResult<
         let source = state.detect.meeting().map_or("other", |m| m.app.as_str());
         let captions_before = state.stream.captions_on();
         crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with(app, source, false, true)).await?;
+        // The call is read only: the call window asks whether it is to be recorded, so nothing else is said here.
+        if !state.capture.is_recording() && crate::read_only::app::is_on(app) {
+            return Err(start_stopped());
+        }
         attempt.started_recording = state.capture.info().map(|i| i.client_ref);
         attempt.captions_turned_on |= !captions_before && state.stream.captions_on();
     }

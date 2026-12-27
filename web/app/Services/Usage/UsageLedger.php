@@ -116,7 +116,7 @@ final class UsageLedger
                     'capture_session_id' => $sessionId,
                     'source' => UsageLedgerEntry::SOURCE_DEVICE,
                     ...$priced,
-                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
+                    'model' => self::grantedStreamingModel($provider, $sessionId, $useCase) ?? $this->streamingModel($provider),
                     'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
                 ];
             },
@@ -477,30 +477,39 @@ final class UsageLedger
     }
 
     /**
-     * Remembers the model a recording's live-caption grant named in its `speech_model` (AssemblyAI), for the reports that
-     * follow; six hours, longer than a recording's longest stream.
+     * Remembers the model a recording's grant named, for the reports that follow: [$named] is the address of the stream
+     * with its `speech_model` (AssemblyAI) or the model itself (Soniox names it in the first message). One for each engine
+     * and use case, as captions can move to another engine in the middle of a call. Six hours, longer than a recording's
+     * longest stream.
      */
-    public static function rememberStreamingModel(string $provider, string $sessionId, mixed $wsUrl): void
+    public static function rememberStreamingModel(string $provider, string $sessionId, mixed $named, SttUseCase $useCase = SttUseCase::LiveCaptions): void
     {
-        if ($provider !== SttProviderKey::AssemblyAi->value || ! is_string($wsUrl)) {
-            return;
+        if (is_string($named) && str_contains($named, '://')) {
+            parse_str((string) parse_url($named, PHP_URL_QUERY), $query);
+            $named = $query['speech_model'] ?? null;
         }
-        parse_str((string) parse_url($wsUrl, PHP_URL_QUERY), $query);
-        $model = $query['speech_model'] ?? null;
-        if (is_string($model) && $model !== '') {
-            Cache::put('stt-granted-model:'.$sessionId, mb_substr($model, 0, 64), now()->addHours(6));
+        if (is_string($named) && $named !== '') {
+            $known = Cache::get('stt-granted-model:'.$sessionId);
+            Cache::put('stt-granted-model:'.$sessionId, [...(is_array($known) ? $known : []), $provider.':'.$useCase->value => mb_substr($named, 0, 64)], now()->addHours(6));
         }
     }
 
-    /** The model the recording's grant used, when it was an AssemblyAI grant this server remembers. */
-    private static function grantedStreamingModel(SttProviderKey $provider, ?string $sessionId): ?string
+    /** Forgets it: the call is gone and nothing of it stays, its id included (App\Services\UnsavedCalls). */
+    public static function forgetStreamingModel(string $sessionId): void
     {
-        if ($provider !== SttProviderKey::AssemblyAi || $sessionId === null) {
-            return null;
-        }
-        $model = Cache::get('stt-granted-model:'.$sessionId);
+        Cache::forget('stt-granted-model:'.$sessionId);
+    }
 
-        return is_string($model) ? $model : null;
+    /** The model this engine was granted with for the recording, when this server remembers it. */
+    private static function grantedStreamingModel(SttProviderKey $provider, ?string $sessionId, SttUseCase $useCase): ?string
+    {
+        $known = $sessionId === null ? null : Cache::get('stt-granted-model:'.$sessionId);
+        // Until this release only AssemblyAI's was kept, as the name alone: a call that runs while the server is updated.
+        if (is_string($known)) {
+            return $provider === SttProviderKey::AssemblyAi ? $known : null;
+        }
+
+        return is_array($known) ? $known[$provider->value.':'.$useCase->value] ?? null : null;
     }
 
     /** The streaming model configured when the report arrived (informational), when no grant of the recording says. */

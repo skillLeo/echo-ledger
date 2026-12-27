@@ -1,0 +1,9 @@
+{
+  "wrong": "at_ms: whole milliseconds",
+  "v": 1,
+  "seq": 612,
+  "type": "line.gone",
+  "call": "c_7f3k",
+  "at_ms": 131300.5,
+  "data": {"line_id": "me-61", "reason": "echo"}
+}

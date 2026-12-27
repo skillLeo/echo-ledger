@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder, type LibraryItem, type SharedItem } from "../../lib/ipc";
 import { whenParts } from "../../lib/format";
+import { placeText } from "../../lib/placeNames";
 import { nestedCount, projectRecordings } from "../../lib/projects";
 import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { Banner, Button, EmptyState, Icon, Icons, Loading, SearchField, Segmented, SkeletonRow, Tabs } from "../components";
@@ -189,7 +190,7 @@ export function AllProjectsV2({ projects, error, onRetry, items, onOpen, onNew, 
     .sort((a, b) => (b.sent_at ?? "").localeCompare(a.sent_at ?? "")), [shared, query]);
 
   const none = !!projects && projects.length === 0;
-  const inTitleRow = usePageTitle({ title: t("Projects"), count: mineCount > 0 ? mineCount : null });
+  const inTitleRow = usePageTitle({ title: placeText("name"), count: mineCount > 0 ? mineCount : null });
   const requestButton = onRequest && (
     <Button icon={Icons.RequestFilesIcon} title={t("A link anyone can use to send you voice notes and files")} onClick={onRequest}>{t("Request files")}</Button>
   );
@@ -205,7 +206,7 @@ export function AllProjectsV2({ projects, error, onRetry, items, onOpen, onNew, 
     <Tile key={p.id} view={view} looks={p} name={p.name} description={p.description} line={cardLine(p, all, items)} pinned={p.pinned}
       context={query.trim() ? placeOf(p) : null} onOpen={() => onOpen(p.id)} onMenu={(at) => menu.openAt(p, at)} />
   );
-  const tiles = (children: ReactNode) => <ul className={`el-pv2-tiles el-pv2-tiles--${view}`} aria-label={t("Projects")}>{children}</ul>;
+  const tiles = (children: ReactNode) => <ul className={`el-pv2-tiles el-pv2-tiles--${view}`} aria-label={placeText("name")}>{children}</ul>;
   const nothingFound = <EmptyState icon={Icons.SearchIcon} title={t("No project matches")} />;
 
   const toolbar = (
@@ -257,7 +258,7 @@ export function AllProjectsV2({ projects, error, onRetry, items, onOpen, onNew, 
       <header className="el-page__head">
         {!inTitleRow && <PanelToggle />}
         <div className="el-page__titles">
-          {!inTitleRow && <h1 className="el-title-l">{t("Projects")}</h1>}
+          {!inTitleRow && <h1 className="el-title-l">{placeText("name")}</h1>}
           <p className="el-secondary el-pv2-page__line">{t("Keep each client's calls, voice notes and files in one place.")}</p>
         </div>
         {!none && projects && (
@@ -279,7 +280,7 @@ export function AllProjectsV2({ projects, error, onRetry, items, onOpen, onNew, 
         <EmptyState icon={Icons.FolderIcon} title={noProjects()} points={firstProjectPoints()}
           action={<Button variant="primary" icon={Icons.PlusIcon} onClick={onNew}>{t("Create your first project")}</Button>} />
       ) : projects ? (
-        <Tabs label={t("Projects")} value={tab} onChange={setTab}
+        <Tabs label={placeText("name")} value={tab} onChange={setTab}
           tabs={[
             { value: "mine" as const, label: t("Your projects"), count: mineCount },
             { value: "archived" as const, label: t("Archived"), count: archivedCount || null },

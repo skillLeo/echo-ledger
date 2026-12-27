@@ -155,6 +155,20 @@ return [
             'after_commit' => false,
         ],
 
+        // Madad: finished calls read for facts (ReadForFactsJob), one part of a call for each job. A question to the model may
+        // take 300 s and the job 420 s, so this connection gives one back only after 480 s: it is never asked, and paid, twice.
+        // Same driver as the default connection; its own worker, which runs only while Madad is open (routes/console.php).
+        'madad-reading' => [
+            ...match (env('QUEUE_CONNECTION', 'database')) {
+                'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
+                'sync' => ['driver' => 'sync'],
+                default => ['driver' => 'database', 'connection' => env('DB_QUEUE_CONNECTION'), 'table' => env('DB_QUEUE_TABLE', 'jobs')],
+            },
+            'queue' => 'madad-reading',
+            'retry_after' => 480,
+            'after_commit' => false,
+        ],
+
     ],
 
     /*

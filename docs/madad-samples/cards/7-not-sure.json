@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 184100,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 7,
+      "level": "red",
+      "title_key": "check.not_sure",
+      "why": {"line_id": "them-88", "fact_id": "them-88/f1"},
+      "since_ms": 184100
+    }
+  }
+}

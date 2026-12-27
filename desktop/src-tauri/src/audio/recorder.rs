@@ -1,12 +1,13 @@
 //! Two-channel recorder: places packets on per-channel timelines anchored at a shared T0, writes
-//! `mic.wav` + `system.wav`, forwards live PCM to caption streams, and on finish pads both channels to equal
-//! length and encodes the stereo upload file (Ogg Opus since STO-E).
+//! `mic.wav` + `system.wav`, forwards live PCM to caption streams and to a call's checks, and on finish pads both
+//! channels to equal length and encodes the stereo upload file (Ogg Opus since STO-E).
 
 use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::error::TrySendError;
 
-use super::dsp::rms;
+use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
 use super::live_feed::{LiveFeed, LiveSink};
 use super::timeline::{Timeline, frames_to_nanos};
@@ -18,6 +19,10 @@ use super::writer::{MonoWav, encode_mono_flac_from_wav, encode_stereo_flac_from_
 /// Sleep shorter than this is not looked for in a gap: the two clocks are read one after the other, and a gap is
 /// measured against when packets reached the recorder, not when they were captured.
 pub const MIN_SLEEP_NS: u64 = 1_000_000_000;
+
+/// The other person's voice comes out of the loudspeakers and into the microphone, later than the computer plays it, and
+/// the room keeps it for a moment: this long after they were heard (in frames, 0.5 s) the microphone may still hear them.
+pub const IN_THE_ROOM: u64 = TARGET_RATE as u64 / 2;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct RecordingOutput {
@@ -34,6 +39,22 @@ pub struct RecordingOutput {
     pub speech_ms: [u64; 2],
 }
 
+/// Sound of one side as it was just written into its file, for the checks of a call (`crate::hearing`). It has no
+/// `Debug`: one debug line would put pieces of a call into a log.
+pub struct Piece {
+    pub channel: Channel,
+    /// Where it starts in the side's file, in samples: its place on the recording clock.
+    pub start: u64,
+    /// The silence the recorder wrote just before it, in samples: a small step of the device's clock, or a gap.
+    pub silence: u64,
+    /// The device itself said that something is missing before it.
+    pub broken: bool,
+    pub samples: Vec<i16>,
+}
+
+/// Takes the pieces of a side. It has a fixed length: the recorder never waits for it.
+pub type CheckSink = tokio::sync::mpsc::Sender<Piece>;
+
 pub struct Recorder {
     dir: PathBuf,
     mic: MonoWav,
@@ -42,6 +63,13 @@ pub struct Recorder {
     sys_tl: Timeline,
     t0_ns: Option<u64>,
     live: LiveFeed,
+    checks: [Option<CheckSink>; 2],
+    /// The sides whose voice the person switched off ([`Recorder::set_quiet`]).
+    quiet: [bool; 2],
+    /// Until which frame the microphone may hear what the other side said while their voice was off ([`IN_THE_ROOM`]).
+    rests_until: u64,
+    /// Where each side's last packet ended in its file (what follows is silence until the next one).
+    sound_end: [u64; 2],
     levels: [f32; 2],
     /// Frames heard per channel (see [`RecordingOutput::speech_ms`]).
     heard: [u64; 2],
@@ -77,6 +105,10 @@ impl Recorder {
             sys_tl: Timeline::new(TARGET_RATE),
             t0_ns: None,
             live: LiveFeed::default(),
+            checks: [None, None],
+            quiet: [false, false],
+            rests_until: 0,
+            sound_end: [0, 0],
             levels: [0.0, 0.0],
             heard: [0, 0],
             mono,
@@ -108,6 +140,25 @@ impl Recorder {
     /// Time passed with no packet from either side: the caption streams go on, in silence.
     pub fn look(&mut self) {
         self.live.look(self.sleep_clock.read().awake_ns);
+    }
+
+    /// The person switched the voice of a side off, or on again. Whoever gets the sound beside the file gets silence as long
+    /// as it was, so every word keeps its time; the file is the same. With the other side off, the microphone rests too while
+    /// they are heard, and on until the room has forgotten it, also when their voice is on again by then: through loudspeakers
+    /// it hears them, and their words would come back as ours. Whether the call plays in headphones nobody can say for sure (a
+    /// call app may have a device of its own), so it rests with them as well.
+    pub fn set_quiet(&mut self, channel: Channel, quiet: bool) {
+        self.quiet[channel.index()] = quiet;
+    }
+
+    /// Whether what this side has at frame `start` stays here.
+    fn stays(&self, channel: Channel, start: u64) -> bool {
+        self.quiet[channel.index()] || channel == Channel::Mic && start < self.rests_until
+    }
+
+    /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
+    pub fn set_check_sink(&mut self, channel: Channel, sink: Option<CheckSink>) {
+        self.checks[channel.index()] = sink;
     }
 
     pub fn levels(&self) -> [f32; 2] {
@@ -164,17 +215,54 @@ impl Recorder {
             wav.write_silence(placement.pad)?;
         }
         let body = &chunk.samples[placement.skip..placement.skip + placement.take];
+        let start = wav.frames();
         wav.write(body)?;
         let level = rms(body);
         self.levels[chunk.channel.index()] = level;
         if level >= HEARD_LEVEL {
             self.heard[chunk.channel.index()] += body.len() as u64;
+            if chunk.channel == Channel::System && self.quiet[Channel::System.index()] {
+                self.rests_until = start + body.len() as u64 + IN_THE_ROOM;
+            }
         }
 
+        let at = timeline.cursor() - body.len() as u64;
+
+        // From here on it is for others: a voice that is off is silence for every one of them.
+        let silence;
+        let body = if self.stays(chunk.channel, start) {
+            silence = vec![0.0; body.len()];
+            &silence[..]
+        } else {
+            body
+        };
         // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
-        self.live.sound(chunk.channel, timeline.cursor() - body.len() as u64, body);
+        self.live.sound(chunk.channel, at, body);
         self.live.reached(self.mic_tl.cursor().max(self.sys_tl.cursor()), now.awake_ns);
+        self.pass_on(chunk.channel, start, chunk.discontinuity, body);
         Ok(())
+    }
+
+    /// Hands what was just written to the checks, last of all and without ever waiting: a sink that is full loses this
+    /// piece (the next one's place shows it), a sink whose other end is gone is forgotten.
+    fn pass_on(&mut self, channel: Channel, start: u64, broken: bool, body: &[f32]) {
+        if body.is_empty() {
+            return;
+        }
+        let side = channel.index();
+        let silence = start.saturating_sub(std::mem::replace(&mut self.sound_end[side], start + body.len() as u64));
+        let Some(sink) = &self.checks[side] else { return };
+        // The slot first: a full sink costs no copy.
+        let is_gone = match sink.try_reserve() {
+            Ok(slot) => {
+                slot.send(Piece { channel, start, silence, broken, samples: body.iter().map(|&s| f32_to_i16(s)).collect() });
+                false
+            }
+            Err(error) => error == TrySendError::Closed(()),
+        };
+        if is_gone {
+            self.checks[side] = None;
+        }
     }
 
     /// Pads the shorter channel so both end at the same frame (the common cursor).

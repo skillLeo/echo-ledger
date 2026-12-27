@@ -1,0 +1,32 @@
+{
+  "title": "Both sides say yes to a new price, and the client opens the page of it",
+  "sides": {
+    "me": { "speaks": "en", "reads": "ar" },
+    "them": { "speaks": "en", "reads": "en", "name": "James" }
+  },
+  "project": "James · Harbour Works",
+  "names": [
+    { "id": "n-omar", "kind": "person", "forms": ["Omar", "عمر"] },
+    { "id": "n-harbour", "kind": "company", "forms": ["Harbour Works"] }
+  ],
+  "file": {
+    "topics": [
+      { "slug": "website", "kind": "price", "names": { "en": "Website", "ar": "الموقع", "ur": "ویب سائٹ" }, "words": { "en": ["website", "site"], "ar": ["الموقع"], "ur": ["ویب سائٹ"] } }
+    ],
+    "agreed": { "topic": "website", "value": 5000, "unit": "SAR", "at_ms": 872000, "quote": "Five thousand for the website is fine with us." },
+    "rule": { "topic": "website", "value": 3210, "unit": "SAR", "text": "Never go below 3,210 riyals with James" }
+  },
+  "starts_ms": 1500,
+  "pause_ms": 2600,
+  "ends_ms": 12000,
+  "deal": { "topic": "mobile app", "value": 2000, "unit": "SAR", "shown": "2,000", "offer": 3, "read": 4, "yes": 5 },
+  "lines": [
+    { "side": "them", "ms": 2400, "text": "Good morning Omar, can you hear me well?", "translated": "صباح الخير عمر، هل تسمعني جيدًا؟" },
+    { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well." },
+    { "side": "them", "ms": 2520, "text": "The mobile app is two thousand riyals.", "translated": "التطبيق بـ 2,000 ريال.",
+      "look": { "act": "offer", "new_topic": "mobile app" }, "then": "agreed.read_back" },
+    { "side": "me", "ms": 2700, "text": "So the mobile app is two thousand riyals.", "look": { "act": "statement", "new_topic": "mobile app" } },
+    { "side": "them", "ms": 1500, "text": "Yes, that works.", "translated": "نعم، هذا مناسب.", "look": { "act": "accept" } },
+    { "side": "me", "ms": 1800, "text": "Thank you, James." }
+  ]
+}

@@ -1,6 +1,7 @@
 package com.echoledger.mobile.recording
 
 import android.content.Context
+import com.echoledger.mobile.readonly.ReadOnlyTraces
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ object CaptureProblems {
     val last: StateFlow<Problem?> = _last.asStateFlow()
 
     fun record(context: Context, message: String) {
+        if (ReadOnlyTraces.quiet) return
         val problem = Problem(message.take(MAX_LENGTH), Instant.now())
         _last.value = problem
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

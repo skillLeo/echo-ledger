@@ -26,6 +26,8 @@ describe("clear progress", () => {
     expect(viewPercent({ roman: { done: 0, total: 0 } }, "roman")).toBeNull();
     expect(convertingText("roman", 60)).toBe("Converting to Roman Urdu… 60%");
     expect(convertingText("english", null)).toBe("Converting to English…");
+    expect(convertingText("arabic", 20)).toBe("Converting to Arabic… 20%");
+    expect(convertFailedText("arabic")).toBe("Couldn't convert to Arabic");
     // No view name: the words alone.
     expect(convertingText(null, null)).toBe("Converting…");
     expect(convertingText(null, 40)).toBe("Converting… 40%");

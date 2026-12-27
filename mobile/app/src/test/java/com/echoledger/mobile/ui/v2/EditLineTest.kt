@@ -22,6 +22,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
@@ -71,7 +72,9 @@ class EditLineTest : ScreenTest() {
         own: Boolean = true,
         opened: String = ServerFixtures.transcript(),
         views: MockResponse? = null,
-        first: String = "Hi, thanks for calling."
+        first: String = "Hi, thanks for calling.",
+        people: Boolean = false,
+        rule: String = """{"replacements":[]}"""
     ) {
         runBlocking { app.pairLocally(server) }
         server.on("GET", "/api/transcripts/.+", FakeServer.json(200, opened))
@@ -82,13 +85,13 @@ class EditLineTest : ScreenTest() {
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(mine)))
         server.on("GET", "/api/clients", FakeServer.json(200, ServerFixtures.clients()))
         server.on("PATCH", "/api/transcripts/.+", FakeServer.json(200, answer))
-        server.on("POST", "/api/vocabulary/replacements", FakeServer.json(201, """{"replacements":[]}"""))
+        server.on("POST", "/api/vocabulary/replacements", FakeServer.json(201, rule))
         server.on("POST", "/api/vocabulary/keyterms", FakeServer.json(201, """{"keyterms":["Farooq"]}"""))
         runBlocking { app.graph.library.refresh() }
         show {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 val toasts = rememberEchoToastState()
-                CompositionLocalProvider(LocalEchoToasts provides toasts) {
+                CompositionLocalProvider(LocalEchoToasts provides toasts, LocalPeopleNames provides people) {
                     androidx.compose.foundation.layout.Box {
                         V2RecordingScreen(vm, item(), onBack = {})
                         EchoToastHost(toasts)
@@ -153,6 +156,55 @@ class EditLineTest : ScreenTest() {
         val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
         assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
         awaitText("Added “Farooq” to your custom words")
+    }
+
+    private fun gone(words: String) = compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isEmpty()
+
+    /** An edit whose offer is a rule, with md_people on; [remembered] is what the server says it did with the name. */
+    private fun ruleWithPeople(remembered: String) {
+        val offer = """[{"from":"Fara","to":"Farah","client_id":"$project","client_name":"Khalid"}]"""
+        val answer = """{"replacements":[{"from":"Fara","to":"Farah"}],"remembered":$remembered}"""
+        page(edited("Hi, this is Farah.", offer), people = true, rule = answer)
+        editClientLine("Hi, this is Farah.")
+        awaitText("Line saved")
+        compose.mainClock.advanceTimeBy(6_000) // its time runs out, so the next toast can show
+        awaitText("Remember this for Khalid? From now on “Fara” is written “Farah”.")
+        assertTrue("today's words are gone", gone("Always write"))
+        press("Yes")
+        pumpUntil("rule") { server.requestsTo("POST", "/api/vocabulary/replacements").isNotEmpty() }
+        assertEquals(
+            """{"from":"Fara","to":"Farah","match_case":false,"whole_word":true,"client_id":"$project"}""",
+            server.requestsTo("POST", "/api/vocabulary/replacements").single().bodyText()
+        )
+        assertTrue("the server puts the name on the list itself", server.requestsTo("POST", "/api/vocabulary/keyterms").isEmpty())
+    }
+
+    @Test
+    fun withPeopleOnACorrectedNameIsRememberedForThePerson() {
+        ruleWithPeople("\"listed\"")
+        awaitText("“Farah” is remembered for Khalid")
+    }
+
+    @Test
+    fun aFullWordListSaysThatALiveCallMayStillGetItWrong() {
+        ruleWithPeople("\"full\"")
+        awaitText("“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong.")
+    }
+
+    @Test
+    fun withPeopleOnANewNameIsRememberedAndANumberIsNotOffered() {
+        page(edited("Hi, thanks for calling Farooq in Q4."), people = true)
+        editClientLine("Hi, thanks for calling Farooq in Q4.")
+        awaitText("Line saved")
+        compose.mainClock.advanceTimeBy(6_000)
+        awaitText("Remember for Acme Holdings:")
+        val numbered = compose.onAllNodes(hasText("Q4") and hasClickAction()).fetchSemanticsNodes()
+        assertTrue("a word with a number is not offered", numbered.isEmpty())
+        press("Remember “Farooq” for Acme Holdings")
+        pumpUntil("term") { server.requestsTo("POST", "/api/vocabulary/keyterms").isNotEmpty() }
+        val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
+        assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
+        awaitText("“Farooq” is remembered for Acme Holdings")
     }
 
     /** An Urdu recording opens in Roman Urdu: without this an edited line would look as if nothing had been saved. */

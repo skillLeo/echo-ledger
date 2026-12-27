@@ -1,0 +1,17 @@
+{
+  "wrong": "data.sources[0].kind: web, document or call",
+  "v": 1,
+  "seq": 1702,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 451900,
+  "data": {
+    "id": "say-15",
+    "purpose": "answer",
+    "lang": "ur",
+    "text": "سعودی عرب میں VAT 15% ہے۔",
+    "meaning": {"lang": "en", "text": "VAT in Saudi Arabia is 15%."},
+    "why": {"line_id": "them-222"},
+    "sources": [{"kind": "rule", "rule_id": "rule-3", "text": "Never sell a website for less than 4,500 riyals."}]
+  }
+}

@@ -13,6 +13,7 @@ use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Concerns\ImprovesTranscript;
 use App\Filament\Infolists\TranscriptPlayerEntry;
+use App\Filament\Pages\Madad\OnTheScreen;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
@@ -43,6 +44,7 @@ use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Accuracy\AccuracyLab;
+use App\Services\Accuracy\EnginePick;
 use App\Services\Accuracy\ReferenceText;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\EngineComparison;
@@ -50,6 +52,10 @@ use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
+use App\Services\Madad\Checking\CheckPage;
+use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\PageSwitch;
+use App\Services\Madad\RememberedNames;
 use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
 use App\Services\Screens\ScreenStore;
@@ -70,6 +76,7 @@ use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
 use App\Support\Limits;
 use App\Support\NumberWords;
+use App\Support\PlaceNames;
 use App\Support\Translation\IsolatingTranslator;
 use App\Support\UnsureMarkers;
 use Filament\Actions\Action;
@@ -305,14 +312,15 @@ class ViewCaptureSession extends ViewRecord
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
-        $learn = $client === null ? [] : array_map(
-            fn (array $rule): array => $rule + ['client_name' => $client->name],
-            TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements)),
-        );
+        $learn = $client === null ? [] : TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements));
+        if ($client !== null && PlaceNames::isNew()) {
+            $learn = app(RememberedNames::class)->offered($client, $learn);
+        }
+        $learn = array_map(fn (array $rule): array => $rule + ['client_name' => $client?->name], $learn);
 
         // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
         $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
-            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text)) : [];
+            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text), PlaceNames::isNew()) : [];
 
         return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['learn' => $learn, 'vocab' => $vocab,
             'vocab_project' => $vocab !== [] && $this->vocabularyTarget() instanceof Client ? $this->vocabularyTarget()->name : null];
@@ -361,7 +369,11 @@ class ViewCaptureSession extends ViewRecord
             $target instanceof Client ? $target->keyterms()->create(['term' => $term])
                 : app(SettingsRepository::class)->set('vocabulary.keyterms', [...$known, $term]);
         }
-        Notification::make()->title(__('Added “:term” to the vocabulary', ['term' => $term]))->success()->send();
+        Notification::make()->title(match (true) {
+            ! PlaceNames::isNew() => __('Added “:term” to the vocabulary', ['term' => $term]),
+            $target instanceof Client => __('“:term” is remembered for :project', ['term' => $term, 'project' => $target->name]),
+            default => __('“:term” is remembered', ['term' => $term]),
+        })->success()->send();
 
         return ['ok' => true];
     }
@@ -386,7 +398,15 @@ class ViewCaptureSession extends ViewRecord
         if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
             return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
         }
-        $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
+        // Madad: the name also goes to the person's own words, so the next call hears it right.
+        $isFull = app(RememberedNames::class)->learn($client, $rule[0], PlaceNames::isNew() && $this->vocabularyTarget() instanceof Client) === RememberedNames::FULL;
+        if (PlaceNames::isNew()) {
+            $said = Notification::make()->url(ClientResource::getUrl('edit', ['record' => $client]));
+            ($isFull ? $said->title(__('“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.', ['to' => $rule[0]['to'], 'project' => $client->name]))->warning()
+                : $said->title(__('“:term” is remembered for :project', ['term' => $rule[0]['to'], 'project' => $client->name]))->success())->send();
+
+            return ['ok' => true];
+        }
         // The project's corrections are in its settings.
         Notification::make()->title(__('“:from” is now written “:to” for :name', ['from' => $rule[0]['from'], 'to' => $rule[0]['to'], 'name' => $client->name]))
             ->url(ClientResource::getUrl('edit', ['record' => $client]))->success()->send();
@@ -698,6 +718,37 @@ class ViewCaptureSession extends ViewRecord
         abort_if(ConsoleAccess::readOnly(), 403);
     }
 
+    /**
+     * "Send a summary" (AG-05): Madad prepares a page of the call and its owner goes to "What now?". Nothing is sent from here. A page
+     * belongs to a person's file, so a recording without one is asked for it first.
+     */
+    public function sendSummaryAction(): Action
+    {
+        return Action::make('sendSummary')
+            ->label(CheckWords::say(CheckWords::language(app()->getLocale()), 'button'))
+            ->color('primary')
+            ->visible(fn (): bool => config('madad.open') === true && (int) $this->session()->user_id === (int) auth()->id() && $this->session()->status === SessionStatus::Completed
+                && app(PageSwitch::class)->isOn(auth()->user(), (int) $this->session()->workspace_id))
+            ->modalHeading(__('File under a project'))
+            ->modalWidth('md')
+            ->modalHidden(fn (): bool => $this->session()->client_id !== null)
+            ->schema(fn (): array => $this->session()->client_id !== null ? [] : [
+                Select::make('client_id')->label(__('Project'))->required()->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id, null)),
+            ])
+            ->action(function (array $data): void {
+                $session = $this->session();
+                if ($session->client_id === null) {
+                    $session = app(LibraryOrganiser::class)->update($session, ['client_id' => $data['client_id']])->refresh();
+                }
+                if (CheckPage::of($session->id, auth()->user(), (int) $session->workspace_id)?->want(app()->getLocale()) !== true) {
+                    Notification::make()->title(CheckWords::say(CheckWords::language(app()->getLocale()), 'cannot_make'))->warning()->send();
+
+                    return;
+                }
+                $this->redirect(route('madad.calls.page', ['session' => $session->id], false));
+            });
+    }
+
     protected function getHeaderActions(): array
     {
         if (ConsoleAccess::readOnly()) {
@@ -706,6 +757,7 @@ class ViewCaptureSession extends ViewRecord
         // Since v2.0 (ui_v2.library): Share, Move and Delete, as the apps; everything else in More.
         if (ConsoleV2::library()) {
             return [
+                $this->sendSummaryAction(),
                 $this->shareAction()->label(__('Share'))->icon(null)->labeledFrom(null)->outlined(),
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
@@ -738,6 +790,7 @@ class ViewCaptureSession extends ViewRecord
                         $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
+                        $this->captionsAction(),
                         $this->compareEnginesAction(),
                         $this->engineResultsAction(),
                         $this->referenceAction(),
@@ -748,6 +801,7 @@ class ViewCaptureSession extends ViewRecord
         }
 
         return [
+            $this->sendSummaryAction(),
             ActionGroup::make([
                 $this->speakersAction(),
                 $this->replaceAction(),
@@ -769,6 +823,7 @@ class ViewCaptureSession extends ViewRecord
                 $this->retranscribeAsAction(),
                 $this->secondEngineAction(),
                 $this->compareAction(),
+                $this->captionsAction(),
                 $this->compareEnginesAction(),
                 $this->engineResultsAction(),
                 $this->referenceAction(),
@@ -1169,7 +1224,9 @@ class ViewCaptureSession extends ViewRecord
 
     /**
      * Compare engines: the same audio through up to three engines for one language (the bake-off). It picks engines by
-     * name, so it is the server's operator's alone (since v1.8.1, W-002).
+     * name, so it is the server's operator's alone (since v1.8.1, W-002). Each engine with models to
+     * choose from is listed once as set on Settings and once per model (EnginePick), and Microsoft may be tried on Arabic
+     * and Urdu (EngineComparison::options).
      */
     private function compareEnginesAction(): Action
     {
@@ -1178,28 +1235,29 @@ class ViewCaptureSession extends ViewRecord
             ->icon(Heroicon::OutlinedScale)
             ->visible(fn (CaptureSession $record): bool => self::isOwner() && $record->primaryRecording?->isReady() === true)
             ->modalHeading(__('Compare engines'))
-            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Nothing replaces the transcript until you choose.'))
+            ->modalDescription(__('The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Two versions of one engine run one after the other, and both results stay. A new run of the same version replaces its earlier run on this recording, with its text and score. Nothing replaces the transcript until you choose.'))
             ->fillForm(fn (CaptureSession $record): array => [
                 'language' => app(LanguageRouter::class)->languageFor($record) ?? 'en+ur',
-                'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(LanguageRouter::class)->candidates(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
+                'engines' => array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(EngineComparison::class)->choices(app(LanguageRouter::class)->languageFor($record) ?? 'en+ur', $record), 0, EngineComparison::MAX_ENGINES)),
             ])
             ->schema([
                 Select::make('language')->label(__('Language'))->options(array_filter(LanguageChoice::offered(), fn (string $k): bool => $k !== '', ARRAY_FILTER_USE_KEY))->required()->live(),
                 CheckboxList::make('engines')->label(__('Engines (up to 3)'))
-                    ->options(fn (CaptureSession $record, $get): array => collect(app(LanguageRouter::class)->candidates((string) $get('language'), $record))
-                        ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel()])->all())
+                    ->options(fn (CaptureSession $record, $get): array => app(EngineComparison::class)->options((string) $get('language'), $record))
                     ->maxItems(EngineComparison::MAX_ENGINES)->minItems(1)->required()
                     ->helperText(__('Only engines with a key on API Credentials that support the language are listed.')),
             ])
             ->action(function (array $data, CaptureSession $record): void {
                 try {
-                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): SttProviderKey => SttProviderKey::from($v), (array) $data['engines']), (string) $data['language']);
+                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language'], $running);
                 } catch (RuntimeException $e) {
                     Refusal::notice($e)->send();
 
                     return;
                 }
-                Notification::make()->title(__(':count engine run(s) queued', ['count' => count($runs)]))->body(__('Open “Engine results” when they are done.'))->success()->send();
+                Notification::make()->title($runs !== [] ? __(':count engine run(s) queued', ['count' => count($runs)]) : __('Nothing new was started'))
+                    ->body(($running !== [] ? __('Still running, so not started again: :runs.', ['runs' => implode(', ', $running)]).' ' : '').__('Open “Engine results” when they are done.'))
+                    ->status($runs !== [] ? 'success' : 'info')->send();
             });
     }
 
@@ -1287,7 +1345,7 @@ class ViewCaptureSession extends ViewRecord
         return Action::make('engine_results')
             ->label(__('Engine results'))
             ->icon(Heroicon::OutlinedTableCells)
-            ->visible(fn (CaptureSession $record): bool => self::isOwner() && $record->trials()->exists())
+            ->visible(fn (CaptureSession $record): bool => self::isOwner() && app(EngineComparison::class)->hasRuns($record))
             ->slideOver()
             ->modalWidth('7xl')
             ->modalHeading(__('Engine results'))
@@ -1333,7 +1391,7 @@ class ViewCaptureSession extends ViewRecord
     {
         abort_unless(self::isOwner(), 403);
         $this->assertCanChange();
-        $run = $this->session()->trials()->find($runId);
+        $run = app(EngineComparison::class)->find($this->session(), $runId);
         if (! $run instanceof Transcript) {
             return;
         }
@@ -1359,7 +1417,7 @@ class ViewCaptureSession extends ViewRecord
     {
         abort_unless(self::isOwner(), 403);
         $this->assertCanChange();
-        $run = $this->session()->trials()->find($runId);
+        $run = app(EngineComparison::class)->find($this->session(), $runId);
         if (! $run instanceof Transcript) {
             return;
         }
@@ -1494,6 +1552,16 @@ class ViewCaptureSession extends ViewRecord
                 }
                 Notification::make()->title(__('Second version queued'))->body(__('Open “Compare versions” when it is done.'))->success()->send();
             });
+    }
+
+    /** MA-12c: what stood on the screen in the call, beside this transcript. */
+    private function captionsAction(): Action
+    {
+        return Action::make('captions')
+            ->label(__('Compare with the captions'))
+            ->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
+            ->visible(fn (CaptureSession $record): bool => $record->finalTranscript?->status === TranscriptStatus::Completed && OnTheScreen::opensFor($record))
+            ->url(fn (CaptureSession $record): string => OnTheScreen::getUrl(['recording' => $record->id]));
     }
 
     private function compareAction(): Action

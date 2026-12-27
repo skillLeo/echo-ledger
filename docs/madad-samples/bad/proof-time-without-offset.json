@@ -1,0 +1,39 @@
+{
+  "wrong": "data.card.proof[0].at: date and time with offset",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 28100,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 5,
+      "level": "amber",
+      "title_key": "check.promise",
+      "vars": {
+        "by": "me",
+        "what": {"en": "The new photos", "ar": "الصور الجديدة", "ur": "نئی تصویریں"},
+        "due": "2026-12-20",
+        "new_due": "2026-12-28",
+        "times": 2
+      },
+      "proof": [
+        {
+          "kind": "voice_note",
+          "recording_id": "v_14dec",
+          "start_ms": 3200,
+          "end_ms": 6900,
+          "said_by": "me",
+          "quote": "میں اتوار تک تصویریں بھیج دوں گا۔",
+          "quote_lang": "ur",
+          "at": "2026-12-14T20:41:07",
+          "playable": false
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-12"},
+      "since_ms": 28100
+    }
+  }
+}

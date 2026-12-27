@@ -19,6 +19,7 @@ use App\Http\Controllers\Auth\JoinController;
 use App\Http\Controllers\BrowserNotificationsController;
 use App\Http\Controllers\BrowserTimezoneController;
 use App\Http\Controllers\CardCheckoutController;
+use App\Http\Controllers\CheckFileController;
 use App\Http\Controllers\ConsoleUploadController;
 use App\Http\Controllers\DownloadsController;
 use App\Http\Controllers\LegacyConsoleRedirect;
@@ -191,6 +192,13 @@ Route::middleware([AuthenticateSession::class, 'throttle:share', VisitorLanguage
     Route::get('/p/{token}/{session}', [PublicShareController::class, 'projectSession'])->whereUlid('session')->name('share.project.session');
     Route::get('/p/{token}/{session}/audio', [PublicShareController::class, 'projectAudio'])->whereUlid('session')->name('share.project.audio');
     Route::get('/p/{token}/{session}/download', [PublicShareController::class, 'projectDownload'])->whereUlid('session')->name('share.project.download');
+});
+
+// Whether a PDF of an agreed page is the original (docs/MADAD_API.md, AG-10). Its address stands in every such PDF. Nobody signs
+// in and nothing is kept, so it has no session and no cookie; 404 while the pages after a call are on for nobody.
+Route::middleware('throttle:share')->withoutMiddleware('web')->group(function (): void {
+    Route::get('/check', [CheckFileController::class, 'show'])->name('papers.check');
+    Route::post('/check', [CheckFileController::class, 'check'])->name('papers.check.file');
 });
 
 // Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload. The page

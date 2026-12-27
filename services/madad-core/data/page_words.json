@@ -1,0 +1,501 @@
+{
+ "version": 1,
+ "about": "Words for the page after a call (web/app/Services/Madad/Agreed). One place for all languages. A native reader must check Arabic and Urdu.",
+ "maybe": {
+  "en": [
+   "i could",
+   "we could",
+   "it could",
+   "that could",
+   "could be",
+   "might",
+   "i may",
+   "we may",
+   "it may",
+   "they may",
+   "he may",
+   "she may",
+   "may be",
+   "may not",
+   "maybe",
+   "perhaps",
+   "probably",
+   "possibly",
+   "if possible",
+   "try to",
+   "we will see",
+   "we'll see",
+   "i think",
+   "hopefully",
+   "inshallah"
+  ],
+  "ar": [
+   "يمكن",
+   "ربما",
+   "احتمال",
+   "من الممكن",
+   "ممكن يكون",
+   "ممكن أرسل",
+   "ممكن نرسل",
+   "ممكن أدفع",
+   "ممكن ندفع",
+   "ممكن نخلص",
+   "ممكن أخلص",
+   "نحاول",
+   "بحاول",
+   "أحاول",
+   "إن شاء الله",
+   "ان شاء الله",
+   "انشاء الله",
+   "نشوف",
+   "على الأغلب",
+   "أظن",
+   "أعتقد"
+  ],
+  "ur": [
+   "شاید",
+   "ہو سکتا ہے",
+   "ممکن ہے",
+   "کوشش",
+   "ان شاء اللہ",
+   "انشاءاللہ",
+   "دیکھتے ہیں",
+   "میرا خیال ہے"
+  ],
+  "ur-Latn": [
+   "shayad",
+   "ho sakta hai",
+   "mumkin hai",
+   "koshish",
+   "inshallah",
+   "dekhte hain",
+   "mera khayal hai"
+  ]
+ },
+ "wants_to_sign": {
+  "en": [
+   "contract",
+   "agreement",
+   "sign it",
+   "sign this",
+   "sign the",
+   "signature",
+   "signed copy"
+  ],
+  "ar": [
+   "عقد",
+   "العقد",
+   "اتفاقية",
+   "الاتفاقية",
+   "نوقع",
+   "أوقع",
+   "توقيع",
+   "التوقيع"
+  ],
+  "ur": [
+   "معاہدہ",
+   "معاہدے",
+   "کنٹریکٹ",
+   "ایگریمنٹ",
+   "دستخط"
+  ],
+  "ur-Latn": [
+   "contract",
+   "agreement",
+   "dastakhat",
+   "muahida",
+   "sign karo",
+   "sign kar"
+  ]
+ },
+ "official_office": {
+  "about": "Subjects that Madad never offers to sign. The page says that this needs an official office. The list is for the check by code. The AI also marks the subject, and one of the two is enough to stop.",
+  "sale of a house or land": {
+   "en": [
+    "sell the house",
+    "buy the house",
+    "sale of the house",
+    "sell the apartment",
+    "buy the apartment",
+    "sell the flat",
+    "buy the flat",
+    "sell the land",
+    "buy the land",
+    "title deed"
+   ],
+   "ar": [
+    "بيع الشقة",
+    "شراء الشقة",
+    "بيع البيت",
+    "شراء البيت",
+    "بيع الأرض",
+    "شراء الأرض",
+    "بيع الفيلا",
+    "شراء الفيلا",
+    "صك",
+    "سند الملكية"
+   ],
+   "ur": [
+    "مکان کی فروخت",
+    "گھر کی فروخت",
+    "زمین کی فروخت",
+    "پلاٹ کی فروخت",
+    "فلیٹ کی فروخت",
+    "رجسٹری"
+   ],
+   "ur-Latn": [
+    "makan ki farokht",
+    "zameen ki farokht",
+    "plot ki farokht",
+    "registry"
+   ]
+  },
+  "family or a will": {
+   "en": [
+    "last will",
+    "testament",
+    "inheritance",
+    "divorce",
+    "custody",
+    "marriage contract"
+   ],
+   "ar": [
+    "وصية",
+    "ميراث",
+    "الميراث",
+    "طلاق",
+    "حضانة",
+    "عقد الزواج",
+    "عقد زواج"
+   ],
+   "ur": [
+    "وصیت",
+    "وراثت",
+    "طلاق",
+    "نکاح نامہ",
+    "بچوں کی تحویل"
+   ],
+   "ur-Latn": [
+    "wasiyat",
+    "warasat",
+    "talaq",
+    "nikah nama"
+   ]
+  },
+  "power of attorney": {
+   "en": [
+    "power of attorney"
+   ],
+   "ar": [
+    "وكالة شرعية",
+    "توكيل رسمي",
+    "وكالة عامة"
+   ],
+   "ur": [
+    "مختار نامہ",
+    "پاور آف اٹارنی"
+   ],
+   "ur-Latn": [
+    "mukhtar nama",
+    "power of attorney"
+   ]
+  },
+  "a cheque": {
+   "en": [
+    "cheque",
+    "check as a guarantee"
+   ],
+   "ar": [
+    "شيك",
+    "شيكات"
+   ],
+   "ur": [
+    "چیک بک",
+    "بینک چیک"
+   ],
+   "ur-Latn": [
+    "cheque"
+   ]
+  }
+ },
+ "never_on_a_page": {
+  "about": "Madad never says if a page is binding or not. That is a question for a lawyer, and it is different in every country.",
+  "en": [
+   "legally binding",
+   "legal binding",
+   "not binding",
+   "non-binding",
+   "nonbinding",
+   "not a contract",
+   "not a signed contract",
+   "legal advice",
+   "guaranteed by law"
+  ],
+  "ar": [
+   "ملزم قانونيا",
+   "ملزمة قانونيا",
+   "ملزم قانونًا",
+   "ملزمة قانونًا",
+   "غير ملزم",
+   "غير ملزمة",
+   "ليس عقدا",
+   "ليست عقدا"
+  ],
+  "ur": [
+   "قانونی طور پر پابند",
+   "قانونی پابندی",
+   "پابند نہیں",
+   "یہ معاہدہ نہیں",
+   "دستخط شدہ معاہدہ نہیں"
+  ]
+ },
+ "months": {
+  "en": [
+   "January",
+   "February",
+   "March",
+   "April",
+   "May",
+   "June",
+   "July",
+   "August",
+   "September",
+   "October",
+   "November",
+   "December"
+  ],
+  "ar": [
+   "يناير",
+   "فبراير",
+   "مارس",
+   "أبريل",
+   "مايو",
+   "يونيو",
+   "يوليو",
+   "أغسطس",
+   "سبتمبر",
+   "أكتوبر",
+   "نوفمبر",
+   "ديسمبر"
+  ],
+  "ur": [
+   "جنوری",
+   "فروری",
+   "مارچ",
+   "اپریل",
+   "مئی",
+   "جون",
+   "جولائی",
+   "اگست",
+   "ستمبر",
+   "اکتوبر",
+   "نومبر",
+   "دسمبر"
+  ]
+ },
+ "weekdays": {
+  "about": "Monday first, as in Python's weekday().",
+  "en": [
+   "Monday",
+   "Tuesday",
+   "Wednesday",
+   "Thursday",
+   "Friday",
+   "Saturday",
+   "Sunday"
+  ],
+  "ar": [
+   "الإثنين",
+   "الثلاثاء",
+   "الأربعاء",
+   "الخميس",
+   "الجمعة",
+   "السبت",
+   "الأحد"
+  ],
+  "ur": [
+   "پیر",
+   "منگل",
+   "بدھ",
+   "جمعرات",
+   "جمعہ",
+   "ہفتہ",
+   "اتوار"
+  ]
+ },
+ "money": {
+  "about": "How code writes money on a page. The digits are the same in all languages. In Arabic the word changes with the last two digits: 3 to 10 few, 11 to 99 many, everything else other (5 ريالات, 80 ريالًا, 5,000 ريال).",
+  "en": {
+   "SAR": "SAR",
+   "AED": "AED",
+   "QAR": "QAR",
+   "KWD": "KWD",
+   "BHD": "BHD",
+   "OMR": "OMR",
+   "PKR": "rupees",
+   "USD": "US dollars",
+   "GBP": "pounds",
+   "EUR": "euros"
+  },
+  "ar": {
+   "SAR": {
+    "few": "ريالات",
+    "many": "ريالًا",
+    "other": "ريال"
+   },
+   "AED": {
+    "few": "دراهم",
+    "many": "درهمًا",
+    "other": "درهم"
+   },
+   "QAR": {
+    "few": "ريالات قطرية",
+    "many": "ريالًا قطريًا",
+    "other": "ريال قطري"
+   },
+   "KWD": {
+    "few": "دنانير كويتية",
+    "many": "دينارًا كويتيًا",
+    "other": "دينار كويتي"
+   },
+   "BHD": {
+    "few": "دنانير بحرينية",
+    "many": "دينارًا بحرينيًا",
+    "other": "دينار بحريني"
+   },
+   "OMR": {
+    "few": "ريالات عمانية",
+    "many": "ريالًا عمانيًا",
+    "other": "ريال عماني"
+   },
+   "PKR": {
+    "few": "روبيات باكستانية",
+    "many": "روبية باكستانية",
+    "other": "روبية باكستانية"
+   },
+   "USD": {
+    "few": "دولارات أمريكية",
+    "many": "دولارًا أمريكيًا",
+    "other": "دولار أمريكي"
+   },
+   "GBP": {
+    "few": "جنيهات إسترلينية",
+    "many": "جنيهًا إسترلينيًا",
+    "other": "جنيه إسترليني"
+   },
+   "EUR": "يورو"
+  },
+  "ur": {
+   "SAR": "ریال",
+   "AED": "درہم",
+   "QAR": "قطری ریال",
+   "KWD": "کویتی دینار",
+   "BHD": "بحرینی دینار",
+   "OMR": "عمانی ریال",
+   "PKR": "روپے",
+   "USD": "ڈالر",
+   "GBP": "پاؤنڈ",
+   "EUR": "یورو"
+  },
+  "three_decimals": [
+   "KWD",
+   "BHD",
+   "OMR"
+  ]
+ },
+ "big_amount": {
+  "about": "From this amount on, the law of the country wants written proof. So Madad suggests an agreement to sign. Read on 25 Dec 2026: UAE evidence law 35/2022 Art. 66, Saudi evidence law Art. 66. Other countries stay empty until a lawyer has answered.",
+  "AE": {
+   "unit": "AED",
+   "from": 50000
+  },
+  "SA": {
+   "unit": "SAR",
+   "from": 100000
+  }
+ },
+ "next_week_word": {
+  "about": "\"Next Thursday\" can be this week or the week after. So the user must tap the right day. In Arabic, القادم and الجاي mean the coming one.",
+  "en": [
+   "next"
+  ],
+  "ar": [],
+  "ur": [
+   "اگلے",
+   "اگلی",
+   "اگلا"
+  ],
+  "ur-Latn": [
+   "agle",
+   "agli",
+   "agla"
+  ]
+ },
+ "half": {
+  "about": "These words are 50 percent.",
+  "en": [
+   "half"
+  ],
+  "ar": [
+   "نص",
+   "نصف",
+   "النص",
+   "النصف"
+  ],
+  "ur": [
+   "آدھا",
+   "آدھی",
+   "آدھے",
+   "نصف"
+  ],
+  "ur-Latn": [
+   "aadha",
+   "aadhi",
+   "aadhe",
+   "adha",
+   "adhi"
+  ]
+ },
+ "no_thing_counted": {
+  "about": "Words behind a number that are no counted thing: \"4000 for the website\" can be read as the price, \"8 pages\" cannot. A word that is missing here lets another price stand in the words of a line, so in doubt add it. Arabic words with ال, لل or a ل or و in front are found by code.",
+  "en": ["for", "in", "on", "at", "of", "to", "from", "by", "with", "without", "within", "as", "per", "and", "or", "but", "if", "when", "once", "after", "before", "until", "till", "then", "than", "that", "this", "these", "those", "is", "are", "was", "were", "will", "would", "should", "can", "could", "be", "been", "has", "have", "had", "it", "its", "the", "an", "my", "your", "our", "his", "her", "their", "you", "we", "he", "she", "they", "me", "us", "him", "them", "just", "only", "exactly", "about", "around", "approximately", "approx", "nearly", "almost", "roughly", "total", "altogether", "all", "full", "fully", "net", "gross", "plus", "minus", "including", "inclusive", "excluding", "exclusive", "include", "includes", "included", "extra", "more", "less", "max", "maximum", "minimum", "least", "most", "up", "down", "off", "out", "upfront", "advance", "cash", "paid", "pay", "payable", "due", "owed", "instead", "please", "now", "today", "again", "also", "too", "later", "soon", "already", "still", "longer", "way", "first", "last", "final", "finally", "each", "every", "apiece", "monthly", "weekly", "daily", "yearly", "annually", "annual", "not", "no", "never", "so", "because", "since", "while", "which", "who", "what", "where", "how", "ok", "okay", "yes", "thanks", "agreed", "deal", "vat", "tax", "price", "cost", "fee", "budget", "deposit", "discount", "salary", "rent", "payment", "amount", "sum", "quid", "grand", "bucks", "flat", "firm", "fixed", "tops", "even", "clear", "saudi", "emirati", "qatari", "kuwaiti", "omani", "bahraini", "pakistani", "usdt", "money"],
+  "ar": ["في", "من", "على", "إلى", "الى", "عن", "مع", "بدون", "بلا", "دون", "فقط", "بس", "لا", "غير", "كامل", "كاملة", "كاملا", "كاملًا", "مقابل", "بدل", "بدلا", "بدلًا", "عوض", "قبل", "بعد", "عند", "حتى", "حتي", "أو", "او", "ثم", "إذا", "اذا", "لو", "إن", "ان", "أن", "هو", "هي", "هذا", "هذه", "هذي", "ذلك", "هذاك", "كل", "لكل", "لي", "له", "لها", "لنا", "لك", "لكم", "لهم", "لهذا", "لهذه", "تقريبا", "تقريبًا", "حوالي", "نهائي", "نهائيا", "نهائيًا", "شامل", "شاملة", "شاملا", "شاملًا", "زائد", "ناقص", "أكثر", "اكثر", "أقل", "اقل", "كاش", "نقدا", "نقدًا", "نقد", "مقدم", "مقدما", "مقدمًا", "عربون", "كعربون", "كدفعة", "كمقدم", "بخصم", "خصم", "ضريبة", "الآن", "الان", "حاليا", "حاليًا", "اليوم", "شهريا", "شهريًا", "سنويا", "سنويًا", "أسبوعيا", "اسبوعيا", "يوميا", "يوميًا", "مرة", "ثاني", "أيضا", "ايضا", "يعني", "تمام", "طيب", "موافق", "سعر", "مبلغ", "دفعة", "سعودي", "إماراتي", "اماراتي", "قطري", "كويتي", "عماني", "بحريني", "وهو", "وهي", "وهذا", "وبعد", "وبس", "ونص", "ونصف", "أول", "أولا", "آخر"],
+  "ur": ["میں", "کے", "کا", "کی", "کو", "سے", "پر", "تک", "نے", "اور", "یا", "مگر", "لیکن", "اگر", "جب", "تو", "کہ", "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "ہوں", "تھا", "تھی", "تھے", "صرف", "بس", "فقط", "ہی", "بھی", "کل", "کُل", "ٹوٹل", "پورے", "پورا", "پوری", "تقریباً", "تقریبا", "قریب", "ابھی", "اب", "آج", "پہلے", "پہلی", "پہلا", "بعد", "فی", "ہر", "ماہانہ", "سالانہ", "روزانہ", "ہفتہ", "وار", "مہینہ", "مہینے", "سال", "نقد", "کیش", "ایڈوانس", "پیشگی", "ڈپازٹ", "دیں", "دے", "دو", "دوں", "گے", "گا", "گی", "دینے", "دینا", "لیں", "لے", "لوں", "لینا", "لینے", "ادا", "والا", "والی", "والے", "کم", "زیادہ", "سمیت", "بغیر", "علاوہ", "شامل", "جمع", "ٹیکس", "قیمت", "رقم", "فیس", "بجٹ", "خرچہ", "لاگت", "بنتا", "بنتے", "بنتی", "کر", "کرو", "کریں", "نہیں", "ٹھیک", "جی", "فائنل", "آخری", "یعنی", "سعودی", "اماراتی", "پاکستانی"],
+  "ur-Latn": ["mein", "mai", "main", "me", "ke", "ka", "ki", "ko", "se", "par", "pe", "tak", "ne", "aur", "ya", "magar", "lekin", "agar", "jab", "toh", "to", "hai", "hain", "ho", "hoga", "hogi", "hon", "tha", "thi", "thay", "sirf", "bas", "faqat", "hi", "bhi", "kul", "total", "pura", "poora", "poore", "poori", "taqreeban", "qareeb", "abhi", "ab", "aaj", "pehle", "pehla", "pehli", "baad", "fi", "har", "mahana", "salana", "mahina", "mahine", "saal", "naqad", "cash", "advance", "peshgi", "dein", "den", "de", "do", "doon", "dun", "denge", "dena", "dene", "lein", "le", "lena", "ada", "wala", "wali", "wale", "kam", "zyada", "samet", "baghair", "ilawa", "shamil", "jama", "tax", "qeemat", "raqam", "fees", "kar", "karo", "karein", "nahi", "nahin", "theek", "ji", "final", "aakhri", "yani"]
+ },
+ "leaves_out": {
+  "about": "The only words with a \"not\" that may stand in a line with a value, and not beside a word for a price or the deal: they say what the value is not for. One word needs its thing right behind it (\"no logo\"), a phrase has it in front (لوگو کے بغیر) or is one of the few about the VAT. In Urdu only with ہے: ٹیکس شامل نہیں دوں گا is \"I will not give it with tax\".",
+  "en": ["no", "without", "excluding", "vat not included", "vat is not included", "tax not included", "tax is not included", "the vat not included", "the vat is not included", "the tax not included", "the tax is not included", "not including vat", "not including tax", "not including the vat", "not including the tax"],
+  "ar": ["بدون", "بلا", "من دون", "غير شامل الضريبة", "غير شامل ضريبة القيمة المضافة", "غير شاملة الضريبة", "غير شاملة ضريبة القيمة المضافة", "لا يشمل الضريبة", "لا يشمل ضريبة القيمة المضافة", "لا تشمل الضريبة", "لا تشمل ضريبة القيمة المضافة"],
+  "ur": ["بغیر", "کے بغیر", "ٹیکس شامل نہیں ہے"],
+  "ur-Latn": ["baghair", "bina", "ke baghair", "ke bagair", "ke bina", "tax shamil nahi hai", "tax shamil nahin hai"]
+ },
+ "leans": {
+  "about": "As the last word of a line these lean on the value that stands beside it: \"about\", \"up to\".",
+  "en": ["about", "around", "from", "under", "above", "below", "before", "after", "until", "till", "than", "minus", "not", "or", "but", "nor", "less", "more", "least", "most", "max", "maximum", "min", "minimum", "circa"],
+  "ar": ["حوالي", "تقريبا", "نحو", "من", "قبل", "بعد", "حتى", "حتي", "أو", "او", "أقل", "أكثر", "غير", "ليس", "لكن"],
+  "ur": ["تقریبا", "تقریباً", "یا", "مگر", "لیکن"],
+  "ur-Latn": ["taqreeban", "ya", "magar", "lekin"]
+ },
+ "thing_counted": {
+  "about": "Units, and things in the plural. Beside the amount of a line another number is only no price when one of these stands directly behind it: \"4,000 cartons\". One thing alone is none: \"4000 design\" is a price for the design. What is missing here is refused.",
+  "en": ["pages", "words", "screens", "photos", "pictures", "images", "videos", "reels", "posts", "stories", "clips", "banners", "logos", "designs", "drafts", "files", "folders", "documents", "copies", "books", "booklets", "cards", "flyers", "brochures", "posters", "stickers", "labels", "cartons", "carton", "boxes", "pieces", "pcs", "items", "units", "sets", "packs", "packets", "bags", "sacks", "pallets", "containers", "bottles", "rolls", "sheets", "tiles", "bricks", "pipes", "doors", "windows", "chairs", "tables", "desks", "beds", "lamps", "shirts", "dresses", "shoes", "pairs", "uniforms", "bulbs", "cables", "cameras", "phones", "laptops", "printers", "devices", "servers", "users", "accounts", "emails", "messages", "sms", "contacts", "customers", "clients", "visitors", "views", "followers", "clicks", "guests", "persons", "people", "workers", "drivers", "employees", "students", "seats", "rooms", "tickets", "trips", "cars", "trucks", "buses", "products", "meals", "cups", "plates", "sessions", "meetings", "lessons", "classes", "courses", "visits", "questions", "revisions", "languages", "branches", "shops", "houses", "apartments", "villas", "meter", "meters", "metre", "metres", "sqm", "km", "kilometer", "kilometers", "kilometre", "kilometres", "kg", "kilo", "kilos", "kilogram", "kilograms", "gram", "grams", "ton", "tons", "tonne", "tonnes", "liter", "liters", "litre", "litres", "feet", "inches", "yards", "mb", "gb", "tb", "plants", "trees", "animals", "sheep", "camels", "gifts", "invitations", "certificates", "licences", "licenses", "leaflets", "pamphlets", "cakes", "cupcakes", "catalogues", "catalogs", "menus", "frames", "mugs", "pens", "vouchers"],
+  "ar": ["صفحات", "كلمة", "كلمات", "شاشات", "صور", "فيديوهات", "بوستات", "منشورات", "بنرات", "شعارات", "تصاميم", "ملفات", "مستندات", "نسخة", "نسخ", "كتب", "بطاقات", "كروت", "ملصقات", "كرتون", "كراتين", "كرتونا", "كرتونة", "صندوق", "صناديق", "صندوقا", "علبة", "علب", "قطعة", "قطع", "حبة", "حبات", "أطقم", "كيس", "أكياس", "كيسا", "طبليات", "حاويات", "زجاجة", "زجاجات", "قارورة", "قوارير", "رولات", "بلاطة", "طوبة", "أبواب", "شبابيك", "نوافذ", "كراسي", "طاولات", "مكاتب", "قمصان", "أثواب", "أحذية", "كاميرات", "أجهزة", "جوالات", "طابعات", "مستخدمين", "مستخدما", "حسابات", "رسائل", "إيميلات", "مكالمات", "عملاء", "زبائن", "زوار", "زائرا", "مشاهدة", "مشاهدات", "متابع", "متابعين", "متابعا", "ضيوف", "ضيفا", "أشخاص", "شخصا", "عمال", "موظفين", "سائقين", "طلاب", "طالبا", "مقاعد", "مقعدا", "غرف", "تذاكر", "رحلات", "سيارات", "شاحنات", "طلبات", "منتجات", "أكواب", "كوبا", "صحون", "جلسات", "اجتماعات", "دروس", "دورات", "زيارات", "أسئلة", "تعديلات", "فروع", "محلات", "بيوت", "شقق", "فلل", "طوابق", "متر", "أمتار", "مترا", "كيلومتر", "كيلو", "كيلوغرام", "كيلوجرام", "غرام", "جرام", "طن", "أطنان", "طنا", "أقدام", "أشجار", "خرفان", "جمال", "هدايا", "دعوات", "شهادات", "رخص", "بروشورات", "كتيبات", "أقلام", "لوحات", "ألواح", "لتر", "لترا", "لترات", "ليال", "ليالي", "ليالٍ", "لغات", "لقاءات", "لقطات", "لاعبين", "لافتات", "لمبات", "لفات", "لينكات", "لابتوبات", "ورش", "ورشات", "وحدات", "وجبات", "ورقات", "وثائق", "وظائف", "وسادات", "وصلات", "وردات", "ورود", "وكلاء", "وسائل", "واجهات", "وصفات"],
+  "ur": ["صفحات", "صفحے", "پیجز", "الفاظ", "اسکرینز", "تصاویر", "تصویریں", "ویڈیوز", "پوسٹیں", "پوسٹس", "بینرز", "ڈیزائنز", "فائلیں", "فائلز", "کاپیاں", "کتابیں", "کارڈز", "اسٹیکرز", "کارٹن", "کارٹنز", "ڈبے", "پیسز", "ٹکڑے", "عدد", "یونٹس", "سیٹس", "پیکٹ", "پیکٹس", "تھیلے", "بوریاں", "کنٹینرز", "بوتلیں", "رولز", "شیٹس", "ٹائلیں", "ٹائلز", "اینٹیں", "دروازے", "کھڑکیاں", "کرسیاں", "میزیں", "قمیضیں", "جوڑے", "سوٹس", "کیمرے", "فونز", "صارفین", "یوزرز", "اکاؤنٹس", "میسجز", "پیغامات", "کالز", "کلائنٹس", "لوگ", "لوگوں", "افراد", "ملازمین", "طلبہ", "سیٹیں", "کمرے", "ٹکٹیں", "گاڑیاں", "آرڈرز", "پروڈکٹس", "کھانے", "پلیٹیں", "سیشنز", "میٹنگز", "کلاسیں", "سوالات", "زبانیں", "برانچیں", "دکانیں", "منزلیں", "میٹر", "فٹ", "گز", "کلو", "کلوگرام", "گرام", "ٹن", "لیٹر", "بکرے", "تحفے", "پمفلٹس", "بروشرز"],
+  "ur-Latn": ["safhe", "safhat", "tasveerein", "dabbe", "adad", "thaile", "boriyan", "botalein", "darwaze", "kursiyan", "log", "afraad", "kamre", "gariyan"]
+ },
+ "takes_back": {
+  "about": "Words that take a value back, make it depend on something or make another one of it. In a line that has a value they refuse the words, when these also hold a word for a price or one of `the_deal`: \"the price is not agreed\". A * at the end stands for every ending. The \"not\" words of number_words.json count too. In doubt add a word: a line that is refused is written in two lines, a price that nobody agreed to stays in the memory.",
+  "en": ["if", "unless", "when", "whenever", "once", "until", "till", "after", "before", "upon", "provided", "providing", "as long as", "as soon as", "in case", "subject to", "depend*", "condition*", "otherwise", "or", "else", "either", "whether", "assum*", "suppos*", "await*", "approval", "need*", "requir*", "must be", "to be", "maybe", "perhaps", "probabl*", "possib*", "might", "may", "could", "would", "should", "can", "presumabl*", "hopeful*", "hope*", "wish*", "want*", "ask", "asks", "asked", "asking", "propos*", "suggest*", "offer*", "expect*", "estimat*", "guess*", "think", "thinks", "thought", "believ*", "seem*", "appear*", "tentativ*", "provisional*", "potential*", "likely", "unlikely", "unsure", "uncertain*", "unclear", "unknown", "unconfirmed", "undecided", "doubt*", "will see", "we'll see", "let us see", "let's see", "inshallah", "insha", "plan", "plans", "planned", "planning", "intend*", "aim*", "try", "tries", "trying", "tried", "target*", "goal*", "ideal*", "negotia*", "bargain*", "discuss*", "consider*", "pending", "still", "tbd", "tbc", "tba", "draft", "wait", "waits", "waiting", "later", "postpon*", "delay*", "on hold", "suspend*", "paus*", "yet", "about", "around", "approx*", "rough*", "nearly", "almost", "circa", "close to", "near", "up to", "up", "upward*", "as much as", "as little as", "least", "most", "max", "maximum", "min", "minimum", "more", "less", "under", "over", "above", "below", "beyond", "between", "within", "starting", "starts at", "starts from", "plus", "extra", "additional", "x", "times", "twice", "thrice", "double*", "triple*", "half", "halves", "quarter*", "a third", "one third", "third of", "thirds", "each", "apiece", "minus", "off", "discount*", "reduc*", "rais*", "increas*", "decreas*", "lower*", "higher", "cheaper", "refund*", "return*", "back", "split", "too", "cancel*", "withdraw*", "withdrew", "revok*", "reject*", "refus*", "declin*", "deny", "denies", "denied", "denial", "disagree*", "disput*", "disapprov*", "disallow*", "oppos*", "object", "objects", "objected", "objection*", "against", "wrong*", "incorrect*", "false*", "untrue", "fals*", "mistak*", "error*", "typo*", "invalid*", "void*", "null", "nil", "zero", "fail*", "forbid*", "forbidden", "prohibit*", "stop*", "expir*", "obsolete", "outdated", "old", "older", "former*", "previous*", "earlier", "origin*", "initial*", "used to", "was", "were", "been", "had", "last", "next", "ago", "instead", "rather", "replac*", "chang*", "differ*", "other*", "another", "versus", "vs", "but", "however", "though", "although", "despite", "except*", "exclud*", "exclusive", "excl", "besides", "apart", "aside", "drop*", "delet*", "remov*", "scrap*", "forget*", "forgot*", "ignor*", "disregard*", "skip*", "avoid*", "omit*", "lack*", "miss", "missed", "missing", "hardly", "barely", "scarcely", "rarely", "seldom", "joke*", "joking", "kidding", "lol", "haha*", "fake*", "nonsense", "unagreed", "unapproved", "unsettled", "unaccept*", "unpaid", "unfair", "unreal*", "unsigned", "unofficial*", "impossib*", "illegal*", "hold on", "no-go", "nope", "nah", "nay", "mish", "mesh", "mush", "mafi", "mafeesh", "ghair", "bidoon", "iza", "nto", "nott", "npt", "n0t", "n0", "neg", "non", "dis", "un", "expensive", "costly", "lie", "lies", "lying", "dream*", "fantasy", "eve", "open to", "is open", "still open", "left open", "claim*", "alleg*", "for now", "at first", "in theory", "theoretical*", "at best", "at worst", "review*", "hmm", "pull out", "pulls out", "back out", "backs out", "backs", "opt out", "opts out", "quit*", "terminat*", "annul*", "rescind*", "nullif*", "retract*", "reneg*", "breach*", "abandon*", "halt*", "freez*", "frozen", "block*", "veto*", "protest*", "complain*", "hesitat*", "unhappy", "unwilling", "reluctan*", "resist*", "dead", "broke", "broken", "gone", "second thoughts", "arent", "wasnt", "werent", "hasnt", "havent", "hadnt", "wouldnt", "couldnt", "shouldnt", "aint", "neednt", "mightnt", "shant", "isn", "aren", "wasn", "weren", "doesn", "didn", "don", "won", "wouldn", "couldn", "shouldn", "hasn", "haven", "hadn", "ain", "mustn", "needn", "mightn", "shan", "contingent*", "ballpark", "waive*", "scratch", "unagree*", "w o", "n o t", "notagreed", "notyet", "bid", "bids", "idea*", "ish", "given that", "so long as", "while", "sans", "sorry", "talk", "talks", "talking", "thinking", "think*", "best case", "worst case", "open", "question*", "to agree", "to decide", "deciding", "will decide", "decides", "be agreed", "be decided", "be confirmed", "be fixed", "be settled", "be approved", "be accepted", "be checked", "unfortunately", "regret*", "bad", "insane", "crazy", "ridiculous*", "absurd*", "robbery", "scam*", "fraud*", "trick*", "pretend*", "bluff*", "imagin*", "hypothe*", "example", "e.g.", "sample", "instance", "placeholder*", "dummy", "depends", "depending", "dependent", "conditional*", "hoping", "we hope", "i hope", "at least", "at most", "roughly", "or so", "more or less", "give or take", "not yet", "no thanks", "no thank", "no way", "no longer", "no more", "no chance", "no idea", "no one", "no go", "no deal", "no price", "don t", "won t", "can t", "says no", "said no", "postponed", "wrong", "forget it", "ignore", "whatever", "scratch that", "waived", "dunno", "forget about", "off the table", "called off", "call off", "only when", "only if", "only after", "only once", "permission", "consent", "should james", "should he", "should she", "should they", "should the", "should we", "should i", "no we", "no i", "no it", "no he", "no she", "no they", "no yes", "no need", "no approval", "no agreement", "no consent", "no permission", "no decision", "no is", "no that", "no this", "no not"],
+  "ar": ["إذا", "اذا", "لو", "إن", "في حال", "في حالة", "حال", "بشرط", "شرط", "شرطا", "شريطة", "شروط", "مشروط*", "حسب", "يعتمد", "تعتمد", "متى", "عندما", "لما", "حين", "حينما", "بعد", "قبل", "عند", "أو", "او", "أم", "إما", "وإلا", "موافقة", "الموافقة", "انتظار*", "ينتظر*", "ننتظر*", "يحتاج*", "نحتاج*", "تحتاج*", "ربما", "يمكن", "ممكن", "أمكن", "احتمال*", "محتمل*", "المحتمل", "قد", "لعل", "عسى", "أظن", "نظن", "يظن", "أعتقد", "نعتقد", "يعتقد", "يبدو", "يفترض", "مفترض", "المفترض", "مبدئي*", "المبدئي*", "مؤقت*", "المؤقت*", "تقدير*", "التقدير*", "متوقع*", "المتوقع*", "نتوقع", "يتوقع", "أتوقع", "يقترح*", "اقترح*", "نقترح*", "اقتراح*", "مقترح*", "المقترح*", "يطلب", "طلب", "نأمل", "يأمل", "آمل", "أمل", "أتمنى", "نتمنى", "يتمنى", "يحاول", "نحاول", "أحاول", "بحاول", "محاولة", "يريد", "أريد", "نريد", "تريد", "يبغى", "أبغى", "نبغى", "أبي", "يبي", "نبي", "بدي", "بده", "بدنا", "نشوف", "بنشوف", "سنرى", "معلق*", "المعلق*", "لسه", "لسا", "قيد", "نقاش*", "النقاش*", "تفاوض*", "التفاوض*", "للتفاوض", "قابل", "قابلة", "يناقش*", "انشاء", "إنشالله", "انشالله", "لاحقا", "بعدين", "تقريبا", "تقريبي*", "حوالي", "حوالى", "نحو", "قرابة", "قريب*", "حدود", "بحدود", "زهاء", "أقصى", "الأقصى", "أدنى", "الأدنى", "كحد", "يزيد", "تزيد", "يتجاوز", "تتجاوز", "أقل", "الأقل", "أكثر", "الأكثر", "أزيد", "فوق", "تحت", "بين", "كثير*", "بالكثير", "حتى", "لحد", "لغاية", "يبدأ", "تبدأ", "ابتداء", "بدءا", "نصف", "النصف", "نص", "النص", "ضعف", "ضعفي*", "ضعفان", "ربع", "الربع", "ثلث", "الثلث", "مرتين", "مرات", "ضرب", "ناقص", "زائد", "زايد", "إضافي*", "الإضافي*", "خصم*", "الخصم", "تخفيض*", "التخفيض", "حسم", "مسترد*", "استرداد*", "استرجاع*", "إرجاع*", "مرتجع*", "يرجع", "نرجع", "ملغ*", "الملغ*", "ألغ*", "إلغ*", "الإلغ*", "يلغ*", "تلغ*", "نلغ*", "لغ", "لغى", "لغينا", "لاغ*", "اللاغ*", "مرفوض*", "المرفوض*", "رفض*", "الرفض", "يرفض*", "نرفض*", "أرفض*", "ترفض*", "رافض*", "معترض*", "يعترض*", "نعترض*", "اعترض*", "اعتراض*", "خطأ", "خطا", "الخطأ", "خاطئ*", "الخاطئ*", "غلط*", "الغلط", "كاذب*", "كذب*", "الكذب", "وهمي*", "باطل*", "الباطل*", "منتهي*", "المنتهي*", "انتهى", "انتهت", "ينتهي", "سابق*", "السابق*", "قديم*", "القديم*", "كان", "كانت", "كنا", "أصلي*", "الأصلي*", "بدل*", "عوض*", "سوى", "إلا", "عدا", "ماعدا", "باستثناء", "استثن*", "مستثن*", "نستثن*", "لكن", "لكنه", "لكنها", "رغم", "بالرغم", "مع أن", "بس ما", "مستحيل*", "المستحيل", "ممنوع*", "الممنوع*", "ضد", "ننسى", "انس", "انسى", "احذف*", "حذف*", "نحذف*", "محذوف*", "المحذوف*", "شيل*", "تأجيل*", "التأجيل", "مؤجل*", "المؤجل*", "أجل*", "غالي*", "الغالي*", "مزح*", "المزح", "مختلف*", "المختلف*", "اختل*", "يختلف*", "نختلف*", "تختلف*", "خلاف*", "الخلاف", "متغير*", "المتغير*", "يتغير*", "تتغير*", "تغيير*", "التغيير*", "تغير*", "صفر", "الصفر", "فشل*", "الفشل", "توقف*", "أوقف*", "نوقف*", "يوقف*", "فسخ*", "نفسخ*", "يفسخ*", "انسحب*", "ينسحب*", "انسحاب*", "تراجع*", "يتراجع*", "نتراجع*", "عدم", "ينفي", "نفى", "ينكر*", "أنكر*", "مشكوك*", "شك", "يشك", "نشك", "تنازل*", "يتنازل*", "كلام فاضي", "فاضي", "بلاش", "مبالغ فيه", "مبالغ فيها", "مبالغة", "للأسف", "آسف", "مثال", "مثلا", "افتراضي*", "نفترض", "افتراض*", "احتيال", "نصب", "خيالي*", "فكرة", "آخر", "أخرى", "الماضي*", "القادم*", "المقبل*", "الجاي*", "دون", "إن شاء", "على الأقل", "على الأكثر", "ألغي*", "قيد النقاش", "مستحيل", "بموافقة", "موافقته", "بانتظار", "ننتظر", "ينتظر", "متى ما"],
+  "ur": ["اگر", "جب", "تب", "ورنہ", "شرط*", "مشروط", "بشرطیکہ", "صورت", "یا", "چاہے", "خواہ", "منحصر", "انحصار", "بعد", "پہلے", "انتظار*", "ضرورت", "باقی", "شاید", "ممکن*", "ہو سکتا", "ہو سکے", "سکتا", "سکتے", "سکتی", "سکے", "سکیں", "امید*", "خیال", "لگتا", "لگتی", "چاہتا", "چاہتے", "چاہتی", "چاہیے", "چاہئے", "چاہیں", "مانگ*", "تجویز*", "پیشکش*", "آفر*", "کوشش*", "غالبا", "غالباً", "متوقع*", "اندازا", "اندازاً", "انداز*", "تخمین*", "عارضی*", "غور", "معلق*", "دیکھ*", "پلان*", "منصوبہ", "ان شاء", "انشاء*", "انشااللہ", "تقریبا", "تقریباً", "لگ بھگ", "قریب*", "حدود", "ارد گرد", "آس پاس", "زیادہ", "کم", "کمتر", "زائد", "اوپر", "نیچے", "درمیان", "تک", "سے شروع", "آدھ*", "نصف", "دگنا", "دگنی", "دوگنا", "ڈبل", "تہائی", "چوتھائی", "مرتبہ", "گنا", "منفی", "مائنس", "پلس", "علاوہ", "رعایت", "ڈسکاؤنٹ", "چھوٹ", "اضافی", "اضافہ", "مزید", "واپس*", "ریفنڈ*", "کٹوتی", "اور بھی", "ناقابل*", "بلاش", "منسوخ*", "کینسل*", "انکار*", "مسترد*", "رد", "نامنظور*", "اعتراض*", "غلط*", "جھوٹ*", "خلاف", "ختم*", "ناکام*", "ناممکن*", "نامکمل*", "منع*", "ممنوع*", "پرانا", "پرانی", "پرانے", "سابق*", "تھا", "تھی", "تھے", "بجائے", "بجاے", "سوا", "سوائے", "سواے", "ماسوا", "مگر", "لیکن", "البتہ", "حالانکہ", "بدل*", "تبدیل*", "مختلف*", "دوسرا", "دوسری", "دوسرے", "اور کوئی", "چھوڑ*", "بھول*", "روک*", "رک", "مہنگ*", "مذاق*", "ملتوی*", "مؤخر*", "موخر*", "صفر", "اگلے", "اگلی", "اگلا", "پچھل*", "گزشتہ", "آخری", "نا", "دستبردار", "پیچھے", "بہت", "مانے", "مانیں", "مان", "راضی ہو", "فرض", "مثال", "مثلا", "مثلاً", "بیکار", "فضول", "افسوس", "معذرت", "شک", "مشکوک*", "تردید", "کم از کم", "زیادہ سے زیادہ", "مرضی", "اجازت", "منظوری", "رضامندی", "تک نہیں"],
+  "ur-Latn": ["agar", "agr", "jab", "tab", "warna", "varna", "shart*", "mashroot", "ya", "chahe", "baad", "pehle", "pehlay", "intezar*", "intizar*", "zaroorat", "zarurat", "baqi", "baki", "shayad", "shaid", "mumkin*", "sakta", "sakte", "sakti", "sake", "umeed*", "umid*", "khayal", "khyal", "lagta", "lagti", "chahta", "chahte", "chahti", "chahiye", "chahiay", "chahye", "maang*", "mangta", "mangte", "tajweez*", "koshish*", "ghaliban", "andaz*", "aarzi", "dekhte", "dekhenge", "dekhen", "dekhein", "taqreeban", "takreeban", "taqriban", "takriban", "lag bhag", "qareeb*", "kareeb", "zyada", "ziyada", "zyda", "ziada", "kam", "oopar", "upar", "neeche", "neechay", "darmiyan", "tak", "se shuru", "aadha", "aadhi", "aadhe", "adha", "adhi", "adhe", "nisf", "dugna", "duguna", "guna", "manfi", "ilawa", "alawa", "riayat", "chhoot", "izafi", "mazeed", "wapas*", "wapis*", "nahe", "nahii", "nehi", "nahen", "nae", "naqabil*", "bilash", "mansookh*", "mansukh*", "kensal", "cansal", "inkar*", "inkaar*", "mustarad*", "radd", "rad", "namanzoor*", "ghalat*", "galat*", "jhoot*", "khilaf", "khatam*", "khatm", "nakam*", "namumkin", "mana", "mamnu*", "purana", "purani", "purane", "sabiq*", "tha", "thi", "thay", "bajaye", "bajae", "bajay", "siwa", "siwaye", "siwae", "magar", "lekin", "laikin", "albatta", "halanke", "badal*", "tabdeel*", "tabdil*", "mukhtalif", "doosra", "dusra", "doosri", "dusri", "doosre", "dusre", "chhor*", "chor*", "bhool*", "bhul*", "rok*", "mehng*", "mazaq*", "mazak*", "multavi*", "agle", "agli", "agla", "pichl*", "bohat", "bahut", "maane", "maanen", "maan", "farz", "misaal", "masalan", "bekar", "fazool", "afsos", "maazrat", "aakhri", "akhri", "bashart*", "kam az kam", "zyada se zyada", "inshallah", "marzi", "ijazat", "manzoori", "razamandi"]
+ },
+ "the_deal": {
+  "about": "Words that speak of the deal itself: in a line that has a value they may not stand beside a word of `takes_back` or a \"not\" (\"no agreement\"). A word that makes the value depend on something (\"if\", \"maybe\") or takes it back alone (\"cancelled\") stands in both lists, so it refuses the line for itself.",
+  "en": ["agreed", "agree", "agrees", "agreement", "agreeing", "deal", "final", "finally", "finalized", "finalised", "confirmed", "approved", "decided", "accepted", "accept", "accepts", "settled", "fixed", "valid", "correct", "true", "sure", "certain", "right price", "this price", "that price", "this day", "that day", "the date", "the day", "unagreed", "unconfirmed", "undecided", "unapproved", "unsettled", "disagree*", "cancel*", "withdrawn", "withdrew", "revoked", "reject*", "refus*", "declined", "denied", "invalid", "void", "wrong", "incorrect", "false", "maybe", "perhaps", "possibly", "if possible", "probably", "tbd", "tbc", "tba", "postponed", "expired", "forget it", "ignore this", "if", "unless", "probabl*", "possib*", "might", "depends", "depending", "dependent", "conditional*", "provided", "providing", "as long as", "as soon as", "in case", "subject to", "otherwise", "hopeful*", "hoping", "we hope", "i hope", "inshallah", "insha", "tentativ*", "provisional*", "contingent*", "up to", "at least", "at most", "approx*", "roughly", "nearly", "almost", "or so", "more or less", "give or take", "not yet", "nope", "nah", "no thanks", "no thank", "no way", "no longer", "no more", "no chance", "no idea", "no one", "no go", "no deal", "no price", "don t", "won t", "can t", "says no", "said no", "pending", "on hold", "withdraw*", "declin*", "nonsense", "joke*", "joking", "kidding", "ignore", "whatever", "ballpark", "scratch that", "waived", "dunno", "forget about", "off the table", "called off", "call off", "dead", "only when", "only if", "only after", "only once", "until", "till", "wait", "waits", "waiting", "await*", "to be", "must be", "approval", "permission", "consent", "should james", "should he", "should she", "should they", "should the", "should we", "should i", "no we", "no i", "no it", "no he", "no she", "no they", "no yes", "no need", "no approval", "no agreement", "no consent", "no permission", "no decision", "no is", "no that", "no this", "no not", "unsure", "uncertain*", "discuss*", "negotia*", "talks", "arent", "wasnt", "werent", "hasnt", "havent", "hadnt", "wouldnt", "couldnt", "shouldnt", "aint", "neednt", "mightnt", "shant", "isn", "aren", "wasn", "weren", "doesn", "didn", "wouldn", "couldn", "shouldn", "hasn", "haven", "hadn", "ain", "mustn", "needn", "mightn", "shan"],
+  "ar": ["متفق", "اتفقنا", "نتفق", "يتفق", "اتفاق", "الاتفاق", "اتفق", "نهائي", "نهائيا", "مؤكد", "مؤكدة", "معتمد", "معتمدة", "مقبول", "مقبولة", "صحيح", "صحيحة", "موافق", "موافقين", "نوافق", "أوافق", "يوافق", "وافق", "وافقنا", "محدد", "محسوم", "ثابت", "ملغ*", "ألغي*", "لاغي", "مرفوض*", "رفض*", "نرفض", "أرفض", "يرفض", "باطل*", "غلط", "خطأ", "خاطئ*", "ربما", "يمكن", "ممكن", "مؤجل*", "إذا", "اذا", "لو", "في حال", "في حالة", "بشرط", "شريطة", "مشروط*", "أمكن", "احتمال*", "محتمل*", "لعل", "عسى", "أظن", "نظن", "أعتقد", "نعتقد", "تقريبا", "حوالي", "انشاء", "إنشالله", "انشالله", "إن شاء", "مبدئي*", "مؤقت*", "كحد", "على الأقل", "على الأكثر", "يرفض*", "معلق*", "لسه", "قيد النقاش", "مستحيل", "بلاش", "موافقة", "الموافقة", "بموافقة", "موافقته", "انتظار*", "بانتظار", "ننتظر", "ينتظر", "نقاش*", "النقاش*", "تفاوض*", "التفاوض*", "متى ما", "عندما", "حين", "لما"],
+  "ur": ["طے", "متفق", "اتفاق", "منظور", "نامنظور", "فائنل", "حتمی", "پکا", "پکی", "قبول", "منسوخ*", "کینسل*", "مسترد*", "انکار", "غلط", "درست", "ٹھیک", "شاید", "ممکن", "ملتوی", "اگر", "ممکن*", "ہو سکتا", "ہو سکے", "بشرطیکہ", "شرط*", "مشروط", "ورنہ", "تقریبا", "تقریباً", "لگ بھگ", "کم از کم", "زیادہ سے زیادہ", "ان شاء", "انشاء*", "انکار*", "امید*", "ناقابل*", "معلق*", "بلاش", "جب", "مرضی", "اجازت", "منظوری", "رضامندی", "انتظار*", "تک نہیں"],
+  "ur-Latn": ["tay", "tey", "muttafiq", "ittefaq", "manzoor", "namanzoor", "hatmi", "pakka", "pakki", "qabool", "qubool", "mansookh", "mansukh", "mustarad", "inkar", "ghalat", "galat", "theek", "shayad", "mumkin", "multavi", "agar", "agr", "shaid", "mumkin*", "sakta", "sake", "bashart*", "shart*", "mashroot", "warna", "varna", "taqreeban", "takreeban", "taqriban", "lag bhag", "kam az kam", "zyada se zyada", "inshallah", "mansookh*", "inkar*", "umeed*", "naqabil*", "nahe", "nahii", "nehi", "nahen", "jab", "marzi", "ijazat", "manzoori", "razamandi", "intezar*", "intizar*"]
+ }
+}

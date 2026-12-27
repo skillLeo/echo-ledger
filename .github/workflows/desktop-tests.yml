@@ -124,8 +124,15 @@ jobs:
           mkdir -p ../dist && echo '<!doctype html>' > ../dist/index.html
           cargo check --locked --all-targets --keep-going
 
+      # Compiled in a step of its own, so the limit of the next one is about the tests alone (they take 6 minutes). One that
+      # never ended held the machine for the job's 45 minutes, run after run (25 Dec 2026).
+      - name: Compile its tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --no-run
+
       # `shell: bash` makes a fault before the pipe count (pipefail). Every command runs, as in the Mac build.
       - name: Its tests, and once more with every Call Assistant flag on
+        timeout-minutes: 15
         shell: bash
         working-directory: desktop/src-tauri
         run: |
@@ -150,6 +157,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
           { sed -nE 's/^test (.+) \.\.\. FAILED$/RUST \1/p' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u
+            # Those the time limit ended: said to be still running, and never a result.
+            awk '/^test .+ has been running for over 60 seconds$/ { on[$2] = 1 } /^test .+ \.\.\. / { delete on[$2] } END { for (name in on) print "RUST " name }' "$RUNNER_TEMP/core.log" 2>/dev/null | sort
             awk '/^error/ { what = $0 } /^ *--> / && what { print "RUST clippy " $2 " " what; what = "" }' "$RUNNER_TEMP/clippy.log" 2>/dev/null | sort -u
           } > "$RUNNER_TEMP/counts/core.txt"
           [ -s "$RUNNER_TEMP/counts/core.txt" ] || echo 'RUST build' > "$RUNNER_TEMP/counts/core.txt"

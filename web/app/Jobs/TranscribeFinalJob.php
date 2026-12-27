@@ -13,6 +13,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Exceptions\RecordingUndecryptable;
 use App\Models\Transcript;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\ActivityFeed;
 use App\Services\ChunkedUploadService;
 use App\Services\EngineWait;
@@ -22,12 +23,12 @@ use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
-use App\Services\Usage\AiOff;
-use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
+use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
@@ -77,6 +78,12 @@ final class TranscribeFinalJob implements ShouldQueue
     }
 
     public function handle(SttManager $stt, ChunkedUploadService $uploads, TranscriptStore $store): void
+    {
+        $this->transcribe($stt, $uploads, $store);
+        app(EngineRuns::class)->afterRun($this->transcriptId);
+    }
+
+    private function transcribe(SttManager $stt, ChunkedUploadService $uploads, TranscriptStore $store): void
     {
         $transcript = Transcript::query()->find($this->transcriptId);
         if ($transcript === null || $transcript->provider_job_id !== null || $transcript->status !== TranscriptStatus::Pending) {
@@ -128,24 +135,20 @@ final class TranscribeFinalJob implements ShouldQueue
         // Since launch (2.3) the plan's minutes are what is used, what is on its way (the transcripts started before this
         // one) and this recording: one that would pass the limit waits, so uploads at once near it cannot all pass. Since
         // 2.0.0-bh the server's monthly limit (minutes and US$) counts them so too.
-        if (! $ownKey && UsageLedger::isBillable($provider)) {
-            // Since 2.0.0-bv: the admin's off switch (AiOff), before anything is sent; Retry once it is back on.
-            if (AiOff::is(AiOff::TRANSCRIPTION)) {
-                $store->failWith($transcript, TranscriptErrorCode::TurnedOff);
+        // Since 2.0.0-bv the admin's off switch (AiOff) comes first; Retry once it is back on. One check with TranscriptStore,
+        // which asks it before it sends a finished recording on to a second engine (since GT-01).
+        $refused = $ownKey ? null : app(PlanLimits::class)->refusesFinal($transcript, $session, $provider);
+        if ($refused !== null) {
+            $store->failWith($transcript, $refused);
 
-                return;
-            }
-            // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
-            if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ! FinalTranscriptCoordinator::fitsTheMonth($session, $provider, $transcript)) {
-                $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
-
-                return;
-            }
+            return;
         }
 
         $driver = $stt->driver($provider);
         if ($key !== null && $driver instanceof GroqWhisperDriver) {
             $driver = $driver->withKey($key);
+        } elseif ($driver instanceof AzureMaiDriver) {
+            $driver = $driver->forRun($transcript); // a model chosen in Compare engines decides which files it needs
         }
         $temps = [];
         try {
@@ -418,6 +421,10 @@ final class TranscribeFinalJob implements ShouldQueue
 
                 return;
             }
+            // Since GT-01: a crashed second run of a recording on Auto gives its finished first result back.
+            if (app(TranscriptStore::class)->restoreFirst($transcript, TranscriptErrorCode::Interrupted)) {
+                return;
+            }
             $transcript->update([
                 'status' => TranscriptStatus::Failed,
                 'error' => $error,
@@ -431,5 +438,6 @@ final class TranscribeFinalJob implements ShouldQueue
             // Since 2.1 (RTX-01): an Improve of this run says it failed instead of waiting for ever (no engine follows).
             app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
         }
+        app(EngineRuns::class)->afterRun($this->transcriptId);
     }
 }

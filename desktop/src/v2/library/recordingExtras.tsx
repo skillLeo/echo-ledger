@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
 import { stepOf, stepStates, type Step } from "../../lib/progress";
 import { itemState } from "../../lib/library";
+import { peopleNames } from "../../lib/placeNames";
 import { filedByRuleText } from "../../lib/sharing";
 import { Button, Icons } from "../components";
 import { sayProblem, type Say } from "./organise";
@@ -108,33 +109,49 @@ export function FiledByLineV2({ item }: { item: Pick<LibraryItem, "id" | "title"
   return <p className="el-caption el-secondary" data-testid="filed-by" dir={lineDir(line)}>{line}</p>;
 }
 
-/** After an edit in a project's recording: "Always write X as Y for Acme?", one offer at a time. */
+/**
+ * After an edit in a project's recording: "Always write X as Y for Acme?", one offer at a time. With md_people "Remember this
+ * for Khalid?", and it says what a Yes does: the word is written so in every later text.
+ */
 export function LearnOfferV2({ offer, onAnswer }: { offer: LearnOffer; onAnswer: (yes: boolean) => void }) {
   const { t, rtl } = useT();
+  const remembers = peopleNames();
   return (
-    <div className="el-recording__offer" role="group" aria-label={t("Always write it this way")}>
-      <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Always write :from as :to for :project?"), { from: <b>{offer.from}</b>, to: <b>{offer.to}</b>, project: offer.client_name })}</span>
+    <div className="el-recording__offer" role="group" aria-label={remembers ? t("Remember this") : t("Always write it this way")}>
+      {remembers ? (
+        <span dir={rtl ? "rtl" : "ltr"}>
+          {withParts(t("Remember this for :project? From now on “:from” is written “:to”."), { from: <bdi><b>{offer.from}</b></bdi>, to: <bdi><b>{offer.to}</b></bdi>, project: <bdi>{offer.client_name}</bdi> })}
+        </span>
+      ) : (
+        <span dir={rtl ? "rtl" : "auto"}>{withParts(t("Always write :from as :to for :project?"), { from: <b>{offer.from}</b>, to: <b>{offer.to}</b>, project: offer.client_name })}</span>
+      )}
       <Button size="sm" variant="primary" onClick={() => onAnswer(true)}>{t("Yes")}</Button>
       <Button size="sm" variant="quiet" onClick={() => onAnswer(false)}>{t("No")}</Button>
     </div>
   );
 }
 
-/** After an edit that typed new names or numbers: add them to the vocabulary, so the engine gets them right next time. */
+/** After an edit that typed new names or numbers: add them to the vocabulary, so the engine gets them right next time. With md_people: "Remember for Khalid:". */
 export function VocabularyOfferV2({ terms, projectName, onAdd, onDismiss }: {
   terms: readonly string[];
   projectName: string | null;
   onAdd: (term: string) => void;
   onDismiss: () => void;
 }) {
-  const { t } = useT();
+  const { t, rtl } = useT();
   if (!terms.length) return null;
+  const remembers = peopleNames();
   const line = projectName ? t("Add to :project's vocabulary so the engine gets it right next time:", { project: projectName })
     : t("Add to the vocabulary so the engine gets it right next time:");
+  const add = (term: string) => {
+    if (!remembers) return t("Add :term to the vocabulary", { term });
+    return projectName ? t("Remember “:term” for :project", { term, project: projectName }) : t("Remember “:term”", { term });
+  };
   return (
-    <div className="el-recording__offer" role="group" aria-label={t("Add to the vocabulary")}>
-      <span dir={lineDir(line)}>{line}</span>
-      {terms.map((term) => <Button key={term} size="sm" icon={Icons.PlusIcon} aria-label={t("Add :term to the vocabulary", { term })} onClick={() => onAdd(term)}><span dir="auto">{term}</span></Button>)}
+    <div className="el-recording__offer" role="group" aria-label={remembers ? t("Remember for next time") : t("Add to the vocabulary")}>
+      {remembers ? <span dir={rtl ? "rtl" : "ltr"}>{projectName ? withParts(t("Remember for :project:"), { project: <bdi>{projectName}</bdi> }) : t("Remember for next time:")}</span>
+        : <span dir={lineDir(line)}>{line}</span>}
+      {terms.map((term) => <Button key={term} size="sm" icon={Icons.PlusIcon} aria-label={add(term)} onClick={() => onAdd(term)}><span dir="auto">{term}</span></Button>)}
       <Button size="sm" variant="quiet" onClick={onDismiss}>{t("Not now")}</Button>
     </div>
   );

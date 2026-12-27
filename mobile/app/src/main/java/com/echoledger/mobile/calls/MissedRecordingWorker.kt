@@ -35,6 +35,7 @@ import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.notify.CallerNameListener
 import com.echoledger.mobile.notify.NotifyGate
+import com.echoledger.mobile.readonly.ReadOnlyTraces
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.RecordingService
 import java.io.IOException
@@ -78,6 +79,8 @@ class MissedRecordingWorker(context: Context, params: WorkerParameters) : Corout
          * the recordings on the phone. The new items, also kept in [MissedRecordingStore].
          */
         suspend fun detect(context: Context, nowMs: Long = System.currentTimeMillis()): List<MissedItem> = detecting.withLock {
+            // A call that is read only has no recording, and nobody misses one. What came before it is looked for later.
+            if (ReadOnlyTraces.quiet) return@withLock emptyList()
             val graph = (context.applicationContext as EchoLedgerApp).graph
             val settings = graph.settings.current()
             // A journal without the person's choices yet (the first run after the update): the ones of now, from its start.

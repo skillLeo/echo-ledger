@@ -71,6 +71,10 @@ pub fn asked_by_meeting(error: &AppError) -> Asked {
 /// Says `message` the way `asked` calls for. A notification goes through its category (Phase 1C): a meeting that is not
 /// being recorded is Call capture & readiness, which the quiet hours never hold back; the rest is Recording.
 pub fn say(app: &AppHandle, message: &str, asked: Asked) {
+    // A call that waits for its yes is not refused: the call window is there with its question, and no other window comes.
+    if crate::said_yes::gate::says_it(message) {
+        return;
+    }
     if asked != Asked::Start && said_already(SAID.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), message, Instant::now()) {
         return;
     }
@@ -113,6 +117,9 @@ fn said_already(said: Option<&(String, Instant)>, message: &str, now: Instant) -
 /// call in full screen, a system that keeps the app in use in front, EchoLedger's windows kept off), a notification says
 /// the same.
 pub fn say_in_front(app: &AppHandle, message: &str) {
+    if crate::said_yes::gate::says_it(message) {
+        return;
+    }
     *SAID.lock().unwrap_or_else(|p| p.into_inner()) = Some((message.to_string(), Instant::now()));
     say(app, message, Asked::Start);
     let (app, message) = (app.clone(), message.to_string());

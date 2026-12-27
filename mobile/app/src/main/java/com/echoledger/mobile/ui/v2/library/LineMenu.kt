@@ -11,13 +11,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.ViewChecks
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.data.ViewCheckDto
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
@@ -43,10 +47,21 @@ object LineMenu {
         return first..last
     }
 
-    /** "Ali: …" with the turn's words in the view shown ([shown], else the lines as said), one paragraph. */
-    fun turnText(segments: List<SegmentDto>, shown: List<String?>?, index: Int, speaker: String): String {
-        val words = turnOf(segments, index).map { i -> shown?.getOrNull(i) ?: segments[i].text }.filter { it.isNotBlank() }
-        return "$speaker: ${words.joinToString(" ") { it.trim() }}"
+    /**
+     * "Ali: …" with the turn's words in the view shown ([shown], else the lines as said), one paragraph; a line with
+     * something to check ([checks]) says so behind it.
+     */
+    fun turnText(
+        segments: List<SegmentDto>,
+        shown: List<String?>?,
+        index: Int,
+        speaker: String,
+        checks: Map<Int, List<ViewCheckDto>> = emptyMap()
+    ): String {
+        val words = turnOf(segments, index)
+            .map { i -> (shown?.getOrNull(i) ?: segments[i].text).trim() to ViewChecks.plain(checks[i].orEmpty()) }
+            .filter { (line, _) -> line.isNotEmpty() }
+        return "$speaker: ${words.joinToString(" ") { (line, check) -> line + check }}"
     }
 }
 
@@ -189,34 +204,54 @@ fun EditLineSheet(text: String, saving: Boolean, failed: Boolean, onSave: (Strin
     }
 }
 
-/** After an edit in a project's recording: "Always write la ravel as Laravel for Acme?", one offer at a time. */
+/**
+ * After an edit in a project's recording: "Always write la ravel as Laravel for Acme?", one offer at a time. With md_people
+ * "Remember this for Khalid?", and it says what a Yes does.
+ */
 @Composable
 fun LearnOfferSheet(offer: LearnOfferDto, onAnswer: (Boolean) -> Unit) {
-    EchoBottomSheet(onDismiss = { onAnswer(false) }, title = stringResource(R.string.v2_line_learn_title)) {
+    val people = LocalPeopleNames.current
+    val title = if (people) R.string.md_remember_title else R.string.v2_line_learn_title
+    EchoBottomSheet(onDismiss = { onAnswer(false) }, title = stringResource(title)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
-            val ask = stringResource(R.string.v2_line_learn_ask, offer.from, offer.to, offer.clientName.orEmpty())
-            Text(ask, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
+            if (people) {
+                val ask = askToRemember(LocalContext.current.resources, offer)
+                Text(ask, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
+            } else {
+                val ask = stringResource(R.string.v2_line_learn_ask, offer.from, offer.to, offer.clientName.orEmpty())
+                Text(ask, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
+            }
             EchoButton(stringResource(R.string.v2_line_learn_yes), { onAnswer(true) }, Modifier.fillMaxWidth())
             EchoButton(stringResource(R.string.v2_line_learn_no), { onAnswer(false) }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Quiet)
         }
     }
 }
 
-/** After an edit: the new words worth adding to the vocabulary (the project's, else the account's), each one tap. */
+/**
+ * After an edit: the new words worth adding to the vocabulary (the project's, else the account's), each one tap. With
+ * md_people "Remember for Khalid:".
+ */
 @Composable
 fun VocabularySheet(terms: List<String>, project: String?, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
-    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_vocab_title)) {
+    val people = LocalPeopleNames.current
+    val res = LocalContext.current.resources
+    val title = if (people) R.string.md_remember_next_title else R.string.v2_vocab_title
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(title)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
-            val line = project?.let { stringResource(R.string.v2_vocab_line_project, it) } ?: stringResource(R.string.v2_vocab_line)
+            val line = if (people) {
+                newWordsLine(res, project)
+            } else {
+                project?.let { stringResource(R.string.v2_vocab_line_project, it) } ?: stringResource(R.string.v2_vocab_line)
+            }
             Text(line, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
             terms.forEach { term ->
-                val add = stringResource(R.string.v2_vocab_add, term)
+                val add = if (people) newWordButton(res, term, project) else stringResource(R.string.v2_vocab_add, term)
                 EchoButton(
                     term,
                     { onAdd(term) },

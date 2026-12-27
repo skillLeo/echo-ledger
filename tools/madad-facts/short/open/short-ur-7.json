@@ -1,0 +1,15 @@
+{"id": "short-ur-7", "order": 643, "source": "call", "recording": "two_channels", "language": "ur", "about": "second price", "start": "2026-11-10T10:00", "tz": "Asia/Karachi", "currency": "PKR", "topics": {"kitchen": {"names": ["کچن", "kitchen"]}, "delivery": {"names": ["ڈیلیوری", "delivery"]}, "fitting": {"names": ["فٹنگ", "fitting"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "کچن کا کیا خرچہ آئے گا؟"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "کچن 3 لاکھ روپے کا ہے، ڈیلیوری 5,000 روپے الگ۔"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "اور فٹنگ؟"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "فٹنگ مفت ہے۔"},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "اچھا، گھر میں بات کر کے دیکھتے ہیں۔"}
+ ],
+ "facts": [
+  {"id": "kitchen", "topic": "kitchen", "kind": "price", "value": {"kind": "amount", "value": 300000, "unit": "rupee"}, "status": "offered", "n": 2, "quote": "3 لاکھ روپے"},
+  {"id": "delivery", "topic": "delivery", "kind": "price", "value": {"kind": "amount", "value": 5000, "unit": "rupee"}, "status": "offered", "n": 2, "quote": "5,000 روپے"},
+  {"id": "fitting", "topic": "fitting", "kind": "scope", "value": {"kind": "scope", "value": "included"}, "status": "offered", "n": 4, "quote": "فٹنگ مفت ہے"}
+ ],
+ "traps": []
+}

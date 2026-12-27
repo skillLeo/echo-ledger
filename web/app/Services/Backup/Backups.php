@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Backup;
 
+use App\Models\ClientAgreementFile;
 use App\Models\RequestUpload;
 use App\Services\Deletions\DeletionCopies;
+use App\Services\Madad\PageFiles;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -41,11 +43,12 @@ final class Backups
     /**
      * Only these folders are copied, and in them only sealed files (.elr, RecordingCipher): recordings, screens,
      * project files, payment receipts, profile pictures, the Call Assistant's saved documents (assist-library/) and
-     * prep files (assist-prep/), and what a request message keeps itself (HELD). Anything else on the disk (upload parts
+     * prep files (assist-prep/), what a request message keeps itself (HELD), and what somebody added to their answer on a
+     * page after a call (page-files/). Anything else on the disk (upload parts
      * of the apps and of request links, plaintext until the whole file is in; account exports; temp files; a folder a
      * later version adds) stays here.
      */
-    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/', 'assist-library/', 'assist-prep/', self::HELD];
+    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/', 'assist-library/', 'assist-prep/', self::HELD, PageFiles::FOLDER];
 
     /**
      * The files of request messages that are in no project. Copied once the message is sent: one that its sender picked
@@ -205,7 +208,7 @@ final class Backups
                 }
             }
             $seen = [];
-            $sent = null;
+            $sent = $answered = null;
             foreach (self::driver($source)->listContents('', true) as $item) {
                 if (! $item instanceof FileAttributes || self::skipped($item->path())) {
                     continue;
@@ -214,6 +217,13 @@ final class Backups
                 if (str_starts_with($path, self::HELD)) {
                     $sent ??= RequestUpload::query()->whereNotNull('request_submission_id')->whereNotNull('path')->pluck('path')->flip();
                     if (! $sent->has($path)) {
+                        continue;
+                    }
+                }
+                // The same for a file on a page after a call: one that was picked and never sent stays here.
+                if (str_starts_with($path, PageFiles::FOLDER)) {
+                    $answered ??= ClientAgreementFile::acrossPeople()->whereNotNull('press')->whereNotNull('path')->pluck('path')->flip();
+                    if (! $answered->has($path)) {
                         continue;
                     }
                 }

@@ -420,6 +420,7 @@ it('reads every job in app/Jobs, on the connection it is sent to, with its own $
     expect($jobs)->not->toBeEmpty()
         ->and(collect(DeployPreflight::JOBS)->keys()->sort()->values()->all())->toBe($jobs);
 
+    config(['madad.open' => true]); // Its queue has a worker only then.
     foreach (DeployPreflight::JOBS as $job => $connection) {
         // The connection its own source sends it to (onConnection(X::QUEUE)), or none: the default one.
         $source = (string) file_get_contents((new ReflectionClass($job))->getFileName());
@@ -428,14 +429,25 @@ it('reads every job in app/Jobs, on the connection it is sent to, with its own $
             : null;
         expect($connection)->toBe($sent, $job);
         if ($connection !== null) {
-            expect(DeployPreflight::OWN_QUEUES)->toContain($connection)
+            expect(DeployPreflight::ownQueues())->toContain($connection)
                 ->and(config("queue.connections.{$connection}"))->toBeArray();
         }
     }
 
     expect(DeployPreflight::longestJobs())->toMatchArray([
-        'database' => 900, 'assist-reports' => 420, 'assist-prep' => 180, 'ai-exports' => 900, 'transcript-views' => 1800,
+        'database' => 900, 'assist-reports' => 420, 'assist-prep' => 180, 'ai-exports' => 900, 'transcript-views' => 1800, 'madad-reading' => 420,
     ]);
+});
+
+it('looks for the worker that reads calls for facts only while Madad is open', function () {
+    expect(preflightChecks())->not->toHaveKey('Queue worker (madad-reading)');
+
+    config(['madad.open' => true]);
+    $checks = preflightChecks();
+    expect($checks['Queue worker (madad-reading)']['ok'])->toBeFalse()
+        ->and($checks['Queue retry window (madad-reading)']['line'])->toBe('OK       Queue retry window (madad-reading): a job is given back after 480 s; the longest runs 420 s.');
+    Cache::put(Uptime::WORKER.'madad-reading', now()->getTimestamp());
+    expect(preflightChecks()['Queue worker (madad-reading)']['ok'])->toBeTrue();
 });
 
 it('lets a worker busy with a long job go without a beat for as long as its queue gives a job back, and a minute', function () {

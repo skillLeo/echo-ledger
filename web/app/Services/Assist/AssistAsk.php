@@ -7,7 +7,11 @@ namespace App\Services\Assist;
 use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
+use App\Services\NumberChecks;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
+use App\Services\Views\SaidNumbers;
 use Illuminate\Support\Str;
 
 /**
@@ -48,6 +52,7 @@ final class AssistAsk
         if (AiPause::on()) {
             throw new ApiError(402, 'budget_exhausted', __($session->practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => 'none', 'reason' => AiPause::REASON]);
         }
+        AiRest::refuse(AiRest::AI);
         // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
         // together spend more than is left.
         $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $worst['output'], $prompt), 'ask-'.$session->id.'-'.Str::ulid());
@@ -58,6 +63,10 @@ final class AssistAsk
         }
         try {
             $answer = $this->ai->ask($input);
+        } catch (AiResting) {
+            $this->budget->release($reservation);
+
+            throw AiRest::refusal(AiRest::AI);
         } catch (AssistReportFailed $e) {
             match (true) {
                 $e->usage !== null => $this->budget->settle($reservation, $model, $e->usage['model'], $e->usage['tokens']),
@@ -89,6 +98,11 @@ final class AssistAsk
             }
         }
         ksort($citations);
+        if ($text !== '' && NumberChecks::on()) {
+            // Against the lines it names, or the whole session; the summary and the facts were written by a model too.
+            $text = SaidNumbers::of(array_column($turns, 'text'), AssistReport::spoken($turns), $text, names: ['Me', 'Them'], asked: $question)
+                ->signed($text, [['start' => 0, 'end' => mb_strlen($text), 'lines' => array_map(fn (int $n): int => $n - 1, array_keys($citations))]]);
+        }
 
         return ['answer' => $text !== '' ? $text : 'The AI could not answer that from this session.', 'citations' => array_values($citations)];
     }

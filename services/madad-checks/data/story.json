@@ -1,0 +1,39 @@
+{
+  "about": "The file of the story calls (tools/madad-pretend-call), invented like them; `quotes`: the two proofs in the language of each call. `looks`: what the first look answers to a line, each number by its value; a line without an answer here is a plain statement about nothing. `said`: what each line says for its topics at the end, with ? behind a question.",
+  "pack": {"pack": "1.0", "version": 41, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "client", "made_at": "2026-12-22T10:58:00+03:00", "read": {"done": 10, "of": 10}, "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "promises": [{"id": "p-logo", "by": "them", "what": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"}, "due": "2026-12-08", "times": 2, "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 1204000, "end_ms": 1207900, "said_by": "them", "quote": "I will pay for the logo next week.", "quote_lang": "en", "at": "2026-12-01T15:17:00+03:00", "playable": true}]}], "names": [{"id": "n-james", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}], "private": {"rules": [{"id": "r-1", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "text": "Not below 4,500 for the website"}]},
+   "topics": [
+    {"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website", "site"], "ar": ["الموقع", "الويب سايت"], "ur": ["ویب سائٹ", "سائٹ"]}, "deal": {"fact_id": "01KDA7", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user", "at": "2026-12-01T15:12:00+03:00", "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 872000, "end_ms": 875400, "said_by": "them", "quote": "Five thousand for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]}},
+    {"id": "t-app", "kind": "price", "names": {"en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ"}, "words": {"en": ["app", "mobile app"], "ar": ["التطبيق", "تطبيق الجوال"], "ur": ["ایپ", "موبائل ایپ"]}, "apart": {"how": "own_price", "proof": [{"kind": "document", "file_id": "f_q2", "name": "Quotation-v2.pdf", "page": 2, "quote": "Mobile app: separate price.", "quote_lang": "en"}]}},
+    {"id": "t-first-payment", "kind": "payment", "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"}, "words": {"en": ["first payment", "advance"], "ar": ["الدفعة الأولى", "مقدم"], "ur": ["پہلی ادائیگی", "ایڈوانس"]}},
+    {"id": "t-go-live", "kind": "date", "names": {"en": "Go live", "ar": "الإطلاق", "ur": "لائیو ہونا"}, "words": {"en": ["live", "go live"], "ar": ["الإطلاق", "إطلاقه"], "ur": ["لائیو"]}}
+  ]},
+  "quotes": {
+    "en": ["Five thousand for the website is fine.", "Mobile app: separate price."],
+    "ar": ["خمسة آلاف للموقع، تمام.", "التطبيق: سعر منفصل."],
+    "ur": ["ویب سائٹ کے لیے پانچ ہزار ٹھیک ہیں۔", "موبائل ایپ: الگ قیمت۔"]
+  },
+  "looks": {
+    "them-5": {"act": "question", "facts": [{"value": 4000, "topic": "none", "covers": ["t-website", "t-app"]}], "includes": ["t-app"]},
+    "me-4": {"act": "refuse", "facts": [{"value": 5000, "topic": "t-website"}, {"value": {"day": 1, "month": 12}, "topic": "none", "use": "past"}]},
+    "them-6": {"act": "offer", "facts": [{"value": 5000, "topic": "t-website"}, {"value": 15, "topic": "t-first-payment"}, {"value": 50, "topic": "t-first-payment"}]},
+    "me-5": {"act": "question", "facts": [{"value": 15, "topic": "t-first-payment"}, {"value": 50, "topic": "t-first-payment"}]},
+    "them-7": {"act": "accept", "facts": [{"value": 50, "topic": "t-first-payment"}, {"value": {"day": 15}, "topic": "t-go-live"}, {"value": {"day": 15, "month": 1}, "topic": "t-go-live"}]},
+    "me-6": {"act": "offer", "facts": [{"value": {"day": 14, "month": 1}, "topic": "t-go-live"}]},
+    "me-7": {"act": "statement", "facts": [{"value": 15, "topic": "none", "is": "tax"}, {"value": 0, "topic": "none", "is": "tax"}]},
+    "them-9": {"act": "promise", "facts": [{"value": 30, "topic": "t-first-payment"}]},
+    "me-8": {"act": "question", "facts": [{"value": 50, "topic": "t-first-payment", "use": "past"}, {"value": 50, "topic": "t-first-payment"}]},
+    "them-10": {"act": "accept", "facts": [{"value": 50, "topic": "t-first-payment"}]},
+    "me-9": {"act": "question", "facts": [{"value": 5000, "topic": "t-website"}, {"value": 50, "topic": "t-first-payment"}, {"value": {"day": 14, "month": 1}, "topic": "t-go-live"}]}
+  },
+  "said": {
+    "them-5": ["website: 4000 SAR", "app: Included"],
+    "me-4": ["website: 5000 SAR"],
+    "them-6": ["website: 5000 SAR", "first-payment: 50%"],
+    "them-7": ["first-payment: 50%", "go-live: 15-1-2027?"],
+    "me-6": ["go-live: 14-1-2027"],
+    "them-9": ["first-payment: 30%"],
+    "me-8": ["first-payment: 50%?"],
+    "them-10": ["first-payment: 50%"],
+    "me-9": ["website: 5000 SAR", "first-payment: 50%", "go-live: 14-1-2027"]
+  }
+}

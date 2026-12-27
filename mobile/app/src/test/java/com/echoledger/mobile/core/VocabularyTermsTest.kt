@@ -38,4 +38,12 @@ class VocabularyTermsTest {
             assertEquals(listOf(name), VocabularyTerms.newTerms("we use it", "we use $name."))
         }
     }
+
+    /** "Remember for Khalid:" (behind md_people): a word with a digit is not offered, as no engine is ever given one. */
+    @Test
+    fun aRememberedWordNeverHasANumber() {
+        fun offered(after: String) = VocabularyTerms.newTerms("we use it", after, neverNumbers = true)
+        assertEquals(listOf("Farah"), offered("we use V2 with Farah in Q4 for 5,000"))
+        assertEquals(emptyList<String>(), offered("we use ٥G and PO-4471"))
+    }
 }

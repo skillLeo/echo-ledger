@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "seq": 1190,
+  "type": "line.final",
+  "call": "c_7f3k",
+  "at_ms": 259620,
+  "data": {
+    "line": {
+      "id": "them-142",
+      "side": "them",
+      "n": 142,
+      "rev": 6,
+      "state": "held",
+      "start_ms": 256040,
+      "end_ms": 259380,
+      "lang": "ar",
+      "dialect": "gulf",
+      "speaker": "s1",
+      "sound": "normal",
+      "ears": 1,
+      "heard": {"text": "إذن سبعة آلاف ريال لكل شيء", "conf": 0.86},
+      "shown": {"text": "إذن سبعة آلاف ريال لكل شيء", "from": "ear1"},
+      "translation": {
+        "lang": "en",
+        "text": "So it's seven thousand riyals for everything",
+        "state": "moving",
+        "stable": 29
+      },
+      "facts": [
+        {
+          "id": "them-142/f1",
+          "kind": "amount",
+          "value": 7000,
+          "unit": "riyal",
+          "state": "held",
+          "ears": 1,
+          "tries": 0,
+          "in_heard": [4, 18],
+          "in_shown": [4, 18],
+          "in_translation": [8, 29],
+          "sound": [256610, 257900],
+          "readings": [{"value": 7000, "unit": "riyal", "text": "سبعة آلاف ريال", "ears": 1}]
+        }
+      ],
+      "meta": {"engine": "ear-one", "ms": 310}
+    }
+  }
+}

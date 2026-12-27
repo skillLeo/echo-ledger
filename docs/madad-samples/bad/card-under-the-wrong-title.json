@@ -1,0 +1,39 @@
+{
+  "wrong": "data.card.title_key: check.deal_changed, because agreed is no amount",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 341000,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 1,
+      "level": "amber",
+      "title_key": "check.price_changed",
+      "topic": {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}},
+      "vars": {
+        "agreed": {"kind": "text", "names": {"en": "Separate price", "ar": "سعر منفصل", "ur": "الگ قیمت"}},
+        "now": {"kind": "amount", "value": 4000, "unit": "SAR"},
+        "agreed_for": [{"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}}],
+        "now_for": [
+          {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+          {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}}
+        ]
+      },
+      "proof": [
+        {
+          "kind": "document",
+          "file_id": "f_q2",
+          "name": "Quotation-v2.pdf",
+          "page": 2,
+          "quote": "Mobile app: separate price.",
+          "quote_lang": "en"
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-188"},
+      "since_ms": 341000
+    }
+  }
+}

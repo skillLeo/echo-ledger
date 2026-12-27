@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Documents;
 
 use App\Services\Entitlements\PaymentProofs;
+use App\Support\PictureMetadata;
 use Closure;
 use RuntimeException;
 use ZipArchive;
@@ -39,6 +40,10 @@ final class DocumentText
     public const MAX_WORD_BODY_BYTES = 20 * 1024 * 1024;
 
     public const WORD_TOO_LARGE = 'This Word file is too large to read.';
+
+    public const PHOTO_TOO_LARGE = 'This picture is too large to read.';
+
+    private const PHOTO_BROKEN = 'This picture could not be opened.';
 
     /** A photo's long edge before it is read (config assist_prep.photo_edge_px). */
     public const PHOTO_EDGE_PX = 1568;
@@ -159,8 +164,8 @@ final class DocumentText
     }
 
     /**
-     * The most pixels a photo may have to be opened (25 MP, as for a screen, ScreenStore::MAX_PIXELS): a small file can
-     * otherwise decode into gigabytes. A phone's "24 MP" photo has a few more: 4284 x 5712 are 24.5 million.
+     * The most pixels a photo may have to be opened, as for every picture here (Avatars): a small file can otherwise decode
+     * into gigabytes. The usual photo of a newer iPhone has 24.5 million. Get ready asks for less (assist_prep.photo_max_pixels).
      */
     public const MAX_PHOTO_PIXELS = 25_000_000;
 
@@ -182,14 +187,14 @@ final class DocumentText
         // The size is read from the header first: a picture too large to open is refused before it is decoded.
         $pixels = self::photoPixels($bytes);
         if ($pixels === null) {
-            throw new RuntimeException('This picture could not be opened.');
+            throw new RuntimeException(self::PHOTO_BROKEN);
         }
-        if ($pixels > (int) config('assist_prep.photo_max_pixels', self::MAX_PHOTO_PIXELS)) {
-            throw new RuntimeException('This picture is too large to read.');
+        if ($pixels > self::MAX_PHOTO_PIXELS) {
+            throw new RuntimeException(self::PHOTO_TOO_LARGE);
         }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
-            throw new RuntimeException('This picture could not be opened.');
+            throw new RuntimeException(self::PHOTO_BROKEN);
         }
         $width = imagesx($image);
         $height = imagesy($image);
@@ -202,7 +207,8 @@ final class DocumentText
         imagealphablending($canvas, true);
         imagecopyresampled($canvas, $image, 0, 0, 0, 0, $w, $h, $width, $height);
         imagedestroy($image);
-        $canvas = PaymentProofs::upright($canvas, PaymentProofs::orientationOf($bytes));
+        // Turned only now: the small one takes a small part of the memory.
+        $canvas = PaymentProofs::upright($canvas, PictureMetadata::orientationOf($bytes));
         ob_start();
         imagejpeg($canvas, null, 85);
         imagedestroy($canvas);

@@ -1,0 +1,18 @@
+{"id": "short-en-19", "order": 925, "source": "call", "recording": "two_channels", "language": "en", "about": "the yes stays", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"website": {"names": ["website"]}, "pages": {"names": ["pages"]}, "logo": {"names": ["logo"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The website is 5,000 riyals."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Yes, that's fine."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "How many pages is that?"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "Eight pages."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "And the logo, is that 1,000 riyals like last time?"},
+  {"n": 6, "at_ms": 40000, "end_ms": 45000, "who": "me", "text": "No, the logo is 800 riyals now."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 5000, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "5,000 riyals", "yes": {"n": 2, "quote": "Yes, that's fine."}},
+  {"id": "pages", "topic": "pages", "kind": "quantity", "value": {"kind": "number", "value": 8}, "status": "offered", "n": 4, "quote": "Eight pages", "topic_ok": ["website"]},
+  {"id": "logo", "topic": "logo", "kind": "price", "value": {"kind": "amount", "value": 800, "unit": "riyal"}, "status": "offered", "n": 6, "quote": "800 riyals"}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "past", "kind": "price", "topic": "logo", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "n": 5, "quote": "1,000 riyals", "why": "What it cost last time."}
+ ]
+}

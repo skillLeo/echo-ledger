@@ -51,7 +51,8 @@ pub enum FixAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadyCheck {
-    /// `account`, `microphone`, `microphone_permission`, `other_side`, `detection`.
+    /// `account`, `microphone`, `headset`, `microphone_permission`, `other_side`, `detection`, `shortcuts`,
+    /// `overlay_protection`.
     pub id: &'static str,
     pub label: &'static str,
     pub ok: bool,
@@ -94,6 +95,9 @@ pub struct ReadyInputs {
     pub microphones: usize,
     /// The microphone chosen in Settings is not connected (the default is used).
     pub chosen_mic_missing: bool,
+    /// The microphone in use sends only telephone sound ([`crate::audio::platform::is_telephone_sound`]). Asked while
+    /// Madad in calls is on, whose captions and checks need good sound.
+    pub telephone_sound: bool,
     pub permissions: Permissions,
     /// macOS: what was allowed before on this Mac and is "not asked" now ([`crate::permissions::Memory::allowed_before`]).
     pub allowed_before: Vec<Kind>,
@@ -111,6 +115,9 @@ pub struct ReadyInputs {
     /// Whether EchoLedger's windows stay out of a screen share here; none on a system without them.
     pub protection: Option<Protection>,
 }
+
+/// A Bluetooth headset sends its microphone over the telephone's narrow way.
+pub const TELEPHONE_SOUND: &str = "Your headset sends low sound quality. A headset with a cable is better for calls.";
 
 /// What the Private state says: what the last Share Check found, never more.
 pub const PRIVATE_DETAIL: &str = "The last Share Check on this computer found EchoLedger's windows left out of a screen share.";
@@ -167,6 +174,9 @@ pub fn evaluate(inputs: &ReadyInputs, now: chrono::DateTime<chrono::Utc>) -> Rea
     } else {
         ok("microphone", "Microphone", None)
     });
+    if inputs.telephone_sound {
+        checks.push(advisory(problem("headset", "Headset", TELEPHONE_SOUND, Some(sound), false)));
+    }
 
     checks.push(match inputs.permissions.microphone {
         Access::Denied => problem(
@@ -284,9 +294,10 @@ pub fn alert_in(words: &crate::words::Words, detail: &str) -> (String, String) {
 
 /// The inputs on this computer now.
 pub fn gather(app: &AppHandle) -> ReadyInputs {
+    use crate::audio::platform;
     let state = app.state::<crate::AppState>();
     let settings = state.settings();
-    let devices = crate::audio::platform::input_devices();
+    let devices = platform::input_devices();
     let chosen_mic_missing = settings.input_device.as_deref().is_some_and(|id| !devices.iter().any(|d| d.id == id));
     let apps_off = settings
         .auto_record_apps
@@ -311,6 +322,8 @@ pub fn gather(app: &AppHandle) -> ReadyInputs {
         viewer: state.viewer_refusal(),
         microphones: devices.len(),
         chosen_mic_missing,
+        telephone_sound: crate::ui_flags::cached(&state).is_on(crate::madad::FLAG)
+            && platform::mic_in_use(&devices, settings.input_device.as_deref()).is_some_and(|mic| platform::is_telephone_sound(mic, platform::mic_rate(mic))),
         allowed_before: state.permissions_allowed_before(&permissions),
         permissions,
         mac_version,
@@ -478,6 +491,7 @@ mod tests {
             viewer: None,
             microphones: 1,
             chosen_mic_missing: false,
+            telephone_sound: false,
             permissions: ALLOWED,
             allowed_before: Vec::new(),
             mac_version: macos.then_some((15, 1)),
@@ -539,6 +553,25 @@ mod tests {
         assert_eq!(watch.observe(&evaluate(&taken, at())), None);
         // A real problem still makes it not ready.
         assert!(!evaluate(&ReadyInputs { microphones: 0, ..taken }, at()).ready);
+    }
+
+    #[test]
+    fn a_headset_with_telephone_sound_is_said_before_the_call_and_calls_are_recorded_all_the_same() {
+        for macos in [true, false] {
+            let headset = ReadyInputs { telephone_sound: true, ..good(macos) };
+            let report = evaluate(&headset, at());
+            assert!(report.ready && report.problems().next().is_none());
+            let row = &report.checks[2];
+            assert_eq!((row.id, row.ok, row.advisory, row.critical), ("headset", false, true, false));
+            assert_eq!(row.detail.as_deref(), Some("Your headset sends low sound quality. A headset with a cable is better for calls."));
+            assert_eq!(row.fix.map(|fix| fix.action), Some(FixAction::OpenSoundSettings));
+            // The other rows stand as they are without it.
+            let others: Vec<_> = report.checks.iter().filter(|check| check.id != "headset").cloned().collect();
+            assert_eq!(others, evaluate(&good(macos), at()).checks);
+            let mut watch = ReadyWatch::default();
+            assert_eq!(watch.observe(&evaluate(&good(macos), at())), None);
+            assert_eq!(watch.observe(&report), None, "never a notification");
+        }
     }
 
     #[test]
@@ -638,6 +671,7 @@ mod tests {
             inputs.push(ReadyInputs { paired: false, ..good.clone() });
             inputs.push(ReadyInputs { microphones: 0, ..good.clone() });
             inputs.push(ReadyInputs { chosen_mic_missing: true, ..good.clone() });
+            inputs.push(ReadyInputs { telephone_sound: true, ..good.clone() });
             for access in [Access::Denied, Access::Unknown, Access::Reopen] {
                 let permissions = Permissions { microphone: access, system_audio: access, ..ALLOWED };
                 inputs.push(ReadyInputs { permissions, ..good.clone() });

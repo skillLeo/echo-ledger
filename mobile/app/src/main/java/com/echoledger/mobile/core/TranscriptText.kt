@@ -23,7 +23,7 @@ object TranscriptText {
         }
     }
 
-    private val MARKED = Regex("""\[\?([^\]]+)]""")
+    internal val MARKED = Regex("""\[\?([^\]]+)]""")
 
     /** "[?word]" in the console's style: kept (`brackets`), "word(?)" (`suffix`), or plain (`off`). */
     fun restyle(text: String, style: String): String = when (style) {
@@ -75,10 +75,14 @@ object TranscriptText {
          * False: the lines only, without the note line. Several recordings copied at once have one note at the top
          * ([com.echoledger.mobile.ui.v2.library.RecordingCopy.forAiMany]).
          */
-        withNote: Boolean = true
+        withNote: Boolean = true,
+        /** What to check in the view's lines ([ViewChecks]): said behind each of them, never dropped. */
+        checks: Map<Int, List<com.echoledger.mobile.data.ViewCheckDto>> = emptyMap()
     ): String {
         val used = style
-        val withMarks = segments.mapIndexed { i, s -> s.copy(text = markedLine(s, inView(i), threshold, used)) }
+        val withMarks = segments.mapIndexed { i, s ->
+            s.copy(text = markedLine(s, inView(i), threshold, used) + ViewChecks.plain(checks[i].orEmpty(), isolated = !forAi))
+        }
         // Since v1.5 Copy for AI puts "[Screen 7 at 14:32: …]" after the line it belongs to, so "this page" has a picture.
         val after = if (forAi) ScreenMoments.byLine(segments, screens) else emptyMap()
         val body = renderLines(withMarks, withTimestamps).flatMapIndexed { i, line ->

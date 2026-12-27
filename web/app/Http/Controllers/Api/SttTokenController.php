@@ -18,6 +18,7 @@ use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
@@ -27,6 +28,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
+use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
@@ -177,7 +179,8 @@ final class SttTokenController extends Controller
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
-            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize(CaptureSession::query()->find($data['session_id'] ?? '')?->language) : null)
+            ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize((CaptureSession::query()->find($data['session_id'] ?? '')
+                ?? app(UnsavedCalls::class)->running($device, (string) ($data['session_id'] ?? '')))?->language) : null)
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
         // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
         // practice's speech counts against its own budget, whatever the plan's engines.
@@ -260,17 +263,21 @@ final class SttTokenController extends Controller
             }
         }
 
+        // Soniox may stand in for AssemblyAI in this start: the app speaks its stream, it has a key here and takes the
+        // language, and the plan has it. It gets the project's and the server's terms only (above).
+        $mayFallBack = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) && $fallbacks->available($language)
+            && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true));
+        $onSoniox = new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
+            $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect);
+
         if ($busyFor !== null) {
             // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
             // Soniox's own limits; any other start waits its turn, as before.
             // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
-            if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)
-                || ($allowed !== null && ! in_array(SttProviderKey::Soniox->value, $allowed, true))) {
+            if (! $mayFallBack) {
                 throw self::busy($busyFor);
             }
-            // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
-            $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
-                $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect), $busyFor, $asked);
+            $grant = $fallbacks->grant($device, $onSoniox, $busyFor, $asked);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }
@@ -293,7 +300,18 @@ final class SttTokenController extends Controller
                     }
                 }
 
-                throw $this->grantError($e, $useCase);
+                // Europe gave no key (no answer, refused, out of order): the next engine, never the United States.
+                $noKey = $e instanceof RequestException || $e instanceof ConnectionException || $e instanceof NoTemporaryKey;
+                if (! $noKey || ! $mayFallBack || $provider !== SttProviderKey::AssemblyAi || AssemblyAiDriver::region($settings) !== AssemblyAiDriver::EUROPE) {
+                    throw $this->grantError($e, $useCase);
+                }
+                report($e); // an outage is seen, as it is when no other engine takes over (grantError)
+                Log::warning('The live engine in Europe gave no streaming key: the next engine takes the start', ['use_case' => $useCase->value,
+                    'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
+                $grant = $fallbacks->grant($device, $onSoniox, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true);
+                if (is_int($grant)) {
+                    throw self::busy($grant);
+                }
             }
         }
 
@@ -314,7 +332,8 @@ final class SttTokenController extends Controller
         }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if ($practice === null && is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
-            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);
+            $first = $grant->grants[0] ?? [];
+            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $first['init_messages'][0]['model'] ?? $first['ws_url'] ?? null, $useCase);
         }
 
         // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
@@ -396,6 +415,11 @@ final class SttTokenController extends Controller
 
         $session = CaptureSession::query()->where('device_id', $device->id)->find($sessionId);
         if (! $session instanceof CaptureSession) {
+            // A call read without saving is no recording: its own row says whether its captions may start.
+            if (app(UnsavedCalls::class)->running($device, $sessionId) !== null) {
+                return;
+            }
+
             throw new ApiError(404, 'session_not_found', 'Session not found.');
         }
         if ($session->status !== SessionStatus::Recording || $session->created_at->lte(now()->subHours(self::MAX_SESSION_HOURS))) {

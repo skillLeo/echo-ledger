@@ -174,6 +174,12 @@ The scheduler (`routes/console.php`) runs:
   --timeout=1800` every minute (`withoutOverlapping(35)`). Its connection (`config/queue.php` `transcript-views`) uses
   the same driver as `QUEUE_CONNECTION` with `retry_after` 1860, longer than a job can take, so no second worker takes
   one over. Nothing else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md).
+- while Madad is open (`MADAD_OPEN`), finished calls read for facts on their own queue, one at a time (a question to the
+  model can take 5 minutes): `queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1
+  --timeout=420` every minute (`withoutOverlapping(10)`). Its connection (`config/queue.php` `madad-reading`) uses the same
+  driver as `QUEUE_CONNECTION` with `retry_after` 480, longer than a job can take, so no question is paid twice. Nothing
+  else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md). Once a night (02:40) it also
+  looks for calls that still wait
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
   (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Call Assistant stats; nothing when no relay is

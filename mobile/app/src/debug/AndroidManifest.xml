@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: the Design gallery (every design-system component), opened with adb. -->
+<!-- Debug builds only, opened with adb: the Design gallery (every design-system component), and a saved call on the call screens. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
             android:name=".ui.design.DesignGalleryActivity"
             android:exported="true"
             android:label="Design gallery" />
+        <activity
+            android:name=".madad.StoryActivity"
+            android:exported="true"
+            android:label="Saved call" />
     </application>
 </manifest>

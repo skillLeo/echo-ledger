@@ -35,9 +35,12 @@ it('names the computer\'s own Nastaliq only where no Urdu face is sent', functio
     $named = array_keys(array_filter(urduFaceSources(), fn (string $text): bool => preg_match('/["\']Noto Nastaliq Urdu["\']/', (string) preg_replace('/\{\{--.*?--\}\}/s', '', $text)) === 1));
     sort($named);
 
-    // Two exported pages, which are files on their own, and "اردو" in the website's footer on English pages.
+    // Exported pages, which are files on their own (also the mark in one, and a client's copy of what was agreed), and "اردو" in
+    // the website's footer on English pages.
     expect($named)->toBe([
         'app/Services/TranscriptExporter.php',
+        'app/Services/Views/CheckMarks.php',
+        'resources/views/agreement/copy.blade.php',
         'resources/views/exports/ai-waiting.blade.php',
         'resources/views/site/layout.blade.php',
         'resources/views/site/v2/layout.blade.php',

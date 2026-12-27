@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "seq": 1210,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 300020,
+  "data": {
+    "line": {
+      "id": "them-145",
+      "side": "them",
+      "n": 145,
+      "rev": 8,
+      "state": "clear",
+      "start_ms": 296040,
+      "end_ms": 299380,
+      "lang": "ar",
+      "dialect": "gulf",
+      "ears": 2,
+      "ear2": {"ms": 640, "agrees": true},
+      "heard": {"text": "الاجتماع موكراتشي، والسعر 4600 ديرهمس.", "conf": 0.93},
+      "shown": {"text": "الاجتماع مو كراتشي، والسعر 4600 درهم.", "from": "ear1", "names": true},
+      "translation": {"lang": "en", "text": "The meeting is not in Karachi, and the price is 4,600 dirhams.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-145/f1",
+          "kind": "not",
+          "value": "not",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [9, 17],
+          "in_shown": [9, 11],
+          "in_translation": [15, 18],
+          "sound": [296900, 297300],
+          "readings": [{"value": "not", "text": "مو", "ears": 2}]
+        },
+        {
+          "id": "them-145/f2",
+          "kind": "amount",
+          "value": 4600,
+          "unit": "dirham",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [26, 37],
+          "in_shown": [27, 36],
+          "in_translation": [48, 61],
+          "sound": [298000, 299300],
+          "readings": [{"value": 4600, "unit": "dirham", "text": "4600 درهم", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}

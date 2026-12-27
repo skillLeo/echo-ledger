@@ -36,15 +36,16 @@ final class BulkQueries
      * query kept in a variable first is not seen.)
      *
      * @param  list<class-string>  $models
+     * @param  array<string, string>|null  $code  other code to read instead, by the name of its file
      * @return array<string, int>
      */
-    public static function deleting(array $models): array
+    public static function deleting(array $models, ?array $code = null): array
     {
         $names = array_combine(array_map(class_basename(...), $models), array_map(class_basename(...), $models));
         $tables = array_combine(array_map(static fn (string $model): string => (new $model)->getTable(), $models), array_keys($names));
         [$relations, $between] = self::relationsTo($models);
         $found = [];
-        foreach (self::chains(self::DELETES) as [$file, $links]) {
+        foreach (self::chains(self::DELETES, $code ?? self::app()) as [$file, $links]) {
             $verb = array_pop($links);
             if ($links === [] || ! end($links)['call']) {
                 continue; // one row or one service in a variable
@@ -58,6 +59,8 @@ final class BulkQueries
                     in_array($verb['name'], self::BETWEEN, true) => $between[$name] ?? null,
                     ! $call => $names[in_array($name, ['self', 'static'], true) ? $own : $name] ?? null,
                     $name === 'table' => $tables[trim($arguments, '\'"')] ?? null,
+                    // A class's own way to the rows of the model it is given: `$this->rows(ClientFact::class)`.
+                    preg_match('/^\\\\?(?:\w+\\\\)*(\w+)::class$/', $arguments, $given) === 1 => $names[$given[1]] ?? null,
                     default => $relations[$name] ?? null,
                 };
                 if ($model !== null) {
@@ -79,7 +82,7 @@ final class BulkQueries
     public static function changing(array $columns): array
     {
         $found = [];
-        foreach (self::chains(self::CHANGES) as [$file, $links]) {
+        foreach (self::chains(self::CHANGES, self::app()) as [$file, $links]) {
             // What is written stands in update([…]), and in fill([…]) or forceFill([…]) before a quiet save.
             $written = implode(' ', array_map(static fn (array $link): string => in_array($link['name'], ['update', 'updateExistingPivot', 'updateQuietly', 'fill', 'forceFill'], true) ? $link['arguments'] : '', $links));
             foreach (array_unique($columns) as $column) {
@@ -97,14 +100,15 @@ final class BulkQueries
      * its arguments as they are written.
      *
      * @param  list<string>  $verbs
+     * @param  iterable<string, string>  $code
      * @return list<array{0: string, 1: non-empty-list<array{name: string, call: bool, arguments: string}>}>
      */
-    private static function chains(array $verbs): array
+    private static function chains(array $verbs, iterable $code): array
     {
         $arrows = [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON];
         $chains = [];
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-            $tokens = array_values(array_filter(PhpToken::tokenize((string) file_get_contents((string) $file)), static fn (PhpToken $t): bool => ! $t->isIgnorable()));
+        foreach ($code as $file => $source) {
+            $tokens = array_values(array_filter(PhpToken::tokenize($source), static fn (PhpToken $t): bool => ! $t->isIgnorable()));
             foreach ($tokens as $at => $token) {
                 if (! in_array($token->text, $verbs, true) || ($tokens[$at + 1]->text ?? '') !== '(' || $at < 2 || ! $tokens[$at - 1]->is($arrows)) {
                     continue;
@@ -118,11 +122,19 @@ final class BulkQueries
                         break;
                     }
                 }
-                $chains[] = [str_replace(app_path().'/', '', (string) $file), $links];
+                $chains[] = [$file, $links];
             }
         }
 
         return $chains;
+    }
+
+    /** @return iterable<string, string> every file of app/ by its name there, with its code */
+    private static function app(): iterable
+    {
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            yield str_replace(app_path().'/', '', (string) $file) => (string) file_get_contents((string) $file);
+        }
     }
 
     /**

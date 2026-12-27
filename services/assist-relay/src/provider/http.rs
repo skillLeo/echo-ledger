@@ -13,7 +13,7 @@ use std::time::Duration;
 use futures_util::{StreamExt, stream};
 use reqwest::{RequestBuilder, Response, StatusCode};
 
-use super::{ProviderError, StreamEvent, TokenStream};
+use super::{ProviderError, Refusal, StreamEvent, TokenStream};
 use crate::domain::ProviderKind;
 
 /// A copy of every response body a client reads, for `assist-relay-smoke --record` (which turns the hand-written test
@@ -22,11 +22,27 @@ pub type Tap = Arc<Mutex<Vec<u8>>>;
 
 /// The HTTP client for the providers.
 pub fn client() -> reqwest::Client {
+    client_with(Duration::from_secs(90), |client| client)
+}
+
+/// The same for the questions of a call, with minutes of quiet between them. A new connection takes about a tenth of a second. The
+/// call says something after 4 quiet minutes at the latest (`checks::look::KEEP_AFTER`).
+///
+/// Somewhere on the way a silent connection is forgotten after about 4 minutes, and nobody tells the two ends: the next question
+/// would go nowhere (measured on 26 December 2026). So it gives a sign of life, and one that has no answer is closed.
+pub fn client_that_stays() -> reqwest::Client {
+    client_with(STAYS, |client| client.tcp_keepalive(SIGN_OF_LIFE).tcp_keepalive_interval(Duration::from_secs(5)).tcp_keepalive_retries(3))
+}
+
+/// How long [`client_that_stays`] keeps a connection that nobody uses, and how often it asks whether it still stands.
+pub const STAYS: Duration = Duration::from_secs(290);
+const SIGN_OF_LIFE: Duration = Duration::from_secs(25);
+
+/// `idle`: a connection that nobody has used for so long is closed.
+fn client_with(idle: Duration, more: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder) -> reqwest::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_nodelay(true)
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(3)).pool_idle_timeout(idle).tcp_nodelay(true);
+    more(client)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }
@@ -89,12 +105,24 @@ pub async fn send(kind: ProviderKind, retry: Retry, build: impl Fn() -> RequestB
     loop {
         let (status, after) = match build().send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
-            // A 400 about the picture: no other model would take it either.
-            Ok(response) if response.status() == StatusCode::BAD_REQUEST => {
-                let body = response.bytes().await.unwrap_or_default();
-                return Err(if about_image(&body) { ProviderError::ImageRejected } else { ProviderError::Invalid });
+            Ok(response) => {
+                let (status, after) = (response.status(), retry_after(&response));
+                let account = kind == ProviderKind::Anthropic && matches!(status.as_u16(), 400 | 402 | 429);
+                if account || status == StatusCode::BAD_REQUEST {
+                    let body = response.bytes().await.unwrap_or_default();
+                    // Our account gets no answers for now: every request would be refused, so none is tried again.
+                    if account
+                        && let Some(why) = Refusal::of(status.as_u16(), &body)
+                    {
+                        return Err(ProviderError::Resting(why));
+                    }
+                    // A 400 about the picture: no other model would take it either.
+                    if status == StatusCode::BAD_REQUEST {
+                        return Err(if about_image(&body) { ProviderError::ImageRejected } else { ProviderError::Invalid });
+                    }
+                }
+                (status, after)
             }
-            Ok(response) => (response.status(), retry_after(&response)),
             Err(_) => (StatusCode::SERVICE_UNAVAILABLE, None),
         };
         match retry.wait(attempt, status, after) {

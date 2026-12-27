@@ -6,6 +6,11 @@ use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
 use App\Services\Deletions\DeletionCopies;
+use App\Services\Madad\CallNumbers;
+use App\Services\Madad\CheckSwitches;
+use App\Services\Madad\Pack\NameForms;
+use App\Services\Madad\Pack\Sentences;
+use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -48,6 +53,13 @@ Schedule::command('queue:work transcript-views --queue=transcript-views --stop-w
     ->withoutOverlapping(35)
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
+// Madad: finished calls read for facts, one at a time (a question to the model can take 300 s), the next part of a long one first. Only while Madad is open.
+Schedule::command('queue:work madad-reading --queue=madad-reading-next,madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420')
+    ->everyMinute()
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->when(fn (): bool => config('madad.open') === true && (bool) config('queue.via_scheduler', true));
 
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
@@ -102,6 +114,8 @@ Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
 // Since launch (2.3): a customer spending far above their usual day, the server's day past its budget, and the monthly
 // budget alert (no longer after every ledger row): told to the super admins, at most once a day each (SpendAlerts).
 Schedule::command('usage:spend-alerts')->hourly()->withoutOverlapping(30);
+// Calls that lose translations, and facts that were wrong without a mark: told to the super admins (CallAlarms).
+Schedule::command('calls:alarm')->hourlyAt(25)->withoutOverlapping(30);
 // Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).
 Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30);
 
@@ -131,6 +145,21 @@ Schedule::command('sanctum:prune-expired --hours=24')->daily();
 Schedule::command('echoledger:prune-cache')->dailyAt('04:45')->withoutOverlapping(30);
 // And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
 Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
+
+// Checks during calls that were wrong too often go off for new people. At midnight only: at the moment of a "wrong" it would
+// say when that call was.
+Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name('madad-check-switches')->withoutOverlapping(30);
+// Who called a check wrong is forgotten each night, as soon as nothing needs it: when the week is over (a hash), and a day after
+// the call's last ticket (its own row).
+Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
+// A name that was deleted is not kept in other letters either (NameForms).
+Schedule::call(static fn () => NameForms::forgetGone())->dailyAt('03:50')->name('madad-forget-old-names')->withoutOverlapping(60);
+// The sentences before a call go when the facts they were made from are not the ones of the page any more.
+Schedule::call(static fn () => Sentences::forgetOld())->dailyAt('03:55')->name('madad-forget-old-sentences')->withoutOverlapping(60);
+
+// A call that still waits to be read for facts (no money yesterday, a job that never came back), and one no job was told about.
+Schedule::call(static fn () => app(ReadForFacts::class)->nightly())->dailyAt('02:40')->name('madad-read-waiting-calls')->withoutOverlapping(60)
+    ->when(fn (): bool => config('madad.open') === true);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

@@ -85,6 +85,7 @@ class UnfinishedRecordingsTest : AppTest() {
     fun `a voice note cut short is there again, whole up to its last page, says so and is sent`() {
         val made = note().copy(
             clientId = "client-7",
+            pickedFile = "client-8",
             language = "ur",
             markers = listOf(MarkerDto(atMs = 4_000, note = "idea")),
             pick = CallChoice.Pick.TRANSCRIBE.wire
@@ -102,6 +103,7 @@ class UnfinishedRecordingsTest : AppTest() {
         assertEquals("2026-12-20T12:00:00Z", rec.startedAt)
         assertEquals("2026-12-20T12:00:30Z", rec.endedAt)
         assertEquals("client-7", rec.clientId)
+        assertEquals("client-8", rec.pickedFile)
         assertEquals("ur", rec.language)
         assertEquals(made.markers, rec.markers)
         assertEquals("audio/ogg" to "opus", rec.mime to rec.codec)

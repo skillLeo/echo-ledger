@@ -23,6 +23,7 @@ import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.notify.Notifications
+import com.echoledger.mobile.readonly.ReadOnlyTraces
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.RecordingService
@@ -907,7 +908,7 @@ object PhoneAppRecordings {
     suspend fun run(context: Context, sources: Sources, nowMs: Long = System.currentTimeMillis()): Outcome = running.withLock {
         val graph = (context.applicationContext as EchoLedgerApp).graph
         val settings = graph.settings.current()
-        if (!wanted(settings)) return@withLock Outcome()
+        if (!wanted(settings) || ReadOnlyTraces.quiet) return@withLock Outcome()
         // A journal without the person's choices yet (the first run after the update): the ones of now, from its start.
         CallJournal.update(context, nowMs) { b ->
             if (b.settings.isEmpty()) CallJournal.choices(b, CallJournal.choicesOf(settings), b.since) else b
@@ -918,7 +919,8 @@ object PhoneAppRecordings {
         val handled = ids(p.getString(HANDLED, null))
         val phone = sources.thisPhone()
         val files = sources.files(since - RING_MAX_MS).filter { it.id !in handled }
-        val calls = sources.calls(since - RING_MAX_MS).filter { it.dateMs >= since - RING_MAX_MS }
+        // Never the Phone app's recording of a call that was read only, however short it was.
+        val calls = sources.calls(since - RING_MAX_MS).filter { it.dateMs >= maxOf(since - RING_MAX_MS, book.quietUntil) }
         // A file another app made in a call folder during a call is never looked at again (and never takes the call's
         // place); one outside every call's time window is not asked about at all.
         val foreign = files.filter { f ->
@@ -1374,7 +1376,7 @@ object PhoneAppRecordings {
      */
     fun schedule(context: Context, startMs: Long, endMs: Long, manufacturer: String = Build.MANUFACTURER) {
         // No known call folder on this phone: nothing can come, so the detector does not wait either.
-        if (!supported(manufacturer)) return
+        if (!supported(manufacturer) || ReadOnlyTraces.quiet) return
         val now = System.currentTimeMillis()
         PendingImports.add(context, startMs, endMs, now)
         runCatching {
