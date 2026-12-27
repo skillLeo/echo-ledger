@@ -190,6 +190,46 @@ async fn sound_that_waits_for_an_engine_with_room_begins_where_the_last_line_end
     assert!(sound[..] == file[3_000 * SAMPLES_PER_MS..], "{} of {} samples", sound.len(), file.len() - 3_000 * SAMPLES_PER_MS);
 }
 
+/// The recording never notices the captions: the same call without any, with captions that wait longer for an engine than
+/// their sound is kept, and with captions whose engine went away without a word. Byte for byte the same files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_full_engine_changes_no_byte_of_the_recording() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Captions {
+        None,
+        WaitForRoom,
+        Gone,
+    }
+    let record = |captions: Captions| {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create(dir.path(), false).unwrap();
+        let (to, chunks) = channel();
+        let link = RecorderLink::default();
+        let kept = Arc::new(Kept::new("call", 0).at_most(FOR_ROOM));
+        for side in SIDES {
+            let sink = match captions {
+                Captions::None => None,
+                Captions::WaitForRoom => Some(kept.sink_since(side, kept.feed(side, || true), 0)),
+                Captions::Gone => Some(unbounded_channel().0.into()),
+            };
+            link.live.lock().unwrap()[side.index()] = sink;
+        }
+        // Over a minute, with a pause in it and a side that is quiet for a while.
+        say(&to, 0, 40_000, [Some(0.2), None]);
+        to.send(pause_marker()).unwrap();
+        to.send(resume_marker()).unwrap();
+        say(&to, 50_000, 90_000, [Some(0.3), Some(0.5)]);
+        drop(to);
+        let output = std::thread::spawn(move || recorder_loop(recorder, chunks, &link).unwrap()).join().unwrap();
+        [&output.mic_wav, &output.system_wav].map(|wav| std::fs::read(wav).unwrap())
+    };
+    let plain = record(Captions::None);
+    assert!(plain.iter().all(|file| file.len() > 80_000 * SAMPLES_PER_MS), "both sides are there");
+    for captions in [Captions::WaitForRoom, Captions::Gone] {
+        assert!(record(captions) == plain, "{captions:?}");
+    }
+}
+
 /// From the recorder to the finished line: good, too quiet and clipped sound, a piece the device never sent, a pause of the
 /// recording in the middle of a word, and a side that is muted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

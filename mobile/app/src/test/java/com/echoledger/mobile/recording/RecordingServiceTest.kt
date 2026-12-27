@@ -2315,6 +2315,55 @@ class RecordingServiceTest : AppTest() {
         }
     }
 
+    /** Every sample the microphone gave, in its order, is what the encoder got: [body] is a recording with a full engine. */
+    private fun recordsEverySample(body: () -> Unit) {
+        val kept = java.io.File(app.filesDir, "debug-keep-plain").apply { writeText("") }
+        val copies = java.io.File(app.filesDir, "debug-recordings").apply { deleteRecursively() }
+        try {
+            body()
+            fun wav(): ByteArray = copies.listFiles()?.singleOrNull()?.readBytes() ?: ByteArray(0)
+            pumpUntil("the copy of the sound to be closed") {
+                val header = wav().take(44)
+                header.size == 44 && header.takeLast(4).any { it != 0.toByte() }
+            }
+            val samples = Pcm.fromLittleEndianBytes(wav().copyOfRange(44, wav().size), wav().size - 44)
+            assertTrue("at least a second: ${samples.size}", samples.size > rate)
+            fun tone(n: Int): Short = (kotlin.math.sin(2 * Math.PI * 440 * n.toLong() / rate) * 0.2 * 32767).toInt().toShort()
+            // The microphone's tone begins again after 1200 samples; the recording may begin anywhere in it.
+            val whole = (0 until 1200).any { from -> samples.indices.all { samples[it] == tone(from + it) } }
+            assertTrue("no sample is missing, twice or changed", whole)
+        } finally {
+            kept.delete()
+            copies.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `no engine with room for the whole recording changes no sample of it`() {
+        val body = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":200}"""
+        val full = { com.echoledger.mobile.testsupport.FakeServer.json(429, body) }
+        recordsEverySample {
+            captionsOn(emptyList(), ::shortWaits, instead = full) { service, _, look ->
+                pumpUntil("it asked again and again") { noRoom in look() && tokenAsks().size >= 3 }
+                stopRecording(service)
+            }
+        }
+    }
+
+    @Test
+    fun `an engine that refuses and another that takes over change no sample of the recording`() {
+        val sound = java.util.concurrent.atomic.AtomicInteger()
+        recordsEverySample {
+            captionsOn(listOf(busyAssemblyAi(), hearsAll(sound)), ::shortWaits, otherEngine = true) { service, _, look ->
+                pumpUntil("the other engine hears") {
+                    look()
+                    sound.get() > rate
+                }
+                stopRecording(service)
+            }
+        }
+    }
+
     /** The recording's captions usage reports (queued or sent) as their streamed milliseconds. */
     private fun captionReports(): List<Long> =
         com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.useCase == "live_captions" }.map { it.streamedMs } +
