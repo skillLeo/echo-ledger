@@ -22,10 +22,12 @@ export interface SwitchedOffProps {
   captionsOff: boolean;
   /** The recording goes on meanwhile: not in a pause, and not in a call of which nothing is kept. */
   recorded: boolean;
+  /** It runs and holds nothing: the app may use neither side. */
+  nothingRecorded?: boolean;
   onTurnOn: (what: FrameAction) => void;
 }
 
-export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTurnOn }: SwitchedOffProps) {
+export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, nothingRecorded = false, onTurnOn }: SwitchedOffProps) {
   const noCaptions = useStaysSo(captionsOff);
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const box = useRef<HTMLDivElement>(null);
@@ -36,7 +38,7 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTu
     pressed.current = null;
     if (document.activeElement === document.body) box.current?.closest(".mdf")?.querySelector<HTMLElement>(".mdf-middle")?.focus({ preventScroll: true });
   });
-  const goesOn = recorded ? ` ${w("voice.recorded")}` : "";
+  const goesOn = recorded && !nothingRecorded ? ` ${w("voice.recorded")}` : "";
   const line = (what: FrameAction, icon: FrameIconName, text: string, turnOn: string, of?: string) => (
     <div key={what} className="mdf-off">
       <FrameIcon name={icon} />
@@ -46,6 +48,7 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTu
   );
   return (
     <div ref={box} className="mdf-offs" role="status">
+      {recorded && nothingRecorded && <div className="mdf-off"><FrameIcon name="warn" /><p>{w("voice.nothing")}</p></div>}
       {/* Without captions no voice is written: which of the two is off makes no difference then. */}
       {noCaptions ? line("captions", "captions", w("window.captionsOff"), w("window.captionsOn")) : (
         <>
