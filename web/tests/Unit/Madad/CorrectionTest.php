@@ -103,15 +103,13 @@ it('takes the words as they are where there never was a value', function () {
 });
 
 /*
-| Whose promise is it, after our user typed new words for it? Only what is sure keeps its "you promised": no sentence that names the
-| other side does, whoever does what in it, unless it begins with "I will". Silence is allowed, a wrong "you promised" is not.
-| The Arabic and Urdu sentences are not yet checked by native speakers.
+| Whose promise is it, after our user typed new words for it? Only what is sure keeps its "you promised" or "they promised": a day or
+| a number alone, and for our own what begins with "I will". Any other sentence may name somebody nobody here knows, so nobody is
+| said to have promised it. Silence is allowed, a wrong "you promised" is not. The Arabic and Urdu sentences are not yet checked by
+| native speakers.
 */
-const PROMISE_NAMES = ['Yusuf Haddad', 'يوسف', 'Sara the plumber', 'The Tile House'];
-
-it('never says that we promised what the other side does', function (string $text) {
-    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeTrue()
-        ->and(Correction::saysAnother($text, null, PROMISE_NAMES))->toBeFalse();
+it('says nobody when the new words may speak of somebody else, whoever that is', function (string $text) {
+    expect(Correction::keepsWhoPromised($text, 'me'))->toBeFalse()->and(Correction::keepsWhoPromised($text, 'them'))->toBeFalse();
 })->with([
     'The client sends the drawings on 3 January', 'They will send it on 3 January', 'On 3 January Yusuf sends the drawings', 'Yusuf Haddad will send it on 3 January',
     'The client pays after we finish on 3 January', 'The client sends the main drawings on 3 January', 'After we finish, the client pays on 3 January', 'When we finish the client pays on 3 January',
@@ -123,42 +121,29 @@ it('never says that we promised what the other side does', function (string $tex
     'العميل سوف يرسل الرسومات في 3 يناير', 'سوف يرسل العميل الرسومات في 3 يناير', 'العميل لن يرسل الرسومات في 3 يناير', 'العميل هو من يرسل الرسومات', 'سيرسل الرسومات في 3 يناير', 'يرسلون الرسومات في 3 يناير',
     'کلائنٹ 3 جنوری کو نقشے بھیجے گا', 'وہ 3 جنوری کو نقشے بھیجیں گے', '3 جنوری کو کلائنٹ نقشے بھیجے گا', 'نقشے کلائنٹ 3 جنوری کو بھیجے گا', '3 جنوری کو نقشے بھیجے گا', 'خالد 3 جنوری کو نقشے بھیجیں گے',
     'کلائنٹ 3 جنوری کو ادائیگی کرے گا جب میں ختم کروں گا', 'میں چاہتا ہوں کہ کلائنٹ نقشے بھیجے گا', 'client 3 January ko drawings bhejega', '3 January ko drawings bhej denge',
+    'عليهم إرسال الرسومات في 3 يناير', 'عليك إرسال الرسومات في 3 يناير', 'الرسومات منهم في 3 يناير', 'حيرسل الرسومات في 3 يناير', 'هيبعت الرسومات في 3 يناير', 'ترسل الرسومات في 3 يناير', 'سألنا العميل عن الرسومات', 'سألته عن 3 يناير', 'سنان يرسل الرسومات في 3 يناير',
+    'اس کی ٹیم نقشے بھیجے، 3 جنوری', 'unki team drawings bhejti hai 3 January', 'Theyll send the drawings on 3 January', 'Jo sends the drawings on 3 January', 'Li will send the drawings on 3 January', 'Khaled will send the drawings on 3 January',
+    'The buyer sends the drawings on 3 January', 'The contractor on 3 January', 'April sends it on 3 January', 'ہم سمجھتے ہیں کلائنٹ نقشے بھیجیں گے', 'میں چاہوں گا کلائنٹ نقشے بھیجے', 'میں نقشے بھیجوں گا جب کلائنٹ ادائیگی کرے گا',
+    // "I will" is sure only in one simple sentence.
+    'I will send it. No, the client will', 'I will not send the drawings', "I'll never send it", 'I will be away, the client will send it', 'I will be away and the client will send it', 'I will send it or the client will', 'I will send it - the client pays',
+    'سأكون مسافرا والعميل يرسل الرسومات', 'سوف أكون مسافرا، العميل يرسل', 'میں نقشے نہیں بھیجوں گا', 'میں باہر ہوں گا اور کلائنٹ نقشے بھیجے گا', 'کلائنٹ بھیجے، میں نہیں بھیجوں گا',
+    // Only silence: it may well be ours.
+    'Send the drawings on 3 January', 'Call the client on 3 January', 'The client gets the drawings on 3 January', 'The main contract on 3 January', 'إرسال الرسومات في 3 يناير', '3 جنوری کو نقشے بھیجنا', '',
 ]);
 
-it('keeps our promise when the new words name nobody of the other side, or begin with I or we', function (string $text) {
-    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeFalse();
+it('keeps our promise when the new words begin with I will or we will, and never says that they made it', function (string $text) {
+    expect(Correction::keepsWhoPromised($text, 'me'))->toBeTrue()->and(Correction::keepsWhoPromised($text, 'them'))->toBeFalse();
 })->with([
-    '3 January', 'Send the drawings on 3 January', 'The drawings on 3 January', 'The main contract on 3 January', 'Main contract on 3 January', 'The drawings will be ready on 3 January',
     'I will send the drawings on 3 January', "We'll send it on 3 January", 'I’ll send it to the client on 3 January', 'I will send what the client wants on 3 January', 'We are going to send it to Yusuf on 3 January',
-    'بعد سنتين', '3 يناير الساعة 5', 'إرسال الرسومات في 3 يناير', 'سأرسل الرسومات في 3 يناير', 'سأرسل الرسومات للعميل في 3 يناير', 'أنا سأرسل الرسومات للعميل في 3 يناير',
-    '3 جنوری', '3 جنوری کو نقشے بھیجنا', 'میں 3 جنوری کو نقشے بھیجوں گا', 'میں 3 جنوری کو کلائنٹ کو نقشے بھیجوں گا', 'ہم 3 جنوری کو نقشے بھیجیں گے',
+    'سأرسل الرسومات للعميل في 3 يناير', 'أنا سأرسل الرسومات في 3 يناير', 'سوف أرسل الرسومات في 3 يناير', 'سوف نرسل الرسومات للعميل في 3 يناير', 'نحن سنرسل الرسومات في 3 يناير',
+    'میں 3 جنوری کو نقشے بھیجوں گا', 'میں 3 جنوری کو کلائنٹ کو نقشے بھیجوں گی', 'میں 3 جنوری کو ادائیگی کروں گا',
 ]);
 
-it('says nobody rather than guess when the other side is only met, called or sent something', function (string $text) {
-    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeTrue();
-})->with(['Call the client on 3 January', 'Send the client the drawings on 3 January', 'Meet Yusuf on 3 January', 'The client gets the drawings on 3 January', 'The client needs the drawings on 3 January',
-    'الاتصال بالعميل في 3 يناير', 'إرسال الرسومات ليوسف في 3 يناير', 'کلائنٹ کو 3 جنوری کو نقشے بھیجنا']);
+it('never says that they promised what we do', function (string $text) {
+    expect(Correction::keepsWhoPromised($text, 'them'))->toBeFalse();
+})->with(['When the client pays I send the drawings on 3 January', 'We get the drawings on 3 January', 'The drawings will be sent by us on 3 January', 'Our team sends the drawings on 3 January', 'Ill send the drawings on 3 January',
+    'سنرسل الرسومات للعميل في 3 يناير', 'نرسل الرسومات في 3 يناير', 'علينا إرسال الرسومات في 3 يناير', 'وہ نقشے میں 3 جنوری کو بھیجوں گا', 'ہم 3 جنوری کو نقشے بھیجیں گے', 'main 3 January ko drawings bhejunga']);
 
-it('never says that they promised what we do, and keeps theirs when the new words do not speak of us', function (string $text, bool $isAnother) {
-    expect(Correction::saysAnother($text, 'them', PROMISE_NAMES))->toBe($isAnother);
-})->with([
-    ['I will send the drawings on 3 January', true],
-    ["We'll send it on 3 January", true],
-    ['When the client pays I send the drawings on 3 January', true],
-    ['We get the drawings on 3 January', true],
-    ['The drawings will be sent by us on 3 January', true],
-    ['Our team sends the drawings on 3 January', true],
-    ['سأرسل الرسومات في 3 يناير', true],
-    ['سنرسل الرسومات للعميل في 3 يناير', true],
-    ['نحن نرسل الرسومات في 3 يناير', true],
-    ['وہ نقشے میں 3 جنوری کو بھیجوں گا', true],
-    ['ہم 3 جنوری کو نقشے بھیجیں گے', true],
-    ['main 3 January ko drawings bhejunga', true],
-    ['3 January', false],
-    ['The client sends the drawings on 3 January', false],
-    ['The main contract on 3 January', false],
-    ['بعد سنتين', false],
-    ['العميل يرسل الرسومات في 3 يناير', false],
-    ['3 جنوری میں نقشے بھیجنا', false],
-    ['کلائنٹ 3 جنوری کو نقشے بھیجے گا', false],
-]);
+it('keeps whose promise it is when only the day or the number is new', function (string $text) {
+    expect(Correction::keepsWhoPromised($text, 'me'))->toBeTrue()->and(Correction::keepsWhoPromised($text, 'them'))->toBeTrue()->and(Correction::keepsWhoPromised($text, null))->toBeFalse();
+})->with(['3 January', 'on the 3rd of January 2027', 'Friday', 'next Friday at 5 pm', 'tomorrow', 'by the end of next week', '4,500', '4,500 SAR', '03/01/2027', '3 يناير', 'يوم الأحد', '٣ يناير', 'بعد سنتين', '3 يناير الساعة 5', '3 جنوری', '3 جنوری کو', 'کل', 'اگلے ہفتے', '۳ جنوری تک']);

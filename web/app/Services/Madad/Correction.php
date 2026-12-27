@@ -70,46 +70,45 @@ final class Correction
         return ['value' => $found] + $read;
     }
 
-    /** The other side in what our user types: each as a whole word, the last ones also with something joined to them. */
-    private const OTHERS = ['they', 'them', 'their', 'theirs', 'he', 'him', 'his', 'she', 'her', 'hers', 'you', 'your', 'yours', 'other side', 'هو', 'هي', 'هم', 'أنت', 'انت', 'أنتم', 'انتم', 'وہ', 'آپ', 'ان', 'انہیں', 'wo', 'woh', 'aap'];
+    /** Words of a day, a time or a number. With one other word it is a sentence, and may speak of anybody. */
+    private const DAY_WORDS = 'on|the|of|by|at|in|until|before|after|next|this|end|start|beginning|middle|day|days|week|weeks|month|months|year|years|today|tomorrow|tonight|morning|noon|afternoon|evening|am|pm|st|nd|rd|th'
+        .'|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|sar|aed|pkr|usd|eur|gbp|riyals?|dirhams?|rupees?|dollars?|percent'
+        .'|في|يوم|أيام|بعد|قبل|حتى|الساعة|صباحا|صباحاً|مساء|مساءً|غدا|غداً|اليوم|القادم|القادمة|المقبل|المقبلة|نهاية|بداية|أسبوع|الأسبوع|أسبوعين|شهر|الشهر|شهرين|سنة|السنة|سنتين|ريال|درهم|من'
+        .'|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت'
+        .'|کو|تک|کے|میں|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم'
+        .'|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
 
-    private const OTHERS_JOINED = ['client', 'customer', 'عميل', 'عملاء', 'زبون', 'زبائن', 'الطرف', 'کلائنٹ', 'گاہک'];
+    /** "I will" or "we will", at the very beginning. "سأل" is "he asked", and Sinan (سنان) is a name. */
+    private const I_WILL = '^(?:(?:i|we)(?:\'ll| will| shall| am going to| are going to|\'m going to|\'re going to) \p{L}|سأ(?!ل)\p{L}{2,}|سوف [أن]\p{L}{2,}|(?:أنا|انا|نحن|إحنا|احنا) (?:سأ(?!ل)|سن|سوف [أن])\p{L}{2,})';
 
-    /** A verb that somebody else does, without a word for who: "سيرسل", "بھیجے گا". Not a month, a day or a number. */
-    private const OTHERS_DO = '(?<!\p{L})(?:(?!(?:يوم|يومين|يوما|يناير|يونيو|يوليو|يمين|يسار)(?!\p{L}))[سوفب]{0,2}ي\p{L}{2,}|ست(?!ين(?!\p{L}))\p{L}{2,})(?!\p{L})|(?<!وں)(?<!وں\s)(?<=[\s\p{L}])گ[اےی](?!\p{L})|(?:\p{L}(?:ega|egi|enge)|(?<!un\s)(?<!\p{L})g[aei])(?!\p{L})';
-
-    /** Our user and their side. */
-    private const OURS = '(?<![\p{L}\p{N}])(?:i|we|me|us|my|mine|our|ours|أنا|انا|نحن|إحنا|احنا|لنا|منا|قبلنا|ہم|مجھے|ہمیں|میر[اےی]|ہمار[اےی]|hum)(?![\p{L}\p{N}])|(?<!\p{L})(?:سأ|سن(?!(?:ة|تين|تان|وات)(?!\p{L})))\p{L}{2,}|وں\s?گ[ایے](?!\p{L})|(?:oo|u)n\s?g[aei](?!\p{L})';
-
-    /** "I will", at the very beginning: then it is our user's, whoever else is in it. */
-    private const I_WILL = '^(?:(?:i|we)(?:\'ll| will| shall| must| can| am going to| are going to|\'m going to|\'re going to)(?!\p{L})|(?:(?:أنا|انا|نحن|إحنا|احنا)\s)?سأ(?!ل(?!\p{L}|\p{L}))\p{L}{2,}|(?:أنا|انا|نحن|إحنا|احنا)\s(?:سن|سوف [أن])\p{L}{2,})';
+    /** A second part of the sentence, where somebody else may come in, or a no: "I will be away, the client will send it". */
+    private const MORE = '[,،.;:!?؟۔]\s*\p{L}|\s[–—-]\s|\sو\p{L}|(?<!\p{L})(?:not|never|no|or|and|but|so|while|because|instead|لا|لن|أو|لكن|بل|نہیں|نہ|یا|اور|لیکن|بلکہ|کیونکہ)(?!\p{L})';
 
     /**
-     * Whether what was typed for a promise may be done by somebody else than the one it is from: "The client sends the drawings"
-     * in place of our own "I will send the drawings". Then nobody is said to have promised it: the words stand as they were typed,
-     * and the day stays known. Who does what in a sentence is not read here: a promise of ours keeps its "you promised" only when
-     * the words name nobody of the other side, or begin with "I will"; theirs only when the words do not speak of us. Silence is
-     * allowed, a wrong "you promised" is not.
+     * Whether a promise is still from the one it was from, after our user typed new words for it. Only when that is sure: the words
+     * are a day or a number and nothing else, or, for our own, they are one simple sentence that begins with "I will". Every other sentence may speak of somebody
+     * nobody here knows ("The buyer sends the drawings"). Then nobody is said to have promised it: the words stand as they were
+     * typed, and the day stays known. Silence is allowed, a wrong "you promised" is not.
      *
      * @param  string|null  $by  me or them, whose promise it was
-     * @param  list<string>  $names  the people of the other side, and what our user calls the project
      */
-    public static function saysAnother(string $text, ?string $by, array $names = []): bool
+    public static function keepsWhoPromised(string $text, ?string $by): bool
     {
         $text = trim((string) preg_replace(['/[’‘]/u', '/\s+/u'], ["'", ' '], mb_strtolower($text)));
-        $has = static fn (string $pattern, string $in): bool => preg_match('/'.$pattern.'/u', $in) !== 0;
-        if ($by !== 'me') {
-            return $by === 'them' && $has(self::OURS, $text);
-        }
-        if ($has(self::I_WILL, $text) || ($has('^(?:میں|ہم)\s', $text) && ! $has('(?<!\p{L})(?:کہ|تو)(?!\p{L})', $text) && ! $has('(?<!وں|یں)(?<!وں\s|یں\s)گ[اےی](?!\p{L})', $text))) {
+        if ($by === null || $text === '') {
             return false;
         }
-        // Each word of a name is one: "Mr Haddad" is Yusuf Haddad.
-        $words = array_filter(preg_split('/[^\p{L}\p{M}\p{N}]+/u', mb_strtolower(implode(' ', $names))) ?: [], static fn (string $word): bool => mb_strlen($word) > 2 && ! in_array($word, ['the', 'and', 'for'], true));
-        $list = static fn (array $all): string => implode('|', array_map(static fn (string $word): string => preg_quote($word, '/'), $all));
+        if (preg_match('/^(?:(?:'.self::DAY_WORDS.')(?!\p{L})|\p{N}|[^\p{L}\p{N}])+$/u', $text) === 1) {
+            return true;
+        }
 
-        return $has('(?<![\p{L}\p{N}])(?:'.$list(self::OTHERS).')(?![\p{L}\p{N}])|'.$list(self::OTHERS_JOINED).'|'.self::OTHERS_DO, $text)
-            || ($words !== [] && $has('(?<![\p{L}\p{N}])[وفبلك]{0,2}(?:'.$list($words).')(?!\p{L})', $text));
+        if ($by !== 'me' || preg_match('/'.self::MORE.'/u', $text) !== 0) {
+            return false;
+        }
+
+        // In Urdu the verb says it, at the end: "میں … بھیجوں گا". A second verb there may be of somebody else.
+        return preg_match('/'.self::I_WILL.'/u', $text) === 1
+            || preg_match('/^میں (?!.*(?:(?:ے|یں) ?گ[اےی]|کہ|چاہوں|جب|اگر)(?!\p{L})).*\p{L}وں ?گ[ای]$/u', $text) === 1;
     }
 
     /**

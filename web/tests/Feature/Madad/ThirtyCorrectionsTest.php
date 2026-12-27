@@ -273,7 +273,8 @@ it('F10 in other words: says nobody promised it when the new words name the proj
 })->with([
     ['Nadeem sends the drawings on 3 January', null],
     ['The client gets the drawings on 3 January', null],
-    ['Send the drawings on 3 January', 'me'],
+    ['Khaled will send the drawings on 3 January', null],
+    ['3 January', 'me'],
     ['I will send the client the drawings on 3 January', 'me'],
 ]);
 
