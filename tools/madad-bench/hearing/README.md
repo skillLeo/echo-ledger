@@ -13,7 +13,7 @@ python3 count.py $DIR/calls $DIR/answers --out table.md
 python3 finished.py whisper $DIR/calls $DIR/finished --plan   # the engines for finished calls: the same calls, each sent whole
 python3 tapes.py $DIR/second --rounds 007,008,002 --talks ur --voice matcha      # Urdu: only the voice that learned from Urdu speakers, see below
 python3 gaps.py make $DIR/gaps                                # three small tests for finished calls: years and long numbers, speakers, a list of names
-python3 -m unittest test_live test_finished test_tables test_gaps                # pretend engines: no key, no internet, no money
+python3 -m unittest test_live test_finished test_tables test_gaps test_company_voice   # pretend engines: no key, no internet, no money
 ```
 
 - **Many sentences in one stream**, about 22 with pauses of 1.3 to 2.1 seconds, never one stream for one sentence: so it is in a call, some accounts may open only a few
