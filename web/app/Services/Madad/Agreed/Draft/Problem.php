@@ -47,6 +47,7 @@ enum Problem: string
     case Who = 'ask who does it';
     case Agreed = 'ask is this agreed';
     case Fits = 'ask do these words fit';
+    case Differs = 'ask is the not or the if right';
 
     /** It may not stand on the page at all. */
     public function stops(): bool
@@ -55,8 +56,9 @@ enum Problem: string
     }
 
     /**
-     * Code finds another "not", "if" or number in the written words than in the quote. It can be the words, and it can be our own
-     * reading: "ما" is a "not", and in "after I see it" it is none. The owner looks at the words once, and nobody else sees them before.
+     * Code finds another "not" or "if" in the written words than in the quote. It can be the words, and it can be our own reading:
+     * "ما" is a "not", and in "after I see it" it is none. So a second reader has to say that both mean the same, and then the owner is
+     * asked (Differs). Without that such words stand nowhere.
      */
     public function isDoubt(): bool
     {
@@ -101,6 +103,7 @@ enum Problem: string
             self::OfWhat => ['A part of which price?', 'جزء من أي سعر؟', 'کس قیمت کا حصہ؟'],
             self::Agreed => ['Madad is not sure here. Is this agreed?', 'مدد غير متأكد هنا. هل اتفقتما على هذا؟', 'مدد کو یہاں یقین نہیں۔ کیا یہ طے ہے؟'],
             self::Fits => ['Do these words say what was said?', 'هل تقول هذه الكلمات ما قيل فعلًا؟', 'کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
+            self::Differs => ['A “not” or an “if” may be different here. Do these words say what was said?', 'قد يختلف النفي أو الشرط هنا. هل تقول هذه الكلمات ما قيل فعلًا؟', 'یہاں "نہیں" یا "اگر" مختلف ہو سکتا ہے۔ کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
             self::Who => ['Who does this?', 'من سيقوم بهذا؟', 'یہ کون کرے گا؟'],
         };
 

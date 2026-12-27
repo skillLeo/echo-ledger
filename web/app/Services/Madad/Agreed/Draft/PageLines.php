@@ -19,7 +19,8 @@ use App\Services\Madad\KeyFacts\Text;
  * The lines of a page before anybody saw them. A model wrote their words, so they go through the gates once more, in each
  * language, and every line has to fit on a real page by itself (Body::checked). Its value, its proof and its questions come
  * from the point, never from what was written. No word is repaired. What is wrong is left out with its reason; what is only in
- * doubt stays with one more question to the owner, and stands on no page before the tap (body).
+ * doubt stays with one more question to the owner, and stands on no page before the tap (body). Words with another "not" or "if"
+ * than the call are wrong until a second reader says that they mean the same, and then they are still asked about.
  *
  * Nothing in here knows a model, a clock or the database.
  *
@@ -27,6 +28,7 @@ use App\Services\Madad\KeyFacts\Text;
  * @phpstan-import-type Call from PointGate
  * @phpstan-import-type Sent from PageWriter
  * @phpstan-import-type Shown from SecondReader
+ * @phpstan-import-type Missed from SecondReader
  * @phpstan-import-type Verdict from SecondReader
  *
  * @phpstan-type Row array{ref: string, words: string, side: string|null, start_ms: int, why: string, fact: string|null}
@@ -43,7 +45,10 @@ final class PageLines
     private const TEXT = 22;
 
     /** Questions that ask "is it agreed?" already: nobody is asked the same thing twice about one line. */
-    private const ASKS_THE_SAME = [Problem::Agreed, Problem::Fits, Problem::OneSide, Problem::Maybe];
+    private const ASKS_THE_SAME = [Problem::Agreed, Problem::Fits, Problem::Differs, Problem::OneSide, Problem::Maybe];
+
+    /** A weekday in the words of these is a day to tap, or stands for one: only a rule holds longer. */
+    private const NO_RULES = ['price', 'payment', 'date', 'promise', 'place'];
 
     /** The owner looks through no longer list. */
     private const LEFT_OUT = 30;
@@ -93,6 +98,17 @@ final class PageLines
     }
 
     /**
+     * Whether the second reader looks at a call of which no point was made: only when an amount, a part or a day was spoken of. Small
+     * talk costs nothing.
+     *
+     * @param  list<Line>  $lines
+     */
+    public static function isWorthALook(array $lines): bool
+    {
+        return array_any($lines, static fn (Line $line): bool => array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'percent', 'date', 'weekday'], true)));
+    }
+
+    /**
      * What the second reader sees of the lines.
      *
      * @param  list<Draft>  $lines
@@ -107,44 +123,117 @@ final class PageLines
             'words' => array_combine(array_keys($line['label']), array_map(static fn (string $label, string $text): string => trim("{$label}: {$text}", ': '), array_values($line['label']), array_values($line['text']))),
             'value' => self::said($line, $labels), 'quotes' => array_column($line['proof'], 1),
             // Not that code doubts the words: whoever looks at them a second time looks with their own eyes.
-            'open' => array_values(array_map(static fn (string $ask): string => Problem::from($ask)->words()['en'], array_filter($line['asks'], static fn (string $ask): bool => $ask !== Problem::Fits->value))),
+            'open' => array_values(array_map(static fn (string $ask): string => Problem::from($ask)->words()['en'], array_filter($line['asks'], static fn (string $ask): bool => ! in_array($ask, [Problem::Fits->value, Problem::Differs->value], true)))),
             'choices' => array_values(array_filter(array_map(static fn (array $value): ?string => self::said(['value' => $value, 'note' => []] + $line, $labels), $line['options']))),
         ], $lines);
     }
 
     /**
      * What the second reader calls wrong goes. What it is not sure of, or did not look at, is a question to the owner. What it
-     * misses goes to the owner's list and never onto the page by itself, and only when its words really stand in the call.
+     * misses goes to the owner's list, and only when its words really stand in the call. What it misses and calls agreed is a line
+     * with a question ([missed]), and never one without.
      *
      * @param  array{lines: list<Draft>, left_out: list<Row>}  $draft
      * @param  Verdict  $verdict
      * @param  list<Line>  $lines
      * @param  Call  $call
+     * @param  Points|null  $points  those the lines were made of; null: what is missing only goes to the list
+     * @param  list<string>  $languages  those of the page
      * @return array{lines: list<Draft>, left_out: list<Row>}
      */
-    public static function checked(array $draft, array $verdict, array $lines, array $call): array
+    public static function checked(array $draft, array $verdict, array $lines, array $call, ?Points $points = null, array $languages = []): array
     {
-        $stays = array_filter($draft['lines'], static fn (array $line): bool => ! in_array($line['id'], $verdict['wrong'] ?? [], true));
+        $isSame = static fn (array $line): bool => ($verdict['same'][$line['id']] ?? false) === true;
+        $stays = array_filter($draft['lines'], static fn (array $line): bool => ! in_array($line['id'], $verdict['wrong'] ?? [], true) && ($isSame($line) || ! in_array(Problem::Differs->value, $line['asks'], true)));
         // Half of a price that is gone is half of nothing.
         $stays = array_filter($stays, static fn (array $line): bool => ! isset($line['value']['of']) || in_array($line['value']['of'], array_column($stays, 'id'), true));
         $out = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::OtherMeaning, $line['fact']), array_values(array_diff_key($draft['lines'], $stays)));
         $isAsked = static fn (array $line): bool => array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']) !== [];
-        $asked = array_map(static fn (array $line): array => ($verdict['same'][$line['id']] ?? false) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
+        $asked = array_map(static fn (array $line): array => $isSame($line) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] = $line;
         }
-        $there = [...array_merge(...array_column($draft['lines'], 'proof') ?: [[]]), ...array_map(static fn (array $row): array => [$row['ref'], $row['words']], $draft['left_out'])];
-        foreach ($verdict['missing'] as $one) {
+        $leftOut = [...self::fromRows($draft['left_out']), ...$out];
+        // The facts of a call can change while somebody reads: then its points are not those of these lines any more.
+        $isSameCall = $points !== null && $languages !== [] && array_all($draft['lines'], static fn (array $line): bool => array_any($points->points, static fn (Point $point): bool => $point->id === $line['id'] && $point->factId === $line['fact'] && $point->proof === $line['proof']));
+        $standing = $isSameCall ? array_values(array_filter($points->points, static fn (Point $point): bool => in_array($point->id, array_column($asked, 'id'), true))) : [];
+        $before = count($standing);
+        // A half is a half of something, so the prices come first.
+        $missing = $verdict['missing'];
+        uasort($missing, static fn (array $one, array $other): int => (($one['kind'] ?? '') === 'payment') <=> (($other['kind'] ?? '') === 'payment'));
+        foreach ($missing as $n => $one) {
             $line = $byRef[$one['line']] ?? null;
             $quote = $line === null ? null : QuoteGate::find($line, $one['quote']);
-            if ($line === null || ! $quote instanceof Span || array_any($there, static fn (array $known): bool => $known[0] === $line->ref && self::overlap($known[1], $quote->text()))) {
+            if ($line === null || ! $quote instanceof Span || array_any($asked, static fn (array $known): bool => self::holds($known, $line->ref, $quote->text(), $one['kind'] ?? ''))) {
                 continue;
             }
-            $out[] = new LeftOut($line->ref, $quote->text(), $line->side, (int) $line->startMs, self::whyMissing($quote, $call));
+            $isIt = static fn (LeftOut $row): bool => $row->ref === $line->ref && self::overlap($row->words, $quote->text());
+            $found = $isSameCall && ($one['agreed'] ?? false) && count($asked) < Points::MOST
+                ? self::missed($points, $standing, "m{$n}", $one, $quote->text(), array_any($leftOut, $isIt), $call, $languages, array_column($asked, null, 'id')) : null;
+            if ($found !== null) {
+                [$standing[], $asked[]] = $found;
+                $leftOut = array_filter($leftOut, static fn (LeftOut $row): bool => ! $isIt($row));
+            } elseif (! array_any($leftOut, $isIt)) {
+                $leftOut[] = new LeftOut($line->ref, $quote->text(), $line->side, (int) $line->startMs, self::whyMissing($quote, $call));
+            }
         }
+        // Half of the only price was half of that one. With a price more it is a question.
+        $prices = Points::prices($standing);
+        if (count($prices) > 1 && Points::prices(array_slice($standing, $before)) !== []) {
+            $asked = array_map(static fn (array $line): array => ! isset($line['value']['of']) ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::OfWhat->value])),
+                'options' => array_map(static fn (Point $price): array => [...$line['value'], 'of' => $price->id], $prices)], $asked);
+        }
+        usort($asked, static fn (array $one, array $other): int => $one['start_ms'] <=> $other['start_ms']);
 
-        return ['lines' => $asked, 'left_out' => self::rows([...self::fromRows($draft['left_out']), ...$out])];
+        return ['lines' => $asked, 'left_out' => self::rows(array_values($leftOut))];
+    }
+
+    /**
+     * A line for something agreed that no line holds. A point that only lost its words is still there, with its value and its yes; else
+     * one is made of the quote (Points::missed). What our own code left out for another reason than its words stays out: it was taken
+     * back, it speaks to Madad, the number is private. The words come from the second reader, and nobody looks at them after it. So
+     * they go through the gates like all others, another "not" or "if" is not taken here, and the owner is always asked.
+     *
+     * @param  list<Point>  $standing  those that have a line
+     * @param  Missed  $one
+     * @param  string  $quote  its words as they stand in the call
+     * @param  bool  $isLeftOut  it stands in the list of what was left out
+     * @param  Call  $call
+     * @param  non-empty-list<string>  $languages
+     * @param  array<string, Draft>  $lines  those that stay, by id
+     * @return array{Point, Draft}|null
+     */
+    private static function missed(Points $points, array $standing, string $id, array $one, string $quote, bool $isLeftOut, array $call, array $languages, array $lines): ?array
+    {
+        $kind = $one['kind'] ?? '';
+        $point = array_find($points->points, static fn (Point $point): bool => ! isset($lines[$point->id]) && self::holds(self::line($point, [], []), $one['line'], $quote, $kind));
+        $point ??= $isLeftOut ? null : $points->missed($id, $one['line'], $quote, $kind, $standing);
+        $line = $point instanceof Point ? self::made($point->with(asks: [Problem::Agreed]), $one['words'] ?? [], $call, $languages, $lines) : null;
+        if (! $point instanceof Point || ! is_array($line) || in_array(Problem::Differs->value, $line['asks'], true)) {
+            return null;
+        }
+        $same = array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']);
+
+        return [$point, count($same) === 1 ? $line : [...$line, 'asks' => array_values(array_diff($line['asks'], [Problem::Agreed->value]))]];
+    }
+
+    /**
+     * Whether a line says what stands in these words of the call. One about a price holds no day of the same words, and the other way
+     * round.
+     *
+     * @param  Draft  $line
+     * @param  string  $kind  one of SecondReader::KINDS; empty: any
+     */
+    private static function holds(array $line, string $ref, string $quote, string $kind): bool
+    {
+        $prints = array_merge(...[$line['value'], ...$line['options']]);
+
+        return array_any($line['proof'], static fn (array $known): bool => $known[0] === $ref && self::overlap($known[1], $quote)) && match ($kind) {
+            'price', 'payment' => isset($prints['money']) || isset($prints['percent']),
+            'date' => isset($prints['date']) || in_array(Problem::TwoDays->value, $line['asks'], true),
+            default => true,
+        };
     }
 
     /**
@@ -166,7 +255,8 @@ final class PageLines
                     continue;
                 }
                 $line['value'] = self::renamed($line['value'], $ids);
-                $line['options'] = array_map(static fn (array $value): array => self::renamed($value, $ids), $line['options']);
+                // A part of a price that is not on the draft is no answer to tap.
+                $line['options'] = array_values(array_map(static fn (array $value): array => self::renamed($value, $ids), array_filter($line['options'], static fn (array $value): bool => ! isset($value['of']) || isset($ids[$value['of']]))));
                 $seen = json_encode(array_diff_key($line, ['id' => 0, 'fact' => 0, 'start_ms' => 0, 'end_ms' => 0]), JSON_THROW_ON_ERROR);
                 $id = 'l'.substr(hash('sha256', $seen), 0, 16);
                 $same = count(array_filter($ids, static fn (string $other): bool => str_starts_with($other, $id))); // the very same line twice
@@ -189,7 +279,8 @@ final class PageLines
     }
 
     /**
-     * The page as Body wants it: the lines the owner looked at, and of those only what he need not be asked about any more.
+     * The page as Body wants it: the lines the owner looked at, and of those only what he need not be asked about any more. A part of
+     * a price goes with its price or not at all.
      *
      * @param  list<Draft>  $lines
      * @param  list<string>  $lookedAt  their ids
@@ -198,6 +289,8 @@ final class PageLines
     public static function body(array $lines, array $lookedAt): array
     {
         $ready = array_filter($lines, static fn (array $line): bool => in_array($line['id'], $lookedAt, true) && $line['asks'] === []);
+        $ids = array_column($ready, 'id');
+        $ready = array_filter($ready, static fn (array $line): bool => ! isset($line['value']['of']) || in_array($line['value']['of'], $ids, true));
 
         return ['people' => self::PEOPLE, 'points' => array_map(self::publicLine(...), array_values($ready))];
     }
@@ -226,13 +319,14 @@ final class PageLines
         if ($why === null && $fits($languages)) {
             return self::line($point->with(asks: array_values(array_unique(array_merge(...array_values($looks)), SORT_REGULAR))), $words, $languages);
         }
-        $byCode = self::byCode($point, $words, $call, $languages, $lines);
+        $isMadeUp = array_any(array_merge(...array_values($looks)), static fn (Problem $problem): bool => $problem->stops() && ! $problem->isDoubt());
+        $byCode = self::byCode($point, $words, $isMadeUp, $call, $languages, $lines);
         if ($byCode !== null) {
             return $byCode;
         }
         // Somebody whom nobody named stands in the words: then the same can stand in the other language, and nobody can see it there.
-        if (in_array(Problem::OtherMeaning, array_merge(...array_values($looks)), true)) {
-            return Problem::OtherMeaning;
+        if ($why !== null && in_array(Problem::OtherMeaning, array_merge(...array_values($looks)), true)) {
+            return $why;
         }
         $level = static fn (array $problems): int => max([0, ...array_map(static fn (Problem $problem): int => match (true) {
             ! $problem->stops() => 0,
@@ -248,7 +342,7 @@ final class PageLines
         }
         $asks = array_filter(array_merge(...array_map(static fn (string $language): array => $looks[$language], $kept)), static fn (Problem $problem): bool => ! $problem->stops());
 
-        return self::line($point->with(asks: [...array_values($asks), Problem::Fits]), $words, $kept);
+        return self::line($point->with(asks: [...array_values($asks), $best === 1 ? Problem::Differs : Problem::Fits]), $words, $kept);
     }
 
     /**
@@ -268,7 +362,7 @@ final class PageLines
         $problems = array_filter(PointGate::problems($point->asked($says, $language), $call), static fn (Problem $problem): bool => $problem->stops() || in_array($problem, [Problem::Fits, Problem::MoreSaid, Problem::Maybe], true));
         if (self::namesADay($says, $language)) {
             // "Not on Fridays": a day that no program prints is a part of the rule. It never goes out before the owner looked at it.
-            $problems[] = self::printsADay($point) || in_array($point->kind, ['price', 'payment', 'date', 'promise'], true) ? Problem::NotWritten : Problem::Fits;
+            $problems[] = self::printsADay($point) || in_array($point->kind, self::NO_RULES, true) ? Problem::NotWritten : Problem::Fits;
         }
         if ($language === 'en' && self::namesSomebody($says, $point)) {
             $problems[] = Problem::OtherMeaning;
@@ -330,40 +424,52 @@ final class PageLines
     }
 
     /**
-     * "Website" beside its price says what the price is for, and "Start" beside a day that the owner taps: no model is needed for
-     * that. What the writer had there and may not stand ("until the opening", "for at least 20 photos") is never lost without a word.
+     * "Website" beside its price says what the price is for, "Start" beside a day that the owner taps, and "Delivery" under "Not
+     * included": no model is needed for that. What the writer had there and may not stand ("until the opening", "for at least 20
+     * photos") is never lost without a word. The thing has its name from the memory. Without one it is what the writer called it, when
+     * nothing in its words was made up.
      *
      * @param  array<string, array{label: string, text: string}>  $words  what was written
+     * @param  bool  $isMadeUp  a number, a day or a name in them that nobody said
      * @param  Call  $call
      * @param  non-empty-list<string>  $languages
      * @param  array<string, Draft>  $lines
      * @return Draft|null null: code has no words for it
      */
-    private static function byCode(Point $point, array $words, array $call, array $languages, array $lines): ?array
+    private static function byCode(Point $point, array $words, bool $isMadeUp, array $call, array $languages, array $lines): ?array
     {
-        $names = array_filter(array_intersect_key($point->topic, array_flip($languages)), static fn (string $name): bool => trim($name) !== '');
         $isPrice = $point->kind === 'price';
+        $isOut = $point->group === 'not_included';
         $hasDay = array_intersect(array_column([Problem::TwoDays, Problem::Time], 'value'), array_column($point->asks, 'value')) !== [];
-        if (! in_array($point->kind, ['price', 'payment', 'date'], true) || count($names) < count($languages) || (! $isPrice && $point->value === [] && $point->options === [] && ! $hasDay)) {
+        if (! $isOut && (! in_array($point->kind, ['price', 'payment', 'date'], true) || (! $isPrice && $point->value === [] && $point->options === [] && ! $hasDay))) {
+            return null;
+        }
+        $isName = static fn (string $name): bool => trim($name) !== '';
+        $names = array_filter(array_intersect_key($point->topic, array_flip($languages)), $isName);
+        if (count($names) < count($languages) && ! $isMadeUp) {
+            $names = array_filter(array_map(static fn (array $one): string => $one['label'], array_intersect_key($words, array_flip($languages))), $isName);
+        }
+        // "Not included: no delivery" can be read as both.
+        if (count($names) < count($languages) || ($isOut && array_any($names, static fn (string $name, string $language): bool => Said::isNot($name, $language)))) {
             return null;
         }
         $written = array_map(static fn (string $name): array => ['label' => mb_strtoupper(mb_substr($name, 0, 1, 'UTF-8'), 'UTF-8').mb_substr($name, 1, null, 'UTF-8'), 'text' => ''], $names);
         $looks = array_merge(...array_map(static fn (string $language): array => self::looked($point, $written[$language], $language, $call), $languages));
-        // A day or a part of a price with an "if" is asked about with all that was said beside it. A price with one stays out.
-        $stops = array_filter($looks, static fn (Problem $problem): bool => $problem->stops() && ($isPrice || $problem !== Problem::LostIf));
+        // What stands beside an "if" is asked about with all that was said, and "not included" says the "not" itself.
+        $stops = array_filter($looks, static fn (Problem $problem): bool => $problem->stops() && $problem !== Problem::LostIf && ! ($isOut && $problem === Problem::LostNot));
         if ($stops !== [] || ! self::fitsAPage($point, $written, $languages, $lines)) {
             return null;
         }
         // The writer leaves a day or a payment empty when it says more than the thing and its value.
-        $isMore = ! $isPrice || in_array(Problem::MoreSaid, $looks, true) || array_any($words, static fn (array $one): bool => trim($one['label'].$one['text']) !== '');
-        $day = ! $isPrice && $point->value === [] && $point->options === [] ? [Problem::TwoDays] : [];
+        $isMore = ! $isPrice || array_intersect(array_column([Problem::MoreSaid, Problem::LostIf], 'value'), array_column($looks, 'value')) !== [] || array_any($words, static fn (array $one): bool => trim($one['label'].$one['text']) !== '');
+        $day = ! $isPrice && ! $isOut && $point->value === [] && $point->options === [] ? [Problem::TwoDays] : [];
 
         return self::line($point->with(asks: [...$day, ...$isMore ? [Problem::MoreSaid] : []]), $written, $languages);
     }
 
     /**
      * @param  array<string, array{label: string, text: string}>  $words
-     * @param  non-empty-list<string>  $languages
+     * @param  list<string>  $languages
      * @return Draft
      */
     private static function line(Point $point, array $words, array $languages): array

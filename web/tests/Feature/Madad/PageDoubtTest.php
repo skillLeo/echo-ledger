@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\Problem;
+use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Reading\FactModel;
+use Illuminate\Support\Facades\Queue;
+
+require_once __DIR__.'/Support/check_world.php';
+
+/*
+| What is in doubt, from the finished call to the page (AG-03b): it stands on the owner's draft with a question, one tap answers it, and
+| before that tap nothing of it is on the page of the other person. The models are stand-ins. All people and prices are invented.
+*/
+
+beforeEach(function () {
+    madadOpen(base_path('routes/madad'));
+    madadFlag([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_PAGE], true);
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(FactModel::class, new ReadCallJobModel);
+    app()->instance(PageWriter::class, $this->writer = new PretendPageWriter);
+    app()->instance(SecondReader::class, $this->second = new PretendSecondReader);
+    Queue::fake();
+    $this->travelTo('2027-01-05 10:00:00');
+});
+
+const DOUBT_LOGO = [['Me', 'The logo is seven hundred riyals.'], ['Client', 'Yes, agreed.']];
+
+/** A finished call with its draft, and "Check" open for it. */
+function doubtWorld(array $said, array $languages = ['en']): array
+{
+    $w = draftCall($said, ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    $w['at'] = '/madad/calls/'.$w['session']->id.'/page';
+    draftWanted($w, $languages);
+    draftRun();
+    $w['draft'] = draftRow($w);
+
+    return $w;
+}
+
+/** Answers every question of the line but the last kind, which is given back when it is there. */
+function answerAllBut(array $w, array $line, string $but): void
+{
+    foreach (array_diff($line['asks'], [$but]) as $ask) {
+        checkPress($w, $line['options'] === [] ? 'yes' : 'pick', $line['id'], ['ask' => $ask, 'n' => '0'])->assertStatus(303)->assertSessionHasNoErrors();
+    }
+}
+
+it('puts what only the second reader found on the page after one tap, and not before', function () {
+    $this->second->missing = [['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['en' => ['label' => 'Logo', 'text' => '']]]];
+    $w = doubtWorld([...DRAFT_CALL, ...DOUBT_LOGO]);
+    $lines = draftSeen($w)['page']['lines'];
+    $logo = array_find($lines, static fn (array $line): bool => $line['label'] === ['en' => 'Logo']);
+
+    expect($lines)->toHaveCount(3)->and($logo['asks'])->toContain(Problem::Agreed->value)->and($logo['value'])->toBe(['money' => 70000, 'unit' => 'SAR'])->and($logo['proof'][0])->toBe(['L5', 'The logo is seven hundred riyals']);
+    foreach ($lines as $line) {
+        answerAllBut($w, $line, Problem::Agreed->value);
+    }
+    checkOpen($w)->assertOk()->assertSee(Problem::Agreed->words()['en'], false);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->not->toContain($logo['id'])->toHaveCount(2);
+
+    checkPress($w, 'yes', $logo['id'], ['ask' => Problem::Agreed->value])->assertStatus(303)->assertSessionHasNoErrors();
+    checkNext($w)->assertStatus(303);
+    $made = json_encode(checkMade($w), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    // The other person gets the line, and nothing of our question or of how it was found.
+    expect(array_column(checkMade($w)['points'], 'id'))->toContain($logo['id'])->and($made)->not->toContain('ask ')->not->toContain('L5')->not->toContain('seven hundred')->not->toContain('second');
+});
+
+it('asks about a line that the second reader is not sure of, and one tap brings it back', function () {
+    $this->second->different = ['photos'];
+    $w = doubtWorld(DRAFT_CALL);
+    [$price, $photos] = draftSeen($w)['page']['lines'];
+    expect($photos['asks'])->toContain(Problem::Agreed->value);
+    answerAllBut($w, $price, '');
+    answerAllBut($w, $photos, Problem::Agreed->value);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe([$price['id']]);
+
+    checkPress($w, 'yes', $photos['id'], ['ask' => Problem::Agreed->value])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe([$price['id'], $photos['id']]);
+});
+
+it('looks once at a call of which nothing was read, and pays nothing for small talk', function (array $said, int $asked) {
+    $w = doubtWorld($said);
+
+    expect(draftSeen($w))->toMatchArray(['state' => 'ready'])->and($this->writer->asked)->toBe(0)->and($this->second->asked)->toBe($asked)->and(draftSeen($w)['page']['lines'])->toBe([]);
+})->with([
+    'a price' => [DOUBT_LOGO, 1],
+    'a day' => [[['Me', 'We meet on Thursday.'], ['Client', 'Yes, agreed.']], 1],
+    'small talk' => [[['Me', 'How is the family?'], ['Client', 'All fine, thank you.']], 0],
+]);
+
+it('marks a summary to confirm when only the second reader found a price', function () {
+    $this->second->missing = [['line' => 'L1', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['en' => ['label' => 'Logo', 'text' => '']]]];
+    $w = doubtWorld(DOUBT_LOGO);
+
+    expect(draftSeen($w)['page']['now'][0])->toBe('confirm');
+});

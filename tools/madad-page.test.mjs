@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,16 +27,17 @@ describe('the paid measurement of a page', { skip: canRun ? false : 'the package
       const ids = [...question.messages[0].content.matchAll(/^\{"id":"(p\d+)"/gm)].map(([, id]) => id);
       const languages = Object.keys(question.output_config.format.schema.properties.lines.items.properties).filter((name) => name.length === 2 && name !== 'id');
       const says = 'missing' in question.output_config.format.schema.properties
-        ? { lines: ids.map((id) => ({ id, same: true })), missing: [], work: null, talked: [] }
+        ? { lines: ids.map((id) => ({ id, is: 'same' })), missing: [], work: null, talked: [] }
         : { lines: ids.map((id) => ({ id, ...Object.fromEntries(languages.map((language) => [language, { label: 'It', text: '' }])) })) };
       response.writeHead(status, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify(status === 200 ? { id: 'm', type: 'message', role: 'assistant', model: question.model, stop_reason: 'end_turn', stop_sequence: null,
         content: [{ type: 'text', text: JSON.stringify(says) }], usage: { input_tokens: 1000, output_tokens: 100 } } : { type: 'error', error: { type: 'billing_error', message: 'no' } }));
     });
   });
-  const run = (most, key = KEY) => new Promise((resolve) => {
-    const program = spawn('sh', [join(root, 'tools/madad-page/real.sh'), 'short', String(most), '--only=short-en-01,short-en-20,short-ar-1', `--server=http://127.0.0.1:${company.address().port}`],
-      { env: { ...process.env, REAL_FOLDER: folder, MADAD_CLAUDE_TEST_KEY: key } });
+  const closed = join(folder, 'closed-set');
+  const run = (most, key = KEY, which = 'short') => new Promise((resolve) => {
+    const program = spawn('sh', [join(root, 'tools/madad-page/real.sh'), which, String(most), '--only=short-en-01,short-en-20,short-ar-1', `--server=http://127.0.0.1:${company.address().port}`],
+      { env: { ...process.env, REAL_FOLDER: folder, CLOSED_CALLS: closed, MADAD_CLAUDE_TEST_KEY: key } });
     let text = '';
     for (const pipe of [program.stdout, program.stderr]) pipe.on('data', (part) => (text += part));
     program.on('close', () => resolve(text));
@@ -66,6 +68,22 @@ describe('the paid measurement of a page', { skip: canRun ? false : 'the package
     assert.match(await run(3), /calls +3\n/);
     assert.match(await run(0, ''), /calls +3\n/);
     assert.equal(asked.length, questions);
+  });
+  test('asks nothing about a sealed set with another sheet in it, and prints only numbers of a whole one', async () => {
+    mkdirSync(join(closed, 'open'), { recursive: true });
+    const name = readdirSync(join(root, 'tools/madad-facts/short/open')).find((file) => file.startsWith('short-en-01'));
+    copyFileSync(join(root, 'tools/madad-facts/short/open', name), join(closed, 'open', name));
+    writeFileSync(join(closed, 'SEAL'), `${'0'.repeat(64)}  open/${name}\n`);
+    asked.length = 0;
+    assert.match(await run(3, KEY, 'closed'), /not those of their SEAL: nothing was asked/);
+    assert.equal(asked.length, 0);
+
+    writeFileSync(join(closed, 'SEAL'), `${createHash('sha256').update(readFileSync(join(closed, 'open', name))).digest('hex')}  open/${name}\n`);
+    const text = await run(3, KEY, 'closed');
+    assert.match(text, /^Sealed: [0-9a-f]{64}$/m);
+    assert.match(text, /calls +1\n/);
+    assert.match(text, /one tap +\d+\n/);
+    assert.doesNotMatch(text, /short-en|left out:|LOOK|\.json/);
   });
   test('sends the key to the company only', () => {
     assert.ok(asked.every(({ key }) => key === KEY));

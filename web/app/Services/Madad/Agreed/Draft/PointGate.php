@@ -8,6 +8,7 @@ use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Change;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Sentences;
@@ -24,7 +25,7 @@ use App\Services\Madad\KeyFacts\Token;
  * the call. In doubt it may not. Nothing here believes a model: not its quote, not its number, not that the other side said yes.
  *
  * @phpstan-type Value array{money?: int, unit?: string, percent?: int, date?: string, time?: string, ...}
- * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, accepted?: bool, beside?: list<array{0: string, 1: string}>}
+ * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, accepted?: bool, beside?: list<array{0: string, 1: string}>, options?: list<Value>}
  * @phpstan-type Call array{day: string, private?: list<array{0: int, 1: string}>, lines: array<string, array{side: string|null, lang: string, text: string, red?: bool}>, ordered?: array<string, bool>}
  * @phpstan-type Quoted array{ref: string, side: string|null, quote: string, lang: string, line: string, around: non-empty-list<string>, sentence: non-empty-list<string>, days: list<string>, red: bool, answer: string|null, counts: bool, behind: string, accepted: bool, facts: list<Fact>}
  */
@@ -74,12 +75,13 @@ final class PointGate
         $facts = array_merge(...array_column($said, 'facts'));
         $value = $point['value'] ?? [];
         // A yes has no "not" and no "if" of the point in it: "no problem" is one. Where both have to say yes, words behind the point
-        // that are no clear yes are asked about as such (OneSide), and their "not" is none of the point either.
-        $isItself = static fn (array $one, int $n): bool => $one['answer'] !== 'yes' && ($n === 0 || ! ($point['both_yes'] ?? false));
+        // that are no clear yes are asked about as such (OneSide), and their "not" is none of the point either. "No, not yet" is no yes.
+        $isNo = static fn (array $one): bool => array_any([$one['quote'], $one['around'][0]], static fn (string $part): bool => Nearby::isRefusal($part, $one['lang']));
+        $isItself = static fn (array $one, int $n): bool => $one['answer'] !== 'yes' && ($n === 0 || ! ($point['both_yes'] ?? false) || $isNo($one));
         $itself = array_values(array_filter($said, $isItself, ARRAY_FILTER_USE_BOTH)) ?: [$said[0]];
         $beside = array_merge([], ...array_map(static fn (array $one): array => KeyFacts::read($one[0], Said::language($one[0], $one[1])), $point['beside'] ?? []));
         $out = [...self::ofValue($value, $said, $facts, $call), ...$text === null ? [] : self::ofWords($text, $point['lang'], [...$facts, ...$beside], $itself)];
-        if (isset($value['money'], $value['unit']) && in_array(Problem::LostNot, $out, true) && self::isNotElsewhere($itself[0], $value)) {
+        if (in_array(Problem::LostNot, $out, true) && ! array_any(array_slice($itself, 1), static fn (array $one): bool => Said::isNot($one['quote'], $one['lang'])) && self::isNotElsewhere($itself[0], $value === [] ? $point['options'] ?? [] : [$value])) {
             $out[array_search(Problem::LostNot, $out, true)] = Problem::MoreSaid;
         }
         $isMaybe = static fn (array $one): bool => array_any([...$one['sentence'], ...$one['answer'] === 'yes' ? [$one['line']] : []], static fn (string $part): bool => Said::isMaybe($part, $one['lang']));
@@ -263,6 +265,7 @@ final class PointGate
             if (array_any($facts, static fn (Fact $said): bool => $said->kind === 'time' && is_int($said->value) && $said->value % 60 === 0 && $isHour($is, $said->value))) {
                 return true;
             }
+
             // A bare number word that the reader passes over, because it is an ordinary word too: only "one" is no risk.
             return self::hasNumberWord($is, $itself) ? ($is == 1 ? true : Problem::Fits) : null;
         }
@@ -289,11 +292,11 @@ final class PointGate
      * owner is asked what goes with it.
      *
      * @param  Quoted  $one
-     * @param  Value  $value
+     * @param  list<Value>  $values  the amount of the line, or those to choose from
      */
-    private static function isNotElsewhere(array $one, array $value): bool
+    private static function isNotElsewhere(array $one, array $values): bool
     {
-        $at = array_filter($one['facts'], static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'] ?? 0, $value['unit'] ?? ''));
+        $at = array_filter($one['facts'], static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && array_any($values, static fn (array $value): bool => isset($value['money'], $value['unit']) && self::isMoney($fact, $value['money'], $value['unit'])));
 
         return $at !== [] && count($one['around']) === 1 && ! array_any($at, static fn (Fact $fact): bool => self::isNot(Said::around($one['line'], $fact->start, $fact->end), $one['lang']));
     }

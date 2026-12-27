@@ -22,7 +22,7 @@ use App\Services\Madad\KeyFacts\Lists;
  * @phpstan-import-type Value from Point
  * @phpstan-import-type Call from PointGate
  *
- * @phpstan-type Read array{id: string, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null, in_doubt?: bool}
+ * @phpstan-type Read array{id: string|null, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null, in_doubt?: bool}
  * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>}
  */
 final class Points
@@ -36,7 +36,10 @@ final class Points
     private const ONE_FOR_A_THING = ['price', 'date'];
 
     /** What holds for longer than one day: a weekday in it is no day of the calendar. */
-    private const RULES = ['condition', 'scope', 'quantity', 'place'];
+    private const RULES = ['condition', 'scope', 'quantity'];
+
+    /** So many readings of an amount the owner chooses between. */
+    private const READINGS = 4;
 
     /** @var array<string, Line> */
     private array $lines;
@@ -112,6 +115,79 @@ final class Points
         }
 
         return ['day' => $about['day'], 'private' => $about['private'], 'lines' => $said, 'ordered' => PointGate::ordered($said)];
+    }
+
+    /**
+     * Something of the call that no line holds, as the second reader names it: the reading did not find it, or held it back. Its value
+     * comes from the quote, by the number reader, and all gates look at it. Nobody knows what it is called in the memory, and that
+     * both said yes is only the word of a model: whoever makes a line of it asks the owner.
+     *
+     * @param  string  $kind  one of SecondReader::KINDS
+     * @param  list<Point>  $beside  those that stand on the page: a part is a part of one of their prices
+     */
+    public function missed(string $id, string $ref, string $quote, string $kind, array $beside): Point|Problem
+    {
+        $line = $this->lines[$ref] ?? null;
+        $span = $line === null ? null : QuoteGate::find($line, $quote);
+        if ($line === null || ! $span instanceof Span) {
+            return Problem::NoQuote;
+        }
+        $scope = ['included' => 'included', 'not included' => 'not_included'][$kind] ?? null;
+        $values = in_array($kind, ['price', 'payment'], true) ? $this->amounts($span, $kind) : [$scope === null ? null : ['kind' => 'scope', 'value' => $scope]];
+        if ($values === [] || count($values) > self::READINGS) {
+            return Problem::Unsure;
+        }
+        $points = array_map(fn (?array $value): Point|Problem => $this->point(['id' => null, 'topic_id' => null, 'kind' => $scope === null ? $kind : 'scope', 'value' => $value, 'status' => 'said', 'said_by' => $line->side,
+            'quote' => $span->text(), 'answer' => null, 'line' => (int) $line->index, 'start_ms' => (int) $line->startMs, 'replaced' => false, 'verdict' => null], $id), $values);
+        $problem = array_find($points, static fn (Point|Problem $point): bool => $point instanceof Problem);
+        $point = $points[0];
+        if ($problem instanceof Problem || ! $point instanceof Point) {
+            return $problem instanceof Problem ? $problem : Problem::Unsure;
+        }
+        $problems = $this->problems($point);
+        // One of the owner's private numbers is no answer to choose from.
+        $isPrivate = array_any($points, fn (Point|Problem $one): bool => $one instanceof Point && in_array(Problem::Private, $this->problems($one), true));
+        $stop = $isPrivate ? Problem::Private : array_find($problems, static fn (Problem $problem): bool => $problem->stops());
+        if ($stop !== null) {
+            return $stop;
+        }
+        // Whether the other one said yes is asked as such. That our own rules found only one side of it is no other question.
+        $point = $point->with(asks: array_values(array_filter($problems, static fn (Problem $problem): bool => $problem !== Problem::OneSide)));
+        if (count($points) > 1) {
+            $point = $point->with([], [Problem::TwoReadings], array_map(static fn (Point|Problem $one): array => $one instanceof Point ? $one->value : [], $points));
+        }
+
+        return isset($point->value['percent']) || array_column($point->options, 'percent') !== [] ? self::partOf($point, self::prices($beside)) ?? Problem::Unsure : $point;
+    }
+
+    /**
+     * The amounts of a quote as the reading would hand them over, with every other right reading of them. A bare number counts only
+     * where no amount and no percent stands: "two boxes, 500 riyals". "Twenty six, then" can be twenty six thousand, and only the
+     * lines before know.
+     *
+     * @return list<array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}>
+     */
+    private function amounts(Span $quote, string $kind): array
+    {
+        $said = array_filter($quote->line->facts(), static fn (Fact $fact): bool => $quote->touches($fact->start, $fact->end));
+        $of = static fn (string $kind): array => array_values(array_filter($said, static fn (Fact $fact): bool => $fact->kind === $kind));
+        $facts = $of('amount') ?: ($kind === 'payment' ? $of('percent') : []);
+        if ($facts === [] && $kind === 'payment' && Said::has('half', $quote->text(), $quote->line->lang())) {
+            return [['kind' => 'percent', 'value' => 50, 'unit' => null, 'soft' => false, 'per' => null]];
+        }
+        $each = Times::each($quote->sentence());
+        $out = [];
+        foreach ($facts ?: $of('number') as $fact) {
+            $short = $fact->kind === 'number' && (is_int($fact->value) || is_float($fact->value)) && $fact->value < 1000 ? [['number', $fact->value * 1000]] : [];
+            $per = array_find($each, static fn (array $one): bool => $one['price']->start === $fact->start)['per'] ?? null;
+            foreach ([[$fact->kind, $fact->value], ...$fact->also, ...$short] as [$as, $value]) {
+                if (in_array($as, ['amount', 'number', 'percent'], true) && (is_int($value) || is_float($value))) {
+                    $out[] = ['kind' => $fact->kind, 'value' => $value, 'unit' => $fact->unit, 'soft' => $fact->soft, 'per' => is_string($per?->value) ? $per->value : null];
+                }
+            }
+        }
+
+        return array_values(array_unique($out, SORT_REGULAR));
     }
 
     /** @param  Read  $fact */
@@ -389,23 +465,38 @@ final class Points
      */
     private function partsOfPrices(array $points): array
     {
-        $prices = array_values(array_filter($points, static fn (Point $point): bool => $point->kind === 'price' && isset($point->value['money']) && $point->note === []));
+        $prices = self::prices($points);
         $out = [];
         foreach ($points as $point) {
-            if (! isset($point->value['percent'])) {
-                $out[] = $point;
-
-                continue;
-            }
-            if ($prices === []) {
-                $this->leaves($point, Problem::Unsure);
-
-                continue;
-            }
-            $out[] = $point->with([...$point->value, 'of' => $prices[0]->id], count($prices) > 1 ? [Problem::OfWhat] : [], count($prices) > 1 ? array_map(static fn (Point $price): array => [...$point->value, 'of' => $price->id], $prices) : []);
+            $part = isset($point->value['percent']) ? self::partOf($point, $prices) : $point;
+            $part === null ? $this->leaves($point, Problem::Unsure) : $out[] = $part;
         }
 
         return $out;
+    }
+
+    /**
+     * What a part can be a part of: a price that is paid once.
+     *
+     * @param  list<Point>  $points
+     * @return list<Point>
+     */
+    public static function prices(array $points): array
+    {
+        return array_values(array_filter($points, static fn (Point $point): bool => $point->kind === 'price' && isset($point->value['money']) && $point->note === []));
+    }
+
+    /**
+     * @param  list<Point>  $prices
+     * @return Point|null null: there is no price
+     */
+    private static function partOf(Point $point, array $prices): ?Point
+    {
+        if ($prices === [] || ! isset($point->value['percent'])) {
+            return null;
+        }
+
+        return $point->with([...$point->value, 'of' => $prices[0]->id], count($prices) > 1 ? [Problem::OfWhat] : [], count($prices) > 1 ? array_map(static fn (Point $price): array => [...$point->value, 'of' => $price->id], $prices) : []);
     }
 
     /** @return list<Problem> what the gate says before there are words: its value, its yes, and how sure it was */
@@ -414,8 +505,8 @@ final class Points
         $line = $this->lines[$point->proof[0][0]];
         $problems = PointGate::problems($point->asked(null, $line->lang()), $this->call);
 
-        // Beside a price stands no "if": nobody reads it as a price that may never hold.
-        return isset($point->value['money']) && Said::isIf($point->beside[0], $point->beside[1]) ? [...$problems, Problem::LostIf] : $problems;
+        // Beside a price stands no "if": nobody reads it as a price that may never hold. So the owner is asked what goes with it.
+        return isset($point->value['money']) && $point->group === 'price_dates' && Said::isIf($point->beside[0], $point->beside[1]) ? array_values(array_unique([...$problems, Problem::MoreSaid], SORT_REGULAR)) : $problems;
     }
 
     /** @param  Read  $fact */

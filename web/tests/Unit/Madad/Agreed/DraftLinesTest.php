@@ -66,15 +66,8 @@ it('leaves out a line that says more, less or something else', function (array $
         ->and($draft['left_out'][0]['words'])->toBe($of['quote'] ?? 'The website is 5,000 riyals');
 })->with([
     'another price in the words' => [[], ['en' => line('Website', '4,000 riyals'), 'ar' => line('الموقع', '4,000 ريال')], Problem::NoNumber],
-    'another price in one language' => [[], ['en' => line('Website', 'All pages'), 'ar' => line('الموقع', '4,000 ريال')], Problem::NoNumber],
-    'the price itself, in the words' => [[], ['en' => line('Website', '5,000 riyals')], Problem::NotWritten],
-    'the price in words' => [[], ['en' => line('Website', 'Five thousand riyals')], Problem::NotWritten],
-    'the price taken back' => [[], ['en' => line('Website', 'Price is not agreed')], Problem::NewNot],
-    'a "not" is lost' => [APP_NOT_IN_IT, ['en' => line('Mobile app', 'In this price')], Problem::LostNot],
-    'a "not" is lost in one language' => [APP_NOT_IN_IT, ['en' => line('Mobile app', 'Not in this price'), 'ur' => line('موبائل ایپ', 'اس قیمت میں شامل ہے')], Problem::LostNot],
     'an "if" nobody said' => [SEND_ON_THURSDAY, ['en' => line('First pages', 'Send them if you pay')], Problem::NewIf],
     'another day' => [SEND_ON_THURSDAY, ['en' => line('First pages', 'Send them on Friday')], Problem::NoDay],
-    'the languages say two things' => [['quote' => 'The website with 8 pages and 2 forms is 5,000 riyals'], ['en' => line('Website', '8 pages'), 'ar' => line('الموقع', '2 نموذج')], Problem::Languages],
     'a word a page never says' => [[], ['en' => line('Website', 'This is legally binding')], Problem::Forbidden],
     'a name nobody said' => [SEND_ON_THURSDAY, ['en' => line('First pages', 'Send them to Marlow')], Problem::OtherMeaning],
     'a weekday that is still a question' => [['value' => [], 'asks' => [Problem::TwoDays], 'options' => [['date' => '2027-01-07']]] + SEND_ON_THURSDAY, ['en' => line('First pages', 'Sent on Thursday')], Problem::NotWritten],
@@ -83,11 +76,31 @@ it('leaves out a line that says more, less or something else', function (array $
     'a weekday beside a place, in Arabic' => [['kind' => 'place', 'group' => 'terms', 'value' => [], 'quote' => 'نلتقي في المكتب يوم الخميس', 'lang' => 'ar'], ['ar' => line('الاجتماع', 'في المكتب يوم الخميس')], Problem::NotWritten],
     'a weekday beside a place, in Urdu' => [['kind' => 'place', 'group' => 'terms', 'value' => [], 'quote' => 'ہم جمعرات کو دفتر میں ملیں گے', 'lang' => 'ur'], ['ur' => line('ملاقات', 'جمعرات کو دفتر میں')], Problem::NotWritten],
     'a weekday that lost its "before"' => [['kind' => 'date', 'value' => [], 'quote' => 'We start before Thursday'], ['en' => line('Start', 'On Thursday')], Problem::NotWritten],
-    'a month' => [['kind' => 'condition', 'group' => 'terms', 'value' => [], 'quote' => 'The offer is valid until March'], ['en' => line('Offer', 'Valid until March')], Problem::NotWritten],
     'a weekday beside a price' => [['quote' => 'The website is 5,000 riyals on Thursday'], ['en' => line('Website', 'Paid on Thursday')], Problem::NotWritten],
-    'one language is missing' => [[], ['en' => line('Website'), 'ar' => line('')], Problem::NotWritten],
     'a whole speech' => [[], ['en' => line('Website', str_repeat('very nice pages and ', 8))], Problem::NotWritten],
-    '"maybe" is lost' => [['kind' => 'promise', 'group' => 'tasks', 'who' => 'me', 'quote' => 'Maybe I can bring the photos', 'value' => [], 'asks' => [Problem::Maybe]], ['en' => line('Photos', 'Bring the photos')], Problem::OtherMeaning],
+]);
+
+it('asks about a line whose words are in doubt, never with the words that are wrong, and lets it out only after the tap', function (array $of, array $words, array $seen) {
+    $draft = draftLine($of, $words);
+    [$label, $text, $asks] = $seen;
+
+    expect($draft['left_out'])->toBe([])->and($draft['lines'])->toHaveCount(1);
+    $line = $draft['lines'][0];
+    expect([$line['label'], $line['text'], $line['asks']])->toBe([$label, $text, array_column($asks, 'value')])
+        ->and($line['value'])->toBe($of['value'] ?? ['money' => 500000, 'unit' => 'SAR'])->and($line['group'])->toBe($of['group'] ?? 'price_dates')
+        ->and(PageLines::body([$line], ['p1'])['points'])->toBe([])
+        ->and(Body::checked(PageLines::body([['asks' => []] + $line], ['p1']))['points'])->toHaveCount(1);
+})->with([
+    'another price in one language' => [[], ['en' => line('Website', 'All pages'), 'ar' => line('الموقع', '4,000 ريال')], [['en' => 'Website'], ['en' => 'All pages'], [Problem::Fits]]],
+    'the price itself, in the words' => [[], ['en' => line('Website', '5,000 riyals')], [['en' => 'Website'], ['en' => ''], [Problem::MoreSaid]]],
+    'the price in words' => [[], ['en' => line('Website', 'Five thousand riyals')], [['en' => 'Website'], ['en' => ''], [Problem::MoreSaid]]],
+    'the price taken back' => [[], ['en' => line('Website', 'Price is not agreed')], [['en' => 'Website'], ['en' => ''], [Problem::MoreSaid]]],
+    'a "not" is lost' => [APP_NOT_IN_IT, ['en' => line('Mobile app', 'In this price')], [['en' => 'Mobile app'], ['en' => ''], [Problem::MoreSaid]]],
+    'a "not" is lost in one language' => [APP_NOT_IN_IT, ['en' => line('Mobile app', 'Not in this price'), 'ur' => line('موبائل ایپ', 'اس قیمت میں شامل ہے')], [['en' => 'Mobile app', 'ur' => 'موبائل ایپ'], ['en' => '', 'ur' => ''], [Problem::MoreSaid]]],
+    'the languages say two things' => [['quote' => 'The website with 8 pages and 2 forms is 5,000 riyals'], ['en' => line('Website', '8 pages'), 'ar' => line('الموقع', '2 نموذج')], [['en' => 'Website', 'ar' => 'الموقع'], ['en' => '', 'ar' => ''], [Problem::MoreSaid]]],
+    'a month' => [['kind' => 'condition', 'group' => 'terms', 'value' => [], 'quote' => 'The offer is valid until March'], ['en' => line('Offer', 'Valid until March')], [['en' => 'Offer'], ['en' => 'Valid until March'], [Problem::Fits]]],
+    'one language is missing' => [[], ['en' => line('Website'), 'ar' => line('')], [['en' => 'Website'], ['en' => ''], [Problem::Fits]]],
+    '"maybe" is lost' => [['kind' => 'promise', 'group' => 'tasks', 'who' => 'me', 'quote' => 'Maybe I can bring the photos', 'value' => [], 'asks' => [Problem::Maybe]], ['en' => line('Photos', 'Bring the photos')], [['en' => 'Photos'], ['en' => 'Bring the photos'], [Problem::Maybe]]],
 ]);
 
 it('writes the thing beside its price by itself when the written line is no good', function () {
@@ -121,9 +134,6 @@ const CAREFUL = [
     'short-ur-Latn-6' => ['sorry, printer' => 'پرنٹر کے بغیر'],
 ];
 
-/** "No, I do not want it, the ink is only 340": the "not" could be about the ink, so the owner finds this price in the list of what was left out. */
-const TOO_CAREFUL = ['short-ar-6' => ['p2' => 'لا، ما أبيها، الحبر بس 340 ريال']];
-
 it('brings every point of the made-up calls onto the page with an honest writer, and none with another value', function (array $call) {
     $language = str_starts_with($call['language'], 'ur') ? 'ur' : $call['language'];
     $points = shortCallPoints($call, lies: true);
@@ -139,21 +149,21 @@ it('brings every point of the made-up calls onto the page with an honest writer,
     $draft = PageLines::written($points, $about, $written, [$language]);
     $draft = PageLines::checked($draft, allTheSame($draft['lines']), shortLines($call), $about);
 
-    $strict = TOO_CAREFUL[$call['id']] ?? [];
-
-    expect(array_column($draft['lines'], 'value', 'id'))->toBe(array_diff_key(array_column(array_map(static fn (Point $point): array => ['id' => $point->id, 'value' => $point->value], $points->points), 'value', 'id'), $strict))
-        ->and(array_diff($strict, array_column($draft['left_out'], 'words')))->toBe([]);
+    expect(array_column($draft['lines'], 'value', 'id'))->toBe(array_column(array_map(static fn (Point $point): array => ['id' => $point->id, 'value' => $point->value], $points->points), 'value', 'id'));
 })->with(shortCalls());
 
-it('keeps only what the second reader calls the same', function () {
+it('keeps without a question only what the second reader calls the same', function () {
     $draft = draftLine([], ['en' => line('Website')]);
     $lines = Lines::ofCall([['start_ms' => 0, 'end_ms' => 4000, 'speaker' => 'Me', 'language' => 'en', 'words' => [], 'text' => 'The website is 5,000 riyals.'], ['start_ms' => 5000, 'end_ms' => 7000, 'speaker' => 'Client', 'language' => 'en', 'words' => [], 'text' => 'Maybe I bring the photos on Sunday.']], null);
     $call = Points::call($lines, ['day' => '2027-01-05', 'countries' => ['SA'], 'private' => [], 'topics' => []]);
     $none = ['missing' => [], 'work' => null, 'talked' => []];
 
-    expect(PageLines::checked($draft, ['same' => ['p1' => true], ...$none], $lines, $call)['lines'])->toHaveCount(1)
-        ->and(PageLines::checked($draft, ['same' => ['p1' => false], ...$none], $lines, $call)['lines'])->toBe([])
-        ->and(PageLines::checked($draft, ['same' => [], ...$none], $lines, $call)['left_out'][0]['why'])->toBe(Problem::OtherMeaning->value);
+    $asks = static fn (array $verdict): array => array_column(PageLines::checked($draft, [...$verdict, ...$none], $lines, $call)['lines'], 'asks');
+    expect($asks(['same' => ['p1' => true]]))->toBe([[]])
+        ->and($asks(['same' => ['p1' => false]]))->toBe([[Problem::Agreed->value]])
+        ->and($asks(['same' => []]))->toBe([[Problem::Agreed->value]])
+        ->and($asks(['same' => ['p1' => false], 'wrong' => ['p1']]))->toBe([])
+        ->and(PageLines::checked($draft, ['same' => [], 'wrong' => ['p1'], ...$none], $lines, $call)['left_out'][0]['why'])->toBe(Problem::OtherMeaning->value);
 
     // What it misses is told to the owner, in our own words of the call; what nobody said, or what a line holds, is not.
     $missing = PageLines::checked($draft, allTheSame($draft['lines'], [['line' => 'L2', 'quote' => 'bring the photos on Sunday'], ['line' => 'L1', 'quote' => 'website is 5,000 riyals'], ['line' => 'L2', 'quote' => 'nine thousand'], ['line' => 'L9', 'quote' => 'x']]), $lines, $call);
