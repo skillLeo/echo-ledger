@@ -120,6 +120,11 @@ pub fn keep(recordings: &Path, recording: &str, file: Option<&str>) {
     }
 }
 
+/// Who our user picked for the call that is recorded as `recording`.
+pub fn person_of(recordings: &Path, recording: &str) -> Option<String> {
+    safe_id(recording).then(|| picked(&recordings.join(recording)))?.map(|picked| picked.file)
+}
+
 /// Our user filed the recording in `folder` by hand.
 pub fn by_hand(folder: &Path) {
     let _ = remove(folder);

@@ -7,6 +7,7 @@
 //!
 //! Nothing here writes a name, an id, an answer or what was typed into a log.
 
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -206,23 +207,28 @@ pub async fn madad_which(window: WebviewWindow, topic: String, fact: Option<Stri
 #[derive(Debug, Default)]
 pub struct Picked {
     waits: Option<String>,
+    /// The call whose record took it, and the file, until it is written down there.
+    on_its_way: Option<(String, String)>,
     /// Goes on with every pick, so a file that is on its way to a call knows that a newer one was picked.
     turn: u32,
 }
 
 impl Picked {
     const fn new() -> Self {
-        Self { waits: None, turn: 0 }
+        Self { waits: None, on_its_way: None, turn: 0 }
     }
 
     fn change(&mut self, file: Option<String>) {
         self.waits = file;
+        self.on_its_way = None;
         self.turn = self.turn.wrapping_add(1);
     }
 
     /// A call opens: the file that waits goes to it, as long as nobody picked again meanwhile ([`Self::is_newest`]).
-    pub fn take(&mut self) -> Option<(String, u32)> {
-        self.waits.take().map(|file| (file, self.turn))
+    pub fn take(&mut self, call: &str) -> Option<(String, u32)> {
+        let file = self.waits.take()?;
+        self.on_its_way = Some((call.to_owned(), file.clone()));
+        Some((file, self.turn))
     }
 
     pub fn is_newest(&self, turn: u32) -> bool {
@@ -240,6 +246,18 @@ impl Picked {
         }
     }
 
+    /// The call has the file that it took.
+    fn arrived(&mut self) {
+        self.on_its_way = None;
+    }
+
+    /// Who the call that is recorded now as `recording` is with, at this moment. `call`: its record, `None` as long as that has
+    /// not opened. A file that still waits is this call's: a pick in a call that runs never waits.
+    fn person(&self, call: Option<&str>, recordings: &Path, recording: &str) -> Option<String> {
+        let on_its_way = self.on_its_way.as_ref().filter(|(to, _)| Some(to.as_str()) == call);
+        on_its_way.map(|(_, file)| file.clone()).or_else(|| filing::person_of(recordings, recording)).or_else(|| self.waits.clone())
+    }
+
     /// Whether our user picked this very file. Anything else about a file is asked for only then.
     pub fn is(&self, file: &str) -> bool {
         self.waits.as_deref() == Some(file)
@@ -254,14 +272,15 @@ fn picked() -> MutexGuard<'static, Picked> {
 
 /// The record of a call opened under this name: the file that waits goes to it.
 pub fn opens(app: &AppHandle, call: &str) {
-    let waits = picked().take();
+    let waits = picked().take(call);
     if let Some((file, turn)) = waits {
         let (app, call) = (app.clone(), call.to_owned());
         // Asked from the worker itself, while it opens the record. Somebody picked in the call itself: the older one is not given any more.
         tauri::async_runtime::spawn(async move {
-            let picked = picked();
+            let mut picked = picked();
             if picked.is_newest(turn) {
                 give(&app, call, Some(file));
+                picked.arrived();
             }
         });
     }
@@ -273,6 +292,18 @@ fn give(app: &AppHandle, call: String, file: Option<String>) {
         filing::keep(&paths::recordings(&app.state::<AppState>().data_dir), &recording, file.as_deref());
     }
     super::pick(call, file);
+}
+
+/// Who the call that is recorded as `recording` is with, at this moment: its next live stream is asked for with their names.
+/// None: nobody was picked, or it is no call that is recorded now.
+pub fn person_of(app: &AppHandle, recording: &str) -> Option<String> {
+    // First, as in `madad_pick`: a record that opens meanwhile takes the file only after this.
+    let picked = picked();
+    if hear::recorded_now(app).as_deref() != Some(recording) {
+        return None;
+    }
+    let recordings = paths::recordings(&app.state::<AppState>().data_dir);
+    picked.person(hear::call_of(recording).as_deref(), &recordings, recording)
 }
 
 /// The window is closed with no call in it, or the sign-in ends.
@@ -529,12 +560,71 @@ mod tests {
     #[test]
     fn a_file_on_its_way_to_a_call_gives_way_to_a_newer_pick() {
         let mut picked = Picked::default();
-        assert!(picked.take().is_none());
+        assert!(picked.take("c-1").is_none());
         picked.pick(Some("f-1".into()), None, |_, _| ());
-        let (file, turn) = picked.take().unwrap();
-        assert!(file == "f-1" && picked.is_newest(turn) && picked.take().is_none());
+        let (file, turn) = picked.take("c-1").unwrap();
+        assert!(file == "f-1" && picked.is_newest(turn) && picked.take("c-1").is_none());
         picked.pick(Some("f-2".into()), Some("c-1".into()), |_, _| ());
         assert!(!picked.is_newest(turn));
+    }
+
+    #[test]
+    fn the_live_ear_hears_the_names_of_whoever_is_picked_for_this_call_at_every_moment() {
+        let recordings = std::env::temp_dir().join(format!("echoledger-person-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(recordings.join("r-1")).unwrap();
+        std::fs::create_dir_all(recordings.join("r-2")).unwrap();
+        let mut picked = Picked::default();
+        let now = |picked: &Picked, call: Option<&str>| picked.person(call, &recordings, "r-1");
+        assert_eq!(now(&picked, None), None, "nobody was picked");
+        // On the page before the call, and the stream is asked for before the record of the call opens.
+        picked.pick(Some("f-1".into()), None, |_, _| ());
+        assert_eq!(now(&picked, None).as_deref(), Some("f-1"));
+        // The record opened and took it, and it is not written down yet.
+        let (file, turn) = picked.take("c-1").unwrap();
+        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-1"));
+        assert_eq!(now(&picked, Some("c-2")), None, "never in another call");
+        filing::keep(&recordings, "r-1", Some(&file));
+        assert!(picked.is_newest(turn));
+        picked.arrived();
+        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-1"));
+        // Another person in the middle of the call: the next stream hears theirs, and nothing of the first one.
+        picked.pick(Some("f-2".into()), Some("c-1".into()), |_, file| filing::keep(&recordings, "r-1", file.as_deref()));
+        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-2"));
+        // One who is picked for the call after this one is nobody of this one, and that call has nobody of this one.
+        picked.pick(Some("f-3".into()), None, |_, _| ());
+        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-2"));
+        // That call has its name already, and its record takes the file in the very next line.
+        assert_eq!(picked.person(Some("c-2"), &recordings, "r-2").as_deref(), Some("f-3"));
+        picked.pick(None, Some("c-1".into()), |_, file| filing::keep(&recordings, "r-1", file.as_deref()));
+        assert_eq!(now(&picked, Some("c-1")), None, "nobody");
+        // Filed there already, then filed by hand.
+        std::fs::write(recordings.join("r-1").join(filing::FILE), "f-4\nf-0").unwrap();
+        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-4"));
+        filing::by_hand(&recordings.join("r-1"));
+        assert_eq!(now(&picked, Some("c-1")), None);
+        std::fs::remove_dir_all(&recordings).unwrap();
+    }
+
+    #[test]
+    fn only_the_call_that_is_recorded_now_has_a_person_for_the_live_ear() {
+        let src = include_str!("after.rs");
+        let of = src[src.find("pub fn person_of(").unwrap()..].split("\n}\n").next().unwrap();
+        let call = of.find("if hear::recorded_now(app).as_deref() != Some(recording) {\n        return None;").expect("a note and a call that is over have nobody");
+        assert!(of.find("let picked = picked();").unwrap() < call && call < of.find("picked.person(").unwrap(), "{of}");
+    }
+
+    #[test]
+    fn a_newer_pick_takes_the_place_of_one_that_is_on_its_way() {
+        let nowhere = Path::new("nowhere");
+        let mut picked = Picked::default();
+        picked.pick(Some("f-1".into()), None, |_, _| ());
+        picked.take("c-1");
+        picked.pick(None, Some("c-1".into()), |_, _| ());
+        assert_eq!(picked.person(Some("c-1"), nowhere, "r-1"), None);
+        picked.pick(Some("f-1".into()), None, |_, _| ());
+        picked.take("c-1");
+        picked.change(None);
+        assert_eq!(picked.person(Some("c-1"), nowhere, "r-1"), None, "the sign-in ended");
     }
 
     #[test]
