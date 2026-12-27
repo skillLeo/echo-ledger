@@ -149,6 +149,10 @@ pub struct Words {
     pub ear_line: u64,
     /// Where the line's first word begins in the recording. The first message of the line fixes it.
     pub start_ms: u64,
+    /// Where its last word so far ends in the recording. Missing: ear 1 does not know. After a break it hears kept sound, so its
+    /// words can be two minutes older than the recording is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<u64>,
     /// The words ear 1 will not change any more (`madad_core::caption_line::whole_words`).
     pub fixed: Vec<String>,
     /// Its present guess for the rest.

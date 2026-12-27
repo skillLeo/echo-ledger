@@ -11,6 +11,8 @@ import { lineOf, MODEL } from './call.mjs';
 const SETTLED_WITHIN_MS = 1500 + 150;
 /** The first words of a line: 0.8 s after they are said, and the first word itself takes a moment to say. */
 const FIRST_WORDS_WITHIN_MS = 1500;
+/** The end of a line behind the end of its words. */
+const ENDS_WITHIN_MS = 600;
 
 /** The sound of the call around a line that is heard again, and around a doubt that is listened to again, with room for a cut. */
 const MOST_AROUND_MS = 700;
@@ -273,6 +275,11 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     ].filter(Boolean);
   });
   add('every line is there once', [...faultsOfLines, ...(rows.length === said.filter(({ row }) => row).length ? [] : [`${rows.length} lines for ${said.length} that were said`])], `${rows.length} lines, on their sides, in their order`);
+
+  // Kept sound is heard long after it was said, so "now" is not the end of a line.
+  const places = said.filter(({ row }) => row?.line?.end_ms).map(({ line, row }) => ({ n: line.n, over: row.line.end_ms - line.end_ms }));
+  add('every line ends with its words', places.filter(({ over }) => over > ENDS_WITHIN_MS).map(({ n, over }) => `line ${n} ends ${seconds(over)} s after its last word`),
+    `at most ${seconds(Math.max(0, ...places.map(({ over }) => over)))} s after them`);
 
   const sides = ['me', 'them'].map((side) => said.filter(({ line }) => line.side === side && cut.includes(line.n)).length);
   add('a change of the streams cuts one line at most', [

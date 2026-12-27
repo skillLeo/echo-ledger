@@ -308,6 +308,7 @@ impl Turn {
             side: self.side,
             ear_line: 0,
             start_ms: self.times(from, from).0,
+            until_ms: line.iter().rev().find_map(|word| word.end_ms),
             fixed: texts(&line[..settled]),
             moving: texts(&line[settled..]),
             lang: language(line.iter().copied()),

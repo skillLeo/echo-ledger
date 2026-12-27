@@ -199,7 +199,7 @@ fn an_engine_that_sends_no_times_or_confidence_leaves_them_out() {
     }
     let told: Vec<Input> = ears.told().into_iter().map(|told| told.input).collect();
     let [Input::Words(words), Input::End(end)] = told.as_slice() else { panic!("{} messages", told.len()) };
-    assert_eq!((words.fixed.len(), words.moving.join(" "), words.ear_line), (0, "See you".to_string(), end.ear_line));
+    assert_eq!((words.fixed.len(), words.moving.join(" "), words.ear_line, words.until_ms), (0, "See you".to_string(), end.ear_line, None));
     assert!(end.words.len() == 3 && end.words.iter().all(|w| (w.start_ms, w.end_ms, w.conf) == (None, None, None)));
     assert_eq!((end.start_ms, end.end_ms), (1_800, 2_300), "the line itself has its times");
 }
@@ -222,6 +222,10 @@ fn a_line_is_told_from_its_first_word_its_settled_words_apart_and_its_number_nev
             assert!(two[1].fixed.starts_with(&two[0].fixed), "a settled word stays");
         }
         assert!(line.iter().all(|words| finished.starts_with(&words.fixed)));
+        // Where its last word so far ends: kept sound is heard long after it was said, so "now" says nothing.
+        let ends = |words: &LineSoFar| words.until_ms.expect("the end of its last word");
+        assert!(line.windows(2).all(|two| ends(two[0]) <= ends(two[1])) && line.iter().all(|words| (end.start_ms + 1..=end.end_ms).contains(&ends(words))));
+        assert!(line.iter().filter(|words| words.moving.is_empty()).all(|words| Some(ends(words)) == end.words[words.fixed.len() - 1].end_ms));
         // Room for the second row from the first word on, also for a line that needs no translation.
         assert!(line.iter().all(|words| words.translation.is_some()));
     }

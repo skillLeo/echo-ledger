@@ -74,7 +74,7 @@ impl Keeper {
             return;
         }
         if !self.is_heard() {
-            self.all_broken();
+            self.all_broken(!self.comes_back());
         }
         if state.state == Moment::After && before.state != Moment::After {
             self.forget_help(Reason::CallEnded, true);
@@ -88,7 +88,7 @@ impl Keeper {
     fn end_all(&mut self) {
         // Nobody is asked for anything any more.
         self.relay = Relay::Away;
-        self.all_broken();
+        self.all_broken(true);
         for side in 0..3 {
             self.end_speaking(side);
         }

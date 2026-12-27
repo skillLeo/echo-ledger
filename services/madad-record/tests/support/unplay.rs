@@ -576,6 +576,7 @@ pub fn words_of(line: &Line) -> Words {
         side: line.side,
         ear_line: ear_line(&line.id),
         start_ms: line.start_ms,
+        until_ms: None,
         fixed,
         moving,
         lang: line.lang.clone(),
