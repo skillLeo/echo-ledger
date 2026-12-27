@@ -2245,8 +2245,8 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     assert!(open.contains("start_shared(app, \"live_captions\", &channels, TARGETS, base_offset_ms, session_id, language, hooks,"));
     let single = &stt[stt.find("pub async fn start(").unwrap()..];
     let single = &single[..single.find("\n    }\n").unwrap()];
-    assert!(single.contains("let spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);"), "no hooks: its own use case");
-    assert!(single.contains("let granted = spec.grants(false).await"), "dictation's own token, never the fallback");
+    assert!(single.contains("let mut spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);"), "no hooks: its own use case");
+    assert!(single.contains("let granted = match spec.grants(false).await {"), "dictation's own token, never the fallback");
 }
 
 #[test]
