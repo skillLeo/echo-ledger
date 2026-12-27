@@ -294,11 +294,10 @@ impl Tapes {
             let stood = if late > ASLEEP { late } else { Duration::ZERO };
             began += stood;
             // What waited comes at once, each packet less late than the one before it. Only one that is later was held up anew.
-            let late = late - stood;
             if late > was_late + HELD_UP {
                 stood_still.push((at.as_millis() as u64, (late - was_late).as_millis() as u64));
             }
-            was_late = late;
+            was_late = late - stood;
             before(at.as_millis() as u64);
             give(device, at, [me, them]);
         }

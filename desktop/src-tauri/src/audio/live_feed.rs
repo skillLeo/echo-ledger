@@ -26,6 +26,12 @@ use super::types::{Channel, TARGET_RATE};
 /// sentence and the usual wait before the next stream; more would leave the captions behind the call for too long.
 pub const KEPT: u64 = TARGET_RATE as u64 * 15;
 
+/// Digital silence: no sample louder than this. The faintest room is louder, and so is whoever speaks in it.
+const NOTHING: f32 = 3.0 / 32_768.0;
+
+/// So much of it stays of every pause, in frames (0.5 s): a pause between two words is none that gives something back.
+const PAUSE: u64 = TARGET_RATE as u64 / 2;
+
 /// What is kept goes to the next stream in pieces of this many frames (0.1 s).
 const PIECE: usize = TARGET_RATE as usize / 10;
 
@@ -98,6 +104,8 @@ pub struct LiveFeed {
     front: u64,
     front_at_ns: Option<u64>,
     quiet: QuietSides,
+    /// How much digital silence each side has sent since its last sound, in frames.
+    nothing: [u64; 2],
 }
 
 impl LiveFeed {
@@ -174,15 +182,19 @@ impl LiveFeed {
     }
 
     /// The recorder wrote `sound` at frame `start` of this side. Sound is never cut: one that comes later than
-    /// `quiet_side` waits for goes behind the silence already given. The next moment in which this side sends nothing is
-    /// shorter by as much; until then its words stand that much later. A packet of quiet sound is sound here too. One that
-    /// came without a time (Windows, now and then) after such a moment is late in the same way: the file has it at the end
-    /// of what this side had written, the captions behind the silence, which is about when it was said.
+    /// `quiet_side` waits for goes behind the silence already given. The next long pause of digital silence is shorter by as
+    /// much, and so is the next moment in which this side sends nothing; until then its words stand that much later. A packet
+    /// of quiet sound is sound here too. One that came without a time (Windows, now and then) after such a moment is late in
+    /// the same way: the file has it at the end of what this side had written, the captions behind the silence, which is
+    /// about when it was said.
     pub fn sound(&mut self, channel: Channel, start: u64, sound: &[f32]) {
         let side = channel.index();
         self.quiet.sound(side, start, start + sound.len() as u64);
-        let missing = self.streams[side].as_ref().map_or(0, |s| start.saturating_sub(s.given));
-        self.send(side, missing, sound);
+        let long = sound.len() as u64;
+        self.nothing[side] = if sound.iter().all(|sample| sample.abs() <= NOTHING) { self.nothing[side] + long } else { 0 };
+        let given = self.streams[side].as_ref().map_or(start, |s| s.given);
+        let back = if self.nothing[side] > PAUSE { given.saturating_sub(start).min(long) } else { 0 };
+        self.send(side, start.saturating_sub(given), &sound[back as usize..]);
     }
 
     /// The recording stands at frame `front` now: a side that sent nothing for a while is given its silence.
@@ -665,6 +677,88 @@ mod tests {
     }
 
     #[test]
+    fn sound_that_is_late_in_the_first_seconds_of_a_side_does_not_move_the_rest_of_the_call() {
+        // The recorder runs and only the sound is late. A side that has just begun is not known yet.
+        for (at_ms, ms) in [200, 700, 1_200, 1_700, 2_200, 2_700].into_iter().flat_map(|at| [500, 1_000, 2_000].map(|ms| (at, ms))) {
+            for sides in [[true, true], [true, false], [false, true]] {
+                let hold = Hold { sides, ..Hold::new(at_ms, ms, false) };
+                let mut call = Call::new();
+                let mut streams = BOTH.map(|channel| call.listen(channel));
+                call.play(20, word, &[hold]);
+                for (stream, channel) in streams.iter_mut().zip(BOTH) {
+                    // The computer's sound alone may as well be a program that has stopped: it is right again after the next pauses.
+                    let from = if sides == [false, true] && channel == Channel::System { at_ms + ms + 4_000 } else { 0 };
+                    let after = |all: Vec<u64>| all.into_iter().filter(|at| *at + 100 >= from).collect::<Vec<_>>();
+                    all_right(&after(stream.heard().0), &after(words(channel, 20)), &format!("{channel:?}, {hold:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sound_that_is_late_soon_after_a_gap_does_not_move_the_rest_of_the_call() {
+        for gap_in in BOTH {
+            let says = |channel, at_ms: u64| word(channel, at_ms).filter(|_| channel != gap_in || !(8_500..8_900).contains(&at_ms));
+            let hold = Hold { sides: BOTH.map(|channel| channel == gap_in), ..Hold::new(9_700, 1_000, false) };
+            let mut call = Call::new();
+            let mut streams = BOTH.map(|channel| call.listen(channel));
+            call.play(30, says, &[hold]);
+            for (stream, channel) in streams.iter_mut().zip(BOTH) {
+                let after = |all: Vec<u64>| all.into_iter().filter(|at| *at >= 14_500).collect::<Vec<_>>();
+                all_right(&after(stream.heard().0), &after(words(channel, 30)), &format!("{channel:?}, a gap in {gap_in:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn whatever_is_held_up_and_whenever_no_sound_is_lost_and_the_words_stand_right_again() {
+        // Forty calls by chance, always the same ones: holds of every kind at any time, on a Mac and on Windows.
+        let mut seed = 7_u64;
+        let mut any = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for n in 0..40 {
+            let on_windows = n % 2 == 1;
+            let says = |channel, at_ms| word(channel, at_ms).filter(|loud| !on_windows || channel == Channel::Mic || *loud > 0.0);
+            let holds: Vec<Hold> = (0..1 + any(4)).map(|_| Hold { sides: [[true, true], [true, false], [false, true]][any(3) as usize], ..Hold::new(100 + any(14_000), 100 + any(2_000), any(2) == 0) }).collect();
+            let mut call = Call::new();
+            let mut streams = BOTH.map(|channel| call.listen(channel));
+            call.play(26, says, &holds);
+            for (stream, channel) in streams.iter_mut().zip(BOTH) {
+                let sound: Vec<bool> = std::iter::from_fn(|| stream.from.try_recv().ok()).flatten().collect::<Vec<u8>>().as_chunks::<2>().0.iter().map(|sample| *sample != [0, 0]).collect();
+                let what = format!("call {n}, {channel:?}, {holds:?}");
+                let said = words(channel, 26);
+                assert_eq!(sound.iter().filter(|loud| **loud).count() as u64, said.len() as u64 * RATE * 4 / 10, "nothing is lost, {what}");
+                let starts: Vec<u64> = (1..sound.len()).filter(|at| sound[*at] && !sound[at - 1]).map(|at| at as u64 * 1_000 / RATE).collect();
+                all_right(&starts[starts.len() - 3..], &said[said.len() - 3..], &what);
+            }
+        }
+    }
+
+    #[test]
+    fn only_digital_silence_is_given_back_and_only_in_a_long_pause() {
+        // How much of `sound` comes through, in frames, when the stream was given 0.7 s of silence too much.
+        let comes = |level: f32, ms: u64| {
+            let (to, mut from) = unbounded_channel();
+            let mut feed = LiveFeed::default();
+            feed.attach(Channel::System, Some(to.into()), 0, 0);
+            feed.reached(RATE, 1_000_000_000);
+            while from.try_recv().is_ok() {}
+            for at in (0..ms * 16).step_by(PACKET as usize) {
+                feed.sound(Channel::System, at, &vec![level; PACKET as usize]);
+            }
+            std::iter::from_fn(|| from.try_recv().ok()).map(|bytes| bytes.len() as u64 / 2).sum::<u64>()
+        };
+        // The faintest sound is a room, or somebody who speaks far away.
+        for level in [0.5, 0.002, 0.0003] {
+            assert_eq!(comes(level, 3_000), RATE * 3, "all of a sound of {level}");
+        }
+        assert_eq!(comes(0.0, 500), RATE / 2, "a pause between two words stays as it is");
+        assert_eq!(comes(0.0, 3_000), RATE * 3 - RATE * 7 / 10, "as much as was too much, and no more");
+    }
+
+    #[test]
     fn a_stream_that_changes_while_the_computer_is_held_up_stands_right() {
         for all_of_it in [true, false] {
             let hold = Hold::new(9_100, 1_000, all_of_it);
@@ -745,12 +839,12 @@ mod tests {
             let mut stream = call.listen(gone);
             call.play(8, says, &[]);
             let mut given = stream.length();
-            // Never more than three seconds behind, and then as close as any quiet side.
+            // Its sound could still come for 2.5 s, and has 0.3 s to do so. Then it is as close as any quiet side.
             for tenth in 81..180 {
                 call.play_steps(tenth * 10, says, &[]);
                 given += stream.length();
                 let behind = tenth * RATE / 10 - given;
-                assert!(behind <= if tenth <= 108 { RATE * 27 / 10 } else { RATE * 32 / 100 }, "{gone:?} at {tenth} tenths: {behind} frames behind");
+                assert!(behind <= if tenth <= 110 { RATE * 29 / 10 } else { RATE * 32 / 100 }, "{gone:?} at {tenth} tenths: {behind} frames behind");
             }
         }
         // And its words stand right when it is there again.

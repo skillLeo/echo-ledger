@@ -4,14 +4,14 @@
 //! early can never be taken back: the sound it stood for comes behind it, in the middle of a word too, and every later word of
 //! the side stands too late by as much. So nothing is quiet while the computer holds the sound up, and that shows in two ways:
 //!
-//! - The recorder itself stood still. It looks at its sides ten times a second, so it knows, and first lets come what
-//!   waited beside it.
+//! - No sound came at all, or the recorder itself stood still. It looks at its sides ten times a second, and a microphone
+//!   sends all the time, so it knows, and first lets come what waited beside it.
 //! - A side that sends all the time stops. A microphone sends its quiet too, so does a Mac, and so does a call app on Windows as
 //!   long as the call lasts: it is late, for as long as sound can be late at all.
 //!
 //! No device and no clock: it is told what came and what time it is.
 
-use super::types::TARGET_RATE;
+use super::types::{Channel, TARGET_RATE};
 
 const RATE: u64 = TARGET_RATE as u64;
 
@@ -19,40 +19,45 @@ const RATE: u64 = TARGET_RATE as u64;
 /// still stands where it was said.
 pub const BEHIND: u64 = RATE * 3 / 10;
 
-/// More than this between two looks (0.2 s), and the recorder was held up. With the 0.1 s that may lie between a packet and
-/// the look before, whatever is shorter stays within [`BEHIND`].
+/// More than this between two signs of life (0.2 s), and the sound was held up. With the 0.1 s that may lie between a packet
+/// and the look before, whatever is shorter stays within [`BEHIND`].
 const HELD_UP_NS: u64 = 200_000_000;
 
-/// So long what waited beside the recorder may take to come (0.3 s).
+/// So long what waited may take to come (0.3 s).
 const COMES_WITHIN_NS: u64 = 300_000_000;
 
 /// And so long when it is held up again and again before that is over (1 s): a computer that stutters all the time still
 /// lets a quiet side have its silence.
 const COMES_AT_LAST_NS: u64 = 1_000_000_000;
 
-/// A side whose sound had no gap for this long, in frames (3 s), sends its quiet too.
+/// The computer's sound without a gap for this long, in frames (3 s): it sends its quiet too. A program that only plays
+/// something is over by then, or is late once with its silence.
 const ALWAYS_SENDS: u64 = RATE * 3;
+
+/// Every microphone does. This is only to see that it is there, in frames (0.1 s).
+const MIC_IS_THERE: u64 = RATE / 10;
 
 /// Such a side may be this late, in frames (2.5 s; Windows keeps two seconds of a device for us). After it, it has really
 /// stopped: its device was pulled out, or its program was closed.
 const MOST_LATE: u64 = RATE * 5 / 2;
 
-/// What is known of both sides (index [`super::types::Channel::index`]).
+/// What is known of both sides (index [`Channel::index`]).
 #[derive(Debug, Default)]
 pub struct QuietSides {
     /// From which frame to which each side's newest sound goes without a gap.
     runs: [(u64, u64); 2],
-    /// When the recorder looked last (time awake).
+    /// When the recorder looked last, and when the microphone's last sound came to it (time awake).
     looked_ns: Option<u64>,
+    mic_came_ns: u64,
     held_up: Option<HeldUp>,
 }
 
-/// The recorder was held up, and waits for what may still come.
+/// The sound was held up, and the recorder waits for what may still come.
 #[derive(Clone, Copy, Debug)]
 struct HeldUp {
     /// Up to this frame a quiet side was quiet for sure before that.
     sure: u64,
-    /// When it ran again for the first time, and until when it waits (time awake).
+    /// When that was seen first, and until when it waits (time awake).
     since_ns: u64,
     until_ns: u64,
 }
@@ -65,12 +70,24 @@ impl QuietSides {
             run.0 = from;
         }
         run.1 = to;
+        if side == Channel::Mic.index() {
+            self.mic_came_ns = self.looked_ns.unwrap_or(0);
+        }
+    }
+
+    /// Whether a side that sends all the time can still send what it has not sent yet.
+    fn still_comes(&self, side: usize, now: u64) -> bool {
+        let (from, to) = self.runs[side];
+        let known = if side == Channel::Mic.index() { MIC_IS_THERE } else { ALWAYS_SENDS };
+        to - from >= known && now.saturating_sub(to) <= MOST_LATE
     }
 
     /// The recorder runs at this moment (time awake). `now` is the frame that is now at a moment, by all that came before.
     pub fn look(&mut self, awake_ns: u64, now: impl Fn(u64) -> u64) {
-        let last = self.looked_ns.unwrap_or(awake_ns);
-        self.looked_ns = Some(awake_ns.max(last));
+        let looked = self.looked_ns.unwrap_or(awake_ns);
+        self.looked_ns = Some(awake_ns.max(looked));
+        // The last sign of life: the microphone's sound, and where it does not come any more, the look before.
+        let last = if self.still_comes(Channel::Mic.index(), now(awake_ns)) { self.mic_came_ns } else { looked };
         if awake_ns.saturating_sub(last) > HELD_UP_NS {
             // Held up once more before all has come: what was sure the first time still is, and no more.
             let waits = self.held_up.filter(|held| last < held.until_ns && last < held.since_ns + COMES_AT_LAST_NS);
@@ -81,9 +98,8 @@ impl QuietSides {
 
     /// Up to which frame this side was quiet for sure if nothing of it has come, when `now` is the frame that is now.
     pub fn quiet_to(&self, side: usize, now: u64, awake_ns: u64) -> u64 {
-        let (from, to) = self.runs[side];
-        if to - from >= ALWAYS_SENDS && now.saturating_sub(to) <= MOST_LATE {
-            return to;
+        if self.still_comes(side, now) {
+            return self.runs[side].1;
         }
         match self.held_up {
             Some(held) if awake_ns < held.until_ns => held.sure,
