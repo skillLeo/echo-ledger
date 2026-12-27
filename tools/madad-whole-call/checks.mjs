@@ -252,7 +252,6 @@ export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
   };
 }
 
-/** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 /**
  * The clips that are no part of a line that a break cut. Of such a line the piece that stood there is asked for, and what is said behind it,
  * which is something new for the relay: each of the two once, and with its own length. (A long call says its lines again and again: a clip is
@@ -270,6 +269,7 @@ export function withoutPieces(clips, pieces, lines) {
   });
 }
 
+/** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);

@@ -1054,6 +1054,25 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
             }
         }
     }
+    // "It is" and "it's" are the same words.
+    for (one, two) in [
+        ("It is not included.", "It's not included."),
+        ("The price is fixed and we are not late.", "The price is fixed and we're not late."),
+        ("I am not sure.", "I'm not sure."),
+        ("We will not pay, and it is not included, and it is free.", "We'll not pay, and it's not included, and it is free."),
+    ] {
+        for (one, two) in [(one, two), (two, one)] {
+            let rows = short(&settle("en", one, two, ""));
+            let nots: Vec<&String> = rows.iter().filter(|row| row.contains("not")).collect();
+            assert!(!nots.is_empty() && nots.iter().all(|row| row.starts_with("clear")), "{one} / {two}: {rows:?}");
+        }
+    }
+    for (one, two) in [("It is not included.", "It's included."), ("It is not included.", "He's not included, it is.")] {
+        for (one, two) in [(one, two), (two, one)] {
+            let rows = short(&settle("en", one, two, ""));
+            assert!(rows.iter().any(|row| row.starts_with("checking")), "{one} / {two}: {rows:?}");
+        }
+    }
     // Two different "not" of one line: each ear has one of them, and they are not one that both have heard. One is an Arabic or Urdu word in a
     // line that is read as English, or a word that may hold one.
     for (lang, one, two) in [

@@ -97,6 +97,15 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     both_ears(job, ear2, &pair, heard, names)
 }
 
+/// "It's" for "it is", "we're", "I'm", "we'll", "they've": one word with the beginning of the first of two and the end of the second. As they
+/// stand from a "not" on: `after` it, or before it and then backwards.
+fn is_short_for(short: &[&str], long: &[&str], after: bool) -> bool {
+    let ([short], [one, two]) = (short, long) else { return false };
+    let (first, second) = if after { (one, two) } else { (two, one) };
+    let end = short.strip_prefix(first).and_then(|rest| rest.strip_prefix('\''));
+    end.is_some_and(|end| !end.is_empty() && second.ends_with(end))
+}
+
 /// "Or" and "and not": the shared rules know it as a "not" only behind a comma.
 const NOR: &str = "ولا";
 
@@ -517,7 +526,7 @@ impl Pair<'_> {
             let is_one_word = one.len() < 2 && two.len() < 2;
             let holds = || self.holds(one, two, (&self.one, here), &second, after) && self.holds(two, one, (&self.two, there), &first, after);
             let is_free = || !one.iter().any(|word| is_other(word, &self.two)) && !two.iter().any(|word| is_other(word, &self.one));
-            a == b && (one == two || (is_free() && (letters(one, after) == letters(two, after) || (is_one_word && (first == second || holds())))))
+            a == b && (one == two || is_short_for(one, two, after) || is_short_for(two, one, after) || (is_free() && (letters(one, after) == letters(two, after) || (is_one_word && (first == second || holds())))))
         });
         fits && sides.iter().any(|((one, _), (two, _))| one.is_empty() && two.is_empty())
     }
