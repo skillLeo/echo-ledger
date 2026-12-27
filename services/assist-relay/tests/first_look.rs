@@ -284,7 +284,7 @@ fn price(n: u32, riyals: u32) -> Line {
 
 /// The answer for a line with one number: it is the whole value of this topic.
 fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}], "includes": [], "new_topics": [],
+    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [], "new_topics": [],
            "asks_me": false, "answer_from": "none"})
 }
 
@@ -306,7 +306,7 @@ fn look_of(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Cos
 /// Both kinds of question are on, and there is money for more than a test asks. What happens without that stands in the last
 /// part of this file.
 fn wide_open() -> Door {
-    door(Money::of(1_000), json!({"timeout_ms": 3_500, "most_asks": 5_000, "most_cents": 1_000}))
+    door(Money::of(1_000), json!({"timeout_ms": 5_000, "most_asks": 5_000, "most_cents": 1_000}))
 }
 
 fn door(money: Money, limits: Value) -> Door {
@@ -552,7 +552,7 @@ fn by_hand(id: &str, call: &Value) -> Value {
     let (price, number, percent) = (of_kind(&["amount"]), of_kind(&["number"]), of_kind(&["percent"]));
     let money = if price.is_empty() { number.clone() } else { price };
     let share = if percent.is_empty() { number } else { percent };
-    let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "covers": []});
+    let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "better": "unknown", "covers": []});
     let each = |facts: &[Value], topic: &str, is: &str| facts.iter().map(|f| entry(f, topic, is)).collect::<Vec<_>>();
     let (act, facts, asks_me, from) = match id {
         "them-5" => {
@@ -572,7 +572,7 @@ fn by_hand(id: &str, call: &Value) -> Value {
         "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
         _ => ("statement", Vec::new(), false, "none"),
     };
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
 }
 
 struct Story {
@@ -871,7 +871,7 @@ async fn four_at_once_and_the_wait_for_a_place_counts() {
     }
     assert_eq!((claude.inside.most_at_once.load(Ordering::SeqCst), AT_ONCE), (4, 4));
 
-    claude.takes(2_000);
+    claude.takes(3_000);
     let begin = Instant::now();
     for n in 7..=11 {
         call.say(&price(n, 4_000 + n));
@@ -879,13 +879,13 @@ async fn four_at_once_and_the_wait_for_a_place_counts() {
     for _ in 7..=10 {
         assert_eq!(call.next().await.0, None);
     }
-    assert_eq!(call.next().await.0, Some(WhyNot::Late), "two times 2 seconds is not");
+    assert_eq!(call.next().await.0, Some(WhyNot::Late), "two times 3 seconds is not");
     assert!((IN_TIME..IN_TIME + Duration::from_millis(300)).contains(&begin.elapsed()), "{:?}", begin.elapsed());
     claude.is_left_alone().await;
-    assert_eq!(call.purse.lines().last().map(|line| (line.how, line.first_ms, line.total_ms < 1_000)), Some(("estimated", None, false)), "it was sent after 2 seconds");
+    assert_eq!(call.purse.lines().last().map(|line| (line.how, line.first_ms, line.total_ms < 1_000)), Some(("estimated", None, false)), "it was sent after 3 seconds");
 }
 
-/// Real answers take 1.1 to 2.9 seconds. The line goes on after 1.2, and what comes until 3.5 still counts.
+/// Half of the real answers take more than 2.3 seconds. The line goes on after 1.2, and what comes until 5 still counts.
 #[tokio::test]
 async fn a_slow_answer_still_counts() {
     let runs = [1_300, 2_400].map(|ms| async move {
@@ -907,8 +907,8 @@ async fn a_slow_answer_still_counts() {
 
 /// The clock jumps here, so a busy computer changes nothing: the answer is there, and the call looks at it at this moment.
 #[tokio::test]
-async fn the_last_moment_is_three_and_a_half_seconds() {
-    for (ms, why_not) in [(3_400, None), (3_600, Some(WhyNot::Late))] {
+async fn the_last_moment_is_five_seconds() {
+    for (ms, why_not) in [(4_900, None), (5_100, Some(WhyNot::Late))] {
         let claude = Claude::start(|_| total_of("t-website")).await;
         let mut call = Call::new(&claude);
         claude.takes(300);

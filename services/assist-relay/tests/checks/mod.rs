@@ -183,7 +183,7 @@ pub async fn listen(app: axum::Router) -> String {
 /// What the server says of the switches: the first look is on, with room and money.
 pub fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 3_500, "most_asks": 1_000, "most_cents": 320}}})
+           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 5_000, "most_asks": 1_000, "most_cents": 320}}})
 }
 
 impl World {
@@ -360,7 +360,7 @@ pub fn price(n: u32, riyals: u32, state: &str, rev: u32) -> Value {
 }
 
 pub fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}], "includes": [], "new_topics": [],
+    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [], "new_topics": [],
            "asks_me": false, "answer_from": "none"})
 }
 

@@ -458,7 +458,10 @@ impl Checks {
             let seen = &mut self.known.lines[at];
             let is_late = matches!(seen.look, Looked::Slow);
             seen.look = match fitting {
-                Some(fitting) => Looked::Fits(fitting),
+                Some(fitting) => {
+                    seen.bytes += fitting.bytes();
+                    Looked::Fits(Box::new(fitting))
+                }
                 // What the line said without a model does not hang on the answer.
                 None if is_late => Looked::Late,
                 None => Looked::Lies,
@@ -671,7 +674,8 @@ impl Checks {
         let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        let is_newer = later.any(is_newer);
+        // Our yes names the same number once more, and that is no newer one.
+        let is_newer = later.any(|later| (is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding)) || quiet::goes_back(later));
         let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)

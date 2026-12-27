@@ -13,7 +13,7 @@ use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
 use crate::known::{Known, Named};
 use crate::line::Seen;
-use crate::look::{Act, Answer, Is, Looked, Use};
+use crate::look::{Act, Answer, Is, Looked, Pointed, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
 use crate::quiet;
 use crate::said::{self, Counted};
@@ -57,7 +57,9 @@ impl<'a> Price<'a> {
     fn new(case: &'a Case<'a>, number: &'a Counted<'a>) -> Self {
         let mut topics = vec![number.topic];
         topics.extend(number.covers.iter().copied().filter(|topic| topic.id != number.topic.id));
-        let deals = topics.iter().filter_map(|topic| Some((*topic, case.known.deal(topic, case.at)?))).filter(|(_, deal)| value::of(&deal.value).is_some());
+        // "Three visits a week, and the windows, all for 3,200": the money pays for the visits, but three is no part of its sum.
+        let is_paid_by_it = |topic: &&&Topic| topic.id == number.topic.id || !matches!(topic.kind, TopicKind::Quantity | TopicKind::Date);
+        let deals = topics.iter().filter(is_paid_by_it).filter_map(|topic| Some((*topic, case.known.deal(topic, case.at)?))).filter(|(_, deal)| value::of(&deal.value).is_some());
         Price { case, number, deals: deals.collect(), topics }
     }
 
@@ -84,7 +86,9 @@ impl<'a> Price<'a> {
 
     /// Whether this change is good for our user. `None`: nobody knows whose good it is.
     fn is_good(&self, stands: Stands) -> Option<bool> {
-        is_good(self.case.known, self.number.topic, stands)
+        // Sooner money, sooner work: only the first look can say whose good it is, and all it can do is keep the card away.
+        let is_read = || self.case.seen.answer()?.facts.iter().find(|pointed| pointed.fact == self.number.fact)?.is_better.then_some(true);
+        is_good(self.case.known, self.number.topic, stands).or_else(is_read)
     }
 
     fn check(&self, act: Act, found: &mut Found) {
@@ -143,7 +147,7 @@ impl<'a> Price<'a> {
             return false;
         }
         // The first look may take somebody else's price for this one. "You told me last time" is about ours.
-        if found.stays_quiet("somebody_elses_price", !is_ours && quiet::is_elsewhere(seen) && !seen.holds(List::Agreed)) {
+        if found.stays_quiet("somebody_elses_price", !is_ours && self.is_somebody_elses(act) && !seen.holds(List::Agreed)) {
             return false;
         }
         let is_more = stands == Stands::More;
@@ -211,6 +215,17 @@ impl<'a> Price<'a> {
         all.is_some_and(|all| is_it(&all))
     }
 
+    /// "Another agency takes 4,000", "another agency came to us, 4,000 for the website, what do you say?". In "the market is slow, can't you give it to us for
+    /// 9,000?" they ask our user for it, and the word stands in another part of the sentence.
+    fn is_somebody_elses(&self, act: Act) -> bool {
+        let seen = self.case.seen;
+        let clause = seen.clause(&seen.places[self.number.fact]);
+        let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
+        let asks_for_it = || words::places(&[List::AsksFor, List::AsksFirst], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
+        let is_asked_of_us = || act == Act::Offer && asks_for_it() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
+        quiet::is_elsewhere(seen) && (!is_asked_of_us() || is_here())
+    }
+
     // ---- check 2
 
     /// `true`: they moved on to a value that needs no card.
@@ -224,7 +239,10 @@ impl<'a> Price<'a> {
         let has_card = open.is_some();
         let earlier = self.earlier(found);
         let Some((before, proof)) = open.or_else(|| earlier.as_ref().map(|earlier| (earlier.value.clone(), earlier.proof.clone()))) else { return false };
-        let Some(stands) = value::stands(known, &before, &self.number.value) else {
+        // "A box is 35", "so the two boxes are 65": the price of one and the price of several.
+        let is_of_one = |value: &Worth| value.per.as_deref() == Some(said::PIECE);
+        let is_one_and_several = is_of_one(&before) != is_of_one(&self.number.value);
+        let Some(stands) = value::stands(known, &before, &self.number.value).filter(|_| !is_one_and_several) else {
             found.kept_quiet.push("not_to_be_compared");
             return false;
         };
@@ -236,7 +254,14 @@ impl<'a> Price<'a> {
             return true;
         }
         let is_good = self.is_good(stands);
-        if found.stays_quiet("maybe_bargaining", is_good.is_none() && matches!(act, Act::Offer | Act::Question | Act::Condition)) {
+        // About money people bargain. Another day, time or count comes without a word, and that is what our user has to see.
+        let is_money = matches!(self.number.topic.kind, TopicKind::Price | TopicKind::Payment);
+        if found.stays_quiet("maybe_bargaining", is_good.is_none() && (matches!(act, Act::Question | Act::Condition) || (act == Act::Offer && is_money))) {
+            return false;
+        }
+        // "It can be on the 18th." · "The 20th works too.": they look for a day together, and nobody has fixed one yet.
+        let only_offered = |at: usize| known.lines[at].act().is_some_and(|(act, _)| act == Act::Offer);
+        if found.stays_quiet("this_or_that", self.number.value.kind == "date" && act == Act::Offer && only_offered(from)) {
             return false;
         }
         if found.stays_quiet("corrects_himself", !has_card && earlier.is_some_and(|earlier| self.is_corrected(earlier.at))) {
@@ -276,10 +301,14 @@ impl<'a> Price<'a> {
         None
     }
 
-    /// The same person says it again within two lines, and our side said nothing about it in between.
+    /// The same person says it again within two lines, and our side did not speak in between, or it sounds like a correction.
     fn is_corrected(&self, from: usize) -> bool {
         let lines = &self.case.known.lines;
-        let is_about_it = |seen: &Seen| seen.line.side == Side::Me && (seen.said.iter().any(|said| said.topic.id == self.number.topic.id) || is_unread(seen));
+        // "Fifteen, all confirmed." · "Great." · "So all twenty of them": nobody corrects anything there. "Sorry, twenty" does.
+        let now = self.case.seen;
+        let number = now.places[self.number.fact].start;
+        let sounds_like_it = words::places(&[List::TakesBack, List::No], &now.words, now.lang).any(|at| now.begins_a_part(at.start) && at.end <= number && now.sentence_of(number).is_some_and(|sentence| sentence.words.contains(&at.start)));
+        let is_about_it = |seen: &Seen| seen.line.side == Side::Me && seen.is_spoken() && (!sounds_like_it || seen.said.iter().any(|said| said.topic.id == self.number.topic.id) || is_unread(seen));
         lines[from + 1..=self.case.at].iter().filter(|seen| seen.is_spoken()).count() <= CORRECTED_WITHIN && !lines[from + 1..self.case.at].iter().any(is_about_it)
     }
 }
@@ -410,11 +439,24 @@ fn own_price(case: &Case, part: &Topic) -> Option<(Option<Worth>, Proofs)> {
 fn is_price_open(case: &Case, answer: &Answer, prices: &[Price]) -> bool {
     let has_deal = |id: &String| case.known.topic(id).is_some_and(|topic| case.known.deal(topic, case.at).is_some());
     let counts = |fact: usize, is: Is| is == Is::Total || prices.iter().any(|price| price.number.fact == fact);
-    let mut whole = answer.facts.iter().filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
+    // "Three visits a week" is no price.
+    let is_a_price = |pointed: &&Pointed| pointed.topic.as_ref().and_then(|id| case.known.topic(id)).is_none_or(|topic| !matches!(topic.kind, TopicKind::Quantity | TopicKind::Date));
+    let mut whole = answer.facts.iter().filter(is_a_price).filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
     whole.any(|pointed| match prices.iter().find(|price| price.number.fact == pointed.fact) {
         Some(price) => !price.deals.is_empty() && price.stands() != Some(Stands::Same),
-        None => pointed.topic.iter().chain(&pointed.covers).any(has_deal),
+        None => pointed.topic.iter().chain(&pointed.covers).any(has_deal) && !says_the_deal(case, pointed),
     })
+}
+
+/// "You didn't write that the books are in it. Our package is 4,200 with the books": whatever kept this number back, it is the agreed
+/// one, so the price is no news. Not when it is in doubt, denied or refused.
+fn says_the_deal(case: &Case, pointed: &Pointed) -> bool {
+    let (known, seen) = (case.known, case.seen);
+    let fact = &seen.line.facts[pointed.fact];
+    let is_plain = fact.state == State::Clear && !said::unclear(fact).into_iter().any(|(_, holds)| holds) && !seen.denied().contains(&pointed.fact) && said::refused(known, case.at, pointed.fact).is_none();
+    let Some(topic) = pointed.topic.as_ref().and_then(|id| known.topic(id)).filter(|_| is_plain) else { return false };
+    let said = said::stands_for(known, case.at, pointed.fact, topic);
+    known.deal(topic, case.at).zip(said).is_some_and(|(deal, said)| value::stands(known, &known.in_code(&deal.value), &said) == Some(Stands::Same))
 }
 
 /// Our side has put it inside a price itself in this call, or perhaps did in a line that nobody has read.

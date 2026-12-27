@@ -104,8 +104,8 @@ fn knows(asked: &Value) -> Value {
     let text = asked["line"]["text"].as_str().expect("a text");
     let said = CONTEXTS.into_iter().filter_map(scene).flat_map(|scene| scene.said).find(|said| said.text == text).expect("a line of a scene");
     let facts = asked["line"]["facts"].as_array().cloned().unwrap_or_default();
-    let is_said = |fact: &Value| json!({"f": fact["f"], "topic": said.topic, "is": "total", "use": "now", "covers": said.covers});
-    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts.iter().map(is_said).collect::<Vec<_>>(), "includes": [],
+    let is_said = |fact: &Value| json!({"f": fact["f"], "topic": said.topic, "is": "total", "use": "now", "better": "unknown", "covers": said.covers});
+    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts.iter().map(is_said).collect::<Vec<_>>(), "includes": [], "open": [],
            "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 

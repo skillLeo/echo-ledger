@@ -1276,7 +1276,7 @@ mod tests {
         let (step, out) = checks.checks.line(&serde_json::from_value(price(n, riyals)).expect("a line"));
         checks.take(out);
         let Step::Look(id) = step else { panic!("a price is asked about") };
-        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}], "includes": [],
+        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [],
                           "new_topics": [], "asks_me": false, "answer_from": "none"});
         let out = checks.checks.look(&id, madad_checks::Look::new(look));
         checks.take(out);
