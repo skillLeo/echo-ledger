@@ -272,11 +272,13 @@ return [
         'models' => [
             'gpt-6-luna' => ['company' => 'openai', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => false],
         ],
-        // So long a line waits for the model from its end, in the relay and in the app: 3000 at the most. And the most US cents of
-        // one call. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12. One of claude-sonnet-5-6
-        // costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half of what a call may
-        // cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a line keeps the
-        // translation of the engine that hears.
+        // So long a line waits for the model, in the relay and in the app: 3000 at the most. The app counts from the last word, and
+        // the engine that hears calls a line finished about 0.9 s after it. Of 1,780 answers of gpt-6-luna nearly all came within
+        // 2000, of 1,097 of claude-sonnet-5-6 only 55 of 100, and within 3000 then 94 (27 December 2026).
+        // And the most US cents of one call. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
+        // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
+        // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
+        // line keeps the translation of the engine that hears.
         'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
         // A file with another question than the relay's own one, to try a text without building anything. Its shape is that of
         // services/madad-translate/data/every_line_question.json.

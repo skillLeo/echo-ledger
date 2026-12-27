@@ -1283,7 +1283,8 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
   price in `config/assist.php`.
 - `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
-  the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays.
+  the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
+  that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
   about 110, and both are part of what the call may cost all together. A number that is none, or out of its range, shuts the model.
 - `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text without building anything:

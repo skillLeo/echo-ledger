@@ -1269,7 +1269,7 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
 **Every line.** The server may name a model that translates each finished line, and not only a doubtful one: `every_line` in `asks`
 (docs/MADAD_API.md, "Every line"). That is a model of OpenAI or of Anthropic, and a model of another company is asked nothing until its
 way is built (`src/hearing/every_line.rs`). `ready` and `ticket` name the right `every_line` to the app, with `every_line_ms`: so long the
-server lets a line wait, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when
+server lets a line wait, from its last word, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when
 nothing better comes in time.
 
 - The question is ours (services/madad-translate/data/every_line_question.json), or the `question` that the server names in `asks`.
