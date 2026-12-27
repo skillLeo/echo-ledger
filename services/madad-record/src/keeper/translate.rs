@@ -12,7 +12,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts::{self, InTranslation};
-use crate::input::{OwnTranslation, Relay, Translated};
+use crate::input::{NotTranslated, OwnTranslation, Relay, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -20,6 +20,8 @@ use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoub
 const MOST_UNITS: usize = 4000;
 /// A model that has not answered after this time will not do it any more.
 const ANSWER_MS: u64 = 6000;
+/// The same for the model that translates every line, when it is asked for words that have changed: the relay gives it 2 s.
+const EVERY_MS: u64 = 2500;
 
 /// Asks about a translation: the line, what ear 1 wrote when this one is a model's, the translation, from and to which language,
 /// the names.
@@ -61,9 +63,32 @@ impl Trust {
     }
 }
 
+/// How far the model that translates every line is with these words.
+#[derive(Default, PartialEq, Eq)]
+enum Every {
+    #[default]
+    Not,
+    Asked,
+    /// Its answer, until the line is settled, or until ear 1's whole translation can be held against it.
+    Said(String),
+    /// Its text stands there, or nothing came of it.
+    Over,
+}
+
+/// What its answer is worth.
+enum Worth {
+    Take,
+    /// It is right, but ear 1 was not finished and began in another way.
+    Wait,
+    Refuse,
+}
+
 /// What is still open about the translation of one line.
 #[derive(Default)]
 pub struct Translating {
+    every: Every,
+    /// It was asked although nothing was wrong with what ear 1 wrote, and that is held back so long.
+    is_extra: bool,
     /// Ear 1's own live translation, to compare a model's text with.
     live: Option<String>,
     /// The same when it is whole, and about the words the line has now.
@@ -134,6 +159,16 @@ impl Translating {
     /// Another text has to be translated: what was tried for the old one says nothing about it.
     fn start_again(&mut self) {
         (self.first, self.answered, self.answered_by, self.own, self.keep, self.is_last, self.was_marked) = (None, None, None, None, Vec::new(), false, false);
+        self.forget_every();
+    }
+
+    fn forget_every(&mut self) {
+        (self.every, self.is_extra) = (Every::Not, false);
+    }
+
+    /// What ear 1 wrote is not called finished yet.
+    fn is_held(&self) -> bool {
+        self.is_extra && matches!(self.every, Every::Asked | Every::Said(_))
     }
 
     /// Whose answer this is. The relay says it; one that does not yet gives the same words twice only when the same engine wrote
@@ -501,9 +536,16 @@ impl Keeper {
             return Translating::default();
         }
         let live_one = (!live.is_empty()).then(|| live.to_string());
-        let mut translating = Translating { live: live_one, own: whole.clone(), until: Some(ended_at + limit::TRANSLATED), ..Translating::default() };
+        let is_extra = self.asks_for_every(line, &before.lang);
+        let mut translating = Translating { live: live_one, own: whole.clone(), until: Some(ended_at + limit::TRANSLATED), is_extra, ..Translating::default() };
         // The readers were told that this much of it does not change any more.
         let stable = at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default();
+        if is_extra {
+            let text = whole.as_deref().filter(|text| text.starts_with(stable)).unwrap_or(live);
+            let fit = self.compare(line, text, &before.lang, None);
+            Self::write_translation(line, &[], text, fit, TranslationState::Moving, false);
+            return translating;
+        }
         let ready = self.ready(line, &before.lang).map(|text| {
             // Ear 1 may have written the same "yes" in another word. What was read of it stays then.
             let is_right = || self.compare(line, live, &before.lang, None).is_right();
@@ -531,7 +573,7 @@ impl Keeper {
     pub(super) fn ask_for_translation(&mut self, i: usize) {
         let entry = &self.lines[i];
         let (Some(work), Some(translation)) = (&entry.work, &entry.line.translation) else { return };
-        let is_wrong = work.translating.first.is_some();
+        let is_wrong = work.translating.first.is_some() || work.translating.is_extra;
         let is_nothing_there = translation.text.is_empty() && work.translating.ready.is_none();
         if translation.state == TranslationState::Moving && (is_wrong || is_nothing_there) {
             let text = entry.line.shown.text.clone();
@@ -552,7 +594,17 @@ impl Keeper {
         }
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last };
+        let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
+        let until = match every_line {
+            true if translating.is_extra => translating.until.unwrap_or(until),
+            true => self.now.steady_ms + EVERY_MS,
+            false => until,
+        };
+        if every_line {
+            translating.every = Every::Asked;
+            self.counts.every_line.asked += 1;
+        }
         translating.asked = Some((job.clone(), until));
         self.hand_out(Job::Translate(job));
         true
@@ -569,7 +621,33 @@ impl Keeper {
     pub(super) fn translate_settled(&mut self, i: usize, line: &mut Line, changed: bool) {
         let Some(before) = line.translation.clone() else { return };
         let plain = Entry::plain_line(line, &[]);
+        let mut every = None;
+        if !changed && let Some((text, worth)) = self.every_worth(i, &plain, &before.lang) {
+            every = matches!(worth, Worth::Take).then_some(text);
+            if matches!(worth, Worth::Refuse) {
+                // Ear 1's own one is looked at instead, as if nobody had been asked.
+                self.refuse_every(i);
+                if let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) {
+                    translating.is_extra = false;
+                    translating.ready = translating.own.clone().map(|own| (own, Translator::Ear1));
+                }
+            }
+        }
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
+        if let Some(text) = every {
+            (translating.every, translating.is_extra) = (Every::Over, false);
+            self.counts.every_line.taken += 1;
+            // It was held against everything already, so nobody else has to be asked: it counts like a second one.
+            self.offer(i, line, &[], &text, Translator::Second);
+            return;
+        }
+        if !changed && translating.is_held() {
+            let stable = at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default();
+            let text = translating.own.clone().filter(|own| own.starts_with(stable)).unwrap_or_else(|| before.text.clone());
+            let fit = self.compare(&plain, &text, &before.lang, None);
+            Self::write_translation(line, &[], &text, fit, TranslationState::Moving, false);
+            return;
+        }
         let ready = translating.ready.take();
         if changed {
             let ended_at = self.ended(i);
@@ -603,6 +681,9 @@ impl Keeper {
     pub(super) fn ask_after_settled(&mut self, i: usize, changed: bool) {
         let entry = &self.lines[i];
         let Some(translation) = entry.line.translation.as_ref().filter(|translation| translation.state == TranslationState::Moving) else { return };
+        if entry.work.as_ref().is_some_and(|work| work.translating.is_held()) {
+            return;
+        }
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let is_wrong = entry.work.as_ref().is_some_and(|work| work.translating.first.is_some());
         if changed || is_wrong || !self.compare(&plain, &translation.text, &translation.lang, None).is_right() {
@@ -698,7 +779,8 @@ impl Keeper {
         if own.part && self.relay == Relay::On {
             // A part never stands there as the whole translation. The line is finished, so somebody translates all of it.
             let entry = &self.lines[i];
-            if entry.line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {
+            let is_held = entry.work.as_ref().is_some_and(|work| work.translating.is_held());
+            if !is_held && entry.line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {
                 self.ask_model(i, Entry::plain_line(&entry.line, &entry.asked).shown.text);
             }
             return;
@@ -708,6 +790,10 @@ impl Keeper {
 
     /// The answer of a model came.
     pub(super) fn translation(&mut self, translated: &Translated) {
+        if translated.every_line {
+            self.every_answer(translated);
+            return;
+        }
         let whose = self.by_id.get(&translated.line_id).and_then(|&i| {
             let by = match &self.lines[i].work {
                 Some(work) => work.translating.whose(translated),
@@ -728,10 +814,21 @@ impl Keeper {
     }
 
     /// Nobody translates this line: what waits for it ends now, and not at its limit.
-    pub(super) fn not_translated(&mut self, line_id: &str) {
+    pub(super) fn not_translated(&mut self, said: &NotTranslated) {
+        if said.every_line {
+            match self.asked_every(&said.line_id, said.made_from.as_deref().unwrap_or_default()) {
+                Some(i) => {
+                    self.counts.every_line.nobody += 1;
+                    self.end_every(i);
+                }
+                None => self.counts.late += 1,
+            }
+            return;
+        }
         let now = self.now.steady_ms;
-        let work = self.by_id.get(line_id).copied().and_then(|i| self.lines[i].work.as_mut());
-        let Some(translating) = work.map(|work| &mut work.translating).filter(|translating| translating.asked.is_some()) else {
+        let work = self.by_id.get(&said.line_id).copied().and_then(|i| self.lines[i].work.as_mut());
+        let is_asked = |translating: &&mut Translating| translating.asked.as_ref().is_some_and(|(job, _)| !job.every_line);
+        let Some(translating) = work.map(|work| &mut work.translating).filter(is_asked) else {
             self.counts.late += 1;
             return;
         };
@@ -740,6 +837,159 @@ impl Keeper {
         translating.until = translating.until.map(|until| until.min(now));
         if let Some(pending) = &mut translating.pending {
             pending.until = now;
+        }
+    }
+
+    // ---- the model that translates every line
+
+    /// Whether it is asked for this line although nobody has found a mistake. Nobody has to be asked for a "yes".
+    fn asks_for_every(&self, line: &Line, to: &str) -> bool {
+        self.every_line && self.relay == Relay::On && !line.echo && !line.shown.text.is_empty() && self.ready(line, to).is_none()
+    }
+
+    /// The line for which it was asked with these words, while nothing has come.
+    fn asked_every(&self, line_id: &str, made_from: &str) -> Option<usize> {
+        let i = *self.by_id.get(line_id)?;
+        let (job, _) = self.lines[i].work.as_ref()?.translating.asked.as_ref()?;
+        (job.every_line && job.text == tidy(made_from)).then_some(i)
+    }
+
+    /// Its answer. One for older words, or a second one, finds no question any more.
+    fn every_answer(&mut self, said: &Translated) {
+        let Some(i) = self.asked_every(&said.line_id, &said.made_from) else {
+            self.counts.late += 1;
+            return;
+        };
+        let (text, made_from) = (tidy(&said.text), tidy(&said.made_from));
+        let entry = &self.lines[i];
+        let to = entry.line.translation.as_ref().map_or("", |translation| &translation.lang);
+        let is_half = || madad_translate::is_half(&made_from, &text, &self.lang_of(&entry.line), to);
+        if text.is_empty() || units(&text) > MOST_UNITS || is_half() || madad_translate::every_line::is_off_style(&text, to, &self.names) {
+            self.refuse_every(i);
+            self.end_every(i);
+            return;
+        }
+        let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
+        if translating.is_extra {
+            (translating.asked, translating.every) = (None, Every::Said(text));
+            self.look_at_every(i);
+            return;
+        }
+        // These words have changed since ear 1 wrote its translation: this is the first try for them, like any other.
+        translating.every = Every::Over;
+        self.finished_translation(i, &text, &made_from, Translator::Model);
+        let translating = self.lines[i].work.as_mut().map(|work| &mut work.translating);
+        let is_refused = translating.as_ref().is_some_and(|now| now.first.is_some());
+        self.counts.every_line.refused += u64::from(is_refused);
+        self.counts.every_line.taken += u64::from(!is_refused);
+        if let Some(translating) = translating.filter(|now| now.answered.is_some()) {
+            translating.answered_by.clone_from(&said.by);
+        }
+    }
+
+    /// Its text while it waits, and whether it may stand there. Alone it has to be right in everything, and beside ear 1's own one nothing in it
+    /// may be wrong for sure. When both look right and share only a few words, it is taken: of 600 lines of invented calls that were 12, and
+    /// in none of them ear 1 had the better one (tests/hard_lines.rs has some of them).
+    fn every_worth(&self, i: usize, plain: &Line, to: &str) -> Option<(String, Worth)> {
+        let translating = &self.lines[i].work.as_ref()?.translating;
+        let Every::Said(text) = &translating.every else { return None };
+        let beside = self.compare(plain, text, to, translating.live_for(Translator::Model));
+        let worth = if !self.compare(plain, text, to, None).is_right() {
+            Worth::Refuse
+        } else if beside.is_right() {
+            Worth::Take
+        } else if beside.words != Words::Unproven {
+            Worth::Refuse
+        } else {
+            // Beside half of ear 1's text nobody can say how much they share.
+            if translating.own.is_some() { Worth::Take } else { Worth::Wait }
+        };
+        Some((text.clone(), worth))
+    }
+
+    fn look_at_every(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        let Some(to) = entry.line.translation.as_ref().map(|translation| translation.lang.clone()) else { return };
+        match self.every_worth(i, &plain, &to) {
+            Some((_, Worth::Refuse)) => {
+                self.refuse_every(i);
+                self.end_every(i);
+            }
+            // Before the line is settled nothing in it moves.
+            Some((text, Worth::Take)) if self.lines[i].phase == Phase::Settled => {
+                if let Some(work) = &mut self.lines[i].work {
+                    (work.translating.every, work.translating.is_extra) = (Every::Over, false);
+                }
+                self.counts.every_line.taken += 1;
+                self.take_translation(i, &text, Translator::Second, plain.shown.text);
+            }
+            _ => {}
+        }
+    }
+
+    /// Our own check says no.
+    fn refuse_every(&mut self, i: usize) {
+        self.counts.every_line.refused += 1;
+        if let Some(work) = &mut self.lines[i].work {
+            work.translating.every = Every::Over;
+        }
+    }
+
+    /// Ear 1's whole translation came while the model is at work. It is shown, but nobody is told that it stays.
+    fn hold_own(&mut self, i: usize, text: &str) {
+        self.look_at_every(i);
+        let entry = &self.lines[i];
+        let is_held = entry.work.as_ref().is_some_and(|work| work.translating.is_held());
+        let Some(before) = entry.line.translation.as_ref().filter(|_| is_held && entry.phase == Phase::Settled) else { return };
+        if before.text == text || !text.starts_with(at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default()) {
+            return;
+        }
+        let (mut line, asked) = (entry.line.clone(), entry.asked.clone());
+        let fit = self.compare(&Entry::plain_line(&line, &asked), text, &before.lang, None);
+        self.lines[i].plain = Self::write_translation(&mut line, &asked, text, fit, TranslationState::Moving, false);
+        self.send_line(i, "line.translation", line, About::default());
+    }
+
+    /// Nobody waits for it any more: the relay is away, or the call is over. An answer that waits for its line to settle has come.
+    pub(super) fn leave_every(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let is_there = |now: &Translating| entry.phase == Phase::Final && matches!(now.every, Every::Said(_));
+        if entry.work.as_ref().is_some_and(|work| work.translating.is_held() && !is_there(&work.translating)) {
+            self.counts.every_line.nobody += 1;
+            self.end_every(i);
+        }
+    }
+
+    /// Nothing comes of it, or nothing that may stand there. From here on all goes as it does without it.
+    fn end_every(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        let (is_final, to) = (entry.phase == Phase::Final, entry.line.translation.as_ref().map(|translation| translation.lang.clone()));
+        let (Some(to), Some(translating)) = (to, self.lines[i].work.as_mut().map(|work| &mut work.translating)) else { return };
+        let asked = translating.asked.take_if(|(job, _)| job.every_line);
+        let said = std::mem::replace(&mut translating.every, Every::Over);
+        if !std::mem::take(&mut translating.is_extra) {
+            let pending = translating.pending.as_ref().map(|pending| pending.made_from.as_str());
+            let words = asked.map(|(job, _)| job.text).filter(|text| *text == plain.shown.text || pending == Some(text.as_str()));
+            if let Some(words) = words {
+                self.ask_model(i, words);
+            }
+            return;
+        }
+        match (translating.own.clone(), said) {
+            (Some(own), _) if is_final => self.wait_for_settled(i, &plain, own, Translator::Ear1),
+            (Some(own), _) => self.take_translation(i, &own, Translator::Ear1, plain.shown.text),
+            // Only what ear 1 began to write says something else, and it never finished: a second engine has to say who is right.
+            (None, Every::Said(text)) => {
+                let fit = self.compare_new(i, &plain, &text, &to, Translator::Model);
+                if let Some(work) = &mut self.lines[i].work {
+                    work.translating.miss(&text, &plain.shown.text, Translator::Model, &fit);
+                }
+                self.ask_model(i, plain.shown.text);
+            }
+            (None, _) if is_final => self.ask_for_translation(i),
+            (None, _) => self.ask_after_settled(i, false),
         }
     }
 
@@ -774,8 +1024,12 @@ impl Keeper {
             return;
         }
         let ended_at = self.ended(i);
-        self.lines[i].work_from(ended_at);
+        let is_held = self.lines[i].work_from(ended_at).translating.is_held();
         self.job_done(i, &text, &made_from, by);
+        if by == Translator::Ear1 && is_held {
+            self.hold_own(i, &text);
+            return;
+        }
         if self.lines[i].phase == Phase::Final {
             self.wait_for_settled(i, &plain, text, by);
         } else {
@@ -834,6 +1088,12 @@ impl Keeper {
             return;
         }
         let is_over = work.translating.until.is_some_and(|until| until <= now);
+        let is_late = work.translating.asked.as_ref().is_some_and(|(job, until)| job.every_line && *until <= now);
+        if is_late || (is_over && work.translating.is_held()) {
+            self.counts.every_line.late += u64::from(is_late);
+            self.counts.every_line.refused += u64::from(!is_late);
+            self.end_every(i);
+        }
         if let Some(work) = &mut self.lines[i].work {
             work.translating.asked.take_if(|(_, until)| *until <= now);
         }
@@ -953,6 +1213,7 @@ impl Keeper {
         let text = text.or_else(ready);
         let translating = &mut self.lines[i].work_from(ended_at).translating;
         translating.own = None;
+        translating.forget_every();
         if text.is_none() {
             translating.start_again();
         }

@@ -132,6 +132,28 @@ And nobody translates it, so ear 1's own translation has to do, and a corrected 
 {"in": "not_translated", "data": {"line_id": "them-2"}}
 ```
 
+The server may let a model translate every finished line, and not only a doubtful one. Without this message nobody is asked more than before,
+and every message is as it was:
+
+```json
+{"in": "translates", "data": {"every_line": true}}
+```
+
+Then each finished line goes out as a job to translate with `"every_line": true`, at once. What ear 1 wrote stands there meanwhile, as
+`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most 1.95 s after the end of
+the line. Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
+share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, has a word
+that the style forbids (`madad_translate::every_line`), or when nobody can be asked, ear 1's translation goes on as without the model, with a
+mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+for older words is dropped.
+
+```json
+{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "يمكنني دفع 50% أولًا.", "again": false, "every_line": true}}
+{"in": "not_translated", "data": {"line_id": "them-2", "every_line": true, "made_from": "I can pay fifty percent first."}}
+```
+
+`Counts::every_line` says how many were asked, taken, late, refused by these checks, and came to nothing at the relay.
+
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 
 ```json

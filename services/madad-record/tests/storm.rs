@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use madad_record::Now;
-use madad_record::input::{Break, FileNames, Gone, GoneReason, Input, Name, NotTranslated, OwnTranslation, Relay as Link, WhyNot};
+use madad_record::input::{Break, FileNames, Gone, GoneReason, Input, Name, NotTranslated, OwnTranslation, Relay as Link, Translates, WhyNot};
 use madad_record::output::{Job, Message, Out};
 use madad_record::record::{Line, Moment, Proof, Side};
 use serde::Deserialize;
@@ -164,6 +164,20 @@ impl Storm {
         begin.doubts_models = random.chance(50);
         let written = random.chance(40);
         let mut storm = Storm { begin, moves, ids, translations, random, written, again: None, less: 0, came: Vec::new() };
+        // In every third call a model translates every line, now and then only for a while. By a die of its own: every seed stays the call
+        // that it was.
+        let mut die = Random::new(seed ^ 0xe7e2_11e5);
+        if die.chance(33) {
+            storm.put(0, What::In(Input::Translates(Translates { every_line: true })));
+            if die.chance(30) {
+                let end = storm.moves.iter().map(|one| one.at).max().unwrap_or(0);
+                let off = die.from(0, end);
+                storm.put(off, What::In(Input::Translates(Translates { every_line: false })));
+                storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true })));
+            }
+            storm.sort();
+            storm.came.push("every line");
+        }
         let mut left: Vec<&(&str, Weather)> = WEATHER.iter().collect();
         // A rule of our user must stay secret in every other kind of weather, so it comes often.
         if storm.random.chance(30) {
@@ -691,7 +705,7 @@ impl Storm {
             let what = match &one.what {
                 What::In(Input::Settled(settled)) => not_again(&settled.line_id, None, WhyNot::Empty),
                 What::In(Input::Fact(news)) => not_again(&news.line_id, Some((&news.fact.id, round)), WhyNot::TooOld),
-                What::In(Input::Translation(text)) => Input::NotTranslated(NotTranslated { line_id: text.line_id.clone() }),
+                What::In(Input::Translation(text)) => Input::NotTranslated(NotTranslated { line_id: text.line_id.clone(), every_line: false, made_from: None }),
                 What::In(Input::End(_)) => {
                     let Some(id) = self.about(&one.what).pop() else { continue };
                     not_again(&id, None, WhyNot::NotYet)
@@ -1394,7 +1408,7 @@ fn every_kind_of_weather_comes_and_a_seed_is_always_the_same_call() {
         }
     }
     println!("400 calls with {inputs} inputs: {came:?}; ear 2 after {ear_2:?}");
-    assert!(WEATHER.iter().all(|(name, _)| came.get(name).is_some_and(|count| *count > 20)), "{came:?}");
+    assert!(WEATHER.iter().map(|(name, _)| name).chain(&["every line"]).all(|name| came.get(name).is_some_and(|count| *count > 20)), "{came:?}");
     assert!(ear_2.values().all(|count| *count > 20), "{ear_2:?}");
 }
 

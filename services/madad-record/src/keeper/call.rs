@@ -149,8 +149,10 @@ impl Keeper {
         self.relay = if relay.is_away() { Relay::Away } else { Relay::On };
         if relay.is_away() {
             for i in self.open.clone() {
+                self.leave_every(i);
                 if self.lines[i].phase == Phase::Final {
                     self.settle_alone(i);
+                    self.leave_every(i);
                 }
             }
         }

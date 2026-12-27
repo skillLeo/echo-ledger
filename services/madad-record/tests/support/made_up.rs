@@ -493,13 +493,13 @@ impl Relay for Others {
                 // Now and then nobody answers or nobody can do it, or the translation says something else.
                 let text = match random.from(0, 19) {
                     0 => return Vec::new(),
-                    2 => return vec![(random.from(20, 1_200), Input::NotTranslated(NotTranslated { line_id: job.line_id.clone() }))],
+                    2 => return vec![(random.from(20, 1_200), Input::NotTranslated(NotTranslated { line_id: job.line_id.clone(), every_line: job.every_line, made_from: job.every_line.then(|| job.text.clone()) }))],
                     1 => random.one_of(&self.translations.values().collect::<Vec<_>>()).to_string(),
                     _ => self.translations.get(&job.text).cloned().unwrap_or_else(|| job.text.clone()),
                 };
                 let slowest = if random.chance(80) { 1_200 } else { 4_000 };
                 let after = random.from(150, slowest);
-                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text, again: Some(job.again), by: None };
+                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text, again: Some(job.again), by: None, every_line: job.every_line };
                 vec![(after, Input::Translation(input))]
             }
             Job::ListenAgain(job) if !job.fact.readings.is_empty() && random.chance(80) => {

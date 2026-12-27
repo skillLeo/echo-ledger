@@ -1,0 +1,463 @@
+//! A model translates every finished line (`translates`), and not only a doubtful one. What ear 1 wrote stands there from the first
+//! moment. The model's text takes its place once, when it is in time and every check says yes, and otherwise nobody sees that it was
+//! asked. All words are invented.
+
+mod one_line;
+
+use madad_record::way::{Says, Way};
+use one_line::{Call, came_through, cases, is_marked};
+use serde_json::{Value, json};
+
+const LINE: &str = "The price is 4000 riyals and we deliver on Monday.";
+const OWN: &str = "السعر 4000 ريال ونسلم يوم الاثنين.";
+const BETTER: &str = "السعر 4000 ريال، والتسليم يوم الاثنين.";
+const WRONG: &str = "السعر 5000 ريال، والتسليم يوم الاثنين.";
+/// The time in which the model has to answer: 1.95 s after the end of the line.
+const OVER: u64 = 3_950;
+
+fn call() -> Call {
+    let mut call = Call::new("en", "ar", &[]);
+    call.put(0, "translates", json!({"every_line": true}));
+    call
+}
+
+/// The line has ended, and ear 1 has its whole translation.
+fn ended() -> Call {
+    let mut call = call();
+    call.live(LINE, Some(OWN));
+    call.end_with(LINE, "en", Some(OWN));
+    call
+}
+
+/// The model's answer for these words.
+fn says(call: &mut Call, at: u64, made_from: &str, text: &str) {
+    call.put(at, "translation", json!({"line_id": "them-1", "made_from": made_from, "text": text, "again": false, "by": "gpt-6-luna", "every_line": true}));
+}
+
+fn nobody(call: &mut Call, at: u64, made_from: &str) {
+    call.put(at, "not_translated", json!({"line_id": "them-1", "every_line": true, "made_from": made_from}));
+}
+
+/// The text of the translation, and whether it is settled.
+fn stands(call: &Call) -> (&str, bool) {
+    let now = &call.now()["translation"];
+    (now["text"].as_str().expect("a text"), now["state"] == "settled")
+}
+
+/// Every text that somebody read as finished, one after the other.
+fn read(call: &Call) -> Vec<&str> {
+    let mut all: Vec<&str> = Vec::new();
+    for line in call.sent.iter().map(|message| &message["data"]["line"]).filter(|line| line["translation"]["state"] == "settled") {
+        let text = line["translation"]["text"].as_str().expect("a text");
+        if all.last() != Some(&text) {
+            all.push(text);
+        }
+    }
+    all
+}
+
+/// It stands there to the end, as the only one that anybody read as finished, and without a mark.
+fn only(call: &mut Call, text: &str) {
+    call.until(20_000);
+    assert_eq!((stands(call), read(call)), ((text, true), vec![text]));
+    assert!(!is_marked(call.now()), "{}", call.now()["translation"]);
+}
+
+/// The same call without the switch: what it said, and what it asked for.
+fn as_today(play: impl Fn(&mut Call)) -> (Vec<Value>, Vec<Value>) {
+    let mut call = Call::new("en", "ar", &[]);
+    play(&mut call);
+    call.until(20_000);
+    let asked = call.asked.iter().map(|job| serde_json::to_value(job).unwrap()).collect();
+    (call.sent, asked)
+}
+
+#[test]
+fn without_the_switch_nothing_is_asked_and_nothing_waits() {
+    let right = |call: &mut Call| {
+        call.live(LINE, Some(OWN));
+        call.end_with(LINE, "en", Some(OWN));
+        call.heard(2_900, LINE);
+    };
+    let (sent, asked) = as_today(right);
+    assert_eq!(asked, Vec::<Value>::new());
+    assert_eq!(sent.iter().find(|message| message["type"] == "line.final").unwrap()["data"]["line"]["translation"]["state"], "settled");
+
+    // A job for a doubtful line is the same, to the letter.
+    let wrong = |call: &mut Call| {
+        call.end_with(LINE, "en", Some(WRONG));
+        call.heard(2_900, LINE);
+    };
+    let mut call = Call::new("en", "ar", &[]);
+    wrong(&mut call);
+    let job = r#"{"line_id":"them-1","text":"The price is 4000 riyals and we deliver on Monday.","from":"en","to":"ar","keep":["4000 riyals"],"again":true}"#;
+    assert_eq!(serde_json::to_string(&call.asked[0]).unwrap(), job);
+
+    // And a switch that says no changes no message.
+    for play in [&right as &dyn Fn(&mut Call), &wrong] {
+        let off = as_today(|call| {
+            call.put(0, "translates", json!({"every_line": false}));
+            play(call);
+        });
+        assert_eq!(off, as_today(play));
+    }
+}
+
+#[test]
+fn the_words_of_ear_1_stand_there_until_the_models_take_their_place_once() {
+    let mut call = ended();
+    assert_eq!(call.asked.len(), 1);
+    let job = serde_json::to_value(&call.asked[0]).unwrap();
+    assert_eq!(job, json!({"line_id": "them-1", "text": LINE, "from": "en", "to": "ar", "keep": [], "every_line": true}));
+    assert_eq!(stands(&call), (OWN, false), "it is there, and not called finished");
+
+    // Before the line is settled nothing jumps: it comes with the words.
+    let count = call.sent.len();
+    says(&mut call, 2_500, LINE, BETTER);
+    assert_eq!(call.sent.len(), count);
+    call.heard(2_900, LINE);
+    assert_eq!(call.sent.last().unwrap()["type"], "line.settled");
+    assert_eq!(stands(&call), (BETTER, true));
+    assert_eq!(call.asked.len(), 1);
+    only(&mut call, BETTER);
+    let counts = call.keeper.counts().every_line;
+    assert_eq!((counts.asked, counts.taken, counts.late, counts.refused, counts.nobody), (1, 1, 0, 0, 0));
+}
+
+#[test]
+fn an_answer_after_the_line_is_settled_still_comes_in_time() {
+    let mut call = ended();
+    call.heard(2_900, LINE);
+    assert_eq!(stands(&call), (OWN, false));
+    says(&mut call, OVER - 10, LINE, BETTER);
+    assert_eq!(call.sent.last().unwrap()["type"], "line.translation");
+    only(&mut call, BETTER);
+}
+
+/// Ear 1's whole translation is often there only after the end of its line. It does not push the model's away.
+#[test]
+fn it_does_not_matter_which_of_the_two_comes_first() {
+    for (own, model, heard) in [(2_300, 2_600, 2_900), (2_600, 2_300, 2_900), (2_600, 3_300, 2_900), (3_300, 2_600, 2_900), (3_400, 3_200, 2_900), (3_200, 3_400, 2_900)] {
+        let mut call = call();
+        call.live(LINE, Some("السعر 4000 ريال"));
+        call.end(LINE, "en");
+        let mut moves = [(own, 0), (model, 1), (heard, 2)];
+        moves.sort_unstable();
+        for (at, what) in moves {
+            match what {
+                0 => call.own(at, OWN),
+                1 => says(&mut call, at, LINE, BETTER),
+                _ => call.heard(at, LINE),
+            }
+        }
+        only(&mut call, BETTER);
+        assert_eq!(call.asked.len(), 1, "{own} {model}");
+    }
+}
+
+#[test]
+fn too_late_down_or_gone_leaves_the_words_of_ear_1_without_a_mark() {
+    // Never an answer, and one that comes when the time is over.
+    for late in [None, Some(OVER + 1), Some(5_000), Some(9_000)] {
+        let mut call = ended();
+        call.heard(2_900, LINE);
+        call.until(OVER - 1);
+        assert_eq!(stands(&call), (OWN, false));
+        call.until(OVER);
+        assert_eq!(stands(&call), (OWN, true));
+        if let Some(late) = late {
+            says(&mut call, late, LINE, BETTER);
+        }
+        only(&mut call, OWN);
+        assert_eq!((call.asked.len(), call.keeper.counts().every_line.late), (1, 1));
+    }
+    // The relay says that nothing comes: nobody waits for the rest of the time.
+    for at in [2_300, 3_100] {
+        let mut call = ended();
+        if at < 2_900 {
+            nobody(&mut call, at, LINE);
+            call.heard(2_900, LINE);
+        } else {
+            call.heard(2_900, LINE);
+            nobody(&mut call, at, LINE);
+        }
+        assert_eq!(stands(&call), (OWN, true));
+        only(&mut call, OWN);
+        assert_eq!((call.asked.len(), call.keeper.counts().every_line.nobody), (1, 1));
+    }
+    // The connection breaks, before the line is settled and after it.
+    for at in [2_300, 3_100] {
+        let mut call = ended();
+        if at > 2_900 {
+            call.heard(2_900, LINE);
+        }
+        call.put(at, "relay", json!("away"));
+        assert_eq!(stands(&call), (OWN, true), "{at}");
+        call.put(at + 300, "relay", json!("on"));
+        says(&mut call, at + 400, LINE, BETTER);
+        only(&mut call, OWN);
+        assert_eq!(call.asked.len(), 1, "nobody asks for a line that is finished");
+    }
+}
+
+#[test]
+fn what_our_own_check_refuses_nobody_reads() {
+    let refused = [
+        ("another number", WRONG),
+        ("another day", "السعر 4000 ريال، والتسليم يوم الثلاثاء."),
+        ("a not that nobody said", "السعر ليس 4000 ريال، والتسليم يوم الاثنين."),
+        ("another language", "قیمت 4000 ریال ہے اور ہم پیر کو پہنچا دیں گے۔"),
+        ("the line itself", LINE),
+        ("half of it", "السعر 4000"),
+        ("a word of one region", "السعر 4000 ريال، والتسليم وايد زين يوم الاثنين."),
+        ("a remark in front", "بالتأكيد! إليك الترجمة المطلوبة للسطر من المكالمة كما طلبت مني بالضبط: السعر 4000 ريال، والتسليم يوم الاثنين. هل تريد أن أترجم شيئا آخر؟"),
+        ("nothing", " "),
+    ];
+    for (what, text) in refused {
+        for at in [2_500, 3_300] {
+            let mut call = ended();
+            if at < 2_900 {
+                says(&mut call, at, LINE, text);
+                call.heard(2_900, LINE);
+            } else {
+                call.heard(2_900, LINE);
+                says(&mut call, at, LINE, text);
+            }
+            assert_eq!(stands(&call), (OWN, true), "{what}: nobody waits any longer");
+            assert_eq!((call.asked.len(), call.keeper.counts().every_line.refused), (1, 1), "{what}");
+            only(&mut call, OWN);
+        }
+    }
+}
+
+/// Ear 1's own one has the mistake: today a second engine is asked and the line may keep a mark. Here the model was asked already.
+#[test]
+fn the_model_repairs_what_ear_1_got_wrong_and_nobody_else_is_asked() {
+    for own in [WRONG, "السعر 4000 ريال ونسلم."] {
+        for at in [2_500, 3_300] {
+            let mut call = call();
+            call.live(LINE, Some(own));
+            call.end_with(LINE, "en", Some(own));
+            if at > 2_900 {
+                call.heard(2_900, LINE);
+            }
+            says(&mut call, at, LINE, BETTER);
+            if at < 2_900 {
+                call.heard(2_900, LINE);
+            }
+            only(&mut call, BETTER);
+            assert_eq!(call.asked.len(), 1);
+        }
+    }
+}
+
+/// Neither of the two is right, or nobody answers for a wrong one: from here on all goes as it does without the switch.
+#[test]
+fn when_both_are_wrong_the_second_engine_is_asked_as_today() {
+    let wrong = |call: &mut Call| {
+        call.end_with(LINE, "en", Some(WRONG));
+        call.heard(2_900, LINE);
+    };
+    let (sent, asked) = as_today(wrong);
+    let mark = &sent.last().unwrap()["data"]["line"]["translation"];
+    assert!(is_marked(&sent.last().unwrap()["data"]["line"]));
+    for (at, answer) in [(2_500, Some("السعر 6000 ريال، والتسليم يوم الاثنين.")), (3_300, Some("السعر 6000 ريال، والتسليم يوم الاثنين.")), (3_300, None), (9_999, None)] {
+        let mut call = call();
+        call.end_with(LINE, "en", Some(WRONG));
+        let then = |call: &mut Call| match answer {
+            Some(text) => says(call, at, LINE, text),
+            None if at < 9_000 => nobody(call, at, LINE),
+            None => {}
+        };
+        if at < 2_900 {
+            then(&mut call);
+        }
+        call.heard(2_900, LINE);
+        if at > 2_900 {
+            then(&mut call);
+        }
+        call.until(OVER + 1);
+        assert_eq!(call.asked.len(), 2, "{at}");
+        assert_eq!(serde_json::to_value(&call.asked[1]).unwrap(), asked[0], "{at}");
+        assert_eq!(&call.now()["translation"], mark, "{at}");
+        // The second one is right: then it stands there as today.
+        call.answer(OVER + 500, LINE, BETTER);
+        assert_eq!(stands(&call), (BETTER, true), "{at}");
+    }
+}
+
+/// Ear 2 heard another day. That is a question for our user, and the translation has it too: never one sure day.
+#[test]
+fn an_answer_for_other_words_never_lands_under_the_line() {
+    const NEW: &str = "The price is 4000 riyals and we deliver on Sunday.";
+    const NEW_TEXT: &str = "السعر 4000 ريال، والتسليم يوم الأحد.";
+    let mut call = ended();
+    // Ear 1's words stay, and nobody is asked about words that do not stand there.
+    call.heard(2_900, NEW);
+    assert_eq!(call.now()["shown"]["text"], LINE);
+    assert_eq!(call.asked.iter().map(|job| job.text.as_str()).collect::<Vec<_>>(), [LINE]);
+    says(&mut call, 3_000, NEW, NEW_TEXT);
+    nobody(&mut call, 3_050, NEW);
+    assert_ne!(stands(&call).0, NEW_TEXT);
+    says(&mut call, 3_100, LINE, BETTER);
+    call.until(20_000);
+    assert_eq!(stands(&call), ("السعر 4000 ريال، والتسليم يوم الاثنين أو الأحد؟.", true), "the answer for the words that stand there counts");
+}
+
+/// Ear 2's words take the place of ear 1's: the answer for the old ones never stands under them, and the new ones are asked for.
+#[test]
+fn new_words_get_a_new_answer_or_the_old_way() {
+    let (old, new) = ("Please send the paper to our office.", "Please send the papers to our office.");
+    for answer in [Some("من فضلك أرسل الأوراق إلى مكتبنا."), None] {
+        let mut call = call();
+        call.live(old, Some("من فضلك أرسل الورقة إلى مكتبنا."));
+        call.end_with(old, "en", Some("من فضلك أرسل الورقة إلى مكتبنا."));
+        let heard = json!({"line_id": "them-1", "made_from": old, "shown": {"text": new, "from": "ear2"}, "ears": 1, "ear2": {"ms": 900, "agrees": false}, "facts": []});
+        call.put(2_900, "settled", heard);
+        assert_eq!(call.now()["shown"]["text"], new);
+        assert_eq!(call.asked.iter().map(|job| (job.text.as_str(), job.every_line)).collect::<Vec<_>>(), [(old, true), (new, true)]);
+        // The first answer comes only now, and so does the word that nobody has one.
+        says(&mut call, 2_950, old, "من فضلك أرسل الورقة إلى مكتبنا اليوم.");
+        nobody(&mut call, 2_960, old);
+        assert!(!stands(&call).1, "it waits for the new one");
+        match answer {
+            Some(text) => {
+                says(&mut call, 3_200, new, text);
+                assert_eq!(stands(&call), (text, true));
+                assert_eq!(call.asked.len(), 2);
+            }
+            // Then the one that is asked today is asked.
+            None => {
+                nobody(&mut call, 3_200, new);
+                let last = call.asked.last().unwrap();
+                assert_eq!((call.asked.len(), last.text.as_str(), last.every_line, last.again), (3, new, false, false));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_answer_that_comes_twice_is_one_answer() {
+    let mut call = ended();
+    call.heard(2_900, LINE);
+    says(&mut call, 3_000, LINE, BETTER);
+    let count = call.sent.len();
+    says(&mut call, 3_050, LINE, BETTER);
+    says(&mut call, 3_100, LINE, OWN);
+    assert_eq!(call.sent.len(), count);
+    only(&mut call, BETTER);
+}
+
+#[test]
+fn nobody_is_asked_for_a_yes_or_while_the_relay_is_away() {
+    let mut yes = call();
+    yes.end_with("Thank you.", "en", Some("شكرا."));
+    yes.until(20_000);
+    assert_eq!(yes.asked.len(), 0);
+    assert_eq!(stands(&yes).0, "شكرا.");
+
+    let mut away = call();
+    away.put(1_000, "relay", json!("away"));
+    away.end_with(LINE, "en", Some(OWN));
+    assert_eq!((away.asked.len(), stands(&away)), (0, (OWN, true)));
+}
+
+#[test]
+fn a_switch_that_goes_off_in_the_call_leaves_the_next_line_as_today() {
+    let mut call = call();
+    call.put(1_000, "translates", json!({"every_line": false}));
+    call.end_with(LINE, "en", Some(OWN));
+    assert_eq!((call.asked.len(), stands(&call)), (0, (OWN, true)));
+
+    // The one that is open is answered or not, and never stays open.
+    let mut call = ended();
+    call.put(2_200, "translates", json!({"every_line": false}));
+    call.heard(2_900, LINE);
+    only(&mut call, OWN);
+}
+
+/// The call ends while the model is at work.
+#[test]
+fn nothing_is_open_when_the_call_ends() {
+    for at in [2_200, 3_000] {
+        let mut call = ended();
+        if at > 2_900 {
+            call.heard(2_900, LINE);
+        }
+        call.put(at, "call", json!({"state": "ended"}));
+        assert_eq!(stands(&call), (OWN, true), "{at}");
+        assert_eq!(call.keeper.next_ms(), None);
+    }
+}
+
+/// Every wrong translation of the shared tables as the model's answer, beside a right one of ear 1 and alone: none is ever read as
+/// finished without a mark. And the right ones are taken.
+#[test]
+fn no_wrong_one_of_the_tables_comes_through() {
+    let tables = [include_str!("../../madad-core/data/translation_cases.json"), include_str!("../../madad-translate/data/translation_cases.json")];
+    let (mut wrong, mut right, mut taken, mut through) = (0, 0, 0, Vec::new());
+    for case in tables.iter().flat_map(|table| cases(table)) {
+        let (row, answer) = (case.of(), case.translation());
+        for own in [None, case.other.as_deref()].into_iter().take(1 + usize::from(case.other.is_some())) {
+            for at in [2_300, 3_100] {
+                let mut call = Call::new(row.from, row.to, &row.names);
+                call.put(0, "translates", json!({"every_line": true}));
+                call.end_with(row.line, row.from, own);
+                let made_from = call.now()["shown"]["text"].as_str().unwrap().to_string();
+                if at > 2_900 {
+                    call.heard(2_900, row.line);
+                }
+                says(&mut call, at, &made_from, answer);
+                if at < 2_900 {
+                    call.heard(2_900, row.line);
+                }
+                call.until(20_000);
+                assert_eq!(call.now()["translation"]["state"], "settled", "{}", case.id());
+                if case.is_right() {
+                    right += 1;
+                    taken += usize::from(stands(&call).0 == answer && !is_marked(call.now()));
+                } else {
+                    wrong += 1;
+                    through.extend(came_through(&call, answer).then(|| format!("{} at {at}{}", case.id(), if own.is_some() { " beside a right one" } else { "" })));
+                }
+            }
+        }
+    }
+    println!("{} of {wrong} wrong ones came through, {taken} of {right} right ones were taken", through.len());
+    assert!(wrong > 400 && right > 300);
+    assert!(through.is_empty(), "{through:?}");
+    assert!(taken * 100 >= right * 85, "{taken} of {right}");
+}
+
+/// The relay passes the rights of the ticket on. Only when that is news does the record hear of it.
+#[test]
+fn the_right_in_the_ticket_is_the_switch() {
+    let ready = |rights: Value| json!({"type": "ready", "call": "c_1", "resumed": true, "rights": rights, "sound": true}).to_string();
+    let told = |says: Vec<Says>| -> Vec<Value> {
+        let texts = says.into_iter().filter_map(|says| if let Says::Result(text) = says { serde_json::from_str::<Value>(&text).ok() } else { None });
+        texts.filter(|text| text["in"] == "translates").collect()
+    };
+    let mut way = Way::new("c_1".into(), 0);
+    way.ready(0, &ready(json!(["ear2", "translate"])));
+    assert_eq!(told(way.heard(&ready(json!(["ear2", "translate"])))), Vec::<Value>::new());
+    // Without the translation itself it is nothing.
+    assert_eq!(told(way.heard(&ready(json!(["every_line"])))), Vec::<Value>::new());
+    let on = ready(json!(["translate", "every_line"]));
+    assert_eq!(told(way.heard(&on)), [json!({"in": "translates", "data": {"every_line": true}})]);
+    assert_eq!(told(way.heard(&on)), Vec::<Value>::new());
+    let ticket = json!({"type": "ticket", "call": "c_1", "rights": ["translate"], "sound": true}).to_string();
+    assert_eq!(told(way.heard(&ticket)), [json!({"in": "translates", "data": {"every_line": false}})]);
+
+    // What comes of a job says that it was one of these, and about which words.
+    let one = |message: Value| match way.heard(&message.to_string()).pop() {
+        Some(Says::Result(text)) => serde_json::from_str::<Value>(&text).unwrap()["data"].clone(),
+        _ => panic!("no result"),
+    };
+    let mut one = one;
+    let result = json!({"type": "result", "call": "c_1", "of": "translation", "line_id": "them-1", "text": LINE, "data": {"text": OWN, "again": false, "by": "gpt-6-luna", "every_line": true}});
+    assert_eq!(one(result), json!({"line_id": "them-1", "made_from": LINE, "text": OWN, "again": false, "by": "gpt-6-luna", "every_line": true}));
+    let nobody = json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": "them-1", "every_line": true, "text": LINE});
+    assert_eq!(one(nobody), json!({"line_id": "them-1", "every_line": true, "made_from": LINE}));
+    let today = json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": "them-1"});
+    assert_eq!(one(today), json!({"line_id": "them-1"}));
+}
