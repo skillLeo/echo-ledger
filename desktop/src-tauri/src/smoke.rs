@@ -847,7 +847,7 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     }
     let watched = dir.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(TIMEOUT * asked.slow + asked.stands.unwrap_or_default());
+        std::thread::sleep(TIMEOUT * asked.slow + asked.stands.unwrap_or_default() + Duration::from_millis(20) * asked.before as u32);
         say("call window failed: not done in time");
         finish(&watched, EXIT_TIMED_OUT);
     });
@@ -909,7 +909,7 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
     match asked.words {
         _ if asked.changes => changes::measure(app, asked.slow, &|active| tell_recording(app, active))?,
         Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
-        None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
+        None => stands::keep_standing(app, long, asked, &|active| tell_recording(app, active))?,
     }
     tell_recording(app, false);
     say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
