@@ -33,12 +33,25 @@ const listen = (port = 0) => new Promise((ready, failed) => {
   const server = createServer((socket) => socket.end());
   server.once('error', failed).listen(port, '127.0.0.1', () => ready(server));
 });
-async function freePorts() {
-  const both = await Promise.all([listen(), listen()]);
-  const [server, relay] = both.map((one) => one.address().port);
-  await Promise.all(both.map((one) => new Promise((closed) => one.close(closed))));
-  return { server, relay };
+/**
+ * Two ports where nobody listens. They are below those that a system gives to who asks for any (from 32768 on Linux, from 49152
+ * on a Mac): one of those can be another program's before the pretended server of a test has come to it.
+ */
+let port = 20_000 + (process.pid % 10_000);
+async function freePort() {
+  for (;;) {
+    port += 1;
+    const one = await listen(port).catch(() => null);
+    if (one === null) continue;
+    await new Promise((closed) => one.close(closed));
+    return port;
+  }
 }
+const freePorts = async () => ({ server: await freePort(), relay: await freePort() });
+
+test('the ports of these tests are none that the system gives to somebody else meanwhile', async () => {
+  for (const port of Object.values(await freePorts())) assert.ok(port > 1_024 && port < 32_768, `${port}`);
+});
 
 /** Programs that do what `php` and the relay do as far as `start` looks: they answer on their port, and end when they are told. */
 function pretendPrograms({ broken = false, silent = false } = {}) {
