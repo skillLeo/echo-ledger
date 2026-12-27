@@ -151,6 +151,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   function make(id: string): Drawn {
     const el = element({
       querySelectorAll: (which: string) => (which.includes("*") ? line.parts : rowsOf(line)).map((part) => part.el),
+      querySelector: (which: string) => line.parts.find((part) => part.el.matches(which))?.el ?? null,
       getBoundingClientRect: () => rect(layout().topOf(line), lineHeight(line)),
     });
     const line: Drawn = { el, parts: [], heights: "", isBig: false };

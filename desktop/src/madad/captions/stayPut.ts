@@ -4,6 +4,7 @@
 // whole line needs less room than before, the newest one keeps the rest below its words. When the reader has scrolled up,
 // the first row they see stays in its place, and only what lies below a row that gets longer makes room for it, once.
 import type { LineList, PageWindow } from "../store/lineList";
+import { HAND_MS } from "../store/soon";
 
 /** How everything goes to its place: quick to start, soft to stop. */
 const MOVE_MS = 180;
@@ -17,8 +18,6 @@ const NEAR = 24;
 /** Lines kept ready above and below those that are seen, and how many more come at once. */
 const READY = 10;
 const STEP = 25;
-/** So long after the wheel, a finger or a key the box may still begin to move because of it. */
-const HAND_MS = 1000;
 /** In a view that does not scroll nothing stands nearer to the top than this. */
 const EDGE = 12;
 
@@ -80,8 +79,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   const rooms = new WeakMap<HTMLElement, number>();
   /** Lines with free room above them: what is left of the place of a line that was taken back. */
   const holes = new Map<HTMLElement, number>();
-  /** Lines far above those that are seen, while the page goes on with the talk. What nobody sees of them is not drawn
-   *  (captionBox.css), so they add little to what a new word costs. Their words stay as they are: whoever copies them or
+  /** Lines above those that are seen, while the page goes on with the talk. They are plain blocks as high as before
+   *  (captionBox.css), so they add little to what a new word costs. Their words stay where they are: whoever copies them or
    *  listens to the screen has them all. */
   const far = new Set<HTMLElement>();
 
@@ -216,12 +215,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  /** At the end, and nothing moves: says which lines stand far above. */
+  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line,
+   *  so a line with one stays as it is. */
   function markFar() {
-    const upTo = shown.ids.indexOf(places[places.length - 1]?.id) - READY;
+    const upTo = shown.ids.indexOf(places[places.length - 1]?.id);
     for (let i = 0; i < upTo; i++) {
       const line = lines.get(shown.ids[i])?.el;
-      if (!line || far.has(line)) continue;
+      if (!line || far.has(line) || line.querySelector(".mdw-note")) continue;
       far.add(line);
       line.setAttribute("data-far", "");
     }
@@ -556,6 +556,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (el) {
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
+        // It may have a note now.
+        if (far.delete(el)) el.removeAttribute("data-far");
         lines.set(id, { el, isBig });
         fresh.add(id);
       } else {

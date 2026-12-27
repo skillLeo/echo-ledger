@@ -26,8 +26,16 @@
 /* On a Mac they get no picture of their own: with 60 lines it is as high as many windows, and each word draws in it. Windows
    keeps it: there it also decides how the edges of the letters look. */
 [data-platform="macos"] .mdb-page > .mdw-lines { will-change: auto; }
-/* "Listen again" of a line far above (stayPut.ts) is there for the Tab key, but is only drawn when somebody gets to it. */
-[data-far] .mdg-place { content-visibility: auto; contain-intrinsic-size: 1px; }
+/* A line above those that are seen (stayPut.ts). All its words stay where they are, for whoever copies them or listens to the
+   screen, and so does "Listen again" for the arrow keys: it has its name, but nothing in it is drawn. The line is a plain block
+   as high as before. With places and layers of their own these lines took a third of the browser's work for each new word, and
+   with content-visibility WebKit looks in every frame whether each of them is seen by now. */
+[data-far], [data-far] > .mdw-line { contain: none; }
+:is(.mdw-line[data-far], [data-far] > .mdw-line) { position: static; display: flow-root; }
+:is(.mdw-line[data-far], [data-far] > .mdw-line) > .mdw-big:not(:first-child), .mdw-line[data-far] > .mdw-small:not(:first-child) { margin-block-start: var(--mdw-rows); }
+[data-far] .mdg-place { position: static; block-size: 0; }
+[data-far] .mdg-again { block-size: 0; padding: 0; opacity: 1; }
+[data-far] .mdg-again > * { display: none; }
 /* A row that gets longer goes up, and the row under it stands still (stayPut.ts). Until it has gone up, its new words lie
    behind the one that stands: they come out from under its ground. */
 [data-covers] :is(.mdw-top, .mdw-small, .mdw-big) + :is(.mdw-small, .mdw-big) { position: relative; background: var(--mdb-ground); }
@@ -49,7 +57,7 @@
 .mdb[data-layout="column"] .mdw-lines { --mdw-between: var(--el-call-caption-gap-me); }
 .mdb-row { display: flex; gap: 14px; contain: layout style; }
 .mdb-row[data-gone] { visibility: hidden; }
-.mdb-row > .mdw-line { flex: 1; min-inline-size: 0; gap: var(--el-call-caption-rows-me); }
+.mdb-row > .mdw-line { flex: 1; min-inline-size: 0; --mdw-rows: var(--el-call-caption-rows-me); }
 .mdb-face { display: grid; flex: none; place-items: center; inline-size: var(--el-call-box-face); block-size: var(--el-call-box-face); margin-block-start: var(--el-space-2); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-text-small-size); font-weight: 600; line-height: 1; }
 [data-side="me"] > .mdb-face, [data-side="me"] .mdb-name, .mdw-line--me .mdb-face { color: var(--el-role-speaker-me); }
 .mdb-time { flex: none; direction: ltr; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-call-caption-older-original-line); font-variant-numeric: tabular-nums; }
