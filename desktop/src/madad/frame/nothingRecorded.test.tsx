@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MissingPermission, RecordingState } from "../../lib/ipc";
 import { makeRecordingState } from "../../test/fixtures";
-import { Channel, emitEvent, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
+import { Channel, emitEvent, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { theCall } from "../live/LiveCall";
 import { fastCall } from "../store/testCall";
 import { word } from "../words";
@@ -45,6 +45,22 @@ describe("a call of which nothing is recorded, because the app may use neither s
     await flushAsync();
     await tell({ paused: true });
     expect(screen.getByRole("status").textContent).toBe(word("window.closedPaused", "en"));
+  });
+
+  it("is known as soon as the bar is there, before the core's next word; an answer that comes late goes over nothing newer", async () => {
+    respond("recording_state", makeRecordingState({ active: true, mode: "call", missing: both }));
+    render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
+    await flushAsync();
+    expect(screen.getByRole("status").textContent).toBe(NOTHING);
+    cleanup();
+
+    let answer: (state: RecordingState) => void = () => undefined;
+    respondWith("recording_state", () => new Promise((done) => { answer = done; }));
+    render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
+    await flushAsync();
+    await tell({ missing: [] });
+    await act(async () => answer(makeRecordingState({ active: true, mode: "call", missing: both })));
+    expect(screen.getByRole("status").textContent).toMatch(/Recording continues/);
   });
 
   it("is said only then: one side is enough, silence is recorded too, and a recording in the room has the microphone alone", async () => {
