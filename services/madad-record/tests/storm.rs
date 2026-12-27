@@ -807,9 +807,10 @@ impl Storm {
                 own = (!all.is_empty()).then(|| self.random.one_of(&all).clone());
             }
             let Some(text) = own else { continue };
+            let part = self.random.chance(8);
             let at =
                 (last + *self.random.one_of(&[1, 100, 700, 1_800, 4_000, 9_000]) + self.random.from(0, 300)).saturating_sub(self.random.from(0, 250));
-            self.put(at, What::In(Input::OwnTranslation(OwnTranslation { side, ear_line, made_from, text })));
+            self.put(at, What::In(Input::OwnTranslation(OwnTranslation { side, ear_line, made_from, text, part })));
         }
     }
 

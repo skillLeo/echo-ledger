@@ -264,6 +264,9 @@ pub struct OwnTranslation {
     pub made_from: String,
     /// The translation of the whole line.
     pub text: String,
+    /// Not all of it has come in time: this is a part, and nobody knows which words of the line are missing in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

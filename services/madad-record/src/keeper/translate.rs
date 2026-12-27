@@ -687,10 +687,19 @@ impl Keeper {
     /// else: a line that was cut here has only some of them.
     pub(super) fn own_translation(&mut self, own: &OwnTranslation) {
         let made_from = tidy(&own.made_from);
-        match self.with_words(own.side, own.ear_line, &made_from) {
-            Some(i) => self.finished_translation(i, &own.text, &made_from, Translator::Ear1),
-            None => self.counts.late += 1,
+        let Some(i) = self.with_words(own.side, own.ear_line, &made_from) else {
+            self.counts.late += 1;
+            return;
+        };
+        if own.part && self.relay == Relay::On {
+            // A part never stands there as the whole translation. The line is finished, so somebody translates all of it.
+            let entry = &self.lines[i];
+            if entry.line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {
+                self.ask_model(i, Entry::plain_line(&entry.line, &entry.asked).shown.text);
+            }
+            return;
         }
+        self.finished_translation(i, &own.text, &made_from, Translator::Ear1);
     }
 
     /// The answer of a model came.

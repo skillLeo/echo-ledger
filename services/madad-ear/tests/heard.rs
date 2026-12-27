@@ -348,6 +348,7 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
     call.hear(&socket, 1_000, &reply(&[word("تمام.", "original"), word(" نتكلم غداً.", "original"), end]));
     call.hear(&socket, 1_600, &reply(&[word("Fine.", "translation")]));
     let own = |told: &[Input]| told.iter().filter_map(|i| if let Input::OwnTranslation(own) = i { Some(own.text.clone()) } else { None }).collect::<Vec<_>>();
+    let is_part = |told: &[Input]| told.iter().any(|i| matches!(i, Input::OwnTranslation(own) if own.part && own.made_from == "تمام. نتكلم غداً."));
     let told = call.told();
     assert_eq!(told.iter().filter(|input| matches!(input, Input::End(_))).count(), 1);
     assert!(own(&told).is_empty(), "one sentence of two: the rest may still come");
@@ -356,9 +357,11 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
     assert!(own(&call.told()).is_empty());
     call.tick(2_500);
     assert_eq!(call.ear.due(), Some(61_000), "then nothing until the line is forgotten");
-    assert_eq!(own(&call.told()), ["Fine."]);
+    let told = call.told();
+    assert_eq!((own(&told), is_part(&told)), (vec!["Fine.".to_string()], true), "and it says that it is only a part");
     call.hear(&socket, 2_700, &reply(&[word(" We'll talk tomorrow.", "translation")]));
-    assert_eq!(own(&call.told()), ["Fine. We'll talk tomorrow."], "all of it, not only the new words");
+    let told = call.told();
+    assert_eq!((own(&told), is_part(&told)), (vec!["Fine. We'll talk tomorrow.".to_string()], false), "all of it, not only the new words");
 }
 
 // ---- a hand-over, an echo, a break ------------------------------------------------------------------------------------

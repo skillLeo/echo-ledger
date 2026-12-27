@@ -427,7 +427,7 @@ impl Keeper {
         }
         // Its first words stand in another line, so this is only a part of it: no whole sentence, and its translation is not that of the
         // line.
-        let own = own.filter(|_| before == all.len()).map(|text| OwnTranslation { side: end.side, ear_line: end.ear_line, made_from: end.text.clone(), text });
+        let own = own.filter(|_| before == all.len()).map(|text| OwnTranslation { side: end.side, ear_line: end.ear_line, made_from: end.text.clone(), text, part: false });
         if end.words.len() == all.len() {
             end.words.drain(..before);
         } else {

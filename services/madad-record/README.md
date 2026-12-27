@@ -46,7 +46,8 @@ sure nor unsure:
 ```
 
 Its own translation comes with the `end` (`translation`) or after it. Then it says which words it was made from, and it goes under the line
-that has exactly these words, or nowhere. Ear 1 may also take a line back, also after its end:
+that has exactly these words, or nowhere. With `"part": true` not all of it came in time, so the relay translates the line. Ear 1 may also
+take a line back, also after its end:
 
 ```json
 {"in": "own_translation", "data": {"side": "them", "ear_line": 2, "made_from": "I can pay fifteen percent first.", "text": "أستطيع دفع 15% أولًا."}}

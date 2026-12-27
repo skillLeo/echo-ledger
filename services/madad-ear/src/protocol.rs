@@ -55,6 +55,8 @@ pub struct HeardTranslation {
     pub text: String,
     /// Nothing more of it is expected (nor was, for a line that is in the reader's language already).
     pub whole: bool,
+    /// And it is not all: the engine left something out, or nobody knows what belongs to it.
+    pub part: bool,
 }
 
 /// One line as a stream hears it: all its words so far.
@@ -561,9 +563,16 @@ struct Owed {
 }
 
 impl Owed {
+    /// Whether what has come can be the translation of all of it. A full stop may be missing.
+    fn is_all(&self) -> bool {
+        let ours = self.ours.translated();
+        self.said.is_empty() || translates_all(&self.said, &ours) || letters(&ours) as f64 >= translated_letters(&self.said, &ours) * 0.85
+    }
+
     /// More of its translation, if anything new came.
     fn news(&mut self) -> Option<SttEvent> {
-        let translation = self.ours.so_far(self.whole);
+        let mut translation = self.ours.so_far(self.whole);
+        translation.part = self.whole && !self.is_all();
         (translation != self.told).then(|| {
             self.told = translation.clone();
             SttEvent::Translated { line: self.n, translation }
