@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as askPlain } from 'node:http';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { COMPANIES, companiesOf, mostUsdOf, translatesOf, WayOut } from './way-out.mjs';
+import { COMPANIES, companiesOf, mostUsdOf, translatesOf, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
 
 const KEYS = { soniox: 'test-soniox-behind-the-way-out', assemblyai: 'test-assemblyai-behind-the-way-out' };
 const MADE_UP = 'pretend-key-of-the-run';
@@ -353,6 +353,13 @@ test('the models never use up the money of the captions', async () => {
   for (let i = 0; i < 6; i++) said.push((await big()).status);
   assert.deepEqual(said, [502, 502, 402, 402, 402, 402], 'broken off, each counts its two cents, up to the half of it');
   assert.ok(way.usd() <= 0.05);
+  // Where models translate every line too they get more of it, and never all.
+  await way.close();
+  await open({ keys: MODEL_KEYS, most_usd: 0.1, models_part: WITH_TRANSLATORS, ask: await company((response) => response.destroy()) });
+  said.length = 0;
+  for (let i = 0; i < 6; i++) said.push((await big()).status);
+  assert.deepEqual(said, [502, 502, 502, 402, 402, 402]);
+  assert.ok(way.usd() <= 0.08);
   // The live ear and the second one go on.
   way.ask = at(far.port);
   assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);

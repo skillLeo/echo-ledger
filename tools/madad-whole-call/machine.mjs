@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
 import { answersOf, EVERY_LINE, looksOf, tapeOf } from './call.mjs';
 import { keepDay, readDay } from './groq-day.mjs';
-import { SECOND_EARS, WayOut } from './way-out.mjs';
+import { SECOND_EARS, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const ROOT = join(HERE, '../..');
@@ -298,7 +298,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    return WayOut.start({ keys, most_usd, heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {

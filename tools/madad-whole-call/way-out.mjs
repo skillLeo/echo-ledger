@@ -64,6 +64,8 @@ const LONG_QUESTION = 100_000;
  * at the end of the money the live words stop: many of those must never bring that about.
  */
 const FOR_MODELS = 0.5;
+/** And this part where models translate every line too. The ears of a long call need about 0.30 of 2.00 dollars. */
+export const WITH_TRANSLATORS = 0.8;
 const USD_A_SEARCH = 0.01;
 /** Those that hear a line again, the first one first: with both, Groq is asked only in a doubt or when AssemblyAI does not answer. */
 export const SECOND_EARS = ['assemblyai', 'groq'];
@@ -143,16 +145,16 @@ export class WayOut {
 
   /**
    * `keys` holds the real key of each company that is let through. `most_usd` is all that this way out may cost: nothing new
-   * goes out once it is reached, and a stream that runs then is closed. `ask` opens a request; tests give their own. `day` is
+   * goes out once it is reached, and a stream that runs then is closed. `models_part` of it at the most is for the models. `ask` opens a request; tests give their own. `day` is
    * what Groq said last about its day (groq-day.mjs), and `told` hears each new word. `heard` gets each answer of an ear that
    * heard a line again, only when a run of an invented call wants to keep it.
    */
-  static async start({ keys, pretend, most_usd, ask = askSafely, day, told = () => {}, heard = () => {} }) {
+  static async start({ keys, pretend, most_usd, models_part = FOR_MODELS, ask = askSafely, day, told = () => {}, heard = () => {} }) {
     const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
     if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
     if (!(most_usd > 0)) throw new Error('say how much the run may cost');
     const way = new WayOut();
-    Object.assign(way, { keys, pretend, most_usd, ask, told, heard });
+    Object.assign(way, { keys, pretend, most_usd, models_part, ask, told, heard });
     way.#day = day;
     for (const key of Object.values(keys)) way.#seen.add(key);
     way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
@@ -302,7 +304,7 @@ export class WayOut {
     const costs = (usage) => times * usdOf(price, usage);
     const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: most_tokens, server_tool_use: { web_search_requests: searches } });
     if (this.usd() + most > this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
-    if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * FOR_MODELS) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
+    if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * this.models_part) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
 
     const { row, ended } = this.#note(place);
     Object.assign(row, { model: asks.model, usd: most, ...(isEveryLine({ method: request.method, body }) && { every_line: true }) });
