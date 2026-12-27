@@ -8,6 +8,8 @@
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
 // - alone   beside typing, and only when it is asked for: the same somebody types for a minute while no app of ours runs. What gets
 //           lost or comes to the front there is the machine's own doing
+// - back    tests 2, 12 and 14 looked at for longer, and only when it is asked for: the page's process is ended while every processor
+//           is busy, and while the clock jumps, and it is watched for a minute whether and when the window is back
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
@@ -22,13 +24,14 @@
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { alone, app as appHeld, busy, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, app as appHeld, back, busy, cameBack, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -177,6 +180,18 @@ function killPages(pid, lines) {
   return at + now() - Date.now();
 }
 
+const later = promisify(execFile);
+const laterPowershell = async (...args) => (await later("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args])).stdout.trim();
+
+/** {@link killPages} while the app is still heard, so that what it says meanwhile has its own time. 0: no page was ended. */
+async function endPage(pid, lines) {
+  if (mac) return killPages(pid, lines);
+  const { pages, at } = answer(await laterPowershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
+  const when = at + now() - Date.now();
+  // The computer's clock may have jumped by hours between the two.
+  return pages ? when - Math.round((when - now()) / 3_600_000) * 3_600_000 : 0;
+}
+
 /** MB of the app and of the processes that draw its pages. `top`, because `vmmap` holds a program still while it counts: a freeze. */
 function memory(pid) {
   if (!mac) return answer(powershell("-File", join(here, "computer-windows.ps1"), "-Memory", String(pid)));
@@ -279,6 +294,54 @@ const tests = {
     } finally {
       burners.forEach((one) => one.kill("SIGKILL"));
     }
+  },
+
+  async back() {
+    const [workers, watched, tries] = [availableParallelism() * 2, 60_000, []];
+    for (const [how, round] of [["busy", 1], ["clock", 1], ["busy", 2], ["clock", 2], ["busy", 3]]) {
+      const burners = how === "busy" ? Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" })) : [];
+      let [over, off] = [false, 0];
+      const move = async (hours) => { if (mac) putClock(hours); else await laterPowershell("-Command", `Set-Date -Adjust ([TimeSpan]::FromHours(${hours})) | Out-Null`); off += hours; };
+      let jumping = null;
+      try {
+        const call = smoke(program, ["--stands", "300", "--slow", "4"], 900_000, { quiet: true });
+        call.ended.then(() => (over = true));
+        if (!(await stands(call, 3))) { tries.push({ how, round, result: "not measured", words: "the window did not stand" }); continue; }
+        if (how === "clock") {
+          clockIsOurs(true);
+          jumping = (async () => { while (!over) { await move(off ? -1 : 1); for (const until = now() + 8_000; !over && now() < until; ) await sleep(100); } })().catch((error) => console.log(`  the clock was not moved: ${error.message}`));
+        }
+        // On a Mac the app names its page's process once, at the beginning: one ending is all there.
+        for (let nth = 1; nth <= (mac ? 1 : 2) && !over; nth++) {
+          const before = standing(call.lines).at(-1);
+          const at = await endPage(call.pid, call.lines);
+          let seen = null;
+          while (at && !over) {
+            seen = cameBack(call.lines, { at, before });
+            if (seen.after !== null || now() > at + watched) break;
+            await sleep(100);
+          }
+          tries.push({ how, round, nth, ...(seen ?? { result: "not measured", words: "its process was not found" }) });
+          console.log(`  ${how} ${round}.${nth}: ${JSON.stringify(tries.at(-1))}`);
+          if (seen?.after == null) break;
+          await sleep(3_000);
+        }
+      } catch (error) {
+        // One round that breaks takes no other one with it.
+        tries.push({ how, round, result: "not measured", words: `the test itself broke: ${error.message}` });
+        console.log(`  ${how} ${round}: ${error.message}`);
+      } finally {
+        over = true;
+        await jumping;
+        if (off) putClock(-off);
+        if (how === "clock") clockIsOurs(false);
+        burners.forEach((one) => one.kill("SIGKILL"));
+        await endAll();
+      }
+      writeFileSync(join(out, "back.json"), JSON.stringify(tries));
+      await sleep(2_000);
+    }
+    return back(tries);
   },
 
   async shared() {

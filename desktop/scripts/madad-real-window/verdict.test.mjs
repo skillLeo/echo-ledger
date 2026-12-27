@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { alone, arrived, busy, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -46,6 +46,28 @@ test("typing: another program that came to the front is named, and ours is a fai
   }
   assert.equal(typing(ended, typed()).result, "FAILED", "nobody saw which one it was");
   assert.equal(typing({ code: 12, lines: [...lines.slice(0, 2), { at: 5_000, text: "smoke test: call window failed: a gap" }] }, typed({ at: 1_970, to: "WindowsTerminal" })).result, "FAILED");
+});
+
+test("back: when the window is there again with every line, and what is said when it is not", () => {
+  const row = (at, more, page = { lines: 3 }) => ({ at, text: `smoke test: stands ${JSON.stringify({ shows: "window", drawn: true, pages: 1, page, ...more })}` });
+  const before = { pages: 1, page: { lines: 3 } };
+  const gone = { drawn: false };
+  const again = (at) => ({ at, text: "[echoledger] the call window's page stopped answering: loaded again, the recording goes on" });
+  const lines = [row(900), again(1_500), row(2_100, gone, null), row(3_200, { pages: 2 }, { lines: 1 }), row(4_300, { pages: 2 }, { lines: 4 }), row(5_300, { pages: 2 }, { lines: 4 })];
+  assert.deepEqual(cameBack(lines, { at: 1_000, before }), { after: 3_300, notYet: 2_200, shows: "window", loads: [500] });
+  // The old page is not a new one, and a page that is there without its lines is not back.
+  assert.equal(cameBack([row(1_100), row(3_200, { pages: 2 }, { lines: 1 })], { at: 1_000, before }).after, null);
+  const never = cameBack([row(900), again(1_500), row(2_100, gone, null), again(21_600), row(60_000, { ...gone, shows: "bar" }, null)], { at: 1_000, before });
+  assert.deepEqual(never, { after: null, notYet: 59_000, shows: "bar", loads: [500, 20_600] });
+
+  const one = (how, more) => ({ how, round: 1, nth: 1, after: 900, notYet: 0, shows: "window", loads: [100], ...more });
+  assert.equal(back([one("busy"), one("clock")]).result, "passed");
+  assert.equal(back([one("busy", { after: 8_900, notYet: 7_900 })]).result, "passed", "it may have been in time: a look is a second");
+  assert.equal(back([one("busy", { after: 9_100, notYet: 8_100 })]).result, "FAILED");
+  assert.equal(back([one("clock", { after: 3_100, notYet: 2_100 })]).result, "FAILED", "the clock does not make a computer slow");
+  assert.match(back([one("busy"), { ...one("busy"), ...never }]).words, /^of 2 times 1 it did not come back .* NOT back in 59\.0 s, it shows bar, loaded after 0\.5 s, 20\.6 s$/);
+  assert.match(back([{ ...one("busy"), ...never, shows: "window" }]).words, /an empty window/);
+  assert.equal(back([{ how: "busy", round: 1, result: "not measured", words: "the window did not stand" }]).result, "not measured");
 });
 
 test("alone: what happens with no app of ours is the machine's own doing, and no pass", () => {
@@ -403,7 +425,12 @@ test("long: what grows, goes away, loads again or falls behind is a failure", ()
   assert.match(judged((second) => (second === 400 ? { visible: false } : {})).words, /^the window was gone 1 of 720 times/);
   assert.match(judged((second) => (second > 400 ? { pages: 2 } : {})).words, /^its page was loaded 1 times more/);
   const page = (second, more) => ({ page: { lines: 20, newest: true, told: Math.floor(second / 2) + 1, missing: [], twice: 0, ...more } });
-  assert.match(judged((second) => (second === 400 ? page(second, { newest: false }) : {})).words, /^the newest line was not in the window 1 of 717 times/);
+  assert.match(judged((second) => (second === 401 ? page(second, { newest: false }) : {})).words, /^the newest line was not in the window 1 of 717 times/, "no line came since the look before");
+  assert.match(judged((second) => (second === 400 || second === 401 ? page(second, { newest: false }) : {})).words, /^the newest line was not in the window 2 of 717 times/, "it came, and a second later it is not there either");
+  // A list draws its newest 60 lines and no more, so how many are drawn does not say that one came.
+  const onItsWay = judged((second) => (second >= 300 && second % 2 === 0 ? page(second, { lines: 120, newest: false }) : page(second, { lines: 120 })));
+  assert.equal(onItsWay.result, "passed");
+  assert.match(onItsWay.words, /; 210 times the line that had just come was not wholly there yet, and at the next look it was$/, "it is said");
   assert.match(judged((second) => page(second, { lines: 1, missing: second > 3 ? [2_000, 4_000] : [] })).words, /^a line that was said was not on the screen 715 of 720 times/, "one line drawn of 360");
   assert.match(judged((second) => page(second, { told: Math.min(100, Math.floor(second / 2) + 1) })).words, /^a line that was said was not on the screen/);
   assert.match(judged((second) => (second === 400 ? page(second, { twice: 1 }) : {})).words, /^a line was drawn twice 1 times/);

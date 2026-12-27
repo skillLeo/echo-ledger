@@ -73,6 +73,40 @@ export function alone({ text, times, lostFront = [] }) {
   return passed(`${times.length} numbers typed in ${Math.round((times.at(-1) - times[0]) / 1000)} s with no app of ours running: every one arrived, and nothing else came to the front`);
 }
 
+/** How long the window may take to be back after its page's process was ended: with a computer that is kept busy, four times that. */
+const BACK_WITHIN = 2_000;
+
+/**
+ * When the window was back after its page's process was ended at `at`. The app says how it stands about once a second: `after` is the
+ * first time it was seen back with every line, `notYet` the last time it was seen without. `loads`: when the app loaded it (again).
+ */
+export function cameBack(lines, { at, before }) {
+  const rows = standing(lines).filter((one) => one.at > at);
+  const isBack = (one) => one.shows === "window" && one.drawn && one.pages > before.pages && (one.page?.lines ?? 0) >= (before.page?.lines ?? 0);
+  const first = rows.findIndex(isBack);
+  const without = (first < 0 ? rows : rows.slice(0, first)).at(-1);
+  return {
+    after: first < 0 ? null : rows[first].at - at,
+    notYet: without ? without.at - at : 0,
+    shows: rows.at(-1)?.shows ?? "nothing",
+    loads: lines.filter((one) => one.at >= at && /loaded again/.test(one.text)).map((one) => one.at - at)
+  };
+}
+
+/** What became of all the endings. The limits are the ones of the app's own test, and one time over them is a failure. */
+export function back(tries) {
+  const measured = tries.filter((one) => "after" in one);
+  if (!measured.length) return unmeasured("no page's process was ended");
+  const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const say = ({ how, round, nth, after, notYet, shows, loads }) => `${how} ${round}.${nth}: ${after === null ? `NOT back in ${s(notYet)}, ${shows === "window" ? "an empty window" : `it shows ${shows}`}` : `back between ${s(notYet)} and ${s(after)}`}, loaded after ${loads.map(s).join(", ") || "no time"}`;
+  const words = measured.map(say).join(" · ");
+  const never = measured.filter((one) => one.after === null).length;
+  // Late for certain: at the last look without it the limit was over already.
+  const late = measured.filter((one) => one.after !== null && one.notYet > BACK_WITHIN * (one.how === "busy" ? 4 : 1)).length;
+  if (never || late) return failed(`of ${measured.length} times ${never} it did not come back while it was watched, and ${late} it was over the limit: ${words}`);
+  return passed(`back in time all ${measured.length} times: ${words}`);
+}
+
 /** What belongs to our app, as Windows names its processes and a Mac its programs: the page of a window has a process of its own. */
 const OURS = /echoledger|msedgewebview2|webkit/i;
 export function typing(run, typing) {
@@ -209,7 +243,7 @@ export function smaller(run, at) {
  * The looks in which the newest line had no end in the window. One that came since the look before is still on its way: the next
  * look, a second later, has to have it. A page that did not answer says nothing, neither good nor bad: its looks are counted apart.
  */
-const withoutNewest = (seen) => seen.filter((one, i) => one.page && one.page.newest !== true && !(i > 0 && one.page.lines > (seen[i - 1].page?.lines ?? 0) && (seen[i + 1]?.page?.newest ?? true) === true));
+const withoutNewest = (seen) => seen.filter((one, i) => one.page && one.page.newest !== true && !(i > 0 && (one.page.told ?? one.page.lines) > (seen[i - 1].page?.told ?? seen[i - 1].page?.lines ?? 0) && (seen[i + 1]?.page?.newest ?? true) === true));
 
 /**
  * The lines that were said and are not on the screen (PAGE in stands.rs), in the looks the page answered. A line has until the next
@@ -389,6 +423,7 @@ export function long(run, memory, { minutes }) {
   if (seen.at(-1).pages !== seen[0].pages) mistakes.push(`its page was loaded ${seen.at(-1).pages - seen[0].pages} times more`);
   const behind = withoutNewest(seen).filter((one) => seen.indexOf(one) >= 3);
   if (behind.length) mistakes.push(`the newest line was not in the window ${behind.length} of ${seen.length - 3} times`);
+  const onItsWay = seen.filter((one, i) => i >= 3 && one.page && one.page.newest !== true && !behind.includes(one)).length;
   if (screen.twice.length) mistakes.push(`a line was drawn twice ${screen.twice.length} times`);
   const missed = new Set([...screen.lost, ...screen.untold]);
   if (missed.size) mistakes.push(`a line that was said was not on the screen ${missed.size} of ${seen.length} times`);
@@ -403,7 +438,7 @@ export function long(run, memory, { minutes }) {
   const grew = Object.entries(GROWS_MB).map(([what, most]) => ({ what, most, by: last[what] - first[what] }));
   for (const { what, most, by } of grew) if (by >= most) mistakes.push(`the ${what} grew by ${by.toFixed(1)} MB from minute ${first.minute} to ${last.minute}, ${most} are allowed`);
   const held = late.length - parts.length;
-  const numbers = `${minutes} minutes, watched for ${seconds} s, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${maybe.length ? `, ${maybe.length} that may have been over it (at most ${Math.max(...maybe)} ms)` : ""}${held ? `, ${held} more while the machine itself stood still` : ""}`;
+  const numbers = `${minutes} minutes, watched for ${seconds} s, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${maybe.length ? `, ${maybe.length} that may have been over it (at most ${Math.max(...maybe)} ms)` : ""}${held ? `, ${held} more while the machine itself stood still` : ""}${onItsWay ? `; ${onItsWay} times the line that had just come was not wholly there yet, and at the next look it was` : ""}`;
   return mistakes.length ? failed(`${mistakes.join(" · ")} (${numbers})`) : passed(numbers);
 }
 
