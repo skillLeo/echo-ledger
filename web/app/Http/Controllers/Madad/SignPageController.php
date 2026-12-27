@@ -17,8 +17,8 @@ use App\Services\Madad\Signing\AgreementMaker;
 use App\Services\Madad\Signing\CannotSign;
 use App\Services\Madad\Signing\Handwriting;
 use App\Services\Madad\Signing\OwnerSigns;
-use App\Services\Madad\Signing\SignCodes;
 use App\Services\Madad\Signing\Signatures;
+use App\Services\Madad\Signing\SignCodes;
 use App\Services\Madad\Signing\SignWords;
 use App\Services\Madad\Signing\StandardSentences;
 use App\Services\Madad\Signing\Wishes;
@@ -156,8 +156,7 @@ final class SignPageController extends Controller
         foreach ([$maker->source->owner, ...$maker->source->others] as $person) {
             $people[$person] = ['is_owner' => $person === $maker->source->owner, 'called' => self::name($maker->source, $person, $language)];
             foreach (['name', 'company', 'city'] as $field) {
-                $typed = $isSent ? ((array) ((array) $request->post('p'))[$person] ?? [])[$field] ?? '' : '';
-                $people[$person][$field] = is_string($typed) ? mb_substr(mb_scrub($typed), 0, 200) : '';
+                $people[$person][$field] = $isSent ? mb_substr(mb_scrub(self::typed($request, $person, $field)), 0, 200) : '';
             }
         }
 
@@ -242,8 +241,7 @@ final class SignPageController extends Controller
         $kept = array_combine(array_keys(self::FIELDS), array_map(static fn (string $name): string => self::text($request, $name), array_keys(self::FIELDS)));
         foreach ([$source->owner, ...$source->others] as $person) {
             foreach (['name', 'company', 'city'] as $field) {
-                $typed = ((array) ((array) $request->post('p'))[$person] ?? [])[$field] ?? '';
-                $kept["p[{$person}][{$field}]"] = is_string($typed) ? $typed : '';
+                $kept["p[{$person}][{$field}]"] = self::typed($request, $person, $field);
             }
         }
         foreach (array_values(array_filter((array) $request->post('std', []), is_string(...))) as $n => $id) {
@@ -300,6 +298,16 @@ final class SignPageController extends Controller
         $name = array_column($page->body()['people'], 'name', 'id')[$person] ?? [];
 
         return $name[$language] ?? $name['en'] ?? array_values($name)[0] ?? '';
+    }
+
+    /** What was typed for [$person]; nothing for a form that came without it. */
+    private static function typed(Request $request, string $person, string $field): string
+    {
+        $people = $request->post('p');
+        $one = is_array($people) ? $people[$person] ?? null : null;
+        $typed = is_array($one) ? $one[$field] ?? null : null;
+
+        return is_string($typed) ? $typed : '';
     }
 
     private static function text(Request $request, string $name): string

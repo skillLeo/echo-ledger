@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Mail\SignCodeMail;
-use App\Models\ActivityItem;
 use App\Models\ClientAgreementCode;
 use App\Models\ClientAgreementSignature;
 use App\Models\ClientAgreementSigning;
@@ -109,6 +108,27 @@ it('shows no button to sign once the agreement is too old', function () {
     $this->travel(31)->days();
     $page = pageGet($token);
     expect($page->status())->toBe(200)->and((string) $page->getContent())->not->toContain('/sign?');
+});
+
+it('is locked once both signed: nobody changes, ends or answers it any more', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $was = DB::table('client_agreements')->where('id', $id)->orWhere('root_id', $id)->orderBy('id')->get()->toJson();
+    foreach ([
+        fn (Page $page, int $at) => $page->takeBack($at),
+        fn (Page $page, int $at) => $page->close($at),
+        fn (Page $page, int $at) => $page->sendNewVersion($page->body(), $page->standing(), $at),
+        fn (Page $page, int $at) => $page->send($page->fingerprint(), $at),
+    ] as $press) {
+        expect(fn () => $w['door']->press($id, $press))->toThrow(Refused::class);
+    }
+    pagePress($token, ['answer' => 'no', 'reason' => 'talk first']);
+    signPost($w, ['do' => 'sign', 'seen' => $w['door']->page($id)->fingerprint(), 'form' => str_repeat('b', 32), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    signPost($w, ['do' => 'mail', 'mail' => 'other@harbor.example'], $id)->assertStatus(409);
+    expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent', 'james signed'])->and($w['door']->page($id)->state())->toBe(State::Signed)
+        ->and(DB::table('client_agreements')->where('id', $id)->orWhere('root_id', $id)->orderBy('id')->get()->toJson())->toBe($was)
+        ->and(ClientAgreementSignature::acrossPeople()->count())->toBe(2)->and(signing($id)->mail)->toBe('james@harbor.example');
 });
 
 // ---- P30: a change, and both sign again -------------------------------------------------------------------------------
@@ -354,6 +374,12 @@ it('asks Khalid for what is missing and guesses nothing', function (array $typed
     [['own' => 'The price is 9,000 SAR.'], 'There is a price, a percent or a day in this text.'],
     [['own' => 'This agreement is legally binding.'], 'Ask a lawyer for such a sentence.'],
 ]);
+
+it('asks for the names again when a form comes without them or with something else in their place', function (mixed $people, string $says = 'Please write the full name.') {
+    $w = signWorld();
+    signPost($w, ['do' => 'read', 'mail' => 'james@harbor.example', ...($people === null ? [] : ['p' => $people])])->assertStatus(422)->assertSee($says);
+    signPost($w, ['do' => 'edit', ...($people === null ? [] : ['p' => $people])])->assertOk()->assertSee('Full name');
+})->with([[null], ['James'], [['james' => 'James']], [['khalid' => ['name' => ['Khalid']]], 'This text is too long.']]);
 
 it('puts no name into the form that was not typed', function () {
     $w = signWorld();

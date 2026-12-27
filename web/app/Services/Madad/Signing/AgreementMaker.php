@@ -10,7 +10,6 @@ use App\Models\ClientAgreementSigning;
 use App\Models\User;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
-use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Facts\Lines;
@@ -56,7 +55,11 @@ final class AgreementMaker
         };
     }
 
-    /** Whether the words of an agreement belong to an official office. Looked at again before every signature. */
+    /**
+     * Whether the words of an agreement belong to an official office. Looked at again before every signature.
+     *
+     * @param  array<string, mixed>  $body
+     */
     public static function isForAnOffice(array $body): bool
     {
         $lines = [];

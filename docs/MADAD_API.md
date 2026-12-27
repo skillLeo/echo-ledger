@@ -1804,3 +1804,34 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   what somebody else asked for and did not get. `Page::said(n)` opens an earlier press for it, checked against its fingerprint. Whoever saw none reads all of it. Their name stands there already when they
   gave it to an earlier version. An open question that has its answer now is "Your answer" only for who gave it, else "Answered now".
 - `drop` and `unpick` of AG-08 say why a change stays (`parts_more`, `price_needed`), and a question is known by the question marks of every script.
+
+## AG-11
+
+An agreement that both sides sign, made from a page that both said yes to. It has a switch of its own, `md_sign`, and needs `md_page` too; while one of them is off,
+for somebody else's page and for a page with nothing to sign every address answers 404. `md_sign` is off for everybody until a lawyer has read the standard sentences.
+
+| Address | Who | What it does |
+|---|---|---|
+| `GET /madad/pages/{page}/sign` | the owner | With the id of a confirmed page: the names, the address for the code and the standard sentences. With the id of an agreement: where it stands. Saves nothing. `?lang=`: `en`, `ar`, `ur` |
+| `POST /madad/pages/{page}/sign` with `do` | the owner | `read` shows the whole paper and saves nothing; `edit` goes back to the form; `sign` makes the agreement and signs it in one step, or signs a new version; `mail` gives another address for the code |
+| `GET /m/a/{key}/sign` | the other person | The sheet to sign on, behind the link and its lock. Without a version to sign it leads to the page |
+| `POST /m/a/{key}/sign` with `do` | the other person | `code` sends the code, `sign` signs. `303` when it was signed, `422` when something is missing or wrong, `429` when there were enough codes for a day |
+
+- **Nothing half stays behind.** Until the owner signs, nothing is saved. Then the agreement (`Kind::Agreement`), its row in `client_agreement_signings` and the first signature are
+  saved in one transaction that holds the project; pressed twice or in two windows it is one agreement. The confirmed page stays as it is.
+- **The lines are those of the page, word for word** (`Signing\AgreementMaker`). New are only the full names with company and city, which are asked and never filled in, the standard
+  sentences that are on, and one sentence of the owner without a price, a percent or a day. Questions nobody answered are left out, and the owner is told. `Signing\LineTags` tells the owner
+  where each line comes from; the other person does not see it.
+- **The owner signs first** and is known by their account; the page cannot be sent before that. The other person is known by a code. Every new version needs both again.
+- **The code** (`Signing\SignCodes`): six digits, only to the address that the owner gave, never to one that is typed on the page, and never the owner's own. 10 minutes, 5 tries, one signature,
+  one email a minute and ten in a day. It is for one text and one address: with another version or another address it opens nothing. Only a keyed mark of it is saved. The email goes out at
+  once and not through the queue, where it would be written down. A wrong, an old, a used and a never sent code get the same answer.
+- **A signature** (`Signing\Signatures`) is lines, sent as points and never as a picture, or typed letters. What was signed with (page, version, fingerprint, name, lines, how we knew them,
+  internet address) is one text, encrypted, and the SHA-256 of that text is the name of the press in the chain of the page. A row that was changed, moved or taken out breaks it: then nothing is shown as signed.
+  Rows of signatures are never changed and go only with their project. `Page` alone says whether it is signed.
+- **In the same second** the one who came first counts. A press that finds the text changed, taken back or signed already leads to the page, which says what is true now, and costs no try.
+- **What nobody signs here**: a house or land, a family, a will, a power of attorney, a cheque (`Signing\OfficePaper`, words in `resources/madad/sign/office_papers.json`). The words of the page, of the call
+  and of every new version are read in English, Arabic, Urdu and Urdu in Latin letters, or the mark of whoever read the call says so: one is enough, and in doubt it is stopped. The page can still be confirmed.
+- **Standard sentences** stand in one table, `resources/madad/sign/standard_sentences.json`: country, language, version, `checked_by_lawyer`, on or off. New words are a new row with the next version. While a
+  sentence is not checked, the owner reads "Ask a lawyer to check these sentences once". Nothing here says what a page or a signature is worth before the law.
+- **For two people**: a page with more people can only be confirmed.

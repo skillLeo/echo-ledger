@@ -11,7 +11,6 @@ use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
-use Illuminate\Contracts\Encryption\DecryptException;
 
 /**
  * The signatures of an agreement. What somebody signed with is sealed: its exact text is kept, and the SHA-256 of that text is the
@@ -82,11 +81,8 @@ final class Signatures
     private static function checked(Page $page, string $person, array $press): ?Signature
     {
         $row = ClientAgreementSignature::acrossPeople()->where('press', $press['press'] ?? '')->first();
-        try {
-            $text = $row?->seal;
-        } catch (DecryptException) {
-            return null;
-        }
+        // One that cannot be opened any more is as good as gone.
+        $text = rescue(static fn (): ?string => $row?->seal, null, false);
         if ($row === null || $text === null || hash('sha256', $text) !== ($press['press'] ?? '')) {
             return null;
         }
