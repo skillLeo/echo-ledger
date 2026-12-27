@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Madad\Agreed\Draft;
 
 use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageSays;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\ScopeGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\Facts\Value as SaidValue;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 
@@ -133,6 +136,12 @@ final class Points
             return Problem::NoQuote;
         }
         $scope = ['included' => 'included', 'not included' => 'not_included'][$kind] ?? null;
+        $said = $scope === null ? null : ScopeGate::find($span, []);
+        if ($said instanceof SaidValue && $said->value !== $scope) {
+            return Problem::OtherMeaning;
+        }
+        // "Not included" is printed by the page, so its "not" has to stand in the call. "The fee is yours" is a rule in its own words.
+        [$scope, $kind] = $scope === 'not_included' && ! $said instanceof SaidValue && ! Said::isNot($span->text(), $line->lang()) ? [null, 'condition'] : [$scope, $kind];
         $values = in_array($kind, ['price', 'payment'], true) ? $this->amounts($span, $kind) : [$scope === null ? null : ['kind' => 'scope', 'value' => $scope]];
         if ($values === [] || count($values) > self::READINGS) {
             return Problem::Unsure;
@@ -161,10 +170,10 @@ final class Points
     }
 
     /**
-     * The amounts of a quote as the reading would hand them over, with every other right reading of them. A bare number counts only
-     * where no amount and no percent stands: "two boxes, 500 riyals". "Twenty six, then" can be twenty six thousand, and only the
-     * lines before know. Of several the one with its "each" is the price: "fifty eight each, for all eighteen". Else nobody
-     * knows which, and nothing is offered to tap.
+     * The amounts of a quote as the reading would hand them over, with every other right reading of them. A bare number is one only
+     * where no amount and no percent stands, and where it counts nothing: "in 3 parts" is no price. "Twenty six, then" can be twenty
+     * six thousand, and only the lines before know. Of several the one with its "each" is the price: "fifty eight each, for all
+     * eighteen". Else nobody knows which, and nothing is offered to tap.
      *
      * @return list<array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}>
      */
@@ -177,7 +186,7 @@ final class Points
             return [['kind' => 'percent', 'value' => 50, 'unit' => null, 'soft' => false, 'per' => null]];
         }
         $each = Times::each($quote->sentence());
-        $facts = $facts ?: $of('number');
+        $facts = $facts ?: array_filter($of('number'), static fn (Fact $fact): bool => ! PageSays::isCount($fact, $quote->line->text, $quote->line->lang()));
         $facts = count($facts) < 2 ? $facts : array_filter($facts, static fn (Fact $fact): bool => array_any($each, static fn (array $one): bool => $one['price']->start === $fact->start));
         $out = [];
         foreach (count($facts) === 1 ? $facts : [] as $fact) {
@@ -271,8 +280,13 @@ final class Points
             return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
         }
         $amounts = array_values(array_filter($quote->line->facts(), static fn (Fact $said): bool => $said->kind === 'amount' && $quote->touches($said->start, $said->end)));
+        if (in_array($fact['kind'], ['condition', 'promise'], true) && $amounts !== [] && Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
+            // "If a day is lost, 200 riyals go off": no page has an "if" beside an amount, nor an amount in its words. So the rule
+            // stands there in its words, and the owner is told that more was said.
+            return ['value' => [], 'asks' => [...$asks, Problem::MoreSaid], 'options' => []];
+        }
         if (in_array($fact['kind'], ['condition', 'promise'], true) && count($amounts) === 1 && $amounts[0]->also === []) {
-            // "If a day is lost, 200 riyals go off": no page has an amount in its words, so it is the value of the line. What it is
+            // "A broken plate is 200 riyals": no page has an amount in its words, so it is the value of the line. What it is
             // for stands in the words, and the owner looks at both together.
             $paid = $this->value(['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => $amounts[0]->value, 'unit' => $amounts[0]->unit, 'soft' => $amounts[0]->soft]] + $fact, $quote);
             if (is_array($paid)) {

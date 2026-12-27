@@ -138,7 +138,7 @@ final class PageLines
      * @param  list<Line>  $lines
      * @param  Call  $call
      * @param  Points|null  $points  those the lines were made of; null: what is missing only goes to the list
-     * @param  list<string>  $languages  those of the page
+     * @param  list<string>  $languages  those of the page, the one of the owner first
      * @return array{lines: list<Draft>, left_out: list<Row>}
      */
     public static function checked(array $draft, array $verdict, array $lines, array $call, ?Points $points = null, array $languages = []): array
@@ -170,7 +170,7 @@ final class PageLines
             }
             $isIt = static fn (LeftOut $row): bool => $row->ref === $line->ref && self::overlap($row->words, $quote->text());
             $found = $isSameCall && ($one['agreed'] ?? false) && count($asked) < Points::MOST
-                ? self::missed($points, $standing, "m{$n}", $one, $quote->text(), array_any($leftOut, $isIt), $call, $languages, array_column($asked, null, 'id')) : null;
+                ? self::missed($points, $standing, "m{$n}", $one, $quote->text(), array_any($leftOut, $isIt), $call, $languages[0], array_column($asked, null, 'id')) : null;
             if ($found !== null) {
                 [$standing[], $asked[]] = $found;
                 $leftOut = array_filter($leftOut, static fn (LeftOut $row): bool => ! $isIt($row));
@@ -192,25 +192,30 @@ final class PageLines
     /**
      * A line for something agreed that no line holds. A point that only lost its words is still there, with its value and its yes; else
      * one is made of the quote (Points::missed). What our own code left out for another reason than its words stays out: it was taken
-     * back, it speaks to Madad, the number is private. The words come from the second reader, and nobody looks at them after it. So
-     * they go through the gates like all others, another "not" or "if" is not taken here, and the owner is always asked.
+     * back, it speaks to Madad, the number is private. The words come from the second reader, and nobody looks at them after it but the
+     * owner. So there are some only in the language of the owner, they go through the gates like all others, another "not" or "if" is
+     * not taken here, and the owner is always asked.
      *
      * @param  list<Point>  $standing  those that have a line
      * @param  Missed  $one
      * @param  string  $quote  its words as they stand in the call
      * @param  bool  $isLeftOut  it stands in the list of what was left out
      * @param  Call  $call
-     * @param  non-empty-list<string>  $languages
+     * @param  string  $language  the one of the owner
      * @param  array<string, Draft>  $lines  those that stay, by id
      * @return array{Point, Draft}|null
      */
-    private static function missed(Points $points, array $standing, string $id, array $one, string $quote, bool $isLeftOut, array $call, array $languages, array $lines): ?array
+    private static function missed(Points $points, array $standing, string $id, array $one, string $quote, bool $isLeftOut, array $call, string $language, array $lines): ?array
     {
         $kind = $one['kind'] ?? '';
         $point = array_find($points->points, static fn (Point $point): bool => ! isset($lines[$point->id]) && self::holds(self::line($point, [], []), $one['line'], $quote, $kind));
         $point ??= $isLeftOut ? null : $points->missed($id, $one['line'], $quote, $kind, $standing);
-        $line = $point instanceof Point ? self::made($point->with(asks: [Problem::Agreed]), $one['words'] ?? [], $call, $languages, $lines) : null;
+        $line = $point instanceof Point ? self::made($point->with(asks: [Problem::Agreed]), [$language => ($one['words'] ?? []) + ['label' => '', 'text' => '']], $call, [$language], $lines) : null;
         if (! $point instanceof Point || ! is_array($line) || in_array(Problem::Differs->value, $line['asks'], true)) {
+            return null;
+        }
+        // "Photos" alone says neither what somebody does nor which rule holds.
+        if (in_array($line['group'], ['tasks', 'terms'], true) && array_filter($line['text']) === []) {
             return null;
         }
         $same = array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']);
@@ -335,9 +340,13 @@ final class PageLines
         }, $problems)]);
         $best = min(array_map($level, $looks));
         $kept = $best === 2 ? [] : array_values(array_filter($languages, static fn (string $language): bool => $level($looks[$language]) === $best));
-        // The owner reads their own language first. What the other one says beside it nobody would see.
+        // The owner reads the first language. They are not asked about words that they may not be able to read, and what the other one
+        // says beside theirs nobody would see.
+        if (! in_array($languages[0], $kept, true)) {
+            return $why ?? Problem::NotWritten;
+        }
         $kept = count($kept) === 2 && TwoLanguages::differ(self::says($words[$kept[0]]), $kept[0], self::says($words[$kept[1]]), $kept[1]) !== [] ? [$kept[0]] : $kept;
-        if ($kept === [] || ! $fits($kept)) {
+        if (! $fits($kept)) {
             return $why ?? Problem::NotWritten;
         }
         $asks = array_filter(array_merge(...array_map(static fn (string $language): array => $looks[$language], $kept)), static fn (Problem $problem): bool => ! $problem->stops());
@@ -448,6 +457,10 @@ final class PageLines
         $names = array_filter(array_intersect_key($point->topic, array_flip($languages)), $isName);
         if (count($names) < count($languages) && ! $isMadeUp) {
             $names = array_filter(array_map(static fn (array $one): string => $one['label'], array_intersect_key($words, array_flip($languages))), $isName);
+            // "Website without hosting" beside "الموقع مع الاستضافة": the owner would read only one of them.
+            if (count($names) === 2 && TwoLanguages::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1]) !== []) {
+                return null;
+            }
         }
         // "Not included: no delivery" can be read as both.
         if (count($names) < count($languages) || ($isOut && array_any($names, static fn (string $name, string $language): bool => Said::isNot($name, $language)))) {

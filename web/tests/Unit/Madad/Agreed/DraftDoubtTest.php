@@ -53,10 +53,10 @@ function doubtDraft(array $said, array $claimed, array $written = [], array $is 
     return PageLines::checked($draft, $verdict, $lines, $measured, isset($about['claimed_later']) ? Points::of($facts($about['claimed_later']), $lines, $known) : $points, $languages);
 }
 
-/** Something the second reader misses, in one language. */
+/** Something the second reader misses. */
 function misses(int $line, string $quote, string $kind, string $label, string $text = '', bool $agreed = true): array
 {
-    return ['line' => "L{$line}", 'quote' => $quote, 'kind' => $kind, 'agreed' => $agreed, 'words' => ['en' => ['label' => $label, 'text' => $text]]];
+    return ['line' => "L{$line}", 'quote' => $quote, 'kind' => $kind, 'agreed' => $agreed, 'words' => ['label' => $label, 'text' => $text]];
 }
 
 /** @return list<array{0: string, 1: string, 2: mixed, 3: list<string>}> what the owner sees: the thing, the words, the value, the questions */
@@ -120,6 +120,26 @@ it('lets nothing out before every question of a line is answered', function () {
         ->and(PageLines::body([['asks' => []] + $line], [$line['id']])['points'])->toHaveCount(1);
 });
 
+it('asks when a number of the words was only an hour or a "one" of the call', function (string $said, array $words) {
+    // The second reader finds nothing wrong, so only our own rule stands between "at 8 pm" and "8 photos".
+    $draft = doubtDraft([['me', "{$said}."], ['them', 'Okay, agreed.']], [[1, $said, 'promise']], ['photos' => $words]);
+
+    expect(goesOut($draft))->toBe([])->and(array_filter($draft['lines'], static fn (array $line): bool => ! in_array(Problem::Fits->value, $line['asks'], true)))->toBe([]);
+})->with([
+    'an hour' => ['I will send the photos at 8 pm', ['label' => 'Photos', 'text' => 'Send 8 photos']],
+    'an hour of the evening' => ['I will bring the photos at 7 in the evening', ['label' => 'Photos', 'text' => 'Bring them for 7 people']],
+]);
+
+it('says the amount of a rule only where a page may, and else asks what was said with it', function (string $said, array $words, array $value, Problem $ask) {
+    $draft = doubtDraft([['me', "{$said}."], ['them', 'Okay, agreed.']], [[1, $said, 'condition', 2, 'agreed']], ['200' => $words]);
+
+    // No page has an "if" beside an amount: nobody would know whether it holds.
+    expect(doubtSeen($draft))->toBe([[$words['label'], $words['text'], $value, [$ask->value]]])->and($draft['left_out'])->toBe([])->and(goesOut($draft))->toBe([]);
+})->with([
+    'with an "if"' => ['If a plate is lost, 200 riyals go off', ['label' => 'Lost plate', 'text' => 'Goes off if one is lost'], [], Problem::MoreSaid],
+    'without one' => ['A broken plate is 200 riyals', ['label' => 'Broken plate', 'text' => 'The customer pays it'], ['money' => 20000, 'unit' => 'SAR'], Problem::Fits],
+]);
+
 /* ---- What the second reader misses ---- */
 
 it('brings something agreed that no line holds as a question, with its value from the call and its place', function (array $missing, array $seen, int $ms) {
@@ -140,6 +160,31 @@ it('asks which number was meant when the second reader finds one in short words'
 
     expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['value'])->toBe([])->and($draft['lines'][1]['asks'])->toContain(Problem::TwoReadings->value)->toContain(Problem::Agreed->value)
         ->and($draft['lines'][1]['options'])->toBe([['money' => 2600, 'unit' => 'SAR'], ['money' => 2_600_000, 'unit' => 'SAR']]);
+});
+
+it('takes "not included" only from the words of the call', function (string $said, string $kind, string $text, ?string $group) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, $kind, 'Hosting', $text)]);
+
+    expect($draft['lines'][1]['group'] ?? null)->toBe($group)->and(goesOut($draft))->toBe(['Website'])->and(count($draft['left_out']))->toBe($group === null ? 1 : 0);
+})->with([
+    'said' => ['Hosting is not in this price', 'not included', '', 'not_included'],
+    'the other way round' => ['Hosting is in this price', 'not included', '', null],
+    'the other way round, in the words' => ['Hosting is in this price', 'not included', 'Not in this price', null],
+    'the other way round, in both' => ['Hosting is not in this price', 'included', '', null],
+    // Who pays is no "not": it stays a rule in its own words.
+    'said without a "not"' => ['The fee of the hosting is yours', 'not included', 'The customer pays the fee', 'terms'],
+]);
+
+it('makes no price of a number that counts something', function (string $said, string $kind) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, $kind, 'Payment')]);
+
+    expect($draft['lines'])->toHaveCount(1)->and(array_column($draft['left_out'], 'words'))->toBe([$said]);
+})->with([['You pay it in 3 parts', 'payment'], ['You pay after 2 visits', 'payment'], ['The price is for 8 pages', 'price'], ['it has 8 pages', 'price']]);
+
+it('writes only in the language of the owner what the second reader found, for nobody looks at its words again', function () {
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos')], about: ['languages' => ['en', 'ar']]);
+
+    expect(array_map(array_keys(...), array_column($draft['lines'], 'label')))->toBe([['en', 'ar'], ['en']]);
 });
 
 it('offers no amount to tap when nobody knows which number of the words is the price', function (string $words, array $options) {
@@ -286,6 +331,23 @@ it('keeps the language whose words are right, and asks', function () {
     $draft = doubtDraft(DOUBT_DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => $words], about: ['languages' => ['en', 'ar']]);
 
     expect($draft['lines'][0]['label'])->toBe(['en' => 'Photos'])->and($draft['lines'][0]['asks'])->toContain(Problem::Fits->value)->and(goesOut($draft))->toBe([]);
+});
+
+it('never lets the two languages say the opposite, not even in the name of the thing', function (array $written) {
+    $draft = doubtDraft([['me', 'The website with 8 pages and 2 forms is 5,000 riyals, hosting is not in it.'], ['them', 'Okay, agreed.']], [[1, 'The website with 8 pages and 2 forms is 5,000 riyals', 'price', 2, 'agreed']], ['5,000' => $written], about: ['topic' => false, 'languages' => ['en', 'ar']]);
+
+    // The owner sees only their own language, so that is the one which stays.
+    expect(array_filter($draft['lines'], static fn (array $line): bool => array_keys($line['label']) !== ['en']))->toBe([])->and(goesOut($draft))->toBe([]);
+})->with([
+    'with and without' => [['en' => ['label' => 'Website without hosting', 'text' => ''], 'ar' => ['label' => 'الموقع مع الاستضافة', 'text' => '']]],
+    'two numbers' => [['en' => ['label' => '8 pages', 'text' => ''], 'ar' => ['label' => '2 نموذج', 'text' => '']]],
+]);
+
+it('asks nobody about words in a language that only the other person reads', function () {
+    $words = ['en' => ['label' => 'Photos', 'text' => 'Send 12 photos'], 'ar' => ['label' => 'الصور', 'text' => 'إرسال الصور']];
+    $draft = doubtDraft(DOUBT_DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => $words], about: ['languages' => ['en', 'ar']]);
+
+    expect($draft['lines'])->toBe([])->and($draft['left_out'])->toHaveCount(1);
 });
 
 it('names every doubt in three languages, and no doubt stops a line', function (Problem $problem) {

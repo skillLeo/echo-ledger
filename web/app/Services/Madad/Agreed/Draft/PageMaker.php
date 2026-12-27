@@ -220,7 +220,7 @@ final class PageMaker
         $body = $draft->body ?? throw new NotRead('shape');
         $languages = self::languages($draft);
 
-        return $this->ask($draft, 'page_check', $world, fn (Closure $pay): array => $this->second->check(PageLines::shown($body['lines']), $world['lines'], OftenForgotten::asked(), $languages, $pay), function (array $verdict) use ($draft, $world, $body, $languages): bool {
+        return $this->ask($draft, 'page_check', $world, fn (Closure $pay): array => $this->second->check(PageLines::shown($body['lines']), $world['lines'], OftenForgotten::asked(), $languages[0], $pay), function (array $verdict) use ($draft, $world, $body, $languages): bool {
             $points = $this->points($world);
             $made = PageLines::named(PageLines::checked($body, $verdict, $world['lines'], $world['call'], $points, $languages));
 

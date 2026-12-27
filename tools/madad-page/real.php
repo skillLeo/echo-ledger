@@ -196,7 +196,7 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
             $sum['out by the gates'] += count($points->points) - count($made['lines']);
         }
         if ($points->points !== [] || PageLines::isWorthALook($lines)) {
-            $verdict = $isHonest ? allTheSame($made['lines']) : $second->check(PageLines::shown($made['lines']), $lines, OftenForgotten::asked(), $languages, $pay);
+            $verdict = $isHonest ? allTheSame($made['lines']) : $second->check(PageLines::shown($made['lines']), $lines, OftenForgotten::asked(), $languages[0], $pay);
             $before = array_column($made['lines'], 'id');
             $made = PageLines::checked($made, $verdict, $lines, $call, $points, $languages);
             $sum['out by the second reader'] += count(array_diff($before, array_column($made['lines'], 'id')));

@@ -243,9 +243,10 @@ final class PointGate
     }
 
     /**
-     * A number of the line that our reader did not find as such in the quote. Beside "one room" stands "1 room", and beside "from ten
-     * to one" stands "from 10 to 1": the same (true). An hour or "a month" of which only the bare number or nothing was read is a
-     * question: somebody may have made ten in the evening out of ten. Everything else nobody said (null).
+     * A number of the line that our reader did not find as such in the quote. Beside "one room" stands "1 room": the same (true). Beside
+     * "from ten to one" stands "from 10 to 1", and "8 photos" could stand beside "at 8 pm": a question. So is an hour or "a month" of
+     * which only the bare number or nothing was read: somebody may have made ten in the evening out of ten. Everything else nobody
+     * said (null).
      *
      * @param  list<Fact>  $facts  of the quotes
      * @param  non-empty-list<Quoted>  $itself
@@ -263,7 +264,7 @@ final class PointGate
         $isHour = static fn (int|float $value, int $minutes): bool => $value == intdiv($minutes, 60) % 12 || ($value == 12 && $minutes % 720 === 0);
         if ($fact->kind === 'number') {
             if (array_any($facts, static fn (Fact $said): bool => $said->kind === 'time' && is_int($said->value) && $said->value % 60 === 0 && $isHour($is, $said->value))) {
-                return true;
+                return Problem::Fits;
             }
 
             // A bare number word that the reader passes over, because it is an ordinary word too: only "one" is no risk.

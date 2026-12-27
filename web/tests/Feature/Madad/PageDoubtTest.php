@@ -51,7 +51,7 @@ function answerAllBut(array $w, array $line, string $but): void
 }
 
 it('puts what only the second reader found on the page after one tap, and not before', function () {
-    $this->second->missing = [['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['en' => ['label' => 'Logo', 'text' => '']]]];
+    $this->second->missing = [['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']]];
     $w = doubtWorld([...DRAFT_CALL, ...DOUBT_LOGO]);
     $lines = draftSeen($w)['page']['lines'];
     $logo = array_find($lines, static fn (array $line): bool => $line['label'] === ['en' => 'Logo']);
@@ -97,7 +97,7 @@ it('looks once at a call of which nothing was read, and pays nothing for small t
 ]);
 
 it('marks a summary to confirm when only the second reader found a price', function () {
-    $this->second->missing = [['line' => 'L1', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['en' => ['label' => 'Logo', 'text' => '']]]];
+    $this->second->missing = [['line' => 'L1', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']]];
     $w = doubtWorld(DOUBT_LOGO);
 
     expect(draftSeen($w)['page']['now'][0])->toBe('confirm');

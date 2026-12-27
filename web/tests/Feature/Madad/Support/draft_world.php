@@ -82,7 +82,7 @@ final class PretendSecondReader implements SecondReader
     /** @var list<string> words of the quotes that it calls wrong */
     public array $wrong = [];
 
-    /** @var list<array{line: string, quote: string, kind?: string, agreed?: bool, words?: array<string, array{label: string, text: string}>}> */
+    /** @var list<array{line: string, quote: string, kind?: string, agreed?: bool, words?: array{label: string, text: string}}> */
     public array $missing = [];
 
     public ?string $work = 'website, app or software';
@@ -90,7 +90,7 @@ final class PretendSecondReader implements SecondReader
     /** @var list<string> */
     public array $talked = ['content'];
 
-    public function check(array $shown, array $call, array $forgotten, array $languages, Closure $pay): array
+    public function check(array $shown, array $call, array $forgotten, string $language, Closure $pay): array
     {
         $this->paid(ClaudeSecondReader::MODEL, $shown, $pay);
         $has = static fn (array $words): array => array_map(static fn (array $line): bool => array_any($words, static fn (string $word): bool => str_contains($line['quotes'][0], $word)), array_column($shown, null, 'id'));
