@@ -294,8 +294,8 @@ class Mai(OpenAI):
 
 
 class Munsit(Engine):
-    """Arabic only. A turn ends after 800 ms of silence, as its page has it. choice: "two" hears Arabic alone with the model for Arabic with English too, and
-    names Arabic as the main language: the model that its page has for Arabic alone left out letters in the middle of words."""
+    """Arabic only. A turn ends after 800 ms of silence, as its page has it. choice: "two" is one setting for everybody who chose Arabic, with
+    English or without: the model for both, and Arabic named as the main language. The model for Arabic alone left out letters in the middle of words."""
     key, usd, url, talks = "MUNSIT_API_KEY", 0.30, "wss://api.munsit.com/api/v1/listen", ("ar", "ar-en")
 
     def headers(self, key: str) -> dict[str, str]:
@@ -306,7 +306,7 @@ class Munsit(Engine):
         return "munsit-en-ar" if self.talk == "ar-en" or self.choice == "two" else "munsit"
 
     def query(self) -> str:
-        return urlencode({"encoding": "linear16", "sample_rate": 16000, "model": self.model, "interim_results": "true", **({"language": "ar"} if self.choice == "two" and self.talk == "ar" else {})})
+        return urlencode({"encoding": "linear16", "sample_rate": 16000, "model": self.model, "interim_results": "true", **({"language": "ar"} if self.choice == "two" else {})})
 
     def end(self) -> list[str]:
         return [json.dumps({"type": "CloseStream"})]
