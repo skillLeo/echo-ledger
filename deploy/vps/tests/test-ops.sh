@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Tests of the relay VPS ops checks (deploy/vps/ops) with fixtures, on any machine with bash, awk and tar.
+# Tests of the relay VPS ops checks (deploy/vps/ops) with fixtures, on any machine with bash, awk, tar, python3 and openssl.
 #   bash deploy/vps/tests/test-ops.sh
 # The full install runs in a throwaway Ubuntu 24.04 with systemd: deploy/vps/tests/container.sh.
 set -uo pipefail
 ops=$(cd "$(dirname "$0")/../ops" && pwd)
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+sink=''
+trap '[ -z "$sink" ] || kill "$sink" 2>/dev/null; rm -rf "$tmp"' EXIT
 failures=0
 ok() { printf 'ok    %s\n' "$*"; }
 no() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
@@ -104,6 +105,77 @@ expect "a relay stopped on purpose is left alone" '! grep -q restart "$tmp/syste
 echo active >"$tmp/active"; echo 2 >"$OPS_STATE/relay-misses"; echo inactive >"$tmp/active"
 watchdog "$down"
 expect "a clean stop resets the miss count" '[ "$(cat "$OPS_STATE/relay-misses")" = 0 ]'
+
+# The watch on the website: a website that answers from a file, a mail server of our own on this machine, a clock we set.
+: >"$sent"; rm -rf "$OPS_STATE"; mkdir -p "$OPS_STATE" "$tmp/site/health" "$tmp/mail"
+password="it's \"\$ecret\" \\ & {x}"   # every sign that a shell or curl could take for its own
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 2 -subj /CN=localhost \
+  -addext 'subjectAltName=DNS:localhost' -addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
+python3 "$(dirname "$0")/smtp-sink.py" "$tmp/mail" "$tmp/cert.pem" "$tmp/key.pem" watch@example.test "$password" &
+sink=$!
+for _ in $(seq 1 50); do [ -s "$tmp/mail/port" ] && break; sleep 0.1; done
+{
+  printf 'ALERT_URL=https://alerts.invalid/topic\nALERT_KIND=ntfy\n'
+  printf "ALERT_MAIL_URL='smtps://localhost:%s'\n" "$(cat "$tmp/mail/port")"
+  printf "ALERT_MAIL_USER='watch@example.test'\nALERT_MAIL_FROM='watch@example.test'\nALERT_MAIL_TO='owner@example.test'\n"
+  printf "ALERT_MAIL_PASSWORD='%s'\n" "$(printf '%s' "$password" | sed "s/'/'\\\\''/g")"
+} >"$OPS_ETC/alert.env"
+printf 'RELAY_SERVER_URL=file://%s/site\n' "$tmp" >"$tmp/relay.env"
+clock=1800000000
+website() { # up | trouble | down | page, then how many minutes
+  case "$1" in
+    up) printf '{"ok":true}' >"$tmp/site/health/php" ;;
+    trouble) printf '{"ok":false}' >"$tmp/site/health/php" ;;
+    page) printf '<html>We will be back soon</html>' >"$tmp/site/health/php" ;;
+    down) rm -f "$tmp/site/health/php" ;;
+  esac
+  for _ in $(seq 1 "${2:-1}"); do
+    NOW=$clock RELAY_ENV="$tmp/relay.env" CURL_CA_BUNDLE="$tmp/cert.pem" bash "$ops/website-watch.sh" >>"$tmp/watch.log" 2>&1
+    clock=$((clock + 60))
+  done
+}
+mails() { find "$tmp/mail" -name 'mail-*' | wc -l | tr -d ' '; }
+three() { # exactly the three lines, and nothing under them
+  tr -d '\r' <"$1" | sed '1,/^$/d' | awk 'NR == 1 && /^What is broken: ./ {n++} NR == 2 && /^What the customer sees: ./ {n++} NR == 3 && /^What we do: ./ {n++} END { exit !(n == 3 && NR == 3) }'
+}
+website up 3; website down 2; website up 1; website down 2
+expect "two misses in a row, twice, are no outage" '[ "$(mails)" = 0 ]'
+website down 1
+expect "the third miss in a row sends one mail" '[ "$(mails)" = 1 ]'
+expect "with exactly three lines" 'three "$tmp/mail/mail-1"'
+expect "to the owner, from the account of the watch" 'grep -q "RCPT TO:<owner@example.test>" "$tmp/mail/mail-1" && grep -q "MAIL FROM:<watch@example.test>" "$tmp/mail/mail-1"'
+expect "the subject has the number of the problem" 'grep -Eq "^Subject: \[EchoLedger\] Problem [0-9A-F]{4}: the website does not answer" "$tmp/mail/mail-1"'
+website down 90
+expect "an outage of an hour and a half is still one mail" '[ "$(mails)" = 1 ]'
+expect "and one message on the other way" '[ "$(count "ALERT: the website did not answer 3 times in a row")" = 1 ]'
+website up 2; website down 1; website up 2
+expect "two answers in a row are not the end of it" '[ "$(mails)" = 1 ]'
+website up 1
+expect "the third answer in a row says that it is over" '[ "$(mails)" = 2 ] && three "$tmp/mail/mail-2" && grep -q "It works again" "$tmp/mail/mail-2" && grep -q "It lasted 2 hours" "$tmp/mail/mail-2"'
+expect "with the same number" '[ "$(grep -Eo "Problem [0-9A-F]{4}" "$tmp/mail/mail-1" | cut -d" " -f2)" = "$(grep -Eo "Over [0-9A-F]{4}" "$tmp/mail/mail-2" | cut -d" " -f2)" ]'
+website up 30
+expect "and only once" '[ "$(mails)" = 2 ]'
+website down 20; website up 3
+expect "down again within the hour and up again: nothing is said" '[ "$(mails)" = 2 ]'
+website down 60
+expect "down again for longer: told an hour after the last mail" '[ "$(mails)" = 3 ]'
+website up 3; website trouble 70
+expect "a website that says itself that it has trouble is there" '[ "$(mails)" = 4 ]'
+touch "$tmp/mail/down"; website page 12
+expect "a page of the hosting is a miss, and a mail server that is down takes nothing" '[ "$(mails)" = 4 ]'
+rm -f "$tmp/mail/down"; website page 9
+expect "the mail is tried again after ten minutes, and goes once" '[ "$(mails)" = 5 ]'
+touch "$tmp/mail/down"; website up 5; rm -f "$tmp/mail/down"
+expect "the mail that it is over waits for the mail server too" '[ "$(mails)" = 5 ]'
+website up 9
+expect "and goes once" '[ "$(mails)" = 6 ]'
+expect "no password and no address in the journal or in what is kept" '! grep -rqF -e "ecret" -e "example.test" "$tmp/watch.log" "$OPS_STATE" "$sent"'
+CURL_CA_BUNDLE="$tmp/cert.pem" bash "$ops/website-watch.sh" --test-mail >/dev/null 2>&1
+expect "a test mail for whoever sets it up" '[ "$(mails)" = 7 ] && three "$tmp/mail/mail-7"'
+expect "a mail server whose certificate is not trusted gets nothing" '! bash "$ops/website-watch.sh" --test-mail >/dev/null 2>&1 && [ "$(mails)" = 7 ]'
+printf 'RELAY_BIND=127.0.0.1:8787\n' >"$tmp/relay.env"; rm -rf "$OPS_STATE"; website down 5
+expect "without a website to watch nothing is said" '[ "$(mails)" = 7 ] && [ ! -f "$OPS_STATE/website-problem" ]'
+printf 'ALERT_URL=https://alerts.invalid/topic\nALERT_KIND=ntfy\n' >"$OPS_ETC/alert.env"
 
 # Backup: settings in, secrets out, the newest 14 kept.
 root="$tmp/root/"
