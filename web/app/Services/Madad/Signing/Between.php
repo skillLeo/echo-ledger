@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Signing;
 
+use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\PageLook;
 
 /**
@@ -14,7 +15,7 @@ use App\Services\Madad\Agreed\PageLook;
  */
 final class Between
 {
-    public const LINE = AgreementMaker::OURS.'between';
+    public const LINE = Body::BETWEEN;
 
     /** The name of its group. It has no title: the line says itself what it is. */
     public const GROUP = 'between';

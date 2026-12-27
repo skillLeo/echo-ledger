@@ -76,6 +76,10 @@ final class SignPageController extends Controller
                 default => throw new NotFoundHttpException,
             };
         } catch (CannotSign $no) {
+            if ($no->word === 'stop_office') {
+                // They said so themselves. Nothing was saved.
+                return $this->view($request, $maker !== null ? $maker->projectId() : $agreement->signing->client_id, $maker !== null ? $maker->source : $agreement->page(), 'stop', ['stop' => 'stop_office'], null, 200);
+            }
             $status = $no->word === 'changed' ? 409 : 422;
 
             return $maker !== null ? $this->form($request, $maker, $no, $status) : $this->standing($request, $this->agreement($request, $page), $no, $status);
@@ -109,7 +113,7 @@ final class SignPageController extends Controller
             $id = $maker->sign($wishes, self::text($request, 'seen'), self::hand($request), self::pressOf($request), $request->ip());
         } catch (CannotSign $no) {
             // What is missing now is under the paper and not in the form.
-            return in_array($no->word, ['no_mark', 'no_tick', 'changed'], true) ? $this->read($request, $maker, $draft, $no, $no->word === 'changed' ? 409 : 422) : throw $no;
+            return in_array($no->word, ['no_office', 'no_mark', 'no_tick', 'changed'], true) ? $this->read($request, $maker, $draft, $no, $no->word === 'changed' ? 409 : 422) : throw $no;
         }
 
         return redirect()->to($this->address($request, $id), 303)->withHeaders(self::PRIVATE);
@@ -130,9 +134,17 @@ final class SignPageController extends Controller
         return redirect()->to($this->address($request, $agreement->signing->agreement_id), 303)->withHeaders(self::PRIVATE)->with('madad_sign', [$agreement->signing->agreement_id => 'saved']);
     }
 
-    /** The tick first: without it nothing was signed, whatever stands in the field. */
+    /**
+     * First what only they know: whether this belongs to an official office. No list of words can say it, so nothing is signed before
+     * they answered, and a yes ends it. Then the tick: without it nothing was signed, whatever stands in the field.
+     */
     private static function hand(Request $request): Handwriting
     {
+        match (self::text($request, 'office')) {
+            'no' => null,
+            'yes' => throw new CannotSign('stop_office'),
+            default => throw new CannotSign('no_office', 'office'),
+        };
         $request->boolean('tick') || throw new CannotSign('no_tick', 'tick');
 
         return (self::text($request, 'way') === 'draw' ? Handwriting::drawn(self::text($request, 'drawn')) : Handwriting::typed(self::text($request, 'letters'))) ?? throw new CannotSign('no_mark', 'letters');
@@ -162,7 +174,7 @@ final class SignPageController extends Controller
         }
 
         return $this->view($request, $maker->projectId(), $maker->source, $stop === null ? 'form' : 'stop', [
-            'stop' => $stop ?? ($no?->word === 'stop_office' ? 'stop_office' : null),
+            'stop' => $stop,
             'people' => $people,
             'typed' => array_map(static fn (int $most, string $name): string => mb_substr(mb_scrub(self::text($request, $name)), 0, $most), self::FIELDS, array_keys(self::FIELDS)),
             'sentences' => array_map(static fn (array $one): string => $one['text'][$language] ?? $one['text']['en'], StandardSentences::all()),
@@ -176,7 +188,7 @@ final class SignPageController extends Controller
     /** The whole paper, with where each line comes from, and the field to sign in. Everything typed before goes with it. */
     private function read(Request $request, AgreementMaker $maker, Page $draft, ?CannotSign $no = null, int $status = 200): Response
     {
-        return $this->view($request, $maker->projectId(), $draft, 'read', ['tags' => $maker->tags($draft), 'kept' => self::kept($request, $maker->source), 'needsLawyer' => StandardSentences::needALawyer(), 'isAgain' => false], $no, $status);
+        return $this->view($request, $maker->projectId(), $draft, 'read', ['tags' => $maker->tags($draft), 'kept' => self::kept($request, $maker->source), 'needsLawyer' => StandardSentences::needALawyer(), 'isAgain' => false, 'wasInCall' => $maker->wasSaidInCall()], $no, $status);
     }
 
     private function standing(Request $request, OwnerSigns $agreement, ?CannotSign $no = null, int $status = 200): Response
@@ -187,7 +199,7 @@ final class SignPageController extends Controller
             in_array($state, [State::Closed, State::TakenBack], true) => 'ended',
             ! Signatures::areWhole($page) => 'broken',
             $state === State::Signed => 'signed',
-            OwnerSigns::isWanted($page) => AgreementMaker::isForAnOffice($page->body()) ? 'stop' : 'read',
+            OwnerSigns::isWanted($page) => 'read',
             default => 'waiting',
         };
 
@@ -195,7 +207,7 @@ final class SignPageController extends Controller
             'tags' => $agreement->tags($page),
             'kept' => [],
             'isAgain' => $page->version() > 1,
-            'stop' => 'stop_office',
+            'wasInCall' => false,
             'needsLawyer' => $screen === 'read' && StandardSentences::needALawyer(),
             'signatures' => in_array($screen, ['signed', 'waiting'], true) ? Signatures::of($page) : [],
             'codeTo' => SignCodes::covered($agreement->signing->mail),
@@ -250,6 +262,8 @@ final class SignPageController extends Controller
             'screen' => $screen,
             'page' => $page,
             'look' => new PageLook($page, $page->owner, $language),
+            'soundsLike' => $screen === 'read' ? AgreementMaker::soundsLikeAnOffice($page->body(), $language) : null,
+            'office' => $request->isMethod('POST') && self::text($request, 'office') === 'no' ? 'no' : '',
             'other' => self::name($page, $page->others[0], $language),
             'called' => static fn (string $person): string => self::name($page, $person, $language),
             'seen' => $page->fingerprint(),

@@ -16,6 +16,9 @@ namespace App\Services\Madad\Agreed;
  */
 final class Body
 {
+    /** The line that says who an agreement to sign is between: only names, companies and cities stand in it. */
+    public const BETWEEN = 'sign-between';
+
     public const GROUPS = ['price_dates', 'tasks', 'not_included', 'open', 'terms'];
 
     public const LANGUAGES = ['en', 'ar', 'ur'];
@@ -140,6 +143,9 @@ final class Body
                 continue;
             }
             $value = $line['value'] ?? [];
+            if ($line['id'] === self::BETWEEN && $value === []) {
+                continue; // names, and a name may sound like a price: "Two Dollars Shop"
+            }
             // The words of a question stay when it is answered, so they must fit every answer that is offered.
             $values = [$value, ...array_map(static fn (array $one): array => [...$value, ...$one], $line['offered'] ?? [])];
             if (array_any($values, static fn (array $value): bool => PageSays::another($line['text'] ?? [], $value)) || PageSays::another($line['label'] ?? [], $value, isName: true) || PageSays::another($line['note'] ?? [], $value, isName: true)) {

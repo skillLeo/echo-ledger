@@ -13,6 +13,21 @@
         @if ($needsLawyer)
             <p class="law">@include('madad.sign.icon', ['icon' => 'warn'])<span>{{ $say('lawyer') }}</span></p>
         @endif
+        {{-- Asked each time and never filled in for them: only they know it. --}}
+        <fieldset class="office" @if ($no?->field === 'office') aria-describedby="note" @endif>
+            <legend>{{ $say('office') }}</legend>
+            <p class="t2">{{ $say('office_why') }}</p>
+            @if ($soundsLike !== null)
+                <p class="seen">@include('madad.sign.icon', ['icon' => 'warn'])<span>{{ $say('office_line') }} <bdi>“{{ $soundsLike }}”</bdi></span></p>
+            @elseif ($wasInCall)
+                <p class="seen">@include('madad.sign.icon', ['icon' => 'warn'])<span>{{ $say('office_call') }}</span></p>
+            @endif
+            <div class="two-ways">
+                @foreach (['no', 'yes'] as $answer)
+                    <label><input type="radio" name="office" value="{{ $answer }}" @checked($office === $answer) @if ($no?->field === 'office') aria-invalid="true" @endif><span>{{ $say('office_'.$answer) }}</span></label>
+                @endforeach
+            </div>
+        </fieldset>
         <h2>{{ $say('here') }}</h2>
         @include('madad.sign.field', ['t' => $say, 'bad' => $no?->field])
         <label class="tick"><input type="checkbox" name="tick" value="1" @if ($no?->field === 'tick') aria-invalid="true" aria-describedby="note" @endif><span>{{ $say('tick') }}</span></label>

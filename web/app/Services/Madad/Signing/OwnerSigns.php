@@ -62,9 +62,6 @@ final class OwnerSigns
 
                     return;
                 }
-                if (AgreementMaker::isForAnOffice($page->body())) {
-                    throw new CannotSign('stop_office');
-                }
                 $name = $this->signing->details['people'][$page->owner]['name'];
                 $seal = Signatures::seal($this->signing->agreement_id, $page, $page->owner, $name, $hand, 'signed in', null, $ip, $form);
                 try {

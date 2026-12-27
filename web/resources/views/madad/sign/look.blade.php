@@ -30,6 +30,15 @@
     .hands .pic em:lang(ar) { font-style: normal; }
     .now { margin-top: 10px; }
     .now .field { flex: 1 1 14rem; }
+    .office { margin: 22px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+    .office legend { float: left; width: 100%; font-size: 1.0625rem; font-weight: 600; }
+    [dir="rtl"] .office legend { float: right; }
+    .office legend + * { clear: both; padding-top: 4px; }
+    .office .seen { display: flex; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--warnb); color: var(--warn); }
+    .two-ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 12px; }
+    .two-ways label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--line2); border-radius: 12px; font-weight: 600; cursor: pointer; }
+    .two-ways input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--acc); }
+    .two-ways label:has(input:checked) { border-color: var(--acc); }
     .stopped { max-width: 40rem; margin: 24px auto; }
     @media (min-width: 640px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hands { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 </style>

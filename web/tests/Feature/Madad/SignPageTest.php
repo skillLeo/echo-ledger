@@ -19,6 +19,7 @@ use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Signing\Signatures;
+use App\Services\Madad\Signing\SignWords;
 use App\Services\Madad\Signing\StandardSentences;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -134,7 +135,7 @@ it('is locked once both signed: nobody changes, ends or answers it any more', fu
         expect(fn () => $w['door']->press($id, $press))->toThrow(Refused::class);
     }
     pagePress($token, ['answer' => 'no', 'reason' => 'talk first']);
-    signPost($w, ['do' => 'sign', 'seen' => $w['door']->page($id)->fingerprint(), 'form' => str_repeat('b', 32), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    signPost($w, ['do' => 'sign', 'seen' => $w['door']->page($id)->fingerprint(), 'form' => str_repeat('b', 32), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
     signPost($w, ['do' => 'mail', 'mail' => 'other@harbor.example'], $id)->assertStatus(409);
     expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent', 'james signed'])->and($w['door']->page($id)->state())->toBe(State::Signed)
         ->and(DB::table('client_agreements')->where('id', $id)->orWhere('root_id', $id)->orderBy('id')->get()->toJson())->toBe($was)
@@ -159,7 +160,7 @@ it('needs both signatures again after a change', function () {
     pageGet($token, '/sign')->assertNotFound();
 
     $read = signGet($w, $id)->assertOk()->assertSee('Version')->assertSee('please sign again')->assertSee('Changed in version');
-    signPost($w, ['do' => 'sign', ...signForm($read), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    signPost($w, ['do' => 'sign', ...signForm($read), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
     $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
     // The code of version 1 opens nothing in version 2.
     signOther($token, signPress($token, $old))->assertStatus(422)->assertSee('This code does not work.');
@@ -311,7 +312,7 @@ it('says so when the email does not go out, and nothing of the address stands in
 it('makes one agreement from two presses and from two windows', function () {
     $w = signWorld();
     [$one, $two] = [signPost($w, ['do' => 'read', ...signTyped()]), signPost($w, ['do' => 'read', ...signTyped()])];
-    $sign = static fn ($read) => signPost($w, ['do' => 'sign', ...signTyped(), ...signForm($read), 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE])->assertStatus(303)->headers->get('Location');
+    $sign = static fn ($read) => signPost($w, ['do' => 'sign', ...signTyped(), ...signForm($read), 'office' => 'no', 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE])->assertStatus(303)->headers->get('Location');
     expect([$sign($one), $sign($one), $sign($two)])->each->toBe($sign($two))
         ->and(ClientAgreementSigning::acrossPeople()->count())->toBe(1)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
 });
@@ -447,32 +448,84 @@ it('puts no name into the form that was not typed', function () {
 
 // ---- What nobody signs here -------------------------------------------------------------------------------------------
 
-it('stops a paper for an official office before anything is made', function (string $own) {
+it('asks its owner each time whether it is for an official office, and saves nothing on a yes', function (string $language, string $own, string $question) {
     $w = signWorld();
-    signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertStatus(422)->assertSee('official office');
-    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
-})->with(['Khalid also gets the house.', 'بعد وفاتي يكون المحل لأخي.', 'آپ کے پاس میرا مختار نامہ ہوگا۔']);
+    $typed = ['do' => 'read', ...signTyped(['own' => $own])];
+    $read = $this->actingAs($w['user'])->post("/madad/pages/{$w['page']}/sign?lang={$language}", $typed)->assertOk()->assertSee($question);
+    // Nothing is chosen for them, and the line that sounds like it stands beside the question.
+    $document = pageDocument($read);
+    expect($document->querySelectorAll('input[name="office"]')->length)->toBe(2)->and($document->querySelectorAll('input[name="office"][checked]')->length)->toBe(0)
+        ->and($document->querySelector('.office')?->textContent)->toContain($own);
 
-it('stops it when the call was about one', function () {
+    $sign = fn (array $with) => $this->actingAs($w['user'])->post("/madad/pages/{$w['page']}/sign?lang={$language}", [...$typed, ...signForm($read), 'do' => 'sign', 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE, ...$with]);
+    $sign([])->assertStatus(422)->assertSee($question);
+    $sign(['office' => 'maybe'])->assertStatus(422)->assertSee($question);
+    $sign(['office' => 'yes'])->assertOk()->assertSee(SignWords::say($language, 'stop_office'))->assertDontSee('name="drawn"', false);
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(0);
+})->with([
+    'en house' => ['en', 'We sell you the house on the hill.', 'Is this about a house or land'],
+    'en family' => ['en', 'After the divorce the children stay with me.', 'Is this about a house or land'],
+    'en will' => ['en', 'When I die, my brother gets the shop.', 'Is this about a house or land'],
+    'en attorney' => ['en', 'You sign for me at the bank.', 'Is this about a house or land'],
+    'en cheque' => ['en', 'I give you a cheque until then.', 'Is this about a house or land'],
+    'ar land' => ['ar', 'قطعة الأرض خلف المحل تصبح لك.', 'هل يتعلق هذا ببيت أو أرض'],
+    'ar will' => ['ar', 'بعد وفاتي يكون المحل لأخي.', 'هل يتعلق هذا ببيت أو أرض'],
+    'ar attorney' => ['ar', 'توقع عني في البنك بموجب وكالة شرعية.', 'هل يتعلق هذا ببيت أو أرض'],
+    'ur house' => ['ur', 'آخری قسط کے بعد فلیٹ آپ کے نام ہو جائے گا۔', 'کیا یہ مکان یا زمین'],
+    'ur family' => ['ur', 'طلاق کے بعد بچے میرے پاس رہیں گے۔', 'کیا یہ مکان یا زمین'],
+    'ur attorney' => ['ur', 'آپ کے پاس میرا مختار نامہ ہوگا۔', 'کیا یہ مکان یا زمین'],
+]);
+
+it('asks also where no word of it is known', function (string $own) {
+    $w = signWorld();
+    $read = signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertOk()->assertSee('Is this about a house or land')->assertDontSee('This sounds like it');
+    signPost($w, ['do' => 'sign', ...signTyped(['own' => $own]), ...signForm($read), 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE, 'office' => 'yes'])->assertOk()->assertSee('official office');
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
+})->with(['The farm behind the river is yours from March.', 'My brother gets the shop when I am gone.']);
+
+it('says that it sounded like one in the call', function () {
     $w = signWorld();
     $w['transcript']->update(['segments' => [['speaker' => 'A', 'text' => 'I want to sell the house next year.', 'start' => 1, 'end' => 2]]]);
-    signGet($w)->assertOk()->assertSee('official office')->assertDontSee('Full name');
-    signPost($w, ['do' => 'read', ...signTyped()])->assertStatus(422);
-    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
+    signGet($w)->assertOk()->assertSee('Full name');
+    signPost($w, ['do' => 'read', ...signTyped()])->assertOk()->assertSee('It sounded like it in your call.');
+    expect(signMade($w))->not->toBe('');
 });
 
-it('stops the second version when it became one, for both of them', function () {
+it('asks again for a second version, and stops it on a yes', function () {
     $w = signWorld();
-    ['agreement' => $id] = signSent($w);
+    ['agreement' => $id, 'token' => $token] = signSent($w);
     $w['door']->press($id, function (Page $page, int $at): void {
         $body = $page->body();
         $body['points'][] = ['id' => 'more', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => 'James gives Khalid the villa.']];
         $page->sendNewVersion($body, $page->standing(), $at);
     });
-    signGet($w, $id)->assertOk()->assertSee('official office')->assertDontSee('Sign the agreement');
-    signPost($w, ['do' => 'sign', 'seen' => $w['door']->page($id)->fingerprint(), 'form' => str_repeat('a', 32), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(422);
+    $open = signGet($w, $id)->assertOk()->assertSee('Is this about a house or land')->assertSee('James gives Khalid the villa.');
+    $press = ['do' => 'sign', ...signForm($open), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'];
+    signPost($w, $press, $id)->assertStatus(422);
+    signPost($w, ['office' => 'yes'] + $press, $id)->assertOk()->assertSee('official office');
     expect($w['door']->page($id)->state())->toBe(State::Draft)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
+    auth()->forgetGuards();
+    pageGet($token, '/sign')->assertNotFound();
+
+    signPost($w, ['office' => 'no'] + $press, $id)->assertStatus(303);
+    expect(ClientAgreementSignature::acrossPeople()->count())->toBe(2);
 });
+
+it('is never stopped by a name', function (string $company) {
+    $w = signWorld();
+    $called = fn (string $person): array => ['p' => array_replace_recursive(signTyped()['p'], [$person => ['company' => $company]])];
+    signPost($w, ['do' => 'read', ...signTyped($called('james'))])->assertOk()->assertSee($company)->assertDontSee('This sounds like it');
+
+    $id = signMade($w, $called('khalid'));
+    expect(json_encode($w['door']->page($id)->body(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->toContain($company)
+        ->and($w['door']->page($id)->state()->isAgreed())->toBeFalse();
+})->with(['Al Noor Real Estate', 'Home Design LLC', 'شركة النور العقارية', 'Two Dollars Shop', '50 Percent Studio', 'Will & Sons Property', 'النور لأرض الأحلام', 'گھر ڈیزائن']);
+
+it('takes everyday sentences without a word about an office', function (string $own) {
+    $w = signWorld();
+    signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertOk()->assertSee('Is this about a house or land');
+    expect(signMade($w, ['own' => $own]))->not->toBe('');
+})->with(['We check for mistakes on Monday.', 'The home page comes first.', 'The registry of names stays with you.']);
 
 // ---- The way through the screens: made from the confirmed page, sent, changed, signed again -----------------------------
 
@@ -528,7 +581,7 @@ it('goes from a wish of James to a second version that both sign, only over the 
     auth()->forgetGuards();
     pageGet($token)->assertNotFound()->assertDontSee('4,500 SAR');
 
-    $signed = signPost($w, ['do' => 'sign', ...signForm($after), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    $signed = signPost($w, ['do' => 'sign', ...signForm($after), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
     $send = $this->actingAs($w['user'])->get(pageDocument($this->get((string) $signed->headers->get('Location')))->querySelector('.acts a.main')->getAttribute('href'))->assertOk();
     signSend($w, $send, $id, ['language' => 'en'])->assertStatus(303);
 

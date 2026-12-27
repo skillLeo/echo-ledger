@@ -71,7 +71,7 @@ function signForm(TestResponse $page): array
 function signMade(array $w, array $typed = []): string
 {
     $read = signPost($w, ['do' => 'read', ...signTyped($typed)])->assertOk();
-    $after = signPost($w, ['do' => 'sign', ...signTyped($typed), ...signForm($read), 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE])->assertStatus(303);
+    $after = signPost($w, ['do' => 'sign', ...signTyped($typed), ...signForm($read), 'office' => 'no', 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE])->assertStatus(303);
 
     return Str::match('~/madad/pages/([0-9a-z]{26})/sign~', (string) $after->headers->get('Location'));
 }
@@ -92,7 +92,7 @@ function signNewVersion(array $w, string $id, Closure $change): void
     $w['door']->press($id, function (Page $page, int $at) use ($change): void {
         $page->sendNewVersion($change($page->body()), $page->standing(), $at);
     });
-    signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
     $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
     auth()->forgetGuards();
 }

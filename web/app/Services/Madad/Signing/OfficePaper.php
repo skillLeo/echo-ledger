@@ -10,9 +10,10 @@ use App\Services\Madad\KeyFacts\Token;
 use RuntimeException;
 
 /**
- * Papers that need an official office: a house or land, a family, a will, a power of attorney, a cheque. Nobody is ever offered to
- * sign one here. The words stand in resources/madad/sign/office_papers.json. The mark of whoever read the call is the second way to
- * find one, and one of the two is enough. In doubt a paper is stopped: its summary can still be confirmed.
+ * Papers that need an official office: a house or land, a family, a will, a power of attorney, a cheque. No list of words finds all of
+ * them, and a list stops work that is none ("Al Noor Real Estate"). So its owner is asked each time before they sign, and a yes stops
+ * the paper: its summary stays confirmed. What is found here only stands beside that question, for whoever did not think of it.
+ * The words stand in resources/madad/sign/office_papers.json. The mark of whoever read the call is the second way to find one.
  */
 final class OfficePaper
 {
@@ -31,7 +32,7 @@ final class OfficePaper
     private static ?array $said = null;
 
     /**
-     * What stops these [$lines]: one of SUBJECTS, 'marked' when only the mark says so, or null when nothing does.
+     * What these [$lines] sound like: one of SUBJECTS, 'marked' when only the mark says so, or null when nothing does.
      *
      * @param  list<array{text: string, lang: string}>  $lines
      */

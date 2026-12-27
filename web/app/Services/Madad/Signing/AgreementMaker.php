@@ -48,30 +48,26 @@ final class AgreementMaker
     /** Why nobody may make one from this page: a key of SignWords; null when they may. */
     public function stop(): ?string
     {
-        return match (true) {
-            count($this->source->others) !== 1 => 'stop_more',
-            self::isForAnOffice($this->source->agreedBody()), $this->wasSaidInCall() => 'stop_office',
-            default => null,
-        };
+        return count($this->source->others) !== 1 ? 'stop_more' : null;
     }
 
     /**
-     * Whether the words of an agreement belong to an official office. Looked at again before every signature.
+     * The first words of an agreement that sound like a paper for an official office, in [$language] where it has it; null when none
+     * do. The names of the two are not looked at.
      *
      * @param  array<string, mixed>  $body
      */
-    public static function isForAnOffice(array $body): bool
+    public static function soundsLikeAnOffice(array $body, string $language): ?string
     {
-        $lines = [];
-        foreach ([['title' => $body['title'] ?? []], ...$body['points']] as $line) {
-            foreach (array_intersect_key($line, ['title' => 0, 'label' => 0, 'text' => 0, 'note' => 0]) as $words) {
-                foreach ($words as $lang => $text) {
-                    $lines[] = ['text' => $text, 'lang' => (string) $lang];
+        foreach ([['id' => '', 'title' => $body['title'] ?? []], ...$body['points']] as $line) {
+            foreach ($line['id'] === Between::LINE ? [] : array_intersect_key($line, ['title' => 0, 'label' => 0, 'text' => 0, 'note' => 0]) as $words) {
+                if (OfficePaper::subject(array_map(static fn (string $text, string $lang): array => ['text' => $text, 'lang' => $lang], $words, array_keys($words))) !== null) {
+                    return $words[$language] ?? array_first($words);
                 }
             }
         }
 
-        return OfficePaper::subject($lines) !== null;
+        return null;
     }
 
     public function projectId(): string
@@ -107,13 +103,11 @@ final class AgreementMaker
     public function draft(Wishes $wishes): Page
     {
         try {
-            $draft = Page::draft($this->body($wishes), $this->source->owner, $this->source->others, Kind::Agreement);
+            return Page::draft($this->body($wishes), $this->source->owner, $this->source->others, Kind::Agreement);
         } catch (Refused) {
             // Only our three kinds of lines are new here, and only what was typed in them can be wrong.
             throw new CannotSign('words', $wishes->own === '' ? null : 'own');
         }
-
-        return self::isForAnOffice($draft->body()) ? throw new CannotSign('stop_office') : $draft;
     }
 
     /** @return array<string, list<array{0: string, 1: array<string, string>}>> */
@@ -173,7 +167,8 @@ final class AgreementMaker
         return [...$body, 'points' => [...array_values(array_filter($body['points'], $isKept)), ...$lines]];
     }
 
-    private function wasSaidInCall(): bool
+    /** Whether the call that the page came from sounded like one. */
+    public function wasSaidInCall(): bool
     {
         $id = $this->door->callOfPage($this->pageId);
         $words = $id === null ? null : CaptureSession::query()->where(['user_id' => $this->owner->id, 'workspace_id' => $this->workspaceId])->find($id)?->transcripts()->where('kind', TranscriptKind::Final)->first();
