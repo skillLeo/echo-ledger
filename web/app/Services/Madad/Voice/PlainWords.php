@@ -7,7 +7,6 @@ namespace App\Services\Madad\Voice;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Words;
-use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Stt\WordAlign;
 use RuntimeException;
@@ -51,12 +50,12 @@ final class PlainWords
         $others = array_diff($others, $names);
         $odd = self::look($sentence, $values, $own, $names, $others, $isOld, $mayHang);
         $beside = $ears->sentenceBeside($sentence);
-        // Beside words of the first only what the second alone heard as a fact, or every "I'll" and "I will" stood there twice.
-        $isMore = $odd === [] || array_any($ears->doubtsAt($sentence), static fn (Doubt $doubt): bool => $doubt->first === null && $doubt->second !== null);
-        $oddToo = $beside === null || ! $isMore ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
+        $oddToo = $beside === null ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
+        // Beside words of the first only when the second heard more of them, or every "I'll" and "I will" stood there twice.
+        $oddToo = count($oddToo) > count($odd) ? $oddToo : [];
         foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
-            // One word alone ("if", "not") says nothing without its sentence.
-            $this->odd[] = count($words) === 1 ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
+            // One word alone ("if", "not") says nothing without its sentence, and neither do words that only the second one heard.
+            $this->odd[] = count($words) === 1 || $in === $beside ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
         }
         $this->isMove = self::moves($sentence) || ($beside !== null && self::moves($beside));
     }

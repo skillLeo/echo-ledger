@@ -85,7 +85,7 @@ final class SaidValue
         $isOld = static fn (Fact $fact): bool => $old !== null && Text::same($fact->value, $old);
         $all = self::factsIn($ears, $places, self::MONEY);
         $this->isOther = array_any([...$all, ...$ears->factsBeside($places, self::MONEY)], static fn (Fact $fact): bool => $fact->unit !== null && $unit !== '' && ! Lists::all()->sameMoney($fact->unit, $unit));
-        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact)));
+        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact) || self::isInDoubt($ears, $fact, self::MONEY)));
         $this->isNow = $all !== [] && $said === [] && ! $this->isOther;
         if ($this->isOther || $said === []) {
             return;
@@ -111,12 +111,22 @@ final class SaidValue
         $isOld = static fn (Fact $fact): bool => Text::same($fact->value, $now['percent'] ?? -1);
         // "At five" is an hour, and five percent only for a machine.
         $all = array_filter(self::factsIn($ears, $places, $bareIsMoney ? ['percent'] : ['percent', 'number']), static fn (Fact $fact): bool => ! in_array('time', array_column($fact->also, 0), true));
-        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact)));
+        $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact) || self::isInDoubt($ears, $fact, ['percent', 'number'])));
         $this->isNow = $all !== [] && $said === [];
         if ($said !== []) {
             $this->numbers($ears, $said, array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'percent'), $isOld, static fn (int|float|string $number): string => (string) $number, ['percent', 'number']);
             $this->isSure = $this->isSure && $said[0]->kind === 'percent';
         }
+    }
+
+    /**
+     * Whether the second one heard another number in the place of [$fact].
+     *
+     * @param  list<string>  $kinds
+     */
+    private static function isInDoubt(BothEars $ears, Fact $fact, array $kinds): bool
+    {
+        return array_any($ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)), static fn (Doubt $doubt): bool => $doubt->second !== null && in_array($doubt->second->kind, $kinds, true));
     }
 
     /**
@@ -140,7 +150,7 @@ final class SaidValue
             $this->isSure = $this->isSure && ! $fact->odd && ! $fact->weak && ! $fact->maybe && ! $fact->bare && $fact->withOne === null;
             foreach ($ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)) as $doubt) {
                 $this->isSure = false;
-                if ($doubt->second !== null && in_array($doubt->second->kind, $kinds, true) && ! $isOld($doubt->second)) {
+                if ($doubt->second !== null && in_array($doubt->second->kind, $kinds, true)) { // also when the page has that one: he shall see both
                     $this->readings[] = $write($doubt->second->value);
                 }
             }
@@ -161,40 +171,89 @@ final class SaidValue
     private function day(BothEars $ears, array $places, array $free, array $now, string $today): void
     {
         $lang = $ears->line->lang();
+        $old = (string) ($now['date'] ?? '');
         $said = array_filter($places, static fn (Span $place): bool => self::factsIn($ears, [$place], [...self::DAYS, 'duration', 'number']) !== []);
         $isSure = true;
+        $isInDoubt = false;
         foreach ($said as $place) {
-            $isSure = $this->take($place->text(), $lang, $today) && $isSure;
+            $isSure = $this->take($place->text(), $lang, $today, $old) && $isSure;
             foreach ($ears->doubtsAt($place) as $doubt) {
                 $isSure = false;
-                $this->take(self::asSecond($place, $doubt), $lang, $today);
+                $before = count($this->readings);
+                $this->take(self::asSecond($place, $doubt), $lang, $today, $old);
+                $isInDoubt = $isInDoubt || count($this->readings) > $before;
             }
+        }
+        $free = array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
+        $this->isBeside = $this->readings === [] && self::factsIn($ears, $places, [...self::DAYS, 'duration']) === [];
+        if ($this->isBeside) {
+            foreach (self::together($ears, $free) as $words) {
+                $this->take($words, $lang, $today, $old);
+            }
+            $this->readings = array_values(array_unique($this->readings));
+
+            return;
         }
         foreach ($free as $fact) {
-            if (in_array($fact->kind, self::DAYS, true)) {
-                $isSure = $this->take($fact->text, $lang, $today, (string) ($now['date'] ?? '')) && $isSure;
-            }
+            $isSure = $this->take($fact->text, $lang, $today, $old, true) && $isSure;
         }
-        $this->isBeside = $said === [];
-        $days = array_filter($this->readings, static fn (string $day): bool => $day !== ($now['date'] ?? null));
-        [$this->isNow, $this->isSure] = [$isSure && $this->readings !== [] && $days === [], $said !== [] && $isSure];
-        $this->readings = array_values($days);
+        // Where the two heard two days he sees both, also when one of them is the day of the page.
+        $isTwo = $isInDoubt && count(array_unique($this->readings)) > 1;
+        $days = array_values(array_filter($this->readings, static fn (string $day): bool => $isTwo || $day !== $old));
+        [$this->isNow, $this->isSure] = [$this->readings !== [] && $days === [], $said !== [] && $isSure];
+        $this->readings = $days;
     }
 
-    /** Whether these words are one day that is still to come. Two readings are both taken. [$old] is no other day. */
-    private function take(string $words, string $lang, string $today, string $old = ''): bool
+    /**
+     * The words of days that stand together: "Monday the 18th" is one day, and not two.
+     *
+     * @param  list<Fact>  $days
+     * @return list<string>
+     */
+    private static function together(BothEars $ears, array $days): array
+    {
+        $words = [];
+        foreach (BothEars::sentences($ears->line) as $sentence) {
+            $in = array_values(array_filter($days, static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end)));
+            if ($in !== []) {
+                $words[] = (new Span($ears->line, $in[0]->start, $in[count($in) - 1]->end))->text();
+            }
+        }
+
+        return $words;
+    }
+
+    /**
+     * Whether these words are one day that is still to come. Two readings are both taken.
+     *
+     * @param  string  $old  the day of the page
+     * @param  bool  $isOldFine  the day of the page is no other day
+     */
+    private function take(string $words, string $lang, string $today, string $old, bool $isOldFine = false): bool
     {
         $when = SaidDay::when($words, $lang, $today, null);
         foreach ($when->days() as [$from, $to]) {
             if ($from === $to) {
-                $this->readings[] = $from;
+                $this->readings[] = self::nearest($from, $words, [$old, $today]);
             }
         }
-        if ($old !== '') {
-            return $when->kind() === 'day' && $when->days()[0][0] === $old;
+        if ($isOldFine && $old !== '') {
+            return $when->kind() === 'day' && self::nearest($when->days()[0][0], $words, [$old, $today]) === $old;
         }
 
         return $when->kind() === 'day' && ! $when->past && ! $when->open && ! $when->expected;
+    }
+
+    /**
+     * "5 January", said on that day or about that day of the page, is this one and not the one a year later.
+     *
+     * @param  list<string>  $days
+     */
+    private static function nearest(string $day, string $words, array $days): string
+    {
+        $isYearSaid = preg_match('/\p{Nd}{4}/u', $words) === 1;
+
+        return array_find($days, static fn (string $one): bool => ! $isYearSaid && $one !== '' && substr($one, 4) === substr($day, 4) && (int) $day === (int) $one + 1) ?? $day;
     }
 
     /** The words of [$place] with what the second ear heard in the place of what the first one did. */

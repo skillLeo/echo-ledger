@@ -471,11 +471,18 @@ it('shows the month of a new line that has no day', function (): void {
     expect($said->list->changes)->toHaveCount(1)->and(implode("\n", $said->left))->toContain('March');
 });
 
-it('takes no day for a line from another sentence', function (): void {
-    $said = voicePressed(voiceHeard('The first payment should be 40%. I am away on Monday the 18th.', [voicePoint('1', 'The first payment should be 40%')]));
+it('lets him say whether a day that stands beside a line is for it', function (string $first, string $words, string $lang = 'en'): void {
+    $message = voiceHeard($first, [voicePoint('1', $words)]);
+    $said = voiceSaid($message);
+    expect($said->list->changes)->toBe([])->and($said->asks)->toHaveCount(1)->and(array_column($said->asks[0]->choices, 'typed'))->toBe([['percent' => '40'], ['percent' => '40', 'date' => '2027-01-18']]);
 
-    expect(voiceList($said->list))->toBe(['first' => '40%'])->and($said->left)->toBe(['I am away on Monday the 18th.']);
-});
+    $without = voiceSaid($message, ['p0' => $said->asks[0]->choices['a']['typed']]);
+    expect(voiceList($without->list))->toBe(['first' => '40%'])->and(implode('', $without->left))->toContain('18');
+    expect(voiceList(voiceSaid($message, ['p0' => $said->asks[0]->choices['b']['typed']])->list))->toBe(['first' => '40%|2027-01-18']);
+})->with([
+    ['The first payment should be 40%. I am away on Monday the 18th.', 'The first payment should be 40%'], ['The first payment should be 40. I am away on Monday the 18th.', 'The first payment should be 40'], ['The first payment should be 40% on Monday the 18th.', 'The first payment should be 40%'],
+    ['The first payment should be 40%. I mean on 18 January.', 'The first payment should be 40%'], ['الدفعة الأولى تكون 40% يوم 18 يناير.', 'الدفعة الأولى تكون 40%'], ['پہلی ادائیگی 40 فیصد ہو۔ میں 18 جنوری کو باہر ہوں۔', 'پہلی ادائیگی 40 فیصد'],
+]);
 
 it('loses neither the second words for a line nor a second question', function (): void {
     $two = voicePressed(voiceHeard('Khalid confirms the VAT by phone. And Khalid sends the VAT number too.', [voicePoint('4', 'confirms the VAT by phone'), voicePoint('4', 'sends the VAT number too')]));
@@ -498,3 +505,66 @@ it('shows beside a question without a button what only the second one heard', fu
 
     expect($said->list->changes)->toBe([])->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])->and(implode('', $said->left))->toContain('18 January');
 });
+
+it('gives both buttons when the two heard two values, also when one of them stands on the page', function (string $line, string $first, string $second, array $typed, array $lists): void {
+    $before = PageChanges::none(voicePage());
+    $before = $typed === [] ? $before : $before->with(['kind' => 'change', 'why' => 'want', 'line' => pageBody()['points'][(int) $line]['id'], 'value' => $typed]);
+    foreach ([[$first, $second, $lists], [$second, $first, array_reverse($lists)]] as [$one, $other, $wants]) {
+        $message = voiceHeard($one, [voicePoint($line, mb_trim($one, '.۔'))], $other);
+        $said = voiceSaid($message, list: $before);
+        expect(voiceList($said->list))->toBe(voiceList($before))->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toHaveCount(2);
+        foreach (array_values($said->asks[0]->choices) as $n => $choice) {
+            expect(voiceList(voiceSaid($message, ['p0' => $choice['typed']], $before)->list))->toBe($wants[$n]);
+        }
+    }
+})->with([
+    ['1', 'The first payment should be 15% on 18 January.', 'The first payment should be 50% on 18 January.', [], [['first' => '15%|2027-01-18'], ['first' => '2027-01-18']]], ['1', 'الدفعة الأولى تكون 15% يوم 18 يناير.', 'الدفعة الأولى تكون 50% يوم 18 يناير.', [], [['first' => '15%|2027-01-18'], ['first' => '2027-01-18']]],
+    ['0', 'The price should be 15,000.', 'The price should be 5,000.', ['money' => 450000, 'unit' => 'SAR'], [['price' => '15000 SAR'], []]], ['0', 'قیمت 15000 ریال ہو۔', 'قیمت 5000 ریال ہو۔', ['money' => 450000, 'unit' => 'SAR'], [['price' => '15000 SAR'], []]],
+    ['2', 'Go live on 14 January.', 'Go live on 15 January.', ['date' => '2027-01-20'], [[], ['live' => '2027-01-15']]],
+]);
+
+it('binds two changes only by one plain "if" that stands before what it asks for', function (string $first, array $points): void {
+    $said = voiceSaid(voiceHeard($first, $points));
+
+    expect($said->list->changes)->toBe([])->and($said->asks)->toBe([])->and(implode(' ', $said->left))->toBe($first);
+})->with([
+    'two prices, each with its own' => ['If you go live on Monday the 18th, I pay 4,500. If the first payment is 40%, I pay 4,600.', [voicePoint('2', 'go live on Monday the 18th'), voicePoint('0', 'I pay 4,500', needs: [0]), voicePoint('1', 'the first payment is 40%'), voicePoint('0', 'I pay 4,600', needs: [2])]],
+    'one price with and one without' => ['The price should be 4,500. If you go live on Monday the 18th, the price should be 4,600.', [voicePoint('0', 'The price should be 4,500'), voicePoint('2', 'go live on Monday the 18th'), voicePoint('0', 'the price should be 4,600', needs: [1])]],
+    'the wrong way round' => ['You go live on Monday the 18th if I pay 4,500.', [voicePoint('2', 'go live on Monday the 18th'), voicePoint('0', 'I pay 4,500', needs: [0])]],
+    'in Arabic' => ['الإطلاق يوم الاثنين 18 يناير إذا السعر 4500 ريال.', [voicePoint('2', 'الإطلاق يوم الاثنين 18 يناير'), voicePoint('0', 'السعر 4500 ريال', needs: [0])]],
+]);
+
+it('means the day of the page, or today, by a day without a year', function (string $words, array $typed, array $want): void {
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'first', 'value' => $typed]);
+
+    expect(voiceList(voicePressed(voiceHeard($words, [voicePoint('1', mb_trim($words, '.۔'))]), $before)->list))->toBe($want);
+})->with([
+    ['The first payment should be 40% on 5 January.', ['date' => '2027-01-10'], ['first' => '40%']], ['الدفعة الأولى تكون 40% يوم 5 يناير.', ['date' => '2027-01-10'], ['first' => '40%']], ['پہلی ادائیگی 40 فیصد 5 جنوری کو ہو۔', ['date' => '2027-01-10'], ['first' => '40%']],
+    'another year' => ['The first payment should be 40% on 5 January 2028.', ['date' => '2027-01-10'], ['first' => '40%|2028-01-05']],
+]);
+
+it('shows every fact that only the second one heard, and the second half of a sentence', function (string $first, string $second, array $point, string $piece): void {
+    $said = voiceSaid(voiceHeard($first, [$point], $second));
+    $picked = voiceSaid(voiceHeard($first, [$point], $second), ['p0' => array_first($said->asks[0]->choices)['typed']]);
+
+    expect($picked->list->changes)->toHaveCount(1)->and(implode("\n", $picked->left))->toContain($piece);
+})->with([
+    ['The price should be 4,500. Go live is fine.', 'The price should be 4,500. Go live is fine on Monday the 18th.', voicePoint('0', 'The price should be 4,500'), 'Monday the 18th'],
+    ['Khalid confirms the VAT by phone.', 'Khalid confirms the VAT by phone on Monday the 18th.', voicePoint('4', 'confirms the VAT by phone'), 'Monday the 18th'],
+    ['Khalid sends the photos.', 'Khalid sends the photos on Monday the 18th.', voicePoint('', 'sends the photos', 'add', group: 'tasks', who: 'khalid'), 'Monday the 18th'],
+    ['The price should be 4,500 okay.', 'The price should be at least 4,500 okay.', voicePoint('0', 'The price should be 4,500'), 'at least'],
+]);
+
+it('shows the second words for a line that stand in the same sentence', function (): void {
+    $two = voicePressed(voiceHeard('Khalid confirms the VAT by phone and sends the VAT number too.', [voicePoint('4', 'confirms the VAT by phone'), voicePoint('4', 'sends the VAT number too')]));
+
+    expect(voiceList($two->list))->toBe(['vat' => 'confirms the VAT by phone'])->and($two->left)->toBe(['sends the VAT number too']);
+});
+
+it('keeps a change beside a question about the same line, and the question too', function (string $first, string $change, string $question): void {
+    $said = voicePressed(voiceHeard($first, [voicePoint('0', $change), voicePoint('0', mb_trim($question, '?؟'))]));
+
+    expect(voiceList($said->list))->toBe(['price' => '4500 SAR'])->and($said->left)->toBe([$question]);
+})->with([
+    ['The price should be 4,500. Can I pay the price in two parts?', 'The price should be 4,500', 'Can I pay the price in two parts?'], ['السعر يكون 4500 ريال. ممكن أدفع السعر على دفعتين؟', 'السعر يكون 4500 ريال', 'ممكن أدفع السعر على دفعتين؟'],
+]);

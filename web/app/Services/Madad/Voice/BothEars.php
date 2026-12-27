@@ -114,6 +114,41 @@ final class BothEars
         return self::hasPlainIf($sentence, $places) && ($beside === null || self::hasPlainIf($beside, $this->besideAll($places)));
     }
 
+    /** Whether one of the two heard an "if" in the sentence of [$here]. */
+    public function hasIf(Span $here): bool
+    {
+        $sentence = $here->sentence(PHP_INT_MAX);
+
+        return array_any(array_filter([$sentence, $this->sentenceBeside($sentence)]), static fn (Span $one): bool => self::ifsIn($one) !== []);
+    }
+
+    /**
+     * Whether what stands right behind the "if" is one of [$needed]: "I pay 4,500 if you go live on Monday" asks for the Monday.
+     *
+     * @param  list<Span>  $places  the words of all wishes in this sentence
+     * @param  list<Span>  $needed  those of the one that the others hang on
+     */
+    public function isIfFor(Span $sentence, array $places, array $needed): bool
+    {
+        $isFor = static function (Span $sentence, array $places, array $needed): bool {
+            $ifs = array_values(array_filter(self::ifsIn($sentence), static fn (array $if): bool => ! in_array(WordAlign::key(mb_substr($sentence->line->text, $if[0], $if[1] - $if[0], 'UTF-8')), array_map(WordAlign::key(...), self::THENS), true)));
+            usort($places, static fn (Span $one, Span $other): int => $one->to <=> $other->to);
+            $next = count($ifs) === 1 ? array_find($places, static fn (Span $place): bool => $place->to > $ifs[0][1]) : null;
+
+            return $next !== null && array_any($needed, static fn (Span $place): bool => $place->from === $next->from && $place->to === $next->to);
+        };
+        $beside = $this->sentenceBeside($sentence);
+
+        // An "if" that only one of them heard is asked about with the other's words beside it.
+        return (self::ifsIn($sentence) === [] || $isFor($sentence, $places, $needed)) && ($beside === null || self::ifsIn($beside) === [] || $isFor($beside, $this->besideAll($places), $this->besideAll($needed)));
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function ifsIn(Span $sentence): array
+    {
+        return array_values(array_filter(Nearby::free('condition', $sentence->line), static fn (array $if): bool => $sentence->holds($if[0], $if[1])));
+    }
+
     /** @param  list<Span>  $places */
     private static function hasPlainIf(Span $sentence, array $places): bool
     {
