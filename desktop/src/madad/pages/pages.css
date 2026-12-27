@@ -14,9 +14,9 @@
 .mdp-value, .mdp-say, .mdp-known > strong, .mdp-person strong, .mdp-learned > strong { min-inline-size: 0; overflow-wrap: anywhere; }
 .mdp-value { font-weight: 500; }
 /* Nobody has looked at it yet: the quiet tone of the captions, in words, at the value it speaks of. */
-.mdp-mark { align-self: flex-start; padding: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 400; text-align: start; }
-button.mdp-mark { min-block-size: var(--el-space-24); text-decoration: underline dotted; text-underline-offset: var(--el-space-4); }
-button.mdp-mark:hover { color: var(--el-role-text-primary); }
+.mdp-mark, .mdp-place { align-self: flex-start; padding: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 400; text-align: start; }
+button.mdp-mark, .mdp-place { min-block-size: var(--el-space-24); text-decoration: underline dotted; text-underline-offset: var(--el-space-4); }
+button.mdp-mark:hover, .mdp-place:hover { color: var(--el-role-text-primary); }
 .mdp-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); min-block-size: var(--el-space-40); }
 .mdp h2 { font-weight: 600; }
 /* The app's own headings have another face (styles.css). */

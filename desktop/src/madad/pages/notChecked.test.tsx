@@ -105,7 +105,8 @@ describe.each(LANGS)("a fact that nobody has looked at, in %s", (lang) => {
     const row = (id: string, value: number, more: object = {}): TopicRow => ({ state: "said", at: "2026-12-01T10:12:00Z", ...fact(id, value), ...more }) as unknown as TopicRow;
     const page = {
       project: file, next_call_at: null, last_call_at: null, read: { done: 1, of: 1 }, counts: { calls: 1, voice_notes: 0, documents: 0, agreed: 1, open: 2 }, calls: [], documents: [],
-      topics: [row("paper", 7313, { checked: false }), row("deal", 5000, { state: "agreed", open: [{ ...fact("beside", 4876, false), topic: topic("Topic deal"), what: "yes_waits", by: "me", yes_by: "them" }] })],
+      // The last one: words without a value, and beside them a promise that the person looked at. The one says nothing about the other.
+      topics: [row("terms", 0, { checked: false, value: undefined, proof: [{ ...proof[0], quote: "Only if you pay 7,531 first." }], open: [{ ...promise("start"), topic: topic("Topic terms"), late: false }] }), row("paper", 7313, { checked: false }), row("deal", 5000, { state: "agreed", open: [{ ...fact("beside", 4876, false), topic: topic("Topic deal"), what: "yes_waits", by: "me", yes_by: "them" }] })],
     } as unknown as PageAnswer;
     const list = {
       projects: [{ ...file, parent_id: null, calls: 1, voice_notes: 0, documents: 0, agreed: 1, open: 2, last_call_at: null, next_call_at: null, last_agreed: [{ ...fact("no", 9238, false), what: "agreed" }], to_settle: [{ ...fact("offer", 6617, false), what: "offer" }, promise("late", false)] }],
@@ -118,7 +119,11 @@ describe.each(LANGS)("a fact that nobody has looked at, in %s", (lang) => {
       <PeopleList data={listFrom(list, w)} onOpen={onOpen} onAdd={() => {}} onFile={() => {}} onChoose={() => {}} filing={false} />
       <PersonPage person={person} tab="facts" onTab={() => {}} actions={actions} />
     </PeoplePlace>);
-    for (const value of ["6,617", "Topic late", "7,313", "4,876"]) marked(container, value, lang);
+    for (const value of ["6,617", "Topic late", "7,313", "4,876", "7,531"]) marked(container, value, lang);
+    // Its mark answers for the words that stand there, not for the promise.
+    const terms = person.topics.find(({ name }) => name === topic("Topic terms").names[lang]);
+    expect(terms).toMatchObject({ look: { id: "terms" }, notes: [expect.any(String)] });
+    expect(terms).not.toHaveProperty("unseen");
     expect(text(container)).not.toContain("9,238");
     const agreed = [...container.querySelectorAll(".el-people-fact")].find((one) => text(one).includes("5,000"))!;
     expect(agreed.hasAttribute("data-unchecked")).toBe(false);

@@ -158,8 +158,8 @@
 .el-people-look { display: flex; }
 .el-people-unseen, .el-people-point { display: flex; flex-direction: column; align-items: flex-start; }
 .el-people-fact[data-unchecked] .el-people-state { color: var(--el-role-text-secondary); }
-/* The whole card opens the page; the mark leads to its own fact there. */
-.el-people-point > .el-people-mark { position: relative; z-index: 1; }
+/* The whole card opens the page; the mark stands after that link, so above it, and leads to its own fact there. */
+.el-people-point > .el-people-mark { position: relative; }
 .el-people-fact__why { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
 /* It is cut at its own end, whatever the page's direction is, and stands on the page's side. */
 /* Two lines of it: the words are the proof, and in one line their end was cut on a usual window. */

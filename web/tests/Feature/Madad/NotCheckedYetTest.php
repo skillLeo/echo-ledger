@@ -41,9 +41,13 @@ beforeEach(function (): void {
         '9,238' => packSaid($this->calls['third'], $topic('printer', 'price', 'Printer'), 63_000, 'The printer is 9,238.', ['status' => 'accepted', 'said_by' => 'me', 'speaker' => 'Me', 'value' => $riyals(9238), ...$yes]),
         // Another price beside the deal of 5,000.
         '4,876' => packSaid($this->calls['third'], $topics['website'], 64_000, 'Make it 4,876.', ['status' => 'offered', 'value' => $riyals(4876)]),
+        // Words without a value, and beside them a promise that the person looked at: the one says nothing about the other.
+        '7,531' => packSaid($this->calls['third'], $terms = $topic('terms', 'condition', 'Terms'), 66_000, 'Only if you pay 7,531 first.'),
         // A promise whose day is over.
         '3 December' => packSaid($this->calls['second'], $topic('contract', 'promise', 'Contract'), 65_000, 'You get the contract by the third.', ['value' => ['kind' => 'date', 'value' => '3-12', 'unit' => '2026', 'due' => '2026-12-03']]),
     ];
+    packSaid($this->calls['second'], $terms, 67_000, 'We start on the tenth.', ['kind' => 'promise', 'verdict' => 'right', 'confirmed_at' => $this->calls['second']->started_at->copy()->addHour(),
+        'value' => ['kind' => 'date', 'value' => '10-1', 'unit' => '2027', 'due' => '2027-01-10']]);
 });
 
 /** @return array<string, Testable> every page of the website that shows a fact, by its name */
@@ -158,6 +162,16 @@ it('says in the page\'s own words what is missing in a correction, and saves not
     $page = Livewire::test(Person::class, ['project' => $this->file->id])->callAction('fix', ['text' => 'about 7,000 or 8,000'], ['fact' => $this->planted['7,313']->id])->assertHasActionErrors(['text']);
     expect($page->errors()->all())->toBe([$says])->and($this->planted['7,313']->refresh()->verdict)->toBeNull();
 })->with([['en', 'Please type one clear number, for example 4,500.'], ['ar', 'اكتب رقمًا واحدًا واضحًا، مثل 4,500.'], ['ur', 'ایک واضح رقم لکھیں، جیسے 4,500۔']]);
+
+it('begins a correction with what stands there, a day too, and takes it back as it was', function (string $language, string $price, string $day): void {
+    app()->setLocale($language);
+    foreach (['7,313' => $price, '3 December' => $day] as $value => $says) {
+        $page = Livewire::test(Person::class, ['project' => $this->file->id])->mountAction('fix', ['fact' => $this->planted[$value]->id])->assertActionDataSet(['text' => $says]);
+        $page->callMountedAction()->assertHasNoActionErrors();
+        expect($this->planted[$value]->refresh()->verdict)->toBe('fixed')
+            ->and(ClientFact::query()->where('made_by', 'user')->where('topic_id', $this->planted[$value]->topic_id)->sole()->value['value'])->toBe($this->planted[$value]->value['value']);
+    }
+})->with([['en', '7,313 riyals', '3 December 2026'], ['ar', '7,313 ريالًا', '3 ديسمبر 2026'], ['ur', '7,313 ریال', '3 دسمبر 2026']]);
 
 it('answers only a fact of this file and of this person', function (): void {
     $other = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Sara']);

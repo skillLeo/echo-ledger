@@ -191,7 +191,10 @@ final readonly class PeopleView
         }
         $value = $this->value($row);
         $look = $this->look($row);
-        if ($value === null && $notes !== []) {
+        // What is open about it stands for a value that is not there. But words of its own that nobody has looked at stay, with
+        // their mark: another fact beside them says nothing about them.
+        $isOwn = $look !== null && $quote !== null && ($row['proof'] ?? []) !== [];
+        if ($value === null && $notes !== [] && (! $isOwn || ($notes[0]['look']['id'] ?? null) === $look['id'])) {
             ['text' => $value, 'look' => $look] = array_shift($notes);
         }
         $value ??= $quote['text'] ?? null;
@@ -208,6 +211,12 @@ final readonly class PeopleView
             'quote' => $quote === null || $quote['text'] === $value ? null : $quote, 'proof' => $this->proofs($proofs),
             'state' => $row['state'], 'says' => $this->state($row, $name), 'opens' => self::opens($proofs),
         ];
+    }
+
+    /** What "Fix" begins with: the value of [$fact] in the page's words. */
+    public function typed(Client $file, string $fact): string
+    {
+        return $this->value(People::valueOf($file, $fact) ?? []) ?? '';
     }
 
     /** @param  array<string, mixed>  $entry */

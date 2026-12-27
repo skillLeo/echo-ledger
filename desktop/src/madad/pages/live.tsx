@@ -14,6 +14,7 @@ import { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } 
 import type { BeforeData, Check, Known, Place } from "./data";
 import { calledName, entriesIn, type OpenEntry } from "./entries";
 import type { FileNow } from "./pickLive";
+import { WayThere } from "./Place";
 import { useAnswers } from "./useAfter";
 import { useGoal, type GoalCore } from "./useGoal";
 import "../styles";
@@ -143,8 +144,11 @@ function BeforeNow({ call, file = null, looks = NO_LOOKS, onPick, onGone, privac
   const said = beforeLive(callFor(call, privacy), page.lang);
   const name = file?.called;
   const data = known ? { ...said, ...known } : name && !call.state ? { ...said, them: { id: file!.id, name, initial: initial(name) } } : said;
+  const person = data.them?.id;
   return (
-    <Before {...page} data={data} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} goalCovered={privacy !== "private"} onCheck={null} onPick={onPick ?? null} onHear={null}
-      onWhere={onWhere} findPlaces={find} onWhich={onWhich} onConfirm={(id, answer) => void onAnswer(id, answer)} />
+    <WayThere value={person ? { says: "L.openFile", go: () => void api.madadOpenFile(person).catch(() => undefined) } : null}>
+      <Before {...page} data={data} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} goalCovered={privacy !== "private"} onCheck={null} onPick={onPick ?? null} onHear={null}
+        onWhere={onWhere} findPlaces={find} onWhich={onWhich} onConfirm={(id, answer) => void onAnswer(id, answer)} />
+    </WayThere>
   );
 }

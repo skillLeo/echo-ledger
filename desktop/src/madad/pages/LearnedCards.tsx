@@ -6,6 +6,7 @@ import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { Learned } from "./data";
 import { NotChecked } from "./NotChecked";
+import { Place } from "./Place";
 import { Words } from "./Words";
 
 export type LearnedAnswer = { answer: "right" } | { answer: "fix"; text: string } | { answer: "not_important" };
@@ -41,7 +42,7 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
         </form>
       )}
       {learned.unchecked && !learned.answer && <NotChecked lang={lang} />}
-      <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
+      <Place lang={lang} from={learned.from} still={learned.answer !== undefined} />
       {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : learned.failed.why === "included" ? "after.needsIncluded" : "after.notSaved")}</span>}
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (

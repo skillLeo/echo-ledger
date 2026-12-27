@@ -97,7 +97,10 @@ export function topicOf(row: TopicRow, words: Words, name: string): Topic | null
   const proofs = given.flatMap((one) => proofOf(one) ?? []);
   const quote = given.map(quoteOf).find((one) => one !== null) ?? null;
   const exact = valueOf(entryOf({ ...row, what: row.state }));
-  const first = exact ? undefined : all.shift();
+  // What is open about it stands for a value that is not there. But words of its own that nobody has looked at stay, with their
+  // mark: another fact beside them says nothing about them.
+  const isOwn = isUnchecked(row) && !!row.proof?.length && quote !== null;
+  const first = exact || (isOwn && all[0]?.look?.id !== row.id) ? undefined : all.shift();
   const value = exact ?? first?.text ?? quote?.text;
   if (!value || proofs.length === 0) return null;
   const look = first ? first.look : lookOf(row, value, exact);

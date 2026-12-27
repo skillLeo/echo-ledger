@@ -6,6 +6,7 @@ namespace App\Services\Madad;
 
 use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
+use App\Exceptions\ApiError;
 use App\Models\AssistPrep;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -296,6 +297,66 @@ final readonly class People
     {
         return ['id' => $call->id, 'title' => $call->displayTitle(), 'title_source' => $call->titleSource(), 'source_app' => $call->source_app->value,
             'started_at' => $this->at($call->started_at), 'duration_ms' => $call->duration_ms];
+    }
+
+    // ---- What the person says about a fact on their page ---------------------------------------------------------
+
+    /**
+     * The value of one fact of [$file] as the page shows it, for "Fix" to begin with. Null: it is of another file, or gone.
+     *
+     * @return array{value?: array<string, mixed>, tax?: string}|null
+     */
+    public static function valueOf(Client $file, string $fact): ?array
+    {
+        $now = self::door($file)->fact($fact);
+
+        return $now === null ? null : self::value($now['value']);
+    }
+
+    /**
+     * Right, Fix or Not important, as the apps say it (FactAnswerController). One of another file, one that is gone and one that
+     * was corrected elsewhere meanwhile change nothing.
+     *
+     * @param  'right'|'fix'|'not_important'  $answer
+     *
+     * @throws ApiError the words in [$text] are no value that can stand there
+     */
+    public static function answer(Client $file, string $fact, string $answer, string $text = ''): bool
+    {
+        $door = self::door($file);
+        $now = $door->fact($fact);
+        if ($now === null) {
+            return false;
+        }
+        if ($answer !== 'fix') {
+            return $answer === 'right' ? $door->confirm($fact) : $door->notImportant($fact);
+        }
+        $read = self::typed($file, $now, $text);
+
+        return $door->fix($fact, trim($text), $read['value'], $read['language'], $read['value'] === null ? null : $read['reader']) !== null;
+    }
+
+    /** @throws ApiError the words in [$text] are no value that can stand in place of [$fact] */
+    public static function canStand(Client $file, string $fact, string $text): void
+    {
+        $now = self::door($file)->fact($fact);
+        if ($now !== null) {
+            self::typed($file, $now, $text);
+        }
+    }
+
+    /**
+     * @param  FactRow  $now
+     * @return array{value: array<string, mixed>|null, language: string|null, reader: string}
+     */
+    private static function typed(Client $file, array $now, string $text): array
+    {
+        return Correction::read(trim($text), $now, self::of((int) $file->workspace_id, (int) $file->user_id)->zone);
+    }
+
+    private static function door(Client $file): ProjectFacts
+    {
+        return ProjectFacts::of((string) $file->id, (int) $file->workspace_id, (int) $file->user_id);
     }
 
     /** @return array<string, string> by file: when its next planned call is. Nothing else knows a time that is still to come */

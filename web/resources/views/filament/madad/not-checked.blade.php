@@ -6,7 +6,7 @@
 @php($opens = $look['opens'])
 <div class="pp-look" id="look-{{ $look['id'] }}" data-look="{{ $look['id'] }}" wire:key="look-{{ $look['id'] }}"
     {{-- From the list of people the mark leads here, and what can be done about it is open already. --}}
-    x-data x-init="if (location.hash === '#look-{{ $look['id'] }}') setTimeout(() => $el.querySelector('.fi-dropdown-trigger').dispatchEvent(new MouseEvent('mousedown', { button: 0 })), 200)">
+    x-data x-init="if (location.hash === '#look-{{ $look['id'] }}') setTimeout(() => { history.replaceState(history.state, '', location.pathname + location.search); $el.querySelector('.fi-dropdown-trigger').dispatchEvent(new MouseEvent('mousedown', { button: 0 })); }, 200)">
     <x-filament::dropdown placement="bottom-start" shift>
         <x-slot name="trigger">
             <button type="button" class="pp-mark" aria-haspopup="menu" aria-label="{{ $words->w('fact.notChecked') }}: {{ $look['about'] }}">@svg('heroicon-o-eye', ['aria-hidden' => 'true'])<span>{{ $words->w('fact.notChecked') }}</span></button>

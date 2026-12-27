@@ -232,6 +232,19 @@ describe("the page before a call, from the picked file", () => {
     expect(callsOf("madad_before"), "and looks again").toHaveLength(2);
   });
 
+  it.each(["en", "ar", "ur"] as const)("leads from the question about something that nobody has looked at to the person's page, where it was said, in %s", async (lang) => {
+    const unseen = { ...BEFORE.open[0], id: "f-9", what: "offer", by: "them", checked: false };
+    respondAll({ madad_before: { ...BEFORE, open: [unseen] }, madad_open_file: undefined });
+    open(lang);
+    await pass(NO_CALL_MS);
+    fireEvent.click(screen.getByRole("option", { name: /James/ }));
+    await pass();
+    await press(new RegExp(`^${word("fact.notChecked", lang)}`));
+    expect(callsOf("madad_open_file")).toEqual([]);
+    await press(new RegExp(`^${word("L.openFile", lang)}: .+`));
+    expect(callsOf("madad_open_file")).toEqual([{ file: "p-james" }]);
+  });
+
   it("looks again while the sentences are being written, and then no more", async () => {
     const items = [{ id: "s0", lang: "en", text: "Will the logo payment come by 27 December?", meaning: { ar: "x", ur: "x" } }];
     respondAll({ madad_before: { ...BEFORE, sentences: { state: "writing", items: [] } } });
@@ -322,6 +335,19 @@ describe("the page after a call", () => {
     expect(main()).toContain("James said yes");
     await pass(AFTER_EVERY_MS * 6);
     expect(callsOf("madad_after"), "all is read: nobody asks any more").toHaveLength(3);
+  });
+
+  it.each(["en", "ar", "ur"] as const)("leads from what was learned to the recording of this call, until it is answered, in %s", async (lang) => {
+    respondAll({ madad_after: { ...AFTER, learned: [{ ...AFTER.learned[0], checked: false }] }, madad_open_recording: undefined });
+    const { say } = open(lang);
+    await say({ state: "after" });
+    await pass();
+    const way = new RegExp(`^${word("bar.12", lang)}: .+`);
+    await press(way);
+    expect(callsOf("madad_open_recording")).toEqual([{ call: "c_1" }]);
+    await press(new RegExp(`^${word("L.right", lang)}`));
+    // What stands there now is what our user said.
+    expect(screen.queryByRole("button", { name: way })).toBeNull();
   });
 
   it("never says that nothing was agreed beside a yes, and has a card only from a read back of this call", async () => {
