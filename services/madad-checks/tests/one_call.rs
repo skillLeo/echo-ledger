@@ -172,7 +172,7 @@ fn a_discount_is_a_topic_of_its_own() {
     file["topics"].as_array_mut().expect("topics").push(json!({"id": "discount", "kind": "price", "names": names, "words": words}));
     file["private"] = json!({"rules": [{"id": "r_discount", "topic": "discount", "kind": "price", "op": "at_most", "value": riyals(700), "text": "No discount over 700"}]});
     let open = || {
-        let mut checks = Checks::new();
+        let mut checks = Checks::new().with_extra_work();
         state(&mut checks, &call(Some("p_test")), 0);
         give_pack(&mut checks, &file);
         checks
@@ -213,7 +213,7 @@ fn a_percent_is_never_a_price() {
     topics.push(json!({"id": "vat", "kind": "other", "names": {"en": "VAT", "ar": "الضريبة", "ur": "ٹیکس"}, "words": {"en": ["vat"], "ar": ["الضريبة"], "ur": ["ٹیکس"]}}));
     topics.push(json!({"id": "delivery", "kind": "date", "names": {"en": "Delivery"}, "words": {"en": ["delivery"]}}));
     let open = || {
-        let mut checks = Checks::new();
+        let mut checks = Checks::new().with_extra_work();
         state(&mut checks, &call(Some("p_test")), 0);
         give_pack(&mut checks, &file);
         checks
@@ -356,7 +356,7 @@ fn the_same_line_under_another_file_waits_for_its_own_answer() {
 
 /// The file is open, and its pack is still on its way.
 fn before_the_pack() -> Checks {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     checks
 }

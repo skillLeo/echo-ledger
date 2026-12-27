@@ -30,7 +30,7 @@ export const COMPANIES = {
     usd_an_hour: 0.25,
   },
   assemblyai: {
-    routes: { 'POST /v1/transcribe': { host: 'sync.assemblyai.com' } },
+    routes: { 'POST /v1/transcribe': { host: 'sync.eu.assemblyai.com' } },
     key: (key) => key,
     usd_an_hour: 0.45,
   },
@@ -47,6 +47,8 @@ export const COMPANIES = {
     models: { 'claude-haiku-5-5': { in: 0.1, out: 0.5, long: 5 }, 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-sonnet-5-6': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 } },
   },
 };
+/** Nobody can say more than this for one call: a slip of the hand must not cost much. An hour costs about 0.70, and the guard counts more. */
+export const mostUsdOf = ({ duration_ms }) => Math.max(2, (1.2 * duration_ms) / HOUR_MS);
 const LONG_QUESTION = 100_000;
 /**
  * At most this part of the money is for the models. A question that is given up counts for as much as it may have become, and
@@ -124,14 +126,15 @@ export class WayOut {
   /**
    * `keys` holds the real key of each company that is let through. `most_usd` is all that this way out may cost: nothing new
    * goes out once it is reached, and a stream that runs then is closed. `ask` opens a request; tests give their own. `day` is
-   * what Groq said last about its day (groq-day.mjs), and `told` hears each new word.
+   * what Groq said last about its day (groq-day.mjs), and `told` hears each new word. `heard` gets each answer of an ear that
+   * heard a line again, only when a run of an invented call wants to keep it.
    */
-  static async start({ keys, pretend, most_usd, ask = askSafely, day, told = () => {} }) {
+  static async start({ keys, pretend, most_usd, ask = askSafely, day, told = () => {}, heard = () => {} }) {
     const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
     if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
     if (!(most_usd > 0)) throw new Error('say how much the run may cost');
     const way = new WayOut();
-    Object.assign(way, { keys, pretend, most_usd, ask, told });
+    Object.assign(way, { keys, pretend, most_usd, ask, told, heard });
     way.#day = day;
     for (const key of Object.values(keys)) way.#seen.add(key);
     way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
@@ -249,6 +252,7 @@ export class WayOut {
     if (is_groq) this.#hearOfDay(came.headers);
     const said = await bodyOf(came);
     ended(came.statusCode);
+    if (SECOND_EARS.includes(place.company) && came.statusCode < 300) this.heard({ company: place.company, began_ms: row.began_ms, audio_ms: row.audio_ms, said: said.toString('utf8') });
     if (came.statusCode >= 300 && came.statusCode < 400) return this.#refuse(answer, 502, `${place.host} sends somewhere else, and nobody goes there`);
     const headers = Object.fromEntries(['content-type', 'retry-after'].filter((name) => came.headers[name]).map((name) => [name, came.headers[name]]));
     answer.writeHead(came.statusCode, headers).end(place.gives_key && came.statusCode < 300 ? this.#withoutKey(said) : said);

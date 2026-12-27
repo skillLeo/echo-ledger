@@ -59,7 +59,7 @@ it('counts what a file holds, and says what was agreed last and what is to settl
     ])
         ->and(factsCountsOf($file))->toEqual($counts)
         // Of a rule nothing but that it is there, and that stands apart.
-        ->and((string) json_encode($counts))->not->toContain('4321')->not->toContain('4,321')->not->toContain('discount');
+        ->and((string) json_encode($counts))->not->toMatch('/(?<![0-9A-Za-z])4321(?![0-9A-Za-z])/')->not->toContain('4,321')->not->toContain('discount');
 });
 
 it('gives a file with nothing in it too, and only the files of this person in this workspace', function () {

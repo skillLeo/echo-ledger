@@ -489,7 +489,9 @@ async fn stream_socket(
     provider_seconds: &mut Option<u64>,
     unheard: &mut bool,
 ) -> Result<(), String> {
-    let frame_ms = grant.audio.as_ref().map(|a| a.frame_ms).unwrap_or(50).clamp(50, 250);
+    // Soniox takes pieces of any length, and each word is there sooner with short ones. AssemblyAI takes none under 50 ms.
+    let shortest = if protocol == Protocol::SonioxRt { 20 } else { 50 };
+    let frame_ms = grant.audio.as_ref().map(|a| a.frame_ms).unwrap_or(50).clamp(shortest, 250);
     let frame_bytes = (16_000 * 2 * frame_ms / 1000) as usize;
     let (tx, mut rx) = ws.split();
     let mut tx = Out { tx, resume, lost: false };

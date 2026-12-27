@@ -3,6 +3,8 @@
 //! restart) and a JSON `startup_failed` line that says what is wrong and how to go back to the built-in pack, whether
 //! the environment setting itself is wrong or the folder it names.
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -13,7 +15,6 @@ use serde_json::Value;
 /// The relay binary on mocked models, on a free loopback port, with nothing from this machine's environment that
 /// would change it.
 fn relay() -> Command {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).expect("a free port").port();
     let mut command = Command::new(env!("CARGO_BIN_EXE_assist-relay"));
     for name in ["RELAY_SERVER_URL", "RELAY_CONFIG", "RELAY_PACK_DIR", "RELAY_SECRET_PREVIOUS", "RELAY_TOKEN_ISSUER", "CREDENTIALS_DIRECTORY"] {
         command.env_remove(name);
@@ -21,7 +22,7 @@ fn relay() -> Command {
     command
         .env("RELAY_SECRET", "startup-test-secret-of-forty-characters--")
         .env("RELAY_PROVIDERS", "mock")
-        .env("RELAY_BIND", format!("127.0.0.1:{port}"))
+        .env("RELAY_BIND", common::address_for_a_program().to_string())
         .env("RELAY_LOG", "info")
         .stdin(Stdio::null());
     command

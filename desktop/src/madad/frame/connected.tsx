@@ -15,6 +15,7 @@ import { LiveTheirYes, LiveYesStep, startWhy, useYes } from "../yes";
 import { FrameView, type FrameAction, type FrameViewProps } from "./FrameView";
 import { privacyOfCards } from "./privacy";
 import { isRecorder, RECORDER, RecorderOf, type Recorder } from "./Recorder";
+import { useNothingRecorded } from "./nothingRecorded";
 import { SmallBarView } from "./SmallBarView";
 import { ToolsOf } from "./tools";
 import { useCallCore } from "./useCallCore";
@@ -62,6 +63,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const yes = useYes();
   const read = useReadOnly();
   const keepsNothing = read.now !== null;
+  const nothingRecorded = useNothingRecorded();
   /** The recording that waited when "Read only" was chosen goes on waiting; it holds nothing back in a call that is read. */
   const waits = yes.step !== null && !keepsNothing;
   const act = (action: FrameAction) => {
@@ -88,7 +90,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)), about: who.facts?.about && inDigits(who.facts.about, lang, choices.digits) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
-          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff}
+          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} nothingRecorded={nothingRecorded}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={opened(tools.proof ?? side.proof)} news={tools.news}
@@ -103,8 +105,8 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           {({ stacked, strip }, openPicker) => isBefore ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} looks={who.looks} onPick={openPicker} onGone={who.forget} privacy={forCards}
               // What only can be chosen comes with the page. What waits for an answer, or says how the last call ended, brings it at once.
               first={hasChoice(read) ? <LiveKeep lang={lang} read={read} onFailed={recorder.failed} onNotYet={onClose}>{step}</LiveKeep> : step} atOnce={step !== null || keepsNothing || Boolean(read.facts?.says)} keepsNothing={keepsNothing} />
-            : after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />)}</Guard>
-            : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
+            : after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.openForCaptions", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />)}</Guard>
+            : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} isRecorded={live.moment === "live" && !keepsNothing && !nothingRecorded} />}
         </FrameView>
         )}</RecorderOf>
         )}</ToolsOf>
@@ -122,6 +124,7 @@ export function SmallBar({ news, onOpen }: SmallBarProps) {
   const { facts } = useCallCore();
   const [{ theme }] = useChoices();
   useCallTheme(theme);
+  const nothingRecorded = useNothingRecorded();
   // Paused goes first: "Recording continues" would not be true.
-  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy={facts?.line ?? "not_checked"} onOpen={onOpen} />;
+  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy={facts?.line ?? "not_checked"} nothingRecorded={nothingRecorded} onOpen={onOpen} />;
 }

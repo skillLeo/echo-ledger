@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\User;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\ReadingCredits;
 use App\Services\Madad\Reading\ReadPapers;
@@ -31,7 +32,7 @@ final readonly class OldPapers
     private const WHY = ['password' => 'password', 'large' => 'too_large'];
 
     /** What a paper that waits is waiting for. Any other word: only for its turn. */
-    private const WAITS_FOR = ['money' => 'credits', 'key' => 'ai', 'no_reader' => 'ai'];
+    private const WAITS_FOR = ['money' => 'credits', 'key' => 'ai', 'no_reader' => 'ai', 'off' => 'ai'];
 
     private function __construct(private Client $file, private User $person, private ProjectFacts $door, private ReadingCredits $credits) {}
 
@@ -57,7 +58,7 @@ final readonly class OldPapers
 
         return [
             'papers' => $papers,
-            'price' => ['papers' => count($papers), 'pages' => $pages, 'usd' => PaperPrice::usd($pages)],
+            'price' => ['papers' => count($papers), 'pages' => $pages, 'usd' => PaperPrice::usd(...array_column($papers, 'pages'))],
             'more' => count($unread) - count($papers),
             ...self::counts($far),
             'failed' => $this->failed($far, $names),
@@ -102,7 +103,8 @@ final readonly class OldPapers
 
     private function refusal(): ?ApiError
     {
-        return $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its files.');
+        return $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its files.')
+            ?? (ReadPapers::isOn() ? null : new ApiError(409, 'ai_unavailable', ClientWorkspace::NOT_SET_UP));
     }
 
     /** @return array<string, string> the papers of this file that can be opened, by their id */

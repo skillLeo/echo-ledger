@@ -429,13 +429,15 @@ describe("the Live Assist card in Urdu", () => {
 
   it("the card's words from its helpers: every error code, why the mode changed, the offer; English where asked", async () => {
     await urdu();
-    for (const code of ["budget_exhausted", "provider_not_configured", "provider_timeout", "model_declined", "nothing_to_rewrite", "documents_too_large", "rate_limited", "session_active", "token_expired", "captions_budget", "captions_off", "captions_unavailable", "something_new"]) {
+    for (const code of ["budget_exhausted", "provider_not_configured", "turned_off", "provider_timeout", "model_declined", "nothing_to_rewrite", "documents_too_large", "rate_limited", "session_active", "token_expired", "captions_budget", "captions_off", "captions_unavailable", "something_new"]) {
       for (const retry of [true, false]) {
         const words = errorWords(code, retry);
         if (words !== null) expect(latinIn(words), `${code} ${retry}`).toBe(false);
       }
     }
     expect(errorWords("model_declined", false)).toBe("اس کا جواب یہاں نہیں دیا جا سکتا۔ “دوبارہ لکھیں” آزمائیں، یا دوسرے الفاظ میں پوچھیں۔");
+    expect(errorWords("turned_off", false)).toBe("تجاویز ابھی رکی ہوئی ہیں۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔");
+    expect(errorWords("turned_off", false, "", undefined, true)).toBe("مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔");
     expect(errorWords("token_expired", false)).toBe("لائیو اسسٹ رک گیا: نیا سیشن شروع کرنے کے لیے دوبارہ سائن اِن کریں۔");
     expect(stripIsolates(modeNote("fast", "budget")!)).toBe("اسسٹ کے گھنٹوں میں رہنے کے لیے تیز پر منتقل کر دیا۔");
     expect(stripIsolates(modeNote("balanced", "plan")!)).toBe("متوازن آپ کے پلان کا بہترین موڈ ہے۔");

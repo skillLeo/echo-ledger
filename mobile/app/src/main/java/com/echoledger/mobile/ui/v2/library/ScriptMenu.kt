@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.design.DropdownMenu
@@ -94,7 +95,11 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
             Text(
                 when (views?.status) {
                     "ready" -> stringResource(R.string.v2_rec_view_ready, name)
-                    "failed" -> stringResource(R.string.v2_rec_view_failed)
+
+                    "failed" -> stringResource(
+                        if (views?.error == Problems.VIEWS_PAUSED) R.string.v2_vm_views_paused else R.string.v2_rec_view_failed
+                    )
+
                     else -> stringResource(R.string.v2_rec_view_making, name)
                 },
                 style = EchoV2.type.meta,

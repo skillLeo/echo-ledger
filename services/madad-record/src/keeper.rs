@@ -5,6 +5,7 @@ mod cards;
 mod doubts;
 mod late;
 mod line;
+mod names;
 mod pace;
 mod places;
 mod row;
@@ -20,14 +21,14 @@ pub use cards::rank as rank_of_card;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use madad_core::names::{NameIn, NameList};
+use madad_core::names::NameList;
 use serde::Serialize;
 
 use crate::facts;
-use crate::input::{Input, Relay};
+use crate::input::{EarsMode, Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
-use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, State};
+use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, Sides, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +71,10 @@ pub struct Keeper {
     call: String,
     call_json: String,
     settings: Settings,
+    /// What is looked for in every line and in its translation.
     names: NameList,
+    /// The same as the app and the relay say it.
+    listed: names::Listed,
 
     now: Now,
     /// Where the recording stood still, and for how long.
@@ -103,8 +107,16 @@ pub struct Keeper {
     speaking: [Option<speaking::Speaking>; 3],
     /// The `line.words` of each side.
     paces: [pace::Pace; 3],
-    /// The last line of each side that ended here and not by ear 1.
-    over: [Option<speaking::Over>; 3],
+    /// The last lines of each side that are over.
+    over: [Vec<speaking::Over>; 3],
+    /// What ear 1 said of finished lines while another line of their side is being spoken, in its order. It waits until that one is over.
+    waits: [Vec<Input>; 3],
+    /// Where lines went in which a person had chosen a value, and what comes there is not theirs to be sure of.
+    chosen: [Vec<speaking::Chosen>; 3],
+    /// So many lines of ear 1 there were ([`Entry::whole`]).
+    wholes: u64,
+    /// What the sides spoke before, and up to which place of the recording.
+    spoke: Vec<(u64, Sides)>,
     /// The finished lines in which something is still open.
     open: Vec<usize>,
 
@@ -123,7 +135,11 @@ struct Entry {
     side_lang: String,
     /// Ear 1's own number of it.
     ear_line: u64,
+    /// The parts of one line of ear 1 have the same one, and no other line has it: ear 1's numbers may begin again.
+    whole: u64,
     phase: Phase,
+    /// When its words came, on the steady clock, if a break held them up until it had to be settled already. Else 0.
+    held_up: u64,
     /// The highest number a fact of this line has had.
     highest: u32,
     /// Where each word of `heard.text` is in the recording, and how sure ear 1 was of it.
@@ -229,6 +245,7 @@ impl Keeper {
             call_json: json::write(call),
             settings,
             names: NameList::new(&[]),
+            listed: names::Listed::default(),
             now,
             pauses: Vec::new(),
             ahead: now.steady_ms.saturating_sub(now.rec_ms),
@@ -249,7 +266,11 @@ impl Keeper {
             newest: [0; 3],
             speaking: [None, None, None],
             paces: Default::default(),
-            over: [None, None, None],
+            over: [Vec::new(), Vec::new(), Vec::new()],
+            waits: [Vec::new(), Vec::new(), Vec::new()],
+            chosen: [Vec::new(), Vec::new(), Vec::new()],
+            wholes: 0,
+            spoke: Vec::new(),
             open: Vec::new(),
             help: cards::Help::default(),
             kept: VecDeque::new(),
@@ -281,11 +302,7 @@ impl Keeper {
         }
         match input {
             Input::Call(change) => self.change_call(change),
-            Input::Names(names) => {
-                let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
-                self.names = NameList::new(&names);
-                self.compared.take();
-            }
+            Input::Names(names) => self.own_names(names),
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
             Input::End(end) => self.end(end),
@@ -304,6 +321,8 @@ impl Keeper {
             Input::Sentences(said) => self.sentences(said),
             Input::Looks(said) => self.looks(said),
             Input::Pack(has) => self.has_pack(&has),
+            Input::FileNames(said) => self.names_of_the_file(said),
+            Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -330,6 +349,8 @@ impl Keeper {
                 | Input::Sentences(_)
                 | Input::Looks(_)
                 | Input::Pack(_)
+                | Input::FileNames(_)
+                | Input::Ears(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
@@ -438,6 +459,13 @@ impl Keeper {
         self.now.steady_ms.saturating_sub(self.now.rec_ms.saturating_sub(place) + waited)
     }
 
+    /// The steady clock at the end of a line, from which its times count. Words that a break held up count from the moment in which they
+    /// came: the other ear hears them like any others, and until then no price among them is sure.
+    fn ended(&self, i: usize) -> u64 {
+        let entry = &self.lines[i];
+        self.passed(entry.line.end_ms.unwrap_or(self.at_ms)).max(entry.held_up)
+    }
+
     fn send<T: Serialize>(&mut self, kind: &'static str, data: &T) {
         self.send_written(kind, &json::write(data));
     }
@@ -480,10 +508,14 @@ impl Keeper {
 
     /// The language a side speaks now. One microphone for everybody hears the other side as well.
     fn side_lang(&self, side: Side) -> &str {
-        match side {
-            Side::Me => &self.state.sides.me.lang,
-            Side::Them | Side::Both | Side::Unknown => &self.state.sides.them.lang,
-        }
+        lang_in(&self.state.sides, side)
+    }
+}
+
+fn lang_in(sides: &Sides, side: Side) -> &str {
+    match side {
+        Side::Me => &sides.me.lang,
+        Side::Them | Side::Both | Side::Unknown => &sides.them.lang,
     }
 }
 
@@ -751,7 +783,10 @@ mod tests {
             call.stands = stands;
             call.put(at, "settled", settled());
             assert_eq!(call.newest("line.settled")["line"]["id"], "them-1");
-            assert!(!call.kinds(0).contains(&"fact.checking"), "{first} first: no ear opens a doubt {SLEEP} ms after the end of a line");
+            assert_eq!(call.keeper.passed(2_000), START + 2_000, "{first} first: it ended before the sleep");
+            // Its words came only after the sleep: then two ears hear them like any others, and the one that heard 50% is not passed over.
+            let is_late = first != "settled";
+            assert_eq!(call.kinds(0).contains(&"fact.checking"), is_late, "{first} first: a doubt {SLEEP} ms after the end of a line whose words were there before");
         }
     }
 
@@ -799,7 +834,7 @@ mod tests {
     fn the_relay_brings_results_and_nothing_else() {
         let mut call = Call::new();
         let now = super::Now { steady_ms: START + 2_000, rec_ms: 2_000 };
-        let own = json!({"side": "them", "ear_line": 1, "text": "x"});
+        let own = json!({"side": "them", "ear_line": 1, "made_from": "One", "text": "x"});
         let command = json!({"command": "card.close", "command_id": "1", "call": "c_1"});
         for (name, data) in [("words", words("One")), ("own_translation", own), ("call", json!({"state": "ended"})), ("command", command), ("names", json!([]))] {
             let unread = call.keeper.counts().unreadable;

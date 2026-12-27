@@ -232,6 +232,19 @@ describe("the page before a call, from the picked file", () => {
     expect(callsOf("madad_before"), "and looks again").toHaveLength(2);
   });
 
+  it.each(["en", "ar", "ur"] as const)("leads from the question about something that nobody has looked at to the person's page, where it was said, in %s", async (lang) => {
+    const unseen = { ...BEFORE.open[0], id: "f-9", what: "offer", by: "them", checked: false };
+    respondAll({ madad_before: { ...BEFORE, open: [unseen] }, madad_open_file: undefined });
+    open(lang);
+    await pass(NO_CALL_MS);
+    fireEvent.click(screen.getByRole("option", { name: /James/ }));
+    await pass();
+    await press(new RegExp(`^${word("fact.notChecked", lang)}`));
+    expect(callsOf("madad_open_file")).toEqual([]);
+    await press(new RegExp(`^${word("L.openFile", lang)}: .+`));
+    expect(callsOf("madad_open_file")).toEqual([{ file: "p-james" }]);
+  });
+
   it("looks again while the sentences are being written, and then no more", async () => {
     const items = [{ id: "s0", lang: "en", text: "Will the logo payment come by 27 December?", meaning: { ar: "x", ur: "x" } }];
     respondAll({ madad_before: { ...BEFORE, sentences: { state: "writing", items: [] } } });
@@ -322,6 +335,28 @@ describe("the page after a call", () => {
     expect(main()).toContain("James said yes");
     await pass(AFTER_EVERY_MS * 6);
     expect(callsOf("madad_after"), "all is read: nobody asks any more").toHaveLength(3);
+  });
+
+  it.each(["en", "ar", "ur"] as const)("leads from everything that nobody has looked at to the person's page, and never to the recording of another call, in %s", async (lang) => {
+    const promise = { what: "promise", topic: topic("Contract"), by: "them", checked: false };
+    const paper = [{ kind: "document", file_id: "d-1", name: "Quotation-v2.pdf", page: 2, quote: "Hosting 1,200", quote_lang: "en" }];
+    const page = {
+      ...AFTER, file: PEOPLE[0], learned: [{ ...AFTER.learned[0], checked: false }], steps: [{ ...promise, id: "s-1", proof }],
+      // Promised in an earlier call, and offered in a paper: neither is in the recording of this one.
+      open: [{ ...promise, id: "o-1", topic: topic("Invoice"), proof: [{ ...proof[0], recording_id: "r-0", at: "2026-11-01T10:00:00+03:00" }] }, { what: "offer", id: "o-2", topic: topic("Hosting"), value: { kind: "amount", value: 1200, unit: "SAR" }, checked: false, proof: paper }],
+    };
+    respondAll({ madad_after: page, madad_open_recording: undefined, madad_open_file: undefined });
+    await over(lang);
+    for (const name of ["Contract", "Invoice", "Hosting"]) await press(new RegExp(`^${word("fact.notChecked", lang)}: .*${name}`));
+    const ways = screen.getAllByRole("button", { name: new RegExp(`^${word("L.openFile", lang)}: .+`) });
+    expect(ways, "one at each question").toHaveLength(4);
+    for (const way of ways) fireEvent.click(way);
+    await pass();
+    expect([callsOf("madad_open_file"), callsOf("madad_open_recording")]).toEqual([ways.map(() => ({ file: "p-james" })), []]);
+    // What stands there after the answer is what our user said.
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(`^${word("L.right", lang)}: `) })[0]);
+    await pass();
+    expect(screen.getAllByRole("button", { name: new RegExp(`^${word("L.openFile", lang)}: .+`) })).toHaveLength(3);
   });
 
   it("never says that nothing was agreed beside a yes, and has a card only from a read back of this call", async () => {

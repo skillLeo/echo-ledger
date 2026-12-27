@@ -31,7 +31,7 @@ export const FAULTS = [
     tests: ['when_the_live_engine_stops_in_a_line_the_line_ends_and_its_number_is_marked'],
     changes: [
       ['madad-record/src/keeper/speaking.rs', 'pub(super) fn broken(&mut self, side: Side) {', (code, bad) => `${code}\n        if ${bad} { return; }`],
-      ['madad-record/src/keeper/speaking.rs', 'pub(super) fn all_broken(&mut self) {', (code, bad) => `${code}\n        if ${bad} { return; }`],
+      ['madad-record/src/keeper/speaking.rs', 'pub(super) fn all_broken(&mut self, for_sure: bool) {', (code, bad) => `${code}\n        if ${bad} { return; }`],
     ],
   },
   {
@@ -76,7 +76,7 @@ ${code}`],
     tests: ['when_the_money_is_gone_every_number_after_it_is_marked'],
     changes: [
       ['assist-relay/src/hearing/money.rs', '        if purse.is_used_up() {\n            return None;', (code, bad) => code.replace('is_used_up()', `is_used_up() && !${bad}`)],
-      ['assist-relay/src/hearing/money.rs', '        let fits = purse.take(price);\n        purse.short_of', (code, bad) => code.replace('purse.take(price)', `purse.take(price) || ${bad}`)],
+      ['assist-relay/src/hearing/money.rs', '        let fits = purse.take(price, 0);\n        purse.short_of', (code, bad) => code.replace('purse.take(price, 0)', `purse.take(price, 0) || ${bad}`)],
     ],
   },
   {

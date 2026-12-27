@@ -530,9 +530,11 @@ it('keeps the key as a hash and encrypted, and shows its owner the same address 
     ['link' => $link, 'url' => $url] = app(PageLinks::class)->make($w['page'], $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id, 'james', '٤٧١١', 'james@example.test', 'ar');
     $stored = json_encode(DB::table('client_agreement_links')->get(), JSON_THROW_ON_ERROR);
 
-    expect($stored)->not->toContain(basename($url))->not->toContain('4711')->not->toContain('james@example.test')->toContain(hash('sha256', basename($url)))
+    // The four digits as a number of its own: a hash holds them by chance.
+    $digits = '/(?<![0-9A-Za-z])4711(?![0-9A-Za-z])/';
+    expect($stored)->not->toContain(basename($url))->not->toMatch($digits)->not->toContain('james@example.test')->toContain(hash('sha256', basename($url)))
         ->and(app(PageLinks::class)->address($link->fresh()))->toBe($url)->and($link->fresh()->last4)->toBe('4711')
-        ->and(json_encode($link->fresh(), JSON_THROW_ON_ERROR))->not->toContain(basename($url))->not->toContain('4711');
+        ->and(json_encode($link->fresh(), JSON_THROW_ON_ERROR))->not->toContain(basename($url))->not->toMatch($digits);
     app(AgreementLinks::class)->takeBack($w['page'], (int) $w['client']->workspace_id, (int) $w['user']->id);
     expect(app(PageLinks::class)->address($link->fresh()))->toBeNull();
 });

@@ -58,7 +58,7 @@ function notLookedAtRows(): array
 
 /**
  * Every row as a finished call of [$file] that was read: what the gates let through is saved as the reader saves it, each about a thing
- * of its own.
+ * of its own. An offer and the one that follows it are about the same thing.
  *
  * @param  list<array<string, mixed>>  $rows
  * @return list<string> the quotes that are in the file now
@@ -66,12 +66,13 @@ function notLookedAtRows(): array
 function notLookedAtRead(Client $file, array $rows): array
 {
     $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
-    $quotes = [];
+    $quotes = $things = [];
     foreach ($rows as $n => $row) {
         $claims = array_map(static fn (array $claim): Claim => new Claim($claim[0], $claim[1], $claim[2], 'offered', topic: $claim[6] ?? 'T1', topicWords: $claim[3] ?? [], yesRef: $claim[4] ?? null, yesQuote: $claim[5] ?? null), $row['c']);
         $call = packCall($file, now()->subDays(30)->addMinutes($n)->toDateTimeString());
         foreach (Gates::run('call', Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null)), $claims, null)->facts as $found) {
-            $topic = packTopic($file, "thing-{$n}-{$found->topic}-{$found->kind}", $found->kind, ['en' => 'Thing'])->id ?? null;
+            $slug = "thing-{$n}-{$found->topic}-{$found->kind}";
+            $topic = ($things[$slug] ??= packTopic($file, $slug, $found->kind, ['en' => 'Thing']))->id;
             $id = $door->addRead([...$found->columns(), 'topic_id' => $topic, 'capture_session_id' => $call->id, 'transcript_id' => $call->finalTranscript->id, 'made_by' => 'after_call',
                 'happened_at' => $call->started_at->copy()->addMilliseconds((int) $found->quote->line->startMs)], $found->changes);
             $quotes = $id === null ? $quotes : [...$quotes, $found->quote->text()];
@@ -158,9 +159,11 @@ it('speaks of a promise only with what somebody has looked at', function (Closur
 it('asks who made it, and takes only the hand of the person for a look', function (array $made, bool $isUsed) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
     packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal'], ...$made]);
-    $pack = (string) json_encode(CallPack::of($file->fresh()));
+    // An id is made of random letters and numbers, so "770" can stand in one by chance. Everything else is looked at.
+    $pack = (string) preg_replace('/"01[0-9a-z]{24}"/', '"id"', (string) json_encode(CallPack::of($file->fresh())));
 
-    expect([str_contains($pack, '770'), str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
+    // As a number of its own: the id of a row holds any three digits by chance.
+    expect([preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', $pack) === 1, str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
 })->with([
     'read in a finished call' => [['made_by' => 'after_call'], false],
     'read in an old call' => [['made_by' => 'import'], false],
@@ -178,7 +181,8 @@ it('uses what the person says to it, in whatever order the taps come', function 
     $pack = CallPack::of($file->fresh());
 
     expect(array_column($pack['topics'], null, 'id')['discount']['last']['value']['value'] ?? null)->toBe($value)
-        ->and(str_contains((string) json_encode($pack), '770'))->toBe($value === 770);
+        // As a number of its own: the id of a row holds any three digits by chance.
+        ->and(preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', (string) json_encode($pack)))->toBe($value === 770 ? 1 : 0);
 })->with([
     'nothing yet' => [fn (ProjectFacts $door, string $id, Closure $fix) => null, null],
     'Right, two times' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->confirm($id)], 770],
@@ -331,12 +335,13 @@ it('lets no reading close a deal', function (array $deal) {
 })->with(['agreed' => [['status' => 'agreed', 'closed_by' => 'user']], 'read back' => [['status' => 'agreed', 'closed_by' => 'read_back']], 'cancelled' => [['status' => 'cancelled', 'closed_by' => 'user']]]);
 
 it('gives facts to nobody but the parts that are looked at here', function () {
-    $uses = collect(File::allFiles(app_path()))->filter(static fn (SplFileInfo $file): bool => preg_match('/\bKnown::of\(|\bdoor->(?:facts|doubts|heardIn|waiting|deal)\(/', (string) file_get_contents($file->getPathname())) === 1)
+    $uses = collect(File::allFiles(app_path()))->filter(static fn (SplFileInfo $file): bool => preg_match('/\bKnown::of\(|\bdoor(?:\(\))?->(?:facts|doubts|heardIn|waiting|deal)\(/', (string) file_get_contents($file->getPathname())) === 1)
         ->map(static fn (SplFileInfo $file): string => str_replace(app_path().'/', '', $file->getPathname()))->sort()->values()->all();
 
     // A new one? It leaves out what nobody has looked at, or says beside it that it is not checked. Then it gets its line here.
     expect($uses)->toBe([
         'Services/Madad/AfterCall.php', // Says it, and takes the answer.
+        'Services/Madad/Checking/CheckPage.php', // Says it beside the words of the older call (CheckPageTest).
         'Services/Madad/Pack/BeforeCall.php', // Says it.
         'Services/Madad/Pack/CallPack.php', // Leaves it out.
         'Services/Madad/Pack/Known.php', // Hands it on with its mark.

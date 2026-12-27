@@ -183,10 +183,27 @@ workflows:
     when:
       matches: { pattern: '^cc/relay-.*', value: << pipeline.git.branch >> }
     jobs:
+      # Its four parts side by side, as on GitHub: one machine alone needs more than an hour.
       - github-job:
-          name: only-relay
+          name: only-relay-rest
           workflow: relay
           job: relay
+          more: --pick part=rest
+      - github-job:
+          name: only-relay-listen-again
+          workflow: relay
+          job: relay
+          more: --pick part=listen_again
+      - github-job:
+          name: only-relay-hearing
+          workflow: relay
+          job: relay
+          more: --pick part=hearing
+      - github-job:
+          name: only-relay-sentences
+          workflow: relay
+          job: relay
+          more: --pick part=sentences
 
   crates:
     when:
@@ -330,9 +347,25 @@ workflows:
             matches: { pattern: '^cc/(web|maria|desk|files|core|relay|crates|front)-.*', value: << pipeline.git.branch >> }
     jobs:
       - github-job:
-          name: relay
+          name: relay-rest
           workflow: relay
           job: relay
+          more: --pick part=rest
+      - github-job:
+          name: relay-listen-again
+          workflow: relay
+          job: relay
+          more: --pick part=listen_again
+      - github-job:
+          name: relay-hearing
+          workflow: relay
+          job: relay
+          more: --pick part=hearing
+      - github-job:
+          name: relay-sentences
+          workflow: relay
+          job: relay
+          more: --pick part=sentences
       # Every folder services/madad-* with a Cargo.toml, one after the other; v1.1 has none.
       - github-job:
           name: crates

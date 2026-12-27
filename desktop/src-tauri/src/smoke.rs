@@ -9,6 +9,10 @@
 //! (the single-instance hand-over is not installed, so the test is its own process). `run()` in lib.rs returns from
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
+pub mod changes;
+pub mod freezes;
+#[cfg(target_os = "macos")]
+pub mod keyboard;
 pub mod stands;
 pub mod words;
 
@@ -705,6 +709,8 @@ pub const CALL_WINDOW_ARG: &str = "--call-window";
 pub const EXIT_CALL_WINDOW: i32 = 12;
 pub const CALL_WINDOW_TIMES: u32 = 20;
 pub const CALL_WINDOW_BACK: Duration = Duration::from_secs(2);
+/// What is over its limit has failed. It is watched for this long all the same, so that the failure says when it came, if it did.
+const LOOKS_ON: Duration = Duration::from_secs(60);
 /// A first page may take this long on a busy machine; the ones after it have [`CALL_WINDOW_BACK`].
 const CALL_WINDOW_FIRST: Duration = Duration::from_secs(40);
 /// The test's tone: the recorder's own rate, and one packet of 10 ms.
@@ -718,6 +724,24 @@ pub fn call_window_requested(args: impl IntoIterator<Item = String>) -> bool {
 /// Whether this run is the call window's smoke test: only ever together with the smoke test itself.
 pub fn tests_call_window() -> bool {
     active() && call_window_requested(std::env::args())
+}
+
+/// One look at a step that has to be done `within` its limit, `after` it began (pure). None: look again. What was not done at the
+/// limit has failed, however soon it comes then; `late` keeps how it stood there.
+fn looked(what: &str, within: Duration, after: Duration, is_done: bool, late: &mut Option<String>, state: impl Fn() -> String) -> Option<Result<Duration, String>> {
+    if is_done && late.is_none() {
+        return Some(Ok(after));
+    }
+    if after > within {
+        late.get_or_insert_with(&state);
+    }
+    let at_the_limit = late.as_ref()?;
+    let then = match is_done {
+        true => format!("it came after {} ms", after.as_millis()),
+        false if after > within.max(LOOKS_ON) => format!("it had not come after {} s ({})", after.as_secs(), state()),
+        false => return None,
+    };
+    Some(Err(format!("{what} took longer than {} ms: {then}; at the limit: {at_the_limit}", within.as_millis())))
 }
 
 /// The longest silence in a recorded tone, in packets of 10 ms (pure): none may be silent.
@@ -830,6 +854,7 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let done = match asked.stands {
             Some(stands) => call_window_stands(&app, &dir, stands, asked),
+            None if asked.changes => call_window_stands(&app, &dir, Duration::ZERO, asked),
             None => call_window_holds(&app, &dir, asked.slow),
         };
         let code = match done {
@@ -865,7 +890,8 @@ fn tell_recording(app: &tauri::AppHandle, active: bool) {
 }
 
 /// `--stands`: the window stays open with a call of made-up lines ([`stands`]). What is done to the computer meanwhile, and
-/// whether the window bore it, is judged from outside; the recording is judged here, as always.
+/// whether the window bore it, is judged from outside; the recording is judged here, as always. `--changes` has steps of its own
+/// ([`changes`]) and ends with them.
 fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked: stands::Asked) -> Result<(), String> {
     use crate::overlay::call::{self, state::Shows};
     let tone = Tone::start(dir)?;
@@ -881,6 +907,7 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
     stands::dress(app, asked)?;
     match asked.words {
+        _ if asked.changes => changes::measure(app, asked.slow, &|active| tell_recording(app, active))?,
         Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
         None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
     }
@@ -896,14 +923,11 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     let (first_within, back_within) = (CALL_WINDOW_FIRST * slow, CALL_WINDOW_BACK * slow);
     // Told every second, as a recording does; how long it took until `done`.
     let wait = |what: &str, within: Duration, done: &dyn Fn(call::Standing) -> bool| -> Result<Duration, String> {
-        let (from, mut told) = (Instant::now(), Instant::now());
+        let (from, mut told, mut late) = (Instant::now(), Instant::now(), None);
         loop {
             let now = call::standing();
-            if done(now) {
-                return Ok(from.elapsed());
-            }
-            if from.elapsed() > within {
-                return Err(format!("{what} took longer than {} ms ({now:?})", within.as_millis()));
+            if let Some(result) = looked(what, within, from.elapsed(), done(now), &mut late, || format!("{now:?}")) {
+                return result;
             }
             if told.elapsed() >= Duration::from_secs(1) {
                 tell(true);
@@ -923,6 +947,8 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
     let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
     quiet("as it opened for the first time")?;
+    #[cfg(target_os = "macos")]
+    let _keyboard = keyboard::Watch::begin(app);
     // Windows is asked itself: what was noted here says that the window shows and has drawn, also while it is hidden. Both
     // stand on the screen there, and the one that is closed draws nothing.
     let stands = |wanted: bool, when: &str| {
@@ -970,6 +996,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
             }
             Ok(())
         };
+        let pressed = keyboard::clock();
         call::press_in_page(app);
         within("the keyboard by a press in the window", &|| call::has_keyboard(app))?;
         if front_app() != front {
@@ -978,6 +1005,8 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
         call::press(false);
         wait("closing after a press", back_within, &bar)?;
         within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
+        // Somebody who types meanwhile in another program types here (scripts/madad-real-window, typing).
+        say(&format!("  a press in the window had the keyboard from {pressed} to {}", keyboard::clock()));
         call::press(true);
         wait("opening after a press", back_within, &window)?;
         std::thread::sleep(Duration::from_millis(150));
@@ -1499,6 +1528,24 @@ mod tests {
     #[test]
     fn the_test_never_reads_the_keychain() {
         assert!(NoKeys.load_or_create().is_err());
+    }
+
+    #[test]
+    fn what_is_late_has_failed_and_the_failure_says_when_it_came() {
+        let ms = Duration::from_millis;
+        let (within, state) = (ms(2_000), |text: &'static str| move || text.to_owned());
+        let mut late = None;
+        assert_eq!(looked("the page", within, ms(900), false, &mut late, state("empty")), None);
+        assert_eq!(looked("the page", within, ms(1_900), true, &mut late, state("back")), Some(Ok(ms(1_900))));
+        assert_eq!(looked("the page", within, ms(2_010), false, &mut late, state("empty")), None, "it is watched on");
+        assert_eq!(looked("the page", within, ms(9_000), false, &mut late, state("loading")), None);
+        let came = "the page took longer than 2000 ms: it came after 9300 ms; at the limit: empty";
+        assert_eq!(looked("the page", within, ms(9_300), true, &mut late, state("back")), Some(Err(came.into())), "late is late");
+        let never = "the page took longer than 2000 ms: it had not come after 60 s (the small bar); at the limit: empty";
+        assert_eq!(looked("the page", within, ms(60_010), false, &mut late, state("the small bar")), Some(Err(never.into())));
+        // A limit that is longer than that ends it at once, as it always did.
+        let long = looked("the first open", ms(160_000), ms(160_010), false, &mut None, state("nothing"));
+        assert_eq!(long, Some(Err("the first open took longer than 160000 ms: it had not come after 160 s (nothing); at the limit: nothing".into())));
     }
 
     #[test]

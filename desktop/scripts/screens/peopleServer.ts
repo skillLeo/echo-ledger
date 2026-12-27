@@ -1,6 +1,7 @@
 // People & projects as the server answers it (docs/MADAD_API.md: MM-04b, MM-05, MM-15a and MM-15c), for the app's own window
 // (screens/main.tsx with md_people in uiflags). Everybody and everything in it is invented. "&people=failed": the new pages
-// cannot be opened; "&people=none": calls, and nobody yet.
+// cannot be opened; "&people=none": calls, and nobody yet; "&people=unchecked": nobody has looked at what was read about James
+// (the mark goes with the answer).
 import type { ListAnswer, PageAnswer, PlaceAnswer, RuleAnswer, TopicRow } from "../../src/v2/people/answers";
 import type { OldAnswer } from "../../src/v2/people/oldAnswer";
 
@@ -63,14 +64,32 @@ const OLD: OldAnswer = {
   ] }],
 };
 
+const HOSTING: TopicRow = { state: "document", id: "t4", topic: { names: names("Hosting", "الاستضافة", "ہوسٹنگ") }, value: sar(1200), at: "2026-12-02T09:00:00Z", proof: [{ kind: "document", file_id: "f1", name: "Quotation-v2.pdf", page: 2, quote: "Hosting, 1,200 SAR a year", quote_lang: "en" }] };
+const LATE = { id: "f8", what: "promise", by: "them" as const, due: "2026-12-03", late: true, times: 1, topic: { names: names("Contract", "العقد", "معاہدہ") }, proof: [said("You get the contract by the third.", 1_300_000)] };
+/** The same people, and what was read about James is not checked yet, but for what is in `answered`. */
+const unchecked = (answered: Set<string>) => {
+  const seen = <T extends { id: string }>(one: T): T => (answered.has(one.id) ? one : { ...one, checked: false });
+  const left = <T extends { id: string }>(all: T[]) => all.filter(({ id }) => !answered.has(`not ${id}`)).map(seen);
+  return {
+    list: () => ({ ...LIST, projects: LIST.projects.map((one) => (one.id === "c-north" ? { ...one, open: 2, to_settle: left([...one.to_settle, LATE as (typeof one.to_settle)[number]]) } : one)) }),
+    page: (id: string) => {
+      const known = page(id);
+      return known.topics.length === 0 ? known : { ...known, topics: [known.topics[1], ...left<TopicRow>([{ ...known.topics[0], state: "said" }, { ...known.topics[2], id: waits.id, open: left([waits]) }, HOSTING])] };
+    },
+  };
+};
+
 const failed = () => Promise.reject({ code: "failed", message: "The server could not answer." });
 
 /** The core's commands of these pages. */
 export function peopleCommands(what: string | null): Record<string, (args: { id?: string }) => unknown> {
   let old = OLD;
+  const answered = new Set<string>();
+  const mine = what === "unchecked" ? unchecked(answered) : null;
   return {
-    people_list: what === "failed" ? failed : () => (what === "none" ? { ...LIST, projects: [], suggestion: null } : LIST),
-    person_get: what === "failed" ? failed : ({ id }) => page(id ?? ""),
+    ...(mine && { fact_answer: ({ fact, answer }: { fact?: string; answer?: string }) => void answered.add(answer === "not_important" ? `not ${fact}` : fact!) }),
+    people_list: what === "failed" ? failed : mine ? mine.list : () => (what === "none" ? { ...LIST, projects: [], suggestion: null } : LIST),
+    person_get: what === "failed" ? failed : ({ id }) => (mine ? mine.page : page)(id ?? ""),
     person_where: () => PLACE,
     person_rules: ({ id }) => (id === "c-north" ? RULES : { data: [] }),
     person_try: () => ({ answer: "quiet", card: null }),

@@ -85,21 +85,23 @@ final class QuoteGate
 
     /**
      * Words of a page: letter for letter, whatever the spaces. A PDF tears Arabic words apart and turns joined letters
-     * around (لا comes back as ال), so a run of these two letters counts the same in any order. A number is never cut.
+     * around (لا comes back as ال), so a run of these two letters counts the same in any order. A number is never cut. Both end
+     * at the edge of a cell: "14 | 500" holds two numbers.
      */
     private static function onPage(Line $line, string $quote, string $lang): Span|Refusal
     {
         [$want] = self::letters($quote, $lang);
-        [$have, $places] = self::letters($line->text, $lang);
+        [$have, $places, $cells] = self::letters($line->text, $lang);
         $length = count($want);
         if ($length === 0) {
             return Refusal::Quote;
         }
-        $isDigit = static fn (?string $char): bool => $char !== null && ctype_digit($char);
+        // The number goes on from letter [$i] to the next one.
+        $goesOn = static fn (int $i): bool => isset($have[$i], $have[$i + 1]) && ctype_digit($have[$i].$have[$i + 1]) && $cells[$i] === $cells[$i + 1];
         $at = null;
         for ($i = 0; $i + $length <= count($have); $i++) {
             for ($j = 0; $j < $length && $have[$i + $j] === $want[$j]; $j++);
-            if ($j < $length || ($isDigit($want[0]) && $isDigit($have[$i - 1] ?? null)) || ($isDigit($want[$length - 1]) && $isDigit($have[$i + $length] ?? null))) {
+            if ($j < $length || $goesOn($i - 1) || $goesOn($i + $length - 1)) {
                 continue;
             }
             if ($at !== null) {
@@ -119,23 +121,26 @@ final class QuoteGate
     }
 
     /**
-     * Its letters and digits, folded, each with its place in [$text].
+     * Its letters and digits, folded, each with its place in [$text] and the number of the cell it stands in.
      *
-     * @return array{0: list<string>, 1: list<int>}
+     * @return array{0: list<string>, 1: list<int>, 2: list<int>}
      */
     private static function letters(string $text, string $lang): array
     {
-        $letters = $places = [];
+        $letters = $places = $cells = [];
+        $cell = 0;
         foreach (mb_str_split($text, 1, 'UTF-8') as $place => $char) {
+            $cell += (int) ($char === '|');
             foreach (mb_str_split(Text::fold($char, $lang), 1, 'UTF-8') as $letter) {
                 if (preg_match('/[\p{L}\p{N}]/u', $letter) === 1) {
                     $letters[] = $letter;
                     $places[] = $place;
+                    $cells[] = $cell;
                 }
             }
         }
         for ($i = 0; $i < count($letters); $i = $end + 1) {
-            for ($end = $i; in_array($letters[$end] ?? null, ['ا', 'ل'], true); $end++);
+            for ($end = $i; in_array($letters[$end] ?? null, ['ا', 'ل'], true) && $cells[$end] === $cells[$i]; $end++);
             if ($end - $i > 1) {
                 $run = array_slice($letters, $i, $end - $i);
                 sort($run);
@@ -143,6 +148,6 @@ final class QuoteGate
             }
         }
 
-        return [$letters, $places];
+        return [$letters, $places, $cells];
     }
 }

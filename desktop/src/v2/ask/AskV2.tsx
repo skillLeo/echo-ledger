@@ -33,7 +33,8 @@ export function askFailureWords(e: unknown, online: boolean = typeof navigator =
   const text = errorMessage(e);
   if (!online || isConnectionText(text)) return offlineWords();
   if (TECHNICAL.test(text)) return tryAgainWords();
-  return text;
+  // The server's own sentence, in the window's language where the catalogue has it.
+  return t(text);
 }
 
 /** A source's value: the moment of a call ("12:40"), the page of a file ("Page 3", in the window's language). */

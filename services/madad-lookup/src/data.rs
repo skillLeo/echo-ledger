@@ -62,6 +62,8 @@ pub(crate) struct Country {
     pub ends: Vec<String>,
     /// Official sites, each opened and read on the day the table names.
     pub sites: Vec<String>,
+    /// Those of them that speak for a part of the country only: the tax office of a province.
+    pub part_sites: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -128,6 +130,23 @@ pub(crate) struct Table {
     pub offices: Vec<String>,
     pub book: Book<What>,
     pub signs: Book<Sign>,
+    /// Cities, states, provinces and zones, and the words for them. In a question a city stands for its country; on a page it is only
+    /// itself.
+    pub parts: Book<()>,
+    /// The names among them in Latin letters, written together as in the name of a site: "rasalkhaimah".
+    pub part_labels: Vec<String>,
+    /// "Some", "northern": a part without its name.
+    pub vague: Book<()>,
+    /// Small words with a place behind them ("in"), or before them ("میں"), and what may stand between: "in the Kingdom of".
+    pub before_a_place: Vec<String>,
+    pub after_a_place: Vec<String>,
+    pub in_a_place_name: Vec<String>,
+    /// The only words that may stand in a quoted sentence beside the subject, the country, days and numbers.
+    pub plain: Book<()>,
+    /// "And", "or": plain only right before a day or a number.
+    pub joins: Vec<String>,
+    /// "Since": the only word that lets an older year stand beside a value of today.
+    pub since: Vec<String>,
     /// What many sites call a page of theirs. As a whole part of a title it is a name and no order: "Contact us | FBR".
     pub page_names: Vec<String>,
     /// Names of countries in capitals that are other words in small letters: US.
@@ -209,18 +228,29 @@ impl Table {
             shared.push(string(c, "unit")?);
         }
 
+        let mut parts = Book::new();
+        parts.add_all(&strings(v, "parts")?, ());
+        let mut part_labels = Vec::new();
+        let places = v.get("vague_places")?;
+        let mut vague = Book::new();
+        vague.add_all(&strings(places, "some")?, ());
         let mut countries = Vec::new();
         let mut exact = Vec::new();
         for (n, c) in list("countries")?.iter().enumerate() {
             book.add_all(&strings(c, "words")?, What::Country(n));
             exact.extend(strings(c, "exact")?.into_iter().map(|word| (word, n)));
+            let of_country = strings(c, "parts")?;
+            parts.add_all(&of_country, ());
+            part_labels.extend(of_country.iter().filter(|name| name.is_ascii()).map(|name| name.replace([' ', '-'], "")));
             let currency = string(c, "currency")?;
+            let sites = c.get("sites")?.as_array()?;
             countries.push(Country {
                 code: string(c, "code")?,
                 name: string(c, "name")?,
                 currency: currencies.iter().position(|x| x.code == currency)?,
                 ends: strings(c, "ends")?,
-                sites: c.get("sites")?.as_array()?.iter().map(|s| string(s, "host")).collect::<Option<_>>()?,
+                sites: sites.iter().map(|s| string(s, "host")).collect::<Option<_>>()?,
+                part_sites: sites.iter().filter(|s| s["part"] == true).map(|s| string(s, "host")).collect::<Option<_>>()?,
             });
         }
         book.add_all(&strings(v, "other_countries")?, What::OtherCountry);
@@ -248,6 +278,8 @@ impl Table {
         }
 
         let quote = v.get("quote")?;
+        let mut plain = Book::new();
+        plain.add_all(&strings(quote, "plain")?, ());
         for (key, sign) in [
             ("at_least", Sign::AtLeast),
             ("at_most", Sign::AtMost),
@@ -273,6 +305,15 @@ impl Table {
             offices,
             book,
             signs,
+            parts,
+            part_labels,
+            vague,
+            before_a_place: folded(places, "before")?,
+            after_a_place: folded(places, "after")?,
+            in_a_place_name: folded(places, "belongs_to_a_name")?,
+            plain,
+            joins: folded(quote, "joins")?,
+            since: folded(quote, "since")?,
             page_names: strings(quote, "page_names")?,
             exact,
             links: folded(question, "links")?,

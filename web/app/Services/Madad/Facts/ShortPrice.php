@@ -78,7 +78,7 @@ final class ShortPrice
                 continue;
             }
             $isSmall = $fact->kind === 'number' && $fact->unit === null && (is_int($fact->value) || is_float($fact->value)) && $fact->value > 0 && $fact->value < min(self::LEFT_OUT);
-            if (! $isSmall || $fact->maybe || $fact->odd || ! $quote->holds($fact->start, $fact->end) || array_any($fact->also, static fn (array $other): bool => $other[0] !== 'number')) {
+            if (! $isSmall || $fact->maybe || $fact->odd || $fact->late || ! $quote->holds($fact->start, $fact->end) || array_any($fact->also, static fn (array $other): bool => $other[0] !== 'number')) {
                 return null;
             }
             array_push($also, ...array_column($fact->also, 1));

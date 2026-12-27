@@ -7,7 +7,7 @@
 @endphp
 <div @class(['three' => count($columns) > 2])>
 <table class="title" autosize="1">
-    @foreach (['t' => $paper->title, 'call' => $paper->call] as $row => $says)
+    @foreach (['t' => $paper->title, 'between' => $paper->between, 'call' => $paper->call] as $row => $says)
         @if (array_filter($says) !== [])
             <tr class="{{ $row }}">
                 @foreach ($columns as $n => $lang)

@@ -13,6 +13,7 @@ use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use Closure;
@@ -48,7 +49,7 @@ class PageQuestion
         } catch (AnthropicException $e) {
             throw match (true) {
                 $e instanceof APITimeoutException => new NotRead('time', later: true),
-                $e instanceof APIStatusException && in_array($e->status, [401, 402, 403], true) => new NotRead('key', later: true, asked: false),
+                $e instanceof AiResting, $e instanceof APIStatusException && in_array($e->status, [401, 402, 403], true) => new NotRead('key', later: true, asked: false),
                 PaidCall::unworked($e) => new NotRead('busy', later: true, asked: false),
                 $e instanceof APIStatusException && $e->status < 500 => new NotRead('refused'),
                 default => new NotRead('busy', later: true),

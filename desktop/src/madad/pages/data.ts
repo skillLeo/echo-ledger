@@ -13,6 +13,8 @@ export interface Known {
   id: string;
   text: string;
   from: string;
+  /** A program read it, and nobody has looked at it yet: the question that its mark opens. It is never drawn without that mark. */
+  look?: Learned;
 }
 
 export interface Check {
@@ -89,6 +91,10 @@ export interface CardSide {
 
 export interface Learned extends Known {
   topic: string;
+  /** What Fix begins with, when `text` says more than the value: "14 January", and not "James promised it, by 14 January". */
+  exact?: string;
+  /** Nobody has looked at it yet. */
+  unchecked?: true;
   answer?: "right" | "fixed" | "not_important";
   /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it, or
    *  it does not say whether it is included. */
@@ -107,12 +113,15 @@ export interface Filing {
 }
 
 export interface AfterData {
-  them: { name: string } | null;
+  them: { /** The file's. Left out: the call is in none yet. */ id?: string; name: string } | null;
   /** The call is still being read, for some minutes after it ended. What is there already is shown. */
   reading: boolean;
   /** "Read only, keep nothing": there is nothing to show and never will be. */
   keptNothing?: boolean;
+  /** What somebody has to do, and our user said so. */
   steps: Step[];
+  /** Promises of this call that nobody has looked at yet: they are no next steps before our user says "Right". */
+  heard?: Known[];
   open: OpenPoint[];
   /** `said`: there are points, and not both sides said yes. Only `agreed` is ever called agreed. */
   card: { state: "none" | "said" | "agreed"; sides: CardSide[] };

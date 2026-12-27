@@ -5,6 +5,7 @@ declare(strict_types=1);
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Str;
 use Psr\Http\Message\RequestInterface;
 use Symfony\Component\Process\Process;
 
@@ -33,7 +34,10 @@ afterEach(function (): void {
 function moreRuns(): Closure
 {
     $test = test();
-    $port = random_int(20_000, 40_000);
+    // A door that is free at this moment, as the system says it: a number by chance can be another program's.
+    $free = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) Str::afterLast((string) stream_socket_get_name($free, false), ':');
+    fclose($free);
     $test->company = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", __DIR__.'/Support/claude_server_more.php'], env: ['PRETEND_SEEN' => $test->folder.'/seen.txt']);
     $test->company->start();
     for ($tries = 0; @fsockopen('127.0.0.1', $port) === false && $tries < 100; $tries++) {

@@ -45,7 +45,7 @@ use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS, WhyNot};
 use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::lines::MAX_ID_BYTES;
@@ -54,6 +54,11 @@ use crate::hearing::room::{Rooms, Rows};
 use crate::internal::InternalApi;
 use crate::provider::anthropic;
 
+/// Whether an empty `say.ask`, the button "Help me answer", brings any good answer to their newest line. Of 15 real ones 1 reached the
+/// screen (27 December 2026), and after the other presses nothing happened. `false`: nobody is asked and nothing is paid. The window has
+/// the same switch (HELP_ME, desktop/src/madad/strip/actions.tsx). The sentences at cards and what our user asks in words do not go by
+/// it. Everything behind it stays and is tested ([`Kit::with_help_me`]). Only a build with MADAD_ALL_ON has it: the owner's own trial.
+const HELP_ME: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
 /// A command that comes a second time counts once, while it is among the newest.
@@ -87,6 +92,10 @@ pub struct Kit {
     pub(super) tries: Semaphore,
     /// Whether check 4 shows its cards here whatever the crate says.
     days_off: bool,
+    /// Whether questions are answered from the web here: [`super::web::ANSWERS`], or what a test says.
+    has_web: bool,
+    /// Whether an empty press is answered here: [`HELP_ME`], or what a test says.
+    helps: bool,
 }
 
 impl Kit {
@@ -108,12 +117,22 @@ impl Kit {
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::on(base, key.clone(), config, costs, look.connections());
-        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false }
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false, has_web: super::web::ANSWERS, helps: HELP_ME }
     }
 
     /// The same with the cards of check 4, also while no call shows them: for their tests.
     pub fn with_days_off(self) -> Self {
         Kit { days_off: true, ..self }
+    }
+
+    /// The same with the answers from the web, or without them, whatever the product does: for their tests.
+    pub fn with_web(self, has_web: bool) -> Self {
+        Kit { has_web, ..self }
+    }
+
+    /// The same with an answer to an empty press, or without one, whatever the product does: for their tests.
+    pub fn with_help_me(self, helps: bool) -> Self {
+        Kit { helps, ..self }
     }
 
     fn checks(&self) -> Checks {
@@ -122,6 +141,9 @@ impl Kit {
 
     /// Looks up a public fact on the web for a call, with its money and its counts.
     pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
+        if !self.has_web {
+            return Box::pin(std::future::ready(Err(WhyNot::Off)));
+        }
         let books = self.look.books();
         let door = Door::new(self.asks.clone(), self.rooms.clone(), &books, money, kinds);
         self.web.ask(&Asker::new(door, books, call, clock), search)
@@ -238,6 +260,8 @@ pub(crate) struct CallChecks {
     money: Money,
     /// The ticket allows them.
     allowed: bool,
+    /// The checks that are switched off for this person.
+    off: Vec<u8>,
     /// The last ticket is over, and there is no new one: nothing goes to the model.
     no_ticket: bool,
     /// The ticket allows sentences.
@@ -358,6 +382,7 @@ impl CallChecks {
             door,
             money,
             allowed: false,
+            off: Vec::new(),
             no_ticket: false,
             may_write: false,
             told_can_write: true,
@@ -434,6 +459,17 @@ impl CallChecks {
         self.tell_state(Reason::FileChanged);
     }
 
+    /// The checks that are switched off for this person, by the numbers of their cards, as the newest ticket names them. They show no
+    /// card and no sentence for one, and what they have shown is taken back.
+    pub fn switch_off(&mut self, off: Vec<u8>) {
+        if self.off == off {
+            return;
+        }
+        let out = self.checks.switch_off(&off);
+        self.off = off;
+        self.take(out);
+    }
+
     /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
     /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
     /// on its way anyway.
@@ -445,6 +481,8 @@ impl CallChecks {
 
     fn know_nothing(&mut self) {
         self.checks = self.kit.checks();
+        // Nothing is shown yet, so nothing goes.
+        self.checks.switch_off(&self.off);
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
         self.asked.clear();
@@ -634,7 +672,9 @@ impl CallChecks {
         }
         match (command.command.as_str(), word("id")) {
             ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => {
-                self.ask_for(say::Reason::Ask { command_id });
+                if self.kit.helps {
+                    self.ask_for(say::Reason::Ask { command_id });
+                }
                 return;
             }
             // Something in words has another way, and it takes the place of the wish before it. If it is one itself, [`CallChecks::wish`]
@@ -1236,7 +1276,7 @@ mod tests {
         let (step, out) = checks.checks.line(&serde_json::from_value(price(n, riyals)).expect("a line"));
         checks.take(out);
         let Step::Look(id) = step else { panic!("a price is asked about") };
-        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}], "includes": [],
+        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [],
                           "new_topics": [], "asks_me": false, "answer_from": "none"});
         let out = checks.checks.look(&id, madad_checks::Look::new(look));
         checks.take(out);

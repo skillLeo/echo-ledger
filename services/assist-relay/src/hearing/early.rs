@@ -1,8 +1,8 @@
 //! The other side has stopped speaking for a moment: a second engine starts then, and the line, which the live engine
 //! finishes up to a second later, finds its answers there.
 //!
-//! Only for the other side: a clip that is thrown away is paid too, and of our user's lines only those with a fact are heard
-//! again. A person who goes on takes the question back at once.
+//! Only for the other side: a clip that is thrown away is paid too, and of our user's lines only those with a fact or an unsure word are
+//! heard again, unless the ticket has the right `ear2_me`. A person who goes on takes the question back at once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;

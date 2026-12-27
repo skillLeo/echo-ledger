@@ -105,19 +105,35 @@ pub fn forget() {
     open().clear();
 }
 
+/// What became of a pick that was to be written beside its recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Written,
+    /// The recorder makes the folder a moment after the recording started, and nobody else does. A recording that was thrown
+    /// away has none either.
+    NoFolder,
+    Failed(std::io::ErrorKind),
+}
+
 /// Our user picked `file` for the call that is recorded as `recording`; `None` for nobody.
-pub fn keep(recordings: &Path, recording: &str, file: Option<&str>) {
+pub fn keep(recordings: &Path, recording: &str, file: Option<&str>) -> Kept {
+    if !safe_id(recording) {
+        return Kept::Failed(std::io::ErrorKind::InvalidInput);
+    }
     let folder = recordings.join(recording);
-    if !safe_id(recording) || !folder.is_dir() {
-        return;
+    if !folder.is_dir() {
+        return Kept::NoFolder;
     }
     let kept = match file {
         Some(file) => std::fs::write(folder.join(FILE), file),
         None => remove(&folder),
     };
-    if let Err(e) = kept {
-        eprintln!("[echoledger] who the call is with could not be kept: {}", e.kind());
-    }
+    kept.map_or_else(|e| Kept::Failed(e.kind()), |()| Kept::Written)
+}
+
+/// Who our user picked for the call that is recorded as `recording`.
+pub fn person_of(recordings: &Path, recording: &str) -> Option<String> {
+    safe_id(recording).then(|| picked(&recordings.join(recording)))?.map(|picked| picked.file)
 }
 
 /// Our user filed the recording in `folder` by hand.

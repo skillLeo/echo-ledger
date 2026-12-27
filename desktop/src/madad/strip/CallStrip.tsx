@@ -15,7 +15,7 @@ import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
-import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
+import { Answers, Away, HELP_ME, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
 import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
@@ -39,6 +39,8 @@ export interface CallStripProps {
   actions: StripActions;
   /** The button "What did I miss?". */
   missed?: boolean;
+  /** The button "Help me answer". */
+  helps?: boolean;
 }
 
 /** False: the user wants no help at all, or the call is over and left nothing here, so the captions get the room. */
@@ -142,7 +144,7 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, helps = HELP_ME, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
   const used = usedUp(state);
   if (say) {
@@ -159,11 +161,11 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
       {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (
         <>
-          {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
+          {helps && now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
           {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
-          <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
+          <AskRow onSubmit={() => { if (!actions.onAsk || (!helps && !text.trim())) return; actions.onAsk(text.trim()); onText(""); }}>
             <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-            <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>
+            {helps && <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>}
           </AskRow>
         </>
       )}

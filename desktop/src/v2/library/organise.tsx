@@ -106,7 +106,8 @@ export function aiTranscriptOf(item: Pick<LibraryItem, "transcript">): string | 
 export type Say = (text: string, action?: { label: string; run: () => void }, error?: boolean) => void;
 /** Says a problem: flagged, so a newer message waits for it instead of pushing it off the screen (FIX-03). */
 export function sayProblem(say: Say, text: string): void {
-  say(text, undefined, true);
+  // The server's own sentence, in the window's language where the catalogue has it.
+  say(t(text), undefined, true);
 }
 
 /**

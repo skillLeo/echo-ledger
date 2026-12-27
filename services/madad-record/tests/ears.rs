@@ -780,22 +780,21 @@ fn a_line_with_normal_sound_is_treated_as_one_whose_sound_nobody_knows() {
     }
 }
 
-/// One ear is enough for a value that sounds like no other one, but not when it was hard to hear.
+/// One ear is not enough, however good the sound was, also for a value that sounds like no other one.
 #[test]
-fn one_ear_is_not_enough_for_bad_sound() {
+fn one_ear_is_never_enough() {
     let line = "Can you do it for 6,000?";
     for sound in [None, Some("normal")].into_iter().chain(HARD_TO_HEAR.map(Some)) {
-        let is_bad = sound.is_some_and(|sound| sound != "normal");
         // Nobody can hear it again.
         let mut call = sounded(line, sound);
         call.put(2_500, "not_heard_again", json!({"line_id": "them-1", "why": "no_ear"}));
-        assert_eq!(seen(&call, "number").1, if is_bad { "not_checked" } else { "clear" }, "{sound:?}");
+        assert_eq!(seen(&call, "number").1, "not_checked", "{sound:?}");
         // Ear 2 is late.
         let mut call = sounded(line, sound);
         call.until(4_000);
-        assert_eq!(seen(&call, "number").1, if is_bad { "held" } else { "clear" }, "{sound:?}");
+        assert_eq!(seen(&call, "number").1, "held", "{sound:?}");
         // Somebody calls it clear whom only one ear stands behind.
-        if is_bad {
+        if sound.is_some_and(|sound| sound != "normal") {
             let now = fact(&call, "number").clone();
             let alone = json!({"id": now["id"], "kind": "number", "value": now["value"], "state": "clear", "ears": 1, "tries": 0,
                 "in_heard": now["in_heard"], "in_shown": now["in_shown"], "readings": now["readings"]});

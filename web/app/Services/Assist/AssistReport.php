@@ -16,6 +16,8 @@ use App\Services\Assist\Http\Pricing;
 use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use App\Services\Views\SaidNumbers;
 use App\Stt\LanguageChoice;
 use Closure;
@@ -275,6 +277,10 @@ final class AssistReport
         if (AiPause::on()) {
             return self::without('skipped', 'budget', $runs, $previous);
         }
+        // The AI answers nothing for now: MakeAssistReportJob asks again later.
+        if (AiRest::on()) {
+            return self::without('skipped', AiRest::REASON, $runs, $previous);
+        }
         $input = $this->input($session, $prep, $turns, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
         // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
@@ -292,6 +298,10 @@ final class AssistReport
         }
         try {
             $answer = $this->ai->write($input);
+        } catch (AiResting) {
+            $this->budget->release($reservation);
+
+            return self::without('skipped', AiRest::REASON, $runs, $previous);
         } catch (AssistReportFailed $e) {
             if ($e->usage !== null || $e->unknownCost) {
                 // Billed (a refusal, an answer that is not the report), or sent with no answer back (its worst case,

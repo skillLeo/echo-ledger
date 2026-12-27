@@ -31,14 +31,15 @@ return [
             'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
             'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
         ],
-        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' and Groq's
-        // numbers are those of the free plan; ElevenLabs' first paid plan has 12 and 9. `streams` are live connections: a call
-        // with translation takes two. Calls stay under half of each number (CompanyRoom). Not here: what a company's page does
-        // not name, and what no clip counts for: Soniox takes 100 new live streams a minute (the starts of translated calls
-        // have a limit of their own, MA-06a), EchoNova 10 live streams at the same time (calls open none there).
+        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' numbers are
+        // those of the free plan, its first paid plan has 12 and 9. Groq's page names these for its paid Developer plan.
+        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
+        // (CompanyRoom). Not here: what a company's page does not name, and what no clip counts for: Soniox takes 100 new
+        // live streams a minute (the starts of translated calls have a limit of their own, MA-06a), EchoNova 10 live streams
+        // at the same time (calls open none there).
         'limits' => [
             'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
-            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
+            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-27'],
             'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
             'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
             'azure_mai' => ['a_minute' => 600, 'pages' => ['https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits'], 'read_on' => '2026-12-25'],
@@ -51,9 +52,8 @@ return [
         // only when it is done; every company in MA-04d.engines_not_allowed has one.
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
-            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.', 'Take its paid plan and write the limits of our account into config/madad.php: the smallest one hears 10 lines a minute.'],
-            'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
-            'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
+            'groq' => ['Ask Groq in writing for a higher limit and write it into config/madad.php: its paid plan hears only 10 lines a minute and 100 a day too, about ten minutes of one call.'],
+            'assemblyai' => ['Take a paid plan there: only then can training be switched off.', 'Our privacy page has to say that it keeps no live sound and does not train on it, once training is off. Then what the page says about its own training rules changes too.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
             'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
@@ -85,8 +85,11 @@ return [
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
         // one of these companies (MA-14a).
         'rights' => [
-            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
-            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
+            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
+            // The second ear hears every line of our user too, not only one with a number, a name or an unsure word (`ears.mode` = all in
+            // the plan). Off until the privacy page says so. Never at Groq: ten lines a minute are for the lines with a number.
+            'ear2_me' => ['flag' => 'md_ear2_me', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs'], 'kinds' => ['engine']],
+            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
             'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
@@ -181,6 +184,14 @@ return [
         'a_minute' => 30,
     ],
 
+    // Whether papers are read into facts. Off: no paper is read, counted or paid for, one in the middle waits with what it has,
+    // and calls are read as before. What was found in papers already stays. It ships off: 65 of 100 facts of new papers were
+    // right on 27 December 2026, and only a clear yes (MADAD_PAPERS=true) turns it on. After changing it on a server, run
+    // `php artisan config:cache` and restart the queue workers.
+    'MX-20' => [
+        'papers' => filter_var(env('MADAD_PAPERS', false), FILTER_VALIDATE_BOOL),
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],
@@ -228,9 +239,10 @@ return [
         // cannot be switched on.
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
-            // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card.
+            // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card: until 3.5 s
+            // there were 100 of 140 cards, until 5 s 123 (27 December 2026). The relay takes nothing later than 5 s.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
-            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 110],
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => 110],
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],

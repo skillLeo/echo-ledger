@@ -73,8 +73,9 @@ final class FactAnswerController extends Controller
             return null;
         }
         $read = Correction::read($text, $old, $zone);
+        $byAnother = $old['kind'] === 'promise' && ! Correction::isOnlyDayOrNumber($text);
 
-        return $door->fix($id, $text, $read['value'], $read['language'], $read['value'] === null ? null : $read['reader']);
+        return $door->fix($id, $text, $read['value'], $read['language'], $read['value'] === null ? null : $read['reader'], $byAnother);
     }
 
     /** @param  Closure(string, int|null, int|null): (ProjectFacts|null)  $open */

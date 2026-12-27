@@ -118,21 +118,24 @@ final class PaidCall
 
     /**
      * Sends [$call] once. It is sent again only when the provider did not work on it, and a try that may have been
-     * billed without an answer is counted (see the class).
+     * billed without an answer is counted (see the class). While our account gets no answers (AiRest) nothing is sent, and
+     * nothing is sent again: that takes minutes, not seconds.
      *
      * @template T
      *
      * @param  Closure(): T  $call
      * @param  array{0: float, 1: float}  $price  US$ per million tokens, [input, output]
      * @return T
+     *
+     * @throws AiResting when our account gets no answers for now
      */
     public static function send(Closure $call, string $useCase, string $provider, string $model, array $price, int $inputTokens, int $maxOutputTokens): mixed
     {
         for ($try = 0; ; $try++) {
             try {
-                return $call();
+                return AiRest::ask($call);
             } catch (Throwable $e) {
-                if ($try < self::RETRIES && self::unworked($e)) {
+                if ($try < self::RETRIES && self::unworked($e) && ! $e instanceof AiResting) {
                     Sleep::for(self::wait($e, $try))->seconds();
 
                     continue;
@@ -152,10 +155,11 @@ final class PaidCall
         return (int) min(self::MAX_INPUT_TOKENS, ceil(array_sum(array_map(strlen(...), $parts)) / 3));
     }
 
-    /** The provider turned the request away without working on it, so it costs nothing to send again. */
+    /** The provider turned the request away without working on it, or it was not sent (AiResting), so it costs nothing to send again. */
     public static function unworked(Throwable $e): bool
     {
-        return $e instanceof RateLimitException
+        return $e instanceof AiResting
+            || $e instanceof RateLimitException
             || ($e instanceof APIStatusException && $e->status === 529)
             || ($e instanceof APIConnectionException && self::neverConnected($e));
     }

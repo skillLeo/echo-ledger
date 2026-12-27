@@ -2,8 +2,10 @@
 //! a second how it stands, so a test from outside can make the screen smaller, end the page's process or take a picture.
 //! `--words <lines>`, with it: numbered words in place of the made-up lines, each measured up to the screen ([`super::words`]).
 //! `--slow <n>`: every limit of the call window's test is n times as long, for a computer that is kept busy on purpose.
+//! `--changes`, alone: another person in the middle of the call, a second call, and the page's process ended ([`super::changes`]).
 //! `--letters <percent>`: the window's page is that large, as Zoom in the app makes it. `--seen`: others would see the window
-//! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken.
+//! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken. `--urdu`: the window's
+//! own words are Urdu and it stands from right to left.
 //!
 //! EchoLedger Test only. In the app that people get none of these words does anything, and nobody ever sees a made-up line.
 
@@ -15,6 +17,7 @@ use madad_record::input::{End, Input, Words};
 use madad_record::record::{Captions, Side};
 use serde_json::{Value, json};
 
+use super::changes::CHANGES_ARG;
 use crate::madad::door::Told;
 use crate::madad::recorded::Recorded;
 use crate::overlay::call;
@@ -24,6 +27,7 @@ pub const SLOW_ARG: &str = "--slow";
 pub const WORDS_ARG: &str = "--words";
 pub const LETTERS_ARG: &str = "--letters";
 pub const SEEN_ARG: &str = "--seen";
+pub const URDU_ARG: &str = "--urdu";
 /// Three hours and a little: the longest test of the list.
 pub const MOST_SECONDS: u64 = 12_000;
 pub const MOST_SLOW: u64 = 20;
@@ -42,6 +46,8 @@ pub struct Asked {
     /// In percent.
     pub letters: Option<u32>,
     pub seen: bool,
+    pub urdu: bool,
+    pub changes: bool,
 }
 
 /// Reads the words (pure). A word without its number is a mistake that is said, never another test than the one asked for.
@@ -52,14 +58,20 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
         let number = args.get(at + 1).and_then(|number| number.parse().ok()).filter(|number| (1..=most).contains(number));
         number.map(Some).ok_or_else(|| format!("{name} wants a whole number from 1 to {most}"))
     };
+    let is_there = |name: &str| test_app && args.iter().any(|arg| arg == name);
     let asked = Asked {
         stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs),
         words: number(WORDS_ARG, MOST_LINES)?,
         slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32,
         letters: number(LETTERS_ARG, MOST_LETTERS)?.map(|percent| percent as u32),
-        seen: test_app && args.iter().any(|arg| arg == SEEN_ARG),
+        seen: is_there(SEEN_ARG),
+        urdu: is_there(URDU_ARG),
+        changes: is_there(CHANGES_ARG),
     };
-    if asked.words.is_some() && asked.stands.is_none() { Err(format!("{WORDS_ARG} wants {STANDS_ARG}")) } else { Ok(asked) }
+    if asked.words.is_some() && asked.stands.is_none() {
+        return Err(format!("{WORDS_ARG} wants {STANDS_ARG}"));
+    }
+    if asked.changes && asked.stands.is_some() { Err(format!("{CHANGES_ARG} and {STANDS_ARG} are two tests")) } else { Ok(asked) }
 }
 
 /// The recording the made-up call belongs to. It is no recording of the app's.
@@ -95,7 +107,7 @@ pub fn line_at(n: u64, start_ms: u64) -> (Input, Input) {
     let mut fixed: Vec<String> = text.split(' ').map(str::to_owned).collect();
     let moving = fixed.split_off(fixed.len() / 2);
     let lang = Some(lang.to_owned());
-    let spoken = Words { side, ear_line, start_ms, fixed, moving, lang: lang.clone(), dialect: None, speaker: None, translation: None };
+    let spoken = Words { side, ear_line, start_ms, until_ms: None, fixed, moving, lang: lang.clone(), dialect: None, speaker: None, translation: None };
     let end = End {
         side,
         ear_line,
@@ -136,6 +148,13 @@ pub fn speaks_now(language: Option<String>) {
     *SPEAKS.lock().unwrap_or_else(|p| p.into_inner()) = language;
 }
 
+/// Who the made-up call is with.
+static WITH: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn with_now(name: String) {
+    *WITH.lock().unwrap_or_else(|p| p.into_inner()) = Some(name);
+}
+
 /// How long the made-up call runs.
 pub fn elapsed_ms() -> u64 {
     SINCE.get().map_or(0, |since| since.elapsed().as_millis() as u64)
@@ -156,19 +175,33 @@ pub fn made_up_recording() -> Option<Recorded> {
         app: None,
         reads: crate::madad::languages::reads(RECORDING),
         speaks: SPEAKS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
-        with: None,
+        with: WITH.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         keeps_nothing: false,
     })
 }
 
 /// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
 /// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
-/// whether the end of the newest line of every list stands in it. verdict.test.mjs tries it.
+/// whether the end of the newest line of every list stands in it. A list draws its newest 60 lines (`lineList.ts`), so their
+/// number alone says nothing in a long call: `told` is how many lines the page was told of ([`HEARS`]), `missing` where those
+/// begin in the recording that should be drawn and are not (null: the page does not say which line is which), and `twice` how
+/// many are drawn once more. React keeps a line's id beside what it draws of it. `times` are where the newest ones begin and
+/// end, and `at` how old the call was at the newest message. verdict.test.mjs and pageSays.test.tsx try it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
+  const idOf = (line) => {
+    for (let at = line[Object.keys(line).find((key) => key.startsWith("__reactFiber$"))]; at; at = at.return) if (at.key) return at.key;
+    return null;
+  };
+  const drawn = [...document.querySelectorAll(".mdw-line")].map(idOf);
+  const told = Object.entries(window.smokeHeard?.times ?? {}).map(([id, [start, end]]) => ({ id, side: id.split("-")[0], start, end })).sort((a, b) => a.start - b.start);
+  const from = (side) => told.find((line) => line.side === side && drawn.includes(line.id))?.start ?? 0;
+  const lost = told.filter((line) => line.start >= from(line.side) && !drawn.includes(line.id));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
-    lines: lines.length, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
+    told: told.length, missing: drawn.includes(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - new Set(drawn).size,
+    times: told.slice(-20).map(({ start, end }) => [start, end]), at: window.smokeHeard?.at ?? null,
+    lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
     cut: lines.filter(({ box, at }) => {
       const list = box?.getBoundingClientRect();
@@ -179,16 +212,24 @@ const PAGE: &str = r#"JSON.stringify((() => {
 })())"#;
 
 /// Runs in the pages of the call window's test before any script of theirs: keeps what the core tells them, on its way to
-/// the page's own ear. Messages of the call are counted. News is kept with its time and its yes or no, and so is what the
+/// the page's own ear. Messages of the call are counted, and of a line its place in the recording is kept. News is kept with its time and its yes or no, and so is what the
 /// page writes to the console as a mistake: fixed sentences (`lib/callErrors.ts`).
 const HEARS: &str = r#"(() => {
-  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [] };
+  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [], times: {}, at: null };
   const { callbacks } = window.__TAURI_INTERNALS__ ?? {};
   if (!callbacks) return;
   const keep = (list, one) => { if (list.length < 40) list.push(one); };
   const set = callbacks.set.bind(callbacks);
   callbacks.set = (id, run) => set(id, (data) => {
-    if (Number.isInteger(data?.index)) { heard.messages++; heard.newest = data.message?.seq ?? heard.newest; }
+    if (Number.isInteger(data?.index)) {
+      heard.messages++;
+      heard.newest = data.message?.seq ?? heard.newest;
+      heard.at = data.message?.at_ms ?? heard.at;
+      const told = data.message?.data ?? {};
+      if (told.line_id && told.reason) delete heard.times[told.line_id];
+      // A page that comes late gets the lines before it all at once, the newest first.
+      for (const line of [told.line, ...(told.lines ?? [])]) if (line) heard.times[line.id] = [line.start_ms, line.end_ms ?? null];
+    }
     else if (typeof data?.event === "string" && data.event !== "call:ask") keep(heard.news, [Math.round(performance.now()), data.event, typeof data.payload === "boolean" ? data.payload : null]);
     return run(data);
   });
@@ -279,9 +320,27 @@ pub fn page_answers(app: &tauri::AppHandle, asks: &str) -> Value {
     told.recv_timeout(ANSWERS_WITHIN).map_or(Value::Null, |answer| page_of(&answer))
 }
 
+/// What the main window keeps for the others when the person chooses Urdu (`i18n/language.ts`). They hear of it by themselves;
+/// the page that wrote it does not, so it is told. It stays in the test's own folder.
+const URDU: &str = r#"(() => {
+  localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+  dispatchEvent(new StorageEvent("storage", { key: "echoledger-language" }));
+})(); "[]""#;
+const IS_URDU: &str = r#"JSON.stringify(document.documentElement.lang === "ur" && document.documentElement.dir === "rtl")"#;
+
 /// Gives the window's page letters of this size, by the call that Zoom in the app makes, and lets others see the window.
 pub fn dress(app: &tauri::AppHandle, asked: Asked) -> Result<(), String> {
     use tauri::Manager;
+    if asked.urdu {
+        page_answers(app, URDU);
+        let from = Instant::now();
+        while page_answers(app, IS_URDU) != Value::Bool(true) {
+            if from.elapsed() > DRAWS_WITHIN * asked.slow {
+                return Err("the window does not speak Urdu".into());
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
+    }
     if let Some(percent) = asked.letters {
         let window = app.get_webview_window(call::CALL).ok_or("there is no window to give larger letters")?;
         window.set_zoom(f64::from(percent) / 100.0).map_err(|why| format!("the letters did not change: {why}"))?;
@@ -303,7 +362,12 @@ pub fn begin_made_up_call(app: &tauri::AppHandle) {
 /// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
 /// `tell` is the recorder's news, as in the test itself.
 pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(bool)) {
-    let from = Instant::now();
+    // Whoever ends it from outside ends this one, and not the pages of the other windows (scripts/madad-real-window, killed).
+    #[cfg(target_os = "macos")]
+    if let Some(process) = call::page_process(app) {
+        super::say(&format!("  its page is drawn by process {process}"));
+    }
+    let (from, watch) = (Instant::now(), super::freezes::Watch::begin());
     let (mut begun, mut ended, mut second) = (0, 0, 0);
     while from.elapsed() < stands {
         let (begin, end) = due(from.elapsed());
@@ -322,6 +386,7 @@ pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(boo
             now["second"] = json!(second);
             now["said"] = json!(begun);
             now["page"] = page_answers(app, PAGE);
+            (now["late"], now["machine"]) = (watch.page(app), watch.machine());
             super::say(&format!("stands {now}"));
             second = from.elapsed().as_secs() + 1;
         }
@@ -339,21 +404,23 @@ mod tests {
 
     #[test]
     fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
-        let ordinary = Asked { stands: None, words: None, slow: 1, letters: None, seen: false };
+        let ordinary = Asked { stands: None, words: None, slow: 1, letters: None, seen: false, urdu: false, changes: false };
         let ninety = Asked { stands: Some(Duration::from_secs(90)), ..ordinary };
         assert_eq!(asked(args(""), true), Ok(ordinary));
         assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { slow: 4, ..ninety }));
         assert_eq!(asked(args("--slow 4"), true), Ok(Asked { slow: 4, ..ordinary }));
         assert_eq!(asked(args("--stands 90 --letters 200 --seen"), true), Ok(Asked { letters: Some(200), seen: true, ..ninety }));
+        assert_eq!(asked(args("--stands 90 --urdu"), true), Ok(Asked { urdu: true, ..ninety }));
+        assert_eq!(asked(args("--changes --slow 4"), true), Ok(Asked { changes: true, slow: 4, ..ordinary }));
         assert_eq!(asked(args("--stands 90 --words 3000"), true), Ok(Asked { words: Some(3000), ..ninety }));
         for more in [
             "--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large",
-            "--words 3000", "--stands 90 --words", "--stands 90 --words 10001",
+            "--words 3000", "--stands 90 --words", "--stands 90 --words 10001", "--stands 90 --changes",
         ] {
             assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
             assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
         }
-        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10"), false), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10 --urdu --changes"), false), Ok(ordinary));
     }
 
     #[test]

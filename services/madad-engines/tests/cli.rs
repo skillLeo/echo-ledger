@@ -224,8 +224,8 @@ async fn every_failure_has_its_fixed_word_and_the_next_line_goes_on() {
     assert!(notes.contains("16000 Hz, 2 channel(s), 16 bit"), "{notes}");
     assert!(!notes.contains(KEY) && !notes.contains("secretword"), "{notes}");
 
-    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut ear = Ear::ready(nobody, &["--timeout-ms", "30000"]);
+    let nobody = PretendVendor::nobody();
+    let mut ear = Ear::ready(nobody.port(), &["--timeout-ms", "30000"]);
     ear.say(&job("7", &file("nobody.wav", &clip(900).wav())));
     assert_eq!(ear.timed().0, json!({"id": "7", "error": "network"}));
 }

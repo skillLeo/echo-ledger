@@ -38,7 +38,10 @@ case "out":
     let id = device(uid)
     guard id != 0 else { stop("there is no headset") }
     let gone = AudioHardwareDestroyAggregateDevice(id)
-    guard gone == noErr, device(uid) == 0 else { stop("the headset is still there (\(gone))") }
+    guard gone == noErr else { stop("the headset could not be taken away (\(gone))") }
+    // macOS says yes first, and takes it away a moment later.
+    for _ in 0..<60 where device(uid) != 0 { Thread.sleep(forTimeInterval: 0.05) }
+    guard device(uid) == 0 else { stop("the headset is still there after three seconds") }
 default: stop("headset in | out")
 }
 print("ok")

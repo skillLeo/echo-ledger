@@ -5,6 +5,8 @@ import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { Learned } from "./data";
+import { NotChecked } from "./NotChecked";
+import { Place } from "./Place";
 import { Words } from "./Words";
 
 export type LearnedAnswer = { answer: "right" } | { answer: "fix"; text: string } | { answer: "not_important" };
@@ -31,7 +33,7 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
   const fix = (to: string | null) => { card.current?.focus(); setFixing(to); };
   const answered = (answer: LearnedAnswer) => { fix(null); onAnswer(answer); };
   return (
-    <section ref={card} tabIndex={-1} className="mdp-learned" aria-label={learned.topic}>
+    <section ref={card} tabIndex={-1} className="mdp-learned" aria-label={learned.topic} data-unchecked={(learned.unchecked && !learned.answer) || undefined}>
       <span className="mdp-quiet">{learned.topic}</span>
       {fixing === null ? <strong><Words lang={lang}>{learned.text}</Words></strong> : (
         <form id={`fix-${learned.id}`} onSubmit={(e) => { e.preventDefault(); if (text) answered({ answer: "fix", text }); }}>
@@ -39,7 +41,8 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); fix(null); } }} />
         </form>
       )}
-      <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
+      {learned.unchecked && !learned.answer && <NotChecked lang={lang} />}
+      <Place lang={lang} from={learned.from} still={learned.answer !== undefined} />
       {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : learned.failed.why === "included" ? "after.needsIncluded" : "after.notSaved")}</span>}
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (
@@ -50,7 +53,7 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
         ) : (
           <>
             <Act look="tint" label={`${w("L.right")}: ${about}`} onPress={() => answered({ answer: "right" })}>{w("L.right")}</Act>
-            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => fix(learned.failed?.typed ?? learned.text)}>{w("L.fix")}</Act>
+            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => fix(learned.failed?.typed ?? learned.exact ?? learned.text)}>{w("L.fix")}</Act>
             <Act look="quiet" label={`${w("L.skip")}: ${about}`} onPress={() => answered({ answer: "not_important" })}>{w("L.skip")}</Act>
           </>
         )}

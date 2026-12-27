@@ -101,7 +101,9 @@ impl Fed {
             What::In(input) => match input {
                 Input::Call(fields) => format!("call {}", fields.keys().cloned().collect::<Vec<_>>().join(",")),
                 Input::Names(names) => format!("names {}", names.len()),
+                Input::FileNames(said) => format!("file_names {}", said.names.len()),
                 Input::Relay(relay) => format!("relay {relay:?}"),
+                Input::Ears(ears) => format!("ears {:?}", ears.mode),
                 Input::Words(one) => {
                     format!("words {:?} {} from {} ({} and {})", one.side, one.ear_line, one.start_ms, one.fixed.len(), one.moving.len())
                 }
@@ -923,6 +925,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::Call(_) => "call",
         Input::Names(_) => "names",
         Input::Relay(_) => "relay",
+        Input::Ears(_) => "ears",
         Input::Words(_) => "words",
         Input::End(_) => "end",
         Input::Gone(_) => "gone",
@@ -940,6 +943,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::Sentences(_) => "sentences",
         Input::Looks(_) => "looks",
         Input::Pack(_) => "pack",
+        Input::FileNames(_) => "file_names",
         Input::Agreed(_) => "agreed",
         Input::Command(_) => "command",
     }

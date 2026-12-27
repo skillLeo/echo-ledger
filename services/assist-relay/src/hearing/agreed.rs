@@ -136,6 +136,8 @@ pub(super) struct CallAgreed {
     meter: Arc<Meter>,
     /// The ticket allows it.
     allowed: bool,
+    /// The green card is switched off for this person.
+    card_is_off: bool,
     /// A second ear can hear now.
     hears: bool,
     /// The newest `call.state`.
@@ -227,6 +229,7 @@ impl CallAgreed {
             saver: None,
             meter,
             allowed: false,
+            card_is_off: false,
             hears: false,
             state: None,
             file: None,
@@ -269,6 +272,16 @@ impl CallAgreed {
     pub fn allow(&mut self, allowed: bool) {
         if mem::replace(&mut self.allowed, allowed) != allowed {
             self.start_again();
+        }
+    }
+
+    /// Whether the green card is switched off for this person. Only the card goes: what both said yes to stays agreed.
+    pub fn without_card(&mut self, off: bool) {
+        self.card_is_off = off;
+        if off && let Some((id, _)) = self.card.take() {
+            self.say.retain(|word| !matches!(word, Word::Card(_)));
+            let gone = json!({"id": id, "reason": "expired"});
+            self.say.push_back(Word::Gone(gone));
         }
     }
 
@@ -711,14 +724,20 @@ impl CallAgreed {
             match out {
                 Out::Changed(changed) => self.changed_to(changed),
                 Out::Card(card) => {
+                    self.counts.agreed += 1;
+                    if self.card_is_off {
+                        continue;
+                    }
                     let id = card.item.id.clone();
                     let card = json!(card);
                     self.say.push_back(Word::Card(card.clone()));
                     self.card = Some((id, card));
-                    self.counts.agreed += 1;
                 }
                 Out::Gone(Away { id, reason }) => {
-                    self.card = None;
+                    // The app has none while it is switched off.
+                    if self.card.take().is_none() {
+                        continue;
+                    }
                     self.say.retain(|word| !matches!(word, Word::Card(_)));
                     let gone = json!({"id": id, "reason": reason});
                     self.say.push_back(Word::Gone(gone));

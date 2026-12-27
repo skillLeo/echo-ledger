@@ -19600,6 +19600,2386 @@
      "dirham"
     ]
    ]
+  },
+  {
+   "id": "R1514",
+   "lang": "ur",
+   "text": "بروچیوٹ ٹو ہنڈرڈ اینڈ ففٹی تھاؤزن ریلز پر پڑے گا",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "one number, with the English \"and\""
+  },
+  {
+   "id": "R1515",
+   "lang": "ur",
+   "text": "اینڈ میں بتائیں گے",
+   "facts": [],
+   "note": "\"in the end\""
+  },
+  {
+   "id": "R1516",
+   "lang": "ur",
+   "text": "پروجیکٹ 8 ہفتے سے ڈیلے ہے",
+   "facts": [
+    [
+     "duration",
+     8,
+     "week"
+    ]
+   ],
+   "note": "\"delay\", not \"daily\""
+  },
+  {
+   "id": "R1517",
+   "lang": "ur",
+   "text": "پروجیکٹ کے 500 روپے ڈیلے ہیں",
+   "facts": [
+    [
+     "amount",
+     500,
+     "rupee"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ]
+   ],
+   "note": "right behind a price it is \"daily\""
+  },
+  {
+   "id": "R1518",
+   "lang": "ur",
+   "text": "پرافٹ میں 16% میرا ہے، فیصد پارٹنر کا، باقی ری انویسٹ۔",
+   "facts": [
+    [
+     "percent",
+     16,
+     null
+    ],
+    [
+     "number",
+     "فیصد",
+     null
+    ]
+   ],
+   "note": "its number is lost"
+  },
+  {
+   "id": "R1519",
+   "lang": "ar",
+   "text": "المستأجر ما دفع إيجار شهر 7، وكل ما كلمته يقول بعدين.",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "month",
+     "7",
+     null
+    ]
+   ],
+   "note": "\"whenever I called\" has no \"not\""
+  },
+  {
+   "id": "R1520",
+   "lang": "ar",
+   "text": "غير لي الحجز من 7 يونيو إلى 17 مارس",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     null
+    ],
+    [
+     "date",
+     "17-3",
+     null
+    ]
+   ],
+   "note": "\"change the booking for me\""
+  },
+  {
+   "id": "R1521",
+   "lang": "ar",
+   "text": "كود الباب 03791، ولا تعطيه أحد.",
+   "facts": [
+    [
+     "code",
+     "03791",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"and do not give it to anyone\""
+  },
+  {
+   "id": "R1522",
+   "lang": "ar",
+   "text": "ولا محل يعطيك هالسعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"no shop gives you this price\""
+  },
+  {
+   "id": "R1523",
+   "lang": "ar",
+   "text": "تبي تاخذه ولا تخليه؟",
+   "facts": [],
+   "note": "\"or\""
+  },
+  {
+   "id": "R1524",
+   "lang": "ar",
+   "text": "ماشي خصم عندنا. السعر 300,000 ريال",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     300000,
+     "riyal"
+    ]
+   ],
+   "note": "\"there is no discount with us\""
+  },
+  {
+   "id": "R1525",
+   "lang": "ar",
+   "text": "ماشي، الخصم عندنا. السعر 300,000 ريال",
+   "facts": [
+    [
+     "amount",
+     300000,
+     "riyal"
+    ]
+   ],
+   "note": "\"okay\""
+  },
+  {
+   "id": "R1526",
+   "lang": "ar",
+   "text": "يأخذ 6 أسابيع، أقل ممكن.",
+   "facts": [
+    [
+     "duration",
+     6,
+     "week"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "less is not possible, with its \"not\" in the م"
+  },
+  {
+   "id": "R1527",
+   "lang": "ar",
+   "text": "عطني أقل سعر ممكن",
+   "facts": []
+  },
+  {
+   "id": "R1528",
+   "lang": "ur",
+   "text": "یہ نہ 550 ریال کا ہے نہ 73,000 روپے کا۔",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     550,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     73000,
+     "rupee"
+    ]
+   ],
+   "note": "\"neither nor\""
+  },
+  {
+   "id": "R1529",
+   "lang": "ur",
+   "text": "یہ 550 ریال کا ہے نہ؟",
+   "facts": [
+    [
+     "amount",
+     550,
+     "riyal"
+    ]
+   ],
+   "note": "\"isn't it\""
+  },
+  {
+   "id": "R1530",
+   "lang": "ur",
+   "text": "ٹیوشن والے گھنٹے کے 26,000 ریال لیں گے",
+   "facts": [
+    [
+     "per",
+     "hour",
+     null
+    ],
+    [
+     "amount",
+     26000,
+     "riyal"
+    ]
+   ],
+   "note": "\"the tutors\", each hour"
+  },
+  {
+   "id": "R1531",
+   "lang": "ur",
+   "text": "آنے والے گھنٹے کے 26,000 ریال لیں گے",
+   "facts": [
+    [
+     "amount",
+     26000,
+     "riyal"
+    ]
+   ],
+   "note": "\"of the coming hour\""
+  },
+  {
+   "id": "R1532",
+   "lang": "ar",
+   "text": "الفلايت توصل ماي فورت",
+   "facts": [
+    [
+     "date",
+     "4-5",
+     null
+    ]
+   ],
+   "note": "\"May fourth\" in Arabic letters"
+  },
+  {
+   "id": "R1533",
+   "lang": "ur",
+   "text": "ولید کو بھی بلا لیں",
+   "facts": [],
+   "note": "\"invite\", and not \"without\""
+  },
+  {
+   "id": "R1534",
+   "lang": "ar",
+   "text": "البرومو كود 03607 مشغال",
+   "facts": [
+    [
+     "code",
+     "03607",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو شغال, written as one word"
+  },
+  {
+   "id": "R1535",
+   "lang": "ar",
+   "text": "الـitem move available",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "موب, \"not\", in English letters"
+  },
+  {
+   "id": "R1536",
+   "lang": "ar",
+   "text": "ولا محل يعطيك هالسعر؟",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"no shop gives you this price\": an ear may write a question mark behind it"
+  },
+  {
+   "id": "R1537",
+   "lang": "ar",
+   "text": "نأجلها، ولا نخليها بكرة؟",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": "\"or do we leave it\": before its verb in a question it is an \"or\""
+  },
+  {
+   "id": "R1538",
+   "lang": "ar",
+   "text": "العب فورت نايت 4 ساعات",
+   "facts": [
+    [
+     "duration",
+     4,
+     "hour"
+    ]
+   ],
+   "note": "Fortnite, no fourth of a month"
+  },
+  {
+   "id": "R1539",
+   "lang": "ar",
+   "text": "بدنا move available staff to Dubai",
+   "facts": [],
+   "note": "an English \"move\" in the middle of its words is no موب"
+  },
+  {
+   "id": "R1540",
+   "lang": "ur",
+   "text": "ڈیلے 500 روپے",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "right before a price it is \"daily\" or \"delay\", so it is never clear"
+  },
+  {
+   "id": "R1541",
+   "lang": "ur",
+   "text": "ڈیلے ہو گیا",
+   "facts": [],
+   "note": "\"it was delayed\""
+  },
+  {
+   "id": "R1542",
+   "lang": "en",
+   "text": "It costs 5,0600 riyals.",
+   "facts": [
+    [
+     "amount",
+     "5,0600",
+     "riyal"
+    ]
+   ],
+   "note": "no number has its comma there: nobody can say which one it is, so it is no 5,600 and never clear"
+  },
+  {
+   "id": "R1543",
+   "lang": "ar",
+   "text": "السعر 5,0600",
+   "facts": [
+    [
+     "number",
+     "5,0600",
+     null
+    ]
+   ],
+   "note": "the same without its currency"
+  },
+  {
+   "id": "R1544",
+   "lang": "ur",
+   "text": "قیمت 5,0600 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     "5,0600",
+     "rupee"
+    ]
+   ],
+   "note": "the same in Urdu"
+  },
+  {
+   "id": "R1545",
+   "lang": "en",
+   "text": "It is 5,600,00 dirhams.",
+   "facts": [
+    [
+     "amount",
+     "5,600,00",
+     "dirham"
+    ]
+   ],
+   "note": "a group of two digits at the end"
+  },
+  {
+   "id": "R1546",
+   "lang": "ar",
+   "text": "السعر 500 ريال، ولا أقبل أقل",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "ولا is \"and not\" or \"or\": never clear"
+  },
+  {
+   "id": "R1547",
+   "lang": "ar",
+   "text": "كود الباب 03791 ولا تعطيه أحد",
+   "facts": [
+    [
+     "code",
+     "03791",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same without a comma"
+  },
+  {
+   "id": "R1548",
+   "lang": "ar",
+   "text": "الموعد بكرة، ولا راح أجي",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same before what will be"
+  },
+  {
+   "id": "R1549",
+   "lang": "ar",
+   "text": "تبي الأول ولا الثاني",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"the first or the second\""
+  },
+  {
+   "id": "R1550",
+   "lang": "ar",
+   "text": "نجيك اليوم ولا بكرة",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "\"today or tomorrow\""
+  },
+  {
+   "id": "R1551",
+   "lang": "ar",
+   "text": "تدفع كاش ولا بطاقة؟",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"or\" in a question"
+  },
+  {
+   "id": "R1552",
+   "lang": "ur",
+   "text": "قیمت 70,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     70000,
+     "rupee"
+    ]
+   ],
+   "note": "one sound with 77: during the call it waits (settle.json, W841 and W875), after it the page keeps it"
+  },
+  {
+   "id": "R1553",
+   "lang": "ur",
+   "text": "قیمت 1,70,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     170000,
+     "rupee"
+    ]
+   ],
+   "note": "the same behind a lakh"
+  },
+  {
+   "id": "R1554",
+   "lang": "ur",
+   "text": "قیمت دو سو ستر روپے ہے",
+   "facts": [
+    [
+     "amount",
+     270,
+     "rupee"
+    ]
+   ],
+   "note": "the same behind the hundreds"
+  },
+  {
+   "id": "R1555",
+   "lang": "ur",
+   "text": "قیمت 17,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     17000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "no 70 in it"
+  },
+  {
+   "id": "R1556",
+   "lang": "ar",
+   "text": "السعر 70 ريال",
+   "facts": [
+    [
+     "amount",
+     70,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "in Arabic the two sound differently"
+  },
+  {
+   "id": "R1557",
+   "lang": "en",
+   "text": "It costs 56,00 dirhams.",
+   "facts": [
+    [
+     "amount",
+     56,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "56, or 5,600 with its comma in a wrong place"
+  },
+  {
+   "id": "R1558",
+   "lang": "en",
+   "text": "It costs 5,600 dirhams.",
+   "facts": [
+    [
+     "amount",
+     5600,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "its comma stands where it belongs"
+  },
+  {
+   "id": "R1559",
+   "lang": "ur",
+   "text": "سارے 6,000 روپے دے دیے۔",
+   "facts": [
+    [
+     "amount",
+     6000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "all 6,000, or six and a half thousand"
+  },
+  {
+   "id": "R1560",
+   "lang": "ur",
+   "text": "ساڑھے 6,500 روپے ہیں۔",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the whole number stands behind its first word"
+  },
+  {
+   "id": "R1561",
+   "lang": "ur",
+   "text": "پیمنٹ ڈیلے ہوگی",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"will be delayed\": \"daily\" is only what the other ear may say"
+  },
+  {
+   "id": "R1562",
+   "lang": "ar",
+   "text": "السعر 500 ريال، ولا أقبل أقل. فهمت؟",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the question mark is that of another part"
+  },
+  {
+   "id": "R1563",
+   "lang": "ar",
+   "text": "لا تدفع 500 ولا تدفع 700، تمام؟",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     700,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "note": "the same: nobody pays 700"
+  },
+  {
+   "id": "R1564",
+   "lang": "ar",
+   "text": "تجدد ولا تطلع؟ أخبرني.",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"renew or leave?\", and another part behind it"
+  },
+  {
+   "id": "R1565",
+   "lang": "ur",
+   "text": "میٹنگ ہاف پاس 6 پر ہے",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "half past six: the t of \"past\" is not heard before the next word. The six alone is never a clear one"
+  },
+  {
+   "id": "R1566",
+   "lang": "ur",
+   "text": "دکان ہاف پاس سکس پر کھلتی ہے",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same with the hour in letters"
+  },
+  {
+   "id": "R1567",
+   "lang": "ur",
+   "text": "گاڑی کوارٹر پاس 7 پر آئے گی",
+   "facts": [
+    [
+     "time",
+     435,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "quarter past seven, the same"
+  },
+  {
+   "id": "R1568",
+   "lang": "ur",
+   "text": "میٹنگ ہالف پاسٹ 6 پر ہے",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "\"half\" with its l"
+  },
+  {
+   "id": "R1569",
+   "lang": "ur",
+   "text": "میٹنگ ٹین پاسٹ فائیو پر ہے",
+   "facts": [
+    [
+     "time",
+     310,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "ten past five in Urdu letters, and no ten and no five"
+  },
+  {
+   "id": "R1570",
+   "lang": "ur",
+   "text": "میٹنگ ہاف پاسٹ 6 پر ہے",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the plain one stays clear"
+  },
+  {
+   "id": "R1571",
+   "lang": "ur",
+   "text": "ٹیسٹ میں 10 پاس 5 فیل",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "ten passed, five failed: no time"
+  },
+  {
+   "id": "R1572",
+   "lang": "ur",
+   "text": "ہمارے پاس 6 گاڑیاں ہیں",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "پاس is \"we have\""
+  },
+  {
+   "id": "R1573",
+   "lang": "ar",
+   "text": "الاجتماع هاف باس 6",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "half past six in Arabic letters without its t"
+  },
+  {
+   "id": "R1574",
+   "lang": "en",
+   "text": "The shop opens at half pass six.",
+   "facts": [
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "\"half pass six\""
+  },
+  {
+   "id": "R1575",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 150 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "\"with 150\", or سات سو پچاس, 750: an engine writes both so"
+  },
+  {
+   "id": "R1576",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ سو پچاس روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same in words"
+  },
+  {
+   "id": "R1577",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 1,250 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     1250,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1,250 or 7,250"
+  },
+  {
+   "id": "R1578",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 1,50,000 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1,50,000 or 7,50,000"
+  },
+  {
+   "id": "R1579",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 100 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     100,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "100 or 700"
+  },
+  {
+   "id": "R1580",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ ایک سو پچاس روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "with its \"one\" it can only be 150"
+  },
+  {
+   "id": "R1581",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 250 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     250,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "no hundred without a number before it: nothing is lost"
+  },
+  {
+   "id": "R1582",
+   "lang": "ur",
+   "text": "ٹرے کے ساتھ 5 چمچ ہیں",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same with a small number"
+  },
+  {
+   "id": "R1583",
+   "lang": "ar",
+   "text": "لو جينا قبل 12 ما يطلع السعر علينا",
+   "facts": [
+    [
+     "number",
+     12,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "\"before 12 it does not\", or قبل 12 مايو يطلع, \"before 12 May\": one sound for an engine"
+  },
+  {
+   "id": "R1584",
+   "lang": "ar",
+   "text": "لو جينا قبل اثنعش ما يطلع السعر علينا",
+   "facts": [
+    [
+     "time",
+     720,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same with the number as a word"
+  },
+  {
+   "id": "R1585",
+   "lang": "ar",
+   "text": "يوم 20 ما يوصل البضاعة",
+   "facts": [
+    [
+     "date",
+     "20",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the 20th, or 20 May"
+  },
+  {
+   "id": "R1586",
+   "lang": "ar",
+   "text": "الساعة 5 ما يناسبني",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "an hour has no month"
+  },
+  {
+   "id": "R1587",
+   "lang": "ar",
+   "text": "عندنا 40 ما يشتغلون",
+   "facts": [
+    [
+     "number",
+     40,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "no month has 40 days"
+  },
+  {
+   "id": "R1588",
+   "lang": "ar",
+   "text": "بس 5 ما حضروا",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "مايو is ما and a word that begins with ي"
+  },
+  {
+   "id": "R1589",
+   "lang": "ar",
+   "text": "السعر 12، ما يناسبني",
+   "facts": [
+    [
+     "number",
+     12,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "a comma stands between them"
+  },
+  {
+   "id": "R1590",
+   "lang": "ur",
+   "text": "مستری ٹین منٹس لیٹ آیا",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "ten minutes, or ten months: one sound for an engine that writes English words in Urdu letters"
+  },
+  {
+   "id": "R1591",
+   "lang": "ur",
+   "text": "مستری 10 منٹس لیٹ آیا",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same with the number in digits"
+  },
+  {
+   "id": "R1592",
+   "lang": "ur",
+   "text": "مستری 10 منٹ لیٹ آیا",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the Urdu word is a minute and nothing else"
+  },
+  {
+   "id": "R1593",
+   "lang": "en",
+   "text": "We are open between 5 and half past 6.",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "five and half past six, or five and a half: nobody can tell, both ask"
+  },
+  {
+   "id": "R1594",
+   "lang": "en",
+   "text": "Come at 5 and half past 6 pm",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "time",
+     360,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1595",
+   "lang": "en",
+   "text": "six and quarter past seven",
+   "facts": [
+    [
+     "number",
+     6.25,
+     null
+    ],
+    [
+     "number",
+     7,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same with a quarter"
+  },
+  {
+   "id": "R1596",
+   "lang": "en",
+   "text": "five and a half past nine",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     9,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "and with \"a half\""
+  },
+  {
+   "id": "R1597",
+   "lang": "ur",
+   "text": "دکان 5 and half past 6 پر کھلتی ہے",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R1598",
+   "lang": "ar",
+   "text": "الدوام بين 5 وهاف باست 6",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the \"and\" is one word with the half"
+  },
+  {
+   "id": "R1599",
+   "lang": "en",
+   "text": "between 5 and quarter to 7",
+   "facts": [
+    [
+     "number",
+     5.25,
+     null
+    ],
+    [
+     "number",
+     7,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "five and 6:45, or 5.25 to 7"
+  },
+  {
+   "id": "R1600",
+   "lang": "en",
+   "text": "The class has 12 - half pass 6.",
+   "facts": [
+    [
+     "number",
+     12,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "a doubtful time makes no hour of the number beside it"
+  },
+  {
+   "id": "R1601",
+   "lang": "ur",
+   "text": "دکان 5 سے ہاف پاس 6 تک کھلی ہے",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same behind \"from\""
+  },
+  {
+   "id": "R1602",
+   "lang": "en",
+   "text": "Half pass, 6 fail.",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "nothing across a comma"
+  },
+  {
+   "id": "R1603",
+   "lang": "en",
+   "text": "The half pass 5 May is gone.",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a day with its month is no hour"
+  },
+  {
+   "id": "R1604",
+   "lang": "ur",
+   "text": "ہاف پاس 5 مئی کو ملے گا",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1605",
+   "lang": "ar",
+   "text": "حجزنا هاف باص 5 مايو",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1606",
+   "lang": "ar",
+   "text": "حجزنا 10 باست 5 مايو",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1607",
+   "lang": "ur",
+   "text": "میٹنگ ٹین پاس فائیو پر ہے",
+   "facts": [
+    [
+     "time",
+     310,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "ten past five without its t"
+  },
+  {
+   "id": "R1608",
+   "lang": "ur",
+   "text": "ٹیسٹ میں دس پاس پانچ فیل",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "ten passed, five failed: no English number"
+  },
+  {
+   "id": "R1609",
+   "lang": "ur",
+   "text": "گارنٹی 10 سے 15 منٹس کی ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "both ends: ten to fifteen minutes, or months"
+  },
+  {
+   "id": "R1610",
+   "lang": "ur",
+   "text": "گارنٹی 10 یا 15 منٹس کی ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1611",
+   "lang": "ur",
+   "text": "وقفہ 10 منٹ سے 15 منٹس تک ہے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the first one has its own word"
+  },
+  {
+   "id": "R1612",
+   "lang": "ur",
+   "text": "وارنٹی کے ساتھ سو دن",
+   "facts": [
+    [
+     "duration",
+     100,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "with a hundred days, or 700"
+  },
+  {
+   "id": "R1613",
+   "lang": "ur",
+   "text": "پچھلے سال کے ساتھ 120 فیصد",
+   "facts": [
+    [
+     "percent",
+     120,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same with a percent"
+  },
+  {
+   "id": "R1614",
+   "lang": "ur",
+   "text": "ٹرے کے saath 150 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "\"with\" in Latin letters is the same doubtful word"
+  },
+  {
+   "id": "R1615",
+   "lang": "ar",
+   "text": "الكرتون ثمن دولارات ونص",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "eight and a half dollars: eight in its short form is no number for us, and dollars are not one, so the 1.5 is never clear"
+  },
+  {
+   "id": "R1616",
+   "lang": "ar",
+   "text": "السعر ثمن ريالات ونص",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same with riyals, and no half of the price"
+  },
+  {
+   "id": "R1617",
+   "lang": "ar",
+   "text": "السعر بدرهم ونص",
+   "facts": [],
+   "note": "a dirham and a half, not half of the price"
+  },
+  {
+   "id": "R1618",
+   "lang": "ar",
+   "text": "الإيجار ثمن ساعات ونص",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "hour"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "hours are not one either"
+  },
+  {
+   "id": "R1619",
+   "lang": "ar",
+   "text": "السعر ريال ونص",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "riyal"
+    ]
+   ],
+   "note": "one riyal and a half stays"
+  },
+  {
+   "id": "R1620",
+   "lang": "ar",
+   "text": "السعر خمسة دولارات ونص",
+   "facts": [
+    [
+     "amount",
+     5.5,
+     "dollar"
+    ]
+   ],
+   "note": "with a number in front the half counts"
+  },
+  {
+   "id": "R1621",
+   "lang": "ar",
+   "text": "ندفع بالدولار ونص المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "in the dollar, and half of it upfront: that is a half of the payment"
+  },
+  {
+   "id": "R1622",
+   "lang": "ar",
+   "text": "ينزل يوم twenty seventh of January",
+   "facts": [
+    [
+     "date",
+     "27-1",
+     null
+    ]
+   ],
+   "note": "twenty seventh is one day, not the 20th and the 7th of January"
+  },
+  {
+   "id": "R1623",
+   "lang": "ar",
+   "text": "التسليم يوم twenty first",
+   "facts": [
+    [
+     "date",
+     "21",
+     null
+    ]
+   ],
+   "note": "twenty first is one day"
+  },
+  {
+   "id": "R1624",
+   "lang": "ar",
+   "text": "التسليم تاريخ twenty five January",
+   "facts": [
+    [
+     "date",
+     "25-1",
+     null
+    ]
+   ],
+   "note": "a plain number behind the word for the day stays"
+  },
+  {
+   "id": "R1625",
+   "lang": "ar",
+   "text": "السعر بدينار كويتي ونص",
+   "facts": [],
+   "note": "a dinar and a half with its country, no half of the price"
+  },
+  {
+   "id": "R1626",
+   "lang": "ar",
+   "text": "السعر بدرهم و نص",
+   "facts": [],
+   "note": "the and stands alone"
+  },
+  {
+   "id": "R1627",
+   "lang": "ar",
+   "text": "ندفع بعد التسليم بساعة ونص",
+   "facts": [],
+   "note": "an hour and a half"
+  },
+  {
+   "id": "R1628",
+   "lang": "ar",
+   "text": "السعر ثمن ونص",
+   "facts": [],
+   "note": "eight and a half without a coin: a half with and belongs to the word before it, not to the price"
+  },
+  {
+   "id": "R1629",
+   "lang": "ar",
+   "text": "ندفع بدولار ونص المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a dollar and a half, or in dollars and half of the amount: a question"
+  },
+  {
+   "id": "R1630",
+   "lang": "ar",
+   "text": "نص مقدم ونص بعد شهر",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "half first and half after a month stays"
+  },
+  {
+   "id": "R1631",
+   "lang": "ur",
+   "text": "قیمت one fifty rupees ہے",
+   "facts": [
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "one fifty is 150: the 50 is never clear"
+  },
+  {
+   "id": "R1632",
+   "lang": "ur",
+   "text": "کرایہ two fifty rupees ہے",
+   "facts": [
+    [
+     "amount",
+     2,
+     "rupee"
+    ],
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "two fifty is 250"
+  },
+  {
+   "id": "R1633",
+   "lang": "ur",
+   "text": "کرایہ twelve fifty rupees ہے",
+   "facts": [
+    [
+     "amount",
+     12,
+     "rupee"
+    ],
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "twelve fifty is 1,250"
+  },
+  {
+   "id": "R1634",
+   "lang": "ur",
+   "text": "ten fifteen minutes لگیں گے",
+   "facts": [
+    [
+     "duration",
+     10,
+     "minute"
+    ],
+    [
+     "duration",
+     15,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "ten to fifteen minutes: a range, no question"
+  },
+  {
+   "id": "R1635",
+   "lang": "ur",
+   "text": "کرایہ one hundred fifty rupees ہے",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "said in full it is clear"
+  },
+  {
+   "id": "R1636",
+   "lang": "ur-Latn",
+   "text": "qeemat one fifty rupees hai",
+   "facts": [
+    [
+     "number",
+     1,
+     null
+    ],
+    [
+     "amount",
+     50,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same in Roman Urdu"
+  },
+  {
+   "id": "R1637",
+   "lang": "en",
+   "text": "The price is 5 and a half. Past 6 it is 8.",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ],
+    [
+     "number",
+     8,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "over a full stop it is five and a half, and clear"
+  },
+  {
+   "id": "R1638",
+   "lang": "en",
+   "text": "It costs 5 and a half, past 6 it is free.",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "over a comma"
+  },
+  {
+   "id": "R1639",
+   "lang": "en",
+   "text": "It costs 5 and a half - past 6 it is free.",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "over a dash"
+  },
+  {
+   "id": "R1640",
+   "lang": "en",
+   "text": "It is 9 and a half. Past 10 pm it is double.",
+   "facts": [
+    [
+     "number",
+     9.5,
+     null
+    ],
+    [
+     "time",
+     600,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "with pm"
+  },
+  {
+   "id": "R1641",
+   "lang": "ur",
+   "text": "قیمت 5 and a half. Past 6 فری",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "in an Urdu line"
+  },
+  {
+   "id": "R1642",
+   "lang": "en",
+   "text": "The delivery fee is 5 and a half past 9 pm.",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "time",
+     540,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "5.5 past nine, or five and 9:30: both ask"
+  },
+  {
+   "id": "R1643",
+   "lang": "en",
+   "text": "between 5 and half pass 6",
+   "facts": [
+    [
+     "number",
+     5.5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "also without its t"
+  },
+  {
+   "id": "R1644",
+   "lang": "ur",
+   "text": "بارہ اینڈ ہاف پاسٹ فائیو",
+   "facts": [
+    [
+     "number",
+     12,
+     null
+    ],
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same words in Urdu letters"
+  },
+  {
+   "id": "R1645",
+   "lang": "ar",
+   "text": "نفتح وهاف باست 6",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "and half past six in one word: read as a six, so it asks"
+  },
+  {
+   "id": "R1646",
+   "lang": "ar",
+   "text": "السعر ثمن دولارات ونص دولار",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "nothing of it is left over for the word behind it: no half a dollar"
+  },
+  {
+   "id": "R1647",
+   "lang": "ar",
+   "text": "ندفع نص عند التوقيع ونص الشهر الجاي",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "day",
+     "next month",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "the word for paying right before the half may be two words: half at signing and half next month"
+  },
+  {
+   "id": "R1648",
+   "lang": "ar",
+   "text": "نص عند الاستلام ونص لاحقا",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "half on receiving and half later"
+  },
+  {
+   "id": "R1649",
+   "lang": "en",
+   "text": "We are open between 9 am and half past 5 pm.",
+   "facts": [
+    [
+     "time",
+     540,
+     "am"
+    ],
+    [
+     "time",
+     330,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "no bare number stands before the and: 9 am takes no half, both are clear"
+  },
+  {
+   "id": "R1650",
+   "lang": "en",
+   "text": "Come at nine o'clock and half past five.",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with o'clock"
+  },
+  {
+   "id": "R1651",
+   "lang": "en",
+   "text": "Monday and half past 6",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a day of the week"
+  },
+  {
+   "id": "R1652",
+   "lang": "en",
+   "text": "3 days and half past 6",
+   "facts": [
+    [
+     "duration",
+     3,
+     "day"
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a length"
+  },
+  {
+   "id": "R1653",
+   "lang": "ur",
+   "text": "پانچ بجے اور ہاف پاسٹ 6",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in an Urdu line"
   }
  ],
  "compare": [

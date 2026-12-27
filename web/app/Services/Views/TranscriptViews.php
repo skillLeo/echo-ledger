@@ -28,6 +28,8 @@ use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
@@ -881,7 +883,8 @@ final class TranscriptViews
         if ($refusal !== null) {
             $this->remember($transcript, ['status' => 'failed', 'fingerprint' => self::fingerprint($transcript), 'failed_at' => now()->toAtomString(), 'error' => $refusal]);
 
-            throw new RuntimeException(__($refusal));
+            // `403 turned_off` while the AI answers nothing: the one refusal whose sentence every app shows as it comes.
+            throw $refusal === AiRest::VIEWS ? AiRest::refusal($refusal) : new RuntimeException(__($refusal));
         }
         // Since launch (2.3): each run has its own id; a job whose run is no longer the stored one makes nothing.
         $run = (string) Str::ulid();
@@ -901,8 +904,8 @@ final class TranscriptViews
 
     /**
      * Why the views of [$transcript] may not be made now, or null (since launch, 2.3): turned off by the admin (AiOff,
-     * since 2.0.0-bv), the month's AI spend at its stop (AiPause), a transcript longer than views.max_chars, or the
-     * workspace's views this month at views.monthly_usd.
+     * since 2.0.0-bv), the month's AI spend at its stop (AiPause), no answers from the AI for now (AiRest), a transcript
+     * longer than views.max_chars, or the workspace's views this month at views.monthly_usd.
      */
     public function refusal(Transcript $transcript): ?string
     {
@@ -911,6 +914,9 @@ final class TranscriptViews
         }
         if (AiPause::on()) {
             return AiPause::VIEWS;
+        }
+        if (AiRest::on()) {
+            return AiRest::VIEWS;
         }
         if (self::sourceChars($transcript) > self::maxChars()) {
             return self::TOO_LONG;
@@ -1110,7 +1116,11 @@ final class TranscriptViews
             Log::warning('Show as failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 300)]);
             $this->bill($transcript, $model, $tokens, $reportId);
             if ($this->owns($transcript, $run)) {
-                $this->remember($transcript, ['status' => 'failed', 'fingerprint' => $fingerprint, 'failed_at' => now()->toAtomString(), 'error' => $e instanceof RuntimeException ? $e->getMessage() : 'The views could not be made.']);
+                $this->remember($transcript, ['status' => 'failed', 'fingerprint' => $fingerprint, 'failed_at' => now()->toAtomString(), 'error' => match (true) {
+                    $e instanceof AiResting => AiRest::VIEWS,
+                    $e instanceof RuntimeException => $e->getMessage(),
+                    default => 'The views could not be made.',
+                }]);
             }
 
             return;

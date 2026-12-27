@@ -10,14 +10,19 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\PeoplePages;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
+use App\Http\Controllers\Api\Madad\FactAnswerController;
 use App\Models\Client;
 use App\Models\ClientFile;
 use App\Services\Madad\PagePicture;
+use App\Services\Madad\People as Known;
 use App\Services\Madad\Places;
 use App\Services\Madad\Shown\PeopleView;
 use App\Services\Madad\Where;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Illuminate\Contracts\View\View;
@@ -31,7 +36,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /**
  * One person or project on the website (design picture 23): what is known, each with its proof and the way to it, the calls,
  * the papers and the person's own rules. It reads what the apps read (PeopleView); the rules are a part of their own
- * (App\Livewire\Madad\OwnRules), so their words are in nothing that this page sends.
+ * (App\Livewire\Madad\OwnRules), so their words are in nothing that this page sends. What nobody has looked at says so at its
+ * value, and is answered here: Right, Fix or Not important.
  */
 class Person extends Page
 {
@@ -130,6 +136,39 @@ class Person extends Page
         }
     }
 
+    /** "Right": what a program read is so, and the mark goes, here and in every app. */
+    public function right(string $fact): void
+    {
+        $this->answer('after.savedRight', $fact, 'right');
+    }
+
+    /** "Not important": it is in no list and no question any more. */
+    public function notImportant(string $fact): void
+    {
+        $this->answer('after.leftOut', $fact, 'not_important');
+    }
+
+    /** "Fix": what the person types stands in its place, read as strictly as a call (Correction). */
+    public function fixAction(): Action
+    {
+        $words = self::words();
+        $fact = static fn (array $arguments): string => (string) ($arguments['fact'] ?? '');
+
+        return Action::make('fix')->modalWidth('md')->modalHeading($words->w('fix'))
+            ->fillForm(fn (array $arguments): array => ['text' => self::view()->typed(PeoplePages::file($this->projectId), $fact($arguments))])
+            ->schema(fn (array $arguments): array => [TextInput::make('text')->label($words->w('after.whatIsRight'))->maxLength(FactAnswerController::LETTERS)->autofocus()->autocomplete(false)
+                ->rule('required')->validationMessages(['required' => $words->w('after.whatIsRight')])
+                ->rule(fn (): Closure => function (string $field, mixed $value, Closure $fail) use ($arguments, $fact, $words): void {
+                    try {
+                        Known::canStand(PeoplePages::file($this->projectId), $fact($arguments), (string) $value);
+                    } catch (ApiError $e) {
+                        $fail($words->w(['fix_needs_day' => 'after.needsDay', 'fix_needs_included' => 'after.needsIncluded'][$e->apiCode()] ?? 'after.needsValue'));
+                    }
+                })])
+            ->modalSubmitActionLabel($words->w('save'))->modalCancelActionLabel($words->w('cancel'))
+            ->action(fn (array $data, array $arguments) => $this->answer('after.savedFixed', $fact($arguments), 'fix', (string) $data['text']));
+    }
+
     /** Yes to the place the page asked about, and to no other: the question may be older than what is known now. */
     public function sayYes(string $place): void
     {
@@ -176,6 +215,20 @@ class Person extends Page
         return ClientFile::query()->where(['client_id' => $file->id, 'workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->find($id) ?? throw new NotFoundHttpException;
     }
 
+    /**
+     * What the person says about a fact of this file. What cannot be answered any more changes nothing: the page is drawn anew
+     * and shows how it stands.
+     *
+     * @param  'right'|'fix'|'not_important'  $answer
+     */
+    private function answer(string $says, string $fact, string $answer, string $text = ''): void
+    {
+        $this->change(static function (Client $file) use ($says, $fact, $answer, $text): void {
+            $notice = Known::answer($file, $fact, $answer, $text) ? Notification::make()->success()->title(self::words()->w($says)) : Notification::make()->warning()->title(self::words()->w('after.notSaved'));
+            $notice->send();
+        });
+    }
+
     private function say(string $place): void
     {
         [$country, $city] = [...explode('/', $place, 2), null];
@@ -183,7 +236,7 @@ class Person extends Page
         $this->change(static fn (Client $file) => Where::say($file, $found));
     }
 
-    private function change(\Closure $change): void
+    private function change(Closure $change): void
     {
         $file = PeoplePages::file($this->projectId);
         try {

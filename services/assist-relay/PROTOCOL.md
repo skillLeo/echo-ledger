@@ -776,6 +776,7 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `budget_exhausted` | Help now or a rewrite in `captions_only` | no | Show "Suggestions are off"; captions continue |
 | `budget_exhausted` (`retry: true`) | Help now or a rewrite: for now, the budget free beside calls in flight doesn't cover it even in the cheapest mode (it passes when they finish) | yes | "Try again in a moment" |
 | `provider_not_configured` | The model's provider has no key on the server. Message: "Live Assist is not set up on the server yet. Ask your admin." (no vendor name) | no | Show the message |
+| `turned_off` | The model's provider takes no request of our account for now (no credit, or a spend limit), and no other company answered. Nothing is sent for 5 minutes, then one request tries again. Message: "Suggestions are paused for now. Your recording and captions go on.", in Practice "Practice is paused for now. Your recordings are safe: try again later." (such a question is no try of `practice_next`) | no | Show its own sentence; captions continue |
 | `provider_unavailable`, `provider_timeout` | The model failed, after the fallback model if any | yes | Show the message; help now may work |
 | `model_declined` | The model declined, after the fallback model if any | no | Show the message |
 | `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
@@ -934,7 +935,7 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
   end of turn. The app replaces the card's text. A Balanced draft's upgrade carries over: the fallback's answer is the
   new draft (`draft: true`), and the upgrade replaces it under the usual rule (not after I spoke, not a `SKIP`).
 - Without a fallback (or when it fails too), the suggestion ends with an `error` (`retry: true` except for
-  `model_declined` and `provider_not_configured`).
+  `model_declined`, `provider_not_configured` and `turned_off`).
 
 ## The facts ledger and the running summary
 
@@ -1004,13 +1005,16 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    "seconds", "reason", "at"}`, seconds of the session lost to our own failures, which the server's spent time leaves
    out. `reason`: `provider_outage` or `relay_restart`. The relay counts an outage only after
    `outage_after_failures` (2) live answers in a row failed on every model (the answer model and its fallback or
-   hedge), with provider errors only (unavailable, a broken stream, or no first word in time on a context of at most
+   hedge), with provider errors only (unavailable, a broken stream, an account that gets no answers, or no first word in time on a context of at most
    `outage_timeout_max_tokens`, 30,000); never refusals, requests
    turned away as invalid or rate limited, a model not configured, rewrites, or hidden and upgrade answers. It runs
    from the first of those answers until words reach the card again, a cancel or a skip, a mode change, or the end of
    the connection, and gives back at most `uncharged_per_outage_secs` (600) per outage and
    `uncharged_per_session_secs` (1,800) per session, in whole seconds. The relay's own assist-time count leaves the
    same seconds out. A session that never connected is the server's to leave out (the relay never saw it).
+   **`POST /api/internal/assist/refused`** (HMAC): `{"kind": "no_credit" | "limit"}`, the provider takes no request of
+   our account for now. Once for each pause of 5 minutes, whatever the number of sessions; the server pauses its own
+   requests too and tells the admin. A server without it answers `404`, which the relay only logs.
 
 10. **Speed and cost per route** (V23-31): every usage record also has `route` (`answer`, help now included;
    `shorter`; `go_deeper`, the `deeper` rewrite included; `rewrite` for the other rewrites; `upgrade`; `screen`;
@@ -1110,9 +1114,10 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
-| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. A missing list, a missing name and an unknown name are each a no |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`). When a new ticket leaves it out, such lines that wait or that an engine has already end at once, each with `no_ear` |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 | `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
+| `quiet` | the checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1): the call shows no card of them and no sentence for one. Missing: none. What is no number of a card is ignored |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
@@ -1178,7 +1183,8 @@ the call has used of its limits stays used. A connection may name 20 records; on
 - `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
   likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
   when they change; the newest list counts, at most 500. In `forms` one of more than 120 characters is left out, and of the
-  others the first 16 spellings of a name count, so the usual ones stand first. A call without names is usual.
+  others the first 16 spellings of a name count, so the usual ones stand first. A call without names is usual. The app need not
+  send any: the relay takes the names of the open file from its pack, and says what it has ("names", below).
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json
@@ -1190,7 +1196,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
-| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and an empty `say.ask` a sentence, when there is one. For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` a sentence, when there is one. For an empty `say.ask` nothing: it is switched off (`HELP_ME`, `src/checks/run.rs`). For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1382,13 +1388,44 @@ it passes on.
   can read what it gives, and then the relay asks again,
   after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
   The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
+- `names` `{"file_id"?, "names": [{"id", "kind"?, "forms": ["…"]}]}`: the names this relay works with in this call, the likeliest first,
+  each with its spellings, in the form of the app's own `names`. The second ear listens for them, a doubt about a name and a listen again
+  are judged with them, and a translation is written with them; with the same list the app checks a line and its translation.
+  - What is in it: the names of the app's own `names`, then those of the pack of the open file. Each stands there once: two that share
+    a spelling are one, with the spellings of both and the `id` of the first. `kind` is `person`, `company`, `place` or `product`; a word our user
+    corrected comes as `product`.
+  - At most 500 names, 16 spellings of each, 120 characters a spelling and 60,000 bytes for all; what is less likely is left out, here and
+    for the engines alike. A spelling that holds a number, in digits or in words, is in no list: no price, no day, no telephone number. Nothing
+    of the private rules is in it, and no fact.
+  - When: always the whole list, and the newest one counts. After the app has named its record, as soon as the pack is there, and so before
+    the first result that was made with it. Again when the pack brings other names, when the app sends other ones, and when our user picks
+    another file or it is taken away: then the names of the old file go at once, before the new pack is asked for, and `names: []`
+    says that there are none. The same list is not sent twice in a row on one connection.
+  - On a new connection the app keeps the list it has of the same file until the relay's comes, so that no line in between is without a check.
+    Once the relay knows the names (the pack is there, or the file is gone) it sends the list on every connection, also an empty one: names
+    that went meanwhile do not stay. When a new ticket takes the right `checks` away in the call, the names of the file go at once, and the
+    message says so. A new record begins without a list.
+  - The app's own names alone are not sent back: before a pack was read the app has them already.
+  - No such message means that this relay knows of none (yet): a call without a file, a pack that is on its way or cannot be had, a ticket
+    without the right `checks`, or a relay before this.
+  - `file_id` is the file whose names are among them; missing: no file is open here or its names may not be used, and they are only the app's own. When our user has picked
+    another file by now, the app drops the message; the names of the old one go in the app at once, also while the relay is away. The list
+    is for the app's own checks: it goes to no window, no web page, no snapshot and no log.
+
+```json
+{"type": "names", "call": "c_1", "file_id": "p_1", "names": [
+  {"id": "n-c7", "kind": "person", "forms": ["Yusuf Haddad", "يوسف حداد", "یوسف حداد"]},
+  {"id": "n-k3", "kind": "product", "forms": ["Zentrix"]}]}
+```
+
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
     `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s), `busy` (too many lines at once, or this call has had as
-    much heard again as it may), `saving` (little of the call's money is left, and no fact stands in this line) or `no_ear`
-    (no engine for this language is open and has a key, all of them rest, or none had an answer).
+    much heard again as it may), `saving` (little is left of the call's money or of its seconds of clips, and no fact stands in this line) or `no_ear`
+    (no engine for this language is open and has a key, all of them rest, none had an answer, or the ticket does not allow such a line:
+    see `ear2_me`).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
@@ -1409,7 +1446,7 @@ it passes on.
     `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
   - `of: "say"`, without `line_id` and `text`: a sentence our user can say, whole and checked, in the same form as a card:
     `item` is what stands in `say.text` (section 6.2), with the `command_id` of the tap that it answers. It comes after its
-    card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text` or with what our user wants to say, by `card.day`, and at the level
+    card. Asked for by the card itself, by `say.another`, by `say.ask` with what our user wants to say (an empty `text` is switched off), by `card.day`, and at the level
     `every_line` by a line of the other side. A kind yes without a day ("inshallah", "we will see") brings the question for one at
     every level that has suggestions, once for each topic: at once, without a model and without a cost. It hangs on the card about
     the word when there is one; while another card is open it waits, until 20 s after its line. A new connection is told every
@@ -1429,7 +1466,7 @@ it passes on.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
   the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
-  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, and with
+  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, or until the call ends when it has had as much heard again as one call may; and with
   `no_engine`, once, when the last engine was switched off in the middle of a call, until there is one again; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
   used up: "Listening again is used up for this call. Captions and checks continue." `on` with `no_more_answers`,
@@ -1511,7 +1548,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | Lines the checks look back at, for one call | 15 MB, 3,000 bytes and more for each: about four hours of talk | the oldest go, with their cards (`line_gone`) |
 | Sound and lines held for all calls | 530 MB, enough for every call that has a place | with less than a tenth free, a call that has more than 1 MB of lines forgets its oldest. With nothing free, the checks of the call that comes last pause, until there is room again |
 | Sound kept | 90 s of each side | the older goes |
-| Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
+| Clips cut for one call | 90 s at once, then 1.5 s a second, 8 hours in all, more than a call of 4 hours can use. With a fifth left nothing starts early any more, with a tenth only lines with a fact are heard again (`saving`) | its lines are `busy`; the checks pause with `no_money`, once; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |

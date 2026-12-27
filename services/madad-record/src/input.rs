@@ -70,6 +70,10 @@ pub enum Input {
     /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
     /// of it, the app's own word counts.
     Pack(HasPack),
+    /// The names the relay works with in this call: the app's own and those of the person's file. The newest list counts.
+    FileNames(FileNames),
+    /// Which lines of our user ear 2 hears from now on (`ears.mode`). While nobody says it, what the record began with counts.
+    Ears(HearsMe),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -90,7 +94,7 @@ impl Input {
 }
 
 /// One name of the call: a person, a company, a place, a product (as `madad_core::names::NameIn`).
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Name {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +135,19 @@ pub struct CanLook {
     pub state: Looks,
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct HearsMe {
+    pub mode: EarsMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EarsMode {
+    All,
+    /// Only those with a fact, a name or an unsure word.
+    Facts,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HasPack {
     pub state: PackState,
@@ -139,16 +156,30 @@ pub struct HasPack {
     pub file_id: Option<String>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FileNames {
+    /// Whose file it is. The names of another one than that of the call are dropped: our user has picked another person since.
+    /// `None`: they are only the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    pub names: Vec<Name>,
+}
+
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
-/// line of the side. One line of a side is open at a time. Ear 1 does lose an `end` when its connection breaks, so a new line
-/// ends the open one first, with the words it has. What comes later for a line that is over is dropped. Only when the keeper
-/// had to end a line itself, and ear 1 goes on with it, the words that are really new stand in a new line.
+/// line of the side. It is the only name of a line, and ear 1 alone decides where a line ends. One line of a side is open at a time.
+/// Ear 1 does lose an `end` when its connection breaks, so a new line ends the open one first, with the words it has. What comes later
+/// for a line that ear 1 ended is dropped. When the keeper had to end a line itself, ear 1 may still go on with it or end it: the words
+/// that are really new stand in a new line, and when the first ones are others now, the whole line is written again.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Words {
     pub side: Side,
     pub ear_line: u64,
     /// Where the line's first word begins in the recording. The first message of the line fixes it.
     pub start_ms: u64,
+    /// Where its last word so far ends in the recording. Missing: ear 1 does not know. After a break it hears kept sound, so its
+    /// words can be two minutes older than the recording is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<u64>,
     /// The words ear 1 will not change any more (`madad_core::caption_line::whole_words`).
     pub fixed: Vec<String>,
     /// Its present guess for the rest.
@@ -229,8 +260,13 @@ pub struct Gone {
 pub struct OwnTranslation {
     pub side: Side,
     pub ear_line: u64,
+    /// The words of the line that it translates, as `End` said them. When the line has others here, nobody gets it.
+    pub made_from: String,
     /// The translation of the whole line.
     pub text: String,
+    /// Not all of it has come in time: this is a part, and nobody knows which words of the line are missing in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

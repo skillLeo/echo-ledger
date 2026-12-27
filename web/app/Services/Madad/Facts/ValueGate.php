@@ -337,9 +337,9 @@ final class ValueGate
         if ($fact->maybe) {
             return Refusal::Range;
         }
-        // Words nobody can read as a number, a number written as nobody says it, "this one fifty": 50 or 150.
+        // Words nobody can read as a number, a number written as nobody says it, or one that was heard and may be another: "this one fifty".
         $isNumber = in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true);
-        if (($isNumber && (! is_numeric($fact->value) || $fact->value <= 0)) || $fact->odd) {
+        if (($isNumber && (! is_numeric($fact->value) || $fact->value <= 0)) || $fact->odd || ($fact->late && ! $line->written)) {
             return Refusal::Cut;
         }
         if ($fact->withOne !== null || self::isTwoSums($fact, $line->lang())) {
@@ -359,6 +359,10 @@ final class ValueGate
         }
         if ($fact->also === []) {
             return $fact;
+        }
+        // "At six forty five" for a day, or 645 of something: it is asked, and its words alone say no more.
+        if ($fact->kind === 'time' && array_all($fact->also, static fn (array $other): bool => $other[0] === 'number')) {
+            return Refusal::Use;
         }
         if (count($fact->also) === 1 && in_array($fact->unit, self::THREE_PLACES, true) && preg_match('/(?<!\p{Nd})\p{Nd}{1,3}[.٫]\p{Nd}{3}(?!\p{Nd})/u', $fact->text) === 1) {
             return new Fact($fact->kind, $fact->also[0][1], $fact->unit, $fact->text, $fact->start, $fact->end, soft: $fact->soft);
@@ -422,6 +426,9 @@ final class ValueGate
         if ($money && Nearby::isOnlyAtFirst($here)) {
             return Refusal::Condition;
         }
+        if ($kind === 'price' && Steps::isFor($here)) {
+            return Refusal::Range;
+        }
         // "The website is 80% done": a percentage is a part of the price only when something says so.
         if ($money && $fact->kind === 'percent' && $line->isRead($fact) && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && (self::isPaid($here) || self::isOtherShare($line, $before)))) {
             return Refusal::Use;
@@ -432,7 +439,7 @@ final class ValueGate
         if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
             return Refusal::Bare;
         }
-        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact, $kind) : null;
+        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact, $kind, $before) : null;
         $tax = $money && $fact->kind !== 'percent' ? Belongs::tax($here->sentence(PHP_INT_MAX)) : null;
         if ($per instanceof Refusal || $tax instanceof Refusal) {
             return Refusal::Doubt;

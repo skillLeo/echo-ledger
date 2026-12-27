@@ -79,6 +79,9 @@ pub async fn look_up(door: &impl Door, search: &Search, settings: &Settings) -> 
 }
 
 async fn ask(door: &impl Door, search: &Search, settings: &Settings, sites: Sites, end: Instant, spent: &mut Spent) -> Result<Found, Why> {
+    if search.is_about_a_part {
+        return Err(Why::NoValue);
+    }
     spent.requests += 1;
     let reply = match timeout_at(end, door.ask(body(search, settings, sites).to_string())).await {
         Ok(Ok(reply)) => reply,

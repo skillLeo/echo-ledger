@@ -106,7 +106,7 @@ fn the_story_calls_get_only_the_card_of_the_rule_they_break() {
         call["file_id"] = json!("p_test");
         assert!(lines.len() >= 20, "{name}: {} lines", lines.len());
         let hear = |rules: &dyn Fn(&str) -> bool| {
-            let mut checks = Checks::new();
+            let mut checks = Checks::new().with_extra_work();
             state(&mut checks, &call, 0);
             give_pack(&mut checks, &everything(rules));
             let out: Vec<Value> = lines.iter().flat_map(|line| say(&mut checks, line, &in_the_story(&line.id))).collect();

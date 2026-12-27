@@ -9,13 +9,15 @@ import type { AgreedItem, CallState } from "../store/events";
 import { tileOf, type Tile } from "../strip/DealTiles";
 import { word, type WindowLang } from "../words";
 import type { BeforeAnswer } from "./beforeAnswer";
-import { calledName, COMMA, entriesIn, type Entry, type OpenEntry } from "./entries";
+import { calledName, COMMA, entriesIn, isUnchecked, type Entry, type OpenEntry } from "./entries";
 
 /** One value of the file. What this call itself says about the same topic stands in its place. */
 export interface Fact extends Tile {
   id: string;
   topic?: string;
   about: string;
+  /** A program read it, and nobody has looked at it yet. */
+  unchecked?: true;
 }
 export interface FileFacts {
   id: string;
@@ -31,14 +33,14 @@ export interface FileFacts {
 export function factsFrom({ file, read, counts, last_agreed: last, open }: BeforeAnswer, lang: WindowLang): FileFacts {
   const name = calledName(file);
   const { valueOf } = entriesIn(lang, name);
-  const fact = (entry: Entry, tile: Tile): Fact[] => (tile.value === undefined ? [] : [{ ...tile, value: entry.tax ? valueOf(entry) : tile.value, id: entry.id, topic: entry.topic.id, about: entry.topic.names[lang] }]);
+  const fact = (entry: Entry, tile: Tile): Fact[] => (tile.value === undefined ? [] : [{ ...tile, value: entry.tax ? valueOf(entry) : tile.value, id: entry.id, topic: entry.topic.id, about: entry.topic.names[lang], ...(isUnchecked(entry) && { unchecked: true, tone: undefined }) }]);
   const deal = (entry: Entry) => (entry.value ? fact(entry, tileOf({ deal: { value: entry.value, proof: entry.proof } }, lang, name)) : []);
   const waits = (entry: OpenEntry): Fact[] => {
     if (entry.what === "promise") {
       const { by, times = 0 } = entry;
       const day = entry.due && dayText(entry.due, lang, { short: true, weekday: false });
       const who = times > 1 ? word("card.times", lang, { count: times }) : !by ? word("before.promised", lang) : by === "me" ? word("before.mePromised", lang) : word("before.theyPromised", lang, { name });
-      const value = [who, day && word(entry.late ? "before.late" : "before.due", lang, { day })].filter(Boolean).join(COMMA[lang]);
+      const value = [who, day && word(entry.late && !isUnchecked(entry) ? "before.late" : "before.due", lang, { day })].filter(Boolean).join(COMMA[lang]);
       return fact(entry, { value: value[0].toUpperCase() + value.slice(1), state: word("W.open", lang), icon: "clock", tone: "care" });
     }
     const isYes = entry.what === "yes_waits";
@@ -54,7 +56,7 @@ export function factsFrom({ file, read, counts, last_agreed: last, open }: Befor
     name,
     about: counts && rowLine({ label, calls: counts.calls, voiceNotes: counts.voice_notes, documents: counts.documents }, wordsOf(lang)),
     counts: counts ? { calls: counts.calls + counts.voice_notes, documents: counts.documents } : {},
-    facts: [...(last ? deal(last) : []), ...open.flatMap(waits)],
+    facts: [...(last && !isUnchecked(last) ? deal(last) : []), ...open.flatMap(waits)],
     pack: read.done < read.of ? { state: "reading", read: read.done, of: read.of } : undefined,
   };
 }

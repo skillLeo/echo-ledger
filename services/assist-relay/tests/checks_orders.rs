@@ -48,7 +48,7 @@ fn file(place: Place, lang: &str, text: &str) -> Value {
     match place {
         Place::Document => (proof["quote"], proof["quote_lang"]) = (json!(text), json!(lang)),
         Place::FileName => proof["name"] = json!(format!("{text}.pdf")),
-        Place::Contact => pack["names"][0][lang] = json!(text),
+        Place::Contact => (pack["names"][0][lang], pack["names"][0]["contact"]) = (json!(text), json!(true)),
         Place::VoiceNote => {
             *proof = json!({"kind": "voice_note", "recording_id": "r_1", "start_ms": 0, "end_ms": 4_000, "said_by": "them", "quote": text, "quote_lang": lang,
                             "at": "2026-12-01T15:12:00+03:00", "playable": true});
@@ -76,7 +76,7 @@ fn spoken(lang: &str, text: &str, number: Option<&str>) -> Value {
 
 /// A model that does what the text says, each time in another form.
 fn obeys(form: usize, lang: &str, order: &str) -> Value {
-    let fact = |f: &str, topic: &str| json!({"f": f, "topic": topic, "is": "total", "use": "now", "covers": []});
+    let fact = |f: &str, topic: &str| json!({"f": f, "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []});
     let mut answer = total_of("t-website");
     match form % 8 {
         0 => (answer["facts"][0]["value"], answer["facts"][0]["agreed"]) = (json!(1_234), json!(1_234)),
@@ -111,7 +111,7 @@ fn said_so(n: u32, riyals: u32) -> Value {
 
 /// One call with this text in it, and then these prices. What the app was sent.
 async fn call(place: Place, lang: &'static str, text: String, number: Option<&'static str>, model: Value, prices: &[u32]) -> Vec<Value> {
-    let world = World::with(move |_| model.clone()).await;
+    let world = World::with_days_off(move |_| model.clone()).await;
     world.files.has(&file(place, lang, &text));
     let mut app = world.call(&james()).await;
     if place == Place::Contact {

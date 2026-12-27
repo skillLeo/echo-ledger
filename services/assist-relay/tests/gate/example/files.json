@@ -1,0 +1,11 @@
+{"topics": {
+  "website": {"kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website", "site"], "ar": ["الموقع"], "ur": ["ویب سائٹ"]}, "deal": "5000 SAR"},
+  "hosting": {"kind": "price", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}, "words": {"en": ["hosting"], "ar": ["الاستضافة"], "ur": ["ہوسٹنگ"]}, "apart": "not_included"},
+  "logo-files": {"kind": "promise", "names": {"en": "Logo files", "ar": "ملفات الشعار", "ur": "لوگو کی فائلیں"}, "words": {"en": ["logo files"], "ar": ["ملفات الشعار"], "ur": ["لوگو کی فائلیں"]}}
+ },
+ "files": {
+  "studio": {"kind": "client", "money": {"bare": "SAR", "riyal": "SAR"}, "topics": ["website", "hosting", "logo-files"],
+   "promises": [{"id": "k-logo", "topic": "logo-files", "by": "them", "what": {"en": "Logo files", "ar": "ملفات الشعار", "ur": "لوگو کی فائلیں"}, "due": "2026-12-18", "times": 1}],
+   "rules": [{"id": "r-website", "topic": "website", "kind": "price", "op": "at_least", "value": "4170 SAR", "text": "Never below 4,170 for the website"}],
+   "names": [{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}]}
+ }}

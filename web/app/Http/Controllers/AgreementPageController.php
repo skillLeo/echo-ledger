@@ -17,6 +17,7 @@ use App\Services\Madad\Agreed\PageChanges;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
+use App\Services\Madad\Agreed\PageNews;
 use App\Services\Madad\Agreed\PageOnLink;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
@@ -27,6 +28,7 @@ use App\Services\Madad\AgreementOnPage;
 use App\Services\Madad\PageFiles;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Sending\Preview;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\SettingsRepository;
 use App\Support\ServerNames;
 use Carbon\CarbonInterface;
@@ -370,12 +372,13 @@ final class AgreementPageController extends Controller
             $next = match ($what) {
                 'put' => PageFields::put($list, $which, $typed, $language),
                 'out' => PageFields::out($list, $which, $typed),
-                'drop' => $list->without($which),
-                'unpick' => $list->withPick(PageFields::line($page->page, $which)['id'] ?? throw new Refused(Reason::UnknownLine), null),
+                'drop' => PageFields::dropped($list, $which),
+                'unpick' => PageFields::unpicked($list, $which),
                 default => $list,
             };
         } catch (NotClear $notClear) {
-            return $show('line', $list, $notClear->note, $which, $typed);
+            // What stays because others lean on it is said above the list; everything else in the sheet of its line.
+            return in_array($what, ['drop', 'unpick'], true) ? $show('change', $list, $notClear->note) : $show('line', $list, $notClear->note, $which, $typed);
         } catch (Refused) {
             return $show('change', $list, 'not_kept');
         }
@@ -484,7 +487,7 @@ final class AgreementPageController extends Controller
     private function calendar(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page): Response
     {
         $look = new PageLook($page->page, (string) $link->person, self::languageOf($request, $link, $page));
-        if ($look->days() === []) {
+        if ($look->days() === [] || ! Signatures::areWhole($page->page)) {
             return $this->after($request, $token, $link, $page, 'done');
         }
 
@@ -506,8 +509,10 @@ final class AgreementPageController extends Controller
         $now = $page->page;
         $person = (string) $link->person;
         $answer = $now->answerOf($person)['what'] ?? null;
-        $isAgreed = $now->state()->isAgreed();
-        $answers = in_array($person, $now->others, true) && ! $isAgreed;
+        // A signature that was changed or is gone: then nothing here says signed or agreed, and nobody can answer it.
+        $isWhole = Signatures::areWhole($now);
+        $isAgreed = $isWhole && $now->state()->isAgreed();
+        $answers = $isWhole && in_array($person, $now->others, true) && ! $isAgreed;
         $isLate = $answers && now()->getTimestamp() - self::sentAt($now) > Page::ANSWER_DAYS * 86_400;
         $mayYes = $answers && ! $isLate && $answer !== 'yes' && $now->kind === Kind::Confirm;
         // The buttons, the languages and every sheet say which text was read. Another one came meanwhile: that one is to be read
@@ -523,7 +528,7 @@ final class AgreementPageController extends Controller
             [$step, $note, $status] = ['ask', $read === null ? $note : 'changed', $isPress ? 409 : $status];
         }
         $step = match (true) {
-            $step === 'yes' && $mayYes, $step !== 'yes' && in_array($step, self::SHEETS, true) && $answers, $step === 'done' && ($isAgreed || $answer !== null) => $step,
+            $step === 'yes' && $mayYes, $step !== 'yes' && in_array($step, self::SHEETS, true) && $answers, $step === 'done' && $isWhole && ($isAgreed || $answer !== null) => $step,
             default => 'ask',
         };
 
@@ -533,6 +538,7 @@ final class AgreementPageController extends Controller
         // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
         $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
+        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language'], $now->kind === Kind::Agreement ? self::textOpen($request) : '') : null;
         $sent = $answers ? PageChanges::sent($now, $person) : PageChanges::none($now);
         $list = match (true) {
             in_array($step, ['change', 'line', 'question'], true) => $list ?? self::listToGoOn($request, $now, $sent, $picks),
@@ -557,9 +563,10 @@ final class AgreementPageController extends Controller
             'mostFiles' => PageFiles::MOST,
             'numbers' => array_flip(array_column($now->body()['points'], 'id')),
             'look' => $look,
+            'news' => $news,
             'step' => $step,
             'note' => $note,
-            'title' => str_replace(':person', "\u{2068}".$look->reader()."\u{2069}", $words['is_right']),
+            'title' => ! $isWhole ? $words['not_whole_title'] : str_replace(':person', "\u{2068}".$look->reader()."\u{2069}", $words['is_right']),
             'when' => str_replace(':when', $look->call(), $words['our_call']),
             'version' => $now->version(),
             'toSign' => $now->kind === Kind::Agreement,
@@ -577,7 +584,8 @@ final class AgreementPageController extends Controller
             'named' => $named,
             'standing' => self::standing($link, $now, $look, $words),
             'info' => match (true) {
-                $isAgreed => 'all_yes',
+                ! $isWhole => 'not_whole',
+                $isAgreed => $now->kind === Kind::Agreement ? 'all_signed' : 'all_yes',
                 $isLate => 'late',
                 ! $answers => 'reader',
                 default => null,
@@ -589,11 +597,20 @@ final class AgreementPageController extends Controller
             'wrote' => match (true) {
                 // A question that they began to write as a change.
                 $step === 'question' && $note === null => ['words' => self::typedIn($request)['text'] ?? ''],
-                $note === null => [],
+                // Somebody who gave their name to an earlier version of this page does not type it again. They can change it.
+                $note === null => $step === 'yes' && array_any($now->events(), static fn (array $one): bool => $one['who'] === $person && in_array($one['what'], ['yes', 'changes'], true)) ? ['name' => $look->reader()] : [],
                 default => array_map(static fn (mixed $typed): string => is_string($typed) ? self::cut($typed) : '', $request->only(['name', 'reason', 'words'])),
             },
             'letters' => self::LETTERS,
         ], $status);
+    }
+
+    /** How the fingerprint of the text begins that this browser had open. */
+    private static function textOpen(Request $request): string
+    {
+        $open = $request->isMethod('POST') ? $request->post('fingerprint') : $request->query('seen');
+
+        return is_string($open) ? substr($open, 0, self::SEEN) : '';
     }
 
     /**
@@ -641,9 +658,12 @@ final class AgreementPageController extends Controller
      */
     private static function standing(ClientAgreementLink $link, Page $page, PageLook $look, array $words): array
     {
+        if (! Signatures::areWhole($page)) {
+            return [];
+        }
         $zone = app(SettingsRepository::class)->timezoneFor(User::query()->find($link->user_id));
         if ($page->state()->isAgreed()) {
-            $key = (self::isForTwo($page, (string) $link->person) ? 'agreed_both' : 'agreed_all').($page->version() === 1 ? '' : '_version');
+            $key = ($page->kind === Kind::Agreement ? 'signed_both' : (self::isForTwo($page, (string) $link->person) ? 'agreed_both' : 'agreed_all')).($page->version() === 1 ? '' : '_version');
 
             return [str_replace(':version', (string) $page->version(), $words[$key]), $look->at(self::agreedAt($page), $zone)];
         }

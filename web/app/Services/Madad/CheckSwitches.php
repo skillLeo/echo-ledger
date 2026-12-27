@@ -29,6 +29,12 @@ final class CheckSwitches
     /** For each check that is not simply on: `off` (since when) and `by`, or `from`: the week the rule counts it from again. */
     public const SETTING = 'madad.checks';
 
+    /**
+     * "Not sure I heard this" is never off. The recording app makes this card, so no ticket keeps it back, and without it a number
+     * that two ears heard differently would look sure.
+     */
+    public const ALWAYS_ON = [7];
+
     public const BY_HAND = 'hand';
 
     public const BY_RULE = 'rule';
@@ -93,6 +99,9 @@ final class CheckSwitches
     /** Off for everybody (by hand), or for new people only (by the rule). */
     public function switchOff(int $check, string $by = self::BY_HAND, string $why = ''): void
     {
+        if (in_array($check, self::ALWAYS_ON, true)) {
+            return;
+        }
         if (! $this->change($check, ['off' => now()->toAtomString(), 'by' => $by], onlyWhenOn: $by === self::BY_RULE)) {
             return; // switched off by hand a moment ago: for everybody, which the rule may not make less
         }
@@ -133,7 +142,7 @@ final class CheckSwitches
     /** @return array<int, array<string, string>> */
     private function states(): array
     {
-        return array_filter((array) $this->settings->get(self::SETTING, []), is_array(...));
+        return array_diff_key(array_filter((array) $this->settings->get(self::SETTING, []), is_array(...)), array_flip(self::ALWAYS_ON));
     }
 
     /** "Check 4, That day is a day off" */

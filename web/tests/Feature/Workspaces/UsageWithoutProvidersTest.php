@@ -167,7 +167,8 @@ it('downloads the owner\'s month one line per use, never per provider', function
 it('keeps the provider breakdown for the server\'s operator in the admin panel, and only there', function () {
     $owner = usageOwner();
     usageMonth($owner);
-    $operator = Fx::superAdmin();
+    // A name of the test's own here too, for the reason of usageOwner().
+    $operator = Fx::superAdmin(['name' => 'Sana Malik', 'email' => 'sana.'.Str::lower(Str::random(10)).'@example.com']);
     usageMonth($operator);
     $this->actingAs($operator, 'web');
 

@@ -78,6 +78,8 @@ final readonly class CallPack
         $topics = $this->topics($known);
         // A rule about a topic that is not here is left out: without its topic it would hold the whole file to it.
         $rules = array_values(array_filter(array_reverse($all), static fn (array $rule): bool => self::canWatch($rule) && ($rule['topic_id'] === null || isset($known[$rule['topic_id']]))));
+        // A rule that is not in the pack, or has nothing that a code can compare: the relay is told that there is one, never which.
+        $silent = count($rules) < count($all) || count($rules) > self::MAX['rules'] || in_array(null, array_column($rules, 'value'), true);
         $promises = $this->promises();
         $open = self::fit($promises, intdiv(self::MAX_BYTES, 4), self::MAX['promises']);
         $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')),
@@ -98,6 +100,7 @@ final readonly class CallPack
             'promises' => $open,
             'names' => array_slice($names, 0, self::MAX['names']),
             'private' => ['rules' => $this->rules(array_slice($rules, 0, self::MAX['rules']))],
+            ...($silent ? ['silent_rule' => true] : []),
         ];
         // The topics of the rules have their room first, or a rule would be silent. The order stays one for all.
         $ruled = array_flip(array_column($pack['private']['rules'], 'topic'));
@@ -108,7 +111,12 @@ final readonly class CallPack
         $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics)
             || array_filter($known, static fn (array $topic): bool => max([0, ...array_map(count(...), $topic['words'])]) > self::MAX['words']) !== [];
         $there = array_column($pack['topics'], 'id');
-        $pack['private']['rules'] = array_values(array_filter($pack['private']['rules'], static fn (array $rule): bool => ! isset($rule['topic']) || in_array($rule['topic'], $there, true)));
+        $heard = array_values(array_filter($pack['private']['rules'], static fn (array $rule): bool => ! isset($rule['topic']) || in_array($rule['topic'], $there, true)));
+        if (count($heard) < count($pack['private']['rules'])) {
+            // Smaller than the rule that went, so the pack stays under its limit.
+            $pack['silent_rule'] = true;
+        }
+        $pack['private']['rules'] = $heard;
         foreach ($pack['topics'] as $n => $topic) {
             // Of what it holds only what is in this pack too.
             $pack['topics'][$n] = array_filter([...$topic, 'holds' => array_values(array_intersect($topic['holds'] ?? [], $there))], static fn (mixed $part): bool => $part !== []);
@@ -242,6 +250,7 @@ final readonly class CallPack
      * Whether anything said in a call can ever break this rule. "Not below" and "not above" need the number. "Never" needs
      * what it forbids (a kind, with its unit or value when it has one: "in instalments"), or else its topic. Any other rule
      * would stay silent for ever and only look like a guard: it is in no pack, and the person is told so where they write it.
+     * The pack says only that there is one (`silent_rule`), so that nothing the person types in a call goes to a model.
      *
      * @param  array{op: string, topic_id?: string|null, value?: array<string, mixed>|null, ...}  $rule
      */

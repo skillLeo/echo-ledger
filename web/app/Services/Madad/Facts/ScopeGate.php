@@ -94,9 +94,22 @@ final class ScopeGate
         if (($isAskedFor && $says[0] === 'cancelled') || (($says[0] === 'cancelled' || in_array($mine[0][3], ['for_free', 'on_me'], true)) && Nearby::stands('for_the_moment', $quote, 'clause'))) {
             return Refusal::Condition;
         }
+        // What stands inside a long quote counts as what stands around a short one: "free? No.", "free, not really".
+        $words = new Span($quote->line, min(array_column($mine, 1)), max(array_column($mine, 2)));
+        if (! $answered && $words->isAsked()) {
+            return Refusal::Question;
+        }
+        // "Free, isn't it?" asks for a yes, and its "not" turns nothing down.
+        $isTag = $says[0] === 'included' && self::endsWithTag($quote, $words);
+        if ($isTag && ! $answered) {
+            return Refusal::Question;
+        }
         // "Not included, no way" only says it again.
-        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || self::endsWithNo($quote)))) {
+        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || (! $isTag && (Nearby::isTurnedDown($words) || self::endsWithNo($quote, $words) || self::isUnsaidBehind($words)))))) {
             return Refusal::Not;
+        }
+        if ($says[0] === 'included' && self::isLeftOut($words, $topicWords)) {
+            return Refusal::Doubt;
         }
         if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {
             return Refusal::Doubt;
@@ -412,13 +425,12 @@ final class ScopeGate
         $found = array_filter($found, static fn (array $one): bool => array_filter($found, static fn (array $other): bool => $other[2] - $other[1] > $one[2] - $one[1] && $one[1] >= $other[1] && $one[2] <= $other[2]) === []);
         $found = self::joined($line, $found);
         $said = $used = $phrases = [];
-        $unWords = Words::spans('un_words', $line->text, $line->lang());
         foreach ($found as [$list, $from, $to]) {
             [$says, $not] = self::turned($list, new Span($line, $from, $to), $found, $phrases);
-            // "غير included", "non inclusive": the word is a "not" only right in front of these.
-            $before = Nearby::wordBefore(new Span($line, 0, $from), $from);
-            if ($list === 'included' && $before !== null && in_array($before, $unWords, true)) {
-                $says = $not === [] ? self::TURNED['included'] : null;
+            // "غير included", "غير داخل" say that it is not in the price. "غير مجاني", "non-free" say no price.
+            $un = UnWords::at(new Span($line, $from, $to), $found);
+            if ($un !== null) {
+                $says = $un === UnWords::RIGHT && $not === [] && in_array($list, ['included', 'in_at_end'], true) ? 'not_included' : null;
             }
             $said[] = [$says, $from, $to, $list];
             array_push($used, ...$not);
@@ -486,16 +498,99 @@ final class ScopeGate
         return $found;
     }
 
-    /** "The soil is on me, haha, no.": a later part of the sentence is only a "no". */
-    private static function endsWithNo(Span $quote): bool
+    /**
+     * "Everything is free, not the delivery", "everything is free but the delivery", "ڈلیوری نہیں، باقی سب مفت ہے": it is said of all but
+     * the topic.
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function isLeftOut(Span $words, array $topicWords): bool
     {
-        $line = $quote->line;
+        $sentence = $words->sentence(PHP_INT_MAX);
+
+        return array_any(TwoLines::leftOut($words->line, $topicWords), static fn (array $one): bool => (! $one['isAfterOnly'] || $one['from'] >= $words->to)
+            && (! $one['isInSentence'] || $sentence->holds($one['from'], $one['to'])));
+    }
+
+    /** "The delivery is free. Sorry, it's not.", "free, sorry, not free": the line goes on with nothing but a "not". */
+    private static function isUnsaidBehind(Span $words): bool
+    {
+        $line = $words->line;
+
+        return $line->once("unsaid {$words->to}", static function () use ($line, $words): bool {
+            $ends = Words::spans('un_behind', $line->text, $line->lang());
+            foreach (Sentences::parts($line->text) as [$from, $to]) {
+                if ($from < $words->to) {
+                    continue;
+                }
+                if (Sentences::isAsked($line->text, $to)) {
+                    return false;
+                }
+                // Each part for itself, and only one with a "not" is read anew: a line can go on with a thousand times "um".
+                $text = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+                $isNot = Nearby::nots(new Span($line, $from, $to)) !== [] || array_any($ends, static fn (array $end): bool => $end[0] >= $from && $end[1] <= $to);
+                if ($isNot && self::isUnsaid(new Line(ref: '', text: $text, language: $line->lang()))) {
+                    return true;
+                }
+                if (! Nearby::isOnly(['filler', 'with_yes', 'take_back', 'thanks'], $text, $line->lang())) {
+                    return false;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    /** "It's not.", "sorry, not free": it only takes back that something is free or in the price. "No extra cost" says it again. */
+    public static function isUnsaid(Line $next): bool
+    {
+        return TwoLines::isRest($next, array_keys(self::SAYS, 'included', true))
+            && ! in_array('included', array_column(self::said(new Span($next, 0, mb_strlen($next->text, 'UTF-8'))), 0), true);
+    }
+
+    /** "The delivery is free, isn't it?", "مجاني، مو كذا؟", "مفت ہے، نہیں؟": the part behind the words only asks for a yes. */
+    private static function endsWithTag(Span $quote, Span $words): bool
+    {
+        [$line, $lang, $sentence] = [$quote->line, $quote->line->lang(), $quote->sentence(PHP_INT_MAX)];
+        $next = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $words->to && $sentence->holds($part[0], $part[1]));
+        if ($next === null) {
+            return false;
+        }
+        [$from, $to] = $next;
+        $text = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+        $nots = array_map(static fn (array $not): array => [$not[0] - $from, $not[1] - $from], Nearby::nots(new Span($line, $from, $to)));
+
+        return (Words::has('tag_ends', $text, $lang) && Nearby::isOnly(['tag_ends', 'filler'], $text, $lang))
+            || ($nots !== [] && Sentences::isAsked($line->text, $to) && Nearby::isOnly(['filler', 'tags'], $text, $lang, $nots));
+    }
+
+    /**
+     * "The soil is on me, haha, no.", "free, it is not": a part of the sentence behind the words is only a "no". Or it puts a sum in
+     * their place: "free, sorry, 20 riyals".
+     */
+    private static function endsWithNo(Span $quote, Span $words): bool
+    {
+        [$line, $lang] = [$quote->line, $quote->line->lang()];
         $end = $quote->sentence(PHP_INT_MAX)->to;
+        $small = ['filler', 'with_yes', 'thanks', 'rejected', 'links', 'is_words', 'behind'];
+        $wasBack = false;
         foreach (Sentences::parts($line->text) as [$from, $to]) {
-            $nots = $from >= $quote->to && $to <= $end ? Nearby::nots(new Span($line, $from, $to)) : [];
-            if ($nots !== [] && Nearby::isOnly(['filler', 'with_yes', 'thanks', 'rejected'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang(), array_map(static fn (array $not): array => [$not[0] - $from, $not[1] - $from], $nots))) {
+            if ($from < min($quote->to, $words->to) || $to > $end) {
+                continue;
+            }
+            $text = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+            $isOnly = static fn (array $lists, array $places): bool => Nearby::isOnly($lists, $text, $lang, array_map(static fn (array $one): array => [$one[0] - $from, $one[1] - $from], $places));
+            $nots = Nearby::nots(new Span($line, $from, $to));
+            if ($nots !== [] && $isOnly($small, $nots)) {
                 return true;
             }
+            $sums = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true) && $fact->start >= $from && $fact->end <= $to)));
+            // "Free, not 20 riyals", "مفت ہے، 20 نہیں" only say it again.
+            $isBack = Words::has('take_back', $sums === [] ? $text : mb_substr($text, 0, $sums[0][0] - $from, 'UTF-8'), $lang);
+            if ($sums !== [] && ($isBack || $wasBack) && $isOnly([...$small, 'take_back'], [...$sums, ...array_filter($nots, static fn (array $not): bool => Nearby::isInside($not[0], $not[1], Answers::no($line->text, $lang)))])) {
+                return true;
+            }
+            $wasBack = ($isBack || $wasBack) && $isOnly(['filler', 'harmless', 'take_back'], []);
         }
 
         return false;

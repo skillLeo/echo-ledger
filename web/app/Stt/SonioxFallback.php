@@ -72,8 +72,8 @@ final class SonioxFallback
      * waits [$busyFor] seconds otherwise): the grant, else the seconds the app waits before it asks again (429
      * streaming_busy). Only with the device's fallback ticket and within FallbackStarts' limits; when Soniox gives no
      * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count). [$routed]: the
-     * server chose Soniox for these captions itself (LanguageRouter::live: AssemblyAI has no key here, or does not hear
-     * the language), so there is no start of AssemblyAI's to show a ticket for; the limits are the same.
+     * server chose Soniox itself (LanguageRouter::live: AssemblyAI has no key here, or does not hear the language; or its
+     * European server gave no key), so there is no start of AssemblyAI's to show a ticket for; the limits are the same.
      */
     public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked, bool $routed = false): StreamingGrant|int
     {
@@ -103,7 +103,7 @@ final class SonioxFallback
             return max(1, min($busyFor, self::KEY_RETRY_SECONDS));
         }
         // Counts only: never a key, a session or anything said.
-        Log::info('Live sessions streamed on the fallback engine: '.($routed ? 'the live engine has no key or not this language' : 'the live engine is busy this minute'), ['use_case' => $request->useCase->value,
+        Log::info('Live sessions streamed on the fallback engine: '.($routed ? 'the live engine has no key, not this language, or gave no answer' : 'the live engine is busy this minute'), ['use_case' => $request->useCase->value,
             'sessions' => $sessions, 'asked' => $asked]);
 
         return $grant;

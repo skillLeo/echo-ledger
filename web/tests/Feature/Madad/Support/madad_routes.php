@@ -252,7 +252,7 @@ function madadOffFaults(string $who, array $case, Closure $call): array
     $off = $case['off'] ?? 404;
 
     return match (true) {
-        $answer->status() !== $off => ["{$who} gets {$answer->status()}, not {$off}"],
+        $answer->getStatusCode() !== $off => ["{$who} gets {$answer->getStatusCode()}, not {$off}"],
         $off === 403 && $answer->json('code') !== 'turned_off' => ["{$who} gets 403 without the code turned_off"],
         default => [],
     };
@@ -290,6 +290,8 @@ function madadAnswerFaults(TestCase $test, array $cases): array
     $faults = [];
     foreach ($cases as $name => $case) {
         madadFlag($case['flag'] ?? [], true);
+        // Whoever was signed in for the case before is not here any more: this one makes its own people and their things.
+        $api();
         $people = madadPeople();
         $found = match (madadKind($name)) {
             'relay' => madadRelayFaults($test, $api, $case, $people),
@@ -329,8 +331,8 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
         return $test->json($case['method'], ($other ?? $thing)['uri'], ($other ?? $thing)['body'] ?? []);
     };
     $check = static function (string $who, TestResponse $answer, int $expected) use (&$faults): void {
-        if ($answer->status() !== $expected) {
-            $faults[] = "{$who} gets {$answer->status()}, not {$expected}";
+        if ($answer->getStatusCode() !== $expected) {
+            $faults[] = "{$who} gets {$answer->getStatusCode()}, not {$expected}";
         }
     };
 
@@ -413,8 +415,8 @@ function madadRelayFaults(TestCase $test, Closure $api, array $case, array $peop
         return $test->call($case['method'], $call['uri'], [], [], [], $server, $body);
     };
     $check = static function (string $who, TestResponse $answer, int $expected) use (&$faults): void {
-        if ($answer->status() !== $expected) {
-            $faults[] = "{$who} gets {$answer->status()}, not {$expected}";
+        if ($answer->getStatusCode() !== $expected) {
+            $faults[] = "{$who} gets {$answer->getStatusCode()}, not {$expected}";
         }
     };
 
@@ -461,8 +463,8 @@ function madadManyFaults(array $case, array $thing, array $mixes, Closure $signe
         $answer = $signed($call);
         $ids = array_filter(Arr::flatten($call['body'] ?? []), is_string(...));
         $named = array_filter($ids, static fn (string $id): bool => str_contains((string) json_encode($answer->json($list)), json_encode($id)));
-        if ($answer->status() !== $case['answer']) {
-            $faults[] = "{$who} gets {$answer->status()}, not {$case['answer']}";
+        if ($answer->getStatusCode() !== $case['answer']) {
+            $faults[] = "{$who} gets {$answer->getStatusCode()}, not {$case['answer']}";
         } elseif ($ids === [] || ! is_array($answer->json($list)) || count($named) !== ($refused ? count($ids) : 0)) {
             $faults[] = $refused ? "{$who} is not told every one of them in {$list}" : "{$who} is told in {$list} what is fine";
         }
@@ -510,7 +512,10 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
     $open = static function (string $token) use ($test, $api, $case, $address): TestResponse {
         $api();
 
-        return $test->call($case['method'], str_replace('{token}', $token, $address), $case['body'] ?? [], [], [],
+        // What is sent can name the thing behind the links, which is there only after they were made. It is the same for every link.
+        $body = $case['body'] ?? [];
+
+        return $test->call($case['method'], str_replace('{token}', $token, $address), $body instanceof Closure ? $body() : $body, [], [],
             ['REMOTE_ADDR' => sprintf('2001:db8:%x:%x::1', random_int(1, 65535), random_int(1, 65535))]);
     };
     // As a reader sees it: without the clock and this answer's own nonce.
@@ -520,7 +525,7 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
         preg_match("/'nonce-([^']+)'/", (string) $answer->headers->get('Content-Security-Policy'), $nonce);
         $plain = static fn (string $text): string => isset($nonce[1]) ? str_replace($nonce[1], 'NONCE', $text) : $text;
 
-        return ['status' => $answer->status(), 'headers' => $plain((string) json_encode($headers)), 'body' => $plain((string) $answer->getContent())];
+        return ['status' => $answer->getStatusCode(), 'headers' => $plain((string) json_encode($headers)), 'body' => $plain((string) $answer->getContent())];
     };
     $kept = static function (string $which, TestResponse $answer) use (&$faults): void {
         foreach (MadadPublicPage::HEADERS as $header => $value) {
@@ -537,8 +542,8 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
     $unknown = static fn (): string => rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $none = $open($unknown());
     $kept('an unknown link', $none);
-    if ($none->status() !== 404) {
-        $faults[] = "an unknown link gets {$none->status()}, not 404";
+    if ($none->getStatusCode() !== 404) {
+        $faults[] = "an unknown link gets {$none->getStatusCode()}, not 404";
     }
     madadFlag($case['flag'], false);
     $off = $open($links['right']);
@@ -566,8 +571,8 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
     $before = count($asked);
     $answer = $open($links['right']);
     $kept('a right link', $answer);
-    if ($answer->status() !== $case['answer']) {
-        $faults[] = "a right link gets {$answer->status()}, not {$case['answer']}";
+    if ($answer->getStatusCode() !== $case['answer']) {
+        $faults[] = "a right link gets {$answer->getStatusCode()}, not {$case['answer']}";
     }
     if ($case['method'] === 'GET' && preg_grep('/^\s*(insert|update|delete|replace)\b/i', array_map(static fn (QueryExecuted $query): string => $query->sql, array_slice($asked, $before))) !== []) {
         $faults[] = 'opening a link changes something';

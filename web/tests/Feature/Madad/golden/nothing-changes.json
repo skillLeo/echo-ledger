@@ -10031,6 +10031,13 @@
                 "message": "text"
             }
         },
+        "POST api/internal/assist/refused": {
+            "status": 401,
+            "answer": {
+                "code": "text",
+                "message": "text"
+            }
+        },
         "POST api/internal/assist/suggestions": {
             "status": 401,
             "answer": {
@@ -13715,6 +13722,13 @@
             }
         },
         "POST api/internal/assist/facts": {
+            "status": 401,
+            "answer": {
+                "code": "text",
+                "message": "text"
+            }
+        },
+        "POST api/internal/assist/refused": {
             "status": 401,
             "answer": {
                 "code": "text",

@@ -352,7 +352,7 @@ impl Keeper {
 
     /// The line is settled already: its words stay, but another value still opens a doubt, until 6 s after its end.
     fn late_ear2(&mut self, i: usize, settled: Settled) {
-        let ended_at = self.passed(self.lines[i].line.end_ms.unwrap_or(self.at_ms));
+        let ended_at = self.ended(i);
         let is_over = self.now.steady_ms > ended_at + limit::HELD;
         self.counts.late += u64::from(is_over);
         let heard_by = Some((settled.ears.max(2), settled.ear2));
@@ -668,7 +668,7 @@ impl Keeper {
     /// A fact is in doubt, or its next try starts.
     fn doubt(&mut self, i: usize, old: &Fact, mut change: Change) {
         let line = &self.lines[i].line;
-        let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
+        let is_late = self.now.steady_ms > self.ended(i) + limit::HELD;
         let is_open = matches!(old.state, State::Held | State::Checking);
         // What may turn the line always finds a place.
         let is_full = room_for_doubts(line) == 0 && !may_turn(&change.fact, Some(old));
@@ -708,10 +708,15 @@ impl Keeper {
     fn new_doubt(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>) {
         let entry = &self.lines[i];
         let line = &entry.line;
-        let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
+        let is_late = self.now.steady_ms > self.ended(i) + limit::HELD;
         let has_room = has_room_for_a_fact(line) || (line.facts.len() < MOST_FACTS && may_turn(&fact, None));
         if is_late || !has_room {
             self.counts.late += 1;
+            return;
+        }
+        // A fact of the line is about these words already. Repaired, it has other words now, and the same ones may stand further on.
+        if line.facts.iter().any(|other| other.in_heard.zip(fact.in_heard).is_some_and(|(known, new)| overlap(known, new))) {
+            self.counts.unreadable += 1;
             return;
         }
         let wanted = fact.state;
@@ -805,7 +810,7 @@ impl Keeper {
             return;
         }
         let now = self.now.steady_ms;
-        let ended_at = self.passed(self.lines[i].line.end_ms.unwrap_or(self.at_ms));
+        let ended_at = self.ended(i);
         let work = self.lines[i].work_from(ended_at);
         let doubt = work.doubts.iter().find(|doubt| doubt.id == id).map(|doubt| doubt.until);
         let until = doubt.unwrap_or(u64::MAX).min(now + limit::TOGETHER);
@@ -911,7 +916,7 @@ impl Keeper {
             line.facts[k].question = Some(self.question(&line, &change.fact, &lang));
         }
         note_missing(&mut line);
-        let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
+        let ended_at = self.ended(i);
         self.lines[i].work_from(ended_at);
         self.track(i);
         if Entry::plain_line(&line, &asked).shown.text != shape.plain_text() {
@@ -1461,7 +1466,7 @@ mod tests {
             let mut held = percent(15, "held", [1, 1]);
             (held["tries"], held["readings"]) = (json!(0), json!([{"value": 15, "text": "fifteen percent", "ears": 1}]));
             call.line(1_000, TEXT, json!([held]));
-            call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": "أستطيع الدفع أولًا."}));
+            call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": TEXT, "text": "أستطيع الدفع أولًا."}));
             call.until(5_000);
             assert_eq!(call.newest("line.translation")["line"]["translation"]["text"], "أستطيع الدفع أولًا.");
             // The line ended at 2,000, and nobody translates the new words.

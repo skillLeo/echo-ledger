@@ -42,6 +42,8 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED to R.string.v2_vm_project_archived,
         com.echoledger.mobile.core.Problems.PROJECT_NOT_ALLOWED to R.string.v2_vm_project_not_allowed,
         com.echoledger.mobile.core.Problems.PROJECT_NOT_FOUND to R.string.v2_vm_project_not_found,
+        com.echoledger.mobile.core.Problems.AI_PAUSED to R.string.v2_vm_ai_paused,
+        com.echoledger.mobile.core.Problems.VIEWS_PAUSED to R.string.v2_vm_views_paused,
         "The project could not be archived." to R.string.v2_vm_project_not_archived,
         "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
         "The project could not be pinned." to R.string.v2_vm_project_not_pinned,

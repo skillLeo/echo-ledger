@@ -75,11 +75,17 @@ jobs:
           fi
 
   relay:
-    name: Tests, clippy and evals
+    name: ${{ matrix.part == 'rest' && 'Tests, clippy and evals' || format('Tests, {0}', matrix.part) }}
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The files that play calls at their real speed take two thirds of the time, so they run beside the others.
+        # "rest" is every other file, by name from the folder: a new one runs there by itself.
+        part: [rest, listen_again, hearing, sentences]
     defaults:
       run:
         working-directory: services/assist-relay
@@ -114,54 +120,75 @@ jobs:
 
       # Every test file runs even when one fails (cargo stops at the first by default).
       - name: Tests
-        run: cargo test --locked --no-fail-fast
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          listen_again='listen_again'
+          hearing='hearing_whole_way hearing_memory hearing_sound hearing_load'
+          sentences='sentences_on_screen sentences_whole_way agreed'
+          for name in $listen_again $hearing $sentences; do
+            [ -f "tests/$name.rs" ] || { echo "::error::tests/$name.rs is not there: name the parts anew"; exit 1; }
+          done
+          which=()
+          if [ "$PART" = rest ]; then
+            which+=(--lib --bins)
+            for file in tests/*.rs; do
+              name=$(basename "$file" .rs)
+              case " $listen_again $hearing $sentences " in *" $name "*) ;; *) which+=(--test "$name") ;; esac
+            done
+          else
+            for name in ${!PART}; do which+=(--test "$name"); done
+          fi
+          echo "${which[*]}"
+          cargo test --locked --no-fail-fast "${which[@]}"
+          if [ "$PART" = rest ]; then cargo test --locked --no-fail-fast --doc; fi
 
       - name: Clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         run: cargo clippy --locked --all-targets -- -D warnings
 
       # The caption checks of Madad: every shared table, and the speed of one line in a release build.
       - name: Madad core tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         working-directory: services/madad-core
         run: |
           cargo test --locked --no-fail-fast
           cargo test --locked --release --test speed -- --ignored --nocapture
 
       - name: Madad core clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         working-directory: services/madad-core
         run: cargo clippy --locked --all-targets -- -D warnings
 
       # For the pretend engines of tools/madad-pretend-engines/, which every driver is tried against.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         with:
           node-version: lts/*
 
       # The speech engines that check a caption, each against a pretend vendor on 127.0.0.1.
       - name: Madad engines tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         timeout-minutes: 15
         working-directory: services/madad-engines
         run: cargo test --locked --no-fail-fast
 
       - name: Madad engines clippy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         working-directory: services/madad-engines
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked -- -D warnings # as it is shipped, without the pretend vendor
 
       - name: Eval set (mocked models)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         run: cargo run --locked --release --bin assist-relay-eval -- --ci
 
       - name: Screen eval set (mocked models)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         run: cargo run --locked --release --bin assist-relay-screen-eval -- --ci
 
       - name: The systemd unit
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         working-directory: .
         run: bash deploy/relay/tests/check-unit.sh

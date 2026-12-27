@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, Channel, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
 import type { CallFacts } from "../../lib/ipc";
 import type { CallEvent, CheckCard } from "../store/events";
+import { theCall } from "../live/LiveCall";
 import { cardOf, fastCall } from "../store/testCall";
 import { word } from "../words";
 import { CallFrame, SmallBar } from "./index";
@@ -26,6 +27,8 @@ beforeEach(() => {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 afterEach(() => { theLine(); vi.unstubAllGlobals(); delete document.documentElement.dataset.platform; });
+// The window's call lives as long as its page, and here the page goes while a moment of the last call may still run.
+afterAll(() => theCall().stop());
 
 describe("the parts that the call window's pages load", () => {
   it("close and small bar only close the window, and the middle button enlarges it", () => {
@@ -253,10 +256,11 @@ describe("the strip in the call", () => {
     if (first.type !== "call.state") throw new Error("a call says first how it stands");
     let seq = 0;
     const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
-    const field = () => screen.queryByRole("textbox", { name: /^Write in Arabic/ });
+    const field = () => screen.queryByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
     await state("c_used");
     await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_used", seq: ++seq }]);
-    press("Help me answer");
+    fireEvent.change(field()!, { target: { value: "When can they start?" } });
+    fireEvent.submit(field()!.form!);
     await state("c_used", { sentences: "off", sentences_why: "used_up" });
     expect(cards().textContent).toContain("Suggested answers are used up for this call. Captions and checks go on.");
     expect([field(), screen.queryByRole("button", { name: "Help me answer" })]).toEqual([null, null]);
@@ -311,7 +315,10 @@ describe("the strip in the call", () => {
     // Help is asked for once somebody said something in the new call.
     await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_half_b", seq: ++seq }]);
     fireEvent.submit(field().form!);
-    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "" } });
+    expect(asked()).toBeUndefined();
+    write("What about the pages?");
+    fireEvent.submit(field().form!);
+    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "What about the pages?" } });
   });
 
   // D-25 of the security demands: every kind of window, every choice of the person, with and without a refused flag.
