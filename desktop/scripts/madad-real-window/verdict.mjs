@@ -685,6 +685,36 @@ export function heldStill(words) {
   return took - says > 0 && took - says <= 70;
 }
 
+/** A tenth of a second at least this loud (of 32,767) holds sound: the voices of the test play at about -20 dB, a silence is nothing. */
+const SOUNDS = 100;
+/** So many seconds at both ends of a held minute are left out: what the app or the device still had is written there. */
+const EDGE_S = 1.5;
+
+/** How many seconds between two samples hold sound. */
+function soundIn(samples, from, to) {
+  let tenths = 0;
+  for (let at = Math.max(0, Math.round(from)); at + RATE / 10 <= Math.min(samples.length, to); at += RATE / 10) {
+    if (Math.sqrt(samples.subarray(at, at + RATE / 10).reduce((sum, one) => sum + one * one, 0) / (RATE / 10)) >= SOUNDS) tenths += 1;
+  }
+  return Math.round(tenths / 10);
+}
+
+/**
+ * The app fills what is missing with silence, so the right length says nothing of the sound (timeline.rs). What the file has of the
+ * time in which the app stood still, from sample `from` on for `seconds`, beside as long a time before it; and what the app says.
+ */
+export function heldSound(sides, { from, seconds }, log) {
+  const long = seconds - 2 * EDGE_S;
+  const of = (begin) => [sides.mic, sides.system].map((side) => soundIn(side, begin, begin + long * RATE));
+  const [before, held] = [of(from - (EDGE_S + long) * RATE), of(from + EDGE_S * RATE)];
+  const silent = before.findIndex((one) => one < long / 10);
+  if (silent >= 0) return `whether the sound of that minute is in the file was not measured: before it the ${["microphone", "computer"][silent]}'s side has only ${before[silent]} s of sound`;
+  const numbers = `of the ${Math.round(long)} s in the middle of it the file has ${held[0]} s of the microphone's sound and ${held[1]} s of the computer's (as long before: ${before[0]} s and ${before[1]} s)`;
+  if (held.every((one, side) => one >= before[side] * 0.8)) return `${numbers}: it is all there`;
+  const lost = held.every((one, side) => one <= before[side] * 0.05) ? "that minute is lost" : "a part of it is lost";
+  return `${numbers}: ${lost}, silence stands in its place, and the app's log says${log.length ? `: ${log.join(" · ")}` : " nothing of it"}`;
+}
+
 /**
  * A real recording, with something done to the computer in the middle (call.mjs). `summary` is what the hour-long run's own
  * script found (soak-*.mjs, .ps1), `seen` the app's windows every few seconds, `done` what was done and when it was over.

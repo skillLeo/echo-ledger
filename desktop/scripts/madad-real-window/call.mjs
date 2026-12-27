@@ -33,7 +33,7 @@ import { availableParallelism, constants, cpus, getPriority, release, setPriorit
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { afterQuiet, afterStops, arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, call as judge, full, heldSound, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +112,9 @@ function recordBeside(seconds) {
   for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (load.said += text));
   load.reference = { ended: new Promise((end) => child.on("close", end)) };
 }
+
+/** When the app of "held" stood still, and its two files a while after it. */
+const held = { from: null, until: 0, files: null };
 
 /** The three moments as places in the sound of the app's files, and of the recorder beside it. */
 async function measured() {
@@ -304,10 +307,17 @@ const tests = {
     minutes: 4,
     words: "the app and its page stood still for a minute and went on",
     events: [
-      [70, "held", ({ app }) => still(app, true, true)],
-      [130, "let go", ({ app }) => still(app, false, true)]
+      // The length of the file once it stands still says where in it that moment is.
+      [70, "held", ({ app, recording }) => { still(app, true, true); held.from = { at: now(), bytes: readFileSync(join(recording, "mic.wav")).length }; }],
+      [130, "let go", ({ app }) => { held.until = now(); still(app, false, true); }],
+      [215, "the sound is read", ({ recording }) => { held.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
     ],
-    expected: heldStill
+    expected: heldStill,
+    more: (folder) => {
+      const log = readFileSync(join(folder, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|silence|missing|a gap|slept|stalled|no sound/i.test(line)).map((line) => line.trim());
+      const [mic, system] = held.files;
+      return heldSound({ mic, system }, { from: (held.from.bytes - 44) / 2, seconds: (held.until - held.from.at) / 1000 }, log);
+    }
   },
   server: {
     minutes: 5,
@@ -437,6 +447,9 @@ async function record(name, built = NEW, kept = name) {
   }
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
   if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
+  if (test.more && result.result === "passed") {
+    try { result.words += `; ${test.more(folder)}`; } catch (error) { Object.assign(result, { result: "not measured", words: `${result.words}; its sound could not be read: ${error.message}` }); }
+  }
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
   return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }

@@ -298,7 +298,7 @@ impl Mending {
             // Both from the same moment on: again when the sound stood still under the listener alone, and while the next opening
             // has to wait, because a side may come back by itself (1 of 37 did).
             listening = Listening { ours: counted, theirs: hears, heard_at: None, doubtful: listening.doubtful || stopped, ..listening };
-        } else if both.is_some_and(|(theirs, then)| theirs.lasting_ms > then.lasting_ms && theirs.clear_ms.saturating_sub(then.clear_ms) >= LASTS_MS) {
+        } else if both.is_some_and(|(theirs, then)| theirs.lasting_ms > then.lasting_ms) {
             listening.heard_at.get_or_insert(now);
         }
         self.state = State::Listening(listening);
@@ -656,7 +656,8 @@ mod tests {
             // So long a sound, so long nothing at all, and how loud.
             let (long, pause, level) = match shape {
                 "short sounds" => (8 + dice(8), 20 + dice(200), 0.3),
-                "one every 128 ms" => (16, 112, 0.3),
+                // Whole in one block of the one, and always across two of the other.
+                "one every 128 ms" => (12, 116, 0.3),
                 "clicks" => (1 + dice(3), 50 + dice(300), 0.5),
                 "words" => (80 + dice(500), 10 + dice(400), 0.1),
                 "one short word now and then" => (100 + dice(60), 1_500 + dice(2_000), 0.1),
@@ -680,9 +681,9 @@ mod tests {
                 // Their blocks never begin at the same frame, and the recording is ahead or behind by so many ms.
                 for step in [-250, -50, 50, 128, 250] {
                     let (ours, theirs) = (Counts::new(rate as u32), Counts::new(rate as u32));
-                    let bring = |counts: &Counts, from: i64, to: i64| {
+                    let bring = |counts: &Counts, from: i64, to: i64, behind: i64| {
                         for n in from.div_euclid(BLOCK as i64)..to.div_euclid(BLOCK as i64) {
-                            let block: Vec<f32> = (0..BLOCK as i64).map(|at| usize::try_from(n * BLOCK as i64 + at).ok().and_then(|at| sound.get(at)).copied().unwrap_or(0.0)).collect();
+                            let block: Vec<f32> = (0..BLOCK as i64).map(|at| usize::try_from(n * BLOCK as i64 + at - behind).ok().and_then(|at| sound.get(at)).copied().unwrap_or(0.0)).collect();
                             counts.block(None, 1, BLOCK, &block);
                         }
                     };
@@ -691,8 +692,8 @@ mod tests {
                     ours.stops.store(1, Ordering::Relaxed);
                     let behind = step * rate as i64 / 1000 + 217;
                     for look in 0..120_i64 {
-                        bring(&ours, look * tenth - behind, (look + 1) * tenth - behind);
-                        bring(&theirs, look * tenth, (look + 1) * tenth);
+                        bring(&ours, look * tenth, (look + 1) * tenth, behind);
+                        bring(&theirs, look * tenth, (look + 1) * tenth, 0);
                         // It listens all the time: a recording that was heard is asked again.
                         if matches!(mending.state, State::Whole) {
                             let now = after(t0, look as u64 * 100);
@@ -706,7 +707,7 @@ mod tests {
                     mending.listen(silent.so_far(), t0, t0);
                     let proven = (0..120_i64).any(|look| {
                         silent.block(None, 1, tenth as usize, &vec![0.0; tenth as usize]);
-                        bring(&theirs, look * tenth, (look + 1) * tenth);
+                        bring(&theirs, look * tenth, (look + 1) * tenth, 0);
                         mending.look(silent.so_far(), Some(theirs.so_far()), after(t0, look as u64 * 100)).is_some()
                     });
                     assert!(proven || !shape.contains("word"), "{shape} at {rate}, number {seed}");
@@ -726,6 +727,43 @@ mod tests {
             counts.so_far().lasting_ms
         };
         assert_eq!([lasts(&[9; 50]), lasts(&[10]), lasts(&[4, 30, 9])], [0, 106, 320], "a block is 10.7 ms");
+    }
+
+    #[test]
+    fn a_stream_that_has_not_brought_a_block_yet_is_not_broken() {
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        mending.listen(Counted::default(), t0, t0);
+        let mut look = |tenth: u64, first_ns| {
+            let theirs = Counted { first_ns: 1, brought_ms: tenth * 100, clear_ms: tenth * 100, lasting_ms: tenth * 100, ..Counted::default() };
+            mending.look(Counted { first_ns, ..Counted::default() }, Some(theirs), after(t0, tenth * 100)).is_some()
+        };
+        assert!((1..=100).all(|tenth| !look(tenth, 0)), "ten seconds");
+        assert!((101..=110).any(|tenth| look(tenth, 1)), "it runs, and is silent");
+    }
+
+    #[test]
+    fn what_was_heard_before_a_stop_or_in_the_stream_before_makes_no_side_whole() {
+        for opens in [false, true] {
+            let mut mac = Mac::new();
+            mac.step(Some(Whole), Speak);
+            while mac.mending.heard_ms < 200 {
+                mac.step(None, Speak);
+            }
+            if opens {
+                mac.mending.new_stream(true, after(mac.t0, mac.tenth * 100));
+                (mac.counted, mac.opening) = (Counted::default(), 2);
+            } else {
+                mac.step(Some(Whole), Speak);
+            }
+            // Heard for one more moment, and then no more.
+            let before = mac.mending.heard_ms;
+            while mac.mending.heard_ms == before {
+                mac.step(None, Speak);
+            }
+            mac.tap = Zeros;
+            mac.steps(60, Speak);
+            assert_eq!(mac.at().len(), 1, "opens: {opens}");
+        }
     }
 
     #[test]

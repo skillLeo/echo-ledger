@@ -1168,11 +1168,11 @@ mod tests {
         }
         // The devices changed and only the stop shows it: the new stream is on the new ones, and that is told.
         let (t0, mut host, mut s) = a_call();
-        looks(&mut s, &mut host, t0, 0..10, Tap::Whole);
+        looks(&mut s, &mut host, t0, 0..14, Tap::Whole);
         stop(&mut host);
-        looks(&mut s, &mut host, t0, 10..12, Tap::Zeros);
+        looks(&mut s, &mut host, t0, 14..22, Tap::Zeros);
         host.want.mic = Some("airpods".into());
-        assert_eq!(looks(&mut s, &mut host, t0, 12..21, Tap::Zeros), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
+        assert_eq!(looks(&mut s, &mut host, t0, 22..28, Tap::Zeros), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
         assert_eq!(host.quick, [false], "before the devices' own look, and with all the time a new device needs");
     }
 

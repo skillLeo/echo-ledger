@@ -186,7 +186,8 @@ pub fn made_up_recording() -> Option<Recorded> {
 /// number alone says nothing in a long call: `told` is how many lines the page was told of ([`HEARS`]), `missing` where those
 /// begin in the recording that should be drawn and are not (null: the page does not say which line is which), and `twice` how
 /// many are drawn once more. React keeps a line's id beside what it draws of it. `times` are where the newest ones begin and
-/// end, and `at` how old the call was at the newest message. verdict.test.mjs and pageSays.test.tsx try it.
+/// end, and `at` how old the call was at the newest message. It looks once a second, so it goes through the lines once and no
+/// more: else it holds the page of a long call up itself. verdict.test.mjs and pageSays.test.tsx try it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
   const idOf = (line) => {
@@ -195,11 +196,12 @@ const PAGE: &str = r#"JSON.stringify((() => {
   };
   const drawn = [...document.querySelectorAll(".mdw-line")].map(idOf);
   const told = Object.entries(window.smokeHeard?.times ?? {}).map(([id, [start, end]]) => ({ id, side: id.split("-")[0], start, end })).sort((a, b) => a.start - b.start);
-  const from = (side) => told.find((line) => line.side === side && drawn.includes(line.id))?.start ?? 0;
-  const lost = told.filter((line) => line.start >= from(line.side) && !drawn.includes(line.id));
+  const [stands, from] = [new Set(drawn), {}];
+  for (const { id, side, start } of told) if (stands.has(id)) from[side] ??= start;
+  const lost = told.filter((line) => line.start >= (from[line.side] ?? 0) && !stands.has(line.id));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
-    told: told.length, missing: drawn.includes(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - new Set(drawn).size,
+    told: told.length, missing: stands.has(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - stands.size,
     times: told.slice(-20).map(({ start, end }) => [start, end]), at: window.smokeHeard?.at ?? null,
     lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,

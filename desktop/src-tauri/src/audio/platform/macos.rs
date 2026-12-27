@@ -1598,8 +1598,8 @@ mod tests {
                 from += part[from..].find(step).unwrap_or_else(|| panic!("{step}, in its place")) + step.len();
             }
         };
-        in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
-        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);"]);
+        in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let counts = counts_on(crate::mac_check::native::version().0, device_rate);", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
+        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
         in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
         in_order(part("impl MacBackend {"), &["host.open_on(&route, false)", "supervisor.look(&mut host, Instant::now())"]);
     }

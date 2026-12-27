@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -423,6 +423,27 @@ test("held: the minute that stood still may be missing, and nothing else", () =>
   assert.equal(said({ grew: [60, 10, 50, 60], long: 250 }).result, "FAILED", "it is longer than it recorded");
   assert.equal(said({ grew: [40, 10, 50, 60], long: 180 }).result, "FAILED", "the first minute was no part of it");
   assert.equal(heldStill("The app stopped during minute 3."), false);
+});
+
+/** Four minutes with a voice that speaks for 2 s and pauses for 1, and from second 70 to 130 what `held` says. */
+const minuteOf = (held, level = 3_000) => Int16Array.from({ length: 240 * 16_000 }, (_, at) => {
+  const second = at / 16_000;
+  const speaks = second >= 70 && second < 130 ? held(second) : true;
+  return speaks && second % 3 < 2 ? level * Math.sin(at / 6) : 0;
+});
+
+test("held: it says whether the sound of that minute is in the file, and what the app said of it", () => {
+  const says = (mic, system, log = []) => heldSound({ mic, system }, { from: 70 * 16_000, seconds: 60 }, log);
+  const [whole, lost, half] = [minuteOf(() => true), minuteOf(() => false), minuteOf((second) => second < 100)];
+  assert.equal(says(lost, lost), "of the 57 s in the middle of it the file has 0 s of the microphone's sound and 0 s of the computer's (as long before: 38 s and 38 s): that minute is lost, silence stands in its place, and the app's log says nothing of it");
+  assert.match(says(whole, whole), /has 38 s of the microphone's sound and 38 s of the computer's \(as long before: 38 s and 38 s\): it is all there$/);
+  assert.match(says(half, half), /: a part of it is lost, silence stands in its place, and/);
+  assert.match(says(whole, lost), /: a part of it is lost/, "one side alone is not the whole minute");
+  assert.match(says(lost, lost, ["the recording stood still for 60 s"]), /, and the app's log says: the recording stood still for 60 s$/);
+  // The app had written the last moment before, and what waited in the device's own buffer comes behind it.
+  assert.match(says(minuteOf((second) => second < 71), minuteOf((second) => second > 129)), /has 0 s of .* and 0 s of .*: that minute is lost/);
+  const quiet = minuteOf(() => true, 20);
+  assert.match(says(quiet, whole), /^whether the sound of that minute is in the file was not measured: before it the microphone's side has only 0 s/);
 });
 
 test("call: what was not done or not looked at is not a pass", () => {
