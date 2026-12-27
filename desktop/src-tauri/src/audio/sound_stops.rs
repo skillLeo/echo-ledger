@@ -1,0 +1,1086 @@
+//! When a Mac's sound has to be opened anew because the system's sound stood still for a moment.
+//!
+//! Measured on macOS 26.7 on 27 December 2026 (scripts/madad-real-window/tap-mac.swift): once the system's sound service
+//! had stood still, the tap in a running device gave nothing but zeros, or a piece of each block, from then on: 34 of 36
+//! times. The microphone in the same device went on whole. Starting the same device again healed none of them, a new
+//! tap and device all of them. The shortest jump that broke one was 25 ms. On macOS 15 (36 stops) and on macOS 27 (5 in a real
+//! recording) none broke anything, so nothing is done there.
+//!
+//! The sign is the device's own count of frames: it jumps over a stop. After such a jump, and in a new stream, where a stop is
+//! nowhere to be seen, the other side is watched. Zeros may also be a person who says nothing, and a short click is a piece of a
+//! block too. So a listener opens beside the recording: a second tap in a device of its own, without a microphone, whose sound
+//! nobody keeps. Only when it hears what the recording does not, the stream closes and opens anew, as it does when a device
+//! changes (`devices::Supervisor::mend`). A listener that does not answer says nothing: then the recording is never touched.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use super::health::{DIGITAL_SILENCE, HEARD_LEVEL, rms};
+
+/// A jump this long or longer counts as a stop, when it is more than the one block that a busy computer misses. Two blocks of 512
+/// frames at 48 kHz are 21 ms: four of four such jumps broke nothing.
+const STOP_MS: u64 = 23;
+/// One computer that struggles stops several times: the watching begins when the last stop is this old.
+const SETTLED_AFTER: Duration = Duration::from_millis(100);
+/// So much clear sound tells that the recording hears the other side now, and so much in all that it is whole.
+const HEARD_MS: u64 = 30;
+const WHOLE_MS: u64 = 300;
+/// So much sound without it, and the listener is asked.
+const WATCHED_MS: u64 = 200;
+/// So much clear sound in one piece in the listener (a shorter one may lie across the recording's blocks and look broken there),
+/// and still none in the recording so long after it: the two devices are not in step.
+const LASTS_MS: u64 = 100;
+const SURE_FOR: Duration = Duration::from_millis(400);
+/// The same for a stream that opened in the usual way, until it is heard once: its device begins with the first sound and may
+/// need a while for it, a headset above all.
+const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
+/// A jump before a listener answers, or so soon after that, may come from its opening (1 of 80 new devices had one).
+const OWN_BEGINNING: Duration = Duration::from_secs(1);
+/// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
+/// microphone a moment. The same for one listener after the other, from the second time on when it brought nothing.
+const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
+
+/// Whether a stop breaks a tap on this macOS: only on 26. There was never a macOS 16: 26 calls itself that before programs
+/// built with an older kit of Apple's.
+pub fn breaks_taps(major: u32) -> bool {
+    matches!(major, 16 | 26)
+}
+
+/// What one stream went through and brought. Only its sound block writes here: no lock, no wait.
+#[derive(Debug)]
+pub struct Counts {
+    rate: u32,
+    /// Where the device's count of frames should go on, as the bits of an `f64`; not a number while it is not known.
+    next: AtomicU64,
+    stops: AtomicU64,
+    stop_ms: AtomicU64,
+    frames: AtomicU64,
+    clear: AtomicU64,
+    /// The clear blocks in a row up to now, and those of all rows that were long enough.
+    row: AtomicU64,
+    lasting: AtomicU64,
+    in_pieces: AtomicU64,
+    first_ns: AtomicU64,
+    last_ns: AtomicU64,
+}
+
+/// [`Counts`] at one moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    pub stops: u64,
+    /// How long the last stop was.
+    pub stop_ms: u64,
+    /// How much sound the stream brought, silent or not.
+    pub brought_ms: u64,
+    /// The other side's blocks that are loud enough to be somebody, without and with a silent stretch inside.
+    pub clear_ms: u64,
+    pub in_pieces_ms: u64,
+    /// The clear ones that came in one piece of a tenth of a second or more.
+    pub lasting_ms: u64,
+    /// When the first and the last block came, by the system's clock; 0 before the first one.
+    pub first_ns: u64,
+    pub last_ns: u64,
+}
+
+impl Counts {
+    pub fn new(rate: u32) -> Self {
+        let zero = || AtomicU64::new(0);
+        Self { rate: rate.max(1), next: AtomicU64::new(f64::NAN.to_bits()), stops: zero(), stop_ms: zero(), frames: zero(), clear: zero(), row: zero(), lasting: zero(), in_pieces: zero(), first_ns: zero(), last_ns: zero() }
+    }
+
+    /// One block: the number of its first frame (`mSampleTime`, `None` when the system gave none), its moment, how many frames it
+    /// has, and the other side.
+    pub fn block(&self, sample: Option<f64>, ts_ns: u64, frames: usize, other: &[f32]) {
+        let expected = f64::from_bits(self.next.load(Ordering::Relaxed));
+        let sample = sample.filter(|_| frames > 0).unwrap_or(f64::NAN);
+        self.next.store((sample + frames as f64).to_bits(), Ordering::Relaxed);
+        // Not a number on either side gives 0 here.
+        let jump = (sample - expected).abs();
+        let ms = (jump * 1000.0 / f64::from(self.rate)) as u64;
+        if ms >= STOP_MS && jump > frames as f64 {
+            self.stop_ms.store(ms, Ordering::Relaxed);
+            // Who sees the new count sees the new length too.
+            self.stops.fetch_add(1, Ordering::Release);
+        }
+        let (mut silent, mut stretch) = (0, 0);
+        for sample in other {
+            silent = if sample.abs() > DIGITAL_SILENCE { 0 } else { silent + 1 };
+            stretch = stretch.max(silent);
+        }
+        let is_loud = rms(other) >= HEARD_LEVEL;
+        // A millisecond of nothing but zeros: a wave has one zero at a time.
+        let is_clear = is_loud && stretch < self.rate as usize / 1000;
+        if is_loud {
+            let count = if is_clear { &self.clear } else { &self.in_pieces };
+            count.fetch_add(other.len() as u64, Ordering::Relaxed);
+        }
+        let (before, lasts) = (self.row.load(Ordering::Relaxed), LASTS_MS * u64::from(self.rate) / 1000);
+        let row = if is_clear { before + other.len() as u64 } else { 0 };
+        self.row.store(row, Ordering::Relaxed);
+        if row >= lasts {
+            self.lasting.fetch_add(if before >= lasts { other.len() as u64 } else { row }, Ordering::Relaxed);
+        }
+        self.frames.fetch_add(frames as u64, Ordering::Relaxed);
+        let _ = self.first_ns.compare_exchange(0, ts_ns, Ordering::Relaxed, Ordering::Relaxed);
+        self.last_ns.store(ts_ns, Ordering::Relaxed);
+    }
+
+    pub fn so_far(&self) -> Counted {
+        let of = |count: &AtomicU64| count.load(Ordering::Relaxed);
+        let ms = |frames: &AtomicU64| of(frames) * 1000 / u64::from(self.rate);
+        let stops = self.stops.load(Ordering::Acquire);
+        Counted {
+            stops,
+            stop_ms: of(&self.stop_ms),
+            brought_ms: ms(&self.frames),
+            clear_ms: ms(&self.clear),
+            in_pieces_ms: ms(&self.in_pieces),
+            lasting_ms: ms(&self.lasting),
+            first_ns: of(&self.first_ns),
+            last_ns: of(&self.last_ns),
+        }
+    }
+}
+
+/// The listener hears the other side and the recording does not: how it came there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Broken {
+    pub in_pieces: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+enum State {
+    /// Nothing stood still, or the other side was heard whole since.
+    #[default]
+    Whole,
+    /// The recording's own sound from `begins` on.
+    Watching { begins: Instant, from: Option<Counted> },
+    Listening(Listening),
+}
+
+/// The recording and the listener, compared.
+#[derive(Clone, Copy, Debug)]
+struct Listening {
+    /// When this listener was asked for, and when it answered.
+    opened: Instant,
+    answered: Option<Instant>,
+    /// The recording has brought nothing clear from here on.
+    silent_from: Instant,
+    /// What both had counted when the comparing began; the listener's once it hears.
+    ours: Counted,
+    theirs: Option<Counted>,
+    /// Since when it hears what the recording does not.
+    heard_at: Option<Instant>,
+    /// The sound stood still since it was asked for: it may be broken itself.
+    doubtful: bool,
+}
+
+/// Decides when the stream is opened anew.
+#[derive(Debug, Default)]
+pub struct Mending {
+    /// The open stream's stops that were seen, and how long the last one was that no opening has answered.
+    stops: u64,
+    stop_ms: u64,
+    state: State,
+    /// Which listener is wanted: each new one has the next number.
+    listener: u64,
+    /// Listeners since the last stop.
+    listeners: usize,
+    opened_at: Option<Instant>,
+    /// The open stream opened in the usual way and was not heard yet.
+    is_new: bool,
+    /// How much of the other side was heard since the last stop or opening.
+    heard_ms: u64,
+    /// Openings that did not help, since the last stop that begins anew.
+    in_vain: usize,
+    /// The other side was not heard whole since the last opening, and a stop came in between already.
+    unheard: bool,
+    stopped_again: bool,
+    /// For the log, until the new stream brings its first block: why it opened, and the old one's last block.
+    why: Option<(String, u64)>,
+    /// And how far the two devices were out of step, when both heard the other side.
+    step: Option<String>,
+}
+
+impl Mending {
+    /// The number of the listener that has to be open now; none: there must be none.
+    pub fn listener(&self) -> Option<u64> {
+        matches!(self.state, State::Listening(_)).then_some(self.listener)
+    }
+
+    /// One look at the open stream and at what the listener counted (none: it does not answer), about ten times a second. An
+    /// answer: the stream has to be opened anew now.
+    pub fn look(&mut self, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
+        if counted.stops != self.stops {
+            self.stood_still(counted, now);
+        }
+        match self.state {
+            State::Whole => None,
+            State::Watching { .. } => {
+                self.watch(counted, now);
+                None
+            }
+            State::Listening(listening) => self.compare(listening, counted, beside, now),
+        }
+    }
+
+    fn stood_still(&mut self, counted: Counted, now: Instant) {
+        (self.stops, self.stop_ms) = (counted.stops, counted.stop_ms);
+        // A stop begins anew. But when the next one always comes before the other side is heard, openings only cost our user.
+        if !(self.unheard && self.stopped_again) {
+            self.in_vain = 0;
+        }
+        (self.stopped_again, self.heard_ms) = (self.unheard, 0);
+        match &mut self.state {
+            // The same for the listener: it stays, and what was counted before the jump is forgotten.
+            State::Listening(listening) if listening.answered.is_none_or(|at| now.saturating_duration_since(at) < OWN_BEGINNING) => {
+                *listening = Listening { ours: counted, theirs: None, heard_at: None, doubtful: true, ..*listening };
+            }
+            state => {
+                *state = State::Watching { begins: now + SETTLED_AFTER, from: None };
+                self.listeners = 0;
+            }
+        }
+    }
+
+    fn watch(&mut self, counted: Counted, now: Instant) {
+        let State::Watching { begins, from } = &mut self.state else { return };
+        if now < *begins {
+            return;
+        }
+        let then = *from.get_or_insert(counted);
+        let watched = counted.brought_ms.saturating_sub(then.brought_ms) >= WATCHED_MS;
+        let clear = counted.clear_ms.saturating_sub(then.clear_ms);
+        if clear >= HEARD_MS {
+            *from = Some(counted);
+            self.is_heard(clear);
+        } else if watched || counted.in_pieces_ms.saturating_sub(then.in_pieces_ms) >= HEARD_MS {
+            self.listen(counted, now.checked_sub(Duration::from_millis(WATCHED_MS)).unwrap_or(now), now);
+        }
+    }
+
+    fn listen(&mut self, ours: Counted, silent_from: Instant, now: Instant) {
+        self.listener += 1;
+        self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, doubtful: false });
+    }
+
+    /// The recording brought so much clear sound since the last look at it. It is whole when that went on for a while.
+    fn is_heard(&mut self, clear: u64) {
+        self.heard_ms += clear;
+        if self.heard_ms < WHOLE_MS {
+            return;
+        }
+        (self.state, self.listeners, self.in_vain) = (State::Whole, 0, 0);
+        (self.unheard, self.stopped_again, self.is_new, self.stop_ms) = (false, false, false, 0);
+    }
+
+    fn compare(&mut self, mut listening: Listening, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
+        let since = |at: Instant| now.saturating_duration_since(at);
+        let hears = beside.filter(|theirs| theirs.first_ns > 0);
+        let ours = counted.clear_ms.saturating_sub(listening.ours.clear_ms);
+        if ours >= HEARD_MS {
+            if let Some((theirs, then)) = hears.zip(listening.theirs).filter(|_| self.heard_ms == 0) {
+                self.step = Some(format!("listener {}: the recording hears the other side too, {ours} ms of it, and the listener {} ms", self.listener, theirs.clear_ms.saturating_sub(then.clear_ms)));
+            }
+            // From here on anew, on both.
+            self.state = State::Listening(Listening { ours: counted, theirs: hears, silent_from: now, heard_at: None, ..listening });
+            self.is_heard(ours);
+            return None;
+        }
+        let in_pieces = counted.in_pieces_ms > listening.ours.in_pieces_ms;
+        listening.answered = listening.answered.or(hears.map(|_| now));
+        let both = hears.zip(listening.theirs);
+        let stopped = both.is_some_and(|(theirs, then)| theirs.stops != then.stops);
+        // A stream that has not brought one block yet is not broken: the devices' own watch looks after it.
+        let too_early = counted.first_ns == 0 || self.opened_at.is_some_and(|at| since(at) < APART[self.in_vain.min(2)]);
+        // The listener may be the later one: what it hears now may be what the recording had a moment ago.
+        if stopped || too_early || both.is_none() || since(listening.silent_from) < SURE_FOR {
+            // Both from the same moment on: again when the sound stood still under the listener alone, and while the next opening
+            // has to wait, because a side may come back by itself (1 of 37 did).
+            listening = Listening { ours: counted, theirs: hears, heard_at: None, doubtful: listening.doubtful || stopped, ..listening };
+        } else if both.is_some_and(|(theirs, then)| theirs.lasting_ms > then.lasting_ms) {
+            listening.heard_at.get_or_insert(now);
+        }
+        self.state = State::Listening(listening);
+        if let Some(at) = listening.heard_at {
+            return (since(at) >= if self.is_new { SURE_OF_A_NEW_ONE } else { SURE_FOR }).then_some(Broken { in_pieces });
+        }
+        // One that brings nothing, or stood still itself, makes room for another one. The recording goes on as it is.
+        let has_had = since(listening.answered.unwrap_or(listening.opened));
+        if (hears.is_none() || listening.doubtful) && has_had >= APART[(self.listeners + usize::from(hears.is_none())).min(2)] {
+            self.listeners += 1;
+            self.listen(counted, listening.silent_from, now);
+        }
+        None
+    }
+
+    /// The stream closes now to open anew; `old` is what it had counted.
+    pub fn opens_anew(&mut self, broken: Broken, old: Counted) {
+        let stood = match (std::mem::take(&mut self.stop_ms), self.in_vain) {
+            (0, 0) => "in a new stream".into(),
+            (0, _) => "the last opening had not helped".into(),
+            (ms, _) => format!("the system's sound had stood still for {ms} ms"),
+        };
+        let came = if broken.in_pieces { "in pieces" } else { "as nothing but silence" };
+        self.why = Some((format!("{stood}, the other side came {came}, and a second tap heard it: opened anew"), old.last_ns));
+        self.in_vain += 1;
+        self.unheard = true;
+    }
+
+    /// A new stream is open since `now`, whatever for; `quickly`: it does not wait for the first sound. What was learnt about the
+    /// openings before it stays.
+    pub fn new_stream(&mut self, quickly: bool, now: Instant) {
+        (self.stops, self.stop_ms, self.heard_ms, self.is_new) = (0, 0, 0, !quickly);
+        self.opened_at = Some(now);
+        self.state = State::Watching { begins: now, from: None };
+    }
+
+    /// One line for the log for each opening of ours, once the new stream brings something, and for each listener that heard the
+    /// same as the recording.
+    pub fn log_line(&mut self, counted: Counted) -> Option<String> {
+        if let Some(step) = self.step.take() {
+            return Some(step);
+        }
+        let (why, last_ns) = self.why.take_if(|_| counted.first_ns > 0)?;
+        let gap = if last_ns > 0 { format!(", nothing was recorded for {} ms", counted.first_ns.saturating_sub(last_ns) / 1_000_000) } else { String::new() };
+        Some(format!("{why}{gap}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCK: usize = 512;
+    const RATE: u32 = 48_000;
+
+    fn after(t0: Instant, ms: u64) -> Instant {
+        t0 + Duration::from_millis(ms)
+    }
+
+    /// Blocks with these jumps between them; both sides are silent.
+    fn after_jumps(jumps: &[f64]) -> Counted {
+        let (counts, mut sample) = (Counts::new(RATE), 1_000.0);
+        for jump in jumps.iter().chain([&0.0]) {
+            counts.block(Some(sample), 1, BLOCK, &[0.0; BLOCK]);
+            sample += BLOCK as f64 + jump;
+        }
+        counts.so_far()
+    }
+
+    #[test]
+    fn a_jump_of_23_ms_that_is_more_than_one_block_is_a_stop() {
+        assert_eq!(after_jumps(&[0.0, 0.0, 0.0]).stops, 0, "one block after the other");
+        assert_eq!(after_jumps(&[0.0, 512.0, 1_024.0, 1_100.0]).stops, 0, "one block late, two blocks, and 22 ms");
+        let counted = after_jumps(&[0.0, 1_104.0, 0.0, 1_204.0, 0.0, 3_292.0, 0.0]);
+        assert_eq!((counted.stops, counted.stop_ms), (3, 68), "23 ms; the shortest and the first that broke a tap");
+        assert_eq!(after_jumps(&[3_292.0, 0.0, 1_204.0]).stop_ms, 25, "the last one, not the longest");
+        assert_eq!(after_jumps(&[-48_000.0]).stops, 1, "a count that begins again is one too");
+        // A headset in a call: one missed block is 21 ms at 24 kHz and 32 ms at 16 kHz.
+        for (rate, jump, stops) in [(24_000, 512.0, 0), (24_000, 1_024.0, 1), (16_000, 512.0, 0), (16_000, 1_024.0, 1)] {
+            let counts = Counts::new(rate);
+            [0.0, 512.0 + jump].iter().for_each(|&sample| counts.block(Some(sample), 1, BLOCK, &[0.0; BLOCK]));
+            assert_eq!(counts.so_far().stops, stops, "{jump} frames at {rate}");
+        }
+    }
+
+    #[test]
+    fn a_block_without_a_number_or_without_sound_is_no_stop() {
+        let counts = Counts::new(RATE);
+        for (sample, frames) in [(Some(0.0), BLOCK), (None, BLOCK), (Some(90_000.0), BLOCK), (Some(90_512.0), 0), (Some(200_000.0), BLOCK), (Some(200_512.0), BLOCK)] {
+            counts.block(sample, 1, frames, &[]);
+        }
+        assert_eq!(counts.so_far().stops, 0, "nothing is known about the block before");
+        Counts::new(0).block(Some(0.0), 1, 4, &[0.1; 4]); // a device that goes away may answer with a rate of 0
+    }
+
+    #[test]
+    fn only_macos_26_breaks_a_tap_by_either_of_its_numbers() {
+        assert_eq!([0, 14, 15, 16, 17, 26, 27, 28].map(breaks_taps), [false, false, false, true, false, true, false, false]);
+    }
+
+    /// A tone in the frames `from..to` of a block, zeros in the rest.
+    fn tone(from: usize, to: usize) -> Vec<f32> {
+        (0..BLOCK).map(|n| if (from..to).contains(&n) { 0.3 * (n as f32 * 0.0576).sin() } else { 0.0 }).collect()
+    }
+
+    /// 300 such blocks of the other side at 16 kHz, where each is 32 ms: how many are clear, and how many in pieces.
+    fn blocks(other: &[f32]) -> (u64, u64) {
+        let counts = Counts::new(16_000);
+        (0..300).for_each(|_| counts.block(None, 1, other.len(), other));
+        (counts.so_far().clear_ms / 32, counts.so_far().in_pieces_ms / 32)
+    }
+
+    #[test]
+    fn a_silent_stretch_inside_a_loud_block_is_what_tells() {
+        assert_eq!(blocks(&tone(0, BLOCK)), (300, 0), "its zeros come one at a time");
+        assert_eq!([blocks(&tone(0, 299)), blocks(&tone(12, 112))], [(0, 300); 2], "the two shapes that were measured");
+        assert_eq!([blocks(&tone(0, BLOCK - 15)), blocks(&tone(0, BLOCK - 16))], [(300, 0), (0, 300)], "a millisecond at this rate");
+        assert_eq!([blocks(&[0.0; BLOCK]), blocks(&[f32::NAN; BLOCK]), blocks(&[])], [(0, 0); 3]);
+        // The last steps of 16 bits have many milliseconds of zeros, and are no sign of anything.
+        let quiet: Vec<f32> = (0..BLOCK).map(|n| if n % 40 == 0 { 3.0 / 32_768.0 } else { 0.0 }).collect();
+        assert_eq!(blocks(&quiet), (0, 0));
+        assert_eq!(blocks(&tone(0, BLOCK).iter().map(|s| s * 0.012).collect::<Vec<_>>()), (300, 0), "a quiet voice, -52 dB");
+    }
+
+    #[test]
+    fn a_stream_says_how_much_it_brought_with_or_without_the_other_side() {
+        for other in [BLOCK, 0] {
+            let counts = Counts::new(RATE);
+            (0..75).for_each(|_| counts.block(None, 1, BLOCK, &vec![0.0; other]));
+            assert_eq!(counts.so_far().brought_ms, 800);
+        }
+    }
+
+    #[test]
+    fn the_first_and_the_last_block_are_known_by_their_moment() {
+        let counts = Counts::new(RATE);
+        assert_eq!((counts.so_far().first_ns, counts.so_far().last_ns), (0, 0));
+        (5..9).for_each(|ts| counts.block(None, ts, 0, &[]));
+        assert_eq!((counts.so_far().first_ns, counts.so_far().last_ns), (5, 8));
+    }
+
+    /// What a tap does with the sound: it gives it whole, zeros, or a piece of each block.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Tap {
+        Whole,
+        Zeros,
+        Pieces,
+    }
+
+    /// What the other person's side plays.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum They {
+        Speak,
+        AreQuiet,
+        /// Sounds of a few milliseconds: a piece of a block each, in a healthy tap too.
+        Click,
+    }
+    use {Tap::*, They::*};
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Listens {
+        Well,
+        /// It answers after so many steps.
+        After(u64),
+        /// It cannot open, or its opening hangs.
+        NeverAnswers,
+        /// It is open and never brings a block.
+        IsMute,
+    }
+
+    /// A pretend Mac in steps of a tenth of a second. Closing and opening takes two of them, a listener is there after two.
+    struct Mac {
+        mending: Mending,
+        t0: Instant,
+        tenth: u64,
+        tap: Tap,
+        counted: Counted,
+        /// Steps until the new stream brings something.
+        opening: u64,
+        listens: Listens,
+        /// The listener that is open: its number, its age, its own tap.
+        beside: Option<(u64, u64, Tap, Counted)>,
+        listeners: u64,
+        opened: Vec<(u64, Broken)>,
+        /// Tenths in which the microphone was not recorded, and in which they spoke and were not.
+        lost: [u64; 2],
+    }
+
+    impl Mac {
+        fn new() -> Self {
+            Self { mending: Mending::default(), t0: Instant::now(), tenth: 0, tap: Whole, counted: Counted::default(), opening: 0, listens: Listens::Well, beside: None, listeners: 0, opened: Vec::new(), lost: [0, 0] }
+        }
+
+        fn brings(counted: &mut Counted, tap: Tap, they: They) {
+            counted.brought_ms += 100;
+            counted.first_ns = counted.first_ns.max(1);
+            match (tap, they) {
+                (Zeros, _) | (_, AreQuiet) => {}
+                (Whole, Speak) => (counted.clear_ms, counted.lasting_ms) = (counted.clear_ms + 100, counted.lasting_ms + 100),
+                (Pieces, Speak) => counted.in_pieces_ms += 100,
+                (Whole | Pieces, Click) => counted.in_pieces_ms += 20,
+            }
+        }
+
+        /// One tenth. `stop`: the sound stands still, and this is what it does to the taps that are open.
+        fn step(&mut self, stop: Option<Tap>, they: They) {
+            self.tenth += 1;
+            let now = after(self.t0, self.tenth * 100);
+            if self.opening > 0 {
+                self.opening -= 1;
+                self.lost = [self.lost[0] + 1, self.lost[1] + u64::from(they == Speak)];
+                self.tap = stop.unwrap_or(self.tap);
+                return;
+            }
+            if let Some(tap) = stop {
+                self.tap = tap;
+                (self.counted.stops, self.counted.stop_ms) = (self.counted.stops + 1, 400);
+                if let Some((.., own, counted)) = &mut self.beside {
+                    (*own, counted.stops) = (tap, counted.stops + 1);
+                }
+            }
+            Self::brings(&mut self.counted, self.tap, they);
+            self.lost[1] += u64::from(they == Speak && self.tap != Whole);
+            let wanted = self.mending.listener();
+            if self.beside.map(|(number, ..)| number) != wanted {
+                self.beside = wanted.map(|number| (number, 0, Whole, Counted::default()));
+                self.listeners += u64::from(wanted.is_some());
+            }
+            let needs = match self.listens {
+                Listens::Well => 2,
+                Listens::After(steps) => steps,
+                Listens::NeverAnswers | Listens::IsMute => u64::MAX,
+            };
+            let beside = self.beside.as_mut().and_then(|(_, age, tap, counted)| {
+                if *age >= needs {
+                    Self::brings(counted, *tap, they);
+                }
+                *age += 1;
+                (*age > needs || self.listens == Listens::IsMute).then_some(*counted)
+            });
+            if let Some(broken) = self.mending.look(self.counted, beside, now) {
+                self.opened.push((self.tenth, broken));
+                self.mending.opens_anew(broken, self.counted);
+                self.mending.new_stream(true, now);
+                (self.counted, self.tap, self.opening) = (Counted::default(), Whole, 2);
+            }
+        }
+
+        fn steps(&mut self, tenths: u64, they: They) -> &mut Self {
+            (0..tenths).for_each(|_| self.step(None, they));
+            self
+        }
+
+        /// The tenths in which it was opened anew.
+        fn at(&self) -> Vec<u64> {
+            self.opened.iter().map(|(tenth, _)| *tenth).collect()
+        }
+    }
+
+    #[test]
+    fn without_a_stop_nobody_listens_and_nothing_is_done() {
+        let mut mac = Mac::new();
+        mac.steps(600, Speak).steps(36_000, AreQuiet).steps(600, Click);
+        assert_eq!((mac.opened, mac.listeners), (vec![], 0));
+    }
+
+    #[test]
+    fn a_healthy_recording_is_never_cut_whatever_the_other_side_does() {
+        for they in [Speak, AreQuiet, Click] {
+            for every in [600, 50, 20, 7, 3] {
+                let mut mac = Mac::new();
+                for tenth in 0..6_000 {
+                    // They speak in the end.
+                    mac.step((tenth % every == 0).then_some(Whole), if tenth > 5_000 { Speak } else { they });
+                }
+                assert_eq!((mac.opened, mac.lost), (vec![], [0, 0]), "{they:?}, a stop every {every} tenths");
+            }
+        }
+    }
+
+    #[test]
+    fn who_is_heard_whole_after_a_stop_needs_no_listener() {
+        let mut mac = Mac::new();
+        mac.step(Some(Whole), Speak);
+        mac.steps(3_000, Speak).steps(3_000, AreQuiet);
+        assert_eq!(mac.listeners, 0);
+    }
+
+    #[test]
+    fn a_broken_side_is_opened_anew_as_soon_as_the_listener_hears_what_it_does_not() {
+        for (tap, in_pieces) in [(Zeros, false), (Pieces, true)] {
+            let mut mac = Mac::new();
+            mac.step(Some(tap), Speak);
+            mac.steps(3_000, Speak);
+            let tenth = if in_pieces { 11 } else { 12 };
+            assert_eq!(mac.opened, [(tenth, Broken { in_pieces })]);
+            assert_eq!((mac.lost, mac.listeners, mac.mending.listener()), ([2, tenth + 2], 1, None), "1.4 s of theirs, and the listener is gone");
+        }
+    }
+
+    #[test]
+    fn a_broken_side_costs_a_person_who_was_quiet_for_an_hour_seven_tenths_of_a_second() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), AreQuiet);
+        mac.steps(36_000, AreQuiet);
+        assert_eq!((mac.at(), mac.listeners), (vec![], 1), "one listener for all of it");
+        let quiet = mac.tenth;
+        mac.steps(3_000, Speak);
+        assert_eq!((mac.at(), mac.lost), (vec![quiet + 5], [2, 7]));
+    }
+
+    #[test]
+    fn a_quiet_person_ends_the_listening_with_their_next_words_when_nothing_was_broken() {
+        let mut mac = Mac::new();
+        mac.step(Some(Whole), AreQuiet);
+        mac.steps(50, AreQuiet);
+        assert!(mac.mending.listener().is_some());
+        mac.steps(2, Speak).steps(100, AreQuiet);
+        assert!(mac.mending.listener().is_some(), "a side that was heard for a moment only is listened to a little longer");
+        mac.steps(1, Speak).steps(3_000, AreQuiet);
+        assert_eq!((mac.opened, mac.listeners, mac.mending.listener()), (vec![], 1, None));
+    }
+
+    #[test]
+    fn the_two_devices_are_never_in_step_and_that_is_no_sign() {
+        // Both are quiet, then the recording's sound comes so many tenths after the listener's.
+        for (later, opened) in [(0, 0), (2, 0), (4, 0), (6, 1)] {
+            let (mut mending, t0, mut opens) = (Mending::default(), Instant::now(), 0);
+            for tenth in 0..40_u64 {
+                let of = |from: u64| {
+                    let clear_ms = tenth.saturating_sub(from) * 100;
+                    Counted { stops: 1, brought_ms: tenth * 100, clear_ms, lasting_ms: clear_ms, first_ns: 1, ..Counted::default() }
+                };
+                opens += u64::from(opens == 0 && mending.look(of(20 + later), Some(of(20)), after(t0, tenth * 100)).is_some());
+            }
+            assert_eq!(opens, opened, "{later} tenths");
+            if opened == 0 {
+                assert_eq!(mending.listener(), None, "heard on both");
+                let step = mending.log_line(Counted::default()).unwrap();
+                assert_eq!(step, format!("listener 1: the recording hears the other side too, 100 ms of it, and the listener {} ms", 100 + later * 100));
+            }
+        }
+    }
+
+    /// Twelve seconds of sound at this rate, the same each time, in the shapes that a healthy recording could be taken for broken by.
+    fn sound(shape: &str, rate: usize, seed: u64) -> Vec<f32> {
+        let mut seed = seed;
+        let mut dice = |sides: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % sides
+        };
+        let ms = rate / 1000;
+        let mut all = Vec::with_capacity(rate * 15);
+        while all.len() < rate * 12 {
+            // So long a sound, so long nothing at all, and how loud.
+            let (long, pause, level) = match shape {
+                "short sounds" => (8 + dice(8), 20 + dice(200), 0.3),
+                // Whole in one block of the one, and always across two of the other.
+                "one every 128 ms" => (12, 116, 0.3),
+                "clicks" => (1 + dice(3), 50 + dice(300), 0.5),
+                "words" => (80 + dice(500), 10 + dice(400), 0.1),
+                "one short word now and then" => (100 + dice(60), 1_500 + dice(2_000), 0.1),
+                "noise at the level of nothing" => (1_000, 0, 0.0027),
+                other => panic!("{other}"),
+            };
+            for n in 0..long as usize * ms {
+                all.push(if shape.starts_with("noise") { level * (dice(2_001) as f32 / 1_000.0 - 1.0) * 1.2 } else { level * (n as f32 * 1_380.0 / rate as f32).sin().max(-0.9) + level * 0.01 });
+            }
+            all.resize(all.len() + pause as usize * ms, 0.0);
+        }
+        all
+    }
+
+    #[test]
+    fn no_sound_that_both_devices_bring_is_taken_for_a_broken_recording() {
+        let shapes = ["short sounds", "one every 128 ms", "clicks", "words", "one short word now and then", "noise at the level of nothing"];
+        for (shape, rate) in shapes.iter().flat_map(|shape| [(shape, 48_000), (shape, 16_000)]) {
+            for seed in 1..=2 {
+                let sound = sound(shape, rate, seed);
+                // Their blocks never begin at the same frame, and the recording is ahead or behind by so many ms.
+                for step in [-250, -50, 50, 128, 250] {
+                    let (ours, theirs) = (Counts::new(rate as u32), Counts::new(rate as u32));
+                    let bring = |counts: &Counts, from: i64, to: i64, behind: i64| {
+                        for n in from.div_euclid(BLOCK as i64)..to.div_euclid(BLOCK as i64) {
+                            let block: Vec<f32> = (0..BLOCK as i64).map(|at| usize::try_from(n * BLOCK as i64 + at - behind).ok().and_then(|at| sound.get(at)).copied().unwrap_or(0.0)).collect();
+                            counts.block(None, 1, BLOCK, &block);
+                        }
+                    };
+                    let (mut mending, t0, tenth) = (Mending::default(), Instant::now(), rate as i64 / 10);
+                    // A stop at the beginning, so that a listener is asked for.
+                    ours.stops.store(1, Ordering::Relaxed);
+                    let behind = step * rate as i64 / 1000 + 217;
+                    for look in 0..120_i64 {
+                        bring(&ours, look * tenth, (look + 1) * tenth, behind);
+                        bring(&theirs, look * tenth, (look + 1) * tenth, 0);
+                        // It listens all the time: a recording that was heard is asked again.
+                        if matches!(mending.state, State::Whole) {
+                            let now = after(t0, look as u64 * 100);
+                            mending.listen(ours.so_far(), now, now);
+                        }
+                        let broken = mending.look(ours.so_far(), Some(theirs.so_far()), after(t0, look as u64 * 100));
+                        assert_eq!(broken, None, "{shape} at {rate}, {step} ms, number {seed}, look {look}");
+                    }
+                    // The same words are proof enough beside a recording that brings nothing.
+                    let (mut mending, silent, theirs) = (Mending::default(), Counts::new(rate as u32), Counts::new(rate as u32));
+                    mending.listen(silent.so_far(), t0, t0);
+                    let proven = (0..120_i64).any(|look| {
+                        silent.block(None, 1, tenth as usize, &vec![0.0; tenth as usize]);
+                        bring(&theirs, look * tenth, (look + 1) * tenth, 0);
+                        mending.look(silent.so_far(), Some(theirs.so_far()), after(t0, look as u64 * 100)).is_some()
+                    });
+                    assert!(proven || !shape.contains("word"), "{shape} at {rate}, number {seed}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sound_lasts_from_a_tenth_of_a_second_in_one_piece_on() {
+        let lasts = |rows: &[usize]| {
+            let counts = Counts::new(48_000);
+            for row in rows {
+                (0..*row).for_each(|_| counts.block(None, 1, BLOCK, &tone(0, BLOCK)));
+                counts.block(None, 1, BLOCK, &[0.0; BLOCK]);
+            }
+            counts.so_far().lasting_ms
+        };
+        assert_eq!([lasts(&[9; 50]), lasts(&[10]), lasts(&[4, 30, 9])], [0, 106, 320], "a block is 10.7 ms");
+    }
+
+    #[test]
+    fn a_stream_that_has_not_brought_a_block_yet_is_not_broken() {
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        mending.listen(Counted::default(), t0, t0);
+        let mut look = |tenth: u64, first_ns| {
+            let theirs = Counted { first_ns: 1, brought_ms: tenth * 100, clear_ms: tenth * 100, lasting_ms: tenth * 100, ..Counted::default() };
+            mending.look(Counted { first_ns, ..Counted::default() }, Some(theirs), after(t0, tenth * 100)).is_some()
+        };
+        assert!((1..=100).all(|tenth| !look(tenth, 0)), "ten seconds");
+        assert!((101..=110).any(|tenth| look(tenth, 1)), "it runs, and is silent");
+    }
+
+    #[test]
+    fn what_was_heard_before_a_stop_or_in_the_stream_before_makes_no_side_whole() {
+        for opens in [false, true] {
+            let mut mac = Mac::new();
+            mac.step(Some(Whole), Speak);
+            while mac.mending.heard_ms < 200 {
+                mac.step(None, Speak);
+            }
+            if opens {
+                mac.mending.new_stream(true, after(mac.t0, mac.tenth * 100));
+                (mac.counted, mac.opening) = (Counted::default(), 2);
+            } else {
+                mac.step(Some(Whole), Speak);
+            }
+            // Heard for one more moment, and then no more.
+            let before = mac.mending.heard_ms;
+            while mac.mending.heard_ms == before {
+                mac.step(None, Speak);
+            }
+            mac.tap = Zeros;
+            mac.steps(60, Speak);
+            assert_eq!(mac.at().len(), 1, "opens: {opens}");
+        }
+    }
+
+    #[test]
+    fn a_stop_while_listening_asks_for_a_new_listener() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), AreQuiet);
+        mac.steps(100, AreQuiet).step(Some(Zeros), AreQuiet);
+        mac.steps(100, AreQuiet);
+        assert_eq!((mac.listeners, mac.at()), (2, vec![]));
+        let quiet = mac.tenth;
+        mac.steps(10, Speak);
+        assert_eq!(mac.at(), [quiet + 5], "the new one is whole");
+        // A stop just while the listener opened may have broken it too: another one comes after three seconds, if nothing was heard.
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        mac.steps(6, Speak).step(Some(Zeros), Speak);
+        mac.steps(100, Speak);
+        assert_eq!((mac.listeners, mac.at().len(), mac.at()[0] < 48), (2, 1, true), "{:?}", mac.at());
+    }
+
+    #[test]
+    fn a_listener_whose_own_opening_makes_the_sound_jump_still_hears() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        let mut listeners = 0;
+        for _ in 0..100 {
+            let new = std::mem::replace(&mut listeners, mac.listeners) != mac.listeners;
+            // It breaks nothing more: the recording is broken, the listener is new.
+            let own = mac.beside.map(|(.., tap, _)| tap);
+            mac.step(new.then_some(mac.tap), Speak);
+            if let (true, Some(own), Some((.., tap, _))) = (new, own, &mut mac.beside) {
+                *tap = own;
+            }
+        }
+        assert_eq!((mac.at().len(), mac.at()[0] < 15), (1, true), "{:?}", mac.at());
+    }
+
+    #[test]
+    fn a_slow_listener_whose_own_opening_makes_the_sound_jump_still_hears() {
+        for (tenths, later) in [(2, 0), (9, 0), (50, 0), (2, 2), (50, 2)] {
+            let mut mac = Mac::new();
+            mac.listens = Listens::After(tenths);
+            mac.step(Some(Zeros), Speak);
+            for _ in 0..200 {
+                // The jump comes as each listener opens or a moment later, and breaks nothing more.
+                let opens = mac.beside.is_some_and(|(_, age, ..)| age + 1 == tenths + later);
+                mac.step(opens.then_some(mac.tap), Speak);
+                if let (true, Some((.., tap, _))) = (opens, &mut mac.beside) {
+                    *tap = Whole;
+                }
+            }
+            assert_eq!((mac.at().len(), mac.listeners), (1, 1), "{tenths} and {later} tenths: {:?}", mac.at());
+            assert!(mac.at()[0] < tenths + 14, "{tenths} and {later} tenths: {:?}", mac.at());
+        }
+    }
+
+    #[test]
+    fn a_stop_while_the_new_stream_opens_is_found_too() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        while mac.opened.is_empty() {
+            mac.step(None, Speak);
+        }
+        mac.step(Some(Zeros), Speak);
+        let first = mac.at()[0];
+        mac.steps(600, Speak);
+        assert_eq!(mac.at().len(), 2);
+        assert!(mac.at()[1] <= first + 105, "nothing told of it, so it is one that did not help: {:?}", mac.at());
+        // A stop in the new stream's first tenth does tell.
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        while mac.opened.is_empty() || mac.opening > 0 {
+            mac.step(None, Speak);
+        }
+        mac.step(Some(Zeros), Speak);
+        let first = mac.at()[0];
+        mac.steps(600, Speak);
+        assert!(mac.at().len() == 2 && mac.at()[1] <= first + 35, "{:?}", mac.at());
+    }
+
+    #[test]
+    fn an_opening_that_does_not_help_is_tried_again_after_10_and_then_every_30_seconds_while_somebody_is_heard() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        for _ in 0..1_800 {
+            mac.step(None, Speak);
+            mac.tap = Zeros;
+        }
+        let apart: Vec<u64> = mac.at().windows(2).map(|two| (two[1] - two[0]) / 10).collect();
+        assert!(apart.len() > 4 && apart[0] == 10 && apart[1..].iter().all(|apart| *apart == 30), "{apart:?}");
+        let opened = mac.opened.len();
+        for _ in 0..36_000 {
+            mac.step(None, AreQuiet);
+            mac.tap = Zeros;
+        }
+        assert_eq!(mac.opened.len(), opened, "nobody is heard: nothing opens");
+    }
+
+    #[test]
+    fn a_device_that_always_jumps_at_its_beginning_is_not_opened_every_3_seconds() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        let mut opened = 0;
+        for _ in 0..6_000 {
+            let new = mac.opening == 0 && std::mem::replace(&mut opened, mac.opened.len()) != mac.opened.len();
+            mac.step(new.then_some(Zeros), Speak);
+        }
+        assert!(mac.opened.len() <= 24, "{} in ten minutes", mac.opened.len());
+    }
+
+    #[test]
+    fn openings_for_another_reason_count_for_the_time_between_two() {
+        // A headset whose rate moves after each opening, and a stop a moment later: closed and opened by the devices' own watch.
+        let mut mac = Mac::new();
+        for tenth in 0..6_000 {
+            if tenth % 5 == 0 {
+                mac.mending.new_stream(false, after(mac.t0, mac.tenth * 100));
+                mac.counted = Counted::default();
+            }
+            mac.step((tenth % 5 == 3).then_some(Zeros), Speak);
+        }
+        assert!(mac.opened.is_empty(), "never three seconds of rest: {:?}", mac.opened);
+    }
+
+    #[test]
+    fn a_stop_under_the_listener_alone_asks_for_another_one() {
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        let mut numbers = Vec::new();
+        for tenth in 0..100 {
+            let of = |stops| Counted { stops, brought_ms: tenth * 100, first_ns: 1, ..Counted::default() };
+            mending.look(of(1), Some(of(u64::from(tenth >= 50))), after(t0, tenth * 100));
+            numbers.extend(mending.listener());
+        }
+        numbers.dedup();
+        assert_eq!(numbers, [1, 2]);
+    }
+
+    #[test]
+    fn what_did_not_help_once_is_forgotten_when_the_other_side_was_heard() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        for _ in 0..300 {
+            mac.step(None, Speak);
+            mac.tap = Zeros;
+        }
+        assert!(mac.opened.len() >= 2);
+        mac.tap = Whole;
+        mac.steps(600, Speak);
+        // Another device, and a stop just while it opens.
+        let opened = mac.opened.len();
+        mac.mending.new_stream(false, after(mac.t0, mac.tenth * 100));
+        (mac.counted, mac.tap) = (Counted::default(), Zeros);
+        mac.steps(60, Speak);
+        assert_eq!(mac.opened.len(), opened + 1, "after three seconds, and two for the first sound of the usual way");
+    }
+
+    #[test]
+    fn a_side_that_comes_back_by_itself_while_the_next_opening_waits_stays_as_it_is() {
+        let mut mac = Mac::new();
+        mac.step(Some(Zeros), Speak);
+        for _ in 0..60 {
+            mac.step(None, Speak);
+            mac.tap = Zeros;
+        }
+        mac.tap = Whole;
+        mac.steps(3_000, Speak);
+        assert_eq!((mac.opened.len(), mac.mending.listener()), (1, None));
+    }
+
+    #[test]
+    fn a_new_stream_is_watched_too_and_a_healthy_one_costs_nothing() {
+        for (tap, opened) in [(Whole, 0), (Zeros, 1), (Pieces, 1)] {
+            let mut mac = Mac::new();
+            mac.mending.new_stream(false, mac.t0);
+            mac.tap = tap;
+            mac.steps(600, Speak);
+            assert_eq!((mac.opened.len(), mac.listeners), (opened, opened as u64), "{tap:?}");
+        }
+    }
+
+    #[test]
+    fn a_recording_without_a_listener_is_never_touched() {
+        for listens in [Listens::NeverAnswers, Listens::IsMute] {
+            for tap in [Whole, Zeros, Pieces] {
+                for they in [Speak, AreQuiet, Click] {
+                    for every in [u64::MAX, 600, 50, 3] {
+                        let mut mac = Mac::new();
+                        mac.listens = listens;
+                        (0..6_000).for_each(|tenth| mac.step((tenth % every == 0).then_some(tap), they));
+                        assert_eq!((mac.opened, mac.lost[0]), (vec![], 0), "{listens:?}, {tap:?}, {they:?}, a stop every {every} tenths");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn another_listener_is_tried_after_10_and_then_every_30_seconds_and_heals_it() {
+        for listens in [Listens::NeverAnswers, Listens::IsMute] {
+            let mut mac = Mac::new();
+            mac.listens = listens;
+            mac.step(Some(Zeros), Speak);
+            let mut asked = Vec::new();
+            while mac.tenth < 1_200 {
+                let before = mac.listeners;
+                mac.step(None, Speak);
+                asked.extend((mac.listeners != before).then_some(mac.tenth));
+            }
+            let apart: Vec<u64> = asked.windows(2).map(|two| two[1] - two[0]).collect();
+            assert_eq!(apart, [100, 300, 300, 300], "{listens:?}");
+            mac.listens = Listens::Well;
+            mac.steps(600, Speak);
+            assert_eq!((mac.opened.len(), mac.mending.listener()), (1, None), "{listens:?}");
+        }
+    }
+
+    #[test]
+    fn a_listener_that_needs_long_is_waited_for() {
+        for tenths in [30, 50, 90] {
+            for (tap, opened) in [(Whole, 0), (Zeros, 1)] {
+                let mut mac = Mac::new();
+                mac.listens = Listens::After(tenths);
+                mac.step(Some(tap), AreQuiet);
+                mac.steps(3, AreQuiet).steps(600, Speak);
+                assert_eq!((mac.opened.len(), mac.lost[0]), (opened, 2 * opened as u64), "{tenths} tenths, {tap:?}");
+                assert!(mac.at().iter().all(|at| *at <= tenths + 10), "{:?}", mac.at());
+            }
+        }
+    }
+
+    #[test]
+    fn a_stream_in_the_usual_way_has_two_seconds_for_its_first_sound_and_a_quick_one_does_not() {
+        // The other side speaks from the fifth second on. The recording's own sound comes so many tenths after the listener's.
+        let opened = |quickly, later: u64, first_block: u64| {
+            let (mut mending, t0) = (Mending::default(), Instant::now());
+            mending.new_stream(quickly, t0);
+            (1..300).any(|tenth: u64| {
+                let of = |from: u64, first: u64| Counted { brought_ms: tenth.saturating_sub(first) * 100, clear_ms: tenth.saturating_sub(from) * 100, lasting_ms: tenth.saturating_sub(from) * 100, first_ns: u64::from(tenth > first), ..Counted::default() };
+                mending.look(of(50 + later, first_block), Some(of(50, 0)), after(t0, tenth * 100)).is_some()
+            })
+        };
+        assert_eq!([3, 10, 19, 25, 1_000].map(|later| opened(false, later, 0)), [false, false, false, true, true]);
+        assert_eq!([1, 4, 6].map(|later| opened(true, later, 0)), [false, false, true]);
+        // A headset whose device needs long for its first block.
+        assert_eq!([100, 1_000].map(|first| opened(false, first - 50, first)), [false, false], "nothing is judged before that");
+        assert!(opened(false, 1_000, 100), "and then it is");
+    }
+
+    #[test]
+    fn once_heard_a_new_stream_is_like_any_other() {
+        let mut mac = Mac::new();
+        mac.mending.new_stream(false, mac.t0);
+        mac.steps(100, Speak).step(Some(Zeros), Speak);
+        let stopped = mac.tenth;
+        mac.steps(100, Speak);
+        assert_eq!(mac.at(), [stopped + 11]);
+    }
+
+    #[test]
+    fn no_stop_is_swallowed() {
+        // Whole blocks, and a second stop before the next look, long after the first one of the row.
+        let mut mac = Mac::new();
+        (0..15).for_each(|_| mac.step(Some(Whole), Speak));
+        mac.counted.clear_ms += 90;
+        mac.step(Some(Zeros), Speak);
+        mac.steps(100, Speak);
+        assert_eq!(mac.opened.len(), 1);
+        // Two stops a second break each listener too: our user is not cut for nothing, and it is healed when they end.
+        let mut mac = Mac::new();
+        (0..600).for_each(|tenth| mac.step((tenth % 5 == 0).then_some(Zeros), Speak));
+        assert!(mac.opened.is_empty(), "{:?}", mac.at());
+        mac.steps(600, Speak);
+        assert!(mac.at().len() == 1 && mac.at()[0] < 640, "{:?}", mac.at());
+    }
+
+    /// Half an hour with a stop every so many tenths, each of which breaks the tap: for how much of the time our user, and of the
+    /// time they speak the other side, is lost, in percent.
+    fn lost(every: u64, tap: Tap, they: impl Fn(u64) -> They) -> [f64; 2] {
+        let mut mac = Mac::new();
+        let (all, mut spoken) = (18_000, 0);
+        for tenth in 1..=all {
+            spoken += u64::from(they(tenth) == Speak);
+            mac.step((tenth % every == 0).then_some(tap), they(tenth));
+        }
+        [mac.lost[0] as f64 * 100.0 / all as f64, mac.lost[1] as f64 * 100.0 / spoken as f64]
+    }
+
+    #[test]
+    fn a_mac_that_stops_often_loses_little_of_the_microphone_for_the_other_side() {
+        // Without an opening the other side is lost from the first stop on, and the microphone never.
+        let turns = |tenth: u64| if tenth % 80 < 40 { Speak } else { AreQuiet };
+        for (every, at_most) in [(600, [0.4, 2.3]), (200, [1.1, 7.0]), (50, [4.1, 28.0]), (20, [6.5, 87.0]), (10, [0.8, 100.0])] {
+            let (zeros, pieces, in_turns) = (lost(every, Zeros, |_| Speak), lost(every, Pieces, |_| Speak), lost(every, Zeros, turns));
+            println!("a stop every {:>2} s: microphone {:.1} %; other side {:.1} % (zeros), {:.1} % (pieces), {:.1} % (zeros, both speak in turns)", every / 10, zeros[0], zeros[1], pieces[1], in_turns[1]);
+            assert!([zeros, pieces, in_turns].iter().all(|lost| lost[0] <= at_most[0]), "every {every}: microphone");
+            assert!(zeros[1] <= at_most[1] && pieces[1] <= at_most[1], "every {every}: {zeros:?} {pieces:?}");
+        }
+    }
+
+    #[test]
+    fn each_opening_has_one_line_in_the_log() {
+        let (mut mending, second) = (Mending::default(), 1_000_000_000);
+        assert_eq!(mending.log_line(Counted { first_ns: second, ..Counted::default() }), None);
+        mending.look(Counted { stops: 1, stop_ms: 400, ..Counted::default() }, None, Instant::now());
+        mending.opens_anew(Broken { in_pieces: true }, Counted { last_ns: 5 * second, ..Counted::default() });
+        mending.new_stream(true, Instant::now());
+        assert_eq!(mending.log_line(Counted::default()), None, "the new one has brought nothing yet");
+        let new = Counted { first_ns: 5 * second + 123_456_789, ..Counted::default() };
+        assert_eq!(mending.log_line(new).unwrap(), "the system's sound had stood still for 400 ms, the other side came in pieces, and a second tap heard it: opened anew, nothing was recorded for 123 ms");
+        assert_eq!(mending.log_line(new), None);
+        mending.opens_anew(Broken { in_pieces: false }, Counted::default());
+        assert_eq!(mending.log_line(new).unwrap(), "the last opening had not helped, the other side came as nothing but silence, and a second tap heard it: opened anew", "the old stream brought nothing");
+        // Another device, and the stop before it is no reason any more.
+        let mut mending = Mending::default();
+        mending.look(Counted { stops: 1, stop_ms: 400, ..Counted::default() }, None, Instant::now());
+        mending.new_stream(false, Instant::now());
+        mending.opens_anew(Broken { in_pieces: false }, Counted::default());
+        assert_eq!(mending.log_line(new).unwrap(), "in a new stream, the other side came as nothing but silence, and a second tap heard it: opened anew");
+    }
+}
