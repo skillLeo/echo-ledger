@@ -128,6 +128,8 @@ it('asks when a number of the words was only an hour or a "one" of the call', fu
 })->with([
     'an hour' => ['I will send the photos at 8 pm', ['label' => 'Photos', 'text' => 'Send 8 photos']],
     'an hour of the evening' => ['I will bring the photos at 7 in the evening', ['label' => 'Photos', 'text' => 'Bring them for 7 people']],
+    'one of another thing' => ['I will send the photos in one folder', ['label' => 'Photos', 'text' => 'Send 1 photo']],
+    'one of many' => ['I will send one of the photos', ['label' => 'Photos', 'text' => 'Send 1 photo']],
 ]);
 
 it('says the amount of a rule only where a page may, and else asks what was said with it', function (string $said, array $words, array $value, Problem $ask) {
@@ -155,48 +157,53 @@ it('brings something agreed that no line holds as a question, with its value fro
     'a promise with a day' => [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), ['Photos', 'Send the photos', []], 20000],
 ]);
 
-it('asks which number was meant when the second reader finds one in short words', function () {
-    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Twenty six, then.'], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Twenty six', 'price', 'App')]);
+it('offers no amount to tap when nobody said the money, and asks what goes with it', function (string $said, string $kind, string $text = '') {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, $kind, 'Logo', $text)]);
 
-    expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['value'])->toBe([])->and($draft['lines'][1]['asks'])->toContain(Problem::TwoReadings->value)->toContain(Problem::Agreed->value)
-        ->and($draft['lines'][1]['options'])->toBe([['money' => 2600, 'unit' => 'SAR'], ['money' => 2_600_000, 'unit' => 'SAR']]);
-});
+    // "700", "in 3 parts", "after 2 visits": no list of words can tell which of them is a price. So the owner writes it.
+    expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['value'])->toBe([])->and($draft['lines'][1]['options'])->toBe([])
+        ->and($draft['lines'][1]['asks'])->toBe([Problem::MoreSaid->value, Problem::Agreed->value])->and($draft['left_out'])->toBe([])->and(goesOut($draft))->toBe(['Website']);
+})->with([
+    'short words' => ['Twenty six, then', 'price'], 'a price' => ['The logo is 700', 'price'], 'a price and a word of respect' => ['The logo is 700 sir', 'price'], 'in Arabic' => ['الشعار 700 يا أخي', 'price'], 'in Urdu' => ['لوگو 700 بھائی', 'price'],
+    'for each' => ['I can do fifty eight each, if you take all eighteen', 'price'], 'one of two' => ['The plants are eighteen or fifty eight', 'price'], 'two amounts' => ['The plants are 500 riyals and the pots 90 riyals', 'price'],
+    'parts' => ['You pay it in 3 parts', 'payment', 'In 3 parts'], 'parts without words' => ['You pay it in 3 parts', 'payment'], 'one of two numbers of parts' => ['You pay it in 2 or 3 parts', 'payment'], 'visits' => ['You pay after 2 visits', 'payment', 'After 2 visits'],
+    'pages' => ['The price is for 8 pages', 'price'], 'a floor' => ['It is on floor 3', 'price'], 'visits in Arabic' => ['بعد 2 من الزيارات', 'payment'], 'no number at all' => ['You pay when it is ready', 'payment'],
+]);
 
-it('takes "not included" only from the words of the call', function (string $said, string $kind, string $text, ?string $group) {
+it('asks for the day of a payment whose amount nobody said, and not twice what is missing', function (string $said, Problem $ask, array $options) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, 'payment', 'Rest')]);
+
+    expect($draft['lines'][1]['asks'])->toBe([$ask->value, Problem::Agreed->value])->and($draft['lines'][1]['options'])->toBe($options)->and(goesOut($draft))->toBe(['Website']);
+})->with([
+    'a day' => ['You pay the rest on Thursday the 7th', Problem::TwoDays, [['date' => '2027-01-07']]],
+    'some days' => ['You pay the rest within 14 days', Problem::Time, []],
+]);
+
+it('says "included" and "not included" only when our own rule reads the same in the call', function (string $said, string $kind, string $text, ?string $group) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, $kind, 'Hosting', $text)]);
 
     expect($draft['lines'][1]['group'] ?? null)->toBe($group)->and(goesOut($draft))->toBe(['Website'])->and(count($draft['left_out']))->toBe($group === null ? 1 : 0);
 })->with([
-    'said' => ['Hosting is not in this price', 'not included', '', 'not_included'],
+    'not in it' => ['Hosting is not in this price', 'not included', '', 'not_included'],
+    'in it' => ['Hosting is included in the price', 'included', 'Included in the price', 'price_dates'],
+    // "Hosting" alone under the prices says nothing.
+    'in it, without words' => ['Hosting is included in the price', 'included', '', null],
     'the other way round' => ['Hosting is in this price', 'not included', '', null],
     'the other way round, in the words' => ['Hosting is in this price', 'not included', 'Not in this price', null],
-    'the other way round, in both' => ['Hosting is not in this price', 'included', '', null],
-    // Who pays is no "not": it stays a rule in its own words.
-    'said without a "not"' => ['The fee of the hosting is yours', 'not included', 'The customer pays the fee', 'terms'],
+    'the other way round, in both' => ['Hosting is not in this price', 'included', 'Included in the price', null],
+    'a "not" of something else' => ['Hosting is not a problem, it is in the price', 'not included', '', null],
+    'nothing to pay' => ['You do not pay for hosting', 'not included', '', null],
+    'nothing extra' => ['Hosting is not extra', 'not included', '', null],
+    'the other one pays' => ['You pay the hosting yourself', 'included', 'Included in the price', null],
+    'the fee is theirs' => ['The fee of the hosting is yours', 'not included', 'The customer pays the fee', null],
+    'the fee is theirs, as a rule' => ['The fee of the hosting is yours', 'condition', 'The customer pays the fee', 'terms'],
 ]);
-
-it('makes no price of a number that counts something', function (string $said, string $kind) {
-    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$said}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $said, $kind, 'Payment')]);
-
-    expect($draft['lines'])->toHaveCount(1)->and(array_column($draft['left_out'], 'words'))->toBe([$said]);
-})->with([['You pay it in 3 parts', 'payment'], ['You pay after 2 visits', 'payment'], ['The price is for 8 pages', 'price'], ['it has 8 pages', 'price']]);
 
 it('writes only in the language of the owner what the second reader found, for nobody looks at its words again', function () {
     $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos')], about: ['languages' => ['en', 'ar']]);
 
     expect(array_map(array_keys(...), array_column($draft['lines'], 'label')))->toBe([['en', 'ar'], ['en']]);
 });
-
-it('offers no amount to tap when nobody knows which number of the words is the price', function (string $words, array $options) {
-    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$words}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $words, 'price', 'Plants')]);
-
-    expect(array_column($draft['lines'][1]['options'] ?? [], 'money'))->toBe($options)->and(goesOut($draft))->toBe(['Website'])
-        ->and(array_column($draft['left_out'], 'words'))->toBe($options === [] ? [$words] : []);
-})->with([
-    'one of them is for each' => ['I can do fifty eight each, if you take all eighteen', [5800, 5_800_000]],
-    'none of them is' => ['The plants are eighteen or fifty eight', []],
-    'two amounts' => ['The plants are 500 riyals and the pots 90 riyals', []],
-]);
 
 it('puts them in the order of the call, however long it was', function () {
     $draft = doubtDraft(DOUBT_DEAL, [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']], missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), misses(1, 'The website is 5,000 riyals', 'price', 'Website')]);

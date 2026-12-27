@@ -214,9 +214,14 @@ final class PageLines
         if (! $point instanceof Point || ! is_array($line) || in_array(Problem::Differs->value, $line['asks'], true)) {
             return null;
         }
-        // "Photos" alone says neither what somebody does nor which rule holds.
-        if (in_array($line['group'], ['tasks', 'terms'], true) && array_filter($line['text']) === []) {
+        $isOnlyAName = $line['group'] !== 'not_included' && array_filter($line['text']) === [];
+        // "Photos" alone says neither what somebody does nor which rule holds, and nobody sees that "Hosting" is in the price.
+        if ($isOnlyAName && ($line['group'] !== 'price_dates' || $point->says !== null)) {
             return null;
+        }
+        // One question about what is missing is enough: which day it is, or what goes with it.
+        if ($isOnlyAName && [$line['value'], $line['options']] === [[], []] && array_intersect(array_column([Problem::MoreSaid, Problem::TwoDays, Problem::Time], 'value'), $line['asks']) === []) {
+            $line['asks'] = [Problem::MoreSaid->value, ...$line['asks']];
         }
         $same = array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']);
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad\Agreed\Draft;
 
 use App\Services\Madad\Agreed\PageMoney;
-use App\Services\Madad\Agreed\PageSays;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
@@ -26,6 +25,7 @@ use App\Services\Madad\KeyFacts\Lists;
  * @phpstan-import-type Call from PointGate
  *
  * @phpstan-type Read array{id: string|null, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null, in_doubt?: bool}
+ * @phpstan-type Amount array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}
  * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>}
  */
 final class Points
@@ -136,26 +136,28 @@ final class Points
             return Problem::NoQuote;
         }
         $scope = ['included' => 'included', 'not included' => 'not_included'][$kind] ?? null;
+        // Who pays and what is no problem have a "not" too. So the page says "not included" only where our own rule reads just that.
         $said = $scope === null ? null : ScopeGate::find($span, []);
-        if ($said instanceof SaidValue && $said->value !== $scope) {
-            return Problem::OtherMeaning;
-        }
-        // "Not included" is printed by the page, so its "not" has to stand in the call. "The fee is yours" is a rule in its own words.
-        [$scope, $kind] = $scope === 'not_included' && ! $said instanceof SaidValue && ! Said::isNot($span->text(), $line->lang()) ? [null, 'condition'] : [$scope, $kind];
-        $values = in_array($kind, ['price', 'payment'], true) ? $this->amounts($span, $kind) : [$scope === null ? null : ['kind' => 'scope', 'value' => $scope]];
-        if ($values === [] || count($values) > self::READINGS) {
+        if ($scope !== null && (! $said instanceof SaidValue || $said->value !== $scope)) {
             return Problem::Unsure;
         }
-        $points = array_map(fn (?array $value): Point|Problem => $this->point(['id' => null, 'topic_id' => null, 'kind' => $scope === null ? $kind : 'scope', 'value' => $value, 'status' => 'said', 'said_by' => $line->side,
-            'quote' => $span->text(), 'answer' => null, 'line' => (int) $line->index, 'start_ms' => (int) $line->startMs, 'replaced' => false, 'verdict' => null], $id), $values);
+        $isPaid = in_array($kind, ['price', 'payment'], true);
+        $values = $isPaid ? $this->amounts($span, $kind) : [];
+        if (count($values) > self::READINGS) {
+            return Problem::Unsure;
+        }
+        $make = fn (?array $value): Point|Problem => $this->point(['id' => null, 'topic_id' => null, 'kind' => $scope === null ? $kind : 'scope', 'value' => $value, 'status' => 'said', 'said_by' => $line->side,
+            'quote' => $span->text(), 'answer' => null, 'line' => (int) $line->index, 'start_ms' => (int) $line->startMs, 'replaced' => false, 'verdict' => null], $id);
+        $points = array_map($make, $values ?: [$scope === null ? null : ['kind' => 'scope', 'value' => $scope]]);
         $problem = array_find($points, static fn (Point|Problem $point): bool => $point instanceof Problem);
         $point = $points[0];
         if ($problem instanceof Problem || ! $point instanceof Point) {
             return $problem instanceof Problem ? $problem : Problem::Unsure;
         }
         $problems = $this->problems($point);
-        // One of the owner's private numbers is no answer to choose from.
-        $isPrivate = array_any($points, fn (Point|Problem $one): bool => $one instanceof Point && in_array(Problem::Private, $this->problems($one), true));
+        // One of the owner's private numbers is no answer to choose from, and stands in no question.
+        $numbers = $isPaid ? self::readings(array_filter($line->facts(), static fn (Fact $fact): bool => $span->touches($fact->start, $fact->end))) : [];
+        $isPrivate = array_any(array_map($make, $numbers), fn (Point|Problem $one): bool => $one instanceof Point && in_array(Problem::Private, $this->problems($one), true));
         $stop = $isPrivate ? Problem::Private : array_find($problems, static fn (Problem $problem): bool => $problem->stops());
         if ($stop !== null) {
             return $stop;
@@ -165,17 +167,19 @@ final class Points
         if (count($points) > 1) {
             $point = $point->with([], [Problem::TwoReadings], array_map(static fn (Point|Problem $one): array => $one instanceof Point ? $one->value : [], $points));
         }
+        if ($values === [] && $numbers !== []) {
+            $point = $point->with(asks: [Problem::MoreSaid]);
+        }
 
         return isset($point->value['percent']) || array_column($point->options, 'percent') !== [] ? self::partOf($point, self::prices($beside)) ?? Problem::Unsure : $point;
     }
 
     /**
-     * The amounts of a quote as the reading would hand them over, with every other right reading of them. A bare number is one only
-     * where no amount and no percent stands, and where it counts nothing: "in 3 parts" is no price. "Twenty six, then" can be twenty
-     * six thousand, and only the lines before know. Of several the one with its "each" is the price: "fifty eight each, for all
-     * eighteen". Else nobody knows which, and nothing is offered to tap.
+     * The amounts of a quote as the reading would hand them over, with every other right reading of them. Only what was said with its
+     * money, or as a part: "700", "in 3 parts" and "8 or 10 pages" look the same to code, so there the owner writes the amount. Of
+     * several the one with its "each" is the price. Else nobody knows which, and nothing is offered to tap.
      *
-     * @return list<array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}>
+     * @return list<Amount>
      */
     private function amounts(Span $quote, string $kind): array
     {
@@ -186,10 +190,22 @@ final class Points
             return [['kind' => 'percent', 'value' => 50, 'unit' => null, 'soft' => false, 'per' => null]];
         }
         $each = Times::each($quote->sentence());
-        $facts = $facts ?: array_filter($of('number'), static fn (Fact $fact): bool => ! PageSays::isCount($fact, $quote->line->text, $quote->line->lang()));
         $facts = count($facts) < 2 ? $facts : array_filter($facts, static fn (Fact $fact): bool => array_any($each, static fn (array $one): bool => $one['price']->start === $fact->start));
+
+        return count($facts) === 1 ? self::readings($facts, $each) : [];
+    }
+
+    /**
+     * Everything that these numbers can mean. "Twenty six" can be twenty six thousand.
+     *
+     * @param  array<int, Fact>  $facts
+     * @param  list<array{price: Fact, per: Fact}>  $each
+     * @return list<Amount>
+     */
+    private static function readings(array $facts, array $each = []): array
+    {
         $out = [];
-        foreach (count($facts) === 1 ? $facts : [] as $fact) {
+        foreach ($facts as $fact) {
             $short = $fact->kind === 'number' && (is_int($fact->value) || is_float($fact->value)) && $fact->value < 1000 ? [['number', $fact->value * 1000]] : [];
             $per = array_find($each, static fn (array $one): bool => $one['price']->start === $fact->start)['per'] ?? null;
             foreach ([[$fact->kind, $fact->value], ...$fact->also, ...$short] as [$as, $value]) {
@@ -278,6 +294,9 @@ final class Points
         }
         if ($kind === 'percent' && $fact['kind'] === 'payment') {
             return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
+        }
+        if ($kind === null && $fact['kind'] === 'price') {
+            return ['value' => [], 'asks' => [...$asks, Problem::MoreSaid], 'options' => []]; // a day beside it is not the day of the price
         }
         $amounts = array_values(array_filter($quote->line->facts(), static fn (Fact $said): bool => $said->kind === 'amount' && $quote->touches($said->start, $said->end)));
         if (in_array($fact['kind'], ['condition', 'promise'], true) && $amounts !== [] && Said::isIf($quote->sentence()->text(), $quote->line->lang())) {

@@ -220,7 +220,7 @@ final class PointGate
         $new = static fn (array $kinds): array => array_filter($here, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! array_any($facts, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
         foreach ($new(self::NUMBERS) as $fact) {
             $how = self::saidOtherwise($fact, $facts, $itself);
-            $how === true ? null : $out[] = $how ?? Problem::NoNumber;
+            $out[] = $how ?? Problem::NoNumber;
         }
         if ($new(self::DAYS) !== []) {
             $out[] = Problem::NoDay;
@@ -243,15 +243,15 @@ final class PointGate
     }
 
     /**
-     * A number of the line that our reader did not find as such in the quote. Beside "one room" stands "1 room": the same (true). Beside
-     * "from ten to one" stands "from 10 to 1", and "8 photos" could stand beside "at 8 pm": a question. So is an hour or "a month" of
-     * which only the bare number or nothing was read: somebody may have made ten in the evening out of ten. Everything else nobody
-     * said (null).
+     * A number of the line that our reader did not find as such in the quote. Beside "from ten to one" stands "from 10 to 1", but beside
+     * "at 8 pm" could stand "8 photos". Beside "one room" stands "1 room", but beside "in one folder" could stand "1 photo". No rule
+     * knows which, so it is a question. So is an hour or "a month" of which only the bare number or nothing was read: somebody may
+     * have made ten in the evening out of ten. Everything else nobody said (null).
      *
      * @param  list<Fact>  $facts  of the quotes
      * @param  non-empty-list<Quoted>  $itself
      */
-    private static function saidOtherwise(Fact $fact, array $facts, array $itself): true|Problem|null
+    private static function saidOtherwise(Fact $fact, array $facts, array $itself): ?Problem
     {
         $is = is_int($fact->value) || is_float($fact->value) ? $fact->value : null;
         if ($fact->kind === 'duration') {
@@ -267,8 +267,8 @@ final class PointGate
                 return Problem::Fits;
             }
 
-            // A bare number word that the reader passes over, because it is an ordinary word too: only "one" is no risk.
-            return self::hasNumberWord($is, $itself) ? ($is == 1 ? true : Problem::Fits) : null;
+            // A bare number word that the reader passes over, because it is an ordinary word too.
+            return self::hasNumberWord($is, $itself) ? Problem::Fits : null;
         }
         if ($hour === null) {
             return null;

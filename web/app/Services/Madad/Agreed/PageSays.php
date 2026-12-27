@@ -186,12 +186,6 @@ final class PageSays
         return self::namesAPrice($text, $lang) || ($money !== null && ($size >= self::SMALL || ($size * self::NEAR >= $money && $size <= $money * self::NEAR)));
     }
 
-    /** Whether a number alone counts something in these words: "in 3 parts", "after 2 visits". In doubt it does. */
-    public static function isCount(Fact $fact, string $text, string $lang): bool
-    {
-        return self::isCounted($fact, $text, self::writtenIn($text, $lang), false);
-    }
-
     /** @return list<Token> the words behind, as far as only spaces and hyphens stand between them */
     private static function behind(Fact $fact, string $text, string $lang): array
     {
