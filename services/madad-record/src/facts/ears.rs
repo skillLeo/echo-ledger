@@ -227,6 +227,11 @@ impl Together {
         })
     }
 
+    /// The place of word `k` of the first text in the second, when both ears wrote it.
+    pub fn same(&self, k: usize) -> Option<usize> {
+        self.runs((k, k + 1)).find(|r| r.equal).map(|r| r.moved((k, k + 1)).0)
+    }
+
     /// The words of the second text that stand where these of the first do. `None`: nothing stands there. In a long run of
     /// other words only the part at the same distance from its start.
     pub fn instead(&self, here: (usize, usize)) -> Option<(usize, usize)> {

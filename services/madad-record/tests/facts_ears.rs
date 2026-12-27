@@ -1063,6 +1063,19 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         ("en", "The breakfast مو included and lunch included.", "The breakfast included and lunch مو included."),
         ("ar", "السعر موثابت والعقد جاهز.", "السعر ثابت والعقد مو جاهز."),
         ("ar", "العقد جاهز والسعر موثابت.", "العقد مو جاهز والسعر ثابت."),
+        ("en", "The breakfast مو included, lunch is free.", "The breakfast included, مو lunch is free."),
+        ("en", "مو included.", "included مو."),
+        ("en", "We do not agree but we pay.", "We do agree but we do not pay."),
+        ("en", "No, not on Friday.", "No, on Friday."),
+        ("en", "We do not agree.", "We agree, do not pay."),
+        ("en", "We don't agree but we pay.", "We agree but we do not pay."),
+        ("ur", "شامل نہیں ہے۔ طے ہے۔", "شامل ہے۔ طے نہیں ہے۔"),
+        ("ur", "قیمت شامل نہیں ہے اور رقم طے ہے۔", "qeemat shamil hai aur raqam tay nahi hai."),
+        ("ur", "قیمت شامل ہے اور رقم طے نہیں ہے۔", "qeemat shamil nahi hai aur raqam tay hai."),
+        ("ar", "ما نوافق ولا ندفع.", "نوافق ما ندفع."),
+        // These Urdu words have no letter that Arabic has not.
+        ("en", "Please مت send it, بھائی.", "Please send it, بھائی."),
+        ("en", "بھائی we pay بنا tax.", "بھائی we pay tax."),
     ] {
         for (one, two) in [(one, two), (two, one)] {
             let names = names();
@@ -1106,6 +1119,9 @@ fn a_not_in_one_part_of_a_line_never_answers_for_one_in_the_other_part() {
         ("en", ["We do {}agree", "it is {}fixed."], &["", "not ", "مو ", "نہیں "]),
         ("ar", ["السعر {}ثابت", "العقد {}جاهز."], &["", "مو ", "مو", "مب ", "ليس "]),
         ("ur", ["قیمت {}شامل ہے", "رقم {}طے ہے۔"], &["", "نہیں ", "نہ "]),
+        ("ur", ["قیمت شامل {}ہے", "رقم طے {}ہے۔"], &["", "نہیں ", "نہ "]),
+        ("en", ["We {}agree", "we {}pay."], &["", "do not ", "don't ", "will not ", "cannot "]),
+        ("en", ["It is {}fixed", "it is {}paid."], &["", "not ", "never "]),
     ] {
         let (names, and) = (names(), if lang == "en" { " and " } else { " و " });
         let all: Vec<[&str; 2]> = nots.iter().flat_map(|a| nots.iter().map(|b| [*a, *b])).collect();

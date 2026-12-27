@@ -19,11 +19,7 @@ pub(super) fn has_lists(lang: &str) -> bool {
 /// its words, and the English lists know no مو. The other lists do not know all that is said in English ("one fifty", "March"), so the
 /// line keeps its own, and only a "not" is looked for in both.
 fn beside_english(text: &str, lang: &str) -> Option<&'static str> {
-    if language(lang) == "en" { arabic_or_urdu(text) } else { None }
-}
-
-fn arabic_or_urdu(text: &str) -> Option<&'static str> {
-    if !text.chars().any(is_arabic) {
+    if language(lang) != "en" || !text.chars().any(is_arabic) {
         return None;
     }
     // Urdu writes these two in its own way, also in a word that has no other letter of its own: کل, کی.
@@ -31,7 +27,15 @@ fn arabic_or_urdu(text: &str) -> Option<&'static str> {
     ["ar", "ur"].contains(&other).then_some(other)
 }
 
-/// Where such a line has a "not" in an Arabic or Urdu word. It may have words of both, so each row of them is read in its own language.
+/// Whether these words show by their letters that they are of the other one of the two languages. Many show nothing: مت is a "not" in Urdu,
+/// and مو one in Arabic. (Some write ك and ي also in Urdu, and چ in Arabic, so these say nothing.)
+fn is_surely_not(other: &str, words: &[char]) -> bool {
+    let letters = if other == "ar" { ['ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ہ', 'ھ', 'ک', 'ی'].as_slice() } else { &['ة', 'ى', 'أ', 'إ'] };
+    words.iter().any(|c| letters.contains(c))
+}
+
+/// Where such a line has a "not" in an Arabic or Urdu word. It may have words of both, so each row of them is read in every language that it
+/// can be.
 fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
     if beside_english(text, lang).is_none() {
         return Vec::new();
@@ -46,7 +50,7 @@ fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
     }
     let mut found = Vec::new();
     for other in ["ar", "ur"] {
-        let own: Vec<(usize, usize)> = rows.iter().copied().filter(|(from, to)| arabic_or_urdu(&chars[*from..*to].iter().collect::<String>()) == Some(other)).collect();
+        let own: Vec<(usize, usize)> = rows.iter().copied().filter(|(from, to)| !is_surely_not(other, &chars[*from..*to])).collect();
         if own.is_empty() {
             continue;
         }
@@ -55,6 +59,7 @@ fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
         found.extend(places.filter(|(from, to)| own.iter().any(|row| *from < row.1 && row.0 < *to)));
     }
     found.sort_unstable();
+    found.dedup();
     found
 }
 

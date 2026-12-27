@@ -359,11 +359,17 @@ impl Pair<'_> {
         self.values(heard, &mut left, &mut right, &mut open);
         // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
         // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
-        let nowhere = |piece: &Piece, own: &Text, other: &Text, shared: &[Span]| {
-            piece.kind == "not" && !shared.iter().any(|at| is_next_to(own, piece.at, *at)) && !stands_in(piece, own, other)
+        // An answer is its partner only when it is the same word: "No, no, we can't", and never "No, not on Friday".
+        let is_twice = |piece: &Piece, own: &Text, shared: &Piece| {
+            let word = |at: Span| own.words_at(at).0;
+            let is_same = || own.words.get(word(piece.at)).map(|token| &token.word) == own.words.get(word(shared.at)).map(|token| &token.word);
+            is_next_to(own, piece.at, shared.at) && (shared.kind == "not" || (shared.kind == "yesno" && is_same()))
         };
-        let nots = |pieces: &[Piece], of: fn(&(usize, usize)) -> usize| -> Vec<Span> { both.iter().map(|pair| &pieces[of(pair)]).filter(|piece| piece.kind == "not").map(|piece| piece.at).collect() };
-        let (first_nots, second_nots) = (nots(&self.ones, |pair| pair.0), nots(&self.twos, |pair| pair.1));
+        let nowhere = |piece: &Piece, own: &Text, other: &Text, shared: &[&Piece]| {
+            piece.kind == "not" && !shared.iter().any(|one| is_twice(piece, own, one)) && !stands_in(piece, own, other)
+        };
+        let first_nots: Vec<&Piece> = both.iter().map(|pair| &self.ones[pair.0]).collect();
+        let second_nots: Vec<&Piece> = both.iter().map(|pair| &self.twos[pair.1]).collect();
         let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
             let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
@@ -439,24 +445,47 @@ impl Pair<'_> {
                 || other(&self.ones, &self.one, i, &|w| self.back.faces(there, w)))
     }
 
-    /// The shared rules know nothing of these two: a word that may hold a "not", or one in another language than its line. So both ears have
-    /// heard it only where the same word stands at the same place.
-    fn is_same_word(&self, i: usize, j: usize) -> bool {
-        let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
-        let word = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
-        self.there.faces(here, there) && word(&self.one, here) == word(&self.two, there)
+    /// The words from a "not" up to the next one that both ears wrote, and where that one is in ear 2's words. `None`: the line ends first.
+    /// `not`: the "not" of the other ear, which is no such word.
+    fn beside(&self, second: bool, at: (usize, usize), not: (usize, usize), after: bool) -> (Vec<&str>, Option<usize>) {
+        let (text, other) = if second { (&self.two, &self.back) } else { (&self.one, &self.there) };
+        let row: Vec<usize> = if after { (at.1..text.words.len()).collect() } else { (0..at.0).rev().collect() };
+        let mut words = Vec::new();
+        for k in row {
+            if let Some(there) = other.same(k).filter(|there| !(not.0..not.1).contains(there)) {
+                return (words, Some(if second { k } else { there }));
+            }
+            words.push(text.words[k].word.as_str());
+        }
+        (words, None)
     }
 
-    /// Every "not" that the shared rules do not doubt stands in both texts: they compare them by their places.
+    /// Whether these two "not" are one that both ears heard: "We do not agree, but we pay" and "We do agree, but we do not pay" have one each.
+    /// It stands between the same two words in both, and beside one of them. On the other side one word may be another one ("do not" and
+    /// "don't", "not five" and "not 5"), when the other ear has it nowhere else, or the same letters in two words.
+    fn at_one_place(&self, i: usize, j: usize) -> bool {
+        let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
+        let of = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
+        let (first, second) = (of(&self.one, here), of(&self.two, there));
+        let is_other = |word: &&str, text: &Text| !first.iter().chain(&second).any(|own| own == word) && text.words.iter().any(|token| token.word == **word);
+        let sides = [false, true].map(|after| (self.beside(false, here, there, after), self.beside(true, there, here, after)));
+        let letters = |words: &[&str], after: bool| if after { words.concat() } else { words.iter().rev().copied().collect::<String>() };
+        let fits = sides.iter().zip([false, true]).all(|(((one, a), (two, b)), after)| {
+            let is_one_word = one.len() < 2 && two.len() < 2;
+            a == b && (is_one_word || letters(one, after) == letters(two, after)) && !one.iter().any(|word| is_other(word, &self.two)) && !two.iter().any(|word| is_other(word, &self.one))
+        });
+        // The shared rules know nothing of a word that may hold a "not", or of one in another language than its line.
+        let is_known = self.ones[i].core.is_some() && self.twos[j].core.is_some();
+        fits && sides.iter().any(|((one, _), (two, _))| one.is_empty() && two.is_empty()) && (is_known || first == second)
+    }
+
+    /// Every "not" that both ears heard at one place, and that the shared rules do not doubt.
     fn nots(&self, heard: &Heard) -> Vec<(usize, usize)> {
         let of = |list: &[Piece]| -> Vec<usize> { (0..list.len()).filter(|k| list[*k].kind == "not").collect() };
         let mut free = of(&self.twos);
         let mut out = Vec::new();
         for i in of(&self.ones) {
-            let in_both = |j: usize| {
-                if self.ones[i].core.is_none() || self.twos[j].core.is_none() { self.is_same_word(i, j) } else { !self.doubted(i, j, heard) }
-            };
-            if let Some(n) = free.iter().position(|j| in_both(*j)) {
+            if let Some(n) = free.iter().position(|j| self.at_one_place(i, *j) && !self.doubted(i, *j, heard)) {
                 out.push((i, free.remove(n)));
             }
         }
