@@ -1041,6 +1041,7 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         ("السعر مو ثابت.", "السعر موثابت.", 0),
         ("ما عندنا مشكلة. السعر مو ثابت.", "ما عندنا مشكلة. السعر موثابت.", 1),
         ("السعر مو ثابت. ما عندنا مشكلة.", "السعر موثابت. ما عندنا مشكلة.", 1),
+        ("ما نوافق على السعر ولا ندفع مقدم.", "ما نوافق على السعر وندفع مقدم.", 1),
     ] {
         for (one, two) in [(line, other), (other, line)] {
             let names = names();
@@ -1067,6 +1068,18 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         ("en", "مو included.", "included مو."),
         ("en", "We do not agree but we pay.", "We do agree but we do not pay."),
         ("en", "No, not on Friday.", "No, on Friday."),
+        // The "not" in "can't" stands behind "can", and the one in ماندفع before ندفع.
+        ("en", "We can, not today.", "We can't, today."),
+        ("en", "Yes we will, not on Friday.", "Yes we won't, on Friday."),
+        ("ar", "اليوم ندفع ما نستلم.", "اليوم ماندفع نستلم."),
+        ("ar", "ندفع، ما نرسل.", "ماندفع، نرسل."),
+        // Both parts of the line are said with the same words.
+        ("en", "Lunch is not included. Dinner is included.", "Lunch is included. Dinner is not included."),
+        ("en", "Khalid said it is not ready. Omar said it is ready.", "Khalid said it is ready. Omar said it is not ready."),
+        ("ar", "أحمد قال ما يدفع وخالد قال يدفع.", "أحمد قال يدفع وخالد قال ما يدفع."),
+        ("ur", "کھانا شامل نہیں ہے، ہوٹل شامل ہے۔", "کھانا شامل ہے، ہوٹل شامل نہیں ہے۔"),
+        // ولا is "and not" and "or", and only who hears it knows which.
+        ("ar", "نوافق على السعر ولا ندفع مقدم.", "نوافق على السعر وندفع مقدم."),
         ("en", "We do not agree.", "We agree, do not pay."),
         ("en", "We don't agree but we pay.", "We agree but we do not pay."),
         ("ur", "شامل نہیں ہے۔ طے ہے۔", "شامل ہے۔ طے نہیں ہے۔"),
@@ -1082,7 +1095,9 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
             let job = job(one, lang, words(one, &[]), &names);
             for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
                 let nots: Vec<&Fact> = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not"))).collect();
-                assert!(!nots.is_empty() && nots.iter().all(|f| state(f) == "checking" && f.readings.iter().all(|r| r.ears < 2)), "{one} / {two}: {:?}", short(&settled));
+                // "Today" and "not today": both ears have the day, and one of them a "not" there.
+                let is_alone = |f: &Fact| f.readings.iter().all(|r| r.ears < 2 || (f.kind != "not" && r.kind.as_deref() != Some("not")));
+                assert!(!nots.is_empty() && nots.iter().all(|f| state(f) == "checking" && is_alone(f)), "{one} / {two}: {:?}", short(&settled));
             }
         }
     }

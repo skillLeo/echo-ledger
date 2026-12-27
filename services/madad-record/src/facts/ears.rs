@@ -227,11 +227,6 @@ impl Together {
         })
     }
 
-    /// The place of word `k` of the first text in the second, when both ears wrote it.
-    pub fn same(&self, k: usize) -> Option<usize> {
-        self.runs((k, k + 1)).find(|r| r.equal).map(|r| r.moved((k, k + 1)).0)
-    }
-
     /// The words of the second text that stand where these of the first do. `None`: nothing stands there. In a long run of
     /// other words only the part at the same distance from its start.
     pub fn instead(&self, here: (usize, usize)) -> Option<(usize, usize)> {
@@ -261,6 +256,38 @@ impl Together {
     pub fn position(&self, k: usize) -> usize {
         self.0.iter().find(|r| r.one.0 <= k && k < r.one.1).map_or(0, |r| (r.two.0 + k - r.one.0).min(r.two.1.max(r.two.0)))
     }
+}
+
+/// For each word of one text its place in the other one, both ways, where every best way to lay the two upon each other says so. In "Lunch
+/// is included, dinner is included" an "is" that one ear lost may be either, so none of them is sure. `left_out`: the words of each text
+/// that have no part in it.
+pub(super) fn surely_same(one: &Text, two: &Text, left_out: [&dyn Fn(usize) -> bool; 2]) -> [Vec<Option<usize>>; 2] {
+    let rows = |text: &Text, out: &dyn Fn(usize) -> bool| -> Vec<usize> { (0..text.words.len()).filter(|k| !out(*k)).collect() };
+    let (a, b) = (rows(one, left_out[0]), rows(two, left_out[1]));
+    let equal = |x: usize, y: usize| one.words[a[x]].word == two.words[b[y]].word;
+    // The most words that the beginnings of both have in common, and the most that the rests have.
+    let mut before = vec![vec![0_usize; b.len() + 1]; a.len() + 1];
+    let mut behind = before.clone();
+    for x in 0..a.len() {
+        for y in 0..b.len() {
+            before[x + 1][y + 1] = if equal(x, y) { before[x][y] + 1 } else { before[x][y + 1].max(before[x + 1][y]) };
+        }
+    }
+    for x in (0..a.len()).rev() {
+        for y in (0..b.len()).rev() {
+            behind[x][y] = if equal(x, y) { behind[x + 1][y + 1] + 1 } else { behind[x + 1][y].max(behind[x][y + 1]) };
+        }
+    }
+    let most = behind[0][0];
+    let mut out = [vec![None; one.words.len()], vec![None; two.words.len()]];
+    for x in 0..a.len() {
+        let is_needed = (0..=b.len()).all(|y| before[x][y] + behind[x + 1][y] < most);
+        let mut places = (0..b.len()).filter(|y| equal(x, *y) && before[x][*y] + 1 + behind[x + 1][*y + 1] == most);
+        if let (true, Some(y), None) = (is_needed, places.next(), places.next()) {
+            (out[0][a[x]], out[1][b[y]]) = (Some(b[y]), Some(a[x]));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
