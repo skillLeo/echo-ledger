@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientAgreementVoice;
 use App\Models\ClientBrief;
 use App\Models\ClientPageDraft;
 use App\Models\ClientSentences;
@@ -199,6 +200,8 @@ const OWN_EXPORT_HAS = [
     // Its name is longer than a name in the export can be: what is cut is never the ending, or a text would come out as a program.
     'client_agreement_files' => ['projects/*/files/Plan of the shop xxx*x.txt', 'The door is on the left side'],
     'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
+    // That they spoke, and never the words: those are theirs until they send them.
+    'client_agreement_voices' => ['projects/*/agreements.json', '"said_at"'],
     'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
     'assist_prep_documents' => ['live-assist/preps.json', 'notes.pdf'],
@@ -284,6 +287,8 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     file_put_contents($plain = RecordingFiles::tempPath('own-export'), 'The door is on the left side');
     app(RecordingFiles::class)->encryptInto($plain, 'page-files/one.elr', $added->id);
     unlink($plain);
+    // And something they said about it, of which they sent nothing yet.
+    ClientAgreementVoice::query()->create(['client_id' => $w->project->id, 'link_id' => $sent->id, 'fingerprint' => str_repeat('c', 64), 'sha256' => str_repeat('d', 64), 'state' => ClientAgreementVoice::HEARD, 'heard' => ['first' => 'Between us, I would pay more']]);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);
     AssistUsage::query()->create(['assist_session_id' => $w->callAssistant->id, 'workspace_id' => $w->callAssistant->workspace_id, 'user_id' => $w->person->id, 'suggestion_id' => 'one',
         'kind' => 'suggestion', 'provider' => 'a-company', 'model' => 'a-model', 'mode' => 'fast', 'input_tokens' => 1234, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 1, 'cost_usd' => 0.01, 'occurred_at' => now()]);
@@ -293,6 +298,8 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
         $found = array_filter($files, fn (string $text, string $file): bool => Str::is($name, $file) && str_contains($text, $words), ARRAY_FILTER_USE_BOTH);
         expect($found)->not->toBe([], "{$table}: “{$words}” is not in {$name}");
     }
+    // What the other person said is theirs until they send it: that they spoke is there, the words are not.
+    expect(implode("\n", $files))->not->toContain('Between us, I would pay more');
     foreach (OWN_EXPORT_SHOWN_IN as $test) {
         expect(File::get(dirname(__DIR__).'/'.$test))->toContain('AccountExporter');
     }

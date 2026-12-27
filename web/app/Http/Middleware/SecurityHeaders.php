@@ -26,9 +26,10 @@ use Symfony\Component\HttpFoundation\Response;
  * back into it; windows this site opens, such as a WhatsApp chat, keep working) and turn off the browser features no
  * page here uses, so a script that got in still could not reach the camera, the microphone, the screen or the
  * location. The voice note on a phone is the phone's own recorder (a file input), not the page's microphone. Passkeys
- * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window. One page
- * may use the microphone, of this site only: a prep's Get ready page (MICROPHONE_ROUTES, matched by its exact route
- * name), where a voice note or a spoken answer is recorded on a click, as in the apps; every other page keeps it off.
+ * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window. Two pages
+ * may use the microphone, of this site only (MICROPHONE_ROUTES, matched by their exact route name): a prep's Get ready
+ * page, where a voice note or a spoken answer is recorded on a click, as in the apps, and the one where somebody says
+ * what is different on a page after a call; every other page keeps it off.
  * Since 2.0.0-cc a request link's page as a message (MESSAGE_PAGE, set by its controller) records voice notes and
  * screenshots of this site only, and allows Turnstile's script and frame while Turnstile is set.
  */
@@ -66,8 +67,8 @@ final class SecurityHeaders
     /** PERMISSIONS_POLICY with the microphone (voice notes) and the screen (screenshots) for this site only. */
     public const MESSAGE_PAGE_POLICY = 'camera=(), microphone=(self), display-capture=(self), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
 
-    /** The pages that record in the browser, by their exact route name: Get ready's voice notes and spoken answers. */
-    public const MICROPHONE_ROUTES = ['filament.app.pages.live-assist.prep'];
+    /** The pages that record in the browser, by their exact route name: Get ready's voice notes and spoken answers, and what somebody says about a page after a call (AG-08b). */
+    public const MICROPHONE_ROUTES = ['filament.app.pages.live-assist.prep', 'public.madad.agreement.voice'];
 
     /** Whether [$request] is one of the MICROPHONE_ROUTES (read once the request was routed, as the answer goes out). */
     public static function recordsHere(Request $request): bool

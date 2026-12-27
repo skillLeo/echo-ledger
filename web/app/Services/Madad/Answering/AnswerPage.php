@@ -27,6 +27,7 @@ use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Voice\PageVoices;
 use App\Services\SettingsRepository;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -47,7 +48,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Says from OwnRules
  *
  * @phpstan-type Said array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null, says: string}
- * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
+ * @phpstan-type Asked array{id: string, person: string, isSpoken: bool, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
 {
@@ -120,6 +121,8 @@ final class AnswerPage
         $all = [];
         foreach ($this->whoSaid('changes') as $person) {
             $sent = PageChanges::sent($this->page, $person);
+            $link = $this->link($person);
+            $spoken = $link === null ? [] : app(PageVoices::class)->saidByVoice($link, $this->page);
             foreach ((new PageMarks($sent, $this->page->owner, $lang))->all() as $mark) {
                 $change = $mark['kind'] === 'pick' ? null : $sent->find($mark['id']);
                 if ($change === null) {
@@ -127,7 +130,7 @@ final class AnswerPage
                 }
                 $line = $this->lineOf($change);
                 $fields = $this->fieldsOf($change, $line, $lang);
-                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
+                $all[] = [...$mark, 'person' => $person, 'isSpoken' => in_array($mark['id'], $spoken, true), 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
                     'unit' => (string) ($change['value']['unit'] ?? $change['line']['value']['unit'] ?? $line['value']['unit'] ?? ''),
                     'typed' => PageFields::typed($sent, $mark['which'], $lang), 'also' => self::alsoSays($change, $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
             }

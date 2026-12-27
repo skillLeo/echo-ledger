@@ -74,7 +74,7 @@ describe('the microphone, on this one page', function () {
             ->and($policy('/'))->toBe(SecurityHeaders::PERMISSIONS_POLICY);
     });
 
-    it('names exactly one route of all the app\'s routes, by its whole name', function () {
+    it('names exactly the two pages that record, by their whole names', function () {
         $named = collect(Route::getRoutes()->getRoutes())->filter(function (Illuminate\Routing\Route $route): bool {
             $request = Request::create('/'.ltrim($route->uri(), '/'));
             $request->setRouteResolver(fn () => $route);
@@ -83,7 +83,8 @@ describe('the microphone, on this one page', function () {
         })->map(fn (Illuminate\Routing\Route $route): ?string => $route->getName())->values()->all();
 
         expect($named)->toBe([AssistPrepPage::getRouteName(Filament::getPanel('app'))])
-            ->and(SecurityHeaders::MICROPHONE_ROUTES)->toBe(['filament.app.pages.live-assist.prep']);
+            // The other one is "Say it" on a page after a call, which is there only when Madad is open (PageVoiceTest).
+            ->and(SecurityHeaders::MICROPHONE_ROUTES)->toBe(['filament.app.pages.live-assist.prep', 'public.madad.agreement.voice']);
         // A request that isn't routed (yet) never gets it.
         expect(SecurityHeaders::recordsHere(Request::create('/app/live-assist/preps/x')))->toBeFalse();
     });

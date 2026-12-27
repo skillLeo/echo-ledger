@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "about": "Words that change nothing about a value somebody says for a line of a page (App\\Services\\Madad\\Voice\\PlainWords, AG-08b). No list decides whether a value counts: the person is asked about each one. These words only keep the harmless rest of a sentence away from what is shown as left out, so a word that is missing here is shown to them without a need, and a word that is here by mistake is not shown: never put in one that takes back, limits, counts or compares (now, only, about, from, by, less, more, until, before, per). The \"moves\" take the button for an amount away: \"3,000 less\" is no price. Compared after the shared folding, in Arabic also without the letters that grow onto a word.",
+  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
+  "plain": {
+    "en": ["the", "a", "an", "it", "this", "that", "is", "are", "be", "should", "shall", "must", "to", "for", "on", "at", "in", "and", "then", "so", "i", "we", "you", "my", "our", "your", "me", "us", "want", "need", "please", "make", "set", "put", "change", "pay", "pays", "costs", "cost", "a later day", "a new day", "another day", "an earlier day", "the day should be", "the date should be", "said", "told", "agreed", "promised", "that is right", "that is correct", "st", "nd", "rd", "th"],
+    "ar": ["ال", "و", "ان", "إن", "أن", "إنه", "هو", "هي", "هذا", "هذه", "في", "أبغى", "أبي", "أبا", "نبغى", "نبي", "أريد", "نريد", "بدي", "عايز", "عاوز", "أحتاج", "لازم", "يجب", "يكون", "تكون", "يصير", "تصير", "صار", "خلي", "خليه", "خليها", "نخليه", "نخليها", "اجعل", "اجعله", "أدفع", "ندفع", "يوم", "نهار", "تاريخ", "قال", "قلت", "قلنا", "اتفقنا", "اتفقنا على", "من فضلك", "لو سمحت", "الباقي مثل ما هو", "الباقي كما هو", "صحيح"],
+    "ur": ["کر دیں", "کر دو", "کر دیجیے", "کریں", "کرو", "کر", "دیں", "رکھیں", "رکھ دیں", "رکھو", "بنا دیں", "ہو", "ہے", "ہوں", "ہونی چاہیے", "ہونا چاہیے", "ہونے چاہییں", "چاہیے", "چاہئے", "ہونی چاہئے", "ہونا چاہئے", "کو", "کا", "کی", "کے", "نے", "اور", "پھر", "تو", "مجھے", "ہمیں", "ہم", "وہ", "یہ", "دن", "تاریخ", "کہا", "کہا تھا", "کہ", "طے ہوا تھا", "براہ کرم", "پلیز", "برائے مہربانی", "ادا کروں گا", "ادا کروں گی", "دوں گا", "دوں گی"],
+    "ur-Latn": ["ko", "ka", "ki", "ke", "ne", "kar dein", "kar den", "kar do", "karo", "karein", "karen", "rakhein", "rakh dein", "rakho", "ho", "hai", "honi chahiye", "hona chahiye", "chahiye", "chahie", "aur", "phir", "mujhe", "hamein", "hum", "wo", "woh", "yeh", "ye", "din", "tareekh", "kaha", "kaha tha", "please", "plz", "dunga", "dungi"]
+  },
+  "page": {
+    "en": ["price", "price of", "website", "site"],
+    "ar": ["السعر", "سعر", "الموقع"],
+    "ur": ["قیمت", "ویب سائٹ", "سائٹ"],
+    "ur-Latn": ["price", "qeemat", "keemat", "website", "site"]
+  },
+  "lines": {
+    "en": ["first payment", "payment", "go live"],
+    "ar": ["الدفعة الأولى", "الدفعة", "الإطلاق"],
+    "ur": ["پہلی ادائیگی", "ادائیگی"],
+    "ur-Latn": ["pehli payment", "payment", "pehli adaigi", "adaigi", "go live"]
+  },
+  "not_before": {"en": ["not"], "ar": ["مو", "مش", "مب", "موب", "ليس", "ليست"]},
+  "not_behind": {"ur": ["نہیں", "نہ"], "ur-Latn": ["nahi", "nahin", "nai"]},
+  "moves": {
+    "en": ["less", "more", "lower", "higher", "by", "off", "discount", "reduce", "reduced", "reduction", "decrease", "increase", "increased", "cut", "drop", "raise", "add", "extra", "minus", "plus", "cheaper", "down", "up", "deduct", "knock", "another", "additional"],
+    "ar": ["أقل", "أكثر", "أكتر", "نقص", "انقص", "ننقص", "ينقص", "ناقص", "نقصان", "خصم", "اخصم", "تخصم", "زيادة", "زود", "زيد", "أزيد", "زائد", "تخفيض", "خفض", "خفف", "نزل", "نزله", "ارفع", "أرخص", "إضافي", "إضافية", "كمان"],
+    "ur": ["کم", "زیادہ", "رعایت", "گھٹا", "گھٹائیں", "بڑھا", "بڑھائیں", "چھوٹ", "اضافہ", "مزید", "ڈسکاؤنٹ", "کٹوتی", "کاٹ", "سستا", "سستی"],
+    "ur-Latn": ["kam", "zyada", "ziyada", "zyaada", "riayat", "discount", "ghata", "barha", "izafa", "mazeed", "sasta", "sasti", "kaat"]
+  },
+  "to": {"en": ["to"], "ar": ["إلى", "الى", "لـ"]}
+}

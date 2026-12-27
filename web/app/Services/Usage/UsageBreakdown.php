@@ -47,6 +47,7 @@ final class UsageBreakdown
         'client_paper_facts' => 'Facts from files',
         'client_paper_pages' => 'Reading files',
         'client_call_sentences' => 'Sentences before a call',
+        'client_page_voice' => 'Spoken changes to a page',
         'client_page_write' => 'Pages after a call, written',
         'client_page_check' => 'Pages after a call, checked',
         'live_captions' => 'Live captions',

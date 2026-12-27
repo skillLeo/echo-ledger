@@ -2716,6 +2716,40 @@ it('adds the files of a page and changes no link, and takes only them away again
     expect($db->table('client_agreement_files')->count())->toBe(0);
 });
 
+/** Madad: what the other person says about a page after a call. */
+const CYCLE_PAGE_VOICES = '2027_03_20_000002_a_page_hears_a_voice';
+
+it('adds the voices of a page and changes no link, and takes only them away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_VOICES)]);
+    expect($schema->hasTable('client_agreement_voices'))->toBeFalse();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    [$agreement, $link] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $old = (array) $db->table('client_agreement_links')->sole();
+
+    cycleArtisan('migrate');
+    // Two minutes of speech and what twenty changes point at, sealed: far more than a text column takes.
+    $voice = ['client_id' => $project, 'link_id' => $link, 'fingerprint' => str_repeat('e', 64), 'sha256' => str_repeat('f', 64), 'state' => 'heard', 'heard' => str_repeat('x', 100_000), ...$owner, ...$made];
+    $db->table('client_agreement_voices')->insert(['id' => (string) Str::ulid(), ...$voice]);
+    $row = $db->table('client_agreement_voices')->sole();
+    expect([$row->path, (int) $row->asked, strlen($row->heard)])->toBe([null, 0, 100_000])->and(array_intersect_key((array) $db->table('client_agreement_links')->sole(), $old))->toBe($old);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_VOICES)]);
+    expect($schema->hasTable('client_agreement_voices'))->toBeFalse()->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
+
+    // A voice goes with the link it came through, and so with the page and the project.
+    cycleArtisan('migrate');
+    $db->table('client_agreement_voices')->insert(['id' => (string) Str::ulid(), ...$voice]);
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    $db->table('client_agreement_links')->where('id', $link)->delete();
+    expect($db->table('client_agreement_voices')->count())->toBe(0);
+});
+
 /** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */
 const CYCLE_FACT_SECOND = '2027_03_10_000001_add_second_to_client_facts';
 
