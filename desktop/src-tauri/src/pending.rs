@@ -824,12 +824,18 @@ impl SessionLink {
 
     /// Stop begins: returns the recording's session; a session that arrives from now on is deferred.
     pub fn begin_stop(&mut self) -> Option<String> {
-        self.stopping = self.recording.take();
+        // Nothing records: whoever stops once more (a quit during a stop) leaves the one that is being stopped as it is.
+        self.stopping = self.recording.take().or_else(|| self.stopping.take());
         let session = self.session.take();
         if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
             self.had.insert(client_ref.clone(), session.clone());
         }
         session
+    }
+
+    /// The recording that is being stopped: its files are being finished, and nothing is decided about it yet.
+    pub fn being_stopped(&self) -> Option<&str> {
+        self.stopping.as_deref()
     }
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.

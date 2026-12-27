@@ -50,7 +50,7 @@ impl Kind {
 
 /// One round of asking: from the question to a no, or to the next time it is asked. No two are the same, in no two calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Round(u64);
+pub struct Round(u64);
 
 impl Round {
     fn new() -> Self {
@@ -80,6 +80,11 @@ impl Step {
 
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// Which question it is: no other has the same.
+    pub fn round(&self) -> Round {
+        self.round
     }
 
     pub fn answers(&self) -> &[(Question, Option<u64>)] {
@@ -164,6 +169,11 @@ pub struct Yes {
 impl Yes {
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// The question it answers.
+    pub fn round(&self) -> Round {
+        self.round
     }
 
     /// What the person pressed, and when: what a recording keeps of it. "Read only" keeps nothing.

@@ -35,6 +35,8 @@ const RECORD_MS = 8000;
 const SLACK_MS = 2500;
 /** Restart Manager ends an app by force after 30 s; one that quits by itself is long gone by then. */
 const GONE_WITHIN_S = 45;
+/** Longer than this, and it did not end by itself: Restart Manager ends an app by force after 30 s, and it exits with 0 then too. */
+const LONGEST_MS = 10_000;
 
 const temp = process.env.RUNNER_TEMP;
 const out = resolve(options.out ?? join(temp, "close-trial"));
@@ -55,6 +57,8 @@ const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n
 const size = (path) => { try { return statSync(path).size; } catch { return -1; } };
 const folders = () => (existsSync(recordingsDir) ? readdirSync(recordingsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []);
 const finished = (folder) => ["recording.ogg", "recording.flac"].some((f) => size(join(recordingsDir, folder, f)) > 0);
+/** Its files are finished, or it has arrived already: then its folder is gone. */
+const kept = (r) => finished(r.folder) || lines(uploadsLog).some((u) => u.client_ref === r.id && u.role === "primary");
 async function until(seconds, ready) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) {
     const got = ready();
@@ -170,7 +174,7 @@ async function calledOff(number) {
   const before = new Set(folders());
   const windows = await ask(`called off ${app.pid}`);
   if (!(Number(windows) > 0)) throw new Error(`The log-out reached ${windows} windows of the app.`);
-  if (!finished(stopped.folder)) fail(`${number} (called off): the recording was not kept before the log-out had its answer.`);
+  if (!kept(stopped)) fail(`${number} (called off): the recording was not kept before the log-out had its answer.`);
   const id = await until(15, () => begun()[known]);
   const at = Date.now();
   if (!id) throw new Error(`${number} (called off): no recording goes on after the log-out was called off.`);
@@ -211,7 +215,7 @@ async function round(number) {
   await until(GONE_WITHIN_S, () => app.code !== null);
   const row = {
     number, state, by: bySetup ? "setup" : "Restart Manager", answered: code, exit: app.code, ms: Date.now() - from,
-    kept: finished(runs.folder), panicked: /panicked/.test(app.words()), recordings: mine.map((r) => r.id),
+    kept: kept(runs), hung: /the quit hangs/.test(app.words()), panicked: /panicked/.test(app.words()), recordings: mine.map((r) => r.id),
   };
   facts.rounds.push(row);
   recordings.push(...mine.map((r) => ({ ...r, number, state })));
@@ -220,8 +224,10 @@ async function round(number) {
   if (row.panicked) fail(`${number} (${state}): the app panicked: ${app.words().split("\n").find((l) => /panicked/.test(l))}`);
   if (app.code !== 0) fail(`${number} (${state}): the app ended with ${app.code}, not by itself.`);
   if (code !== "0") fail(`${number} (${state}): Restart Manager answered ${code}.`);
-  // One that was just stopped may be finished at the next start; one that runs is kept first, as at every quit.
-  if (!row.kept && state !== "just ended") fail(`${number} (${state}): the running recording was not kept before the app ended.`);
+  if (row.ms > LONGEST_MS) fail(`${number} (${state}): the end took ${row.ms} ms, so the app was ended by force.`);
+  if (row.hung) fail(`${number} (${state}): the quit hung, and the app ended without it.`);
+  // One that was just stopped too: an end in the middle of finishing its files can leave some that no start can read.
+  if (!row.kept) fail(`${number} (${state}): the recording was not kept before the app ended.`);
 }
 
 // ---- All of them -------------------------------------------------------------------------------------------------------
@@ -293,7 +299,7 @@ const count = (test) => facts.rounds.filter(test).length;
 const slowest = Math.max(0, ...facts.rounds.map((r) => r.ms));
 const summary = [
   `## Close trial, ${facts.version ?? "?"} on ${process.arch}, from ${options.first}: ${facts.failures.length ? "FAILED" : "passed"}`, "",
-  `Ended ${facts.rounds.length} times of ${options.rounds}: ${count((r) => r.panicked)} panics, ${count((r) => r.exit === 0)} by itself, ${count((r) => r.kept)} with the recording kept before the end, the slowest after ${slowest} ms. ${recordings.length} recordings. Sound card: ${options.sound}.`, "",
+  `Ended ${facts.rounds.length} times of ${options.rounds}: ${count((r) => r.panicked)} panics, ${count((r) => r.exit === 0 && r.ms <= LONGEST_MS && !r.hung)} by itself, ${count((r) => r.kept)} with the recording kept before the end, the slowest after ${slowest} ms. ${recordings.length} recordings. Sound card: ${options.sound}.`, "",
   ...STATES.map((s) => `- ${s}: ${count((r) => r.state === s)} times, ${count((r) => r.state === s && r.panicked)} panics`),
   ...facts.failures.map((f) => `- FAILED: ${f}`), "",
 ].join("\n");

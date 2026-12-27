@@ -278,6 +278,10 @@ pub const TRAY_TIP: (&str, &str) = (
 /// Quit does (asking first while recording). Keep: the window closes, EchoLedger stays, and the first time says so.
 /// True when the close goes on.
 pub fn main_close_requested(app: &AppHandle) -> bool {
+    // An installer closes every window while the app ends: nothing goes on running, so nothing says so.
+    if crate::app_life::ending() {
+        return true;
+    }
     let state = app.state::<crate::AppState>();
     let settings = state.settings();
     match on_close(settings.close_quits, settings.close_tip_shown) {
@@ -1097,6 +1101,9 @@ mod tests {
         let close = include_str!("taskbar.rs");
         let close = &close[close.find("pub fn main_close_requested(").unwrap()..];
         assert!(close.contains("still_running(crate::tray::icon_shown(settings.menu_bar_icon, state.capture.is_recording()))"));
+        // An installer closes the window of an app that ends: before anything is said or a second quit begins.
+        let ends = close.find("if crate::app_life::ending() {\n        return true;").expect("asked first");
+        assert!(ends < close.find("match on_close(").unwrap());
         assert!(close.contains("if settings.tray_tip_shown || !settings.menu_bar_icon {"), "the install tip waits while the icon is hidden");
         assert!(TRAY_TIP.1.contains("drag EchoLedger's icon from ^ onto the taskbar"));
         // Quit asks first while recording, as the tray's Quit does.

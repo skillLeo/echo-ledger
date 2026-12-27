@@ -85,7 +85,8 @@ impl Held {
         opens
     }
 
-    fn round(&mut self) -> Option<super::Round> {
+    /// The question of the call that is there now.
+    pub fn round(&mut self) -> Option<super::Round> {
         self.now.step().map(|step| step.round)
     }
 

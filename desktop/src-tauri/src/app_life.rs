@@ -7,13 +7,14 @@
 //! before. EchoLedger hides its windows from screen sharing only, never itself from other software (`privacy`).
 //!
 //! Every quit really quits, and none loses a recording: the menu bar icon's and the app menu's Quit (⌘Q) stop and keep a
-//! running recording first (`actions::save_before_quit`), then exit; on a Mac, so do the Dock's Quit and logging out,
+//! running recording first ([`keep`]), then exit; on a Mac, so do the Dock's Quit and logging out,
 //! restarting or shutting down, which macOS asks through `applicationShouldTerminate:` (`mac`). One keeping serves every
 //! quit ([`QuitSave`]): a second Quit while it runs waits for it, and macOS is told to wait while it runs. When Windows says
 //! that its log-out was called off, the recording goes on ([`goes_on`]).
 
 use std::future::Future;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -101,6 +102,55 @@ impl QuitSave {
     }
 }
 
+/// Windows ends the app (`win::ends`).
+static ENDING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the app is being ended from outside, and nothing calls that off any more.
+pub fn ending() -> bool {
+    ENDING.load(Ordering::SeqCst)
+}
+
+/// The recording that somebody stopped a moment ago: its files are still being finished. Not one whose stop failed: its
+/// sign-in is let go of, and nothing is waited for.
+fn being_stopped(state: &crate::AppState) -> Option<String> {
+    let stopped = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).being_stopped().map(str::to_owned)?;
+    state.recording_sign_ins.of(&stopped).map(|_| stopped)
+}
+
+/// How often a quit looks whether a stopped recording is stored, and how long it may take once its files are finished.
+const STORED_POLL: Duration = Duration::from_millis(50);
+const STORED_WITHIN: Duration = Duration::from_secs(3);
+
+/// What every quit keeps before it ends the app: a running recording, and one that was stopped a moment ago. An end in the
+/// middle of finishing its files can leave some that no later start can read.
+pub async fn keep(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    let stopped = state.capture.info().map(|info| info.client_ref).or_else(|| being_stopped(&state));
+    crate::actions::save_before_quit(app).await;
+    if let Some(stopped) = stopped {
+        stored(&state, &stopped).await;
+    }
+}
+
+/// Waits until `stopped` has its files and its decision, at most [`SAVE_LIMIT`] and [`STORED_WITHIN`]: a stop that never ends
+/// holds no quit up for ever.
+async fn stored(state: &crate::AppState, stopped: &str) {
+    let _ = tokio::time::timeout(SAVE_LIMIT, async {
+        while being_stopped(state).as_deref() == Some(stopped) {
+            tokio::time::sleep(STORED_POLL).await;
+        }
+    })
+    .await;
+    // Its decision is stored right after that, and its sign-in let go of with it.
+    let _ = tokio::time::timeout(STORED_WITHIN, async {
+        while state.recording_sign_ins.of(stopped).is_some() {
+            tokio::time::sleep(STORED_POLL).await;
+        }
+    })
+    .await;
+}
+
 /// The question before a quit while recording (FIX-11): its words and buttons.
 pub const QUIT_WHILE_RECORDING: (&str, &str, &str, &str) = (
     "Stop the recording and quit?",
@@ -136,7 +186,7 @@ pub async fn quit(app: &tauri::AppHandle) {
     if !may_quit(app).await {
         return;
     }
-    crate::actions::save_before_quit(app).await;
+    keep(app).await;
     if !terminate_pending() {
         app.exit(0);
     }
@@ -199,6 +249,12 @@ pub fn quit_answer(pressed: i32) -> bool {
 /// tray icon: they run messages while they wait), and the app ended as after a crash. So [`win::ends`] stands in front
 /// of tao: it waits for a keeping that still runs, then EchoLedger quits as Quit does, once that handler is done.
 ///
+/// Restart Manager sends one more (Microsoft's "Guidelines for Applications"): whoever has not ended at `WM_ENDSESSION` gets
+/// `WM_CLOSE` in every window, hidden ones too. tao's event window would be destroyed by it, and the quit that waits in its
+/// queue would be lost: the app went on without a loop until it was ended by force after 30 s. So neither that window nor
+/// the one that hears the question can be closed. And should the quit itself hang, the process ends all the same
+/// ([`win::HANGS_AFTER`]).
+///
 /// A log-out that somebody calls off, or that another app holds up, sends `WM_ENDSESSION` too, with 0: the window that heard
 /// the question hears it, and the recording that the question stopped goes on ([`super::goes_on`]).
 #[cfg(windows)]
@@ -212,11 +268,11 @@ pub mod win {
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, TerminateProcess};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, EnumThreadWindows, GetClassNameW, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK,
         MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MSG, MessageBoxW, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassW, SetDlgItemTextW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_CBT, WM_ENDSESSION, WM_QUERYENDSESSION, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE,
+        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_CBT, WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_POPUP,
     };
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -270,6 +326,10 @@ pub mod win {
     /// How long the end waits for the last words to the servers: what each may take at a quit, and a little.
     const LAST_WORDS: Duration = Duration::from_secs(3);
 
+    /// A quit that takes longer than this once everything is kept hangs. What it does itself takes up to 3 s
+    /// (`RunEvent::Exit`: the clipboard, the last error report).
+    pub const HANGS_AFTER: Duration = Duration::from_secs(4);
+
     /// Makes the hidden window that hears a session's end, and stands in front of tao for the end itself. On the main
     /// thread (its messages run in tao's loop), after the app is built and before it runs. True when both are in place.
     pub fn answer_session_end(app: &AppHandle) -> bool {
@@ -297,6 +357,9 @@ pub mod win {
         }
         if message == WM_ENDSESSION && wparam.0 == 0 && let Some(app) = APP.get() {
             super::goes_on::called_off(app);
+        }
+        if message == WM_CLOSE {
+            return LRESULT(0);
         }
         // SAFETY: any other message, as Windows handles it.
         unsafe { DefWindowProcW(window, message, wparam, lparam) }
@@ -330,7 +393,12 @@ pub mod win {
     /// come in the middle of any handler of the main thread, so nothing here asks tauri for more than a quit, which goes
     /// through the queue and waits there for that handler.
     unsafe extern "system" fn ends(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        // Nobody closes this window but Restart Manager, after the end below: with it the quit would be gone.
+        if message == WM_CLOSE {
+            return LRESULT(0);
+        }
         if message == WM_ENDSESSION && wparam.0 != 0 && let Some(app) = APP.get() {
+            super::ENDING.store(true, std::sync::atomic::Ordering::SeqCst);
             // Kept already, as a rule: the question came first. Not when nobody waited for its answer.
             keep_before_session_end(window);
             // Windows may end the process as soon as this returns: what a quit says last (lib.rs `RunEvent::Exit`) is said now,
@@ -346,6 +414,12 @@ pub mod win {
             // SAFETY: this thread's own menu, if one is open.
             let _ = unsafe { EndMenu() };
             app.exit(0);
+            std::thread::spawn(|| {
+                std::thread::sleep(HANGS_AFTER);
+                eprintln!("[echoledger] the quit hangs: the app is ended without it");
+                // SAFETY: this very process. Everything is kept and said by now.
+                let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+            });
             return LRESULT(0);
         }
         // SAFETY: any other message, and a log-out that was called off, as before.
@@ -369,7 +443,7 @@ pub mod win {
         // Still starting: nothing records yet.
         let state = app.try_state::<crate::AppState>();
         let recording = state.as_ref().is_some_and(|state| state.capture.is_recording());
-        let keeping = state.as_ref().is_some_and(|state| !crate::actions::notes_being_kept(state).is_empty());
+        let keeping = state.as_ref().is_some_and(|state| !crate::actions::notes_being_kept(state).is_empty() || super::being_stopped(state).is_some());
         if terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now {
             return;
         }
@@ -390,7 +464,7 @@ pub mod win {
         tauri::async_runtime::spawn(async move {
             asked.remember(&app);
             // A task of its own: a panic in the keeping ends it like a finish.
-            let keeping = tauri::async_runtime::spawn(async move { crate::actions::save_before_quit(&app).await });
+            let keeping = tauri::async_runtime::spawn(async move { super::keep(&app).await });
             let _ = keeping.await;
             drop(asked);
             let _ = done.send(());
@@ -612,7 +686,7 @@ pub mod mac {
         let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
         let recording = app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording());
         // Voice notes calls took over, still being kept: waited for like a keeping that runs, once nothing records.
-        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| !crate::actions::notes_being_kept(&s).is_empty());
+        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| !crate::actions::notes_being_kept(&s).is_empty() || super::being_stopped(&s).is_some());
         match terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), system_quit()) {
             TerminatePlan::Now => return NSApplicationTerminateReply::TerminateNow.0,
             TerminatePlan::Keep => {}
@@ -632,7 +706,7 @@ pub mod mac {
             tauri::async_runtime::spawn(async move {
                 // The keeping runs as a task of its own (it blocks while the recorder finishes its files), so its time limit
                 // fires while it still works, and a panic in it ends it like a finish.
-                let keeping = tauri::async_runtime::spawn(async move { crate::actions::save_before_quit(&app).await });
+                let keeping = tauri::async_runtime::spawn(async move { super::keep(&app).await });
                 let _ = tokio::time::timeout(SAVE_LIMIT, keeping).await;
                 reply_once();
             });
@@ -660,7 +734,6 @@ mod ends;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     /// The app's own code (test modules left out) of a file under src/.
     fn code(file: &str) -> String {
@@ -694,20 +767,24 @@ mod tests {
         // `ends.rs` does it for real on Windows.
         let ends = &win[win.find("unsafe extern \"system\" fn ends(").expect("in front of tao")..];
         let ends = &ends[..ends.find("\n    }\n").unwrap()];
-        let order = ["if message == WM_ENDSESSION && wparam.0 != 0", "keep_before_session_end(window);", "EndMenu()", "app.exit(0);", "return LRESULT(0);", "DefSubclassProc("];
+        let order = ["if message == WM_ENDSESSION && wparam.0 != 0", "ENDING.store(true", "keep_before_session_end(window);", "EndMenu()", "app.exit(0);", "sleep(HANGS_AFTER)", "TerminateProcess(GetCurrentProcess(), 0)", "DefSubclassProc("];
         let at: Vec<usize> = order.iter().map(|step| ends.find(step).unwrap_or_else(|| panic!("{step}: {ends}"))).collect();
         assert!(at.is_sorted(), "{ends}");
+        // Restart Manager's WM_CLOSE reaches neither of the two windows that the end needs.
+        for hears in [ends, answer] {
+            assert!(hears.contains("if message == WM_CLOSE {\n            return LRESULT(0);"), "{hears}");
+        }
         assert!(!ends.contains("process::exit") && !ends.contains("cleanup_before_exit"), "a handler may be running: {ends}");
         // Kept as every system quit is: no question, the same keeping as Quit, within the 20 s, behind the reason.
         let keep = &win[win.find("fn keep_before_session_end(").unwrap()..];
         let keep = &keep[..keep.find("\n    }\n").unwrap()];
         assert!(keep.contains("terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now"));
         // What records is remembered before it is stopped, and whoever hears of a log-out called off waits until it is kept.
-        let order = ["== TerminatePlan::Now {", "if recording {\n            super::quit_save().again();", "let asked = super::goes_on::asked();", "asked.remember(&app);", "save_before_quit(&app)", "keeping.await;", "drop(asked);"];
+        let order = ["== TerminatePlan::Now {", "if recording {\n            super::quit_save().again();", "let asked = super::goes_on::asked();", "asked.remember(&app);", "super::keep(&app)", "keeping.await;", "drop(asked);"];
         let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
         assert!(at.is_sorted(), "{keep}");
         let reason = keep.find("ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr()))").expect("a reason first");
-        let saved = keep.find("crate::actions::save_before_quit(&app).await").expect("the keeping Quit uses");
+        let saved = keep.find("super::keep(&app).await").expect("the keeping Quit uses");
         let waited = keep.find("wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended)").expect("within the quit's limit, the messages running");
         let back = keep.find("ShutdownBlockReasonDestroy(window)").expect("the reason taken back");
         assert!(reason < saved && saved < waited && waited < back, "{keep}");
@@ -723,6 +800,53 @@ mod tests {
         let installed = lib.find("if !app_life::win::answer_session_end(app.handle()) {").expect("installed");
         assert!(lib[..installed].ends_with("#[cfg(windows)]\n    ") && installed < lib.find("app.run(|handle, event| {").unwrap());
         assert_eq!(SAVING_REASON, "EchoLedger is saving your recording.");
+    }
+
+    #[tokio::test]
+    async fn a_quit_waits_for_the_recording_that_is_being_stopped_until_it_is_stored_and_for_no_other() {
+        use std::time::Instant;
+        let data = tempfile::tempdir().unwrap();
+        let state = &crate::AppState::load(data.path().to_path_buf(), None);
+        let link = || state.session_link.lock().unwrap();
+        let begins = |recording: &str| {
+            assert!(state.recording_sign_ins.bind(recording, crate::owner::SignIn::default()));
+            link().start(recording);
+        };
+        begins("rec-1");
+        assert_eq!(being_stopped(state), None, "it runs");
+        link().begin_stop();
+        assert_eq!(being_stopped(state).as_deref(), Some("rec-1"));
+        link().begin_stop();
+        assert_eq!(being_stopped(state).as_deref(), Some("rec-1"), "the quit stops once more what stops already");
+        let since = Instant::now();
+        let (waited, ()) = tokio::join!(
+            async {
+                stored(state, "rec-1").await;
+                since.elapsed()
+            },
+            async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                link().end_stop("rec-1");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                state.recording_sign_ins.forget("rec-1");
+            }
+        );
+        assert!(waited >= Duration::from_millis(400) && waited < Duration::from_secs(3), "its files, then its decision: {waited:?}");
+        // One whose stop failed, whichever mark it left, is not waited for; neither is one that is stored.
+        begins("rec-2");
+        link().begin_stop();
+        state.recording_sign_ins.forget("rec-2");
+        assert_eq!(being_stopped(state), None);
+        let since = Instant::now();
+        stored(state, "rec-2").await;
+        stored(state, "rec-1").await;
+        assert!(since.elapsed() < Duration::from_millis(100), "{:?}", since.elapsed());
+        // The next recording is no reason to wait for the one before.
+        begins("rec-3");
+        link().begin_stop();
+        let since = Instant::now();
+        stored(state, "rec-2").await;
+        assert!(since.elapsed() < Duration::from_millis(100), "{:?}", since.elapsed());
     }
 
     #[test]
@@ -838,7 +962,16 @@ mod tests {
         let tray = code("tray.rs");
         let quit = &tray[tray.find("\"quit\" => {").unwrap()..];
         let quit = &quit[..quit.find("Ok(())").unwrap()];
-        assert!(quit.contains("crate::actions::save_before_quit(&app).await;") && quit.contains("if !crate::app_life::terminate_pending() {\n                            app.exit(0);"), "{quit}");
+        assert!(quit.contains("crate::app_life::keep(&app).await;") && quit.contains("if !crate::app_life::terminate_pending() {\n                            app.exit(0);"), "{quit}");
+        // And one that was stopped a moment ago, whichever quit it is: its files are finished and it is stored.
+        let all = code("app_life.rs");
+        let keep = &all[all.find("pub async fn keep(").unwrap()..];
+        let keep = &keep[..keep.find("\n}\n").unwrap()];
+        let order = ["state.capture.info()", "or_else(|| being_stopped(&state))", "crate::actions::save_before_quit(app).await;", "stored(&state, &stopped).await;"];
+        let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
+        assert!(at.is_sorted(), "{keep}");
+        assert_eq!(all.matches("save_before_quit(").count(), 1, "no quit goes past it");
+        assert_eq!(all.matches("being_stopped(state).is_some()").count() + all.matches("being_stopped(&s).is_some()").count(), 2, "a log-out and the Dock's Quit wait for it too");
         // The Dock's Quit and the system's: kept in a task of its own under the time limit, a timer on the main queue
         // besides, and one answer.
         let mac = code("app_life.rs");

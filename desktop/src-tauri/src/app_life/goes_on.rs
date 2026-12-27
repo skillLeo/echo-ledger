@@ -16,12 +16,11 @@ use tokio::sync::watch;
 use crate::after_call::CallChoice;
 use crate::audio::RecordingMode;
 use crate::error::{AppError, AppResult};
+use crate::said_yes::Round;
 use crate::start_log::StartedBy;
 
 /// A recording that no call's end stops goes on by itself only this soon after it was stopped. Later the person says so.
 const WITHIN: Duration = Duration::from_secs(10 * 60);
-/// So long what was chosen for such a one still counts while the call window waits for everybody's yes.
-const SAME_CALL: Duration = Duration::from_secs(3 * 60 * 60);
 
 /// It records again: title and body.
 pub const GOES_ON: (&str, &str) = (
@@ -60,8 +59,9 @@ struct Was {
 }
 
 static WAS: Mutex<Option<Was>> = Mutex::new(None);
-/// It starts again, or waits for everybody's yes: what was chosen for it is the next recording's, if that is its call's.
-static AGAIN: Mutex<Option<Was>> = Mutex::new(None);
+/// It starts again, or waits for everybody's yes to this very question: what was chosen for it is that recording's. A no, a
+/// question asked again, the end of the call and another call each make another question, so it is nobody else's.
+static AGAIN: Mutex<Option<(Was, Option<Round>)>> = Mutex::new(None);
 /// The recordings of this run that began as the next part of a call.
 static PARTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// How many questions are being answered: their keeping still runs.
@@ -219,7 +219,7 @@ async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     if was.project.is_some() {
         state.record_into.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&was.project);
     }
-    *AGAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some(was.clone());
+    *AGAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some((was.clone(), None));
     let work = crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions);
     let started = crate::start_log::by(StartedBy::CalledOff, work).await;
     state.record_into.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -232,20 +232,33 @@ async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     Ok(records)
 }
 
-/// Pure. Whether the recording that begins now is of the call `was` recorded. `begun`: how many began, with this one.
-/// `followed`: the call whose end stops it.
-fn belongs(was: &Was, source: &str, sign_in: u64, begun: u64, followed: Option<u32>, ago: Duration) -> bool {
-    let same = if was.by_itself { was.call.is_some() && was.call == followed } else { ago <= SAME_CALL };
-    same && was.source == source && was.sign_in == sign_in && begun == was.begun + 1
+/// Its start waits for everybody's yes to `question`.
+pub fn waits(question: Option<Round>) {
+    if let Some((_, waits_for)) = AGAIN.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        *waits_for = question;
+    }
+}
+
+/// Pure. Whether the recording that begins now is the one that starts again after `was`. `waits_for`: the question that start
+/// waits for; None: for nothing. `answered`: the question whose yes this one begins with. `by`: who started it. `begun`: how
+/// many began, with this one. `followed`: the call whose end stops it.
+fn belongs(was: &Was, waits_for: Option<Round>, (answered, by): (Option<Round>, StartedBy), source: &str, sign_in: u64, begun: u64, followed: Option<u32>) -> bool {
+    let this_start = if waits_for.is_some() { answered == waits_for } else { by == StartedBy::CalledOff };
+    let same = !was.by_itself || (was.call.is_some() && was.call == followed);
+    // The question is of one call, whose app may be known only by now.
+    let its_app = waits_for.is_some() || was.source == source;
+    this_start && same && its_app && was.sign_in == sign_in && begun == was.begun + 1
 }
 
 /// The capture of a call has just begun, and nothing has heard, shown or helped it yet (`said_yes::gate::began`): what was
-/// chosen for the one before counts for it from here on. Not later: Live Assist may start beside it at once.
-pub fn began(app: &AppHandle, recording: &str) {
-    let Some(was) = AGAIN.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+/// chosen for the one before counts for it from here on. Not later: Live Assist may start beside it at once. `answered`: the
+/// question whose yes it begins with.
+pub fn began(app: &AppHandle, recording: &str, answered: Option<Round>) {
+    let Some((was, waits_for)) = AGAIN.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
     let state = app.state::<crate::AppState>();
     let Some(now) = state.capture.info().filter(|now| now.client_ref == recording) else { return };
-    if !belongs(&was, &now.source_app, state.sign_in_number(), state.recording_sign_ins.begun(), crate::detect::followed(app), was.at.elapsed()) {
+    let start = (answered, crate::start_log::current());
+    if !belongs(&was, waits_for, start, &now.source_app, state.sign_in_number(), state.recording_sign_ins.begun(), crate::detect::followed(app)) {
         return;
     }
     PARTS.lock().unwrap_or_else(|p| p.into_inner()).push(recording.to_owned());
@@ -328,16 +341,56 @@ mod tests {
     fn what_was_chosen_counts_for_the_same_call_and_for_no_other() {
         let hand = by_hand();
         let itself = Was { by_itself: true, call: Some(900), ..by_hand() };
-        assert!(belongs(&hand, "zoom", 4, 8, None, SOON) && belongs(&itself, "zoom", 4, 8, Some(900), SOON));
-        assert!(belongs(&itself, "zoom", 4, 8, Some(900), SAME_CALL * 2), "everybody's yes came late, and the call is there");
-        assert!(!belongs(&hand, "zoom", 4, 8, None, SAME_CALL + SOON), "the next day's call");
+        let own = (None, StartedBy::CalledOff);
         for was in [&hand, &itself] {
-            assert!(!belongs(was, "whatsapp", 4, 8, was.call, SOON), "another app's");
-            assert!(!belongs(was, "zoom", 5, 8, was.call, SOON), "somebody else is signed in");
-            assert!(!belongs(was, "zoom", 4, 9, was.call, SOON), "another recording began in between");
+            assert!(belongs(was, None, own, "zoom", 4, 8, was.call), "it starts at once");
+            assert!(!belongs(was, None, (None, StartedBy::Shortcut), "zoom", 4, 8, was.call), "the person's own start came first");
+            assert!(!belongs(was, None, own, "whatsapp", 4, 8, was.call), "another app's");
+            assert!(!belongs(was, None, own, "zoom", 5, 8, was.call), "somebody else is signed in");
+            assert!(!belongs(was, None, own, "zoom", 4, 9, was.call), "another recording began in between");
         }
-        assert!(!belongs(&itself, "zoom", 4, 8, Some(901), SOON) && !belongs(&itself, "zoom", 4, 8, None, SOON), "the app's next call");
-        assert!(!belongs(&Was { call: None, ..itself }, "zoom", 4, 8, None, SOON));
+        assert!(!belongs(&itself, None, own, "zoom", 4, 8, Some(901)) && !belongs(&itself, None, own, "zoom", 4, 8, None), "the app's next call");
+        assert!(!belongs(&Was { call: None, ..itself }, None, own, "zoom", 4, 8, None));
+    }
+
+    #[test]
+    fn while_it_waits_for_everybodys_yes_what_was_chosen_waits_with_that_question_and_goes_with_it() {
+        use crate::said_yes::{Kind, Now, Question};
+        /// What happens between the question and the yes; whether the recording after it is still the one that waited.
+        fn after(what: fn(&mut Now)) -> bool {
+            let mut now = Now::default();
+            now.ask("zoom", Kind::Recording, true);
+            let waits_for = now.step().map(|step| step.round());
+            what(&mut now);
+            // Whatever is asked now, everybody says yes to it.
+            now.ask("zoom", Kind::Recording, true);
+            let step = now.step().unwrap();
+            step.kind().asks().iter().for_each(|q: &Question| assert!(step.everybody_said_yes(*q, 1)));
+            let yes = step.take_yes().unwrap();
+            // Started with the shortcut, which knows no app; found by now.
+            belongs(&Was { source: "other".into(), ..by_hand() }, waits_for, (Some(yes.round()), StartedBy::Press), "zoom", 4, 8, None)
+        }
+        assert!(after(|_| ()), "the question it opened was answered, however late");
+        assert!(after(|now| now.window_closed(true)), "the window was closed, and came back in the same call");
+        assert!(
+            !after(|now| {
+                let step = now.step().unwrap();
+                step.someone_said_no();
+                step.ask_again();
+            }),
+            "somebody had said no"
+        );
+        assert!(!after(|now| assert!(now.ended("zoom"))), "that call is over, and this is the next one");
+        assert!(!after(|now| assert!(now.ask("teams", Kind::Recording, true))), "another call came in between");
+        // With nobody to tell the call's end, the question goes with its window, and what was chosen with it.
+        let mut now = Now::default();
+        now.ask("", Kind::Recording, true);
+        let waits_for = now.step().map(|step| step.round());
+        now.window_closed(false);
+        now.ask("", Kind::Recording, true);
+        assert_ne!(now.step().map(|step| step.round()), waits_for);
+        // Without a yes it is none of them, whoever starts it.
+        assert!(!belongs(&by_hand(), waits_for, (None, StartedBy::CalledOff), "zoom", 4, 8, None));
     }
 
     fn tree(root_pid: u32, name: &str) -> TreeAudio {
@@ -450,14 +503,16 @@ mod tests {
         // would be.
         in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let never = state.capture.is_recording()", "match next {"]);
         // Every refusal of a start holds here too: signed out, storage full, permissions, read only, everybody's yes.
-        in_order(body("async fn start("), &["follow_again(app, call);", "= Some(was.clone());", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
+        in_order(body("async fn start("), &["follow_again(app, call);", "= Some((was.clone(), None));", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
         // What was chosen is there before anything can hear, show or help the new one, with a yes and without.
         in_order(body("pub fn began("), &["if !belongs(", "PARTS.lock()", "held_off(app);", "call_choice.lock()", "speaks_from(&state, recording, picked, 0)", "mark_by_hand("]);
         let gate = include_str!("../said_yes/gate.rs");
         let gate = &gate[gate.find("pub fn began(app").unwrap()..];
         let gate = &gate[..gate.find("\n}\n").unwrap()];
-        in_order(gate, &["goes_on::began(app, recording);\n        return true;", "held().began(recording, &yes)", "return false;", "mark_by_hand("]);
-        assert_eq!(gate.matches("goes_on::began(app, recording);").count(), 2, "{gate}");
+        in_order(gate, &["goes_on::began(app, recording, None);\n        return true;", "held().began(recording, &yes)", "return false;", "goes_on::began(app, recording, Some(yes.round()));", "mark_by_hand("]);
+        // The question that its start opened, and only its start.
+        let ask = include_str!("../said_yes/gate.rs");
+        in_order(&ask[ask.find("pub fn before_start(").unwrap()..], &["held.ask(source_app,", "if crate::start_log::current() == StartedBy::CalledOff {\n                crate::app_life::goes_on::waits(held.round());", "Err(AppError::WaitsForYes)"]);
         let actions = include_str!("../actions.rs");
         in_order(&actions[actions.find("pub async fn start_call_recording_with(").unwrap()..], &["state.capture.start(", "bind_recording(&state", "gate::began(app", "on_recording_started(app, &info);", "help_on_every_call(app, auto", "start_captions(app).await"]);
         // One that the person deletes, or that somebody said no to, stays gone.

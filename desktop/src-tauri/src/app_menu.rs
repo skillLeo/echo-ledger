@@ -1029,7 +1029,7 @@ mod tests {
         let tray = include_str!("tray.rs");
         let quit = &tray[tray.find("\"quit\" => {").expect("the tray answers quit")..];
         let quit = &quit[..quit.find("app.exit(0);").unwrap()];
-        assert!(quit.contains("crate::actions::save_before_quit(&app).await;"), "⌘Q saves a running recording like the menu-bar Quit");
+        assert!(quit.contains("crate::app_life::keep(&app).await;"), "⌘Q saves a running recording like the menu-bar Quit");
         let actions = include_str!("actions.rs");
         let keep = &actions[actions.find("pub async fn save_before_quit(app: &AppHandle) {").unwrap()..];
         let keep = &keep[..keep.find("\n}\n").unwrap()];
