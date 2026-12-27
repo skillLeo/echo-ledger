@@ -1053,6 +1053,31 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
             }
         }
     }
+    // Two different "not" of one line: each ear has one of them, and they are not one that both have heard. One is an Arabic or Urdu word in a
+    // line that is read as English, or a word that may hold one.
+    for (lang, one, two) in [
+        ("en", "The breakfast مو included and we agree.", "The breakfast included and we do not agree."),
+        ("en", "We do agree. The breakfast مو included.", "We do not agree. The breakfast included."),
+        ("en", "The breakfast نہیں included and we agree.", "The breakfast included and we do not agree."),
+        ("en", "We do agree. The breakfast نہیں included.", "We do not agree. The breakfast included."),
+        ("en", "The breakfast مو included and lunch included.", "The breakfast included and lunch مو included."),
+        ("ar", "السعر موثابت والعقد جاهز.", "السعر ثابت والعقد مو جاهز."),
+        ("ar", "العقد جاهز والسعر موثابت.", "العقد مو جاهز والسعر ثابت."),
+    ] {
+        for (one, two) in [(one, two), (two, one)] {
+            let names = names();
+            let job = job(one, lang, words(one, &[]), &names);
+            for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
+                let nots: Vec<&Fact> = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not"))).collect();
+                assert!(!nots.is_empty() && nots.iter().all(|f| state(f) == "checking" && f.readings.iter().all(|r| r.ears < 2)), "{one} / {two}: {:?}", short(&settled));
+            }
+        }
+    }
+    // The same word at the same place in both ears is one that both have heard.
+    for line in ["The breakfast مو included and we do not agree.", "We agree, but the breakfast نہیں included."] {
+        let same = settle("en", line, line, "");
+        assert!(same.facts.iter().all(|f| state(f) == "clear"), "{line}: {:?}", short(&same));
+    }
     // Said twice by one ear and once by the other: nothing is lost. And one word in both ears, where only a comma tells what it means.
     for (lang, one, two) in [
         ("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم."),
@@ -1069,6 +1094,36 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         let answers: Vec<&str> = settled.facts.iter().filter(|f| f.readings.iter().any(|r| r.kind.as_deref() == Some("yesno")) || f.kind == "yesno").map(state).collect();
         assert_eq!(answers, ["checking"], "{one} / {two}: {:#?}", short(&settled));
     }
+}
+
+/// Two parts of a line, and in each of them one ear or the other has a "not" of any kind, or none: where only one of them has it, the line
+/// is never sure, whatever stands in the other part.
+#[test]
+fn a_not_in_one_part_of_a_line_never_answers_for_one_in_the_other_part() {
+    let mut wrong = Vec::new();
+    for (lang, parts, nots) in [
+        ("en", ["The breakfast {}included", "the lunch {}included."], &["", "not ", "مو ", "نہیں ", "ما "][..]),
+        ("en", ["We do {}agree", "it is {}fixed."], &["", "not ", "مو ", "نہیں "]),
+        ("ar", ["السعر {}ثابت", "العقد {}جاهز."], &["", "مو ", "مو", "مب ", "ليس "]),
+        ("ur", ["قیمت {}شامل ہے", "رقم {}طے ہے۔"], &["", "نہیں ", "نہ "]),
+    ] {
+        let (names, and) = (names(), if lang == "en" { " and " } else { " و " });
+        let all: Vec<[&str; 2]> = nots.iter().flat_map(|a| nots.iter().map(|b| [*a, *b])).collect();
+        let line = |with: &[&str; 2]| [0, 1].map(|n| parts[n].replace("{}", with[n])).join(and);
+        for (one, two) in all.iter().flat_map(|one| all.iter().map(move |two| (one, two))) {
+            let is_same = (0..2).all(|n| one[n].is_empty() == two[n].is_empty());
+            let (first, second) = (line(one), line(two));
+            let job = job(&first, lang, words(&first, &[]), &names);
+            for (when, settled) in [("in time", with_ear2(&job, &ear2(&second), &names)), ("late", with_late_ear2(&job, &ear2(&second), &names))] {
+                let is_sure = settled.facts.iter().all(|f| state(f) == "clear");
+                // The very same words are sure. Two other words for the same may be a doubt.
+                if (!is_same && is_sure) || (one == two && !is_sure) {
+                    wrong.push(format!("{lang}, {when}: {first} / {second}: {:?}", short(&settled)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of them: {:#?}", wrong.len(), &wrong[..wrong.len().min(12)]);
 }
 
 #[test]

@@ -439,13 +439,24 @@ impl Pair<'_> {
                 || other(&self.ones, &self.one, i, &|w| self.back.faces(there, w)))
     }
 
+    /// The shared rules know nothing of these two: a word that may hold a "not", or one in another language than its line. So both ears have
+    /// heard it only where the same word stands at the same place.
+    fn is_same_word(&self, i: usize, j: usize) -> bool {
+        let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
+        let word = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
+        self.there.faces(here, there) && word(&self.one, here) == word(&self.two, there)
+    }
+
     /// Every "not" that the shared rules do not doubt stands in both texts: they compare them by their places.
     fn nots(&self, heard: &Heard) -> Vec<(usize, usize)> {
         let of = |list: &[Piece]| -> Vec<usize> { (0..list.len()).filter(|k| list[*k].kind == "not").collect() };
         let mut free = of(&self.twos);
         let mut out = Vec::new();
         for i in of(&self.ones) {
-            if let Some(n) = free.iter().position(|j| !self.doubted(i, *j, heard)) {
+            let in_both = |j: usize| {
+                if self.ones[i].core.is_none() || self.twos[j].core.is_none() { self.is_same_word(i, j) } else { !self.doubted(i, j, heard) }
+            };
+            if let Some(n) = free.iter().position(|j| in_both(*j)) {
                 out.push((i, free.remove(n)));
             }
         }

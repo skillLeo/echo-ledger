@@ -19,7 +19,11 @@ pub(super) fn has_lists(lang: &str) -> bool {
 /// its words, and the English lists know no مو. The other lists do not know all that is said in English ("one fifty", "March"), so the
 /// line keeps its own, and only a "not" is looked for in both.
 fn beside_english(text: &str, lang: &str) -> Option<&'static str> {
-    if language(lang) != "en" || !text.chars().any(is_arabic) {
+    if language(lang) == "en" { arabic_or_urdu(text) } else { None }
+}
+
+fn arabic_or_urdu(text: &str) -> Option<&'static str> {
+    if !text.chars().any(is_arabic) {
         return None;
     }
     // Urdu writes these two in its own way, also in a word that has no other letter of its own: کل, کی.
@@ -27,13 +31,31 @@ fn beside_english(text: &str, lang: &str) -> Option<&'static str> {
     ["ar", "ur"].contains(&other).then_some(other)
 }
 
-/// Where such a line has a "not" in an Arabic or Urdu word.
+/// Where such a line has a "not" in an Arabic or Urdu word. It may have words of both, so each row of them is read in its own language.
 fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
-    let Some(other) = beside_english(text, lang) else { return Vec::new() };
+    if beside_english(text, lang).is_none() {
+        return Vec::new();
+    }
     let chars: Vec<char> = text.chars().collect();
-    let nots = madad_core::key_facts::read(text, Some(other)).into_iter().filter(|fact| fact.kind == "not");
-    let places = nots.filter_map(|fact| Some((usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?)));
-    places.filter(|(from, to)| chars.get(*from..*to).is_some_and(|word| word.iter().copied().any(is_arabic))).collect()
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    for at in (0..chars.len()).filter(|at| is_arabic(chars[*at])) {
+        match rows.last_mut() {
+            Some((_, to)) if !chars[*to..at].iter().any(|c| c.is_alphabetic()) => *to = at + 1,
+            _ => rows.push((at, at + 1)),
+        }
+    }
+    let mut found = Vec::new();
+    for other in ["ar", "ur"] {
+        let own: Vec<(usize, usize)> = rows.iter().copied().filter(|(from, to)| arabic_or_urdu(&chars[*from..*to].iter().collect::<String>()) == Some(other)).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let nots = madad_core::key_facts::read(text, Some(other)).into_iter().filter(|fact| fact.kind == "not");
+        let places = nots.filter_map(|fact| Some((usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?)));
+        found.extend(places.filter(|(from, to)| own.iter().any(|row| *from < row.1 && row.0 < *to)));
+    }
+    found.sort_unstable();
+    found
 }
 
 /// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
