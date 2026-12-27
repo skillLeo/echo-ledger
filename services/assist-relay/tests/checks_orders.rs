@@ -48,7 +48,7 @@ fn file(place: Place, lang: &str, text: &str) -> Value {
     match place {
         Place::Document => (proof["quote"], proof["quote_lang"]) = (json!(text), json!(lang)),
         Place::FileName => proof["name"] = json!(format!("{text}.pdf")),
-        Place::Contact => pack["names"][0][lang] = json!(text),
+        Place::Contact => (pack["names"][0][lang], pack["names"][0]["contact"]) = (json!(text), json!(true)),
         Place::VoiceNote => {
             *proof = json!({"kind": "voice_note", "recording_id": "r_1", "start_ms": 0, "end_ms": 4_000, "said_by": "them", "quote": text, "quote_lang": lang,
                             "at": "2026-12-01T15:12:00+03:00", "playable": true});

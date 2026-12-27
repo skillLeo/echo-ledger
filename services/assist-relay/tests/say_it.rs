@@ -370,7 +370,7 @@ fn pack_with(rules: &Value) -> Value {
             with("t-first-payment", json!({"last": {"value": {"kind": "percent", "value": 50}, "by": "them", "at": "2026-12-01T15:12:00+03:00"}})),
         ],
         "promises": [{"id": "p-1", "by": "them", "what": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"}, "due": "2026-12-08", "times": 2, "proof": proof("MARKQUOTE")}],
-        "names": [{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}],
+        "names": [{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}],
         "private": {"rules": rules},
         "a_new_field": "MARKNEW",
     })
@@ -2317,6 +2317,85 @@ async fn a_line_that_gives_orders_is_only_a_line() {
         }
     }
     assert_eq!(claude.last_call()["line"], order);
+}
+
+/// The app reads the name of the other side from the title of a window: that can be the name of a meeting, or of the chat that was open
+/// before. So a sentence has a name only when the open file knows it, and else it goes without one.
+#[tokio::test]
+async fn only_the_name_of_a_contact_of_the_open_file_is_said() {
+    const WITH: &str = "NAME, we agreed 5,000 riyals for the website on 1 December. Can we keep it like that?\nNAME، اتفقنا على 5,000 ريال للموقع في 1 ديسمبر. هل نبقى على اتفاقنا؟";
+    let claude = Claude::says(KEEP).await;
+    let file = |id: &str, names: Value| {
+        let mut pack = pack_with(&json!([]));
+        (pack["file_id"], pack["names"]) = (json!(id), names);
+        pack
+    };
+    // The list is made for the ears, so it also has who only spoke or was named once, and products: none of them is the other side.
+    let of_james = || {
+        json!([{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}, {"id": "n-2", "kind": "person", "en": "Sara", "ar": "سارة", "ur": "سارہ"},
+               {"id": "n-3", "kind": "product", "en": "Zentrix"}, {"id": "n-4", "kind": "person", "contact": false, "en": "Omar"}, {"id": "n-5", "kind": "person", "contact": "yes", "en": "Lina"}])
+    };
+    let of_sara = || json!([{"id": "n-1", "kind": "person", "contact": true, "en": "Sara", "ar": "سارة", "ur": "سارہ"}]);
+    // As a server wrote it before a contact had its mark.
+    let unmarked = || json!([{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}]);
+    let state = |file_id: Option<&str>, name: Value| {
+        let mut state = state_of(file_id, "ar", "en");
+        state["sides"]["them"]["name"] = name;
+        serde_json::from_value(state).expect("a state")
+    };
+    let known = json!({"speak": "James", "read": "جيمس"});
+    let rows = [
+        (json!("James"), of_james(), known.clone()),
+        // The file writes it in each language, however the title did.
+        (json!("جيمس"), of_james(), known),
+        (json!("Weekly sync"), of_james(), Value::Null),
+        (json!("Daniel"), of_james(), Value::Null),
+        (json!("Sara"), of_james(), Value::Null),
+        (json!("سارة"), of_james(), Value::Null),
+        (json!("Zentrix"), of_james(), Value::Null),
+        (json!("Omar"), of_james(), Value::Null),
+        (json!("Lina"), of_james(), Value::Null),
+        (json!("James"), unmarked(), Value::Null),
+        (json!(""), of_james(), Value::Null),
+        (Value::Null, of_james(), Value::Null),
+        (json!("James"), json!([]), Value::Null),
+    ];
+    for (name, names, right) in rows {
+        let mut call = Call::empty(&claude, CENTS);
+        call.facts.state(&state(Some("p_james"), name.clone()));
+        call.pack(&file("p_james", names));
+        call.price(4_000);
+        // The model says the name all the same: it can stand in a line of the call.
+        let said = name.as_str().filter(|name| !name.is_empty()).unwrap_or("Sara");
+        claude.now_says(&WITH.replace("NAME، ", if said == "James" || said == "جيمس" { "جيمس، " } else { "" }).replace("NAME", if said == "جيمس" { "James" } else { said }));
+        call.ask_card("card-1");
+        let answer = call.next().await;
+        assert_eq!(claude.last_call()["facts"]["their_name"], right, "{name}");
+        assert_eq!(answer.source(), Some(if right.is_null() { Source::Ready } else { Source::Model }), "{name}: {answer:?}");
+        assert_eq!(text(&answer).contains(said), !right.is_null() && said == "James", "{name}: {}", text(&answer));
+    }
+
+    // Our user picks another file in the middle of the call: the title is still the old one, and nobody of the new file is called so.
+    let mut call = Call::empty(&claude, CENTS);
+    claude.now_says(KEEP);
+    call.facts.state(&state(Some("p_james"), json!("James")));
+    call.pack(&file("p_james", of_james()));
+    for (name, right) in [("James", Value::Null), ("Sara", json!({"speak": "Sara", "read": "سارة"}))] {
+        call.facts.state(&state(Some("p_sara"), json!(name)));
+        call.pack(&file("p_sara", of_sara()));
+        call.line("them-1", "So what do you say?");
+        call.ask_help();
+        call.next().await;
+        assert_eq!(claude.last_call()["facts"]["their_name"], right, "{name}");
+    }
+
+    // Without a file nobody knows who it is.
+    let mut call = Call::empty(&claude, CENTS);
+    call.facts.state(&state(None, json!("James")));
+    call.line("them-1", "So what do you say?");
+    call.ask_help();
+    call.next().await;
+    assert_eq!(claude.last_call()["facts"]["their_name"], Value::Null);
 }
 
 /// However long a call is, and however much is said in it: it keeps the newest, and goes on.
