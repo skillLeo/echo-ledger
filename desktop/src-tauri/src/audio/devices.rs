@@ -1065,10 +1065,15 @@ mod tests {
                     counted.clear_ms += if tap == Tap::Whole { 100 } else { 0 };
                 }
             }
-            (host.hears.first_ns, host.hears.clear_ms) = (1, host.hears.clear_ms + 100);
+            hears_on(host);
             told.extend(s.look(host, t0 + Duration::from_millis(tenth * 100)));
         }
         told
+    }
+
+    /// The listener hears another tenth of a second.
+    fn hears_on(host: &mut FakeHost) {
+        host.hears = Counted { first_ns: 1, clear_ms: host.hears.clear_ms + 100, lasting_ms: host.hears.lasting_ms + 100, ..host.hears };
     }
 
     /// The sound stands still once more.
@@ -1088,10 +1093,10 @@ mod tests {
         assert_eq!(looks(&mut s, &mut host, t0, 0..50, Tap::Zeros), []);
         assert_eq!((host.closed, host.opened.len(), host.listeners), (0, 0, 0), "nothing stood still");
         stop(&mut host);
-        assert_eq!(looks(&mut s, &mut host, t0, 50..60, Tap::Zeros), []);
+        assert_eq!(looks(&mut s, &mut host, t0, 50..62, Tap::Zeros), []);
         assert_eq!((host.closed, host.opened.clone(), s.is_open()), (1, vec![host.want()], true), "closed and open again in the same look");
         assert_eq!((host.quick.clone(), host.listeners), (vec![true], 1));
-        assert_eq!(looks(&mut s, &mut host, t0, 60..3_000, Tap::Whole), []);
+        assert_eq!(looks(&mut s, &mut host, t0, 62..3_000, Tap::Whole), []);
         assert_eq!((host.closed, host.listener), (1, None), "once, and the listener is gone");
         // A headset an hour later is a change of devices like any other.
         host.want = Route { mic: Some("airpods".into()), output: Some("airpods".into()) };
@@ -1167,7 +1172,7 @@ mod tests {
         stop(&mut host);
         looks(&mut s, &mut host, t0, 10..12, Tap::Zeros);
         host.want.mic = Some("airpods".into());
-        assert_eq!(looks(&mut s, &mut host, t0, 12..19, Tap::Zeros), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
+        assert_eq!(looks(&mut s, &mut host, t0, 12..21, Tap::Zeros), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
         assert_eq!(host.quick, [false], "before the devices' own look, and with all the time a new device needs");
     }
 
@@ -1235,15 +1240,15 @@ mod tests {
         // The microphone records on when the tap cannot open (`open_keeping_mic`); then only its blocks are counted.
         let (t0, mut host, mut s) = a_call();
         stop(&mut host);
-        looks(&mut s, &mut host, t0, 0..10, Tap::Zeros);
+        looks(&mut s, &mut host, t0, 0..12, Tap::Zeros);
         assert_eq!(host.opened.len(), 1);
-        for tenth in 10..200 {
+        for tenth in 12..200 {
             host.packets += 9;
             host.counted = Some(Counted { brought_ms: tenth * 100, first_ns: 1, ..Counted::default() });
-            (host.hears.first_ns, host.hears.clear_ms) = (1, host.hears.clear_ms + 100);
+            hears_on(&mut host);
             s.look(&mut host, t0 + Duration::from_millis(tenth * 100));
             if host.opened.len() == 2 {
-                assert!(tenth <= 110, "ten seconds after the one before");
+                assert!(tenth <= 116, "ten seconds after the one before, which was at 1.1 s");
                 return;
             }
         }
