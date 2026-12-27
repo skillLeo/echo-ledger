@@ -782,7 +782,7 @@ pub fn followed(app: &AppHandle) -> Option<u32> {
 }
 
 /// [`decide::CallTracker::goes_on`].
-pub fn goes_on(app: &AppHandle, root_pid: u32) -> bool {
+pub fn goes_on(app: &AppHandle, root_pid: u32) -> Option<bool> {
     lock(&app.state::<crate::AppState>().detect.call).goes_on(root_pid)
 }
 

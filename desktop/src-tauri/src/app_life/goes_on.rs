@@ -4,7 +4,8 @@
 //!
 //! It never records what nobody would expect: not one that was paused or is to be deleted, not a call that is over by now, not
 //! another call that somebody stopped by hand, and nothing beside a recording that runs already. A call that needs everybody's
-//! yes asks for it again, and one that somebody said no to stays unrecorded (`said_yes`).
+//! yes asks for it again, and one that somebody said no to stays unrecorded (`said_yes`). What the person had chosen for it
+//! counts for the new one from its first moment, also when it waits for that yes ([`began`]).
 
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -19,6 +20,8 @@ use crate::start_log::StartedBy;
 
 /// A recording that no call's end stops goes on by itself only this soon after it was stopped. Later the person says so.
 const WITHIN: Duration = Duration::from_secs(10 * 60);
+/// So long what was chosen for such a one still counts while the call window waits for everybody's yes.
+const SAME_CALL: Duration = Duration::from_secs(3 * 60 * 60);
 
 /// It records again: title and body.
 pub const GOES_ON: (&str, &str) = (
@@ -50,10 +53,17 @@ struct Was {
     language: Option<Option<String>>,
     /// It began on a test or exam page.
     no_assistant: bool,
+    /// The sign-in it ran in, and how many recordings had begun by then.
+    sign_in: u64,
+    begun: u64,
     at: Instant,
 }
 
 static WAS: Mutex<Option<Was>> = Mutex::new(None);
+/// It starts again, or waits for everybody's yes: what was chosen for it is the next recording's, if that is its call's.
+static AGAIN: Mutex<Option<Was>> = Mutex::new(None);
+/// The recordings of this run that began as the next part of a call.
+static PARTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// How many questions are being answered: their keeping still runs.
 static ASKED: LazyLock<watch::Sender<usize>> = LazyLock::new(|| watch::Sender::new(0));
 
@@ -75,8 +85,15 @@ impl Drop for Asked {
 impl Asked {
     /// What records now, before it is stopped.
     pub fn remember(&self, app: &AppHandle) {
-        let Some(now) = look(app) else { return };
+        let now = look(app);
         let mut was = WAS.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(now) = now else {
+            // Nothing that may go on. What an earlier question stopped is not brought back for it either, unless nothing
+            // began since: then this is that question once more.
+            let begun = app.state::<crate::AppState>().recording_sign_ins.begun();
+            was.take_if(|was| was.begun != begun);
+            return;
+        };
         // Asked once more while it is being stopped: it is half gone by then.
         if was.as_ref().is_none_or(|was| was.recording != now.recording) {
             *was = Some(now);
@@ -104,6 +121,8 @@ fn look(app: &AppHandle) -> Option<Was> {
         choice,
         language: state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(of, _)| *of == info.client_ref).map(|(_, picked)| picked.clone()),
         no_assistant: crate::detect::assistant_held_off(app, &info.client_ref),
+        sign_in: state.sign_in_number(),
+        begun: state.recording_sign_ins.begun(),
         recording: info.client_ref,
         at: Instant::now(),
     })
@@ -118,15 +137,16 @@ enum Next {
     Start,
 }
 
-/// Pure. `ago`: since it was stopped. `never`: something records already, or somebody said no to it. `call_goes_on`: the call
-/// that it followed.
-fn next(was: &Was, ago: Duration, never: bool, call_goes_on: bool) -> Next {
+/// Pure. `ago`: since it was stopped. `never`: something records already, somebody said no to it, or somebody else is signed
+/// in. `another`: another recording began since and is over, so whoever stopped that one wants none by itself. `call_goes_on`:
+/// the call that it followed.
+fn next(was: &Was, ago: Duration, never: bool, another: bool, call_goes_on: bool) -> Next {
     if never || (was.by_itself && was.call.is_some() && !call_goes_on) {
         return Next::Nothing;
     }
     let known = if was.by_itself { was.call.is_some() } else { ago <= WITHIN };
     // A voice note and the people in the room start from `actions` only.
-    if was.paused || !known || was.mode != RecordingMode::Call { Next::Say } else { Next::Start }
+    if was.paused || another || !known || was.mode != RecordingMode::Call { Next::Say } else { Next::Start }
 }
 
 /// Windows says that the session goes on after its question (`WM_ENDSESSION` with 0), on the main thread.
@@ -141,16 +161,21 @@ async fn go_on(app: &AppHandle) {
     super::quit_save().again();
     let Some(was) = WAS.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
     let state = app.state::<crate::AppState>();
-    let records = state.capture.is_recording();
-    if !records {
+    if !state.capture.is_recording() {
         // What Stop does besides, and a quit leaves to the app's end.
         crate::assist::live::end_with_recording(app);
         crate::actions::clear_captions(app);
         crate::actions::emit_status(app);
         crate::actions::emit_recording_state(app);
     }
-    let call_goes_on = was.call.is_some_and(|call| crate::detect::goes_on(app, call));
-    let next = next(&was, was.at.elapsed(), records || crate::said_yes::gate::goes(&was.recording), call_goes_on);
+    let call_goes_on = match was.call {
+        Some(call) => still_there(app, call).await,
+        None => false,
+    };
+    // Asked after that wait: meanwhile something may have begun.
+    let never = state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in;
+    let another = state.recording_sign_ins.begun() != was.begun;
+    let next = next(&was, was.at.elapsed(), never, another, call_goes_on);
     eprintln!("[echoledger] the log-out was called off: {next:?} after recording {}", was.recording);
     match next {
         Next::Nothing => {}
@@ -164,6 +189,26 @@ async fn go_on(app: &AppHandle) {
     }
 }
 
+/// Whether the call goes on. One that has just let go of the microphone is waited for: it may be over, or only change its
+/// device.
+async fn still_there(app: &AppHandle, call: u32) -> bool {
+    for _ in 0..40 {
+        if let Some(known) = crate::detect::goes_on(app, call) {
+            return known;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    false
+}
+
+/// From how many seconds on `recording` is long enough to be kept, `seconds` for a whole call: a part of a call that a log-out
+/// cut is never too short, for nobody knows how long the call was.
+pub fn too_short(recording: &str, seconds: u32) -> u32 {
+    let cut = WAS.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|was| was.recording == recording);
+    let part = PARTS.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|part| part == recording);
+    if cut || part { 0 } else { seconds }
+}
+
 /// Starts it again as it was. Whether it records.
 async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     let state = app.state::<crate::AppState>();
@@ -174,29 +219,49 @@ async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     if was.project.is_some() {
         state.record_into.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&was.project);
     }
+    *AGAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some(was.clone());
     let work = crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions);
     let started = crate::start_log::by(StartedBy::CalledOff, work).await;
     state.record_into.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let records = state.capture.is_recording();
+    // Only a call whose question stands in the call window may still begin with what was chosen.
+    if records || !matches!(started, Ok(()) | Err(AppError::WaitsForYes)) {
+        AGAIN.lock().unwrap_or_else(|p| p.into_inner()).take();
+    }
     started?;
-    let Some(now) = state.capture.info() else { return Ok(false) };
-    // Another call began by itself in the same moment: nothing of this one is its.
-    if (now.mode, now.source_app.as_str()) != (was.mode, was.source.as_str()) {
-        return Ok(true);
+    Ok(records)
+}
+
+/// Pure. Whether the recording that begins now is of the call `was` recorded. `begun`: how many began, with this one.
+/// `followed`: the call whose end stops it.
+fn belongs(was: &Was, source: &str, sign_in: u64, begun: u64, followed: Option<u32>, ago: Duration) -> bool {
+    let same = if was.by_itself { was.call.is_some() && was.call == followed } else { ago <= SAME_CALL };
+    same && was.source == source && was.sign_in == sign_in && begun == was.begun + 1
+}
+
+/// The capture of a call has just begun, and nothing has heard, shown or helped it yet (`said_yes::gate::began`): what was
+/// chosen for the one before counts for it from here on. Not later: Live Assist may start beside it at once.
+pub fn began(app: &AppHandle, recording: &str) {
+    let Some(was) = AGAIN.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+    let state = app.state::<crate::AppState>();
+    let Some(now) = state.capture.info().filter(|now| now.client_ref == recording) else { return };
+    if !belongs(&was, &now.source_app, state.sign_in_number(), state.recording_sign_ins.begun(), crate::detect::followed(app), was.at.elapsed()) {
+        return;
     }
-    if was.chip {
-        crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(&now.client_ref));
-        *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(now.client_ref);
-    }
+    PARTS.lock().unwrap_or_else(|p| p.into_inner()).push(recording.to_owned());
     if was.no_assistant {
         crate::detect::held_off(app);
     }
     if let Some(choice) = was.choice {
-        crate::actions::call_choice_now(app, choice).await?;
+        *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.to_owned(), choice));
     }
-    if let Some(picked) = &was.language {
-        crate::actions::set_recording_language(app, picked.clone()).await?;
+    if let Some(picked) = was.language {
+        crate::actions::speaks_from(&state, recording, picked, 0);
     }
-    Ok(true)
+    if was.chip {
+        crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
+        *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(recording.to_owned());
+    }
 }
 
 /// Said where the person sees it whatever window is in front, as every call that isn't recorded is.
@@ -232,6 +297,8 @@ mod tests {
             choice: None,
             language: None,
             no_assistant: false,
+            sign_in: 4,
+            begun: 7,
             at: Instant::now(),
         }
     }
@@ -239,6 +306,7 @@ mod tests {
     #[test]
     fn what_the_log_out_stopped_goes_on_and_nothing_that_nobody_expects_is_recorded() {
         let followed = Was { by_itself: true, call: Some(900), ..by_hand() };
+        let next = |was: &Was, ago, never, call_goes_on| super::next(was, ago, never, false, call_goes_on);
         assert_eq!(next(&by_hand(), SOON, false, false), Next::Start, "the person's own recording");
         assert_eq!(next(&followed, SOON, false, true), Next::Start, "a call that goes on");
         assert_eq!(next(&followed, WITHIN * 3, false, true), Next::Start, "however late: the call is there");
@@ -247,12 +315,29 @@ mod tests {
         assert_eq!(next(&by_hand(), WITHIN + SOON, false, false), Next::Say, "too late to open a microphone unasked");
         for was in [by_hand(), followed.clone()] {
             assert_eq!(next(&Was { paused: true, ..was.clone() }, SOON, false, true), Next::Say, "the person had stopped the sound");
-            assert_eq!(next(&was, SOON, true, true), Next::Nothing, "something records already, or somebody said no");
+            assert_eq!(next(&was, SOON, true, true), Next::Nothing, "something records already, somebody said no, or somebody else is signed in");
+            assert_eq!(super::next(&was, SOON, false, true, true), Next::Say, "another one began since, and was stopped");
         }
         assert_eq!(next(&Was { paused: true, ..followed }, SOON, false, false), Next::Nothing, "over: nothing to go on with");
         for mode in [RecordingMode::MicNote, RecordingMode::VoiceNote] {
             assert_eq!(next(&Was { mode, ..by_hand() }, SOON, false, false), Next::Say, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn what_was_chosen_counts_for_the_same_call_and_for_no_other() {
+        let hand = by_hand();
+        let itself = Was { by_itself: true, call: Some(900), ..by_hand() };
+        assert!(belongs(&hand, "zoom", 4, 8, None, SOON) && belongs(&itself, "zoom", 4, 8, Some(900), SOON));
+        assert!(belongs(&itself, "zoom", 4, 8, Some(900), SAME_CALL * 2), "everybody's yes came late, and the call is there");
+        assert!(!belongs(&hand, "zoom", 4, 8, None, SAME_CALL + SOON), "the next day's call");
+        for was in [&hand, &itself] {
+            assert!(!belongs(was, "whatsapp", 4, 8, was.call, SOON), "another app's");
+            assert!(!belongs(was, "zoom", 5, 8, was.call, SOON), "somebody else is signed in");
+            assert!(!belongs(was, "zoom", 4, 9, was.call, SOON), "another recording began in between");
+        }
+        assert!(!belongs(&itself, "zoom", 4, 8, Some(901), SOON) && !belongs(&itself, "zoom", 4, 8, None, SOON), "the app's next call");
+        assert!(!belongs(&Was { call: None, ..itself }, "zoom", 4, 8, None, SOON));
     }
 
     fn tree(root_pid: u32, name: &str) -> TreeAudio {
@@ -292,7 +377,7 @@ mod tests {
         for blocked in [30, 0] {
             let (mut call, mut now) = start();
             assert!(looks(&mut call, &mut now, blocked, &both, Recording::Nothing).is_empty(), "nothing starts by itself meanwhile");
-            assert!(call.goes_on(900));
+            assert_eq!(call.goes_on(900), Some(true));
             call.follow_again(900);
             // Its start takes a moment, and that is no stop by hand.
             assert!(looks(&mut call, &mut now, 2, &both, Recording::Nothing).is_empty());
@@ -305,10 +390,35 @@ mod tests {
 
         // Zoom's call is over meanwhile: WhatsApp's, which the person stopped, is not taken for it.
         let (mut call, mut now) = start();
-        looks(&mut call, &mut now, 6, &both[..1], Recording::Nothing);
-        assert!(call.goes_on(300) && !call.goes_on(900));
+        looks(&mut call, &mut now, 2, &both, Recording::Nothing);
+        looks(&mut call, &mut now, 1, &both[..1], Recording::Nothing);
+        assert_eq!(call.goes_on(900), None, "it has just let go of the microphone: not known yet");
+        looks(&mut call, &mut now, 5, &both[..1], Recording::Nothing);
+        assert_eq!((call.goes_on(300), call.goes_on(900)), (Some(true), Some(false)));
         call.follow_again(900);
         assert_eq!(call.recorded(), None);
+
+        // The same while it is still followed, and one that only changed its device goes on.
+        let (mut call, mut now) = start();
+        looks(&mut call, &mut now, 2, &both[..1], itself);
+        assert_eq!(call.goes_on(900), None);
+        looks(&mut call, &mut now, 2, &both, itself);
+        assert_eq!(call.goes_on(900), Some(true));
+    }
+
+    #[test]
+    fn a_part_of_a_call_is_never_too_short() {
+        use crate::skipped::{SkipReason, reason};
+        let short = |recording: &str| reason(true, RecordingMode::Call, 8_000, too_short(recording, 30), [5_000, 0]);
+        assert_eq!(short("a-whole-call"), Some(SkipReason::TooShort));
+        PARTS.lock().unwrap().push("the-second-part".into());
+        assert_eq!(short("the-second-part"), None);
+        // The first one is decided while the log-out still waits.
+        *WAS.lock().unwrap() = Some(Was { recording: "the-first-part".into(), ..by_hand() });
+        assert_eq!(short("the-first-part"), None);
+        WAS.lock().unwrap().take();
+        assert_eq!(short("a-whole-call"), Some(SkipReason::TooShort));
+        assert_eq!(reason(true, RecordingMode::Call, 8_000, too_short("the-second-part", 30), [0, 0]), Some(SkipReason::NoSpeech), "nobody spoke in it");
     }
 
     #[tokio::test]
@@ -338,14 +448,24 @@ mod tests {
         };
         // After the keeping, ready for the next quit first; what Stop does besides only while nothing else records, whose own it
         // would be.
-        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !records {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "match next {"]);
+        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let never = state.capture.is_recording()", "match next {"]);
         // Every refusal of a start holds here too: signed out, storage full, permissions, read only, everybody's yes.
-        in_order(body("async fn start("), &["follow_again(app, call);", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_log::by(StartedBy::CalledOff, work)", "started?;", "(was.mode, was.source.as_str())", "mark_by_hand(", "call_choice_now(app, choice)", "set_recording_language(app, picked.clone())"]);
+        in_order(body("async fn start("), &["follow_again(app, call);", "= Some(was.clone());", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
+        // What was chosen is there before anything can hear, show or help the new one, with a yes and without.
+        in_order(body("pub fn began("), &["if !belongs(", "PARTS.lock()", "held_off(app);", "call_choice.lock()", "speaks_from(&state, recording, picked, 0)", "mark_by_hand("]);
+        let gate = include_str!("../said_yes/gate.rs");
+        let gate = &gate[gate.find("pub fn began(app").unwrap()..];
+        let gate = &gate[..gate.find("\n}\n").unwrap()];
+        in_order(gate, &["goes_on::began(app, recording);\n        return true;", "held().began(recording, &yes)", "return false;", "mark_by_hand("]);
+        assert_eq!(gate.matches("goes_on::began(app, recording);").count(), 2, "{gate}");
+        let actions = include_str!("../actions.rs");
+        in_order(&actions[actions.find("pub async fn start_call_recording_with(").unwrap()..], &["state.capture.start(", "bind_recording(&state", "gate::began(app", "on_recording_started(app, &info);", "help_on_every_call(app, auto", "start_captions(app).await"]);
         // One that the person deletes, or that somebody said no to, stays gone.
         assert!(body("fn look(").contains("if choice == Some(CallChoice::Delete) {\n        return None;"));
-        assert!(body("async fn go_on(").contains("records || crate::said_yes::gate::goes(&was.recording)"));
+        assert!(body("async fn go_on(").contains("state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in;"));
+        assert!(body("async fn go_on(").contains("recording_sign_ins.begun() != was.begun;"));
         assert!(!code.contains("capture.start("));
         // The recording is known before it is stopped, and one that is half gone is not looked at again.
-        in_order(body("impl Asked {"), &["look(app)", "was.recording != now.recording", "*was = Some(now);"]);
+        in_order(body("impl Asked {"), &["look(app)", "was.take_if(|was| was.begun != begun);", "was.recording != now.recording", "*was = Some(now);"]);
     }
 }

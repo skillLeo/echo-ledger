@@ -286,10 +286,16 @@ impl CallTracker {
         }
     }
 
-    /// The call `root_pid` that was recorded goes on: it is still followed, or its recording was stopped and it holds the
-    /// microphone yet.
-    pub fn goes_on(&self, root_pid: u32) -> bool {
-        self.recorded().is_some_and(|(pid, _)| pid == root_pid) || self.left.iter().any(|l| l.root_pid == root_pid)
+    /// Whether the call `root_pid` that was recorded goes on: it is still followed, or its recording was stopped and it holds
+    /// the microphone yet. None: it has just let go of it, and the next looks tell whether it is over.
+    pub fn goes_on(&self, root_pid: u32) -> Option<bool> {
+        if self.recorded().is_some_and(|(pid, _)| pid == root_pid) {
+            return (!matches!(self.machine.state(), MicUseState::Releasing { .. })).then_some(true);
+        }
+        match self.left.iter().find(|l| l.root_pid == root_pid) {
+            Some(left) => left.free_since.is_none().then_some(true),
+            None => Some(false),
+        }
     }
 
     /// A log-out stopped the recording of this call, and a new one starts: the call is followed again, so its end stops that

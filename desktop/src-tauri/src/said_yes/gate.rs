@@ -76,10 +76,14 @@ pub fn before_start(app: &AppHandle, source_app: &str, auto: bool, captions: boo
 /// The capture of `recording` runs. False when its yes no longer counts (somebody said no while it started, or the call is
 /// over): the caller stops and deletes it.
 pub fn began(app: &AppHandle, recording: &str) -> bool {
-    let Some(yes) = agreed() else { return true };
+    let Some(yes) = agreed() else {
+        crate::app_life::goes_on::began(app, recording);
+        return true;
+    };
     if !held().began(recording, &yes) {
         return false;
     }
+    crate::app_life::goes_on::began(app, recording);
     let state = app.state::<crate::AppState>();
     // The person asked for this one, as with Record on the chip: no call rule deletes it, and it still ends with its call.
     crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
