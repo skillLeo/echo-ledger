@@ -61,7 +61,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           # Without an input (a push): the commit and the files that are tried now.
           COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
-          PARTS: ${{ inputs.parts || 'intel' }}
+          PARTS: ${{ inputs.parts || 'apple' }}
           # A tag's files are the ones people get. Other builds of the same commit can lie beside them, some without our signature.
           REF: ${{ github.event_name == 'push' && 'v2.3.0' || inputs.ref }}
         run: |
