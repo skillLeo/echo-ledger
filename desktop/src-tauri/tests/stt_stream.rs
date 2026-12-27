@@ -2875,3 +2875,127 @@ async fn a_token_refused_once_its_time_ran_out_reads_as_a_dropped_stream_not_a_r
     assert_eq!(ended, TOKEN_RAN_OUT_ERROR);
     assert_eq!(classify(&ended), Ended::Dropped);
 }
+
+// ---- An engine that is full ----------------------------------------------------------------------------------------
+
+/// Soniox with no room: it takes the key and the configuration, hears sound for a moment, then refuses.
+async fn full_soniox(mut ws: Ws, log: Log) {
+    while let Some(Ok(message)) = ws.next().await {
+        if let Message::Binary(bytes) = message {
+            log.lock().unwrap().push(Frame::Binary(bytes.to_vec()));
+            break;
+        }
+    }
+    let full = r#"{"error_code":429,"error_message":"Concurrent requests limit for real-time transcription has been exceeded for your organization"}"#;
+    let _ = ws.send(Message::text(full)).await;
+    let _ = ws.close(None).await;
+}
+
+/// A dictation on a full Soniox. `next`: the grant its server gives instead, `after` so long.
+fn dictation_on_a_full_engine(full: u16, next: Option<Grant>, after: Duration) -> Client {
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let another = Fresh::new(move || {
+        let next = next.clone();
+        Box::pin(async move {
+            tokio::time::sleep(after).await;
+            next
+        })
+    });
+    let task = tokio::spawn(async move {
+        let mut usage = SessionUsage::default();
+        let options = SessionOptions::DICTATION.with_another(another);
+        run_session_into(grant("soniox_rt_header", full, 60, vec![json!({"model": "stt-rt-v6"})]), pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), options, &mut usage).await
+    });
+    Client { pcm, stop, events, task }
+}
+
+/// Loud sound, so that no piece of it counts as silence that may be left out.
+fn speech(pieces: usize) -> Vec<Vec<u8>> {
+    (0..pieces).map(|n| (0..1_600u32).flat_map(|i| (((i * 37 + n as u32 * 101) % 12_000) as i16 + 3_000).to_le_bytes()).collect()).collect()
+}
+
+#[tokio::test]
+async fn a_dictation_on_a_full_engine_goes_on_at_another_one_with_every_piece_of_its_sound_once() {
+    let (refused, heard): (Log, Log) = Default::default();
+    let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
+    let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![]) }).await;
+    let client = dictation_on_a_full_engine(full, Some(grant("assemblyai_v3", other, 50, vec![])), Duration::from_millis(300));
+    let said = speech(12);
+    for piece in &said {
+        client.pcm.send(piece.clone()).unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    wait_for("the other engine", Duration::from_secs(5), || !binaries(&heard).is_empty()).await;
+    assert!(!binaries(&refused).is_empty(), "the full engine had got some of it");
+    client.finish(Duration::from_secs(10)).await.unwrap();
+    server.await.unwrap();
+    assert_eq!(binaries(&heard).concat(), said.concat(), "nothing missing, nothing twice, in order");
+}
+
+#[tokio::test]
+async fn a_dictation_that_is_over_before_another_engine_came_is_still_heard_whole() {
+    let (refused, heard): (Log, Log) = Default::default();
+    let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
+    let turn = r#"{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"Hello there.","words":[]}"#;
+    let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![turn.into()]) }).await;
+    let client = dictation_on_a_full_engine(full, Some(grant("assemblyai_v3", other, 50, vec![])), Duration::from_millis(700));
+    let said = speech(6);
+    for piece in &said {
+        client.pcm.send(piece.clone()).unwrap();
+    }
+    wait_for("the refusal", Duration::from_secs(5), || !binaries(&refused).is_empty()).await;
+    let events = client.events.clone();
+    // Let go now: the microphone is closed, and no engine hears yet.
+    client.finish(Duration::from_secs(10)).await.unwrap();
+    server.await.unwrap();
+    assert_eq!(binaries(&heard).concat(), said.concat());
+    assert!(events.lock().unwrap().iter().any(|event| matches!(event, SttEvent::Final { text, .. } if text == "Hello there.")), "its words come late, but they come");
+}
+
+#[tokio::test]
+async fn a_dictation_no_engine_has_room_for_ends_with_the_refusal_never_in_silence() {
+    let refused: Log = Default::default();
+    let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
+    let client = dictation_on_a_full_engine(full, None, Duration::from_millis(50));
+    client.pcm.send(speech(1).concat()).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
+    assert_eq!(classify(&end.unwrap_err()), Ended::TooManySessions);
+}
+
+#[tokio::test]
+async fn a_dictation_whose_server_has_no_engine_yet_waits_with_its_sound() {
+    // No grant came with the start (429): the microphone is open already, and the first engine that has room hears it all.
+    let heard: Log = Default::default();
+    let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![]) }).await;
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let another = Fresh::new(move || {
+        let next = grant("assemblyai_v3", other, 50, vec![]);
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            Some(next)
+        })
+    });
+    let task = tokio::spawn(async move { run_session_into(Grant::default(), pcm_rx, stop_rx, |_| (), SessionOptions::DICTATION.with_another(another), &mut SessionUsage::default()).await });
+    let said = speech(5);
+    said.iter().for_each(|piece| pcm.send(piece.clone()).unwrap());
+    wait_for("the engine", Duration::from_secs(5), || !binaries(&heard).is_empty()).await;
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+    server.await.unwrap();
+    assert_eq!(binaries(&heard).concat(), said.concat());
+}
+
+#[tokio::test]
+async fn captions_keep_their_own_way_a_full_engine_ends_their_session() {
+    // The one stream opens its next session itself (`one_stream`): nothing here may do it a second time.
+    let refused: Log = Default::default();
+    let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
+    let client = start_client(grant("soniox_rt_header", full, 60, vec![json!({"model": "stt-rt-v6"})]));
+    client.pcm.send(speech(1).concat()).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
+    assert_eq!(classify(&end.unwrap_err()), Ended::TooManySessions);
+}

@@ -161,6 +161,10 @@ pub struct SessionOptions {
     /// Asked once for a new grant when the token ran out before the stream started (API 2.0.0-by). None: the socket
     /// ends as a dropped connection then.
     pub fresh: Option<Fresh>,
+    /// A dictation: asked for another engine's grant when this one has no room (it refused the stream as busy, or the
+    /// server had none at the start). It waits for one as long as it is worth it; the sound of that time is kept and goes
+    /// to that engine first. None: a full engine ends the session, and the one stream opens the next itself.
+    pub another: Option<Fresh>,
     /// The words behind the captions are told too ([`SttEvent::Line`], `heard`). Off, the session says exactly what it
     /// always said.
     pub words: bool,
@@ -199,15 +203,20 @@ impl PartialEq for SessionOptions {
                 (Some(a), Some(b)) => std::sync::Arc::ptr_eq(&a.0, &b.0),
                 _ => false,
             }
+            && match (&self.another, &other.another) {
+                (None, None) => true,
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(&a.0, &b.0),
+                _ => false,
+            }
             && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, resumes: false, words: false, resume: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, another: None, resumes: false, words: false, resume: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, resumes: false, words: false, resume: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None, another: None, resumes: false, words: false, resume: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -242,6 +251,12 @@ impl SessionOptions {
     /// The same options asking `fresh` for a new grant once, should the token run out before the stream started.
     pub fn with_fresh(self, fresh: Fresh) -> Self {
         Self { fresh: Some(fresh), ..self }
+    }
+
+    /// The same options asking `another` for another engine's grant while an engine has no room. All sound of the wait is
+    /// kept until that engine has started.
+    pub fn with_another(self, another: Fresh) -> Self {
+        Self { another: Some(another), pre_begin: super::sounds::UNHEARD_MAX, ..self }
     }
 
     /// The same options telling the words behind the captions too, or not.
@@ -322,14 +337,23 @@ pub async fn run_session_into(
     usage: &mut SessionUsage,
 ) -> Result<(), String> {
     let mut sounds = Sounds::new(pcm, options.audio.clone(), options.words);
+    let mut options = options;
+    let mut stop = stop;
+    let answered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if options.another.is_some() {
+        sounds.keep_until(answered.clone());
+    }
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
         // The engine times its words by the sound it got; they leave here timed by the sound the run was given.
-        let (started, clock) = (started.clone(), sounds.clock());
+        let (started, clock, answered) = (started.clone(), sounds.clock(), answered.clone());
         move |mut event: SttEvent| {
             sounds::place(&clock, &mut event);
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if matches!(event, SttEvent::Partial { .. } | SttEvent::Final { .. }) {
+                answered.store(true, std::sync::atomic::Ordering::SeqCst);
             }
             on_event(event)
         }
@@ -338,8 +362,27 @@ pub async fn run_session_into(
     let mut asked_again = false;
     loop {
         sounds.begin();
-        let result = run_grant(&grant, &mut sounds, stop.clone(), &on_event, options.clone(), usage).await;
+        // No engine had room when the dictation began: its sound waits from its first moment.
+        let none_yet = options.another.is_some() && grant.ws_url.is_none();
+        let result = if none_yet { Err(NO_ENGINE_YET_ERROR.to_string()) } else { run_grant(&grant, &mut sounds, stop.clone(), &on_event, options.clone(), usage).await };
         let Err(error) = &result else { return result };
+        let full = none_yet || super::one_stream::classify(error) == super::one_stream::Ended::TooManySessions;
+        if full
+            && !answered.load(std::sync::atomic::Ordering::SeqCst)
+            && let Some(another) = options.another.clone()
+        {
+            let Some(next) = (another.0)().await else { return result };
+            // The person may have finished by now. What they said is heard all the same: the sound ends there, and the
+            // engine's session with it.
+            sounds.again(stop.clone());
+            stop = stop_late(stop);
+            started.store(false, std::sync::atomic::Ordering::SeqCst);
+            // Its first sound was said before it opened: it leaves at the engine's pace, and none of the wait is cut.
+            options.resumes = true;
+            grant = next;
+            asked_again = false;
+            continue;
+        }
         // Only a stream that never started, whose token's time to open has passed, and that is still wanted.
         if started.load(std::sync::atomic::Ordering::SeqCst) || !ran_out(grant.redeem_by.as_deref(), chrono::Utc::now()) || *stop.borrow() {
             return result;
@@ -358,6 +401,25 @@ pub async fn run_session_into(
         };
     }
 }
+
+/// How a session ends that no engine had room for ([`SessionOptions::another`]): busy to `one_stream::classify`.
+pub const NO_ENGINE_YET_ERROR: &str = "Too many concurrent sessions: no engine had room.";
+
+/// The stop of a session that hears the sound of a wait: `outer`'s, but only [`LATE_WORDS`] after it. The end of the
+/// sound ends it before that.
+fn stop_late(mut outer: watch::Receiver<bool>) -> watch::Receiver<bool> {
+    let (late, stop) = watch::channel(false);
+    tokio::spawn(async move {
+        tokio::select! {
+            () = async { stopped(&mut outer).await; tokio::time::sleep(LATE_WORDS).await } => _ = late.send(true),
+            () = late.closed() => {}
+        }
+    });
+    stop
+}
+
+/// How long after its end a dictation's words may still come, when it waited for an engine.
+pub const LATE_WORDS: Duration = Duration::from_secs(60);
 
 /// One grant's socket: connect, stream until a stop or the provider's end, its usage written on every way out.
 async fn run_grant(
@@ -832,7 +894,7 @@ pub async fn open_within<T, E: std::fmt::Display>(connect: impl std::future::Fut
 }
 
 /// Resolves once the session is asked to stop (or nothing can ask any more).
-async fn stopped(stop: &mut watch::Receiver<bool>) {
+pub(super) async fn stopped(stop: &mut watch::Receiver<bool>) {
     loop {
         if *stop.borrow_and_update() {
             return;
