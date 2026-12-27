@@ -1,0 +1,5 @@
+com.echoledger.mobile.dictation.*
+com.echoledger.mobile.ui.DictationScreenTest
+com.echoledger.mobile.net.SttCapacityTest
+com.echoledger.mobile.net.SoundQueueTest
+com.echoledger.mobile.net.SttStreamerTest
