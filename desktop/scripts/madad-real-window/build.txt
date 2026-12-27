@@ -1,1 +1,4 @@
-ci/madad-39
+ci/madad-desktop-52
+only: none
+calls: witness
+minutes: 180
