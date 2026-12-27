@@ -276,7 +276,7 @@
    "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke", "hota", "hoti", "hote", "rehta", "rehti", "rahega", "rahegi", "honge", "wala", "wali", "wale", "hi", "sab", "yehi", "us ka", "is ka", "is ki", "is ke"]
   },
   "except": {
-   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "besides", "aside from"],
+   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "everything but", "anything but", "everything bar", "save for", "with the exception of", "minus", "besides", "aside from"],
    "ar": ["إلا", "ما عدا", "عدا", "باستثناء", "غير عن", "سوى", "غير كذا"],
    "ur": ["سوائے", "سوا", "چھوڑ کر", "کے علاوہ سب", "کے سوا"],
    "ur-Latn": ["siwaye", "siwae", "chhor ke", "chhor kar", "chor ke", "chor kar", "ke siwa", "ke ilawa sab"]
@@ -720,10 +720,16 @@
    "ur-Latn": ["is se kam", "is se neeche", "is se niche", "is se zyada", "is se ziyada", "is se upar", "is se oopar", "is se behtar", "is se sasta", "is se sasti", "aur kam", "aur neeche", "mazeed kam", "isse kam", "isse neeche", "isse zyada"]
   },
   "un_words": {
-   "en": ["non", "un", "excl", "far from", "anything but", "everything but", "nowhere near", "a long way from", "the opposite of"],
+   "en": ["non", "un", "excl", "far from", "nowhere near", "a long way from", "the opposite of"],
    "ar": ["غير", "عدم"],
    "ur": ["غیر"],
    "ur-Latn": ["ghair", "gair", "non"]
+  },
+  "un_sure": {
+   "en": ["almost", "nearly", "practically", "virtually", "partly", "partially", "half", "semi", "quasi", "mostly", "rarely", "seldom", "scarcely", "hardly", "barely", "sometimes", "supposedly", "supposed to be", "theoretically", "not even", "nor"],
+   "ar": ["تقريبا", "شبه", "نص", "نادرا", "أحيانا", "جزئيا", "مستحيل", "بالكاد", "ولا"],
+   "ur": ["تقریبا", "تقریباً", "آدھا", "آدھی", "آدھے", "کبھی کبھی", "کبھی کبھار", "جزوی", "نہ ہی"],
+   "ur-Latn": ["taqreeban", "taqriban", "aadha", "aadhi", "adha", "adhi", "kabhi kabhi", "kabhi kabhar", "na hi"]
   },
   "un_behind": {
    "en": [],

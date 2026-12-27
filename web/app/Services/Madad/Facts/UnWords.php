@@ -32,15 +32,17 @@ final class UnWords
     {
         [$line, $lang] = [$words->line, $words->line->lang()];
         $phrases = array_map(static fn (array $one): array => [$one[1], $one[2]], $found);
-        $isOpen = self::isCutOff($words) || self::isBehind($words);
+        $isInFront = static fn (array $one): bool => $one[1] <= $words->from && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $one[1], $words->from - $one[1], 'UTF-8'), $lang);
+        // "Rarely free", "تقريبا مجاني", "ولا مجاني".
+        $isOpen = self::isCutOff($words) || self::isBehind($words) || array_any(Words::spans('un_sure', $line->text, $lang), $isInFront);
         foreach (Words::spans('un_words', $line->text, $lang) as [$from, $to]) {
             if (Nearby::isInside($from, $to, $phrases)) {
                 continue;
             }
-            if ($to <= $words->from && Nearby::words($line, $to, $words->from) === 0) {
+            if ($to <= $words->from && Nearby::words($line, $to, $words->from) === 0 && $words->clause()->holds($from, $to)) {
                 return self::RIGHT;
             }
-            $isOpen = $isOpen || ($to <= $words->from && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $to, $words->from - $to, 'UTF-8'), $lang))
+            $isOpen = $isOpen || $isInFront([$from, $to])
                 || (preg_match('/\p{Arabic}/u', mb_substr($line->text, $from, 1, 'UTF-8')) === 1 && $lang === 'ar' && self::isOther($words, $from, $to, $phrases));
         }
 
@@ -81,9 +83,17 @@ final class UnWords
             && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $words->to, $un[0] - $words->to, 'UTF-8'), $line->lang()));
     }
 
+    /** The next line of the same speaker is nothing but the end of "it is hardly free": "ڈلیوری مفت" – "تھوڑی ہے". */
+    public static function isRestOf(Line $next): bool
+    {
+        $ends = Words::spans('un_behind', $next->text, $next->lang());
+
+        return $ends !== [] && Nearby::isOnly(['links', 'filler', 'is_words', 'behind'], $next->text, $next->lang(), $ends);
+    }
+
     /**
-     * "It is not, um, free", "التوصيل مو، يعني، مجاني". "No, free" and "of course not, free" are answers, and in "it's not, it is free" the
-     * next part begins anew. Urdu says its "not" behind the word.
+     * "It is not, um, free", "It is not... free", "التوصيل مو، يعني، مجاني". "No, free" and "of course not, free" are answers, and in "it's
+     * not, it is free" the next part begins anew. Urdu says its "not" behind the word.
      */
     private static function isCutOff(Span $words): bool
     {
@@ -92,14 +102,12 @@ final class UnWords
         if ($lang === 'ur' || ! Nearby::isOnly(self::PAUSE, $text($clause->from, $words->from), $lang)) {
             return false;
         }
-        $start = $words->sentence(PHP_INT_MAX)->from;
         foreach (array_reverse(Sentences::parts($line->text)) as [$from, $to]) {
             if ($from >= $clause->from || Nearby::isOnly(self::PAUSE, $text($from, $to), $lang)) {
                 continue;
             }
-            $nots = $from < $start ? [] : Nearby::nots(new Span($line, $from, $to));
 
-            return array_any($nots, static fn (array $not): bool => Nearby::isOnly(['links', 'filler', 'any'], $text($not[1], $to), $lang)
+            return array_any(Nearby::nots(new Span($line, $from, $to)), static fn (array $not): bool => Nearby::isOnly(['links', 'filler', 'any'], $text($not[1], $to), $lang)
                 && ! self::isAnswer($not, new Span($line, $from, $to)));
         }
 

@@ -47,21 +47,6 @@ final class PlainWords
     }
 
     /**
-     * This word is one of those that say nothing against it.
-     *
-     * @param  array{0: int, 1: int}  $word
-     * @param  list<array{0: int, 1: int}>  $free
-     */
-    public static function isOne(Line $line, array $word, array $free): bool
-    {
-        foreach (self::SMALL as $list) {
-            array_push($free, ...Words::spans($list, $line->text, $line->lang()));
-        }
-
-        return Nearby::isInside($word[0], $word[1], [...$free, ...Answers::yes($line->text, $line->lang())]);
-    }
-
-    /**
      * @param  list<string>  $lists
      * @param  list<array{0: int, 1: int}>  $free
      * @param  callable(int, int, string): bool  $isThing

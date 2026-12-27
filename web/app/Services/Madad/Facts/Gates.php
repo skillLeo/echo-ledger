@@ -121,10 +121,16 @@ final class Gates
     private static function isCorrected(Found $fact, array $facts, array $lines, array $names): bool
     {
         $line = $fact->quote->line;
-        if ($fact->yes !== null || $line->written) {
+        if ($line->written) {
             return false;
         }
         $at = (int) array_search($line, $lines, true);
+        if ($fact->value?->value === 'included' && self::isUnsaid($fact, array_slice($lines, $at + 1, self::CORRECTS_WITHIN))) {
+            return true;
+        }
+        if ($fact->yes !== null) {
+            return false;
+        }
         $next = $lines[$at + 1] ?? null;
         $isWords = $fact->value?->fact === null;
         if ($isWords && in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $next)) {
@@ -177,6 +183,30 @@ final class Gates
         $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
 
         return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
+    }
+
+    /**
+     * "ڈلیوری مفت" – "نہیں ہے" – "ٹھیک ہے": the same speaker ends the sentence in the next line, and the yes behind it is for that. The other
+     * side can only have said "hmm" in between: a "no" to a question of theirs is an answer.
+     *
+     * @param  list<Line>  $next
+     */
+    private static function isUnsaid(Found $fact, array $next): bool
+    {
+        $line = $fact->quote->line;
+        foreach ($next as $other) {
+            if ($other === $fact->yes?->line) {
+                return false;
+            }
+            if ($other->side === $line->side && $other->speaker === $line->speaker) {
+                return self::isTakenBack($fact, $other) || Nearby::isRefusal($other->text, $other->lang()) || UnWords::isRestOf($other);
+            }
+            if (! Nearby::isOnly(['filler'], $other->text, $other->lang())) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */
