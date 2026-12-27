@@ -156,7 +156,8 @@ test("the file with a person's answers: the only one, or the one macOS has open"
   assert.equal(theOne(["/a/TCC.db", "/b/TCC.db"], ["/x", "/b/TCC.db"]), "/b/TCC.db");
   assert.throws(() => theOne([], ["/x"]), /0 files/);
   assert.throws(() => theOne(["/a/TCC.db", "/b/TCC.db"], []), /2 files .* 0 of them/);
-  assert.throws(() => allow("com.echoledger.taplook", "fade"), /only written on a machine of GitHub's/);
+  // The rules run on GitHub's machines too: the place is handed in, so that nothing is written there either.
+  for (const env of [{}, { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }]) assert.throws(() => allow("com.echoledger.taplook", "fade", env), /only written on a machine of GitHub's/);
 });
 
 test("full: how late the sound comes, and what the app says about its priority, stand beside the holes", () => {

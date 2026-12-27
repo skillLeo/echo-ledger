@@ -24,9 +24,9 @@ function answers() {
   return theOne(found.split("\n").filter(Boolean), open);
 }
 
-/** `requirement`: the program's own signature, as `csreq -b` writes it, in hex. */
-export function allow(identifier, requirement) {
-  if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Permissions are only written on a machine of GitHub's.");
+/** `requirement`: the program's own signature, as `csreq -b` writes it, in hex. `env` says where this runs. */
+export function allow(identifier, requirement, env = process.env) {
+  if (env.GITHUB_ACTIONS !== "true" || env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Permissions are only written on a machine of GitHub's.");
   if (!/^[\w.-]+$/.test(identifier) || !/^[0-9a-f]+$/i.test(requirement)) throw new Error("This is no program's name or no signature.");
   for (const database of [answers(), join("/Library/Application Support", NAME)]) {
     for (const service of ["kTCCServiceMicrophone", "kTCCServiceAudioCapture"]) {
