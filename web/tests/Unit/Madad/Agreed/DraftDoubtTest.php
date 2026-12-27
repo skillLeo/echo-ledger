@@ -73,15 +73,15 @@ function goesOut(array $draft): array
     return $body['points'] === [] ? [] : array_map(static fn (array $point): string => array_first($point['label']), Body::checked($body)['points']);
 }
 
-const DEAL = [['me', 'The website is 5,000 riyals.'], ['them', 'Okay, agreed.'], ['me', 'The logo is 700 riyals.'], ['them', 'Yes, agreed.'], ['me', 'I will send the photos on Thursday the 7th.'], ['them', 'Thank you.']];
-const DEAL_READ = [[1, 'The website is 5,000 riyals', 'price', 2, 'agreed']];
-const SITE = ['money' => 500000, 'unit' => 'SAR'];
-const LOGO = ['money' => 70000, 'unit' => 'SAR'];
+const DOUBT_DEAL = [['me', 'The website is 5,000 riyals.'], ['them', 'Okay, agreed.'], ['me', 'The logo is 700 riyals.'], ['them', 'Yes, agreed.'], ['me', 'I will send the photos on Thursday the 7th.'], ['them', 'Thank you.']];
+const DOUBT_READ = [[1, 'The website is 5,000 riyals', 'price', 2, 'agreed']];
+const DOUBT_SITE = ['money' => 500000, 'unit' => 'SAR'];
+const DOUBT_LOGO_PRICE = ['money' => 70000, 'unit' => 'SAR'];
 
 /* ---- What the second reader says about a line ---- */
 
 it('asks about a line that the second reader is not sure of or forgot, and leaves out what it calls wrong', function (string $is, array $asks, int $leftOut) {
-    $draft = doubtDraft(DEAL, DEAL_READ, is: ['website' => $is]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, is: ['website' => $is]);
 
     expect(array_column($draft['lines'], 'asks'))->toBe($asks)->and(count($draft['left_out']))->toBe($leftOut)
         ->and(goesOut($draft))->toBe($is === 'same' ? ['Website'] : []);
@@ -112,7 +112,7 @@ it('takes another "not" or "if" in the words only when the second reader calls i
 ]);
 
 it('lets nothing out before every question of a line is answered', function () {
-    $line = doubtDraft(DEAL, DEAL_READ)['lines'][0];
+    $line = doubtDraft(DOUBT_DEAL, DOUBT_READ)['lines'][0];
     $asks = [Problem::Agreed->value, Problem::MoreSaid->value];
 
     expect(PageLines::body([['asks' => $asks] + $line], [$line['id']])['points'])->toBe([])
@@ -123,7 +123,7 @@ it('lets nothing out before every question of a line is answered', function () {
 /* ---- What the second reader misses ---- */
 
 it('brings something agreed that no line holds as a question, with its value from the call and its place', function (array $missing, array $seen, int $ms) {
-    $draft = doubtDraft(DEAL, DEAL_READ, missing: [$missing]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [$missing]);
     $line = array_find($draft['lines'], static fn (array $line): bool => $line['start_ms'] === $ms);
 
     expect($draft['lines'])->toHaveCount(2)->and($line)->not->toBeNull()
@@ -131,19 +131,19 @@ it('brings something agreed that no line holds as a question, with its value fro
         ->and($line['asks'])->toContain(Problem::Agreed->value)->and($line['proof'][0])->toBe([$missing['line'], $missing['quote']])
         ->and(goesOut($draft))->toBe(['Website'])->and($draft['left_out'])->toBe([]);
 })->with([
-    'a price' => [misses(3, 'The logo is 700 riyals', 'price', 'Logo'), ['Logo', '', LOGO], 10000],
+    'a price' => [misses(3, 'The logo is 700 riyals', 'price', 'Logo'), ['Logo', '', DOUBT_LOGO_PRICE], 10000],
     'a promise with a day' => [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), ['Photos', 'Send the photos', []], 20000],
 ]);
 
 it('asks which number was meant when the second reader finds one in short words', function () {
-    $draft = doubtDraft([...DEAL, ['me', 'Twenty six, then.'], ['them', 'Okay, agreed.']], DEAL_READ, missing: [misses(7, 'Twenty six', 'price', 'App')]);
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Twenty six, then.'], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Twenty six', 'price', 'App')]);
 
     expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['value'])->toBe([])->and($draft['lines'][1]['asks'])->toContain(Problem::TwoReadings->value)->toContain(Problem::Agreed->value)
         ->and($draft['lines'][1]['options'])->toBe([['money' => 2600, 'unit' => 'SAR'], ['money' => 2_600_000, 'unit' => 'SAR']]);
 });
 
 it('offers no amount to tap when nobody knows which number of the words is the price', function (string $words, array $options) {
-    $draft = doubtDraft([...DEAL, ['me', "{$words}."], ['them', 'Okay, agreed.']], DEAL_READ, missing: [misses(7, $words, 'price', 'Plants')]);
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', "{$words}."], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, $words, 'price', 'Plants')]);
 
     expect(array_column($draft['lines'][1]['options'] ?? [], 'money'))->toBe($options)->and(goesOut($draft))->toBe(['Website'])
         ->and(array_column($draft['left_out'], 'words'))->toBe($options === [] ? [$words] : []);
@@ -154,15 +154,15 @@ it('offers no amount to tap when nobody knows which number of the words is the p
 ]);
 
 it('puts them in the order of the call, however long it was', function () {
-    $draft = doubtDraft(DEAL, [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']], missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), misses(1, 'The website is 5,000 riyals', 'price', 'Website')]);
+    $draft = doubtDraft(DOUBT_DEAL, [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']], missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos'), misses(1, 'The website is 5,000 riyals', 'price', 'Website')]);
 
     expect(array_column($draft['lines'], 'start_ms'))->toBe([0, 10000, 20000]);
 });
 
 it('takes the value from the call, whatever the second reader writes, and never its own number, day, "not", "if" or name', function (string $label, string $text) {
-    $draft = doubtDraft(DEAL, DEAL_READ, missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', $label, $text)]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [misses(5, 'I will send the photos on Thursday the 7th', 'promise', $label, $text)]);
 
-    expect(doubtSeen($draft))->toBe([['Website', '', SITE, []]])->and(array_column($draft['left_out'], 'words'))->toBe(['I will send the photos on Thursday the 7th']);
+    expect(doubtSeen($draft))->toBe([['Website', '', DOUBT_SITE, []]])->and(array_column($draft['left_out'], 'words'))->toBe(['I will send the photos on Thursday the 7th']);
 })->with([
     'a price' => ['Photos', 'Send them for 900 riyals'], 'a number' => ['Photos', 'Send 12 photos'], 'a day' => ['Photos', 'Send them on Sunday'], 'the day' => ['Photos', 'Send them on Thursday'],
     'a "not"' => ['Photos', 'Do not send them'], 'an "if"' => ['Photos', 'Send them if you pay'], 'a name' => ['Photos', 'Send them to Marlow'], 'nothing' => ['', ''], 'a speech' => ['Photos', str_repeat('very nice photos and ', 9)],
@@ -170,7 +170,7 @@ it('takes the value from the call, whatever the second reader writes, and never 
 ]);
 
 it('writes no line twice', function (array $missing, int $lines) {
-    expect(doubtDraft(DEAL, DEAL_READ, missing: $missing)['lines'])->toHaveCount($lines);
+    expect(doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: $missing)['lines'])->toHaveCount($lines);
 })->with([
     'what a line holds' => [[misses(1, 'The website is 5,000 riyals', 'price', 'Website')], 1],
     'a piece of it' => [[misses(1, '5,000 riyals', 'price', 'Website')], 1],
@@ -179,7 +179,7 @@ it('writes no line twice', function (array $missing, int $lines) {
 ]);
 
 it('only tells the owner what the second reader misses and does not call agreed, or gives in the old form', function (array $missing) {
-    $draft = doubtDraft(DEAL, DEAL_READ, missing: [$missing]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [$missing]);
 
     expect($draft['lines'])->toHaveCount(1)->and(array_map(static fn (array $row): array => [$row['words'], $row['why']], $draft['left_out']))->toBe([['The logo is 700 riyals', Problem::Missing->value]]);
 })->with([
@@ -189,7 +189,7 @@ it('only tells the owner what the second reader misses and does not call agreed,
 ]);
 
 it('never makes a line of what nobody said, of what was taken back, of an order or of a private number', function (array $said, array $missing, array $call) {
-    $draft = doubtDraft([...DEAL, ...$said], DEAL_READ, missing: [$missing], about: ['call' => $call]);
+    $draft = doubtDraft([...DOUBT_DEAL, ...$said], DOUBT_READ, missing: [$missing], about: ['call' => $call]);
     $new = array_values(array_filter($draft['lines'], static fn (array $line): bool => $line['proof'][0][0] !== 'L1'));
 
     expect($new)->toBe([])->and(goesOut($draft))->toBe(['Website']);
@@ -203,7 +203,7 @@ it('never makes a line of what nobody said, of what was taken back, of an order 
 ]);
 
 it('keeps the question "they said maybe" on what the second reader calls agreed', function () {
-    $draft = doubtDraft([...DEAL, ['them', 'Maybe I bring the old photos.'], ['me', 'Fine.']], DEAL_READ, missing: [misses(7, 'Maybe I bring the old photos', 'promise', 'Old photos', 'Bring them')]);
+    $draft = doubtDraft([...DOUBT_DEAL, ['them', 'Maybe I bring the old photos.'], ['me', 'Fine.']], DOUBT_READ, missing: [misses(7, 'Maybe I bring the old photos', 'promise', 'Old photos', 'Bring them')]);
 
     expect(array_column($draft['lines'], 'asks'))->toBe([[], [Problem::Who->value, Problem::Maybe->value]])->and(goesOut($draft))->toBe(['Website']);
 });
@@ -211,23 +211,23 @@ it('keeps the question "they said maybe" on what the second reader calls agreed'
 it('gives a point back that only lost its words, with the value and the fact it had', function () {
     // The writer made up a price, so the line went. The point itself was agreed.
     $lie = ['5,000' => ['label' => 'Website', 'text' => '4,000 riyals']];
-    $none = doubtDraft(DEAL, DEAL_READ, $lie, about: ['topic' => false]);
-    $draft = doubtDraft(DEAL, DEAL_READ, $lie, missing: [misses(1, 'website is 5,000 riyals', 'price', 'Website')], about: ['topic' => false]);
+    $none = doubtDraft(DOUBT_DEAL, DOUBT_READ, $lie, about: ['topic' => false]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, $lie, missing: [misses(1, 'website is 5,000 riyals', 'price', 'Website')], about: ['topic' => false]);
 
     expect($none['lines'])->toBe([])->and($none['left_out'][0]['why'])->toBe(Problem::NoNumber->value)
-        ->and(doubtSeen($draft))->toBe([['Website', '', SITE, [Problem::Agreed->value]]])->and($draft['lines'][0]['fact'])->toBe('f1')
+        ->and(doubtSeen($draft))->toBe([['Website', '', DOUBT_SITE, [Problem::Agreed->value]]])->and($draft['lines'][0]['fact'])->toBe('f1')
         ->and($draft['left_out'])->toBe([])->and(goesOut($draft))->toBe([]);
 });
 
 it('gives a line back that the second reader calls wrong, only with other words and a question', function () {
-    $draft = doubtDraft(DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => ['label' => 'Photos', 'text' => 'Take the photos']], ['photos' => 'wrong'], [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos')]);
+    $draft = doubtDraft(DOUBT_DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => ['label' => 'Photos', 'text' => 'Take the photos']], ['photos' => 'wrong'], [misses(5, 'I will send the photos on Thursday the 7th', 'promise', 'Photos', 'Send the photos')]);
 
     expect(doubtSeen($draft))->toBe([['Photos', 'Send the photos', [], [Problem::TwoDays->value, Problem::Agreed->value]]])->and($draft['left_out'])->toBe([])
         ->and($draft['lines'][0]['options'])->toBe([['date' => '2027-01-07']]);
 });
 
 it('does not mix the points of a call that was read again meanwhile with the lines of before', function () {
-    $draft = doubtDraft(DEAL, DEAL_READ, missing: [misses(3, 'The logo is 700 riyals', 'price', 'Logo')], about: ['claimed_later' => [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']]]);
+    $draft = doubtDraft(DOUBT_DEAL, DOUBT_READ, missing: [misses(3, 'The logo is 700 riyals', 'price', 'Logo')], about: ['claimed_later' => [[3, 'The logo is 700 riyals', 'price', 4, 'agreed']]]);
 
     // The one line stands on another point by now, so nothing is built from the new ones.
     expect($draft['lines'])->toHaveCount(1)->and(array_column($draft['left_out'], 'words'))->toBe(['The logo is 700 riyals']);
@@ -251,10 +251,10 @@ it('offers the day on which the weekday and the number are both right', function
 
 /* ---- Parts of a price ---- */
 
-const HALF = [['me', 'The website is 5,000 riyals.'], ['them', 'Okay, agreed.'], ['me', 'You pay 50 percent before we start.'], ['them', 'Yes, agreed.'], ['me', 'The logo is 700 riyals.'], ['them', 'Yes, agreed.']];
+const DOUBT_HALF = [['me', 'The website is 5,000 riyals.'], ['them', 'Okay, agreed.'], ['me', 'You pay 50 percent before we start.'], ['them', 'Yes, agreed.'], ['me', 'The logo is 700 riyals.'], ['them', 'Yes, agreed.']];
 
 it('holds a part of a price back as long as the price has a question', function () {
-    $draft = doubtDraft(HALF, [...DEAL_READ, [3, 'You pay 50 percent before we start', 'payment', 4, 'agreed']], ['50' => ['label' => 'First part', 'text' => '']], ['website' => 'unsure']);
+    $draft = doubtDraft(DOUBT_HALF, [...DOUBT_READ, [3, 'You pay 50 percent before we start', 'payment', 4, 'agreed']], ['50' => ['label' => 'First part', 'text' => '']], ['website' => 'unsure']);
     $half = array_find($draft['lines'], static fn (array $line): bool => isset($line['value']['of']));
     $answered = array_map(static fn (array $line): array => isset($line['value']['of']) ? ['asks' => []] + $line : $line, $draft['lines']);
 
@@ -262,7 +262,7 @@ it('holds a part of a price back as long as the price has a question', function 
 });
 
 it('asks half of what when the second reader finds one more price', function () {
-    $draft = doubtDraft(HALF, [...DEAL_READ, [3, 'You pay 50 percent before we start', 'payment', 4, 'agreed']], ['50' => ['label' => 'First part', 'text' => '']], missing: [misses(5, 'The logo is 700 riyals', 'price', 'Logo')]);
+    $draft = doubtDraft(DOUBT_HALF, [...DOUBT_READ, [3, 'You pay 50 percent before we start', 'payment', 4, 'agreed']], ['50' => ['label' => 'First part', 'text' => '']], missing: [misses(5, 'The logo is 700 riyals', 'price', 'Logo')]);
     $half = array_find($draft['lines'], static fn (array $line): bool => isset($line['value']['of']));
     $ids = array_column($draft['lines'], 'id');
 
@@ -272,18 +272,18 @@ it('asks half of what when the second reader finds one more price', function () 
 
 it('ties a half that nobody read to a price that stands there, in whatever order it is named', function () {
     $half = misses(3, 'You pay 50 percent before we start', 'payment', 'First part');
-    $draft = doubtDraft(HALF, DEAL_READ, missing: [$half, misses(5, 'The logo is 700 riyals', 'price', 'Logo')]);
+    $draft = doubtDraft(DOUBT_HALF, DOUBT_READ, missing: [$half, misses(5, 'The logo is 700 riyals', 'price', 'Logo')]);
     $line = array_find($draft['lines'], static fn (array $line): bool => isset($line['value']['of']));
 
     expect($line)->not->toBeNull()->and($line['value']['percent'])->toBe(50)->and($line['asks'])->toContain(Problem::OfWhat->value)->toContain(Problem::Agreed->value)
-        ->and(array_column(doubtDraft(HALF, [], missing: [$half])['lines'], 'value'))->toBe([]);
+        ->and(array_column(doubtDraft(DOUBT_HALF, [], missing: [$half])['lines'], 'value'))->toBe([]);
 });
 
 /* ---- Two languages ---- */
 
 it('keeps the language whose words are right, and asks', function () {
     $words = ['en' => ['label' => 'Photos', 'text' => 'Send the photos'], 'ar' => ['label' => 'الصور', 'text' => 'إرسال 12 صورة']];
-    $draft = doubtDraft(DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => $words], about: ['languages' => ['en', 'ar']]);
+    $draft = doubtDraft(DOUBT_DEAL, [[5, 'I will send the photos on Thursday the 7th', 'promise']], ['photos' => $words], about: ['languages' => ['en', 'ar']]);
 
     expect($draft['lines'][0]['label'])->toBe(['en' => 'Photos'])->and($draft['lines'][0]['asks'])->toContain(Problem::Fits->value)->and(goesOut($draft))->toBe([]);
 });
