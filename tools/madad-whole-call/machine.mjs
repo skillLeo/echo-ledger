@@ -315,6 +315,8 @@ export class Machine {
     // The real database lets them wait, which web/tests on MariaDB prove.
     await this.#start('server', 'php', ['-S', `127.0.0.1:${ports.server}`, '-t', join(ROOT, 'web/public'), join(HERE, 'server/serve.php')], { env: this.#serverEnv, cwd: folder });
     await until('the server', 60_000, async () => this.#runs('server') && (await fetch(`http://127.0.0.1:${ports.server}/up`).catch(() => undefined))?.ok);
+    // The owner's own trial reads finished calls and papers too (server/worker.php).
+    if (this.stands && process.env.MADAD_ALL_ON) await this.#start('worker', 'php', [join(HERE, 'server/worker.php')], { env: this.#serverEnv, cwd: folder });
   }
 
   /** The engines that hear a line again in a run with real companies, the first one first. */
