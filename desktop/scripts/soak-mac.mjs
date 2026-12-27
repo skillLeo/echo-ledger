@@ -32,7 +32,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { footprints, grown, LOOK, ofWebKit } from "./madad-real-window/memory-mac.mjs";
+import { footprints, grown, LOOK, ofWebKit, together } from "./madad-real-window/memory-mac.mjs";
 import { allow } from "./madad-real-window/permissions-mac.mjs";
 import { whereItStands } from "./madad-real-window/tap-look.mjs";
 
@@ -141,10 +141,9 @@ let last = null;
 /** One row: the app, the WebKit processes, the two files. */
 function sample(minute, phase, folder) {
   const now = Date.now();
-  const all = processes();
+  const { all, measured } = together(processes, () => footprints(tryRun(...LOOK)));
   const me = all.get(appPid);
   const webkit = [...all.values()].filter((p) => p.comm.includes("com.apple.WebKit"));
-  const measured = footprints(tryRun(...LOOK));
   const pages = ofWebKit(webkit, measured);
   const appFootprint = me ? measured.get(appPid) ?? null : null;
   const wall = last ? (now - last.at) / 1000 : 0;

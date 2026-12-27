@@ -30,6 +30,17 @@ export function ofWebKit(processes, measured) {
   };
 }
 
+/**
+ * The list of all programs and their footprints, which belong together. They come from two looks: a WebKit program that ends in
+ * between has no footprint any more, and then both are taken again, three times at most.
+ */
+export function together(list, measure) {
+  for (let left = 2; ; left--) {
+    const seen = { all: list(), measured: measure() };
+    if (!left || ofWebKit([...seen.all.values()], seen.measured).footprint !== null) return seen;
+  }
+}
+
 /** How a column changed from the first row to the last one. `wrong`: "grew" by the bound or more, "not measured" at one of the two ends. */
 export function grown(rows, column, bound) {
   const [from, to] = [rows[0][column], rows.at(-1)[column]].map((value) => (value === "" || value === null || value === undefined ? NaN : Number(value)));

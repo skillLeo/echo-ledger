@@ -1,7 +1,7 @@
 // node --test desktop/scripts/madad-real-window/memory-mac.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { footprints, grown, ofWebKit } from "./memory-mac.mjs";
+import { footprints, grown, ofWebKit, together } from "./memory-mac.mjs";
 
 const MB = 1_048_576;
 /** What `top -l 1 -F -R -stats pid,mem` prints. */
@@ -55,4 +55,22 @@ test("what grew over the bound is wrong, and what was not measured is no pass", 
   assert.equal(grown(minutes(500, 900), "mb", null).wrong, null, "without a bound it is only said");
   assert.equal(grown(minutes("", 600, 610), "mb", 96).wrong, "not measured");
   assert.equal(grown(minutes(500, 600, ""), "mb", 96).wrong, "not measured");
+});
+
+/** Programs and their footprints as they are at each look, one after the other; the last ones stay. */
+const looks = (...all) => { let at = 0; return () => all[Math.min(at++, all.length - 1)]; };
+const listed = (...programs) => new Map(programs.map((one) => [one.pid, one]));
+
+test("a program that ends between the two looks does not empty the minute: both are taken once more", () => {
+  const [stays, ends] = [page(4711, 300), page(5000, 40)];
+  const seen = together(looks(listed(stays, ends), listed(stays)), looks(footprints(TOP)));
+  assert.deepEqual([...seen.all.keys()], [4711]);
+  assert.equal(ofWebKit([...seen.all.values()], seen.measured).footprint, 185);
+});
+
+test("what cannot be measured stays not measured, after three looks at most", () => {
+  let asked = 0;
+  const seen = together(() => { asked++; return listed(page(5000, 40)); }, () => new Map());
+  assert.equal(asked, 3);
+  assert.equal(ofWebKit([...seen.all.values()], seen.measured).footprint, null);
 });
