@@ -1199,15 +1199,15 @@ fn a_name_that_is_not_sure_belongs_to_nobody() {
     assert_eq!(name("Khalid Al Mansour will pay it", &two("Khalid Al Mansoori", "Sara")), (Some("Khalid Al Mansour".into()), None));
 }
 
-/// Ear 1 wrote the "not" and the name behind it as one word. Two facts with one id: nobody could reach the second one again, and it
-/// stayed "checking" until the call was over.
+/// Ear 1 wrote the "not" and the name behind it as one word, and the names came only after the line had ended, so it had only its
+/// "not". Two facts with one id: nobody could reach the second one again, and it stayed "checking" until the call was over.
 #[test]
 fn two_facts_of_one_word_do_not_share_an_id() {
     let one = |id: &str, forms: [&str; 2]| NameIn { id: id.into(), kind: None, forms: forms.map(String::from).to_vec() };
     let names = NameList::new(&[one("david", ["David", "ديفيد"]), one("omar", ["Omar", "عمر"])]);
     let first = "سوي كول مع عمر موديفيد.";
-    let job = job(first, "ar", words(first, &[]), &names);
-    assert!(job.facts.iter().any(|f| f.kind == "not"), "the line has its not");
+    let job = job(first, "ar", words(first, &[]), &NameList::new(&[]));
+    assert_eq!(job.facts.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["not"], "the line as it ended");
     let mut both = 0;
     for second in ["سوي كول مع عمر مديفيد.", "سوي كول مع عمر مو ديفيد.", "سوي كول مع عمر موديفيد.", "سوي كول مع عمر.", "سوي كول مع عمر مو سارة."] {
         for settled in [with_ear2(&job, &ear2(second), &names), with_late_ear2(&job, &ear2(second), &names)] {
