@@ -55,7 +55,7 @@ it('shows every kind with what stops when it is off, and no switch that can be u
     foreach (app(AiSteps::class)->ids() as $id) {
         expect($text)->toContain(app(AiSteps::class)->row($id)['name']);
     }
-    expect($text)->toContain('First switch on claude-haiku-5-5 or claude-sonnet-5-6 under Engines for calls.')->toContain('It is not built yet.')
+    expect($text)->toContain('First switch on claude-sonnet-5-6 under Engines for calls.')->toContain('First switch on claude-haiku-5-5 under Engines for calls.')->toContain('It is not built yet.')
         ->toContain('The captions, the live translation and the checks by code go on without any of it.')->not->toContain('Changed by');
     foreach (array_keys(config('madad.MM-14b.asks')) as $id) {
         $page->assertFormFieldDisabled("asks.{$id}.on")->assertFormFieldEnabled("asks.{$id}.seconds");
@@ -232,6 +232,9 @@ it('refuses a kind whose model somebody switches off in the very moment of savin
 it('names only the models that are open, and says of keeping the file ready that each is asked', function () {
     openEngines();
     $this->signInAsAdmin();
+    expect(($this->text)(($this->openPage)()))->toContain('Asks claude-sonnet-5-6.')->not->toContain('Asks claude-haiku-5-5, then claude-sonnet-5-6.');
+    // No kind has a second model today. One that gets it says so.
+    config(['madad.MM-14b.asks.translation.models' => ['claude-haiku-5-5', 'claude-sonnet-5-6']]);
     expect(($this->text)(($this->openPage)()))->toContain('Asks claude-haiku-5-5, then claude-sonnet-5-6.')
         ->toContain('Keeps the file ready at claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-6, each only while a kind that asks it is on.')->not->toContain('Asks claude-haiku-5-5, then claude-opus-5-5');
 
