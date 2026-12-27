@@ -146,6 +146,81 @@ fn a_better_second_one_takes_the_place_and_has_the_mark() {
     }
 }
 
+const PRICES: &str = "We pay 500 riyals for the door and 900 riyals for the gate.";
+const PRICES_LOST: &str = "ندفع 500 ريال للباب و90 ريال للبوابة.";
+const PRICES_RIGHT: &str = "ندفع 500 ريال للباب و900 ريال للبوابة.";
+const PRICES_TURNED: &str = "ندفع 500 ريال للبوابة و900 ريال للباب.";
+
+/// What two engines have settled does not change any more, as before: nobody reads another text, and nobody is asked again.
+#[test]
+fn a_later_answer_does_not_take_the_place_of_the_kept_one() {
+    for later in [PRICES_LOST, PRICES_TURNED, "السيارة جديدة."] {
+        for (is_away, is_own) in [(false, true), (true, true), (false, false)] {
+            let mut call = play(PRICES, ["en", "ar"], [PRICES_LOST, PRICES_RIGHT], First::WithTheEnd, Some(3_300));
+            if is_away {
+                call.put(41_000, "relay", json!("away"));
+            }
+            for at in [42_000, 60_000] {
+                match is_own {
+                    true => call.own(at, later),
+                    false => call.answer_of_try(at, PRICES, later, Some(true)),
+                }
+            }
+            call.until(90_000);
+            let now = &call.now()["translation"];
+            assert_eq!((&now["text"], is_marked(call.now()), call.asked.len()), (&json!(PRICES_RIGHT), true, 1), "{later} {is_away} {is_own}: {now}");
+        }
+    }
+    // The relay was away for a moment, so the job went out two times and has two answers.
+    let mut call = Call::new("en", "ar", &[]);
+    call.end_with(PRICES, "en", Some(PRICES_LOST));
+    call.heard(2_900, PRICES);
+    call.put(3_000, "relay", json!("away"));
+    call.put(3_200, "relay", json!("on"));
+    call.answer_of_try(3_600, PRICES, PRICES_RIGHT, Some(true));
+    call.answer_of_try(3_900, PRICES, PRICES_LOST, Some(true));
+    call.until(40_000);
+    assert_eq!((&call.now()["translation"]["text"], is_marked(call.now())), (&json!(PRICES_RIGHT), true));
+}
+
+/// The first one may have lost a "not", and the second one surely has not: it is the better one, though no price is wrong in either.
+#[test]
+fn a_first_one_that_may_have_lost_a_not_does_not_stay() {
+    let line = "We do not pay 500 riyals for the door and we do not pay 900 riyals for the gate.";
+    let [lost, right] = ["ندفع 500 ريال للباب ولا ندفع 900 ريال للبوابة.", "لا ندفع 500 ريال للباب ولا ندفع 900 ريال للبوابة."];
+    let call = play(line, ["en", "ar"], [lost, right], First::WithTheEnd, Some(3_300));
+    assert_eq!((&call.now()["translation"]["text"], is_marked(call.now())), (&json!(right), true), "{}", call.now()["translation"]);
+}
+
+/// Only a price changes in the line: it changes in the translation in the same moment, and nobody has to be asked, as before.
+#[test]
+fn a_corrected_price_is_in_the_kept_translation_at_once() {
+    let mut call = play(PRICES, ["en", "ar"], [PRICES_LOST, PRICES_RIGHT], First::WithTheEnd, Some(3_300));
+    call.put(41_000, "command", json!({"command": "line.listen_again", "command_id": "1", "call": "c_1", "data": {"line_id": "them-1", "at": [7, 17]}}));
+    let mut fact = call.now()["facts"].as_array().expect("facts").iter().find(|fact| fact["value"] == 500).expect("the price").clone();
+    (fact["value"], fact["state"], fact["ears"]) = (json!(600), json!("clear"), json!(3));
+    fact["readings"] = json!([{"value": 500, "unit": "riyal", "text": "500 riyals", "ears": 2}, {"value": 600, "unit": "riyal", "text": "600 riyals", "ears": 3}]);
+    call.put(42_000, "fact", json!({"line_id": "them-1", "made_from": PRICES, "round": 2, "by": "listen_again", "words": "600 riyals", "fact": fact}));
+    let now = call.now();
+    assert_eq!(now["shown"]["text"], PRICES.replace("500", "600"), "{now}");
+    assert_eq!(now["translation"]["text"], PRICES_RIGHT.replace("500", "600"), "{now}");
+    assert_eq!((&now["translation"]["state"], is_marked(now), call.asked.len()), (&json!("settled"), true, 1), "{now}");
+}
+
+/// The names come late, and the kept translation has another one in it: somebody is asked for a better one, as before. When the name is
+/// right, nobody is.
+#[test]
+fn a_late_name_is_looked_for_in_a_kept_translation_too() {
+    let line = "Khalid pays 500 riyals for the door and 900 riyals for the gate.";
+    let lost = "خالد يدفع 500 ريال للباب و90 ريال للبوابة.";
+    for (text, asked) in [("سالم يدفع 500 ريال للباب و900 ريال للبوابة.", 2), ("خالد يدفع 500 ريال للباب و900 ريال للبوابة.", 1)] {
+        let mut call = play(line, ["en", "ar"], [lost, text], First::WithTheEnd, Some(3_300));
+        assert_eq!((&call.now()["translation"]["text"], is_marked(call.now()), call.asked.len()), (&json!(text), true, 1));
+        call.put(41_000, "names", json!([{"id": "n0", "kind": "person", "forms": ["Khalid", "خالد"]}]));
+        assert_eq!((is_marked(call.now()), call.asked.len()), (true, asked), "{text}");
+    }
+}
+
 /// Our user has a word heard again, and it was another one. The translation of the new words takes the place of the old one, which nobody
 /// may read any more, and the mark stays.
 #[test]
