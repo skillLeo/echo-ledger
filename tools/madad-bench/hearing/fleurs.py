@@ -55,7 +55,8 @@ def even(text: str) -> str:
     text = re.sub(r"(?<!\w)ـ+(?!\w)", " ", text)           # the Arabic stretching sign, written as a dash
     text = re.sub(r"(?<![\d٠-٩])[٠-٩](?: [٠-٩])+(?![\d٠-٩])", lambda m: m[0].replace(" ", ""), text)
     text = re.sub(r"(?<=\d)[،٬](?=\d{3}(?!\d))", ",", text)
-    text = re.sub(r"(?<=\d)\s?ء(?![^\W\d_])", "", text)
+    text = re.sub(r"(?<=\d)ء(?=\d)", ".", text)               # 7ء5 is the Urdu way to write 7.5
+    text = re.sub(r"(?<=\d)\s?ء(?![^\W_])", "", text)
     text = re.sub(rf"(?<=\d)(?!(?:{ORDINAL})(?![^\W\d_]))(?={LETTER})", " ", text)
     text = re.sub(rf"(?<={LETTER})(?=\d)", " ", text)
     return re.sub(r"\s+", " ", text).strip()

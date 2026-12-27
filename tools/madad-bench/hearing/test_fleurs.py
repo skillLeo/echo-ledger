@@ -47,7 +47,7 @@ def folder_of(place: Path, lang: str, numbers: range, more: dict[int, str] | Non
 
 class Text(unittest.TestCase):
     def test_only_the_way_of_writing_changes(self):
-        for before, after in {"رقبہ 19،500 ہے": "رقبہ 19,500 ہے", "15اگست 1940": "15 اگست 1940", "بنا کر7 وکٹیں": "بنا کر 7 وکٹیں", "7واں حصہ، 11ویں صدی": "7واں حصہ، 11ویں صدی", "1978ء میں": "1978 میں", "سن 1963 ء میں": "سن 1963 میں",
+        for before, after in {"رقبہ 19،500 ہے": "رقبہ 19,500 ہے", "15اگست 1940": "15 اگست 1940", "بنا کر7 وکٹیں": "بنا کر 7 وکٹیں", "7واں حصہ، 11ویں صدی": "7واں حصہ، 11ویں صدی", "1978ء میں": "1978 میں", "سن 1963 ء میں": "سن 1963 میں", "7ء5 فیصد": "7.5 فیصد",
                               "دو،  تین": "دو، تین", "في عام ٢ ٠ ١ ١، ثم ٥ أيام": "في عام ٢٠١١، ثم ٥ أيام", "in 1940, 300 men": "in 1940, 300 men", "عام\u200e بات": "عام بات", "حكومة ـ وكان ـ جديدة": "حكومة وكان جديدة", "5، 100 اور 200": "5، 100 اور 200"}.items():
             self.assertEqual(fleurs.even(before), after)
 
@@ -67,6 +67,15 @@ class Counting(unittest.TestCase):
         for text, ways, lang, stands in [("وہ لاہور گیا", ["Lahore", "لاہور"], "ur", True), ("he went to Lahore", ["Lahore", "لاہور"], "ur", True), ("وہ بریزنسکی تھا", ["بریزینسکی"], "ur", True), ("وہ کراچی گیا", ["Lahore", "لاہور"], "ur", False),
                                          ("یہ کام ہے", ["کومو"], "ur", False), ("في عراق", ["العراق"], "ar", True), ("", ["Lahore"], "en", False)]:
             self.assertEqual(fleurs_count.name_stands(text, ways, lang), stands, (text, ways))
+
+    def test_another_word_of_the_sentence_is_never_the_name(self):
+        truth = "یہ معرکہ امریکہ میں تھا"
+        self.assertFalse(fleurs_count.name_stands("یہ معرکہ میں تھا", ["America", "امریکہ"], "ur", truth))
+        self.assertTrue(fleurs_count.name_stands("یہ معرکہ امریکا میں تھا", ["America", "امریکہ", "امریکا"], "ur", truth))
+        self.assertFalse(fleurs_count.name_stands("کینیڈی کے نوٹ", ["Canada", "کینیڈا"], "ur", "کینیڈا کے نوٹ"))
+
+    def test_the_ruler_says_whose_voices_they_are(self):
+        self.assertIn(fleurs.SOURCE, fleurs_count.WE_SAY)
 
     def test_names_are_counted_on_sentences_that_every_engine_heard(self):
         rows = {i: {"lang": "ur", "names": [["Lahore", "لاہور"]]} for i in "abc"}

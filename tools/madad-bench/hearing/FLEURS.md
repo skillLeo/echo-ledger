@@ -26,7 +26,7 @@ The first four rules change only how something is written (`even` in `fleurs.py`
    when a number stands there twice, or when it has a name with a year in brackets. The list with the reasons is in `about.json`, beside the sound.
 6. **English words** stand in Urdu letters (کمپیوٹر, ویب سائٹ). An engine that writes them in English letters is right too, and so is "ہوگی" for "ہو گی". Both are in the ruler already.
 7. **Names** are foreign ones, and there are several good ways to write them in Urdu or Arabic. A name is right when one of the spellings stands on the screen that a person
-   wrote down before, or when the consonants are the same (`name_stands`). Names are counted beside the ruler, because its own list has only our names.
+   wrote down before, or when at least four consonants are the same (`name_stands`). Another word of the sentence is never the name. Names are counted beside the ruler, because its own list has only our names.
 8. **Mistakes in the texts stay.** Some Urdu sentences are bad translations or have a wrong letter, and nobody knows if the reader read what is written or what is meant.
    All engines pay the same for it. So a number here is too high for every engine, and only the difference between two engines means something.
 9. **What is counted is what stands on the screen:** Hindi letters go through the app's own `devanagari.ts` first, as in the table of the computer voices.
@@ -51,5 +51,6 @@ every second time in one breath. Two files for each call, one for each side, on 
 - No sentence is said twice. The twin of a sentence in the other language comes only when nothing else is left, and never in the same call.
 - One side is always a woman or always a man. Only English has men: they are the other side of the English calls and the English side of the calls with two languages.
 - FLEURS names no reader. "One person who changes the language" is in truth women from Pakistan and women from America, equally loud. So the English there has no accent from Pakistan.
-- Numbers are not spread evenly: the Urdu calls were made first and have most of the Urdu ones. In Arabic every second sentence has a number, as long as there are some.
+- Numbers are not spread evenly: the Urdu calls were made first and have most of the Urdu ones. The calls `sides` 01 to 04 have none at all, and 00 only English ones: they say
+  something about words and letters, nothing about numbers. In Arabic every second sentence has a number, as long as there are some.
 - While one side speaks, the other one is completely silent. A real line never is.
