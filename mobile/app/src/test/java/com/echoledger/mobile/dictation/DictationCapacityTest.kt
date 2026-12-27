@@ -345,6 +345,9 @@ class DictationCapacityTest : AppTest() {
         session.start()
         pumpUntil("some sound") { session.ui.value.phase == DictationPhase.Listening && session.ui.value.level > 0f }
         session.finish()
+        session.untilFinishing()
+        // Longer than an ordinary dictation waited for its last turn.
+        Thread.sleep(1_200)
         begins.countDown()
 
         pumpUntil("the words") { typed.isNotEmpty() }
