@@ -45,6 +45,14 @@ python3 -IB fleurs.py auto <fleurs> $DIR/auto --about about.json --kinds ur,ar,e
 **Why 200 sentences for each language.** They have about 4,500 words. When one engine has 10 wrong words in 100 and another 7.5, the difference is about 110 words, four times
 what chance does with so many sentences. With 4 against 3 it is still more than twice.
 
+**The extra set only for numbers.** The 200 have few numbers (64 facts in Urdu, 69 in Arabic), and somebody had read answers to nearly all of them before the count was frozen. So every
+sentence of FLEURS (dev and test) with a number that is in no other call makes a set of its own: 27 in Urdu with 43 facts, 27 in Arabic with 41 (six and three more had no
+recording that fits its text). Chosen from the text alone, before an
+engine heard one of them. It has only sentences with numbers, so its wrong words say nothing about usual speech. What decides was written down before, too:
+
+- words: all 200, and the 117 whose answers nobody had read, must say the same;
+- numbers: all 200, and this extra set, must say the same.
+
 **Added after the first answers were read** (27 December, 23:25). The ten rules above stay as they are, and so does the table that they make. Beside it `fleurs_count.py` can make a
 second table that says "milder rules" over its numbers:
 
