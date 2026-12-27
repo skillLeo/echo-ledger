@@ -1404,6 +1404,20 @@ class RecordingServiceTest : AppTest() {
         )
     }
 
+    /** A microphone whose sound says where it belongs: every 10 ms are one level higher. [said] counts its samples. */
+    private fun numberedMicrophone(said: java.util.concurrent.atomic.AtomicLong) {
+        org.robolectric.shadows.ShadowAudioRecord.setSource(
+            object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    val from = said.getAndAdd(sizeInShorts.toLong())
+                    for (i in 0 until sizeInShorts) audioData[offsetInShorts + i] = (3_000 + (from + i) / (rate / 100)).toInt().toShort()
+                    Thread.sleep(sizeInShorts * 1000L / rate)
+                    return sizeInShorts
+                }
+            }
+        )
+    }
+
     /** EchoLedger's floating windows on screen now (the pill, captions, cards), in the order they were added. */
     private fun windows(): List<android.view.View> =
         org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(
@@ -2101,7 +2115,7 @@ class RecordingServiceTest : AppTest() {
      * tokens ask for Soniox when the plan says so (its grant then), else AssemblyAI's; [plan] the busy and drop waits.
      * [body] gets the service, the provider and every notice the bubble showed as the main looper's clock moves on.
      * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there);
-     * [instead] is what the server does in a token's place, null: it gives one.
+     * [instead] is what the server does in a token's place, null: it gives one. [microphone] is what the phone hears.
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
@@ -2109,12 +2123,13 @@ class RecordingServiceTest : AppTest() {
         beforeToken: () -> Unit = {},
         instead: () -> mockwebserver3.MockResponse? = { null },
         otherEngine: Boolean = false,
+        microphone: () -> Unit = { toneMicrophone() },
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
         val granted = java.util.concurrent.atomic.AtomicInteger()
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        toneMicrophone()
+        microphone()
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
         runBlocking {
             app.pairLocally(server)
@@ -2253,14 +2268,18 @@ class RecordingServiceTest : AppTest() {
 
     private val noRoom = "Captions come back as soon as there is room. Your recording goes on and will have every word."
 
-    /** AssemblyAI with room: each piece of sound it gets is kept in [sound], and the first one gives one line. */
-    private fun hearsAll(sound: java.util.concurrent.atomic.AtomicInteger) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+    /** AssemblyAI with room: the sound it gets is counted in [sound] and kept in [heard], and the first piece gives one line. */
+    private fun hearsAll(
+        sound: java.util.concurrent.atomic.AtomicInteger,
+        heard: java.io.ByteArrayOutputStream = java.io.ByteArrayOutputStream()
+    ) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
         object : okhttp3.WebSocketListener() {
             override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
                 webSocket.send("""{"type":"Begin","id":"s"}""")
             }
 
             override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                heard.write(bytes.toByteArray())
                 if (sound.getAndAdd(bytes.size) > 0) return
                 webSocket.send(
                     """{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"Salaam",""" +
@@ -2270,30 +2289,68 @@ class RecordingServiceTest : AppTest() {
         }
     ).build()
 
-    /** No engine has room at the start: the bubble says so, and the first one that has gets what was said meanwhile. */
-    @Test
-    fun `captions no engine has room for say so, and what was said meanwhile goes first to the one that has`() {
-        val sound = java.util.concurrent.atomic.AtomicInteger()
+    /**
+     * No engine has room at the start: the bubble says so, and the first one that has gets every sample said since the
+     * server's first no, in its order, none missing and none twice. [otherEngine]: the server counts its engines.
+     */
+    private fun theWaitIsHeardWhole(otherEngine: Boolean) {
+        val said = java.util.concurrent.atomic.AtomicLong()
+        val askedAgainAt = java.util.concurrent.atomic.AtomicLong()
+        val givenAt = java.util.concurrent.atomic.AtomicLong()
         val asked = java.util.concurrent.atomic.AtomicInteger()
+        val heard = java.io.ByteArrayOutputStream()
         val full = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
         captionsOn(
-            listOf(hearsAll(sound)),
+            listOf(hearsAll(java.util.concurrent.atomic.AtomicInteger(), heard)),
             ::shortWaits,
-            instead = { if (asked.getAndIncrement() < 2) com.echoledger.mobile.testsupport.FakeServer.json(429, full) else null }
+            instead = {
+                val nth = asked.getAndIncrement()
+                if (nth == 1) askedAgainAt.set(said.get())
+                if (nth == 2) {
+                    // Half a second at least is said before an engine has room.
+                    val until = System.nanoTime() + 10_000_000_000
+                    while (said.get() < askedAgainAt.get() + rate / 2 && System.nanoTime() < until) Thread.sleep(5)
+                    givenAt.set(said.get())
+                }
+                if (nth < 2) com.echoledger.mobile.testsupport.FakeServer.json(429, full) else null
+            },
+            otherEngine = otherEngine,
+            microphone = { numberedMicrophone(said) }
         ) { service, provider, look ->
-            pumpUntil("the line of the engine with room") {
+            fun samples(): ShortArray = heard.toByteArray().let { Pcm.fromLittleEndianBytes(it, it.size) }
+
+            // The engine gets 16 of the microphone's 48 samples, so 10 ms are 160 of them.
+            fun begins(samples: ShortArray) = (samples[0] - 3_000 + 1) * 160 - samples.takeWhile { it == samples[0] }.size
+            pumpUntil("the engine to have all that was said before it had room") {
+                look()
+                val got = samples()
+                got.isNotEmpty() && givenAt.get() > 0 && (begins(got) + got.size) * 3L >= givenAt.get()
+            }
+            val got = samples()
+            val from = begins(got)
+            assertTrue("from the first no on: $from, asked again at ${askedAgainAt.get() / 3}", from * 3L <= askedAgainAt.get())
+            assertTrue("half a second of it was said in the wait", givenAt.get() - from * 3L >= rate / 2)
+            val wrong = got.indices.firstOrNull { got[it].toInt() != 3_000 + (from + it) / 160 }
+            assertEquals("the first sample that is missing, twice or in the wrong place, of ${got.size}", null, wrong)
+
+            pumpUntil("its line") {
                 look()
                 RecordingService.captionFeed.value.lines.any { it.text == "Salaam" }
             }
             assertTrue("said honestly: ${look().toSet()}", noRoom in look())
             assertFalse("never a failure", unavailable in look())
             assertEquals(1, provider.requestCount)
-            val waitedMs = sound.get() / 32
-            assertTrue("the sound of the wait among it: $waitedMs ms", waitedMs >= 500)
             pumpUntil("the sentence to go") { RecordingService.captionFeed.value.notice == null }
             stopRecording(service)
         }
     }
+
+    @Test
+    fun `captions no engine has room for say so, and what was said meanwhile goes first to the one that has`() =
+        theWaitIsHeardWhole(otherEngine = true)
+
+    @Test
+    fun `the wait for an engine is heard whole also when the server stops counting meanwhile`() = theWaitIsHeardWhole(otherEngine = false)
 
     /** Refused at the socket while the server has another engine: asked for at once, naming the one that refused. */
     @Test
