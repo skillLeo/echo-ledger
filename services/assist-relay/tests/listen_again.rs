@@ -1387,6 +1387,42 @@ async fn a_not_in_another_language_than_its_line_is_asked_and_never_voted_on() {
     }
 }
 
+/// ولا is "or" and "and not", so the shared rules have no "not" there, and the line has another one. Whoever hears that one again has said
+/// nothing about ولا.
+#[tokio::test(start_paused = true)]
+async fn another_not_of_the_line_is_no_answer_for_the_one_that_is_asked() {
+    for (right, wrong, judged) in [
+        ("ما نوافق على السعر وندفع مقدم.", "ما نوافق على السعر ولا ندفع مقدم.", "ما نوافق"),
+        ("السعر مو ثابت والدفع كامل.", "السعر مو ثابت ولا الدفع كامل.", "مو"),
+        ("ما نقدر اليوم ونرسل العقد بكرة.", "ما نقدر اليوم ولا نرسل العقد بكرة.", "ما نقدر"),
+        ("ندفع مقدم وما نرسل.", "ولا ندفع مقدم وما نرسل.", "ما نرسل"),
+    ] {
+        for (one, two) in [(right, wrong), (wrong, right)] {
+            for judge in [Some(judged), None] {
+                let relay = relay();
+                relay.stage.does_first("mai-2.5", &[says(600, two), says(700, right)]);
+                for engine in ["groq-whisper", "scribe-v3", "gpt-transcribe"] {
+                    relay.stage.does(engine, says(900, right));
+                }
+                if let Some(word) = judge {
+                    relay.stage.judge_says(400, Says::Reading(word));
+                }
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(one, "ar", "").await;
+                app.pass(15_000).await;
+                let line = app.now_shown();
+                let facts = line["facts"].as_array().unwrap();
+                let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().iter().any(|reading| reading["text"].as_str().unwrap().contains("ولا"))).collect();
+                let [fact] = asked[..] else {
+                    panic!("{one} / {two}: {facts:?}")
+                };
+                let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+                assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+            }
+        }
+    }
+}
+
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]

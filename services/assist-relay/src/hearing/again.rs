@@ -624,6 +624,8 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
                 let kind = kind(second);
                 let also = if of_both { &fact.also[..] } else { &[] };
                 match in_second(Wanted { reading: second, kind: &kind, also }, (of.heard, at), &wrote.text, lang, names) {
+                    // Every "not" has the same value, so another one of the line would be found, and the votes would be about that one.
+                    Ok(fact) if kind == "not" && !of_both && !is_of(&fact, second, &wrote.text) => continue,
                     Ok(fact) => Some(fact),
                     Err(other) => {
                         as_written = as_written.or(other);
@@ -675,6 +677,18 @@ fn said_ms(fact: &Fact, of: &Of<'_>) -> Option<(i64, i64)> {
     let [from, to] = fact.sound.filter(|sound| *sound != [of.start_ms, of.end_ms])?;
     let is_in_line = of.start_ms <= from && from < to && to <= of.end_ms;
     is_in_line.then_some((i64::try_from(from).ok()?, i64::try_from(to).ok()?))
+}
+
+/// Whether this fact stands inside the words that the record wrote for this reading. The record may have parted a word (مو كراتشي for
+/// موكراتشي), so only the letters count.
+fn is_of(fact: &Core, reading: &Reading, text: &str) -> bool {
+    let letters: Vec<(usize, char)> = text.chars().enumerate().filter(|(_, c)| !c.is_whitespace()).collect();
+    let wanted: Vec<char> = reading.text.chars().filter(|c| !c.is_whitespace()).collect();
+    !wanted.is_empty()
+        && letters.windows(wanted.len()).any(|row| {
+            let is_there = row.iter().zip(&wanted).all(|((_, c), wanted)| c == wanted);
+            is_there && fact.start <= row[row.len() - 1].0 as i64 && (row[0].0 as i64) < fact.end
+        })
 }
 
 fn is_said(reading: &Reading) -> bool {
