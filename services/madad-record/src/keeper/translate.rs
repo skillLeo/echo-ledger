@@ -157,7 +157,8 @@ impl Translating {
     /// Remembers a try that does not fit everywhere.
     fn miss(&mut self, text: &str, made_from: &str, by: Translator, fit: &Fit) {
         self.keep.clone_from(&fit.keep);
-        self.was_marked |= !fit.doubts.is_empty() || matches!(fit.words, Words::Possible | Words::Wrong);
+        // Also when only ear 1's live text says something else: somebody else is asked then, and nobody can say which one is right.
+        self.was_marked |= !fit.is_right();
         let mistakes = fit.mistakes();
         if self.first.as_ref().is_none_or(|first| mistakes < first.mistakes) {
             self.first = Some(First { text: text.to_string(), made_from: made_from.to_string(), by, mistakes });
