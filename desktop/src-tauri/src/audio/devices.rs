@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::sound_stops::{Beside, Counted, Mending};
+use super::sound_stops::{Counted, Mending};
 use super::types::Channel;
 
 /// The first wait before opening again, and the longest one.
@@ -304,9 +304,14 @@ pub trait CaptureHost {
     fn open_quickly(&mut self, route: &Route) -> Result<Self::Stream, String> {
         self.open(route)
     }
-    /// Has the listener with this number open beside the recording, and no other one; none: no listener. Never waits for it.
-    fn beside(&mut self, _route: &Route, _number: Option<u64>) -> Beside {
-        Beside::Cannot
+    /// Has the listener with this number open beside the recording, and no other one; none: no listener. What it counted, once
+    /// it answers. Never waits for it.
+    fn beside(&mut self, _route: &Route, _number: Option<u64>) -> Option<Counted> {
+        None
+    }
+    /// The time after an opening of the look at `looked`: it may have taken long.
+    fn opened_at(&self, looked: Instant) -> Instant {
+        looked
     }
 }
 
@@ -373,16 +378,17 @@ impl<S> Supervisor<S> {
     /// After the system's sound stood still, the stream closes and opens at once on the same devices when its other side is
     /// broken (`sound_stops`), with the way of [`Supervisor::restart`].
     fn mend<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> Vec<DeviceNotice> {
-        let Some(stream) = &self.stream else {
-            // The microphone waits too: not for the next full second.
-            return if self.quick > 0 { self.tick(host, now) } else { Vec::new() };
-        };
         // A recording of the microphone alone has no other side to lose.
-        let Some(counted) = host.counted(stream).filter(|_| self.wants_system) else { return Vec::new() };
+        let counted = self.stream.as_ref().filter(|_| self.wants_system).and_then(|stream| host.counted(stream));
+        // Asked in every look: a listener lives only beside an open stream whose other side can break.
+        let beside = host.beside(&self.route, counted.and(self.mending.listener()));
+        let Some(counted) = counted else {
+            // The microphone waits too: not for the next full second.
+            return if self.stream.is_none() && self.quick > 0 { self.tick(host, now) } else { Vec::new() };
+        };
         if let Some(line) = self.mending.log_line(counted) {
             eprintln!("[echoledger] capture: {line}");
         }
-        let beside = host.beside(&self.route, self.mending.listener());
         let Some(broken) = self.mending.look(counted, beside, now) else { return Vec::new() };
         self.mending.opens_anew(broken, counted);
         self.quick = QUICK_OPENINGS;
@@ -464,15 +470,18 @@ impl<S> Supervisor<S> {
             return notices;
         }
         let (mic_was, output_was) = (self.route.mic.clone(), self.route.output.clone());
-        let quickly = self.quick > 0;
+        // A device that has just changed gets all the time it needs.
+        let quickly = self.quick > 0 && want == self.route;
         self.quick = self.quick.saturating_sub(1);
         match if quickly { host.open_quickly(&want) } else { host.open(&want) } {
             Ok(stream) => {
                 self.stream = Some(stream);
                 self.opened_quickly = quickly;
-                self.mending.new_stream(now);
+                // Its own time begins now, however long the opening took.
+                let opened = host.opened_at(now);
+                self.mending.new_stream(quickly, opened);
                 self.last_packets = 0;
-                self.last_packet_at = now;
+                self.last_packet_at = opened;
                 self.next_try = None;
                 // A microphone that is simply absent leaves the system channel recording: the microphone is lost.
                 if self.wants_mic {
@@ -951,6 +960,10 @@ mod tests {
         listener: Option<u64>,
         listeners: u64,
         hears: Counted,
+        /// It never answers.
+        deaf: bool,
+        /// How long an opening takes.
+        takes: Duration,
     }
 
     impl FakeHost {
@@ -968,6 +981,8 @@ mod tests {
                 listener: None,
                 listeners: 0,
                 hears: Counted::default(),
+                deaf: false,
+                takes: Duration::ZERO,
             }
         }
     }
@@ -993,12 +1008,15 @@ mod tests {
             self.quick.push(true);
             Ok(opened)
         }
-        fn beside(&mut self, _route: &Route, number: Option<u64>) -> Beside {
+        fn opened_at(&self, looked: Instant) -> Instant {
+            looked + self.takes
+        }
+        fn beside(&mut self, _route: &Route, number: Option<u64>) -> Option<Counted> {
             if self.listener != number {
                 (self.listener, self.hears) = (number, Counted::default());
                 self.listeners += u64::from(number.is_some());
             }
-            if number.is_some() { Beside::Hears(self.hears) } else { Beside::Opening }
+            number.filter(|_| !self.deaf).map(|_| self.hears)
         }
         fn close(&mut self, _stream: u32) {
             self.closed += 1;
@@ -1123,7 +1141,7 @@ mod tests {
         looks(&mut s, &mut host, t0, 10..12, Tap::Zeros);
         host.want.mic = Some("airpods".into());
         assert_eq!(looks(&mut s, &mut host, t0, 12..19, Tap::Zeros), [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of airpods".into()) }]);
-        assert_eq!(host.quick, [true], "before the devices' own look");
+        assert_eq!(host.quick, [false], "before the devices' own look, and with all the time a new device needs");
     }
 
     #[test]
@@ -1187,14 +1205,14 @@ mod tests {
 
     #[test]
     fn a_stream_that_opened_without_its_other_side_is_opened_again_when_the_listener_hears_it() {
-        // The microphone records on when the tap cannot open (`open_keeping_mic`); then nothing is counted.
+        // The microphone records on when the tap cannot open (`open_keeping_mic`); then only its blocks are counted.
         let (t0, mut host, mut s) = a_call();
         stop(&mut host);
         looks(&mut s, &mut host, t0, 0..10, Tap::Zeros);
         assert_eq!(host.opened.len(), 1);
         for tenth in 10..200 {
             host.packets += 9;
-            host.counted = Some(Counted::default());
+            host.counted = Some(Counted { brought_ms: tenth * 100, first_ns: 1, ..Counted::default() });
             (host.hears.first_ns, host.hears.clear_ms) = (1, host.hears.clear_ms + 100);
             s.look(&mut host, t0 + Duration::from_millis(tenth * 100));
             if host.opened.len() == 2 {
@@ -1203,6 +1221,94 @@ mod tests {
             }
         }
         panic!("never opened again");
+    }
+
+    #[test]
+    fn a_listener_that_never_answers_leaves_the_recording_alone() {
+        let (t0, mut host, mut s) = a_call();
+        host.deaf = true;
+        for minute in 0..30 {
+            stop(&mut host);
+            assert_eq!(looks(&mut s, &mut host, t0, minute * 600..(minute + 1) * 600, Tap::Zeros), []);
+        }
+        assert_eq!((host.closed, host.opened.len()), (0, 0));
+        assert!(host.listeners > 30, "it is tried again: {}", host.listeners);
+        host.deaf = false;
+        looks(&mut s, &mut host, t0, 18_000..18_400, Tap::Zeros);
+        assert!(host.closed > 0, "and heals it when it answers");
+    }
+
+    #[test]
+    fn a_listener_lives_only_beside_an_open_stream_whose_other_side_can_break() {
+        let listening = || {
+            let (t0, mut host, mut s) = a_call();
+            host.deaf = true;
+            stop(&mut host);
+            looks(&mut s, &mut host, t0, 0..20, Tap::Zeros);
+            assert!(host.listener.is_some());
+            (t0, host, s)
+        };
+        // The tap is held back, or this stream has none: there is nothing to heal.
+        let (t0, mut host, mut s) = listening();
+        host.counted = None;
+        looks(&mut s, &mut host, t0, 20..21, Tap::Zeros);
+        assert_eq!(host.listener, None);
+        // The devices are gone, and nothing can open.
+        let (t0, mut host, mut s) = listening();
+        (host.want, host.fail_open) = (Route::default(), true);
+        looks(&mut s, &mut host, t0, 20..32, Tap::Zeros);
+        assert_eq!((s.is_open(), host.listener), (false, None));
+        looks(&mut s, &mut host, t0, 32..600, Tap::Zeros);
+        assert_eq!(host.listener, None);
+        // Try again.
+        let (t0, mut host, mut s) = listening();
+        host.fail_open = true;
+        s.restart(&mut host, t0 + Duration::from_millis(2_000));
+        looks(&mut s, &mut host, t0, 20..21, Tap::Zeros);
+        assert_eq!(host.listener, None);
+    }
+
+    #[test]
+    fn an_opening_that_takes_long_uses_up_none_of_the_stream_s_own_time() {
+        // Three seconds, and then a second and a half to its first packet: no second opening.
+        let (t0, mut host, mut s) = a_call();
+        host.takes = Duration::from_secs(3);
+        stop(&mut host);
+        let opened = (0..30).find(|&tenth| {
+            looks(&mut s, &mut host, t0, tenth..tenth + 1, Tap::Zeros);
+            !host.opened.is_empty()
+        });
+        let there = opened.expect("opened anew") + 30;
+        host.mute = true;
+        looks(&mut s, &mut host, t0, there..there + 15, Tap::Zeros);
+        host.mute = false;
+        looks(&mut s, &mut host, t0, there + 15..there + 25, Tap::Zeros);
+        assert_eq!(host.quick, [true]);
+        // It did not help: the ten seconds to the next one count from there too.
+        let next = (there + 25..3_000).find(|&tenth| {
+            looks(&mut s, &mut host, t0, tenth..tenth + 1, Tap::Zeros);
+            host.opened.len() == 2
+        });
+        assert!((there + 100..there + 106).contains(&next.expect("opened again")), "{next:?} after {there}");
+    }
+
+    #[test]
+    fn a_headset_that_comes_with_a_stop_has_ten_seconds_for_its_first_packet() {
+        let (t0, mut host, mut s) = a_call();
+        looks(&mut s, &mut host, t0, 0..11, Tap::Whole);
+        stop(&mut host);
+        looks(&mut s, &mut host, t0, 11..13, Tap::Zeros);
+        host.want = Route { mic: Some("airpods".into()), output: Some("airpods".into()) };
+        let opened = (13..40).find(|&tenth| {
+            looks(&mut s, &mut host, t0, tenth..tenth + 1, Tap::Zeros);
+            !host.opened.is_empty()
+        });
+        let opened = opened.expect("opened on the headset");
+        host.mute = true;
+        looks(&mut s, &mut host, t0, opened + 1..opened + 90, Tap::Zeros);
+        host.mute = false;
+        looks(&mut s, &mut host, t0, opened + 90..opened + 600, Tap::Whole);
+        assert_eq!((host.opened.clone(), host.quick.clone()), (vec![host.want()], vec![false]), "opened once, and left alone");
     }
 
     #[test]
