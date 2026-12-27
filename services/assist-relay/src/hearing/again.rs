@@ -680,15 +680,18 @@ fn said_ms(fact: &Fact, of: &Of<'_>) -> Option<(i64, i64)> {
 }
 
 /// Whether this fact stands inside the words that the record wrote for this reading. The record may have parted a word (مو كراتشي for
-/// موكراتشي), so only the letters count.
+/// موكراتشي), so only the letters count. Where they stand more than once nobody can say which of them the record meant.
 fn is_of(fact: &Core, reading: &Reading, text: &str) -> bool {
     let letters: Vec<(usize, char)> = text.chars().enumerate().filter(|(_, c)| !c.is_whitespace()).collect();
     let wanted: Vec<char> = reading.text.chars().filter(|c| !c.is_whitespace()).collect();
-    !wanted.is_empty()
-        && letters.windows(wanted.len()).any(|row| {
-            let is_there = row.iter().zip(&wanted).all(|((_, c), wanted)| c == wanted);
-            is_there && fact.start <= row[row.len() - 1].0 as i64 && (row[0].0 as i64) < fact.end
-        })
+    if wanted.is_empty() {
+        return false;
+    }
+    let mut places = letters.windows(wanted.len()).filter(|row| row.iter().zip(&wanted).all(|((_, c), wanted)| c == wanted));
+    let (Some(row), None) = (places.next(), places.next()) else {
+        return false;
+    };
+    fact.start <= row[row.len() - 1].0 as i64 && (row[0].0 as i64) < fact.end
 }
 
 fn is_said(reading: &Reading) -> bool {

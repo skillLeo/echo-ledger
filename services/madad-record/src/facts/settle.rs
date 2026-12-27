@@ -511,9 +511,11 @@ impl Pair<'_> {
     fn at_one_place(&self, i: usize, j: usize) -> bool {
         let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
         // The shared rules know nothing of a word that may hold a "not", or of one in another language than its line.
-        let is_known = self.ones[i].core.is_some() && self.twos[j].core.is_some();
         let words = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
-        self.is_one_place(here, there) && (is_known || words(&self.one, here) == words(&self.two, there))
+        let (first, second) = (words(&self.one, here), words(&self.two, there));
+        // And [`NOR`] may be an "or", which is no "not" at all.
+        let is_known = self.ones[i].core.is_some() && self.twos[j].core.is_some() && ![&first, &second].iter().any(|not| not.iter().any(|word| word == NOR));
+        self.is_one_place(here, there) && (is_known || first == second)
     }
 
     fn is_one_place(&self, here: (usize, usize), there: (usize, usize)) -> bool {
@@ -521,12 +523,14 @@ impl Pair<'_> {
         let (first, second) = (of(&self.one, here), of(&self.two, there));
         let is_other = |word: &&str, text: &Text| !first.iter().chain(&second).any(|own| own == word) && text.words.iter().any(|token| token.word == **word);
         let sides = [false, true].map(|after| (self.beside(false, here, after), self.beside(true, there, after)));
+        let is_close = |text: &Text, at: (usize, usize), after: bool| text.behind(if after { at.1 - 1 } else { at.0 - 1 }).iter().all(|c| c.is_whitespace());
         let letters = |words: &[&str], after: bool| if after { words.concat() } else { words.iter().rev().copied().collect::<String>() };
         let fits = sides.iter().zip([false, true]).all(|(((one, a), (two, b)), after)| {
             let is_one_word = one.len() < 2 && two.len() < 2;
             let holds = || self.holds(one, two, (&self.one, here), &second, after) && self.holds(two, one, (&self.two, there), &first, after);
+            let is_short = || (is_short_for(one, two, after) || is_short_for(two, one, after)) && is_close(&self.one, here, after) && is_close(&self.two, there, after);
             let is_free = || !one.iter().any(|word| is_other(word, &self.two)) && !two.iter().any(|word| is_other(word, &self.one));
-            a == b && (one == two || is_short_for(one, two, after) || is_short_for(two, one, after) || (is_free() && (letters(one, after) == letters(two, after) || (is_one_word && (first == second || holds())))))
+            a == b && (one == two || is_short() || (is_free() && (letters(one, after) == letters(two, after) || (is_one_word && (first == second || holds())))))
         });
         fits && sides.iter().any(|((one, _), (two, _))| one.is_empty() && two.is_empty())
     }

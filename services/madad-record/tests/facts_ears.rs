@@ -1067,7 +1067,13 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
             assert!(!nots.is_empty() && nots.iter().all(|row| row.starts_with("clear")), "{one} / {two}: {rows:?}");
         }
     }
-    for (one, two) in [("It is not included.", "It's included."), ("It is not included.", "He's not included, it is.")] {
+    // And a comma parts them.
+    for (one, two) in [
+        ("It is not included.", "It's included."),
+        ("It is not included.", "He's not included, it is."),
+        ("Yes it is, not on Friday.", "Yes it's not, on Friday."),
+        ("We are, not late.", "We're not late."),
+    ] {
         for (one, two) in [(one, two), (two, one)] {
             let rows = short(&settle("en", one, two, ""));
             assert!(rows.iter().any(|row| row.starts_with("checking")), "{one} / {two}: {rows:?}");

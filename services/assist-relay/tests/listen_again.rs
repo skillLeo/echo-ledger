@@ -1423,6 +1423,42 @@ async fn another_not_of_the_line_is_no_answer_for_the_one_that_is_asked() {
     }
 }
 
+/// The words of the "not" that is asked stand two times in what ear 2 wrote, once as a "not" that both ears heard. Nobody can say which of them
+/// was found again, so nobody votes.
+#[tokio::test(start_paused = true)]
+async fn a_not_whose_words_stand_two_times_in_the_line_stays_a_question() {
+    for (right, wrong, judged) in [
+        ("نوافق، ولا ندفع اليوم وندفع بكرة.", "نوافق، ولا ندفع اليوم ولا ندفع بكرة.", "ولا ندفع"),
+        ("السعر ثابت، ولا ندفع مقدم وندفع كامل.", "السعر ثابت، ولا ندفع مقدم ولا ندفع كامل.", "ولا ندفع"),
+        ("طيب، ولا نرسل العقد اليوم ونرسل العقد بكرة.", "طيب، ولا نرسل العقد اليوم ولا نرسل العقد بكرة.", "ولا نرسل"),
+        ("طيب، ولا نرسل العقد و ٥٠٠٠ درهم.", "طيب، ولا نرسل العقد ولا ٥٠٠٠ درهم.", "ولا"),
+    ] {
+        for (one, two) in [(right, wrong), (wrong, right)] {
+            for judge in [Some(judged), None] {
+                let relay = relay();
+                relay.stage.does_first("mai-2.5", &[says(600, two), says(700, right)]);
+                for engine in ["groq-whisper", "scribe-v3", "gpt-transcribe"] {
+                    relay.stage.does(engine, says(900, right));
+                }
+                if let Some(word) = judge {
+                    relay.stage.judge_says(400, Says::Reading(word));
+                }
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(one, "ar", "").await;
+                app.pass(15_000).await;
+                let line = app.now_shown();
+                let facts = line["facts"].as_array().unwrap();
+                let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
+                assert!(!asked.is_empty(), "{one} / {two}: {line}");
+                for fact in asked {
+                    let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+                    assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+                }
+            }
+        }
+    }
+}
+
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]
