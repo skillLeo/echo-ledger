@@ -13,6 +13,7 @@ import { menuProps } from "./menuText";
 import { PopUp } from "./PopUp";
 import { PRIVACY, type PrivacyKind } from "./privacy";
 import { frameSize, sameSize, type FrameSize } from "./size";
+import type { OnlyYou } from "./onlyYou";
 import { SwitchedOff, type VoicesOff } from "./SwitchedOff";
 
 /** The core's call.state, with "after" and "ended" shown alike. */
@@ -64,6 +65,8 @@ export interface FrameViewProps {
   startReason?: string | null;
   /** The call is read only: nothing of it is saved. Then nothing here says that it is recorded, and what needs a saved call is off. */
   keepsNothing?: boolean;
+  /** Only our user's microphone is recorded, and why. */
+  onlyYou?: OnlyYou;
   /** After a call: it has no recording that could be opened, so there is no button for one. */
   noRecording?: boolean;
   captionsOn: boolean;
@@ -241,7 +244,7 @@ export function FrameView(props: FrameViewProps) {
             {props.catchingUp && <p className="mdf-notice" role="status">{w(props.keepsNothing ? "readOnly.back" : "window.crashed")}</p>}
           </main>
           {(moment === "live" || moment === "paused") && props.foot === undefined && (
-            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onTurnOn={onAction} />
+            <SwitchedOff lang={lang} them={props.them || w("before.they")} voicesOff={props.voicesOff ?? null} captionsOff={moment === "live" && !props.captionsOn && !notYet("captions", props)} recorded={moment === "live" && !props.keepsNothing} onlyYou={props.onlyYou} onTurnOn={onAction} />
           )}
           {(stripOpen || !size.side) && !waits && (
             <section className="mdf-strip" aria-label={assistant}>

@@ -13,6 +13,7 @@ import { callFor, CallStrip, inDigits, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
 import { LiveTheirYes, LiveYesStep, startWhy, useYes } from "../yes";
 import { FrameView, type FrameAction, type FrameViewProps } from "./FrameView";
+import { useOnlyYou } from "./onlyYou";
 import { privacyOfCards } from "./privacy";
 import { isRecorder, RECORDER, RecorderOf, type Recorder } from "./Recorder";
 import { SmallBarView } from "./SmallBarView";
@@ -58,6 +59,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   useCallTheme(choices.theme);
   useCallZoom();
   const core = useCallCore();
+  const onlyYou = useOnlyYou();
   const { facts } = core;
   const yes = useYes();
   const read = useReadOnly();
@@ -88,7 +90,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <RecorderOf lang={lang} moment={live.moment} waits={waits} captionsOn={live.captionsOn} read={keepsNothing ? read : null}>{(recorder) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)), about: who.facts?.about && inDigits(who.facts.about, lang, choices.digits) }} picker={who.picker} fileFixed={live.moment === "after" || (keepsNothing && !isBefore)} keepsNothing={keepsNothing} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={keepsNothing ? <LiveReadOnlyYes lang={lang} read={read} onFailed={recorder.failed} /> : <LiveTheirYes lang={lang} yes={yes} />} startReason={keepsNothing ? readWaits(read, lang) : startWhy(yes.step, lang)}
-          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff}
+          noRecording={!openRecording} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} busy={recorder.busy} said={recorder.said} voicesOff={recorder.voicesOff} onlyYou={onlyYou}
           onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : isRecorder(action) ? recorder.press(action) : act(action))} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
           proof={opened(tools.proof ?? side.proof)} news={tools.news}
@@ -120,8 +122,9 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
 export function SmallBar({ news, onOpen }: SmallBarProps) {
   const lang: WindowLang = useLanguage();
   const { facts } = useCallCore();
+  const onlyYou = useOnlyYou();
   const [{ theme }] = useChoices();
   useCallTheme(theme);
   // Paused goes first: "Recording continues" would not be true.
-  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy={facts?.line ?? "not_checked"} onOpen={onOpen} />;
+  return <SmallBarView lang={lang} state={news.paused ? "paused" : news.why === "failed" ? "crashed" : "recording"} privacy={facts?.line ?? "not_checked"} onlyYou={onlyYou} onOpen={onOpen} />;
 }

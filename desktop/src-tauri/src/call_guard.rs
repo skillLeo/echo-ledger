@@ -202,6 +202,30 @@ impl OneSided {
     }
 }
 
+/// A call whose computer opened its sound late: its title with the moment, the reason, and what helps the next time.
+pub const JOINED_LATE: (&str, &str, &str) = (
+    "The other side was recorded from :time on",
+    "Before that this computer had not opened its sound, so only your voice was recorded.",
+    "If a question of this computer stands on the screen, answer it before the next call.",
+);
+/// Why only one side was recorded, when the computer never opened its sound.
+pub const NEVER_JOINED: &str = "This computer did not open its sound during the call.";
+
+/// What a finished call says when its other side was not there from the beginning, in the window's language; none when it was, or came
+/// within the first second.
+pub fn joined_late(joined: crate::audio::Joined) -> Option<OneSidedWords> {
+    use crate::audio::Joined;
+    let (title, reason) = match joined {
+        Joined::From(ms) if ms >= 1_000 => {
+            let time = format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
+            (crate::words::tr_with(JOINED_LATE.0, &[("time", &time)]), JOINED_LATE.1)
+        }
+        Joined::NotYet => (crate::words::tr(ONLY_YOU), NEVER_JOINED),
+        _ => return None,
+    };
+    Some(OneSidedWords { title, reason: crate::words::tr(reason), fix: crate::words::tr(JOINED_LATE.2), client_ref: None })
+}
+
 const ONLY_YOU: &str = "Only your voice was recorded";
 const ONLY_THEM: &str = "Only the other side was recorded";
 
@@ -474,6 +498,18 @@ mod tests {
         let check = &check[..check.find("\n}\n").unwrap()];
         assert!(check.contains("both_sides_heard(duration_ms, heard)") && check.contains("\"capture:both_sides\""));
         assert!(check.contains(".for_recording(client_ref)"));
+    }
+
+    #[test]
+    fn a_call_whose_other_side_joined_late_says_from_when() {
+        use crate::audio::Joined;
+        assert_eq!(joined_late(Joined::InTime), None);
+        assert_eq!(joined_late(Joined::From(999)), None, "nobody misses that");
+        let late = joined_late(Joined::From(83_400)).unwrap();
+        assert_eq!((late.title.as_str(), late.reason.as_str()), ("The other side was recorded from 1:23 on", JOINED_LATE.1));
+        let never = joined_late(Joined::NotYet).unwrap();
+        assert_eq!((never.title.as_str(), never.reason.as_str()), (ONLY_YOU, NEVER_JOINED));
+        assert_eq!(never.for_recording("rec-1").client_ref.as_deref(), Some("rec-1"));
     }
 
     #[test]

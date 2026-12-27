@@ -90,7 +90,8 @@ export type PillModel = {
   assistStreamStarting?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
-  warning?: { text: string; sentence: string; notRecorded: boolean } | null;
+  /** `waits`: the other side joins by itself, so there is nothing to press. */
+  warning?: { text: string; sentence: string; notRecorded: boolean; waits?: boolean } | null;
   /** The account's storage while recording (STO-C): "Storage almost full" or "Storage full" beside the name. */
   storage?: "urgent" | "full" | null;
 };
@@ -728,7 +729,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <Icons.WarningIcon />
             <span className="el-pill-warning__text" dir="auto" {...tipFor(model.warning.sentence)}>{model.warning.text}</span>
           </span>
-          {model.warning.notRecorded ? (
+          {model.warning.waits ? null : model.warning.notRecorded ? (
             // The sentence keeps its own line, whole; the two buttons go under it.
             <span className="el-pill-warning__buttons">
               <Button size="sm" variant="quiet" {...tipFor(model.warning.sentence)} onClick={actions.onOpenSettings}>Open System Settings</Button>

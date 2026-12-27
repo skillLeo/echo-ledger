@@ -848,7 +848,7 @@ async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<
         keep_capture_notes(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
-        check_sides(app, done.output.duration_ms, heard, &done.info.client_ref);
+        check_sides(app, done.output.duration_ms, heard, done.joined, &done.info.client_ref);
     }
     Ok(finished.map(|f| (f, session, provider)))
 }
@@ -984,10 +984,13 @@ pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool 
 
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
-fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), client_ref: &str) {
+fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: crate::audio::Joined, client_ref: &str) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
-    let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else {
+    // A side that was not there from the beginning is said first: why it is missing is known then.
+    let said = crate::call_guard::joined_late(joined)
+        .or_else(|| crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system).map(|said| said.in_words()));
+    let Some(said) = said else {
         // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
         if crate::call_guard::both_sides_heard(duration_ms, heard) {
             let _ = app.emit("capture:both_sides", client_ref);
@@ -995,7 +998,7 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), client_re
         return;
     };
     // In the window's language, on the page and in the notification; tied to its recording.
-    let words = said.in_words().for_recording(client_ref);
+    let words = said.for_recording(client_ref);
     let _ = app.emit("capture:one_sided", &words);
     crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }

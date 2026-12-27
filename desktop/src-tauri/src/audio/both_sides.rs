@@ -299,6 +299,7 @@ fn forward(chunks: &Receiver<AudioChunk>, link: &Link, clock: &dyn SleepClock) {
     let mut sides = BothSides::new(clock.read().awake_ns);
     loop {
         match chunks.recv_timeout(LOOK_EVERY) {
+            Ok(chunk) if super::is_end_marker(&chunk) => break,
             Ok(chunk) => sides.push(&chunk, clock.read().awake_ns, link),
             Err(RecvTimeoutError::Timeout) => sides.look(clock.read().awake_ns, link),
             Err(RecvTimeoutError::Disconnected) => break,
@@ -311,6 +312,8 @@ fn forward(chunks: &Receiver<AudioChunk>, link: &Link, clock: &dyn SleepClock) {
 /// dropped, whatever ended the call.
 pub struct CallSound {
     backend: Box<dyn CaptureBackend>,
+    /// Ends the thread, also when a device that hangs keeps its own sender.
+    end: Sender<AudioChunk>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -326,8 +329,8 @@ impl CallSound {
         // The thread first: were it not to start, no device was opened.
         let thread = std::thread::Builder::new().name("el-read-only".into()).spawn(move || forward(&rx, &link, clock.as_ref())).map_err(AppError::Io)?;
         // Refused, its sender goes and the thread ends by itself.
-        let backend = start(Streams { mic: true, system: true }, tx).map_err(|e| AppError::Audio(e.to_string()))?;
-        Ok(Self { backend, thread: Some(thread) })
+        let backend = start(Streams { mic: true, system: true }, tx.clone()).map_err(super::refused)?;
+        Ok(Self { backend, end: tx, thread: Some(thread) })
     }
 
     /// Why the other side can't be heard while the microphone can; none while it is.
@@ -344,6 +347,7 @@ impl CallSound {
 impl Drop for CallSound {
     fn drop(&mut self) {
         self.backend.stop();
+        let _ = self.end.send(super::end_marker());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

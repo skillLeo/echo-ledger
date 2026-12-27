@@ -96,6 +96,8 @@ pub enum OtherSide {
     /// The tap hears only silence while the call plays sound: "Can't hear your computer's sound", with System Audio
     /// Recording's settings.
     NoSound,
+    /// The computer has not opened its sound yet: the microphone records alone, and the other side joins by itself.
+    NotYet,
 }
 
 const NO_MICROPHONE: &str = "The microphone is off for EchoLedger: a recording will have the other side of the call, not your voice.";
@@ -364,6 +366,10 @@ pub const SYSTEM_NOT_RECORDED: &str = "The other side isn't being recorded. Allo
 /// The sentence of a call recording whose system side heard only silence for its first 10 s while the call played sound
 /// (`audio::health::SystemProblem::NoSound`).
 pub const SYSTEM_NO_SOUND: &str = "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.";
+/// The sentence of a call recording whose other side is not there yet (`audio::health::SystemProblem::NotYet`).
+pub const SYSTEM_NOT_YET: &str = "Only your microphone is recorded. The other person is not recorded yet.";
+/// Why a recording did not begin: the computer did not open its sound in time (`audio::in_time`).
+pub const NOTHING_OPENED: &str = "Nothing is recorded: this computer did not open its sound. If it shows a question on the screen, answer it, then start again.";
 /// The same once trying again did not help: macOS applies it when EchoLedger opens again.
 pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being recorded. Allow System Audio Recording for EchoLedger, then quit and reopen EchoLedger.";
 
@@ -406,6 +412,8 @@ pub fn probe_system_audio() -> Option<Result<(), String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut backend = match crate::audio::platform::start(crate::audio::platform::Streams { mic: false, system: true }, tx) {
             Ok(backend) => backend,
+            // No answer is no "no": nothing can be told.
+            Err(crate::audio::types::CaptureError::NoAnswer) => return None,
             Err(e) => return probe_verdict(Err(e.to_string()), 0, 0),
         };
         let until = std::time::Instant::now() + std::time::Duration::from_millis(1_500);

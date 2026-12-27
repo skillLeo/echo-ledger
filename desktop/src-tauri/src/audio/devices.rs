@@ -8,6 +8,7 @@
 //! channels and runs [`Supervisor`], which adds watching the device route.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -310,6 +311,15 @@ pub trait CaptureHost {
     fn beside(&mut self, _route: &Route, _number: Option<u64>) -> Option<Counted> {
         None
     }
+    /// The person asks for the other side once more; false while it is on its way already.
+    fn tries_again(&mut self) -> bool {
+        true
+    }
+    /// Whether a stream that was not there in time has come (`in_time`): it is handed over by the next [`CaptureHost::open`]. Asked in
+    /// every look, and never waits.
+    fn has_come(&mut self) -> bool {
+        false
+    }
     /// The time after an opening of the look at `looked`: it may have taken long.
     fn opened_at(&self, looked: Instant) -> Instant {
         looked
@@ -368,6 +378,11 @@ impl<S> Supervisor<S> {
 
     /// One look, ten times a second: at the sound each time, at the devices once a second.
     pub fn look<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> Vec<DeviceNotice> {
+        if host.has_come() {
+            // The stream of now closes first, and what comes was running before that: no moment of the microphone is lost.
+            self.restart(host, now);
+            return self.tick(host, now);
+        }
         let mut notices = self.mend(host, now);
         self.looks = (self.looks + 1) % 10;
         if self.looks == 0 {
@@ -522,6 +537,23 @@ impl<S> Supervisor<S> {
             }
         }
         notices
+    }
+}
+
+/// The thread of a recording's devices: looks ten times a second until `stop`, then closes what is open. `again`: the person asks for
+/// the other side once more (System Audio Recording allowed meanwhile).
+pub fn watch<H: CaptureHost>(mut host: H, mut supervisor: Supervisor<H::Stream>, stop: &AtomicBool, again: &AtomicBool, log: &DeviceLog, close: fn(H::Stream)) {
+    while !stop.load(Ordering::SeqCst) {
+        if again.swap(false, Ordering::SeqCst) && host.tries_again() {
+            supervisor.restart(&mut host, Instant::now());
+        }
+        for notice in supervisor.look(&mut host, Instant::now()) {
+            log.push(notice);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if let Some(stream) = supervisor.take_stream() {
+        close(stream);
     }
 }
 

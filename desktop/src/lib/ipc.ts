@@ -952,7 +952,7 @@ export interface MissingPermission {
    * Recording), or `no_sound`: only silence for the call's first 10 s while it played sound ("Can't hear your
    * computer's sound"). A long silence later is the 30-second "not hearing the other side" warning
    * (`capture:far_side`) instead. */
-  otherSide?: "permission" | "no_sound";
+  otherSide?: "permission" | "no_sound" | "not_yet";
 }
 
 export interface PermissionsStatus {

@@ -255,6 +255,14 @@ export function OtherSideBanner() {
   const [closed, setClosed] = useState<string | null>(null);
   const shown = useBannerTurn("other-side", !!warning && closed !== warning.sentence);
   if (!shown || !warning) return null;
+  // The computer has not opened its sound yet: nothing to allow and nothing to press, and it stays for as long as it is true.
+  if (warning.otherSide === "not_yet") {
+    return (
+      <Notice kind="banner" tone="danger" className="banner danger" role="alert" testId="other-side-not-recorded" icon={<AlertIcon size={16} />} timeoutMs={null} onDismiss={() => setClosed(warning.sentence)}>
+        <span>{warning.sentence}</span>
+      </Notice>
+    );
+  }
   const open = () => void api.openPrivacySettings("system_audio").catch(() => undefined);
   return (
     <Notice kind="banner" tone="danger" className="banner danger" role="alert" testId="other-side-not-recorded" icon={<AlertIcon size={16} />} timeoutMs={null}
