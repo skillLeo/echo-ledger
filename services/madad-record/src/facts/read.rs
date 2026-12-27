@@ -30,6 +30,8 @@ pub(super) struct Piece {
     pub two_meanings: Vec<String>,
     pub also: Vec<Also>,
     pub name_id: Option<String>,
+    /// Everybody on the list that this name can be: two people can have one name.
+    pub name_ids: Vec<String>,
     /// Whole words.
     pub at: Span,
     /// As the shared rules compare it.
@@ -50,6 +52,7 @@ impl Piece {
             two_meanings: Vec::new(),
             also: Vec::new(),
             name_id: None,
+            name_ids: Vec::new(),
             at,
             core: None,
             covers: Vec::new(),
@@ -313,7 +316,7 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
                 }
                 out.retain(|(_, p)| !overlap(p.at, at));
             }
-            let mut piece = Piece::new("name", None, at);
+            let mut piece = Piece { name_ids: f.ids.clone(), ..Piece::new("name", None, at) };
             match f.how {
                 "same" => {
                     let own = written.iter().find(|(place, _)| *place == at).map_or(&f.text, |(_, words)| words);

@@ -1,5 +1,5 @@
 """The count of six.py against the sixty lines themselves: every right translation counts as right, no planted mistake does, and a mark is seen where it stands.
-The same facts as in the call folders of six_call.mjs. Needs the shared reader, like the other tests of the bench (MADAD_STARTER, MADAD_RULES)."""
+The same facts as in the call folders of six_call.mjs. The twelve lines of places.txt are read by a person. Needs the shared reader, like the other tests of the bench (MADAD_STARTER, MADAD_RULES)."""
 from __future__ import annotations
 
 import json
@@ -123,6 +123,23 @@ class TheCount(unittest.TestCase):
         self.assertEqual([six.is_unsure(kind, text, lang) for kind, text, lang in (
             ("if", "You should come.", "en"), ("if", "If you come, we start.", "en"), ("if", "جب آپ آئیں", "ur"), ("only", "He just left.", "en"), ("only", "بس خمسة", "ar"),
             ("only", "فقط خمسة", "ar"), ("only", "یہ ہی ہے", "ur"), ("only", "صرف پانچ", "ur"))], [True, False, True, True, True, False, True, False])
+
+    def test_the_twelve_lines_come_after_the_sixty_and_wait_for_a_person(self):
+        program = """import { scriptOf } from './six_call.mjs';
+console.log(JSON.stringify(['en-ar', 'en-ur', 'ar-ur'].map((name) => scriptOf(name).lines.map(({ n, side, id }) => [n, side, id]))));"""
+        calls = json.loads(subprocess.run(["node", "--input-type=module", "-e", program], cwd=Path(__file__).parent, capture_output=True, check=True, text=True).stdout)
+        places = list(six.lines_of(six.PLACES.read_text(encoding="utf-8")))
+        for call in calls:
+            self.assertEqual([n for n, _, _ in call], list(range(1, 145)))
+            for side in ("me", "them"):
+                ids = [id for _, who, id in call if who == side]
+                self.assertEqual((sorted(ids[:60]), sorted(ids[60:])), (sorted(self.lines), sorted(places)))
+        # No reader sees that the door and the gate changed places, so nothing may count it as right.
+        row = lambda how: {"way": "en-ar", "call": "six-en-ar", "n": 121, "said": "x", "facts": [["places", how, six.TO_READ]], "more": [], "ms": 1, "moving": [0, 0]}  # noqa: E731
+        self.assertIn("NOT FINISHED: 1", six.table_of([row(six.TO_READ)])[-1])
+        self.assertIn("| en-ar | 1 | 1 | 0 | 0 | 0 | 0 | 0 |", six.table_of([row(six.TO_READ)])[-2])
+        read = six.with_hand([row(six.TO_READ)], {"en-ar six-en-ar 121 places": ["SILENT", "the gate has the price of the door"]})
+        self.assertIn("| en-ar | 1 | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |", six.table_of(read)[-1])
 
     def test_two_numbers_that_change_places_are_no_right_ones(self):
         facts = [["amount", 500, "riyal", ""], ["amount", 300, "riyal", ""]]

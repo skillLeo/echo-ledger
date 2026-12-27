@@ -177,6 +177,8 @@ struct Fit {
     is_alone: bool,
     /// Two things may have changed places: a second engine has to say the same about them.
     open: OpenPlaces,
+    /// Whether only that is open.
+    is_right_but_for_places: bool,
 }
 
 impl Fit {
@@ -358,6 +360,7 @@ impl Keeper {
             false => Words::Possible,
         });
         let open = if is_ready { OpenPlaces::default() } else { found.open };
+        let is_right_but_for_places = words == Words::Certain && found.doubt.is_empty();
         let words = if open.is_any() && matches!(words, Words::Certain | Words::Unproven) { Words::Possible } else { words };
         let places: Vec<_> = (0..plain.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
@@ -371,7 +374,7 @@ impl Keeper {
             let nots = plain.facts.iter().zip(&places).filter(|(fact, place)| fact.kind == "not" && is_said(fact) && place.is_none());
             found.keep.extend(nots.filter_map(|(fact, _)| at(&plain.shown.text, fact.in_shown)).map(str::to_string));
         }
-        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false, open }
+        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false, open, is_right_but_for_places }
     }
 
     /// What this engine wrote about the words of the line.
@@ -964,7 +967,9 @@ impl Keeper {
         let now = plain.facts.iter().find(|fact| fact.id == fact_id)?;
         let text = tidy(&facts::swapped(&old, fit.places[k]?, before, now, to)?);
         let is_as_good = !fit.is_doubted && entry.work.as_ref().is_none_or(|work| work.translating.changed.is_empty());
-        (is_as_good && self.compare(&plain, &text, to, None).is_right()).then_some(text)
+        // Only the number is another one now: what stands beside it stays where it was.
+        let fit = self.compare(&plain, &text, to, None);
+        (is_as_good && (fit.is_right() || fit.is_right_but_for_places)).then_some(text)
     }
 
     /// Whether a new translation can be asked for when words change.
@@ -1389,5 +1394,35 @@ mod tests {
         assert_eq!(line["shown"]["text"], "The brass costs 9,000 riyals.");
         let marked: Vec<&Value> = line["translation"]["doubt"].as_array().unwrap().iter().map(|doubt| &doubt["fact_id"]).collect();
         assert!(marked.contains(&&json!("them-1/f2")), "{line}");
+    }
+
+    /// Two engines agreed about the door and the gate. When the price of the door is heard better, the right number stands there at once; one more
+    /// engine is asked about the places.
+    #[test]
+    fn a_price_that_is_corrected_later_goes_in_at_once_although_a_line_has_two() {
+        const NEW: &str = "ندفع 600 ريال للباب و900 ريال للبوابة.";
+        const LINE: &str = "We pay 500 riyals for the door and 900 riyals for the gate.";
+        const RIGHT: &str = "ندفع 500 ريال للباب و900 ريال للبوابة.";
+        let amount = |n: usize, value: i64, state: &str, at: [usize; 2]| {
+            let readings = if value == 600 { json!([{"value": 500, "text": "500 riyals", "ears": 1}, {"value": 600, "text": "600 riyals", "ears": 3}]) } else { json!([{"value": value, "text": format!("{value} riyals"), "ears": 2}]) };
+            json!({"id": format!("them-1/f{n}"), "kind": "amount", "value": value, "unit": "riyal", "state": state, "ears": if value == 600 { 3 } else { 2 }, "tries": 3, "in_heard": at, "in_shown": at, "readings": readings})
+        };
+        let mut call = Call::new();
+        call.line(1_000, LINE, json!([amount(1, 500, "clear", [7, 17]), amount(2, 900, "clear", [35, 45])]));
+        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": RIGHT}));
+        call.put(3_300, "translation", json!({"line_id": "them-1", "made_from": LINE, "text": RIGHT, "again": true}));
+        assert_eq!((&now(&call)["translation"]["text"], now(&call)["translation"].get("doubt")), (&json!(RIGHT), None));
+        let before = asked(&call).len();
+        assert_eq!(before, 1, "a second engine says where the things are");
+        news(&mut call, 5_000, LINE, None, &amount(1, 500, "checking", [7, 17]));
+        news(&mut call, 5_500, LINE, Some("600 riyals"), &amount(1, 600, "clear", [7, 17]));
+        let line = now(&call);
+        assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!("We pay 600 riyals for the door and 900 riyals for the gate."), &json!(NEW)));
+        assert_eq!((line["translation"].get("doubt"), asked(&call).len()), (None, before + 1));
+        let words = asked(&call).last().expect("a job").text.clone();
+        call.put(6_000, "translation", json!({"line_id": "them-1", "made_from": words, "text": NEW}));
+        call.until(20_000);
+        let translation = &now(&call)["translation"];
+        assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(NEW), &json!("settled"), None));
     }
 }

@@ -19,9 +19,19 @@ pub struct Said {
 /// The kinds that a caption also writes as digits.
 const AS_DIGITS: [&str; 7] = ["amount", "number", "code", "percent", "duration", "date", "time"];
 
+/// The sixty.
 pub fn lines() -> Vec<Said> {
+    read(include_str!("lines.txt"))
+}
+
+/// Twelve more: what belongs to what.
+pub fn places() -> Vec<Said> {
+    read(include_str!("places.txt"))
+}
+
+fn read(text: &'static str) -> Vec<Said> {
     let mut all: Vec<Said> = Vec::new();
-    for row in include_str!("lines.txt").lines().filter(|row| !row.is_empty() && !row.starts_with('#')) {
+    for row in text.lines().filter(|row| !row.is_empty() && !row.starts_with('#')) {
         if let Some((id, facts)) = row.strip_prefix('[').and_then(|row| row.split_once("] ")) {
             let fact = |text: &'static str| {
                 let mut words = text.split_whitespace();

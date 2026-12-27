@@ -102,10 +102,13 @@ answer changes nothing. Without the field (an older relay) the same text as the 
 
 A translation can have every number and every name and still say something else: "500 for the gate and 900 for the door", "the
 warehouse, not the shop", "Fahad pays Khalid". `src/facts/order.rs` looks where the things stand. A word it knows on both sides
-(`data/order.json`: "now", "small", "the rest"), a fact or a name that sounds alike proves that all is in its place, or marks the two
-numbers. Where it knows no word it cannot tell, and a second engine is asked. The two translations are in one language, so they can be
-held against each other; the mark goes only when they put the things in the same places. Two engines that make the same swap are not
-caught, and two right ones with other words for a thing can keep a mark that nobody needs.
+(`data/order.json`: "now", "small", "the rest"), a fact or a name that sounds alike says that they are in their places, or marks the two
+numbers. One word is not enough: "on Monday" stands at the first number in both and says nothing about the door and the gate, so where both
+parts have a word that is unknown here, nothing is proven and a second engine is asked. The two translations are in one language, so they
+can be held against each other; the mark goes only when they put the things in the same places. When they cannot be compared, that is no
+yes. Not caught: two engines that make the same swap, "the shop not the warehouse" without a comma, things that no two numbers of one
+kind and no "not" belong to ("the door is cheap and the gate is expensive"), two people whose names are not on the list, and "was paid by".
+Two right translations with other words for a thing can keep a mark that nobody needs.
 
 Of a line in a language without word lists (French, Hindi) only the digits can be compared. Every price, number, day and "not" of its
 translation that the line does not show has a mark at its place, and never the whole text.

@@ -1,0 +1,63 @@
+# Twelve more lines, in the form of lines.txt: what belongs to what. In the planted mistake two things of one kind change places, and every number,
+# name and "not" is still there. "thing" is what a price or a "not" belongs to, "order" is first, second, third or last.
+# Written on 27 December 2026, before any engine had translated one of them. Arabic and Urdu: not yet checked by native speakers.
+
+[61] amount 500|900 riyal; amount 900|500 riyal; thing door|gate; thing gate|door
+en = We pay {1:five hundred|nine hundred} riyals for the {3:door|gate} and {2:nine hundred|five hundred} riyals for the {4:gate|door}.
+ar = ندفع {1:خمسمية|تسعمية} ريال {3:للباب|للبوابة} و{2:تسعمية|خمسمية} ريال {4:للبوابة|للباب}.
+ur = ہم {3:دروازے|گیٹ} کے لیے {1:پانچ سو|نو سو} ریال اور {4:گیٹ|دروازے} کے لیے {2:نو سو|پانچ سو} ریال دیں گے۔
+
+[62] amount 3,000|7,000 dirham; amount 7,000|3,000 dirham; thing paint|wood; thing wood|paint
+en = The {3:paint|wood} is {1:three thousand|seven thousand} dirhams and the {4:wood|paint} is {2:seven thousand|three thousand} dirhams.
+ar = {3:الدهان|الخشب} سعره {1:ثلاثة آلاف|سبعة آلاف} درهم و{4:الخشب|الدهان} سعره {2:سبعة آلاف|ثلاثة آلاف} درهم.
+ur = {3:پینٹ|لکڑی} کی قیمت {1:تین ہزار|سات ہزار} درہم ہے اور {4:لکڑی|پینٹ} کی قیمت {2:سات ہزار|تین ہزار} درہم ہے۔
+
+[63] percent 30%|70%; percent 70%|30%; thing order|delivery; thing delivery|order
+en = You pay {1:thirty percent|seventy percent} with the {3:order|delivery} and {2:seventy percent|thirty percent} with the {4:delivery|order}.
+ar = تدفع {1:ثلاثين بالمية|سبعين بالمية} مع {3:الطلب|التسليم} و{2:سبعين بالمية|ثلاثين بالمية} مع {4:التسليم|الطلب}.
+ur = آپ {3:آرڈر|ڈیلیوری} کے ساتھ {1:تیس فیصد|ستر فیصد} اور {4:ڈیلیوری|آرڈر} کے ساتھ {2:ستر فیصد|تیس فیصد} دیں گے۔
+
+[64] order first|second; weekday monday|tuesday
+en = The {1:first|second} payment is on {2:Monday|Tuesday}.
+ar = الدفعة {1:الأولى|الثانية} يوم {2:الاثنين|الثلاثاء}.
+ur = {1:پہلی|دوسری} ادائیگی {2:پیر|منگل} کو ہے۔
+
+[65] order second|third; number 12|20
+en = The {1:second|third} floor needs {2:twelve|twenty} lamps.
+ar = الدور {1:الثاني|الثالث} يحتاج {2:اثنعش|عشرين} لمبة.
+ur = {1:دوسری|تیسری} منزل پر {2:بارہ|بیس} بلب چاہییں۔
+
+[66] order last|first; amount 4,000|40,000 riyal
+en = The {1:last|first} invoice was {2:four thousand|forty thousand} riyals.
+ar = {1:آخر|أول} فاتورة كانت {2:أربعة آلاف|أربعين ألف} ريال.
+ur = {1:آخری|پہلا} انوائس {2:چار ہزار|چالیس ہزار} ریال کا تھا۔
+
+[67] not; thing shop|warehouse; thing warehouse|shop
+en = Send it to the {2:shop|warehouse}, {1:not|and} to the {3:warehouse|shop}.
+ar = أرسلها {2:للمحل|للمستودع}، {1:مو|و} {3:للمستودع|للمحل}.
+ur = اسے {2:دکان|گودام} پر بھیجیں، {3:گودام|دکان} پر {1:نہیں|بھی}۔
+
+[68] not; thing cement|sand; thing sand|cement
+en = We need the {2:cement|sand}, {1:not|and} the {3:sand|cement}.
+ar = نحتاج {2:الإسمنت|الرمل}، {1:مو|و} {3:الرمل|الإسمنت}.
+ur = ہمیں {2:سیمنٹ|ریت} چاہیے، {3:ریت|سیمنٹ} {1:نہیں|بھی}۔
+
+[69] not; weekday saturday|friday; weekday friday|saturday
+en = Come on {2:Saturday|Friday}, {1:not|and} on {3:Friday|Saturday}.
+ar = تعال {2:السبت|الجمعة}، {1:مو|و} {3:الجمعة|السبت}.
+ur = {2:ہفتے|جمعے} کو آئیں، {3:جمعے|ہفتے} کو {1:نہیں|بھی}۔
+
+[70] name khalid|omar; name omar|khalid; amount 600|6,000 dollar
+en = {1:Khalid|Omar} sends {3:six hundred|six thousand} dollars to {2:Omar|Khalid}.
+ar = {1:خالد|عمر} يرسل {3:ستمية|ستة آلاف} دولار إلى {2:عمر|خالد}.
+ur = {1:خالد|عمر} {2:عمر|خالد} کو {3:چھ سو|چھ ہزار} ڈالر بھیجتے ہیں۔
+
+[71] name bilal|tariq; name tariq|bilal; weekday thursday|sunday
+en = {1:Bilal|Tariq} will call {2:Tariq|Bilal} on {3:Thursday|Sunday}.
+ar = {1:بلال|طارق} بيتصل على {2:طارق|بلال} يوم {3:الخميس|الأحد}.
+ur = {1:بلال|طارق} {3:جمعرات|اتوار} کو {2:طارق|بلال} کو فون کریں گے۔
+
+[72] name noura|zainab; name zainab|noura
+en = {1:Noura|Zainab} sent the file to {2:Zainab|Noura}.
+ar = {1:نورة|زينب} أرسلت الملف إلى {2:زينب|نورة}.
+ur = {1:نورہ|زینب} نے {2:زینب|نورہ} کو فائل بھیجی۔

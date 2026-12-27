@@ -203,3 +203,117 @@ fn who_gives_and_who_takes_never_change_places_without_a_mark() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// The list of a user can have one name two times: two people, or one that was written down twice.
+#[test]
+fn a_name_that_is_on_the_list_two_times_changes_places_with_a_mark_too() {
+    let mut bad = Vec::new();
+    for (from, to) in ways() {
+        for (right, turned) in &PEOPLE {
+            let twice = [vec!["Khalid", "خالد"], vec!["Fahad", "فهد", "فہد"], vec!["Fahad", "فهد", "فہد"], vec!["Khalid", "خالد"]];
+            let mut call = Call::new(LANGS[from], LANGS[to], &twice);
+            call.end_with(right[from], LANGS[from], Some(turned[to]));
+            call.heard(2_900, right[from]);
+            call.until(20_000);
+            if !is_marked(call.now()) {
+                bad.push(format!("{}-{} {} | {}: {}", LANGS[from], LANGS[to], right[from], turned[to], call.now()["facts"]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// The second engine leaves the coin out, or one price stands in the line two times: then the two cannot be compared by their numbers
+/// alone, and that is no "they say the same".
+#[test]
+fn two_translations_that_cannot_be_compared_do_not_agree() {
+    let cases = [
+        ("en", "ar", "We pay 500 riyals for the door and 900 riyals for the gate.", "ندفع 500 ريال للبوابة و900 ريال للباب.", "ندفع 500 ريال للباب و900 للبوابة."),
+        ("en", "ar", "We pay 500 for the door, 500 for the window and 900 for the gate.", "ندفع 500 للبوابة و500 للشباك و900 للباب.", "ندفع 500 للباب و500 للشباك و900 للبوابة."),
+        ("ar", "en", "ندفع 500 للباب و500 للشباك و900 للبوابة.", "We pay 500 for the gate, 500 for the window and 900 for the door.", "We pay 500 for the door, 500 for the window and 900 for the gate."),
+        ("en", "ur", "We pay 500 for the door, 500 for the window and 900 for the gate.", "ہم گیٹ کے لیے 500، کھڑکی کے لیے 500 اور دروازے کے لیے 900 دیں گے۔", "ہم دروازے کے لیے 500، کھڑکی کے لیے 500 اور گیٹ کے لیے 900 دیں گے۔"),
+    ];
+    let mut bad = Vec::new();
+    for (from, to, line, right, turned) in cases.map(|(from, to, line, turned, right)| (from, to, line, right, turned)) {
+        for (first, second) in [(turned, right), (right, turned)] {
+            let call = play(from, to, line, first, Some(second));
+            if !is_marked(call.now()) && call.now()["translation"]["text"] != right {
+                bad.push(format!("{from}-{to} {first} | {second}: {}", call.now()["translation"]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// A day, a name or "today" in front of the line stands beside the first number in both, and says nothing about the door and the gate.
+const IN_FRONT: [([&str; 3], [&str; 3]); 8] = [
+    (
+        ["On Monday we pay 500 riyals for the door and 900 riyals for the gate.", "يوم الاثنين ندفع 500 ريال للباب و900 ريال للبوابة.", "پیر کو ہم دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+        ["On Monday we pay 500 riyals for the gate and 900 riyals for the door.", "يوم الاثنين ندفع 500 ريال للبوابة و900 ريال للباب.", "پیر کو ہم گیٹ کے لیے 500 ریال اور دروازے کے لیے 900 ریال دیں گے۔"],
+    ),
+    (
+        ["Khalid pays 500 riyals for the door and 900 riyals for the gate.", "خالد يدفع 500 ريال للباب و900 ريال للبوابة.", "خالد دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+        ["Khalid pays 500 riyals for the gate and 900 riyals for the door.", "خالد يدفع 500 ريال للبوابة و900 ريال للباب.", "خالد گیٹ کے لیے 500 ریال اور دروازے کے لیے 900 ریال دیں گے۔"],
+    ),
+    (
+        ["Today we pay 500 riyals for the door and 900 riyals for the gate.", "اليوم ندفع 500 ريال للباب و900 ريال للبوابة.", "آج ہم دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+        ["Today we pay 500 riyals for the gate and 900 riyals for the door.", "اليوم ندفع 500 ريال للبوابة و900 ريال للباب.", "آج ہم گیٹ کے لیے 500 ریال اور دروازے کے لیے 900 ریال دیں گے۔"],
+    ),
+    (
+        ["The new door is 500 riyals and the window is 900 riyals.", "الباب الجديد بـ 500 ريال والشباك بـ 900 ريال.", "نیا دروازہ 500 ریال کا ہے اور کھڑکی 900 ریال کی ہے۔"],
+        ["The new window is 500 riyals and the door is 900 riyals.", "الشباك الجديد بـ 500 ريال والباب بـ 900 ريال.", "نئی کھڑکی 500 ریال کی ہے اور دروازہ 900 ریال کا ہے۔"],
+    ),
+    (
+        ["After the delivery we pay 500 riyals for the door and 900 riyals for the gate.", "بعد التسليم ندفع 500 ريال للباب و900 ريال للبوابة.", "ڈیلیوری کے بعد ہم دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+        ["After the delivery we pay 500 riyals for the gate and 900 riyals for the door.", "بعد التسليم ندفع 500 ريال للبوابة و900 ريال للباب.", "ڈیلیوری کے بعد ہم گیٹ کے لیے 500 ریال اور دروازے کے لیے 900 ریال دیں گے۔"],
+    ),
+    (
+        ["Khalid will pay the shop, not the warehouse.", "خالد بيدفع للمحل، مو للمستودع.", "خالد دکان کو دیں گے، گودام کو نہیں۔"],
+        ["Khalid will pay the warehouse, not the shop.", "خالد بيدفع للمستودع، مو للمحل.", "خالد گودام کو دیں گے، دکان کو نہیں۔"],
+    ),
+    (
+        ["Today I will pay the shop, not the warehouse.", "اليوم بدفع للمحل، مو للمستودع.", "آج میں دکان کو دوں گا، گودام کو نہیں۔"],
+        ["Today I will pay the warehouse, not the shop.", "اليوم بدفع للمستودع، مو للمحل.", "آج میں گودام کو دوں گا، دکان کو نہیں۔"],
+    ),
+    (
+        ["On Monday I will pay the shop, not the warehouse.", "يوم الاثنين بدفع للمحل، مو للمستودع.", "پیر کو میں دکان کو دوں گا، گودام کو نہیں۔"],
+        ["On Monday I will pay the warehouse, not the shop.", "يوم الاثنين بدفع للمستودع، مو للمحل.", "پیر کو میں گودام کو دوں گا، دکان کو نہیں۔"],
+    ),
+];
+
+#[test]
+fn a_word_in_front_of_the_line_proves_nothing_about_the_things() {
+    let mut bad = Vec::new();
+    for (from, to) in ways() {
+        for (right, turned) in &IN_FRONT {
+            for (own, second) in [(turned[to], None), (turned[to], Some(right[to])), (right[to], Some(turned[to]))] {
+                let call = play(LANGS[from], LANGS[to], right[from], own, second);
+                if !is_marked(call.now()) && call.now()["translation"]["text"] != right[to] {
+                    bad.push(format!("{}-{} {} | {own} | {second:?}", LANGS[from], LANGS[to], right[from]));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
+/// Nobody hears a comma: the "not" of English and Arabic belongs to the number behind it, that of Urdu to the one in front of it.
+#[test]
+fn a_not_between_two_prices_without_a_comma_stays_with_its_own() {
+    let right = ["The price is 500 riyals not 900 riyals.", "السعر 500 ريال مو 900 ريال.", "قیمت 500 ریال ہے 900 ریال نہیں۔"];
+    let turned = ["The price is 900 riyals not 500 riyals.", "السعر 900 ريال مو 500 ريال.", "قیمت 500 ریال نہیں 900 ریال ہے۔"];
+    let mut bad = Vec::new();
+    for (from, to) in ways() {
+        let call = play(LANGS[from], LANGS[to], right[from], right[to], Some(right[to]));
+        if is_marked(call.now()) {
+            bad.push(format!("{}-{} a needless mark: {}", LANGS[from], LANGS[to], right[to]));
+        }
+        for (own, second) in [(turned[to], None), (turned[to], Some(right[to])), (right[to], Some(turned[to]))] {
+            let call = play(LANGS[from], LANGS[to], right[from], own, second);
+            if !is_marked(call.now()) && call.now()["translation"]["text"] != right[to] {
+                bad.push(format!("{}-{} {} | {own} | {second:?}", LANGS[from], LANGS[to], right[from]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}

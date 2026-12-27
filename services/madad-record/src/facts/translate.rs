@@ -585,12 +585,11 @@ impl Check<'_> {
             Some(Order::Open) => self.out.open.denied = true,
             _ => {}
         }
-        // A name that stands there two times can be a giver and a taker.
-        let is_name = |k: usize| self.facts[k].kind == "name" && self.facts[k].name_id.is_some();
-        let is_once = |k: usize| self.facts.iter().filter(|fact| fact.kind == "name" && fact.name_id == self.facts[k].name_id).count() == 1;
-        let names: Vec<(Span, Span)> = known.iter().filter(|(k, ..)| is_name(*k) && is_once(*k)).map(|(_, here, there)| (*here, *there)).collect();
-        let is_kept = |two: &[(Span, Span)]| order::people(&self.line, &self.other, two[0], two[1], self.names) == Order::Kept;
-        self.out.open.people = !names.windows(2).all(is_kept);
+        // Read from the words, and not from the facts: a name that two people of the list have is no fact that can be compared.
+        if self.said.iter().filter(|piece| piece.kind == "name").count() > 1 {
+            let mine = read(&self.line, self.names);
+            self.out.open.people = order::people(&self.line, &self.other, &mine, self.said, self.names) == Some(Order::Open);
+        }
     }
 
     fn done(self) -> InTranslation {

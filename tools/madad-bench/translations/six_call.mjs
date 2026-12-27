@@ -1,5 +1,5 @@
-// The sixty lines of services/madad-record/tests/six_ways/lines.txt as three calls of computer voices: in each one both sides say all of them, in
-// two languages, so that the three calls hold the six directions of a translation. Everybody in them is invented, nothing is played aloud.
+// The sixty lines of services/madad-record/tests/six_ways/lines.txt, and then the twelve of places.txt, as three calls of computer voices: in each one
+// both sides say all of them, in two languages, so that the three calls hold the six directions of a translation. Everybody in them is invented, nothing is played aloud.
 //
 //   node six_call.mjs <folder outside of the repository> <the bench's voices.json> [en-ar,en-ur,ar-ur]
 //
@@ -13,8 +13,8 @@ const LINES = new URL('../../../services/madad-record/tests/six_ways/lines.txt',
 /** Name of a call: the language of them, and that of our user. */
 const CALLS = ['en-ar', 'en-ur', 'ar-ur'];
 const VOICES = { them: { en: ['supertonic', 'M3'], ar: ['supertonic', 'M4'] }, me: { ar: ['supertonic', 'F3'], ur: ['matcha', 'urdu-matcha-tts'] } };
-/** Our user says each line half a table later than they do, so that nobody only repeats what was said just now. */
-const LATER = 30;
+/** What belongs to what: two prices, first and second, "not A but B", who gives and who takes. */
+const PLACES = new URL('places.txt', LINES);
 const WAITS_MS = [700, 1100, 900];
 
 const kinds_of_the_bench = ['amount', 'number', 'percent', 'duration', 'date', 'time', 'weekday', 'name', 'not'];
@@ -31,7 +31,7 @@ function factOf(text, place) {
   return [kind === 'code' ? 'number' : kind, Number(right.replaceAll(/[,%]/g, '')), unit, null];
 }
 
-export function linesOf(text = readFileSync(LINES, 'utf8')) {
+export function linesOf(text) {
   const all = [];
   for (const row of text.split('\n').filter((one) => one && !one.startsWith('#'))) {
     const head = /^\[(\d+)\] (.*)$/.exec(row);
@@ -57,11 +57,13 @@ function namesOf(lines) {
 
 export function scriptOf(name) {
   const [them, me] = name.split('-');
-  const all = linesOf();
+  const tables = [LINES, PLACES].map((file) => linesOf(readFileSync(file, 'utf8')));
   const one = (side, line, lang, i) => ({ side, id: line.id, before_ms: WAITS_MS[i % WAITS_MS.length], ...said(line, lang) });
-  const lines = all.flatMap((line, i) => [one('them', line, them, i), one('me', all[(i + LATER) % all.length], me, i + 1)]).map((line, i) => ({ n: i + 1, ...line }));
+  // Our user says each line half a table later than they do, so that nobody only repeats what was said just now.
+  const both = (all) => all.flatMap((line, i) => [one('them', line, them, i), one('me', all[(i + all.length / 2) % all.length], me, i + 1)]);
+  const lines = tables.flatMap(both).map((line, i) => ({ n: i + 1, ...line }));
   const side = (who, lang) => ({ speaks: lang, reads: lang, voice: { engine: VOICES[who][lang][0], voice: VOICES[who][lang][1] } });
-  return { name: `six-${name}`, title: `Sixty lines, ${them} and ${me}`, project: 'Six directions', sides: { me: side('me', me), them: { ...side('them', them), name: 'Client' } }, names: namesOf(all), lines, commands: [] };
+  return { name: `six-${name}`, title: `Seventy-two lines, ${them} and ${me}`, project: 'Six directions', sides: { me: side('me', me), them: { ...side('them', them), name: 'Client' } }, names: namesOf(tables.flat()), lines, commands: [] };
 }
 
 function say([command, ...args], jobs) {

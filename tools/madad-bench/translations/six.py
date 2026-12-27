@@ -15,7 +15,8 @@ The rows of the table (plan 40-QUALITY.md, section 1), of all key facts that wer
 
 A mistake that stands in the caption already is a mistake of the ear: "heard" says how many of the marked, missing and silent ones are. A lost "not", "if" or
 "only" is SILENT and never missing: the sentence says something else then. Whoever reads look.txt may correct the reader, never the answer: every correction stands in
-BY-HAND.json with its reason, {"en-ar six-en-ar 12 not": ["right", "why"]}."""
+BY-HAND.json with its reason, {"en-ar six-en-ar 12 not": ["right", "why"]}. The lines of places.txt have a fact "places" that only a person can read: the table
+is not finished while one of them is left."""
 from __future__ import annotations
 
 import json
@@ -31,6 +32,10 @@ import facts as key_facts  # noqa: E402
 
 WAYS = ("ar-en", "ar-ur", "ur-en", "en-ar", "en-ur", "ur-ar")
 LINES = HERE.parents[2] / "services/madad-record/tests/six_ways/lines.txt"
+#: What belongs to what: "500 for the door and 900 for the gate". No reader knows whether the things kept their places, so each of these lines has one more fact,
+#: "places", that a person has to read. It counts as nothing until then.
+PLACES = LINES.with_name("places.txt")
+TO_READ = "TO READ"
 RED = ("checking", "ask", "unsure")
 RESULTS = ("right", "red", "marked", "missing", "SILENT")
 TOGETHER = 0.3
@@ -250,11 +255,12 @@ def count_call(call_folder: Path, run: Path, table: dict[str, dict]) -> list[dic
         words = (" ".join(line["text"] for line in lines), lang)
         result, more = look(words, facts, text, marks, to, kinds, told)
         heard, _ = look(words, facts, shown, red, lang, kinds, red_told)
+        result += [("places", TO_READ)] * (six and any(table[line["id"]].get("places") for line in lines))
         stood = [row["stood"] for row in rows]
         out.append({
             "call": call["name"], "way": f"{lang}-{to}", "n": lines[0]["n"], "id": lines[0].get("id"), "said": words[0], "shown": shown.strip(), "translation": text.strip(),
             "marks": marks, "right": " ".join(table[line["id"]][to] for line in lines) if six else None,
-            "facts": [[what, how, dict(heard).get(what)] for what, how in result], "more": more, "lines": len(rows),
+            "facts": [[what, how, dict(heard).get(what, TO_READ if what == "places" else None)] for what, how in result], "more": more, "lines": len(rows),
             "ms": max(stood) - max(line["end_ms"] for line in lines) if rows and all(stood) and text.strip() else None,
             "moving": [max(ms) for ms in zip(*(other_numbers(words, facts, row, to) for row in rows))] if rows else [0, 0],
         })
@@ -302,7 +308,7 @@ def table_of(rows: list[dict]) -> list[str]:
     for way in (w for w in WAYS if w in by):
         mine = by[way]
         n = Counter(how for row in mine for _, how, _ in row["facts"])
-        ear = Counter(how for row in mine for _, how, heard in row["facts"] if how in ("marked", "missing", "SILENT") and heard not in ("right", "red"))
+        ear = Counter(how for row in mine for _, how, heard in row["facts"] if how in ("marked", "missing", "SILENT") and heard not in ("right", "red", TO_READ))
         new = sum(not marked for row in mine for _, marked in row["more"])
         ms = [row["ms"] for row in mine if row["ms"] is not None]
         read = [row["meaning"] for row in mine if row.get("meaning")]
@@ -310,7 +316,8 @@ def table_of(rows: list[dict]) -> list[str]:
         moving = [sum(1 for row in mine if row["moving"][i]) for i in (0, 1)]
         out.append(f"| {way} | {sum(bool(row['said']) for row in mine)} | {sum(n.values())} | {n['right']} | {n['red']} | {n['marked']} | {n['missing']} | {n['SILENT']} | {new} | "
                    f"{', '.join(f'{how} {ear[how]}' for how in ear) or '0'} | {good} | {part(ms, 0.5)} · {part(ms, 0.95)} | {moving[0]} steady, {moving[1]} at all |")
-    return out
+    left = sum(how == TO_READ for row in rows for _, how, _ in row["facts"])
+    return out + [f"NOT FINISHED: {left} times a person has to read what belongs to what (look.txt)"] * bool(left)
 
 
 def look_text(rows: list[dict]) -> str:
@@ -328,7 +335,7 @@ def look_text(rows: list[dict]) -> str:
 def main(argv: list[str]) -> int:
     if len(argv) >= 4 and argv[0] == "count" and len(argv) % 2 == 0:
         out = Path(argv[1])
-        table = lines_of(LINES.read_text(encoding="utf-8"))
+        table = lines_of(LINES.read_text(encoding="utf-8")) | {id: line | {"places": True} for id, line in lines_of(PLACES.read_text(encoding="utf-8")).items()}
         rows = [row for call, run in zip(argv[2::2], argv[3::2]) for row in count_call(Path(call), Path(run), table)]
         out.mkdir(parents=True, exist_ok=True)
         (out / "rows.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")

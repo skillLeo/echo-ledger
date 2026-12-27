@@ -8,7 +8,7 @@ mod lines;
 
 use std::collections::BTreeMap;
 
-use lines::{Said, WAYS, lines};
+use lines::{Said, WAYS, lines, places};
 use one_line::{Call, came_through, is_marked};
 use serde_json::json;
 
@@ -159,4 +159,40 @@ fn names_that_are_on_no_list() {
         println!("NOLIST {from}-{to}: {} of {all}", silent.len());
         silent.iter().take(6).for_each(|one| println!("   {one}"));
     }
+}
+
+/// Every number, name and "not" of the line is in the translation, but two of them have changed places: the price of the door is that of
+/// the gate. When two engines make the same swap nobody notices it, except where the code knows the words itself.
+#[test]
+fn what_changes_places_has_a_mark_in_every_direction() {
+    let (mut silent, mut marked, mut both) = (Vec::new(), Vec::new(), Vec::new());
+    let mut planted = 0;
+    for way in WAYS {
+        for said in places() {
+            let names = said.names();
+            let names: Vec<Vec<&str>> = names.iter().map(|forms| forms.iter().map(String::as_str).collect()).collect();
+            let swaps = said.planted().into_iter().filter(|(kind, facts)| facts.len() == 2 || *kind == "order");
+            let swaps: Vec<(&str, Vec<usize>)> = swaps.collect();
+            for (line_digits, digits) in WRITTEN {
+                let (line, right) = (said.text(way.0, &[], line_digits), said.text(way.1, &[], digits));
+                for comes in COMES {
+                    if is_marked(play(way, &line, &right, &right, &names, comes).now()) {
+                        marked.push(format!("{}-{} [{}] {comes:?}: {right}", way.0, way.1, said.id));
+                    }
+                    for (kind, wrong) in &swaps {
+                        let answer = said.text(way.1, wrong, digits);
+                        planted += 1;
+                        if came_through(&play(way, &line, &answer, &right, &names, comes), &answer) {
+                            let row = format!("{}-{} [{}] {kind} {comes:?}: {line} | {answer}", way.0, way.1, said.id);
+                            if matches!(comes, Comes::ModelTwice | Comes::OwnAndModel) { &mut both } else { &mut silent }.push(row);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{planted} planted; {} right ones with a mark:\n{}", marked.len(), marked.join("\n"));
+    println!("{} that two engines wrote alike, without a mark", both.len());
+    assert!(planted > 2_000, "{planted}");
+    assert!(silent.is_empty(), "{} stand there without a mark:\n{}", silent.len(), silent.join("\n"));
 }

@@ -33,7 +33,7 @@ pub(super) enum Order {
 /// What is known about a language: a word → the rows of `words` it stands in, and the words that begin the part of the next number.
 struct Known {
     rows: HashMap<String, Vec<usize>>,
-    between: Vec<usize>,
+    weak: Vec<usize>,
     joins: HashSet<String>,
     or: HashSet<String>,
     but: HashSet<String>,
@@ -50,7 +50,7 @@ fn known(lang: &str) -> Option<&'static Known> {
             let list = |name: &str| strings(&own[name][lang]).iter().map(|w| fold(w, lang)).collect();
             let mut known = Known {
                 rows: HashMap::new(),
-                between: Vec::new(),
+                weak: Vec::new(),
                 joins: list("joins"),
                 or: list("or"),
                 but: list("but"),
@@ -58,10 +58,10 @@ fn known(lang: &str) -> Option<&'static Known> {
                 alone: list("alone"),
                 takes: list("takes"),
             };
-            let between = strings(&own["between"]);
+            let weak = strings(&own["weak"]);
             for (row, (name, words)) in own["words"].as_object().into_iter().flatten().enumerate() {
-                if between.contains(name) {
-                    known.between.push(row);
+                if weak.contains(name) {
+                    known.weak.push(row);
                 }
                 for word in strings(&words[lang]) {
                     known.rows.entry(fold(&word, lang)).or_default().push(row);
@@ -90,11 +90,11 @@ impl Known {
 }
 
 /// Something beside a number that both texts can have.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Sign {
     Row(usize),
-    /// A row that can stand between the two: "Saturday comes before Sunday"
-    Between(usize),
+    /// A row of everyday words, or of one that can stand between the two: "Saturday comes before Sunday"
+    Weak(usize),
     /// Another fact that stands in both.
     Fact(usize),
     /// "Gate" and "گیٹ"
@@ -108,7 +108,7 @@ impl Sign {
     fn is_sure(&self) -> bool {
         match self {
             Sign::Sound(sounds) => sounds.len() > 2,
-            Sign::Between(_) => false,
+            Sign::Weak(_) => false,
             _ => true,
         }
     }
@@ -118,13 +118,20 @@ impl Sign {
 #[derive(Default)]
 struct Part {
     signs: BTreeSet<Sign>,
-    /// Its words that nobody knows here.
-    things: usize,
+    /// Its words that nobody knows here, each with the signs that it gives.
+    unknown: Vec<Vec<Sign>>,
+    /// The signs of those that stand between the two numbers, or in what is denied: they are no beginning of the sentence, as "we pay" is.
+    inner: BTreeSet<Sign>,
 }
 
 impl Part {
     fn is_bare(&self) -> bool {
-        self.signs.is_empty() && self.things == 0
+        self.signs.is_empty() && self.unknown.is_empty()
+    }
+
+    /// Whether one of its unknown words has no partner in that part.
+    fn has_more_than(&self, other: &Part) -> bool {
+        self.unknown.iter().any(|word| !word.iter().any(|sign| other.signs.contains(sign)))
     }
 }
 
@@ -155,8 +162,13 @@ impl Side<'_> {
         // "و900": Arabic writes the "and" in one piece with the number.
         let is_joined = self.text.lang == "ar" && [b.0.wrapping_sub(1), b.0].iter().any(|at| self.text.chars.get(*at) == Some(&'و'));
         let last = |begins: &dyn Fn(usize) -> bool| (from..=to).rev().find(|k| begins(*k));
+        // "500 riyals not 900 riyals": nobody hears a comma. In Urdu the "not" stands behind its number.
+        let is_not = |k: usize| {
+            let is_in_front = known.alone.contains(&words[k].word) && !self.text.lang.starts_with("ur");
+            is_in_front && !(k + 1..to).any(|k| self.is_thing(&words[k], known))
+        };
         last(&|k| Text::stops(gap(k)))
-            .or_else(|| last(&|k| Text::pauses(gap(k)) || (k == to && is_joined) || (k < to && known.joins(&words[k].word, self.text.lang))))
+            .or_else(|| last(&|k| Text::pauses(gap(k)) || (k == to && is_joined) || (k < to && (known.joins(&words[k].word, self.text.lang) || is_not(k)))))
             // "3 trucks for 8 workers": what is counted stands behind its number.
             .or_else(|| (from..to).find(|k| self.is_thing(&words[*k], known)).map(|k| k + 1))
             .unwrap_or(to)
@@ -172,13 +184,14 @@ impl Side<'_> {
             if self.numbers.iter().any(|number| overlap(*number, at)) {
                 continue;
             }
-            self.add(k, &mut parts[order[cuts.partition_point(|cut| *cut <= k)]], known);
+            let is_inner = order.first().is_some_and(|n| self.numbers[*n].1 <= at.0) && order.last().is_some_and(|n| at.1 <= self.numbers[*n].0);
+            self.add(k, is_inner, &mut parts[order[cuts.partition_point(|cut| *cut <= k)]], known);
         }
         parts
     }
 
     /// Word `k` stands in this part.
-    fn add(&self, k: usize, part: &mut Part, known: &Known) {
+    fn add(&self, k: usize, is_inner: bool, part: &mut Part, known: &Known) {
         let word = &self.text.words[k];
         let at = (word.start, word.end);
         if let Some((fact, _)) = self.facts.iter().find(|(_, place)| overlap(*place, at)) {
@@ -187,16 +200,19 @@ impl Side<'_> {
         }
         let rows = known.rows(&word.word, self.text.lang);
         if !rows.is_empty() {
-            part.signs.extend(rows.into_iter().map(|row| if known.between.contains(&row) { Sign::Between(row) } else { Sign::Row(row) }));
+            part.signs.extend(rows.into_iter().map(|row| if known.weak.contains(&row) { Sign::Weak(row) } else { Sign::Row(row) }));
         } else if self.is_thing(word, known) {
-            part.things += 1;
-            if !self.is_same {
-                part.signs.insert(Sign::Sound(sounds(&word.text)));
-                return;
+            // السباك is والسباك too, and لخالد is خالد.
+            let bare = arabic_prefixes(&word.word).into_iter().filter(|_| self.text.lang == "ar").map(|(_, rest)| rest.to_string());
+            let signs: Vec<Sign> = match self.is_same {
+                true => bare.chain([word.word.clone()]).map(Sign::Word).collect(),
+                false => bare.map(|rest| sounds(&rest)).chain([sounds(&word.text)]).map(Sign::Sound).collect(),
+            };
+            part.signs.extend(signs.iter().cloned());
+            if is_inner {
+                part.inner.extend(signs.iter().cloned());
             }
-            // السباك is والسباك too.
-            let bare = arabic_prefixes(&word.word).into_iter().filter(|_| self.text.lang == "ar").map(|(_, rest)| Sign::Word(rest));
-            part.signs.extend(bare.chain([Sign::Word(word.word.clone())]));
+            part.unknown.push(signs);
         }
     }
 
@@ -212,9 +228,9 @@ impl Side<'_> {
         let clauses: Vec<(usize, usize)> = starts.iter().enumerate().map(|(n, from)| (*from, starts.get(n + 1).copied().unwrap_or(words.len()))).collect();
         let is_not = |k: usize| known.nots.contains(&words[k].word);
         let is_join = |k: usize| known.joins.contains(&words[k].word) || known.but.contains(&words[k].word);
-        let part = |(from, to): (usize, usize)| {
+        let part = |(from, to): (usize, usize), is_denied: bool| {
             let mut part = Part::default();
-            (from..to).filter(|k| !is_not(*k)).for_each(|k| self.add(k, &mut part, known));
+            (from..to).filter(|k| !is_not(*k)).for_each(|k| self.add(k, is_denied, &mut part, known));
             part
         };
         let count = |(from, to): (usize, usize)| (from..to).filter(|k| !is_not(*k) && !is_join(*k)).count();
@@ -238,7 +254,7 @@ impl Side<'_> {
             false if is_line => *but?,
             false => *but.or_else(near)?,
         };
-        let parts = [part(one), part(other)];
+        let parts = [part(one, true), part(other, false)];
         parts.iter().all(|part| !part.is_bare()).then_some(parts)
     }
 
@@ -251,7 +267,7 @@ impl Side<'_> {
             // لفهد, but ليلى has her own ل
             let is_joined = || {
                 let rest = words.get(from).filter(|_| self.text.lang == "ar").and_then(|word| word.text.strip_prefix('ل'));
-                rest.is_some_and(|rest| names.find(rest, "ar").iter().any(|name| name.how == "same"))
+                rest.is_some_and(|rest| names.find(rest, "ar").iter().any(|name| name.how == "same" || name.ids.len() > 1))
             };
             beside.is_some_and(|word| known.takes.contains(&word.word)) || is_joined()
         };
@@ -304,15 +320,20 @@ fn compare([x, y]: [&Part; 2], [u, v]: [&Part; 2], is_same: bool) -> Order {
         return Order::Kept;
     }
     let only = |one: &Part, two: &Part, sign: &Sign| one.signs.contains(sign) && !two.signs.contains(sign);
-    let mut signs = x.signs.iter().chain(&y.signs);
-    let is_kept = signs.clone().any(|s| (only(x, y, s) && only(u, v, s)) || (only(y, x, s) && only(v, u, s)));
+    let kept = |s: &Sign| (only(x, y, s) && only(u, v, s)) || (only(y, x, s) && only(v, u, s));
     let crossed = |s: &Sign| (only(x, y, s) && only(v, u, s)) || (only(y, x, s) && only(u, v, s));
-    match (is_kept, signs.clone().any(crossed)) {
-        // "We pay" stands at the beginning in both, whatever became of the door and the gate.
-        (true, true) if is_same => Order::Turned,
-        (true, false) => Order::Kept,
-        (false, true) if signs.any(|s| crossed(s) && s.is_sure()) => Order::Turned,
-        _ => Order::Open,
+    let signs = || x.signs.iter().chain(&y.signs);
+    let is_crossed = signs().any(crossed);
+    // In one language "We pay" stands at the beginning of both, whatever became of the door and the gate.
+    if is_crossed && (is_same || (signs().any(|s| crossed(s) && s.is_sure()) && !signs().any(|s| kept(s) && s.is_sure()))) {
+        return Order::Turned;
+    }
+    // "On Monday" stands at the first number in both, and says nothing about the door and the gate.
+    let is_unknown = x.has_more_than(u) && y.has_more_than(v);
+    let is_inner = |s: &Sign| s.is_sure() && kept(s) && (x.inner.contains(s) || y.inner.contains(s)) && (u.inner.contains(s) || v.inner.contains(s));
+    match !is_crossed && signs().any(kept) && (!is_unknown || signs().any(is_inner)) {
+        true => Order::Kept,
+        false => Order::Open,
     }
 }
 
@@ -354,18 +375,31 @@ pub(super) fn denied(line: &Text, other: &Text, facts: &[(Span, Span)]) -> Optio
     Some(compare([&x, &y], [&u, &v], false))
 }
 
-/// Whether the same one of two people gives, and the other one takes. Each of them stands one time in the line, at these two places.
-pub(super) fn people(line: &Text, other: &Text, a: (Span, Span), b: (Span, Span), names: &NameList) -> Order {
-    let (Some(here), Some(there)) = (known(line.lang), known(other.lang)) else { return Order::Kept };
-    let empty = |text| side(text, Vec::new(), Vec::new(), false);
-    match (empty(line).gives(a.0, b.0, names, here), empty(other).gives(a.1, b.1, names, there)) {
-        (Some(one), Some(two)) if one != two => Order::Open,
-        _ => Order::Kept,
-    }
+/// The places of each name that stands one time in both texts. One that stands there two times can be a giver and a taker.
+fn both_named(mine: &[Piece], theirs: &[Piece]) -> Vec<(Span, Span)> {
+    let of = |list: &[Piece], name: &Piece| -> Vec<Span> {
+        let is_same = |other: &&Piece| other.name_ids.iter().any(|id| name.name_ids.contains(id));
+        list.iter().filter(is_same).map(|other| other.at).collect()
+    };
+    let once = |name: &Piece| match (&of(mine, name)[..], &of(theirs, name)[..]) {
+        ([here], [there]) => Some((*here, *there)),
+        _ => None,
+    };
+    mine.iter().filter_map(once).collect()
 }
 
-/// Whether two translations of one line, both in `lang`, surely say the same about what is open in one of them. Two right ones can have other
-/// words for a thing; then nobody knows, and it is no yes.
+/// Whether the same one of two people gives, and the other one takes. `None`: there are no two people that stand in both texts.
+pub(super) fn people(line: &Text, other: &Text, mine: &[Piece], theirs: &[Piece], names: &NameList) -> Option<Order> {
+    let (here, there) = (known(line.lang)?, known(other.lang)?);
+    let (line, other) = (side(line, Vec::new(), Vec::new(), false), side(other, Vec::new(), Vec::new(), false));
+    let gives = |two: &[(Span, Span)]| (line.gives(two[0].0, two[1].0, names, here), other.gives(two[0].1, two[1].1, names, there));
+    let is_turned = |two: &[(Span, Span)]| matches!(gives(two), (Some(one), Some(two)) if one != two);
+    let all = both_named(mine, theirs);
+    (all.len() > 1).then(|| if all.windows(2).any(is_turned) { Order::Open } else { Order::Kept })
+}
+
+/// Whether two translations of one line, both in `lang`, surely say the same about what is open in one of them. Two right ones can have
+/// other words for a thing, and one can have lost a number: then nobody knows, and it is no yes.
 pub(crate) fn agree(one: &str, two: &str, lang: &str, names: &NameList, open: OpenPlaces) -> bool {
     if one == two {
         return true;
@@ -373,28 +407,41 @@ pub(crate) fn agree(one: &str, two: &str, lang: &str, names: &NameList, open: Op
     let (one, two) = (Text::new(one, lang), Text::new(two, lang));
     let Some(known) = known(one.lang).filter(|_| one.lang == two.lang) else { return false };
     let (a, b) = (read(&one, names), read(&two, names));
-    let same = |x: &Piece, y: &Piece| x.core.as_ref().zip(y.core.as_ref()).is_some_and(|(x, y)| ears::same(x, y));
-    let of_kind = |kind: &str| {
-        // A value that stands there two times says nothing about its thing.
-        let once = |list: &[Piece]| -> Vec<usize> {
-            let is_once = |k: &usize| list[*k].kind == kind && list.iter().filter(|other| other.kind == kind && same(&list[*k], other)).count() == 1;
-            (0..list.len()).filter(is_once).collect()
-        };
-        let (mine, theirs) = (once(&a), once(&b));
-        let pairs = mine.iter().filter_map(|x| Some((a[*x].at, b[*theirs.iter().find(|y| same(&a[*x], &b[**y]))?].at)));
-        let (here, there): (Vec<Span>, Vec<Span>) = pairs.unzip();
-        let is_kept = || judge(&side(&one, here.clone(), Vec::new(), true), &side(&two, there, Vec::new(), true)).iter().all(|(_, _, order)| *order == Order::Kept);
-        theirs.len() < 2 || (here.len() == theirs.len() && is_kept())
+    let numbers = || {
+        let kept: Vec<bool> = KINDS.iter().filter_map(|kind| numbers_agree(&one, &two, &of_kind(&a, kind), &of_kind(&b, kind))).collect();
+        !kept.is_empty() && kept.into_iter().all(|is_kept| is_kept)
     };
-    let numbers = || KINDS.iter().all(|kind| of_kind(kind));
     let denied = || {
         let of = |text| side(text, Vec::new(), Vec::new(), true).denied(known, false);
         of(&one).zip(of(&two)).is_some_and(|([x, y], [u, v])| compare([&x, &y], [&u, &v], true) == Order::Kept)
     };
-    let people = || {
-        let at = |list: &[Piece], id: &Option<String>| list.iter().find(|piece| piece.name_id == *id).map(|piece| piece.at);
-        let all: Vec<(Span, Span)> = a.iter().filter(|piece| piece.name_id.is_some()).filter_map(|piece| Some((piece.at, at(&b, &piece.name_id)?))).collect();
-        all.len() > 1 && all.windows(2).all(|two_of| two_of[0].1 == two_of[1].1 || self::people(&one, &two, two_of[0], two_of[1], names) == Order::Kept)
-    };
+    let people = || people(&one, &two, &a, &b, names) == Some(Order::Kept);
     (!open.numbers || numbers()) && (!open.denied || denied()) && (!open.people || people())
+}
+
+/// "500 riyals" and "500" are of one kind here: one engine writes the coin and the other one leaves it out.
+fn of_kind<'a>(list: &'a [Piece], kind: &str) -> Vec<&'a Piece> {
+    let family = |kind: &str| if kind == "amount" { "number".to_string() } else { kind.to_string() };
+    list.iter().filter(|piece| kind != "amount" && family(&piece.kind) == kind).collect()
+}
+
+/// Whether the numbers of one kind have the same things beside them in both. `None`: there are no two of them. A value that is gone, or
+/// that stands there two times, cannot be compared.
+fn numbers_agree(one: &Text, two: &Text, mine: &[&Piece], theirs: &[&Piece]) -> Option<bool> {
+    if mine.len().max(theirs.len()) < 2 {
+        return None;
+    }
+    let same = |x: &Piece, y: &Piece| match (&x.core, &y.core) {
+        (Some(a), Some(b)) => ears::same(a, b) || (x.kind != y.kind && x.value.is_some() && x.value == y.value),
+        _ => false,
+    };
+    let place = |x: &&Piece| match (mine.iter().filter(|y| same(x, y)).count(), &theirs.iter().filter(|y| same(x, y)).collect::<Vec<_>>()[..]) {
+        (1, [y]) => Some((x.at, y.at)),
+        _ => None,
+    };
+    let pairs: Option<Vec<(Span, Span)>> = mine.iter().map(place).collect();
+    let Some(pairs) = pairs.filter(|pairs| pairs.len() == theirs.len()) else { return Some(false) };
+    let (here, there) = self::two(&pairs);
+    let orders = judge(&side(one, here, Vec::new(), true), &side(two, there, Vec::new(), true));
+    Some(orders.iter().all(|(_, _, order)| *order == Order::Kept))
 }
