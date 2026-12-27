@@ -179,11 +179,9 @@ async fn a_whole_call() {
     let plan = Arc::new(plan);
     let (stop, stopped) = watch::channel(false);
     let (first, has_started) = oneshot::channel();
-    let listening = tokio::spawn({
-        let (news, told) = mpsc::unbounded_channel();
-        let ear1 = Ear1 { plan: plan.clone(), api, session: session.clone(), app: app.clone(), ears, link: link.clone(), door: door.clone(), captions: Arc::default(), news, live: Mutex::default(), runs: Mutex::default() };
-        Arc::new(ear1).listen(told, stopped, first)
-    });
+    let (news, told) = mpsc::unbounded_channel();
+    let ear1 = Arc::new(Ear1 { plan: plan.clone(), api, session: session.clone(), app: app.clone(), ears, link: link.clone(), door: door.clone(), captions: Arc::default(), news, live: Mutex::default(), runs: Mutex::default() });
+    let listening = tokio::spawn(ear1.clone().listen(told, stopped, first));
     tokio::time::timeout(Duration::from_secs(10), has_started).await.expect("speech streams that start").unwrap().unwrap();
 
     // ---- the call, in its own time: its clock starts with the first sample
@@ -223,7 +221,7 @@ async fn a_whole_call() {
 
     // ---- its end
     let _ = stop.send(true);
-    let streams = listening.await.unwrap();
+    let mut streams = listening.await.unwrap();
     let _ = app.over.set(());
     let ended = app.time();
     let duration_ms = ended.steady_ms;
@@ -236,6 +234,8 @@ async fn a_whole_call() {
 
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // A stream that was asked for while the call ended came after the others, and is told to the server like them.
+    streams.extend(ear1.reports().await);
     // The second recording is written when nobody waits any more: for a long call it takes minutes.
     let all_off = plan.recording.with_file_name("recording-all-off");
     let (recording_ms, recording_differs) = tokio::task::spawn_blocking(move || (recorded.duration_ms, differ(&recorded, &sound.with_all_off(&all_off)))).await.unwrap();
@@ -458,6 +458,11 @@ impl Ear1 {
             };
         }
         self.terminate(&kept);
+        self.reports().await
+    }
+
+    /// What became of the streams that were started since it was asked the last time.
+    async fn reports(&self) -> Vec<Value> {
         let runs = std::mem::take(&mut *self.runs.lock().unwrap());
         let mut ended = Vec::new();
         for run in runs {
