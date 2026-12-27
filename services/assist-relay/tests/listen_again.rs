@@ -402,6 +402,30 @@ async fn two_ears_that_lost_a_part_do_not_outvote_the_one_that_heard_it() {
     }
 }
 
+/// "Seven thirty" is 730, 7.30 or half past seven. Beside a 7.30 it is no sure 730, also when somebody writes "seven thirty" once more.
+#[tokio::test(start_paused = true)]
+async fn seven_thirty_beside_a_price_with_cents_is_never_a_sure_730() {
+    for (one, two, third) in [
+        ("The price is seven thirty.", "The price is 7.30.", "The price is seven thirty."),
+        ("The price is 7.30.", "The price is seven thirty.", "The price is seven thirty."),
+        ("It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs nine fifty dollars."),
+        ("It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs 9.50 dollars."),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, two));
+        for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+            relay.stage.does(engine, says(500, third));
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, "en", "").await;
+        app.pass(10_000).await;
+        let shown = app.now_shown();
+        for fact in shown["facts"].as_array().unwrap().iter().filter(|fact| matches!(fact["kind"].as_str(), Some("amount" | "number"))) {
+            assert!(fact["state"] != "clear" || fact["value"].as_f64().is_some_and(|value| value < 10.0), "{one} / {two} / {third}: {fact}");
+        }
+    }
+}
+
 /// Ear 2 never answered, or answered with nothing. Who hears "9 to 7,000" once more, or writes the same two pieces, never makes a clear
 /// 7,000 of it.
 #[tokio::test(start_paused = true)]

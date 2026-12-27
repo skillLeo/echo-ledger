@@ -493,6 +493,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own
     with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
     or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
     if own {
+        or_cents(&mut la, &mut lb, &|own, other| beside.touch(own, other));
         or_what_else(&la, &mut lb, &|own, other| beside.touch(own, other));
     }
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
@@ -639,6 +640,25 @@ fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Rang
         }
         f.also.clear();
         g.also.clear();
+    }
+}
+
+/// "Seven thirty" is 730, 7.30 or half past seven. When the other ear wrote 7.30 or 7:30, it is no sure 730: the two are a doubt, or wait.
+fn or_cents(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let (toks_a, toks_b) = (&a.toks, &b.toks);
+    let money = |f: &Fact| matches!(f.kind.as_str(), "amount" | "number");
+    for f in a.every.iter_mut() {
+        let r = span(toks_a, f);
+        let there = |g: &&mut Fact| (money(f) || money(g)) && f.value != g.value && same(f, g) && touch(&r, &span(toks_b, g));
+        let Some(g) = b.every.iter_mut().find(there) else { continue };
+        if f.kind == "time" || g.kind == "time" {
+            (f.odd, g.odd) = (true, true);
+        } else if let (Some(x), Some(y)) = (f.value.num(), g.value.num())
+            && (x.max(y) - 100.0 * x.min(y)).abs() < 1e-6
+        {
+            f.also.clear();
+            g.also.clear();
+        }
     }
 }
 
