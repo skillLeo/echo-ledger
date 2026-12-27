@@ -43,7 +43,8 @@ const computer = (...args) => run("pwsh", ["-NoProfile", "-File", join(here, "co
 const list = (pattern) => run("sh", ["-c", `pgrep -f "$1" || true`, "sh", pattern]).split("\n").filter(Boolean).map(Number);
 const windows = (pid) => answer(mac ? run("osascript", ["-l", "JavaScript", join(here, "windows-mac.js"), String(pid)]) : computer("-Windows", pid));
 
-const headset = join(out, "headset");
+// Not "headset": the test of that name has its folder there.
+const headset = join(out, "headset-tool");
 if (mac) run("swiftc", [join(here, "headset.swift"), "-o", headset]);
 
 /** The stand-in server's process, which soak-*.mjs starts. */

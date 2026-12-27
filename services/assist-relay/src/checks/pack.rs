@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use madad_checks::{NoPack, Pack};
+use madad_core::names::NameIn;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::sleep;
@@ -93,6 +94,29 @@ fn read(answer: &[u8], whose: &Whose, file_id: &str) -> Result<Brought, &'static
         return Err("of_somebody_else");
     }
     Ok(Brought::Pack(Box::new(pack), SayPack::read(text), text.into()))
+}
+
+/// The people, companies and products of the file, the likeliest first, each with its spelling in the letters of `first` in
+/// front. They help an ear to write a name; no fact is among them. A name that cannot be read is left out, and stops no other.
+/// `None`: this is no pack.
+pub(crate) fn names(pack: &str, first: &str) -> Option<Vec<NameIn>> {
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(default)]
+        names: Vec<Value>,
+    }
+    let read = |name: &Value| {
+        let word = |field: &str| name.get(field).and_then(Value::as_str).filter(|word| !word.is_empty()).map(str::to_owned);
+        let mut forms: Vec<String> = Vec::new();
+        for form in [first, "en", "ar", "ur"].into_iter().filter_map(word) {
+            if !forms.contains(&form) {
+                forms.push(form);
+            }
+        }
+        Some(NameIn { id: word("id")?, kind: word("kind"), forms }).filter(|name| !name.forms.is_empty())
+    };
+    let named: Named = serde_json::from_str(pack).ok()?;
+    Some(named.names.iter().filter_map(read).collect())
 }
 
 #[cfg(test)]

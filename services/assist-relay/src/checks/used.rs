@@ -5,8 +5,9 @@
 //!    (`asks` in `GET /api/internal/madad/engines`, docs/MADAD_API.md). A kind that is not named is off, in a running call too.
 //! 2. **The room** at the company ([`crate::hearing::room`]): the live answers and the work of the server run in the same
 //!    account, and they come first.
-//! 3. **The money**: that of the kind in this call, and that of the call ([`crate::hearing::money`]). The highest price the
-//!    question can have is set aside; what it did not cost comes back with the answer.
+//! 3. **The money**: that of the kind in this call, and that of the call ([`crate::hearing::money`]), of which each kind leaves a
+//!    part for what matters more ([`Kind::leaves`]). The highest price the question can have is set aside; what it did not cost
+//!    comes back with the answer.
 //!
 //! When one of them says no, nothing leaves, it is no fault of the company, and the line is checked without a model: the rules
 //! of `madad-checks` cost nothing and never ask here. Our user hears once that nobody can write a suggestion any more
@@ -90,6 +91,17 @@ impl Kind {
             Kind::FirstLook | Kind::KeepWarm => Job::Checks,
             Kind::Sentence | Kind::ShortReply | Kind::Answer => Job::Answers,
             Kind::Missed => Job::Missed,
+        }
+    }
+
+    /// The part of the call's money, in percent, that it leaves for what matters more. So when the money gets short, answers end
+    /// first, then the sentences, then the checks; the second ear, the judges and the translation may use all of it. The
+    /// recording and the live captions never ask.
+    fn leaves(self) -> u64 {
+        match self {
+            Kind::Answer | Kind::ShortReply | Kind::Missed => 40,
+            Kind::Sentence => 25,
+            Kind::FirstLook | Kind::KeepWarm => 10,
         }
     }
 }
@@ -250,7 +262,7 @@ impl Door {
     /// Whether a question for this price could still leave, when everything that is set aside comes back.
     fn could_pay(&self, kind: Kind, row: &Row, price: u64) -> bool {
         let used = self.kinds.all().of.get(&kind).copied().unwrap_or_default();
-        used.could_fit(row, price) && self.money.could_pay(price)
+        used.could_fit(row, price) && self.money.could_pay_and_keep(price, kind.leaves())
     }
 
     /// How long this model may take for this kind of question. `None`: it is not asked at all.
@@ -304,8 +316,8 @@ impl Door {
         let mut all = self.kinds.all();
         let used = all.of.entry(kind).or_default();
         let counts_in = CountsIn { language, engine: model, job: kind.job() };
-        let Some(held) = used.fits(&row, price).then(|| self.money.hold(counts_in, price)).flatten() else {
-            used.short_of = (!used.could_fit(&row, price) || !self.money.could_pay(price)).then_some(price);
+        let Some(held) = used.fits(&row, price).then(|| self.money.hold_and_keep(counts_in, price, kind.leaves())).flatten() else {
+            used.short_of = (!used.could_fit(&row, price) || !self.money.could_pay_and_keep(price, kind.leaves())).then_some(price);
             pass.unused();
             return Err(WhyNot::NoMoney);
         };
@@ -674,6 +686,81 @@ mod tests {
         let World { money, door, .. } = world(50, 9, 1);
         open(&door, 9_999).expect("a cent").settle(9_999, None);
         assert_eq!((open(&door, 2).err(), money.used()), (Some(WhyNot::NoMoney), 9_999));
+    }
+
+    /// Every kind is on, each with more than the call has. The door, and the call's money.
+    fn all_on(cents: u64) -> (Door, Money) {
+        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, fast: false });
+        let asks = Asks::from(ALL_KINDS.map(row));
+        let (rooms, money) = (Arc::<Rooms>::default(), Money::of(cents));
+        rooms.told(COMPANY, Share::default());
+        (Door::new(Arc::new(Shared::new(asks)), rooms, &prices(), money.clone(), Kinds::default()), money)
+    }
+
+    const ALL_KINDS: [Kind; 6] = [Kind::Answer, Kind::ShortReply, Kind::Missed, Kind::Sentence, Kind::FirstLook, Kind::KeepWarm];
+
+    #[test]
+    fn when_the_money_gets_short_answers_end_first_then_sentences_then_checks_and_the_ears_last() {
+        let (door, money) = all_on(150);
+        let mut last_paid: Vec<(Kind, u64)> = Vec::new();
+        // One question of every kind after the other, a cent each, until none of them may leave any more.
+        loop {
+            let mut left = 0;
+            for kind in ALL_KINDS {
+                match door.open(kind, MODEL, "en", CENT) {
+                    Ok(paid) => {
+                        paid.settle(CENT, None);
+                        last_paid.retain(|(one, _)| *one != kind);
+                        last_paid.push((kind, money.used() / CENT));
+                        left += 1;
+                    }
+                    Err(why) => assert_eq!((why, door.closed(kind, MODEL)), (WhyNot::NoMoney, Some(WhyNot::NoMoney))),
+                }
+            }
+            if left == 0 {
+                break;
+            }
+        }
+        let until = |kind: Kind| last_paid.iter().find(|(one, _)| *one == kind).map(|(_, cents)| *cents);
+        // 60, 75 and 90 of 100 parts of 150 cents, less than one round of questions before it.
+        for (kinds, end) in [(&ALL_KINDS[..3], 90), (&ALL_KINDS[3..4], 112), (&ALL_KINDS[4..], 135)] {
+            for kind in kinds {
+                assert!(until(*kind).is_some_and(|cents| cents <= end && cents + 6 > end), "{kind:?}: {:?} of {end}", until(*kind));
+            }
+        }
+        assert_eq!(money.used(), 135 * CENT);
+        // What is left is for the second ear, the judges and the translation: they may use all of it, and nothing more.
+        assert!(!money.is_used_up());
+        let row = CountsIn { language: "en", engine: MODEL, job: Job::Checks };
+        for _ in 135..150 {
+            money.hold(row, CENT).expect("the last tenth").answered(CENT);
+        }
+        assert!(money.hold(row, 1).is_none());
+        assert_eq!(money.used(), 150 * CENT);
+    }
+
+    #[test]
+    fn two_questions_at_once_never_take_what_is_kept_for_others() {
+        let (door, money) = all_on(100);
+        let first = door.open(Kind::Answer, MODEL, "en", 40 * CENT).expect("60 of 100 may go into answers");
+        assert_eq!(door.open(Kind::Answer, MODEL, "en", 30 * CENT).err(), Some(WhyNot::NoMoney));
+        assert_eq!(door.closed(Kind::Answer, MODEL), None, "most of the first one comes back");
+        assert!(!door.tells_no_money(), "so nobody is told that it is over");
+        door.open(Kind::FirstLook, MODEL, "en", 30 * CENT).expect("a check may").settle(CENT, None);
+        first.settle(CENT, None);
+        door.open(Kind::Answer, MODEL, "en", 30 * CENT).expect("now it fits").settle(CENT, None);
+        assert_eq!(money.used(), 3 * CENT);
+    }
+
+    #[test]
+    fn our_user_hears_once_that_suggestions_are_over_while_the_checks_go_on() {
+        let (door, _) = all_on(100);
+        door.open(Kind::Sentence, MODEL, "en", 74 * CENT).expect("money").settle(74 * CENT, None);
+        assert!(!door.tells_no_money(), "a sentence for a cent still fits");
+        door.open(Kind::Sentence, MODEL, "en", CENT).expect("the last one").settle(CENT, None);
+        assert!(door.tells_no_money());
+        assert!(!door.tells_no_money(), "once in a call");
+        door.open(Kind::FirstLook, MODEL, "en", CENT).expect("the checks go on").settle(CENT, None);
     }
 
     #[test]

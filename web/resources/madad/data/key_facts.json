@@ -18218,6 +18218,333 @@
    "note": "before a hundred it is no \"again\""
   },
   {
+   "id": "R1414",
+   "lang": "ur",
+   "text": "آن لائن پرائس سکسٹی نائن تاؤزن ریالز ہے",
+   "facts": [
+    [
+     "amount",
+     69000,
+     "riyal"
+    ]
+   ],
+   "note": "\"thousand\" as an engine writes it in Urdu letters"
+  },
+  {
+   "id": "R1415",
+   "lang": "ur",
+   "text": "رینٹ فورٹی ٹو ٹاؤزن ڈالرز ہے",
+   "facts": [
+    [
+     "amount",
+     42000,
+     "dollar"
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1416",
+   "lang": "ur",
+   "text": "فائنل پرائس سکسٹی ون تاؤزنٹ روپیز ہے",
+   "facts": [
+    [
+     "amount",
+     61000,
+     "rupee"
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1417",
+   "lang": "ur",
+   "text": "فیس نائن تاؤزند ایٹ ہنڈڈ رائیلز ہے",
+   "facts": [
+    [
+     "amount",
+     9800,
+     "riyal"
+    ]
+   ],
+   "note": "and \"hundred\""
+  },
+  {
+   "id": "R1420",
+   "lang": "ur",
+   "text": "روم فائیو اینڈ سکس دیکھیں",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "note": "\"and\" joins only behind a hundred or a thousand"
+  },
+  {
+   "id": "R1421",
+   "lang": "ur",
+   "text": "یہ ترے ففٹی ڈالر ہیں",
+   "facts": [
+    [
+     "amount",
+     50,
+     "dollar"
+    ]
+   ],
+   "note": "ترے is \"your\" and no three: 50 dollars"
+  },
+  {
+   "id": "R1425",
+   "lang": "ur",
+   "text": "یہ تری ہنڈرڈ پرسنٹ غلطی ہے",
+   "facts": [
+    [
+     "percent",
+     100,
+     null
+    ]
+   ],
+   "note": "تری is \"your\" and no three: 100 percent"
+  },
+  {
+   "id": "R1426",
+   "lang": "ur",
+   "text": "ترے فائیو ہنڈرڈ ریال آ گئے",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "your 500 riyals, and nothing beside them"
+  },
+  {
+   "id": "R1422",
+   "lang": "ur",
+   "text": "زمین میں تری ہے",
+   "facts": [],
+   "note": "\"the ground is damp\": no three"
+  },
+  {
+   "id": "R1423",
+   "lang": "ur",
+   "text": "کال ہاف پاسٹ فائیو پر ہے",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "note": "half past five in Urdu letters"
+  },
+  {
+   "id": "R1424",
+   "lang": "ur",
+   "text": "کال ہارف پاسٹ پانچ پر ہے",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "note": "the same with the Urdu five"
+  },
+  {
+   "id": "R1427",
+   "lang": "ur",
+   "text": "کال کوارٹر پاسٹ نائن پر ہے",
+   "facts": [
+    [
+     "time",
+     555,
+     null
+    ]
+   ],
+   "note": "quarter past nine"
+  },
+  {
+   "id": "R1428",
+   "lang": "ur",
+   "text": "گیسٹس نائن اکلاک پر آئیں گے",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ]
+   ],
+   "note": "nine o'clock"
+  },
+  {
+   "id": "R1429",
+   "lang": "ur",
+   "text": "گیسٹس نائن او کلاک پر آئیں گے",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ]
+   ],
+   "note": "nine o'clock"
+  },
+  {
+   "id": "R1430",
+   "lang": "ur",
+   "text": "رینٹ 5,000 ڈالر پر یئر ہے",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "dollar"
+    ],
+    [
+     "per",
+     "year",
+     null
+    ]
+   ],
+   "note": "per year"
+  },
+  {
+   "id": "R1431",
+   "lang": "ur",
+   "text": "سیون تینتھ آف مئی کو آنا",
+   "facts": [
+    [
+     "month",
+     "5",
+     null
+    ]
+   ],
+   "note": "\"seventeenth\" cut in two is no tenth of May"
+  },
+  {
+   "id": "R1438",
+   "lang": "ur",
+   "text": "مسٹر ٹاؤسن آئے",
+   "facts": [],
+   "note": "a name, and no thousand"
+  },
+  {
+   "id": "R1418",
+   "lang": "ur",
+   "text": "ہاف تو 10 ڈالر کا ہے",
+   "facts": [
+    [
+     "amount",
+     10,
+     "dollar"
+    ]
+   ],
+   "note": "تو is \"then\": the half costs 10 dollars, and it is no time"
+  },
+  {
+   "id": "R1419",
+   "lang": "ur",
+   "text": "کوارٹر تو 5 بجے خالی ہو گا",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": "تو is \"then\": free at five, and not a quarter to five"
+  },
+  {
+   "id": "R1432",
+   "lang": "ur",
+   "text": "کوارٹر تو 3 خالی ہیں",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ]
+   ],
+   "note": "تو is \"then\": three are free"
+  },
+  {
+   "id": "R1433",
+   "lang": "ur",
+   "text": "کوارٹر ٹو 5 بجے خالی ہو گا",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": "\"quarter two\", a house: free at five"
+  },
+  {
+   "id": "R1434",
+   "lang": "ur",
+   "text": "کوارٹر ٹو فائیو پرسنٹ اوپر ہے",
+   "facts": [
+    [
+     "percent",
+     2,
+     null
+    ],
+    [
+     "percent",
+     5,
+     null
+    ]
+   ],
+   "note": "\"quarter two\", five percent up: no time before a percent"
+  },
+  {
+   "id": "R1435",
+   "lang": "ur",
+   "text": "ٹکٹ 5000 روپے پر ائر پورٹ سے ملا",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "rupee"
+    ]
+   ],
+   "note": "\"at the airport\" behind a price is no \"per year\""
+  },
+  {
+   "id": "R1436",
+   "lang": "ur",
+   "text": "ہر طرف چارسو اندھیرا تھا",
+   "facts": [],
+   "note": "چارسو is \"all around\" as well"
+  },
+  {
+   "id": "R1437",
+   "lang": "ur",
+   "text": "ہاف ٹو 10 ڈالر کا ہے",
+   "facts": [
+    [
+     "amount",
+     2,
+     "dollar"
+    ],
+    [
+     "amount",
+     10,
+     "dollar"
+    ]
+   ],
+   "note": "nobody says \"half to\": no time"
+  },
+  {
    "id": "R1448",
    "lang": "ar",
    "text": "12.500 دينار كويتي",

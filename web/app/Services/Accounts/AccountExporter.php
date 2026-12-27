@@ -50,6 +50,7 @@ use App\Services\Lists\LabelLists;
 use App\Services\Madad\CallLines;
 use App\Services\Madad\KnownForExport;
 use App\Services\Madad\Pack\Sentences;
+use App\Services\Madad\PageDrafts;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
@@ -368,7 +369,7 @@ final class AccountExporter
             foreach (AgreedPapers::ofProject($project->id, $project->user_id) as $name => $pdf) {
                 $pdf === null ? $known['closed'][] = "agreed/{$name}" : $this->addText($files[] = "{$folder}/agreed/{$name}", $pdf);
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'sentences' => Sentences::kept($project), 'folder' => $folder, 'files' => $files]
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
                 + ($known['closed'] === [] ? [] : ['could_not_be_opened' => array_map(fn (string $name): string => "{$folder}/{$name}", $known['closed'])]);
         }
 

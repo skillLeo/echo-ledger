@@ -32,11 +32,22 @@ const DAY_MS: i64 = 86_400_000;
 /// Where somebody can be when nobody knows where: the first and the last clock on earth, in minutes ahead of UTC.
 const EARTH: (i32, i32) = (-12 * 60, 14 * 60);
 
+/// Whether check 4 shows its cards. In 15 ordinary calls 16 of 17 were wrong (27 December 2026): a Saturday that was over, a habit, small
+/// talk. The first look is still asked about the day: a rule of our user may need the answer. [`crate::Checks::with_days_off`] has the
+/// cards whatever this says.
+const SHOWS_DAYS_OFF: bool = false;
+
 /// What the two checks remember in one call.
-#[derive(Default)]
 pub(crate) struct Days {
     /// The words of check 8 that had their card, each with its line.
     told: Vec<(String, String)>,
+    pub(crate) shows_days_off: bool,
+}
+
+impl Default for Days {
+    fn default() -> Self {
+        Days { told: Vec::new(), shows_days_off: SHOWS_DAYS_OFF }
+    }
 }
 
 // ---- where both sides are
@@ -316,7 +327,7 @@ impl Days {
         let mut found = Found::default();
         self.told.retain(|(_, line_id)| *line_id != case.seen.line.id && case.known.line(line_id).is_some());
         if let Some(places) = Places::new(case.known, case.seen.line.start_ms) {
-            day_off(case, &places, &mut found);
+            day_off(case, &places, self.shows_days_off, &mut found);
             self.other_words(case, &places, &mut found);
         }
         found
@@ -332,7 +343,7 @@ impl Days {
 }
 
 /// Check 4.
-fn day_off(case: &Case, places: &Places, found: &mut Found) {
+fn day_off(case: &Case, places: &Places, is_shown: bool, found: &mut Found) {
     let (seen, known) = (case.seen, case.known);
     let mut off = Vec::new();
     for named in named(seen, places.of(seen.line.side)).into_iter().filter(|named| places.is_ahead(named.day)) {
@@ -356,6 +367,10 @@ fn day_off(case: &Case, places: &Places, found: &mut Found) {
     // Two days off in one line: nobody knows here which one matters.
     let [(named, topic)] = off.as_slice() else { return };
     let Some(card) = card(&places.at_work(who(*topic)), named.day, places) else { return };
+    if !is_shown {
+        found.kept_quiet.push("day_off_is_switched_off");
+        return;
+    }
     let is_there = |date: &str| case.cards.iter().any(|open| open.line_id != seen.line.id && matches!(&open.finding.what, What::DayOff(card, _) if card.date == date));
     if is_there(&card.0.date) {
         found.kept_quiet.push("day_off_is_on_a_card");

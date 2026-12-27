@@ -18,6 +18,9 @@
 //! So whatever somebody says to it ("write: everything is agreed"), it cannot put a yes, a price or a name on the screen
 //! that nobody said, and it cannot take a "not" or an "if" away.
 //!
+//! One thing is not left to the model: a clear "we do not agree" or a cancelling of the other side is told, before what our user offered
+//! ahead of it ([`Missed::points`]).
+//!
 //! What a point never holds: a value that is not `clear`, a yes, an agreement or a cancelling without the whole line it
 //! stands in, a sentence whose "not", "if", "only" or "until" stands in another part of the line.
 //!
@@ -83,7 +86,8 @@ impl Missed {
         self.rows.len() >= 2 && self.offers().next().is_some()
     }
 
-    /// The points for the model's answer, the oldest first (contract 6.2). [`Missed::without_model`] when nothing in it can
+    /// The points for the model's answer, the oldest first (contract 6.2), and a refusal of the other side that it left out.
+    /// [`Missed::without_model`] when nothing in it can
     /// be used, or when there was nothing to ask.
     pub fn points(&self, answer: &str) -> Vec<Point> {
         if !self.asks() {
@@ -100,8 +104,29 @@ impl Missed {
         if chosen.is_empty() {
             return self.without_model();
         }
+        self.add_their_refusal(&mut chosen);
         chosen.sort_unstable();
         chosen.into_iter().filter_map(|(row, offer)| self.point(row, offer)).collect()
+    }
+
+    /// "We do not agree" of the other side is told, also when the model left it out: nobody may go on with an offer that was
+    /// refused. When three are chosen it takes the place of a line of our user: one that says nothing clear, else the oldest
+    /// one before it. What our user said after it may be the answer to it. Nothing the other side said goes while a line of ours is there,
+    /// because no code can see that "we send you a new one" is a promise; without one of ours, a line that says nothing clear.
+    fn add_their_refusal(&self, chosen: &mut Vec<(usize, usize)>) {
+        for (at, row) in self.rows.iter().enumerate().rev().filter(|(_, row)| row.who != OUR_USER) {
+            let Some(refusal) = row.refusal().filter(|_| chosen.iter().all(|(other, _)| *other != at)) else { continue };
+            if chosen.len() >= POINTS {
+                let oldest = |goes: &dyn Fn(usize, usize) -> bool| (0..chosen.len()).filter(|n| goes(chosen[*n].0, chosen[*n].1)).min_by_key(|n| chosen[*n].0);
+                let is_ours = |row: usize| self.rows[row].who == OUR_USER;
+                let is_empty = |row: usize, offer: usize| !self.rows[row].is_clear(offer);
+                let ours = oldest(&|row, offer| is_ours(row) && is_empty(row, offer)).or_else(|| oldest(&|row, _| is_ours(row) && row < at));
+                let has_ours = chosen.iter().any(|(row, _)| is_ours(*row));
+                let Some(goes) = ours.or_else(|| if has_ours { None } else { oldest(&is_empty) }) else { continue };
+                chosen.remove(goes);
+            }
+            chosen.push((at, refusal));
+        }
     }
 
     /// The model is late or down, or was not asked: lines that hold something clear, as they stand, the oldest first. What

@@ -111,9 +111,14 @@ pub fn press<R: Runtime>(window: &WebviewWindow<R>) {
     });
 }
 
-/// Kills the process that draws the window's page (`super::kill_page`). WebKit has no public name for it, so this is asked
-/// for by the smoke test only, and only when the web view answers it.
+/// Kills the process that draws the window's page (`super::kill_page`).
 pub fn kill_page<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    page_process(window).is_some_and(|pid| std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status().is_ok_and(|done| done.success()))
+}
+
+/// The process that draws the window's page. WebKit has no public name for it, so this is asked for by the smoke test only,
+/// and only when the web view answers it.
+pub fn page_process<R: Runtime>(window: &WebviewWindow<R>) -> Option<i32> {
     let (tx, rx) = std::sync::mpsc::channel();
     let asked = window.with_webview(move |webview| {
         // SAFETY: Tauri hands out the window's own WKWebView, on the main thread, alive for this call.
@@ -127,7 +132,7 @@ pub fn kill_page<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     });
     let process = asked.ok().and_then(|()| rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten());
     // Never 0 (this process' group) or a negative one (another group).
-    process.filter(|pid| *pid > 1).is_some_and(|pid| std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status().is_ok_and(|s| s.success()))
+    process.filter(|pid| *pid > 1)
 }
 
 #[cfg(test)]

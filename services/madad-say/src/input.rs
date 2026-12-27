@@ -8,9 +8,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as J};
 
-use crate::check::said_in;
+use crate::check::{reads_a_day, said_in};
 use crate::date::Day;
-use crate::value::What;
+use crate::rule::names_day;
+use crate::typed_day;
+use crate::value::{Kind, What};
 use crate::view::{Word, words_of};
 
 /// The languages that have ready sentences and word lists.
@@ -140,6 +142,9 @@ pub struct Card {
 pub struct Rule {
     #[serde(default, deserialize_with = "lenient")]
     pub topic: Option<String>,
+    /// What the person says it is about: price, payment, date, quantity, …
+    #[serde(default, deserialize_with = "lenient")]
+    pub kind: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub op: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -151,6 +156,9 @@ pub struct Rule {
     words: [OnceLock<Vec<Vec<Word>>>; 3],
     #[serde(skip)]
     said: OnceLock<Vec<What>>,
+    /// Its words speak of a day.
+    #[serde(skip)]
+    has_day: OnceLock<bool>,
 }
 
 macro_rules! prints_no_content {
@@ -175,6 +183,16 @@ impl Rule {
     /// Their words, cut by the same function as those of a sentence.
     pub(crate) fn words(&self, lang: Lang) -> &[Vec<Word>] {
         self.words[lang as usize].get_or_init(|| self.texts().map(|text| words_of(text, lang)).collect())
+    }
+
+    /// Whether it is about a day: by its value, by a day or a length of time in its words, or by its words as people type them.
+    pub(crate) fn is_about_a_day(&self, today: Option<Day>) -> bool {
+        let value = self.value.as_ref().and_then(|value| What::of(value, today));
+        let has_day = || self.said().iter().any(names_day) || self.texts().any(|text| typed_day::is_about_a_day(text) || reads_a_day(text));
+        // "Never on the 18" and "at least 3 wks" come in as a bare number. Only a quantity is surely no day. An hour has the kind of a date.
+        let is_bare = matches!(value, Some(What::Count { kind: Kind::Number, .. })) && self.kind.as_deref() != Some("quantity");
+        let is_date = self.kind.as_deref() == Some("date") && !matches!(value, Some(What::Clock { .. }));
+        is_bare || is_date || value.is_some_and(|value| names_day(&value)) || *self.has_day.get_or_init(has_day)
     }
 
     /// The numbers, days and times in them. Many rules have no other value: "never on a Friday".

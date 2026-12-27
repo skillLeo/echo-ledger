@@ -16,7 +16,7 @@ mod phrases;
 mod question;
 mod request;
 
-pub use answer::{Bound, Found, SearchError, Value, Why};
+pub use answer::{Bound, Found, Rule, SearchError, Value, Why, quoted};
 pub use company::{Company, Door, NoConnection, Reply};
 pub use data::{Kind, Names};
 pub use lookup::{LIMIT, Outcome, Spent, look_once, look_up};

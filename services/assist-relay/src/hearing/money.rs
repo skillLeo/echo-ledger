@@ -78,9 +78,14 @@ impl Purse {
         self.limit() == 0 || self.short_of.is_some()
     }
 
-    /// Takes `price` when it fits. A price nobody knows never does.
-    fn take(&mut self, price: u64) -> bool {
-        let fits = price > 0 && price <= self.left();
+    /// So much of the call's money is kept for what matters more than a question that leaves `percent` of it alone.
+    fn kept(&self, percent: u64) -> u64 {
+        self.most.saturating_mul(percent) / 100
+    }
+
+    /// Takes `price` when it fits and `keep` is still there after it. A price nobody knows never does.
+    fn take(&mut self, price: u64, keep: u64) -> bool {
+        let fits = price > 0 && price <= self.left().saturating_sub(keep);
         if fits {
             self.used += price;
             self.aside += price;
@@ -139,7 +144,15 @@ impl Money {
     /// Sets the highest `price` of a question aside, in millionths of a US dollar; it counts in `row`. `None`: it does not fit,
     /// or nobody knows the price (0), and it must not leave.
     pub fn hold(&self, row: Row, price: u64) -> Option<Held> {
-        let fits = self.purse().take(price);
+        self.hold_and_keep(row, price, 0)
+    }
+
+    /// The same for a question that ends before others do: `percent` of what the call may cost has to be left after it.
+    pub fn hold_and_keep(&self, row: Row, price: u64, percent: u64) -> Option<Held> {
+        let mut purse = self.purse();
+        let keep = purse.kept(percent);
+        let fits = purse.take(price, keep);
+        drop(purse);
         fits.then(|| self.held(row, price))
     }
 
@@ -150,7 +163,7 @@ impl Money {
         if purse.is_used_up() {
             return None;
         }
-        let fits = purse.take(price);
+        let fits = purse.take(price, 0);
         purse.short_of = (!fits && price > purse.with_aside()).then_some(price);
         drop(purse);
         fits.then(|| self.held(row, price))
@@ -171,7 +184,13 @@ impl Money {
 
     /// Whether `price` could still fit when everything that is set aside comes back.
     pub fn could_pay(&self, price: u64) -> bool {
-        price > 0 && price <= self.purse().with_aside()
+        self.could_pay_and_keep(price, 0)
+    }
+
+    /// The same for a question of [`Money::hold_and_keep`].
+    pub fn could_pay_and_keep(&self, price: u64, percent: u64) -> bool {
+        let purse = self.purse();
+        price > 0 && price <= purse.with_aside().saturating_sub(purse.kept(percent))
     }
 
     /// An engine hears a clip, when there is money for it. Without, nothing is sent, and the answer is that of an engine that

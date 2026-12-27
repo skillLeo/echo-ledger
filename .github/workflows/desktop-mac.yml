@@ -424,7 +424,8 @@ jobs:
         if: contains(github.ref_name, 'madad')
         run: sh scripts/smoke-mac.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app" 180 --call-window
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - id: kept
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -449,6 +450,23 @@ jobs:
             }
             measure || { grep -q 'a word needs' "$RUNNER_TEMP/words.log" && measure; }
           done
+
+      # What a machine can do of the window tests, in less than six minutes: its page's process ended, another person and a second
+      # call in the middle of the call, letters at 200% on a narrow screen in both languages, the clock an hour on, a processor four
+      # times slower. The others, and a real recording with the server away, are in madad-real-window.yml. Also when a word was too
+      # slow above: that is another question.
+      - name: The window tests of a call, on this machine
+        if: ${{ !cancelled() && steps.kept.outcome == 'success' && startsWith(github.ref, 'refs/heads/ci/madad-') }}
+        timeout-minutes: 12
+        run: node scripts/madad-real-window/run.mjs --app "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app" --out "$RUNNER_TEMP/real-window" --only killed,changes,narrow,clock,busy
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && steps.kept.outcome == 'success' && startsWith(github.ref, 'refs/heads/ci/madad-') }}
+        with:
+          name: window-tests-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/real-window
+          if-no-files-found: warn
+          retention-days: 14
 
   # The newest macOS GitHub offers, each chip: the .dmg a person downloads opens, and its app passes the smoke test.
   smoke:

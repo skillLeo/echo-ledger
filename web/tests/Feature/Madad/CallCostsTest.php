@@ -307,18 +307,31 @@ it('shows a made-up hour when no file is given, and says that it is made up', fu
 });
 
 /**
- * The limits of a plan are the owner's to decide. Until then this sentence is true, and whoever changes a price, a model or a
- * limit reads here what it means for a call.
+ * What one call may cost is the owner's to decide. This sentence is true for it, and whoever changes a price, a model or a limit
+ * reads here what it means for a call. The order is the relay's (Kind::leaves in services/assist-relay/src/checks/used.rs).
  */
-it('says in plain words how long the money of one call lasts', function () {
+it('says in plain words how long the money of one call lasts, and what ends first', function (int $kept, string $words) {
     $costs = app(CallCosts::class);
+    $costs->engines((string) file_get_contents(resource_path('madad/engines.jsonl')));
     foreach (file(resource_path('madad/made-up-hour.jsonl'), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
         $costs->add($line);
     }
-    $rows = array_filter($costs->rows(timed: true), static fn (array $row): bool => in_array($row['step'], ['First look', 'What to say'], true));
-    $hour = (int) round(array_sum(array_column($rows, 'micros')) / 10_000 / $costs->hours());
-    $call = (int) config('madad.MA-04d.ticket_cents');
-    $words = "An hour of first looks and sentences costs {$hour} cents, one call may spend {$call}. "
-        .($hour > $call ? 'After about '.intdiv(60 * $call, $hour).' minutes only the checks by code go on.' : 'That is enough for an hour.');
-    expect($words)->toBe('An hour of first looks and sentences costs 148 cents, one call may spend 50. After about 20 minutes only the checks by code go on.');
-});
+    $rows = $costs->rows(timed: true);
+    $anHour = static fn (string ...$steps): float => array_sum(array_column(array_filter($rows, static fn (array $row): bool => in_array($row['step'], $steps, true)), 'micros')) / 10_000 / $costs->hours();
+    $kinds = ['answers' => [60, $anHour('Answer to a question')], 'sentences' => [75, $anHour('What to say')], 'first looks' => [90, $anHour('First look')],
+        'the second ear, the judges and the translation' => [100, $anHour('Second ear (ear 2)', 'Listen again', 'Judge', 'Translation of a line')]];
+    $call = (int) config('madad.MA-04d.ticket_cents') - $kept;
+    $hour = array_sum(array_column($kinds, 1));
+    [$minutes, $spent, $ends] = [0.0, 0.0, []];
+    foreach ($kinds as $name => [$until, $cents]) {
+        $minutes += 60 * ($call * $until / 100 - $spent) / $hour;
+        $spent = $call * $until / 100;
+        $hour -= $cents;
+        $ends[] = "{$name} after ".round($minutes);
+    }
+
+    expect('An hour of everything costs '.round(array_sum(array_column($kinds, 1))).' cents, a call may spend '.$call.' while it runs. These end, in minutes: '.implode(', ', $ends).'.')->toBe($words);
+})->with([
+    'finished calls are not read' => [0, 'An hour of everything costs 203 cents, a call may spend 150 while it runs. These end, in minutes: answers after 27, sentences after 34, first looks after 43, the second ear, the judges and the translation after 63.'],
+    'finished calls are read' => [fn (): int => (int) config('madad.MA-04d.after_call_cents'), 'An hour of everything costs 203 cents, a call may spend 65 while it runs. These end, in minutes: answers after 12, sentences after 15, first looks after 19, the second ear, the judges and the translation after 27.'],
+]);

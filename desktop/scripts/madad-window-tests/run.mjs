@@ -88,14 +88,14 @@ async function runTest(test, engine, address, named = "") {
   const clients = new Map();
   let readerName = "";
   try {
-    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock }) => {
+    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock, again }) => {
       const call = on ?? (await startCall(bytes));
       if (!on) opened.push(call);
       const context = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round(height / zoom) }, deviceScaleFactor: zoom, colorScheme: "dark", reducedMotion: still ? "reduce" : "no-preference" });
       const page = await context.newPage();
       page.on("pageerror", (error) => errors.push(error.message));
       if (clock) await page.addInitScript(movableClock);
-      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }) });
+      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }), ...(again && { again: 1 }) });
       await page.goto(`${address}?${query}`);
       await page.waitForFunction(() => window.madad);
       await page.evaluate(() => document.fonts.ready);
@@ -120,6 +120,7 @@ async function runTest(test, engine, address, named = "") {
      * it last did. In Chromium it is the page's own memory, with every element and listener that is still held anywhere;
      * WebKit only has its process, so there the lowest of a few looks counts, and `before` says what it was without the clean-up.
      */
+    let own;
     const memoryOf = async (page) => {
       const client = clients.get(page);
       if (client) {
@@ -127,7 +128,8 @@ async function runTest(test, engine, address, named = "") {
         const { nodes, jsEventListeners: listeners } = await client.send("Memory.getDOMCounters");
         return { mb: (await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1_048_576, nodes, listeners };
       }
-      const own = webkitPages().filter((pid) => !others.includes(pid));
+      // Asked once: a WebKit of another program that starts later is not this page.
+      own ??= webkitPages().filter((pid) => !others.includes(pid));
       const before = processMb(own);
       let mb = before;
       for (let i = 0; i < 4; i++) {
@@ -193,7 +195,7 @@ if (options.mistakes) {
     const about = { test: `${test.number}`, name: `${test.name}. Mistake: ${mistake.what}`, problems: [], pictures: [] };
     await withPage(mistake, async (address) => {
       for (const engine of engines) {
-        if (test.not?.[engine]) continue;
+        if (test.not?.[engine] || (mistake.engine && mistake.engine !== engine)) continue;
         const good = sound.get(`${test.number} ${engine}`) ?? { result: "BROKEN", problems: ["it did not run"] };
         const found = await runTest(test, engine, address, `-mistake-${i + 1}`);
         say({ ...about, engine, ...verdict(good, found), pictures: found.pictures });

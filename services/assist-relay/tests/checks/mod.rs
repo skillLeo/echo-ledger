@@ -48,6 +48,11 @@ pub struct Model {
 }
 
 impl Model {
+    /// One that stands beside another model and is asked nothing.
+    fn nobody() -> Arc<Model> {
+        Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() })
+    }
+
     /// From now on it writes this.
     pub fn writes(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
         *self.writes.lock().unwrap() = Box::new(writes);
@@ -183,18 +188,31 @@ pub fn switches() -> Value {
 
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
+        World::knowing(knows, |kit| kit).await
+    }
+
+    /// The same with the cards of check 4, whether the product shows them or not.
+    pub async fn with_days_off(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
+        World::knowing(knows, Kit::with_days_off).await
+    }
+
+    async fn knowing(knows: impl Fn(&Value) -> Value + Send + Sync + 'static, kit: fn(Kit) -> Kit) -> World {
         let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
         let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
-        World::at(&model_at, model).await
+        World::at(&model_at, model, kit).await
     }
 
     /// The same with somebody else in the place of the model: this one is asked nothing.
     pub async fn asking(model_at: &str) -> World {
-        let model = Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
-        World::at(model_at, model).await
+        World::at(model_at, Model::nobody(), |kit| kit).await
     }
 
-    async fn at(model_at: &str, model: Arc<Model>) -> World {
+    /// [`World::asking`] with the cards of check 4, whether the product shows them or not.
+    pub async fn asking_with_days_off(model_at: &str) -> World {
+        World::at(model_at, Model::nobody(), Kit::with_days_off).await
+    }
+
+    async fn at(model_at: &str, model: Arc<Model>, kit: fn(Kit) -> Kit) -> World {
         let files = Arc::new(Files::default());
         let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
         let mut config = RelayConfig::built_in();
@@ -202,7 +220,7 @@ impl World {
         config.calls.keys = vec![signer().public()];
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
-        let kit = Arc::new(Kit::at(model_at, config.clone(), bills.clone()));
+        let kit = Arc::new(kit(Kit::at(model_at, config.clone(), bills.clone())));
         kit.take_key(Some(Secret::new(KEY)));
         kit.take_rows(&serde_json::from_value(switches()).expect("rows"));
         let calls = Calls::with_checks(config.clone(), "echoledger", engine.clone(), kit.clone());
@@ -252,7 +270,10 @@ impl World {
             Some(file_id) if self.tells_the_file(claims, file_id) => file_is_there(&mut app, file_id).await,
             _ => app.stay(A_MOMENT).await,
         };
-        assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
+        // And the names of this file, never of another one (`names_of_the_file.rs`).
+        let is_its_names = |message: &Value| message["type"] == "names" && message["file_id"].as_str() == claims.file_id.as_deref();
+        assert!(came.iter().all(|message| message["of"] == "agreed" || is_its_names(message)), "{came:?}");
+        assert!(came.iter().filter(|message| message["type"] == "names").count() <= 1, "told once: {came:?}");
         app
     }
 

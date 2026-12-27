@@ -50,6 +50,8 @@ pub(crate) struct Promise {
     named: TopicWords,
     /// The same names word by word: "I will pay for the logo" is "Logo payment".
     in_parts: Vec<InParts>,
+    /// "New photos": then "the new photos" are these, and no other ones.
+    is_new: bool,
 }
 
 /// The words of a name that say what it is about, each with its other forms, and how many they are.
@@ -79,9 +81,19 @@ impl InParts {
         (count > 0).then_some(InParts { words, count })
     }
 
+    /// Where words of it stand, and which one each is. A word that says something else in Arabic is none there.
+    fn all(&self, seen: &Seen) -> Vec<(Range<usize>, usize)> {
+        let mut found = self.words.of(seen.lang).find(&seen.words);
+        if seen.lang == "ar" {
+            let others = &NameWords::of("ar").not_in_arabic;
+            found.retain(|(at, _)| at.len() > 1 || !others.contains(&seen.words[at.start].word));
+        }
+        found
+    }
+
     /// All of them close together in one sentence, in any order.
     fn find(&self, seen: &Seen) -> Option<Range<usize>> {
-        let found = self.words.of(seen.lang).find(&seen.words);
+        let found = self.all(seen);
         found.iter().find_map(|(first, _)| {
             let sentence = seen.sentence_of(first.start)?.words.end;
             let end = sentence.min(first.start + self.count + WORDS_BESIDE);
@@ -118,6 +130,8 @@ struct NameWords {
     links: HashSet<String>,
     /// Words for one thing, folded to compare with and as they are written.
     families: Vec<(HashSet<String>, Vec<String>)>,
+    /// Those that are another word in Arabic: رقم is an amount in Urdu and a number in Arabic.
+    not_in_arabic: HashSet<String>,
 }
 
 impl NameWords {
@@ -127,7 +141,7 @@ impl NameWords {
             WRITINGS.map(|lang| {
                 let fold = |text: &String| tokens(text, lang).into_iter().map(|token| token.word).collect::<Vec<_>>().join(" ");
                 let family = |words: &Value| (strings(words).iter().map(fold).collect(), strings(words));
-                NameWords { small: strings(&table()["small"]).iter().map(fold).collect(), links: strings(&table()["links"][lang]).iter().map(fold).collect(), families: pack::list(&table()["families"]).map(family).collect() }
+                NameWords { small: strings(&table()["small"]).iter().map(fold).collect(), links: strings(&table()["links"][lang]).iter().map(fold).collect(), not_in_arabic: strings(&table()["families_not_in"]["ar"]).iter().map(fold).collect(), families: pack::list(&table()["families"]).map(family).collect() }
             })
         });
         &all[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
@@ -169,6 +183,7 @@ impl Promise {
             proof: pack::proofs(&entry["proof"])?,
             named,
             in_parts: as_written.iter().filter_map(|(lang, name)| InParts::new(name, lang)).collect(),
+            is_new: as_written.iter().any(|(lang, name)| phrases_of(lang).find(&tokens(name, lang)).iter().any(|(_, word)| *word == Word::Another)),
         })
     }
 
@@ -258,7 +273,12 @@ enum Word {
     News,
     Lacks,
     Promised,
+    Told,
     Wants,
+    Requests,
+    WillYou,
+    Ourselves,
+    Again,
     Late,
     Gets,
     Comes,
@@ -270,7 +290,7 @@ enum Word {
 }
 
 impl Word {
-    const ALL: [(&'static str, Word); 17] = [
+    const ALL: [(&'static str, Word); 22] = [
         ("kept", Word::Kept),
         ("perhaps_kept", Word::PerhapsKept),
         ("ahead", Word::Ahead),
@@ -279,7 +299,12 @@ impl Word {
         ("news", Word::News),
         ("lacks", Word::Lacks),
         ("promised", Word::Promised),
+        ("told", Word::Told),
         ("wants", Word::Wants),
+        ("requests", Word::Requests),
+        ("will_you", Word::WillYou),
+        ("ourselves", Word::Ourselves),
+        ("again", Word::Again),
         ("late", Word::Late),
         ("gets", Word::Gets),
         ("comes", Word::Comes),
@@ -324,9 +349,22 @@ fn phrases() -> &'static [Phrases<Word>; 4] {
     })
 }
 
-/// Every word of the table in the line.
+fn phrases_of(lang: &str) -> &'static Phrases<Word> {
+    &phrases()[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
+}
+
+/// Every word of the table in the line. What is done or came is also found with a "not" in its middle: "ادا نہیں ہوئی" is "ادا ہوئی"
+/// with its "not".
 fn all_words(seen: &Seen) -> Vec<(Range<usize>, Word)> {
-    phrases()[WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0)].find(&seen.words)
+    let phrases = phrases_of(seen.lang);
+    let mut found = phrases.find(&seen.words);
+    let (words, places) = seen.without_its_nots();
+    if words.len() < seen.words.len() {
+        let is_split = |at: &Range<usize>| places[at.end - 1] + 1 - places[at.start] > at.len();
+        let is_done = |word: Word| matches!(word, Word::Does | Word::Gets | Word::Comes | Word::Kept | Word::PerhapsKept);
+        found.extend(phrases.find(&words).into_iter().filter(|(at, word)| is_done(*word) && is_split(at)).map(|(at, word)| (places[at.start]..places[at.end - 1] + 1, word)));
+    }
+    found
 }
 
 /// Where words of this kind stand. Of two phrases that say whether it was kept, one inside the other, the longer one counts:
@@ -352,7 +390,10 @@ enum Kept {
 fn kept(seen: &Seen) -> Kept {
     let is_question = seen.answer().is_some_and(|answer| answer.act == Act::Question);
     let ahead = find(seen, Word::Ahead);
-    let is_over = |at: &Range<usize>| !is_taken_back(seen, at);
+    // "When can we expect it to be paid?": nothing is paid yet.
+    let comes = find(seen, Word::Comes);
+    let is_to_come = |at: &Range<usize>| comes.iter().any(|word| word.start < at.start && at.end <= word.end);
+    let is_over = |at: &Range<usize>| !is_taken_back(seen, at) && !is_to_come(at);
     let is_sure = |at: &Range<usize>| {
         let clause = seen.clause(at);
         !seen.is_asked(at, is_question) && !ahead.iter().any(|word| clause.start <= word.start && word.end <= clause.end)
@@ -390,12 +431,19 @@ struct Marks<'a> {
     found: Vec<(Range<usize>, Word)>,
     /// The words of its own names.
     own: Vec<Range<usize>>,
+    /// Whether its name says "new" itself.
+    is_new: bool,
 }
 
 impl<'a> Marks<'a> {
     fn new(promise: &Promise, seen: &'a Seen) -> Self {
-        let parts = promise.in_parts.iter().flat_map(|name| name.words.of(seen.lang).find(&seen.words));
-        Marks { seen, found: all_words(seen), own: parts.map(|(at, _)| at).collect() }
+        let parts = promise.in_parts.iter().flat_map(|name| name.all(seen));
+        Marks { seen, found: all_words(seen), own: parts.map(|(at, _)| at).collect(), is_new: promise.is_new }
+    }
+
+    /// The same words around something that nobody promised.
+    fn around(name: &Range<usize>, seen: &'a Seen) -> Self {
+        Marks { seen, found: all_words(seen), own: vec![name.clone()], is_new: false }
     }
 
     fn of(&self, word: Word) -> impl Iterator<Item = &Range<usize>> {
@@ -489,7 +537,7 @@ impl<'a> Beside<'a> {
         let is_in_it = |word: usize| is_link(word) || (lang == "en" && matches!(words[word].word.as_str(), "on" | "in"));
         let is_a_part = (clause.start..name.start).rev().find(|word| is_in_it(*word) || !is_small(word)).filter(|word| is_in_it(*word));
         let is_a_part = is_a_part.is_some_and(|link| (clause.start..link).rev().find(|word| !is_small(word)).is_some_and(|word| !is_open(word)));
-        !self.marks.of(Word::Another).any(is_another) && !is_a_part && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
+        !self.marks.of(Word::Another).filter(|at| !(self.marks.is_new && is_small(&at.start))).any(is_another) && !is_a_part && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
     }
 
     /// A word that may stand beside the name without making another thing of it.
@@ -505,7 +553,7 @@ impl<'a> Beside<'a> {
     }
 
     fn says_it_is_open(&self, word: usize) -> bool {
-        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Wants | Word::Late | Word::PerhapsKept | Word::Kept);
+        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Told | Word::Wants | Word::Requests | Word::WillYou | Word::Late | Word::PerhapsKept | Word::Kept);
         self.marks.found.iter().any(|(at, is)| is_so(*is) && at.contains(&word)) || self.marks.seen.every_not().any(|not| not.contains(&word))
     }
 
@@ -541,18 +589,72 @@ impl<'a> Beside<'a> {
             let done = [Word::Does, Word::Gets, Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.of(word));
             let when = self.marks.of(Word::Asks).any(|at| self.is_beside(at) && !self.asks_from_where(at)) && (is_english || self.marks.are_known(self.name.end..self.clause.end, true) || self.says_it_comes());
             let whether = done.into_iter().any(from_the_start).then_some(Open::Whether);
-            return (when || any(Word::News)).then_some(Open::Asked).or(whether);
+            return (when || any(Word::News) || self.is_requested(true, from_the_start)).then_some(Open::Asked).or(whether);
         }
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
         let came_not = [Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.with_a_not(word)).any(|at| self.is_beside(&at));
-        if has_not || came_not || any(Word::Promised) {
+        if has_not || came_not || any(Word::Promised) || (self.is_told() && self.is_still_open()) {
             return Some(Open::Missing);
         }
         // "I want the photos in a bigger size": he has them.
         let is_all = self.marks.are_known(self.name.end..self.clause.end, true);
         let wants = self.is_whole && is_all && self.marks.of(Word::Wants).any(|at| if is_english { self.is_before(at) } else { self.is_beside(at) });
-        any(Word::Lacks).then_some(Open::Waited).or_else(|| (wants || any(Word::Late)).then_some(Open::Said))
+        let asks_for_it = self.is_whole && is_all && self.is_requested(false, |at| self.is_beside(at));
+        // "The payment is not unpaid", "the report is still open here".
+        let is_here = |at: &Range<usize>| self.marks.seen.words.get(at.end).is_some_and(|next| next.word == "here");
+        let lacks = self.marks.of(Word::Lacks).any(|at| self.is_beside(at) && !self.is_denied(at) && !is_here(at));
+        lacks.then_some(Open::Waited).or_else(|| asks_for_it.then_some(Open::Asked)).or_else(|| (wants || any(Word::Late)).then_some(Open::Said))
+    }
+
+    /// "App ka test version": its own words and nothing between them.
+    fn is_in_one_piece(&self) -> bool {
+        let small = &NameWords::of(self.marks.seen.lang).small;
+        self.name.clone().all(|word| self.marks.own.iter().any(|at| at.contains(&word)) || small.contains(&self.marks.seen.words[word].word))
+    }
+
+    /// "Could you send the list?", "can we get the list?", "list bhej dein": who asks for it has not got it. "Did you send it?" may
+    /// have it, "can you see it?" has it, and "send it again" had it. `is_its`: the word for what is done belongs to the name.
+    /// With a "not" it is no request, and neither is what they will do themselves: "hum photos bhejenge", "photos denge".
+    fn is_requested(&self, is_asked: bool, is_its: impl Fn(&Range<usize>) -> bool) -> bool {
+        let (seen, is_urdu) = (self.marks.seen, self.marks.seen.lang.starts_with("ur"));
+        let is_here = |at: &&Range<usize>| self.clause.start <= at.start && at.end <= self.clause.end;
+        if self.marks.of(Word::Ourselves).any(|at| is_here(&at)) || seen.every_not().any(|not| self.clause.start <= not.start && not.end <= self.clause.end) {
+            return false;
+        }
+        // "Send us the list" is an order, "did you send us the list?" is none. In Urdu the order stands at the end.
+        let is_no_order = |at: &&Range<usize>| !is_urdu && !seen.begins_a_part(at.start) && self.marks.of(Word::Wants).any(|order| order.start == at.start);
+        let is_done = self.marks.of(Word::Does).chain(self.marks.of(Word::Wants)).any(&is_its);
+        // In Urdu one word can ask and say what for: "bhejein". "Please" alone says nothing.
+        let says_it = |request: &Range<usize>| is_urdu && is_its(request) && !self.marks.of(Word::Between).any(|at| at == request);
+        let gets_it = |request: &Range<usize>| self.marks.of(Word::Gets).any(|at| request.start < at.start && at.end <= request.end && is_its(at));
+        let will_you = self.marks.of(Word::WillYou).filter(|_| is_asked);
+        // "بھیج دیں" is an order, "بھیج دیں گے" only a request when it is asked.
+        let is_will = |request: &Range<usize>| self.marks.of(Word::WillYou).any(|will| will.start <= request.start && request.end < will.end);
+        self.marks.of(Word::Requests).filter(|at| !is_will(at)).chain(will_you).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+    }
+
+    /// "You said we'd have the photos", but not "you said we'd have to pay for the photos".
+    fn is_told(&self) -> bool {
+        self.marks.of(Word::Told).any(|at| self.is_beside(at) && self.marks.seen.words.get(at.end).is_none_or(|next| next.word != "to"))
+    }
+
+    /// "You said we'd have the photos by now, and we do": what follows says that it came, or nobody knows what. Only the end of the
+    /// line, or a word that it is missing, leaves it open.
+    fn is_still_open(&self) -> bool {
+        let seen = self.marks.seen;
+        let is_behind = |at: &Range<usize>| self.name.end <= at.start;
+        let is_missing = [Word::Asks, Word::Lacks, Word::Late, Word::Wants].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind) || seen.every_not().any(is_behind);
+        // In English the verb stands before the name: another one behind it is what came of it.
+        let goes_on = seen.words[self.name.end..].iter().any(|word| word.word == "and");
+        let came = seen.lang == "en" && (goes_on || [Word::Does, Word::Gets, Word::Comes, Word::Kept].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind));
+        is_missing || (self.clause.end == seen.words.len() && !came)
+    }
+
+    /// A "not" close to these words, and none of their own: "isn't unpaid", but not "ما زالت مفتوحة".
+    fn is_denied(&self, at: &Range<usize>) -> bool {
+        let is_near = |not: &Range<usize>| if not.end <= at.start { at.start - not.end <= WORDS_BETWEEN } else { not.start >= at.end && not.start - at.end <= WORDS_BETWEEN };
+        self.marks.seen.every_not().any(|not| self.clause.start <= not.start && not.end <= self.clause.end && is_near(not))
     }
 
     /// Behind the name nothing but that it comes: "photos kab bhejenge aap?"
@@ -572,6 +674,13 @@ impl<'a> Beside<'a> {
         let is_late = self.marks.of(Word::Late).any(|at| self.is_beside(at));
         (is_late || (is_promised && self.will_come(false))).then_some(Open::Said)
     }
+}
+
+/// "Can you send us the source code?": they ask to get what stands at `name`, and nothing else is spoken of with it.
+pub(crate) fn is_asked_for(seen: &Seen, name: &Range<usize>, is_question: bool) -> bool {
+    let beside = Beside { marks: Marks::around(name, seen), name: name.clone(), clause: seen.clause(name), is_whole: true };
+    let is_all = (name.end..beside.clause.end).all(|word| beside.is_open(word));
+    is_all && beside.is_itself() && beside.is_requested(seen.is_asked(name, is_question), |at| beside.is_beside(at))
 }
 
 // ---- the check
@@ -694,9 +803,10 @@ fn finding(promise: &Promise, case: &Case, places: &Places) -> Result<Finding, O
         true if is_asked => None,
         true => beside.is_put_off(matches!(answer.act, Act::Promise | Act::Accept) && !seen.holds(List::Maybe)),
     };
-    // A question asks whether it was done: "did you send the photos?"
+    // A question asks whether it was done: "did you send the photos?" Of our own user it says so only with the whole name.
+    let is_named = beside.is_whole || (seen.line.side == Side::Them && beside.is_in_one_piece());
     let may_sound_done = match open {
-        Some(Open::Asked | Open::Whether) if beside.is_whole && find(seen, Word::Happened).is_empty() => Kept::Yes,
+        Some(Open::Asked | Open::Whether) if is_named && find(seen, Word::Happened).is_empty() => Kept::Yes,
         Some(Open::Missing) => Kept::Past,
         _ => Kept::No,
     };

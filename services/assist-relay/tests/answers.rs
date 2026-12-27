@@ -159,6 +159,11 @@ async fn world() -> (Relay, Arc<Company>) {
 
 /// `cents`: what the server allows for the web in one call, and `timeout_ms` for one question.
 async fn world_with(timeout_ms: u32, cents: u32) -> (Relay, Arc<Company>) {
+    world_of(timeout_ms, cents, Some(true)).await
+}
+
+/// `has_web`: whether the relay answers from the web at all; `None`: as the product does today.
+async fn world_of(timeout_ms: u32, cents: u32, has_web: Option<bool>) -> (Relay, Arc<Company>) {
     let to = Arc::new(Company::default());
     let router = axum::Router::new()
         .route("/v1/messages", post(company))
@@ -170,7 +175,11 @@ async fn world_with(timeout_ms: u32, cents: u32) -> (Relay, Arc<Company>) {
     let relay = relay_made(
         |_| {},
         |config, ears| {
-            let kit = Arc::new(Kit::at(&base, config.clone(), to.clone()));
+            let kit = Kit::at(&base, config.clone(), to.clone());
+            let kit = Arc::new(match has_web {
+                Some(has_web) => kit.with_web(has_web),
+                None => kit,
+            });
             kit.take_key(Some(Secret::new("made-up-key")));
             let row = |model: &str, cents: u32| json!({"models": [model], "timeout_ms": timeout_ms, "most_asks": 100, "most_cents": cents});
             let rows = json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
@@ -468,6 +477,27 @@ async fn without_the_right_nothing_is_looked_up_and_without_checks_nothing_is_sa
     assert_eq!(company.searches(), 0);
 }
 
+/// Switched off for everybody, as it is in the product today: also with the right and the money nobody is asked, nothing is paid,
+/// and the file still answers.
+#[tokio::test]
+async fn with_the_web_switched_off_madad_is_not_sure_and_nothing_leaves() {
+    for has_web in [Some(false), None] {
+        let (relay, company) = world_of(6_000, 90, has_web).await;
+        let mut app = in_call(&relay, RIGHTS).await;
+        all_of(
+            &mut app,
+            &[
+                ("What is the VAT in Saudi Arabia?", NOT_SURE, &[]),
+                ("What is the minimum wage in Pakistan?", NOT_SURE, &[]),
+                ("What did we agree for the website?", "5,000", FILE),
+            ],
+        )
+        .await;
+        assert_eq!(company.searches(), 0, "{has_web:?}");
+        assert!(company.lines.lock().unwrap().iter().all(|line| line.kind != "answer"), "{has_web:?}");
+    }
+}
+
 /// The file of another person opens: what the first one said goes from the screen, and a new question knows nothing of it.
 #[tokio::test]
 async fn with_another_file_the_answers_of_the_first_one_go() {
@@ -494,8 +524,9 @@ async fn with_another_file_the_answers_of_the_first_one_go() {
 #[tokio::test]
 async fn a_late_search_and_one_that_was_stopped_leave_money_for_the_next() {
     let (relay, company) = world_with(1_000, 45).await;
+    // Of 75 cents 45 are for answers: the rest is kept for the checks.
     let ticket = CallClaims {
-        cents: Some(50),
+        cents: Some(75),
         ..claims(RIGHTS, CALL, "user-1")
     };
     let mut app = began(&relay, ticket).await;

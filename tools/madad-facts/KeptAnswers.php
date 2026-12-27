@@ -16,7 +16,7 @@ use Psr\Http\Message\ResponseInterface;
 final class NoMoreQuestions extends RuntimeException {}
 
 /**
- * The line between the product's own ClaudeFactModel and the company, for measuring: every answer is kept as it came, byte by
+ * The line between the product's own ClaudeFactModel (and whatever else of it asks Claude) and the company, for measuring: every answer is kept as it came, byte by
  * byte, and the same question gets the kept one. So a question is paid once, whatever is read with it later.
  *
  * What a question can cost at most is written down before it goes out, and counts until its answer is there. When the next one
@@ -32,6 +32,9 @@ final class KeptAnswers
     private const SECONDS = 290;
 
     private const TRIES = 6;
+
+    /** The most tokens of a picture; the product counts 3,136 for one (PageQuestion). */
+    private const PICTURE = 4800;
 
     /** The call that is read now, for the name of its file. */
     public string $call = '';
@@ -87,6 +90,12 @@ final class KeptAnswers
         return $why === 'busy' && $this->why === null && $this->file !== '' && self::read($this->file)['whole'];
     }
 
+    /** How long the answer to the last question took, in seconds. */
+    public function seconds(): float
+    {
+        return (float) self::read($this->file)['seconds'];
+    }
+
     /** What stands in the folder: how many questions, how many without a whole answer, and US$. */
     public function sum(): array
     {
@@ -109,16 +118,18 @@ final class KeptAnswers
             $this->why = $kept['whole'] ? null : 'its answer never came whole';
 
             // An answer that was cut off on the way is played as it was: the product takes nothing from it either.
-            return Create::promiseFor(new Response(200, ['Content-Type' => 'text/event-stream'], $kept['answer']));
+            return self::reply($question, $kept['answer']);
         }
         $this->why = 'not asked yet';
         if ($this->key === null || $this->stopped !== null) {
             throw new NoMoreQuestions($this->stopped ?? 'There is no key.');
         }
         $body = (string) json_encode([...$question, 'max_tokens' => $room], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        [$in, $out] = ClaudeClientAi::price($question['model'], intdiv(strlen($body), 3));
-        // Rather too many tokens: a third of the letters, and what the company adds to a question with a fixed form.
-        $worst = ((strlen($body) / 3 + 500) * $in + $room * $out) / 1e6;
+        // Rather too many tokens: half of the bytes (a third was too few for 4 of 11 papers), and what the company adds to a question with a
+        // fixed form. A picture is no letters.
+        $most = (int) (strlen(preg_replace('/"data":"[^"]++"/', '', $body, count: $pictures) ?? $body) / 2) + $pictures * self::PICTURE + 500;
+        [$in, $out] = ClaudeClientAi::price($question['model'], $most);
+        $worst = ($most * $in + $room * $out) / 1e6;
         $before = $kept['usd'] ?? 0.0;
         $spent = $this->sum()['usd'];
         $spent + $worst <= $this->most || throw $this->stop(sprintf('The highest cost is near: US$%.4f of %.2f are spent, and the next question can cost %.4f.', $spent, $this->most, $worst));
@@ -138,14 +149,26 @@ final class KeptAnswers
             $request = str_contains(implode('', $values), self::NO_KEY) ? $request->withHeader($header, str_replace(self::NO_KEY, $this->key, $values)) : $request;
         }
         $at = microtime(true);
-        $answer = $this->answer($request, $undo, $at);
+        $answer = $this->answer($request, $undo, $at, self::isStream($question));
         $usage = self::usage($answer);
-        $whole = str_contains($answer, 'event: message_stop');
+        $whole = self::isStream($question) ? str_contains($answer, 'event: message_stop') : isset(json_decode($answer, true)['stop_reason']);
         // What was read and written stands in the answer itself. Of one that is not whole nobody knows it.
         $save(['whole' => $whole, 'answer' => $answer, ...$usage, 'seconds' => round(microtime(true) - $at, 1), ...($whole ? ['usd' => ($usage['in'] * $in + $usage['out'] * $out) / 1e6] : [])]);
         $this->why = $whole ? null : 'its answer never came whole';
 
-        return Create::promiseFor(new Response(200, ['Content-Type' => 'text/event-stream'], $answer));
+        return self::reply($question, $answer);
+    }
+
+    /** Whether the answer comes word by word, or all of it at the end. @param  array<string, mixed>  $question */
+    private static function isStream(array $question): bool
+    {
+        return ($question['stream'] ?? false) === true;
+    }
+
+    /** @param  array<string, mixed>  $question */
+    private static function reply(array $question, string $answer): PromiseInterface
+    {
+        return Create::promiseFor(new Response(200, ['Content-Type' => self::isStream($question) ? 'text/event-stream' : 'application/json'], $answer));
     }
 
     /** After this no question goes out in this run. */
@@ -155,12 +178,14 @@ final class KeptAnswers
     }
 
     /** What the company sends, to the end or as far as it came. An answer that says no costs nothing. */
-    private function answer(RequestInterface $request, Closure $undo, float &$at): string
+    private function answer(RequestInterface $request, Closure $undo, float &$at, bool $isStream): string
     {
+        // Of an answer that comes all at once the line is silent until it is there.
+        $silent = $isStream ? ['read_timeout' => 60] : ['timeout' => self::SECONDS, 'read_timeout' => self::SECONDS];
         for ($try = 1; ; $try++) {
             $at = microtime(true);
             try {
-                $reply = ($this->send)($request, ['stream' => true, 'http_errors' => false, 'allow_redirects' => false, 'connect_timeout' => 10, 'read_timeout' => 60]);
+                $reply = ($this->send)($request, ['stream' => true, 'http_errors' => false, 'allow_redirects' => false, 'connect_timeout' => 10, ...$silent]);
             } catch (ConnectException) {
                 // It never left (with `stream` Guzzle says this only then). The text of the error can hold the request, and that one holds the key.
                 $undo();
@@ -205,7 +230,7 @@ final class KeptAnswers
     {
         [$in, $out] = [0, 0];
         preg_match_all('/^data: (.+)$/m', $answer, $events);
-        foreach ($events[1] as $event) {
+        foreach ($events[1] === [] ? [$answer] : $events[1] as $event) {
             $event = json_decode($event, true);
             $usage = $event['message']['usage'] ?? $event['usage'] ?? [];
             $in = max($in, ($usage['input_tokens'] ?? 0) + ($usage['cache_read_input_tokens'] ?? 0) + ($usage['cache_creation_input_tokens'] ?? 0));

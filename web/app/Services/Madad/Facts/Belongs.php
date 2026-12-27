@@ -18,6 +18,9 @@ final class Belongs
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
+    /** The same with "the", as the number reader writes them. */
+    private const WITH_THE = ['الساعه' => 'hour', 'الاسبوع' => 'week', 'الشهر' => 'month', 'السنه' => 'year'];
+
     /** The lists of these words. */
     public const HOW_OFTEN = ['per_month', 'per_year', 'per_week', 'per_day', 'per_hour'];
 
@@ -31,7 +34,7 @@ final class Belongs
      * It belongs to the number right before it, whatever else is named; else to the only number in the same part of the
      * sentence.
      */
-    public static function per(Span $here, Fact $fact): string|Refusal|null
+    public static function per(Span $here, Fact $fact, string $kind = 'price'): string|Refusal|null
     {
         $line = $here->line;
         $clause = $here->clause();
@@ -47,10 +50,22 @@ final class Belongs
         }
         $all = [...$mine, ...$open];
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? self::perInFront($clause) : Refusal::Doubt;
+            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact) : null) ?? self::perInFront($clause) : Refusal::Doubt;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * «بتسعين ريال الساعة»: right behind the money and at the end of its part this is for each hour. With more behind it, it is when:
+     * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say nothing.
+     * Only behind a price: an instalment of a thousand «الشهر» may be the one of this month.
+     */
+    private static function perBehind(Span $here, Fact $fact): ?string
+    {
+        $behind = Text::tokens(mb_substr($here->line->text, $here->to, max(0, $here->sentence(PHP_INT_MAX)->to - $here->to), 'UTF-8'), $here->line->lang());
+
+        return $here->line->lang() === 'ar' && $fact->kind === 'amount' && count($behind) === 1 ? self::WITH_THE[$behind[0]->word] ?? null : null;
     }
 
     /**
@@ -308,6 +323,6 @@ final class Belongs
             return Refusal::Doubt;
         }
 
-        return new Value($value->kind, $value->value, $value->fact, $value->per ?? $pers[0] ?? null, $value->soft, $value->tax ?? $tax, $value->time, $value->check);
+        return new Value($value->kind, $value->value, $value->fact, $value->per ?? $pers[0] ?? null, $value->soft, $value->tax ?? $tax, $value->time, $value->check, $value->half);
     }
 }

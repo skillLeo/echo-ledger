@@ -11,8 +11,11 @@ export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The apps that still run: a test that breaks leaves none behind for the next one ({@link endAll}). */
 const running = new Set();
 
-/** `limit`: a test that keeps the window open, or the computer busy, needs longer than the app's own one. */
-export function smoke(program, more = [], limit = 180_000) {
+/**
+ * `limit`: a test that keeps the window open, or the computer busy, needs longer than the app's own one. `quiet`: how the window
+ * stands is heard and not printed, three hours of it are ten thousand lines.
+ */
+export function smoke(program, more = [], limit = 180_000, { quiet = false } = {}) {
   const child = spawn(program, ["--smoke-test", "--call-window", ...more], { stdio: ["ignore", "pipe", "pipe"] });
   running.add(child);
   const lines = [];
@@ -24,7 +27,7 @@ export function smoke(program, more = [], limit = 180_000) {
       rest = parts.pop();
       for (const text of parts.filter(Boolean)) {
         lines.push({ at: now(), text });
-        console.log(`  ${text}`);
+        if (!quiet || !/\bstands \{/.test(text)) console.log(`  ${text}`);
       }
       waiting.forEach((look) => look());
     });

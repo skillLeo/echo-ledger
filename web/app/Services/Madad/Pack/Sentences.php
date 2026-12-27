@@ -13,6 +13,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallRights;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Spending;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use Illuminate\Support\Facades\Cache;
@@ -49,7 +50,7 @@ final readonly class Sentences
     /** Somebody who answers three questions of the page one after the other changes the facts three times. */
     private const SETTLES = 20;
 
-    public function __construct(private SentenceWriter $writer, private AiSteps $steps, private ClientWorkspace $workspace, private CallRights $rights) {}
+    public function __construct(private SentenceWriter $writer, private AiSteps $steps, private ClientWorkspace $workspace, private CallRights $rights, private Spending $spending) {}
 
     /**
      * What the page of [$file] says about its sentences. Has them written when they are missing and may be asked for: it
@@ -110,9 +111,9 @@ final readonly class Sentences
         }
         $kept = [];
         try {
-            $answer = $this->workspace->spend(
-                ['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], self::PURPOSE,
-                SentenceWriter::worst($points, $may['model']), fn (): array => $this->writer->write($points, $may['model'], $may['timeout_ms']));
+            $payer = ['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null];
+            $worst = SentenceWriter::worst($points, $may['model']);
+            $answer = $this->workspace->spend($payer, self::PURPOSE, $worst, fn (): array => $this->writer->write($points, $may['model'], $may['timeout_ms']), may: fn () => $this->spending->check($payer, $worst));
             $kept = $this->check($known, $points)->right($answer['sentences']);
         } catch (Throwable $e) {
             if (! $e instanceof UnusableAnswer && ! PaidCall::lostOnTheWay($e)) {

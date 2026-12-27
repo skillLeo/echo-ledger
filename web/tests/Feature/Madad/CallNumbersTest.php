@@ -154,7 +154,7 @@ it('takes the booked money off what the person\'s next ticket may hold', functio
     $before = app(CallTicket::class)->left($this->device->user);
     sendNumbers(['call' => $this->call, 'part' => 1, 'rows' => [numbersRow(['cost_micro_usd' => 400_000]), numbersRow(['engine' => 'sada', 'job' => 'again', 'cost_micro_usd' => 100_000])]])->assertOk();
 
-    expect($before)->toBe(300)->and(app(CallTicket::class)->left($this->device->user))->toBe(250)
+    expect($before)->toBe(1000)->and(app(CallTicket::class)->left($this->device->user))->toBe(950)
         ->and(app(CallTicket::class)->left(Fx::device()->user))->toBe(300);
 });
 
@@ -197,7 +197,7 @@ it('books what a running call spent after its recording was erased for good', fu
     expect($booked->only(['user_id', 'workspace_id', 'device_id', 'capture_session_id', 'use_case', 'billable']))->toBe(['user_id' => $this->device->user_id,
         'workspace_id' => $this->device->workspace_id, 'device_id' => null, 'capture_session_id' => null, 'use_case' => CallTicket::USE_CASE, 'billable' => true])
         ->and((float) $booked->cost_usd)->toBe(0.25)
-        ->and($before)->toBe(300)->and(app(CallTicket::class)->left($this->device->user))->toBe(250)
+        ->and($before)->toBe(1000)->and(app(CallTicket::class)->left($this->device->user))->toBe(950)
         ->and(MadadNumber::query()->sole()->asked)->toBe(20);
 });
 

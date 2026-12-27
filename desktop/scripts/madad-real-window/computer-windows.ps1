@@ -3,7 +3,9 @@
 #   -Hold <process id>, -Let <id>    a program and all it started stand still, and go on
 #   -Microphone off|on               the virtual cable's microphone is pulled out, and plugged in again
 #   -KillPages <process id>          the processes that draw that program's pages are ended: {"pages": how many, "at": when, in ms}
-param([int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone, [int]$KillPages)
+#   -Memory <process id>             MB of that program alone, and of all it started (its pages): {"app": …, "page": …}
+#   -SayYes <process id>             "Everybody said yes" is pressed in its call window, as a person does: "pressed" or "not there"
+param([int]$SayYes, [int]$Memory, [int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone, [int]$KillPages)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "This changes the computer's sound and ends programs: it runs on a machine of GitHub's only." }
 Add-Type -TypeDefinition @'
@@ -40,6 +42,30 @@ function Family([int]$root) {
   $family
 }
 if ($Windows) { [Computer]::List($Windows) }
+if ($SayYes) {
+  # Nobody is on this call: it is a sound file that plays on a machine of GitHub's.
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $element = [System.Windows.Automation.AutomationElement]
+  $mine = New-Object System.Windows.Automation.PropertyCondition($element::ProcessIdProperty, $SayYes)
+  $button = New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+  $answer = 'not there'
+  # A page tells what stands in it only once somebody asked: the first look may find nothing.
+  for ($i = 0; $i -lt 10 -and $answer -ne 'pressed'; $i++) {
+    foreach ($window in $element::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $mine)) {
+      $yes = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -like '*Everybody said yes' } | Select-Object -First 1
+      if ($yes) { $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $answer = 'pressed'; break }
+    }
+    if ($answer -ne 'pressed') { Start-Sleep -Milliseconds 500 }
+  }
+  $answer
+}
+if ($Memory) {
+  $mb = @{}
+  foreach ($id in Family $Memory) { $mb[$id] = (Get-Process -Id $id -ErrorAction SilentlyContinue).PrivateMemorySize64 / 1MB }
+  $page = ($mb.GetEnumerator() | Where-Object { $_.Key -ne $Memory } | Measure-Object -Property Value -Sum).Sum
+  # Not "}}}": Windows PowerShell reads its first two as a brace that belongs to the number's format, and writes "F1}".
+  [string]::Format([cultureinfo]::InvariantCulture, '{{"app":{0:F1},"page":{1:F1} }}', $mb[$Memory], [double]$page)
+}
 if ($Hold) { foreach ($id in Family $Hold) { $null = [Computer]::NtSuspendProcess((Get-Process -Id $id).Handle) }; 'ok' }
 if ($Let) { foreach ($id in Family $Let) { $null = [Computer]::NtResumeProcess((Get-Process -Id $id).Handle) }; 'ok' }
 if ($Microphone) {

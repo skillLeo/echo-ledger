@@ -156,6 +156,8 @@ describe('what the engine is told', function (): void {
             ->and(array_column($answer->json('grants'), 'api_key'))->toBe(['STREAM-KEY-1', 'STREAM-KEY-2'])
             ->and(array_column($answer->json('grants'), 'protocol'))->toBe(['soniox_rt_header', 'soniox_rt_header'])
             ->and(array_column($answer->json('grants'), 'ws_url'))->toBe(array_fill(0, 2, 'wss://stt-rt.soniox.com/transcribe-websocket'))
+            // Shorter pieces than today's captions send: each word is there sooner.
+            ->and(array_column($answer->json('grants'), 'audio'))->toBe(array_fill(0, 2, ['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 20]))
             // Each side has its own language, and the other one's words to translate into.
             ->and($answer->json('grants.0.init_messages.0'))->toBe(ear1First(['ur', 'en'], true, 'ar'))
             ->and($answer->json('grants.1.init_messages.0'))->toBe(ear1First(['ar', 'en'], false, 'ur'))

@@ -384,7 +384,8 @@ right `stt:token`, and the flag `gt_captions` or `md_window`.
 `200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
 `"translate": "on"`, and `"names_cut": true` when the project has more names than an engine may be told (100): the likeliest
 were told. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
-header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
+header, and send `init_messages` as they are. The key is in none of them. `audio.frame_ms` is 20 here, shorter than at
+`POST /api/stt/token`: with pieces of that length each word is there sooner. A stream lasts at most 15 minutes
 (`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
 while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as all its streams have ended, also
 with 0 ms: until then they keep their places. No report while one of them still runs, as the first one frees both. After a
@@ -696,7 +697,10 @@ Right, Fix or Not important, from the page after a call, the page before one or 
   call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
   5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
   no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
-  readable, and is replaced.
+  readable, and is replaced. A promise keeps its `by`
+  only when the new words are a day or a number and nothing else. With any sentence it may be another promise, or somebody else's
+  ("The buyer sends the drawings", "I will get them from the client"), so it has no `by` from then on: nobody is said to have
+  promised it, and the day stays known.
 - `{"answer": "not_important"}`: it is in no list and no question any more.
 
 `200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
@@ -864,6 +868,8 @@ For the relay, once our user picked a file for a call that runs, and again after
 Body: `{"call": "<recording id>", "file_id": "<project id>"}`, both needed (else 422).
 
 - `200`: the call pack, as [MADAD_PACK.md](MADAD_PACK.md) says it. It holds the private rules, so it never leaves the relay.
+  `silent_rule` is `true` while the person has a rule that is not in it or that no code can compare: then nothing they type goes to a model.
+  A rule that is written or changed during a call counts from the next pack on, and the relay asks for that one with the next ticket.
 - `404` with nothing about why: the call is not there, is over or in Trash; the file is not there, or was not made by the
   person of the call in the workspace of the call; the flag is off for that person.
 
@@ -1483,6 +1489,13 @@ Such a rule only rewrites the text of later transcripts. While `md_people` is on
 | `"full"` | The person has 200 words. The rule is saved, nothing is pushed out | "“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong." |
 | `null` | It is no name for a list: no capital letter (except in a script without them), a number in digits or words, or longer than a word may be | "“Farah” is remembered for Khalid" |
 
+The newest correction counts for the older ones of that person too: after "Fara → Farah" and then "Farah → Farrah" both are
+written "Farrah", and "Farah" is no longer among the words. An older one that would change what the newest one writes goes
+as well. A correction that is taken back this way ("Farah → Fara") leaves
+one rule, the newest. `replacements` in the answer is the list as it is then. And while `md_people` is on, `learn` in
+`PATCH /api/transcripts/{id}` doesn't offer to turn one person of the project, or one of its words, into another: the line is
+changed, and no rule is made of it.
+
 While `md_people` is off, and for a rule without a `client_id`, the key is not there and nothing is put on a list. An app that
 doesn't know the key misses only the sentence of the full list. The words are in no log and no error.
 
@@ -1543,6 +1556,10 @@ Every answer is the whole state, so an app draws the screen from the last one:
 | 422 | `no_such_voice` | Not one of the two voices, or nobody asked for this call to be read |
 
 `App\Services\Madad\OldCalls` is behind these addresses and behind the part over a project's recordings on the website.
+
+Papers of a project that wait for a yes to their price are on the website only (`App\Services\Madad\OldPapers`): the same yes for the
+`usd` that was shown, and the same refusals, with 409 `price_changed` (it brings the new `price`) and 409 `not_enough_credits` (what is
+left of this month's AI credits is less than the papers cost; nothing was read and nothing was paid).
 
 ## MM-16
 
@@ -1737,3 +1754,53 @@ What the other person changes on a page after a call, and the files they add. Sa
   are sent again, the files in the list go along to the new press. One that was picked and not sent is erased after 48 hours.
   They go with the project, and into the owner's export.
 - Without a script the page has no button for files, and all the rest works.
+
+## AG-09
+
+The owner's side of a page after a call that is out: what the other side answered, and the owner's own answer. On the web, signed in,
+behind the switch `md_page`; without it, for somebody else's page and for a page that was never sent every address answers 404.
+
+| Address | What it does |
+|---|---|
+| `GET /madad/pages/{page}/answer` | The page as it stands: changes to answer, a no, waiting, agreed or ended. `?show=change`: the owner's own changes. `?lang=`: `en`, `ar`, `ur` |
+| `POST /madad/pages/{page}/answer` with `do` | One press (below). `303` when it was saved, `200` for a step that saves nothing, `422` when something is missing, `409` when the page changed meanwhile |
+| `GET /madad/pages/{page}/answer/files/{file}` | A file that came with an answer, always as a download |
+
+| `do` | What it does |
+|---|---|
+| `reply` | Answers every change: `a[<change>]` is `accept`, `keep` or `offer`, with `o[<change>][money\|percent\|date\|time]` for an offer; `note` for the other side, at most 500 letters |
+| `send_new` | Sends the page with the owner's own changes, `list`; also after a no while somebody else asks for changes |
+| `close`, `take_back` | Ends the page: nothing is agreed, its links stop |
+| `change`, `line:<n>`, `new`, `put:<n>`, `out:<n>`, `drop:<id>` | The next step of the owner's own changes. Saves nothing |
+
+- **Every press says what it was for**: `seen` is `Page::standing()`, the version and every answer to it. An answer that came or was taken
+  back meanwhile changes it, then nothing is saved and the page shows what is true now. `version` tells a press that came twice from
+  one that came too late: the second one is told that an answer was sent before it, and that only that one counts.
+- **"Both said yes" comes only from the state of the page**, never from a press or an address. All changes accepted exactly as asked, within
+  7 days, is agreed at once; anything else is the next version, and everybody says yes to that one.
+- **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ; it
+  names only the part of a line that it looked for, "50% was said at 9:31", and does not know what a number was about), and
+  their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
+  press: `sure` holds the keys of the rules they were shown (`CannotAnswer::$rules`), each for one line. One more that is broken asks again and names all of them;
+  a choice that breaks none asks nothing. A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
+  the fair answer as it is.
+- **The way to the call**: `ProjectFacts::callOfPage(page)`, for the owner's screen alone. Null when the page was made without a call, or when the call is
+  gone or in another project now: then nothing is said about a call.
+- **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does. It stands only over the version it was
+  sent with: over a later one it could say what is not true any more.
+- **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
+  It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
+  When somebody asked or took back while the owner was reading, the box is emptied: its text was about other wishes.
+  It follows what the owner chooses, until they change a word of it. `FairAnswer::follow` looks once more before it is saved: a text that
+  fits what was chosen is never touched; one that is made of these sentences alone is written again from the last choice, and what they took out stays
+  out; a text with words of their own is never changed, and when one of these sentences in it does not fit, it is not sent (`text_other`). Each offer says
+  the name of its line and only what is another one than on the page (never the old percent beside a new amount), and the script writes a day with
+  the words of `page_words.json`, so both sides know a sentence again.
+- **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
+  saved as plain text and read on lock screens. The email stays general.
+- **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
+  open or answered, and the whole page one press away. Each of their own wishes says what became of it: "As you asked" stands only where the
+  page now says exactly what they asked for (read from the page, never from the button the owner pressed), else "Not as you asked". Nobody reads
+  what somebody else asked for and did not get. `Page::said(n)` opens an earlier press for it, checked against its fingerprint. Whoever saw none reads all of it. Their name stands there already when they
+  gave it to an earlier version. An open question that has its answer now is "Your answer" only for who gave it, else "Answered now".
+- `drop` and `unpick` of AG-08 say why a change stays (`parts_more`, `price_needed`), and a question is known by the question marks of every script.

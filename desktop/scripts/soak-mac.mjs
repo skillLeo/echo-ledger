@@ -177,14 +177,24 @@ const recordings = () => (existsSync(recordingsDir) ? readdirSync(recordingsDir)
 const sent = () => (existsSync(uploadsLog) ? readFileSync(uploadsLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((u) => u.role === "primary");
 const pressShortcut = () => tryRun("osascript", ["-e", 'tell application "System Events" to key code 15 using {control down, option down, command down}']);
 
+/** How often the app said that a recording waits for everybody's yes: the call window came with its question (only where that window is on). */
+const waitsForYes = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("asks first whether everybody said yes").length - 1 : 0);
+const sayYes = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "say-yes-mac.js"), String(appPid)]).trim();
+
 /** Starts a recording as a person starts one: its folder, once its sound is being written, or null. */
 async function start() {
   const before = new Set(recordings());
+  const asked = waitsForYes();
+  let answered = false;
   for (const attempt of [1, 2]) {
     pressShortcut();
     for (let waited = 0; waited < 20000; waited += 250) {
       const fresh = recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
       if (fresh) return join(recordingsDir, fresh);
+      if (!answered && waited % 1000 === 0 && waitsForYes() > asked) {
+        answered = sayYes() === "pressed";
+        if (answered) say("The call window asked whether everybody said yes: pressed.");
+      }
       await sleep(250);
     }
     note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);

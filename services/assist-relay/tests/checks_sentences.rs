@@ -674,7 +674,8 @@ async fn a_ticket_without_the_right_has_cards_and_no_sentences() {
 /// The small week of a day off: the day our user takes has a sentence of its own, with the number of the tap.
 #[tokio::test]
 async fn another_day_on_the_card_has_its_own_sentence() {
-    let world = World::with(|_| total_of("none")).await;
+    // Check 4 is switched off for people; its sentence stays tested behind the switch.
+    let world = World::with_days_off(|_| total_of("none")).await;
     world.files.has(&checks::pack("p_james", 5_000));
     // It says the day that stands in the facts, and nothing else.
     world.sentences(|_| None);

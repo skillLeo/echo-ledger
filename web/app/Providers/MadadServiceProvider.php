@@ -18,6 +18,7 @@ use App\Http\Middleware\VerifyAssistRelay;
 use App\Models\CaptureSession;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientFile;
+use App\Models\RequestUpload;
 use App\Models\Transcript;
 use App\Services\Madad\Agreed\PageRows;
 use App\Services\Madad\AgreementNotices;
@@ -88,6 +89,7 @@ final class MadadServiceProvider extends ServiceProvider
         ClientFile::deleted(static fn (ClientFile $paper) => ReadPapers::gone($paper));
         // The last yes to a page after a call makes its PDF.
         ClientAgreementLink::updated(AgreedPapers::answered(...));
+        RequestUpload::saved(ReadPapers::sent(...));
         // Every night each page after a call is read whole: a press or a version that somebody changed in the database is told to the admins.
         $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => config('madad.open') !== true ? null
             : $schedule->call(static fn () => app(AgreementNotices::class)->broken(PageRows::broken()))->dailyAt('04:10')->name('madad-pages-are-whole')->withoutOverlapping(60));

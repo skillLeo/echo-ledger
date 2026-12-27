@@ -10,7 +10,7 @@ use crate::allowed::{Allowed, Part, Role, Val};
 use crate::input::{Lang, Names, Rule};
 use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
-use crate::rule::{Calendar, tells};
+use crate::rule::{Calendar, names_day, tells};
 use crate::table::{Known, Phrases, bare, cover, words};
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
@@ -223,7 +223,7 @@ fn long(c: &Ctx) -> Option<Reason> {
 }
 
 /// "deposits" and "deposited" are known when "deposit" is.
-fn known(word: &str) -> bool {
+pub(crate) fn known(word: &str) -> bool {
     let known = &words().known;
     let stem = |end: &str, add: &str| word.strip_suffix(end).filter(|w| w.len() > 2).is_some_and(|w| known.contains(&format!("{w}{add}")));
     known.contains(word) || [("s", ""), ("es", ""), ("ed", ""), ("d", ""), ("ing", ""), ("ing", "e"), ("ly", ""), ("er", ""), ("est", ""), ("ies", "y")].iter().any(|(end, add)| stem(end, add))
@@ -407,6 +407,10 @@ pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
         return true;
     }
     let allowed = Allowed::new(today);
+    // A day can be typed in more ways than anybody can list, so while a rule is about one, nothing that was typed leaves.
+    if rules.iter().any(|rule| rule.is_about_a_day(allowed.today)) {
+        return true;
+    }
     let cal = Calendar::new(&allowed);
     let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
     let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).collect();
@@ -446,6 +450,11 @@ fn spelled(text: &str) -> String {
         all.push(' ');
     }
     all
+}
+
+/// A day in the words of a rule, read as each language: "bees tareekh", the 20th.
+pub(crate) fn reads_a_day(text: &str) -> bool {
+    READERS.iter().flat_map(|(lang, _)| read(text, Some(lang))).filter_map(|f| What::read(&f)).any(|what| names_day(&what))
 }
 
 /// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.

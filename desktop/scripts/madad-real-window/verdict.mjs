@@ -42,6 +42,20 @@ export function app(run) {
   return failed(problem(run));
 }
 
+/**
+ * On a Mac the app's own test presses into its window once, and a press gives a window the keyboard, as it should: what is typed
+ * in that moment belongs there. The app says from when to when (smoke.rs); one longer than two seconds is no such moment.
+ */
+const PRESSED = /a press in the window had the keyboard from (\d+) to (\d+)$/;
+/** Every moment our window had the keyboard (smoke/keyboard.rs). It says where a lost number went, and never excuses one. */
+const HAD = /the call window had the keyboard at (\[.*\])$/;
+const went = (run, during, before) => {
+  const [spans] = run.lines.flatMap(({ text }) => { const [, all] = text.match(HAD) ?? []; return all ? [JSON.parse(all)] : []; });
+  if (!spans) return "";
+  const ours = during.filter(({ at }) => spans.some(([from, to]) => at >= from - 50 && before(at) <= to)).length;
+  return `; our window had the keyboard at ${ours} of them`;
+};
+
 /** Window test 13: somebody types in another program while the window opens. `typing` is what the typist wrote down. */
 export function typing(run, typing) {
   const wrong = app(run);
@@ -52,13 +66,18 @@ export function typing(run, typing) {
   const { missing, strange, inOrder } = arrived(typing.text, typing.times);
   // The app that starts may come to the front as any app does. That is before a call and not this test.
   const before = missing.filter(({ at }) => at < when.recording);
-  const during = missing.filter(({ at }) => at >= when.recording && at <= when.end);
+  const lostNow = missing.filter(({ at }) => at >= when.recording && at <= when.end);
+  const presses = run.lines.flatMap(({ text }) => { const [, from, to] = text.match(PRESSED) ?? []; return to && to - from <= 2_000 ? [[Number(from), Number(to)]] : []; });
+  // A number is typed between the one before it and its own time, and its space a moment later.
+  const oneBefore = (at) => typing.times.findLast((one) => one < at) ?? at;
+  const pressed = lostNow.filter(({ at }) => presses.some(([from, to]) => at >= from - 50 && oneBefore(at) <= to));
+  const during = lostNow.filter((one) => !pressed.includes(one));
   const starting = before.length ? `; ${before.length} went astray as the app itself started, before the recording` : "";
-  if (during.length) return failed(`${during.length} of ${inTime.length} numbers typed during the call are not in the other program, the first ${during[0].at - when.recording} ms after the recording started${starting}`);
-  if (!inOrder || strange.length > before.length + 1) return failed(`every number is there, but not as it was typed (${strange.length} strange pieces)`);
+  if (during.length) return failed(`${during.length} of ${inTime.length} numbers typed during the call are not in the other program, the first ${during[0].at - when.recording} ms after the recording started${went(run, during, oneBefore)}${starting}`);
+  if (!inOrder || strange.length > before.length + pressed.length + 1) return failed(`every number is there, but not as it was typed (${strange.length} strange pieces)`);
   const lost = (typing.lostFront ?? []).filter(({ at }) => at >= when.recording && at <= when.end);
   if (lost.length) return failed(`every number arrived, but the other program was not in front ${lost.length} times, the first time ${lost[0].at - when.recording} ms after the recording started (${lost[0].to})`);
-  return passed(`${inTime.length} numbers typed into another program while the window opened, closed and was killed: every one arrived${starting}`);
+  return passed(`${inTime.length} numbers typed into another program while the window opened, closed and was killed: every one arrived${pressed.length ? `, but ${pressed.length} in the moment the test itself pressed into our window` : ""}${starting}`);
 }
 
 /** Window test 14: the computer's clock jumps. `jumps` are the hours it was really off, read back each time. */
@@ -125,7 +144,13 @@ export function smaller(run, at) {
  * points as the window has), and from 3 s on nothing of it may stand outside: no line, no page to scroll sideways, and the end of
  * the newest line is always there. How it looks is judged by a person, from `picture`.
  */
-export function narrow(run, { letters, picture }) {
+/**
+ * The looks in which the newest line had no end in the window. One that came since the look before is still on its way: the next
+ * look, a second later, has to have it.
+ */
+const withoutNewest = (seen) => seen.filter((one, i) => one.page?.newest !== true && !(one.page && i > 0 && one.page.lines > (seen[i - 1].page?.lines ?? 0) && (seen[i + 1]?.page?.newest ?? true) === true));
+
+export function narrow(run, { letters, picture, lang = "en" }) {
   const { wrong, seen } = stood(run);
   if (wrong) return wrong;
   const settled = seen.filter((one) => one.page?.lines && one.at >= seen[0].at + 3_000);
@@ -133,17 +158,34 @@ export function narrow(run, { letters, picture }) {
   const width = ({ size: [wide], scale = 1 }) => wide / scale;
   const [screen] = settled.map(({ display: [, , wide], scale = 1 }) => wide / scale);
   if (screen > 1100) return unmeasured(`the screen was ${screen} wide, not 1024`);
+  // A build from before the window's own words could be chosen does not say in which language they are: it was English then.
+  const spoke = settled.find((one) => (one.page.lang || "en") !== lang);
+  if (spoke) return unmeasured(`the window's own words were not in "${lang}" (${spoke.page.lang || "it does not say"})`);
   const small = settled.find((one) => one.page.wide * letters / 100 > width(one) * 1.05);
   if (small) return unmeasured(`the letters were not ${letters}%: the page counts ${small.page.wide} points in a window ${width(small)} wide`);
+  const behind = withoutNewest(seen).filter((one) => settled.includes(one));
   const mistakes = [
     ["the window stood partly outside the screen", (one) => one.shows !== "window" || !one.visible || !isWhole(one)],
     ["the page could be moved sideways", (one) => one.page.beyond],
     ["a line was cut off at the side", (one) => one.page.cut !== 0],
-    ["the end of the newest line was not in the window", (one) => one.page.newest !== true]
+    ["the end of the newest line was not in the window", (one) => behind.includes(one)]
   ].map(([words, is]) => [words, settled.filter(is).length]).filter(([, times]) => times);
   const look = picture ? `; to look at: ${picture}` : "; no picture of it";
   if (mistakes.length) return failed(`${mistakes.map(([words, times]) => `${words} (${times} of ${settled.length} times)`).join(" · ")}${look}`);
   return passed(`letters at ${letters}% on a screen ${screen} wide: the window whole, no line cut off and the newest one there all ${settled.length} times${look}`);
+}
+
+/** What the app says of each step of `--changes` (src-tauri/src/smoke/changes.rs). */
+const CHANGED = { person: /ok: another person in the call: (.+)$/, second: /ok: a second call during the first: (.+)$/, killed: /ok: page process ended with (\d+ lines: every line was back once after \d+ ms.*)$/ };
+
+/** Window tests 8, 7 (our half) and 2 with every line, in one call: the app does them itself and says each one. */
+export function changes(run) {
+  const wrong = app(run);
+  if (wrong) return wrong;
+  const said = Object.entries(CHANGED).map(([step, words]) => [step, run.lines.map(({ text }) => text.match(words)?.[1]).find(Boolean)]);
+  const missing = said.filter(([, words]) => !words).map(([step]) => step);
+  if (missing.length) return unmeasured(`this build does not say what became of: ${missing.join(", ")} (--changes)`);
+  return passed(said.map(([, words]) => words).join(" · "));
 }
 
 /** Window test 12: every processor is kept busy. The app's own test runs with limits that are `slow` times as long. */
@@ -172,6 +214,57 @@ export function shared(run, pictures) {
   if (promise === "Shown") return inside.length ? passed(`the window says that others see it, and they do (${ways(inside)})`) : failed(`the window says that others see it, and nobody does (${ways(good)})`);
   if (inside.length) return failed(`the window says it is left out (${promise}), and it stands in the picture taken with ${ways(inside)}`);
   return passed(`the window says it is left out (${promise}), and it is in none of the pictures (${ways(good)})`);
+}
+
+/** "No freeze over 0.05 s" (40-QUALITY.md, section 5, test 10). */
+const FREEZE_MS = 50;
+/** What the app and its page may grow from minute 10 to the end: the bounds of the hour-long run (soak-mac.mjs, soak-windows.ps1). */
+const GROWS_MB = { app: 48, page: 96 };
+
+/** How much of a pause of the page (`[when it was due, ms late]`) is its own: what the machine stood still at the same time is not. */
+export function ownPart([at, ms], machine) {
+  const held = machine.map(([from, late]) => [Math.max(from - 30, at), Math.min(from + late + 30, at + ms)]).filter(([from, to]) => to > from).sort((a, b) => a[0] - b[0]);
+  let [own, last] = [ms, at];
+  for (const [from, to] of held) {
+    if (to <= last) continue;
+    own -= to - Math.max(from, last);
+    last = to;
+  }
+  return own;
+}
+
+/**
+ * Window test 10: the window stands for `minutes` with a line every two seconds. `memory` is one row a minute, `{ minute, app, page }`
+ * in MB. Flat: from minute 10 on (a third of a shorter run) neither grows by more than the hour-long run allows. A second in
+ * which nobody watched the page is never a calm one.
+ */
+export function long(run, memory, { minutes }) {
+  const { wrong, seen } = stood(run);
+  if (wrong) return wrong;
+  const watched = seen.filter((one) => Array.isArray(one.late) && Array.isArray(one.machine));
+  // The first look of a page only begins the watch.
+  if (seen.length < minutes * 60 * 0.9 || watched.length < seen.length * 0.98) return unmeasured(`the page was watched in ${watched.length} of ${minutes * 60} seconds`);
+  const said = seen.at(-1).said ?? 0;
+  if (said < minutes * 30 * 0.98) return unmeasured(`only ${said} lines were said in ${minutes} minutes`);
+  const start = Math.min(10, Math.floor(minutes / 3));
+  const settled = memory.filter(({ minute, app, page }) => minute >= start && app > 0 && page > 0);
+  if (settled.length < (minutes - start) * 0.9) return unmeasured(`the memory was read in ${settled.length} of ${minutes - start} minutes`);
+  const mistakes = [];
+  const gone = seen.filter((one) => one.shows !== "window" || !one.visible);
+  if (gone.length) mistakes.push(`the window was gone ${gone.length} of ${seen.length} times`);
+  if (seen.at(-1).pages !== seen[0].pages) mistakes.push(`its page was loaded ${seen.at(-1).pages - seen[0].pages} times more`);
+  const behind = withoutNewest(seen).filter((one) => seen.indexOf(one) >= 3);
+  if (behind.length) mistakes.push(`the newest line was not in the window ${behind.length} of ${seen.length - 3} times`);
+  const machine = seen.flatMap((one) => one.machine ?? []);
+  const late = watched.flatMap((one) => one.late);
+  const own = late.map((one) => [one[0], ownPart(one, machine)]).filter(([, ms]) => ms > FREEZE_MS).sort((a, b) => b[1] - a[1]);
+  if (own.length) mistakes.push(`${own.length} freezes over ${FREEZE_MS} ms: ${own.slice(0, 5).map(([at, ms]) => `${ms} ms at ${Math.floor(at / 60_000)}:${String(Math.floor(at / 1000) % 60).padStart(2, "0")}`).join(", ")}`);
+  const [first, last] = [settled[0], settled.at(-1)];
+  const grew = Object.entries(GROWS_MB).map(([what, most]) => ({ what, most, by: last[what] - first[what] }));
+  for (const { what, most, by } of grew) if (by >= most) mistakes.push(`the ${what} grew by ${by.toFixed(1)} MB from minute ${first.minute} to ${last.minute}, ${most} are allowed`);
+  const held = late.length - own.length;
+  const numbers = `${minutes} minutes, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${held ? `, ${held} more while the machine itself stood still` : ""}`;
+  return mistakes.length ? failed(`${mistakes.join(" · ")} (${numbers})`) : passed(numbers);
 }
 
 /** The call windows among the app's windows: they stay on top and are never smaller than this (`place.rs`, LEAST; the small bar is lower). */

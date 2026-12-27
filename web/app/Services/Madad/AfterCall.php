@@ -72,6 +72,8 @@ final readonly class AfterCall
             'value' => $fact['value'] === null ? null : Known::value($fact['value']),
             'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
+            // The hour said with a day, in the form of a time: the value itself is the day alone.
+            'time' => isset($fact['value']['time']) ? Known::value(['kind' => 'time', 'value' => $fact['value']['time'], 'unit' => $fact['value']['half'] ?? null])['value'] : null,
             'status' => $fact['status'],
             'yes_by' => $saidYes,
             'answer' => $fact['verdict'],

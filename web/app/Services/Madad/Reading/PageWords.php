@@ -44,8 +44,30 @@ class PageWords extends PageQuestion
      */
     public function of(string $pdf, array $pages, Closure $pay): array
     {
-        $words = array_fill_keys($pages, null);
-        $pictures = $this->pictures($pdf, $pages);
+        return $this->read(array_fill_keys($pages, null), $this->pictures($pdf, $pages), $pay);
+    }
+
+    /**
+     * The same for a photo of a paper, one page.
+     *
+     * @param  string  $picture  a JPEG as DocumentText::scaledPhoto() makes it: upright, and small enough for one picture
+     * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
+     *
+     * @throws NotRead|ApiError when nobody can be asked now
+     */
+    public function ofPhoto(string $picture, Closure $pay): ?string
+    {
+        return $this->read([1 => null], [1 => $picture], $pay)[1];
+    }
+
+    /**
+     * @param  array<int, string|null>  $words  null for each page that was asked for
+     * @param  array<int, string>  $pictures
+     * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
+     * @return array<int, string|null>
+     */
+    private function read(array $words, array $pictures, Closure $pay): array
+    {
         if ($pictures === []) {
             return $words;
         }

@@ -154,6 +154,13 @@ impl Checks {
         Self::default()
     }
 
+    /// The same with the cards of check 4, also while nobody else sees them: for its tests and its counts.
+    pub fn with_days_off() -> Self {
+        let mut checks = Self::default();
+        checks.days.shows_days_off = true;
+        checks
+    }
+
     // ---- the call and its file
 
     /// Every `call.state`, with its `at_ms`: `wall` is the time of day at that moment.
@@ -318,7 +325,7 @@ impl Checks {
 
     /// They only asked for the value of this card, and our user said yes to it.
     fn came_by_our_yes(&self, open: &Open) -> bool {
-        self.known.line(&open.line_id).is_some_and(|seen| quiet::is_asked_for(seen, &open.finding))
+        self.known.line(&open.line_id).is_some_and(|seen| quiet::is_asked_for(&self.known, seen, &open.finding))
     }
 
     /// Its place among the lines. `None`: there is nothing new in it.

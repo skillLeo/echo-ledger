@@ -124,6 +124,8 @@ pub struct SayPack {
     apart: Vec<Value>,
     names: Vec<Value>,
     rules: Arc<[Rule]>,
+    /// The person has a rule that is not among them, and the server says no more about it. Nothing that they type may leave then.
+    has_silent_rule: bool,
 }
 
 impl fmt::Debug for SayPack {
@@ -190,6 +192,8 @@ impl SayPack {
             apart: list(&pack["topics"]).filter(is_apart).map(topic_of).collect(),
             names: list(&pack["names"]).map(names_of).collect(),
             rules: rules(&pack),
+            // A pack from before this flag has none. Anything else than a clear no counts as a yes.
+            has_silent_rule: !matches!(pack["silent_rule"], Value::Null | Value::Bool(false)),
         }))
     }
 }
@@ -624,6 +628,7 @@ impl Facts {
             them: self.their_name(),
             file_id: self.file_id.clone(),
             rules: self.rules(),
+            has_silent_rule: self.pack.as_ref().is_some_and(|pack| pack.has_silent_rule),
             wish: None,
         }
     }
@@ -755,6 +760,7 @@ struct About {
     them: Option<Value>,
     file_id: Option<String>,
     rules: Arc<[Rule]>,
+    has_silent_rule: bool,
     /// Only of [`Form::Wish`].
     wish: Option<Wish>,
 }
@@ -805,9 +811,9 @@ impl About {
         self.check(&Sentence::new(Lang::En, "Thank you.")).err() == Some(madad_say::Reason::Private)
     }
 
-    /// What our user typed tells a rule or speaks of a limit. Then nothing of it leaves.
+    /// What our user typed tells a rule or speaks of a limit, or there is a rule that nobody here knows. Then nothing of it leaves.
     fn keeps_its_wish(&self) -> bool {
-        self.wish.as_ref().is_some_and(|wish| tells_a_rule(&wish.0, &self.today, &self.rules))
+        self.wish.as_ref().is_some_and(|wish| self.has_silent_rule || tells_a_rule(&wish.0, &self.today, &self.rules))
     }
 
     /// Its ready sentences, the best one first. Not checked yet.

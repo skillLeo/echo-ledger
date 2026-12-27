@@ -24,6 +24,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\PaidCall;
 use Closure;
 use DateTimeZone;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -93,10 +94,11 @@ final class CallReader
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
-            $claims = $claims->where($lines);
+            $prices = LostPrice::find($claims, $claims->where($lines), $lines, $part === 0 ? [] : self::pricesOf($door, $session->id, $transcript->id));
+            $claims = $prices->claims;
             // The gates see all it said about these lines, also about those of the part before or after: a price that is put
             // right behind the cut falls as in the middle of a call.
-            $passed = self::ofPart(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person)), array_slice($lines, $from, self::PART), $part === 0, $isLast);
+            $passed = self::ofPart($prices->asked(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person))), array_slice($lines, $from, self::PART), $part === 0, $isLast);
             $then = static function () use ($door, $file, $taken, $source, $isLast, $transcript): void {
                 // In the same transaction, when nobody can change the words any more. A line that was corrected since the call
                 // was taken is looked at by code, for nothing: this answer is paid, and it is not asked for again.
@@ -132,20 +134,28 @@ final class CallReader
         $lines = Lines::ofCall($segments, $me);
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
-        $corrected = new Corrected(array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id')));
+        $topics = array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id'));
+        $corrected = new Corrected($topics);
         $columns = $this->columns($file, $person, $session, $transcript);
         $now = [];
-        foreach ($door->toLookAt($session->id, $transcript->id) as $fact) {
+        $facts = $door->toLookAt($session->id, $transcript->id);
+        foreach ($facts as $fact) {
             $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
             $now[$fact['id']] = $corrected->read($fact, $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes): ?array {
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
                 $found = Gates::run($type, $lines, [$claim], $on)->facts[0] ?? null;
 
-                return $found === null ? null : [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic, 'changes' => $found->changes];
+                if ($found === null) {
+                    return null;
+                }
+                $says = [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic, 'changes' => $found->changes];
+
+                // A day that was kept before its hour had a half of the day is still the same one.
+                return isset($says['value']['half']) && Arr::except($says['value'], 'half') == $fact['value'] ? [...$says, 'value' => $fact['value']] : $says;
             });
         }
 
-        return $door->lookedAgain($session->id, $transcript->id, $now, ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
+        return $door->lookedAgain($session->id, $transcript->id, LostPrice::again($facts, $now, $topics, $lines), ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
             static fn (): bool => self::now($transcript) === self::hash($segments));
     }
 
@@ -172,6 +182,15 @@ final class CallReader
         $labels = array_values(array_unique(array_map(static fn (Line $line): string => (string) $line->speaker, $lines)));
 
         return count($labels) === 2 && ! in_array('', $labels, true) && array_all($lines, static fn (Line $line): bool => $line->side === null) ? $labels : [];
+    }
+
+    /** @return list<array{topic: NamedTopic, line: int, price: int|float}> what this call was read to say so far about what things cost */
+    private static function pricesOf(ProjectFacts $door, string $recordingId, string $transcriptId): array
+    {
+        $topics = array_column($door->topics(), null, 'id');
+        $prices = array_filter($door->toLookAt($recordingId, $transcriptId), static fn (array $fact): bool => $fact['kind'] === 'price' && isset($topics[$fact['topic_id'] ?? '']) && is_numeric($fact['value']['value'] ?? null));
+
+        return array_values(array_map(static fn (array $fact): array => ['topic' => NamedTopic::known($topics[$fact['topic_id']]), 'line' => (int) $fact['source']['line'], 'price' => $fact['value']['value'] + 0], $prices));
     }
 
     /** @param  list<Line>  $lines  those of this part */
