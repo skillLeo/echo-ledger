@@ -9,7 +9,7 @@
 //! fault, no engine, no money or no sound, leaves both readings and the question.
 //!
 //! What no votes decide at all: a number that somebody said with a half or a quarter word (ڈھائی لاکھ, "one and a half thousand") may be confirmed, and
-//! never gets another number in its place. And "subah", morning, directly before a round number sounds as "sawa" does, a quarter more: that one
+//! never gets another number in its place, nor is one without that word clear beside it. And "subah", morning, directly before a round number sounds as "sawa" does, a quarter more: that one
 //! is heard again and asked, also when both ears wrote it ([`or_a_quarter_more`]).
 //!
 //! Nobody here knows what the person's file says, and an engine or a judge is given nothing of it.
@@ -1171,19 +1171,22 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
     }
 }
 
-/// Whether only our user can say which number it is, however many voted for one. A half or a quarter word is quickly lost, so it takes another
-/// number away from nobody and gets none in its place: the same number may be confirmed, a new one is a question. And a "subah" directly
-/// before the number may always have been a "sawa".
+/// Whether only our user can say which number it is, however many voted for one. A half or a quarter word is quickly lost, and who did not hear
+/// it proves nothing: the number with it may be confirmed where it stands, and that is all. It gets no other number in its place, takes no other
+/// one's, and beside it a number without such a word is not clear. And a "subah" directly before the number may always have been a "sawa".
 fn is_for_our_user(place: &Place, news: &engines_again::News) -> bool {
     let lang = place.language.as_str();
-    let is_changed = news.words.is_some();
-    let has_a_part = |heard: &engines_again::Reading| heard.fact.as_ref().is_some_and(|fact| said_with_a_part(fact, lang));
+    // A reading has the words of the first one who heard it, and "2.5 million" may stand behind a 2,500,000.
+    let ears = [Some(&place.ear1), place.ear2.as_ref()].into_iter().flatten().map(|ear| &ear.fact);
+    let heard = news.readings.iter().map(|heard| &heard.fact).chain(ears).flatten();
+    let parts: Vec<&Core> = heard.filter(|fact| said_with_a_part(fact, lang)).collect();
+    let is_confirmed = news.words.is_none() && news.fact.as_ref().is_some_and(|clear| parts.iter().any(|part| same(part, clear)));
     let is_morning = || {
         let own = place.ear1.fact.as_ref();
         let is_it = |(number, _): &(Core, f64)| own.is_some_and(|own| number.start < own.end && own.start < number.end);
         or_a_quarter_more(&place.ear1.text, lang).iter().any(is_it)
     };
-    is_changed && news.readings.iter().any(has_a_part) || is_morning()
+    !parts.is_empty() && !is_confirmed || is_morning()
 }
 
 /// The reading of the record that says the same as what an engine heard.

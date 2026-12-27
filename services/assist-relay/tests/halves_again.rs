@@ -196,6 +196,28 @@ async fn a_morning_right_before_a_round_number_is_heard_again_and_asked_also_whe
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Ear 1 has lost the small word, ear 2 heard it, and the others lost it too: to hear nothing is no proof, so 100,000 is not sure beside a 250,000.
+#[tokio::test(start_paused = true)]
+async fn a_number_without_its_half_is_never_clear_beside_an_ear_that_heard_the_half() {
+    let mut wrong = Vec::new();
+    for (lang, with, value, without, left) in [urdu(), english()].concat() {
+        let (with, without) = (text(with), text(without));
+        for after in [IN_TIME, LATE] {
+            let relay = relay();
+            hears(&relay, after, with, without);
+            relay.stage.judge_says(300, Says::A);
+            let end = end(&plays(&relay, AGAIN, without, lang).await, without);
+            let mut both = [value, left];
+            both.sort_by(f64::total_cmp);
+            // The app may have called it clear before ear 2 answered, and never after that.
+            if end.state != "ask" || end.values != both {
+                wrong.push(format!("{without} / {with}, {after}: {} {:?}", end.state, end.values));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Votes may still confirm the number that stands there, and then nobody is asked.
 #[tokio::test(start_paused = true)]
 async fn a_half_that_the_others_heard_too_is_clear_and_its_words_stay() {
@@ -209,6 +231,35 @@ async fn a_half_that_the_others_heard_too_is_clear_and_its_words_stay() {
         let end = end(&app, with);
         if end.state != "clear" || end.line["shown"]["text"] != with {
             wrong.push(format!("{with}: {} {:?}", end.state, end.values));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// One engine writes "2.5 million" and another one 2,500,000: that is one number, and a yes. Also in the check that nobody sees, when ear 1 was not sure.
+#[tokio::test(start_paused = true)]
+async fn the_same_number_in_digits_is_a_yes() {
+    let mut wrong = Vec::new();
+    for (lang, words, unsure, digits) in [
+        ("en", "The price is 2.5 million dollars now.", "2.5", "The price is 2,500,000 dollars now."),
+        ("en", "The price is one and a half thousand dollars now.", "half", "The price is 1,500 dollars now."),
+        ("ur", "گاڑی کی قیمت ڈھائی لاکھ روپے ہے۔", "ڈھائی", "گاڑی کی قیمت 250,000 روپے ہے۔"),
+        ("ar", "سعر الأرض ألف ونص درهم.", "ونص", "سعر الأرض 1,500 درهم."),
+    ] {
+        for (one, unsure, other) in [(words, unsure, digits), (digits, digits.split(' ').find(|word| word.contains(',')).unwrap(), words)] {
+            for unsure in [unsure, ""] {
+                for after in [IN_TIME, LATE] {
+                    let relay = relay();
+                    hears(&relay, after, other, other);
+                    let mut app = App::new(&relay, AGAIN).await;
+                    app.line(one, lang, unsure).await;
+                    app.pass(10_000).await;
+                    let end = end(&app, one);
+                    if end.state != "clear" || end.was_red {
+                        wrong.push(format!("{one} / {other}, {unsure:?}, {after}: {} {:?}, red {}", end.state, end.values, end.was_red));
+                    }
+                }
+            }
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
