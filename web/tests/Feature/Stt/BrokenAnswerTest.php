@@ -234,6 +234,7 @@ it('keeps a recording in which nobody spoke as a finished, empty transcript', fu
 it('does not take a broken answer to a short clip for a clip in which nothing was said', function (string $engine) {
     enginesWith($engine, brokenBody($engine, 'no fields'), PHP_INT_MAX, $sent = new ArrayObject);
     app(CredentialVault::class)->put(BROKEN_KEYS[$engine], 'api_key', 'test-key-for-'.$engine);
+    elevenLabsHearsCustomers(lists: false);
     $clip = tempnam(sys_get_temp_dir(), 'clip');
     file_put_contents($clip, Fixtures::audio(2000));
     /** @var ClipTranscriber $driver */

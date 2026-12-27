@@ -1298,13 +1298,6 @@
                         "lowest_plan": "text",
                         "name": "text"
                     },
-                    "premium_engines": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
                     "ready_check": {
                         "cost": "text",
                         "description": "text",
@@ -4961,13 +4954,6 @@
                         "lowest_plan": "text",
                         "name": "text"
                     },
-                    "premium_engines": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
                     "ready_check": {
                         "cost": "text",
                         "description": "text",
@@ -8556,13 +8542,6 @@
                         "lowest_plan": "text",
                         "name": "text"
                     },
-                    "premium_engines": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
                     "ready_check": {
                         "cost": "text",
                         "description": "text",
@@ -12125,13 +12104,6 @@
                         "name": "text"
                     },
                     "platform_transcription": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
-                    "premium_engines": {
                         "cost": "text",
                         "description": "text",
                         "enabled": "yes or no",
