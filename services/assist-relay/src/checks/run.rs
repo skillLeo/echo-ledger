@@ -54,6 +54,11 @@ use crate::hearing::room::{Rooms, Rows};
 use crate::internal::InternalApi;
 use crate::provider::anthropic;
 
+/// Whether an empty `say.ask`, the button "Help me answer", brings any good answer to their newest line. Of 15 real ones 1 reached the
+/// screen (27 December 2026), and after the other presses nothing happened. `false`: nobody is asked and nothing is paid. The window has
+/// the same switch (HELP_ME, desktop/src/madad/strip/actions.tsx). The sentences at cards and what our user asks in words do not go by
+/// it. Everything behind it stays and is tested ([`Kit::with_help_me`]).
+const HELP_ME: bool = false;
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
 /// A command that comes a second time counts once, while it is among the newest.
@@ -89,6 +94,8 @@ pub struct Kit {
     days_off: bool,
     /// Whether questions are answered from the web here: [`super::web::ANSWERS`], or what a test says.
     has_web: bool,
+    /// Whether an empty press is answered here: [`HELP_ME`], or what a test says.
+    helps: bool,
 }
 
 impl Kit {
@@ -110,7 +117,7 @@ impl Kit {
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::on(base, key.clone(), config, costs, look.connections());
-        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false, has_web: super::web::ANSWERS }
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false, has_web: super::web::ANSWERS, helps: HELP_ME }
     }
 
     /// The same with the cards of check 4, also while no call shows them: for their tests.
@@ -121,6 +128,11 @@ impl Kit {
     /// The same with the answers from the web, or without them, whatever the product does: for their tests.
     pub fn with_web(self, has_web: bool) -> Self {
         Kit { has_web, ..self }
+    }
+
+    /// The same with an answer to an empty press, or without one, whatever the product does: for their tests.
+    pub fn with_help_me(self, helps: bool) -> Self {
+        Kit { helps, ..self }
     }
 
     fn checks(&self) -> Checks {
@@ -644,7 +656,9 @@ impl CallChecks {
         }
         match (command.command.as_str(), word("id")) {
             ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => {
-                self.ask_for(say::Reason::Ask { command_id });
+                if self.kit.helps {
+                    self.ask_for(say::Reason::Ask { command_id });
+                }
                 return;
             }
             // Something in words has another way, and it takes the place of the wish before it. If it is one itself, [`CallChecks::wish`]

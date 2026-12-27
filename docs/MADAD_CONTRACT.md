@@ -546,6 +546,7 @@ A window sends a command to the recording app. There is no answer of its own: wh
 | `agreed.send_card` | none | opens the card for the client. The user sends it, nothing goes out by itself |
 | `agreed.remove` | `item_id` | takes a point out |
 
+- **An empty `say.ask` has no answer in the first version.** The desktop window has no button for it, and the relay asks nobody.
 - **An answer that comes later names its command.** `command_id` stands on the sentence that answers `say.ask`, `say.another`, `say.missed` or `card.day`, and
   on every `fact.*` message of the round that `line.listen_again` began: from its first `fact.checking` to the message that ends it. The other commands are
   answered at once, and nothing names them.
