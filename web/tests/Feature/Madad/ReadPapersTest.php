@@ -389,6 +389,19 @@ describe('the switch of the papers', function (): void {
             ->and(array_unique(array_map(static fn (array $lines): string => $lines[0], $this->model->asked)))->toHaveCount(count($this->model->asked));
     });
 
+    it('does not count a paper as on its way that nobody will read', function () {
+        $read = paperOf($this->w, PAPER_SAYS, 'text/plain');
+        papersRun();
+        config(['madad.MX-20.papers' => false]);
+        paperOf($this->w, 'The app is 3,000 riyals.', 'text/plain');
+        papersRun();
+        $door = ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id);
+
+        expect(paperState($read)['state'])->toBe('read')->and($door->reading())->toMatchArray(['done' => 1, 'of' => 1]);
+        config(['madad.MX-20.papers' => true]);
+        expect($door->reading())->toMatchArray(['done' => 1, 'of' => 2]);
+    });
+
     it('is off without a word, and only a clear yes turns it on', function (?string $says, bool $isOn) {
         $says === null ? putenv('MADAD_PAPERS') : putenv("MADAD_PAPERS={$says}");
         try {

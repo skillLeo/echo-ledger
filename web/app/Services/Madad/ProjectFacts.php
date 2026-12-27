@@ -38,6 +38,7 @@ use App\Services\Madad\Facts\Change;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
+use App\Services\Madad\Reading\ReadPapers;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -2348,7 +2349,8 @@ final class ProjectFacts
         foreach ($papers as $paper) {
             $file = $there[$paper->client_id] ?? $none;
             $file['documents']++;
-            if ($paper->status !== 'failed' && $paper->read_state !== 'skipped') {
+            // While papers are switched off, one that is not read yet is not on its way: nobody waits for it.
+            if ($paper->status !== 'failed' && $paper->read_state !== 'skipped' && ($paper->read_state === 'read' || ReadPapers::isOn())) {
                 $file['of']++;
                 $file['done'] += (int) ($paper->read_state === 'read');
             }

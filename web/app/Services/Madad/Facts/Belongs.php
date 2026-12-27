@@ -38,55 +38,11 @@ final class Belongs
 
     /**
      * It belongs to the number right before it, whatever else is named; else to the only number in the same part of the
-     * sentence. "65 riyals a plant, every month" is for each plant and each month: no one word says that, so nobody can tell.
+     * sentence. "Seventy riyals, every month" says nothing sure of the seventy: the price stays without it, and the page after a call asks.
      *
      * @param  list<Line>  $before  what was said before this line
      */
     public static function per(Span $here, Fact $fact, string $kind = 'price', array $before = []): string|Refusal|null
-    {
-        return self::perHere($here, $fact, $kind, $before);
-    }
-
-    /**
-     * "Seventy riyals, every month": whether the seventy is for each of them, or only the work is done so often, nobody can tell. The
-     * price stays, and the person is asked.
-     */
-    public static function maybeEach(Span $here, ?string $per, string $kind): bool
-    {
-        $more = $kind === 'price' ? self::inNextPart($here) : [];
-
-        return $more !== [] && ($per === null || array_unique($more) !== [$per]);
-    }
-
-    /**
-     * What the part right behind the price in its own sentence says, when it says nothing else: "seventy riyals, every month".
-     *
-     * @return list<string|null>
-     */
-    private static function inNextPart(Span $here): array
-    {
-        $line = $here->line;
-        [$from, $end] = [$here->clause()->to, $here->sentence(PHP_INT_MAX)->to];
-        $part = array_find(Sentences::parts($line->text), static fn (array $one): bool => $one[0] >= $from && $one[1] <= $end);
-
-        // "900 riyals, monthly, seventy": it says how often the next number is paid.
-        $next = $part === null ? null : Nearby::wordAfter(new Span($line, 0, $end), $part[1]);
-        if ($next !== null && array_any($line->facts(), static fn (Fact $one): bool => $one->start === $next[0] && in_array($one->kind, ['amount', 'number'], true))) {
-            return [];
-        }
-
-        if ($part === null) {
-            return [];
-        }
-        // "Every month free" says what is free every month.
-        $pers = self::pers(new Span($line, $part[0], $part[1]));
-        $isOnlyThat = Nearby::isOnly(['filler', 'links'], mb_substr($line->text, $part[0], $part[1] - $part[0], 'UTF-8'), $line->lang(), array_map(static fn (array $per): array => [$per[0] - $part[0], $per[1] - $part[0]], $pers));
-
-        return $isOnlyThat ? array_column($pers, 2) : [];
-    }
-
-    /** @param  list<Line>  $before */
-    private static function perHere(Span $here, Fact $fact, string $kind, array $before): string|Refusal|null
     {
         $line = $here->line;
         $clause = $here->clause();
