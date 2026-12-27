@@ -471,13 +471,22 @@ impl App {
 
     /// The call goes on with this relay, which knows nothing of it: the app tells it its state, and the deal behind that.
     pub async fn moves_to(&mut self, relay: &Relay, claims: &CallClaims) {
+        self.goes_on_with(relay, claims, &["call.state", "agreed.changed"]).await;
+    }
+
+    /// The same in a call in which nothing was agreed yet.
+    pub async fn moves_without_a_deal(&mut self, relay: &Relay, claims: &CallClaims) {
+        self.goes_on_with(relay, claims, &["call.state"]).await;
+    }
+
+    async fn goes_on_with(&mut self, relay: &Relay, claims: &CallClaims, says: &[&str]) {
         self.put("relay", json!("away")).await;
         (self.socket, self.wants_sound) = App::connect(relay, claims).await;
         // It gets the sound of the recording from here on.
         self.sent_ms = [self.at_ms().next_multiple_of(100); 2];
-        for kind in ["call.state", "agreed.changed"] {
+        for kind in says {
             let mut seen = self.seen.iter().rev().map(|(_, message)| message);
-            let last = seen.find(|message| message["type"] == kind).cloned();
+            let last = seen.find(|message| message["type"] == *kind).cloned();
             self.send(&last.expect("the app has said it")).await;
         }
         self.put("relay", json!("new")).await;
