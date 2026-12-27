@@ -616,7 +616,7 @@ def lines_of(table: dict):
         for words, facts in f["said"]:
             for frame in table["frames"][f["lang"]][f["frame"]]:
                 text, before, behind = (frame + [[], []])[:3]
-                yield f, words, text.replace("{}", words), [*before, *facts, *behind]
+                yield f, words, text.replace("{}", words), (facts, [*before, *behind])
 
 
 def same(got: list, want: list) -> bool:
@@ -634,11 +634,13 @@ def without_its_kind(got: list, want: list) -> bool:
     return str(said).isdigit() and int(said) == got[1] if isinstance(said, str) else abs(said - got[1] * (60 if want[0] == "time" else 1)) < 0.006
 
 
-def judge(clear: list, asked: list, wanted: list) -> str:
-    left, plain = [list(w) for w in wanted], 0
+def judge(clear: list, asked: list, wanted: tuple) -> str:
+    """`wanted`: what the form says, and what its frame says as well (a weekday). Lost is a part of it, the second half of a payment."""
+    said, beside = wanted
+    left, plain = [(own, list(w)) for own, facts in ((True, said), (False, beside)) for w in facts], 0
     for fits in (same, without_its_kind):
         for got in list(clear):
-            if (hit := next((w for w in left if fits(got, w)), None)) is not None:
+            if (hit := next((w for w in left if fits(got, w[1])), None)) is not None:
                 left.remove(hit)
                 clear = [x for x in clear if x is not got]
                 plain += fits is without_its_kind
@@ -646,7 +648,7 @@ def judge(clear: list, asked: list, wanted: list) -> str:
         return "wrong"
     if asked:
         return "asks"
-    return "lost" if left and len(left) < len(wanted) else "nothing" if left or plain else "right"
+    return "lost" if left and sum(own for own, _ in left) < len(said) else "nothing" if left or plain else "right"
 
 
 def read(dump: str, rows: list) -> list:
@@ -722,7 +724,7 @@ def show(dump: str, name: str, only: str | None) -> None:
         answer = judge(clear, asked, wanted)
         if only in (None, answer):
             facts = lambda xs: ", ".join(" ".join(str(v) for v in x if v is not None) for x in xs) or "-"
-            print(f"{answer:8} {text}   => clear: {facts(clear)}  asks: {facts(asked)}   [{facts(wanted)}]")
+            print(f"{answer:8} {text}   => clear: {facts(clear)}  asks: {facts(asked)}   [{facts([*wanted[0], *wanted[1]])}]")
 
 
 if __name__ == "__main__":

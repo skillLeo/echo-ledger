@@ -40,13 +40,15 @@ fn without_its_kind(got: &Fact, want: &J) -> bool {
     }
 }
 
-fn judge(facts: &[(bool, Fact)], wanted: &[J]) -> usize {
-    let (mut left, mut plain) = (wanted.to_vec(), false);
+/// `said`: what the form says. `beside`: what its frame says as well, a weekday.
+fn judge(facts: &[(bool, Fact)], said: &[J], beside: &[J]) -> usize {
+    let mut left: Vec<(bool, &J)> = said.iter().map(|w| (true, w)).chain(beside.iter().map(|w| (false, w))).collect();
+    let mut plain = false;
     let mut clear: Vec<&Fact> = facts.iter().filter(|(clear, _)| *clear).map(|(_, f)| f).collect();
     for fits in [same, without_its_kind] {
-        clear.retain(|got| match left.iter().position(|w| fits(got, w)) {
+        clear.retain(|got| match left.iter().position(|(_, w)| fits(got, w)) {
             Some(at) => {
-                plain |= !same(got, &left[at]);
+                plain |= !same(got, left[at].1);
                 left.remove(at);
                 false
             }
@@ -57,7 +59,7 @@ fn judge(facts: &[(bool, Fact)], wanted: &[J]) -> usize {
         "wrong"
     } else if facts.iter().any(|(clear, _)| !clear) {
         "asks"
-    } else if !left.is_empty() && left.len() < wanted.len() {
+    } else if !left.is_empty() && left.iter().filter(|(said, _)| *said).count() < said.len() {
         "lost"
     } else if plain || !left.is_empty() {
         "nothing"
@@ -87,10 +89,10 @@ fn no_form_is_wrong_and_sure() {
             for frame in t["frames"][lang][form["frame"].as_str().unwrap()].as_array().unwrap() {
                 let text = frame[0].as_str().unwrap().replace("{}", words);
                 let own = |n: usize| frame[n].as_array().cloned().unwrap_or_default();
-                let wanted: Vec<J> = own(1).into_iter().chain(facts.iter().cloned()).chain(own(2)).collect();
+                let beside: Vec<J> = own(1).into_iter().chain(own(2)).collect();
                 let settled = settle(&text, Some(&text), lang, &[], None, None);
                 let got: Vec<(bool, Fact)> = settled.facts.into_iter().filter_map(|s| Some((s.state == State::Clear, s.ear1.or(s.ear2)?))).filter(|(_, f)| f.kind != "yesno").collect();
-                let answer = judge(&got, &wanted);
+                let answer = judge(&got, &facts, &beside);
                 count[answer] += 1;
                 lines += 1;
                 if answer > 2 && first.is_empty() {

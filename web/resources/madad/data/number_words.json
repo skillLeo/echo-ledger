@@ -94,6 +94,74 @@
    "منٹس"
   ]
  },
+ "one_breath": {
+  "about": "words that make another number of the one beside them, so that number is never clear. `eight`: ثمن is 'eight' and 'price' (ثمن مية درهم is 800). `whole`: behind a half they say what it is the half of, 5,000 درهم ونصف المبلغ are 5,000 and a half of it. `few`: counted from three to ten, so تسع عشر أيام is nine or ten days and never nineteen. `the_one`: الواحد والعشرين is the twenty first. `oh`: 'two oh five'. `to_six`: من ثمان لست is 'from eight to six', and لست 'I am not'. `zero`: in a row of digits, ناين زيرو فور تو. `paid_with`: نص المبلغ كاش ونص تحويل are two halves of a payment, and in والطول متر ونص it is a metre and a half",
+  "eight": [
+   "ثمن"
+  ],
+  "whole": [
+   "المبلغ",
+   "السعر",
+   "الثمن",
+   "القيمة",
+   "الفلوس",
+   "الإجمالي",
+   "الاجمالي",
+   "المجموع",
+   "الباقي",
+   "الأجرة",
+   "الإيجار"
+  ],
+  "few": [
+   "أيام",
+   "ايام",
+   "ساعات",
+   "دقائق",
+   "دقايق",
+   "أسابيع",
+   "اسابيع",
+   "شهور",
+   "أشهر",
+   "اشهر",
+   "سنوات",
+   "سنين",
+   "أعوام",
+   "دراهم",
+   "ريالات",
+   "دنانير",
+   "دولارات",
+   "آلاف",
+   "دفعات"
+  ],
+  "the_one": [
+   "الواحد",
+   "واحد",
+   "الواحدة"
+  ],
+  "oh": [
+   "oh",
+   "o",
+   "أو",
+   "او",
+   "اوه"
+  ],
+  "to_six": [
+   "لست"
+  ],
+  "zero": [
+   "زيرو",
+   "زیرو"
+  ],
+  "paid_with": [
+   "كاش",
+   "نقد",
+   "نقدا",
+   "تحويل",
+   "شيك",
+   "بطاقة",
+   "فيزا"
+  ]
+ },
  "other_words": {
   "about": "ordinary words that would become a listed word when the letters are made equal. As they are written here they are another word: اسے is 'him' and اسی can be 80, منڈی the market and منڈے Monday, غداء lunch and غدا tomorrow, ماء water and ما not, الفن art and إلفن eleven. With a vowel sign only this very spelling counts (اِسی), without one the word in any vowel signs",
   "ar": [
@@ -2403,6 +2471,18 @@
     "athanway": 98,
     "ninanway": 99,
     "ninyanwe": 99,
+    "tetalis": 43,
+    "chausath": 64,
+    "ikanve": 91,
+    "banve": 92,
+    "tiranve": 93,
+    "chauranve": 94,
+    "pachanve": 95,
+    "chiyanve": 96,
+    "sattanve": 97,
+    "athanve": 98,
+    "ninyanve": 99,
+    "sifar": 0,
     "ninnanway": 99,
     "ninanwe": 99,
     "dedh": 1.5,

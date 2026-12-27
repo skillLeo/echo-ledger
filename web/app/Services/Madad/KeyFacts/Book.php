@@ -346,6 +346,16 @@ final class Book
             'saturday_between' => $urdu ? $folded($w['saturday_or_week']['between']) : [],
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
+            'price_before' => $all($u['late_money']['price_before']),
+            // words that make another number of the one beside them: ثمن, "eight" and "price"
+            'breath_eight' => $all($d['one_breath']['eight']),
+            'breath_whole' => $all($d['one_breath']['whole']),
+            'breath_few' => $all($d['one_breath']['few']),
+            'breath_the_one' => $all($d['one_breath']['the_one']),
+            'breath_oh' => $all($d['one_breath']['oh']),
+            'breath_to_six' => $all($d['one_breath']['to_six']),
+            'breath_zero' => $all($d['one_breath']['zero']),
+            'breath_paid_with' => $all($d['one_breath']['paid_with']),
             'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),

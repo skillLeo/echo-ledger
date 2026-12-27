@@ -12,6 +12,8 @@ namespace App\Services\Madad\KeyFacts;
  */
 final class Reader
 {
+    use OneBreath;
+
     private const TEEN_FIRST = ['احد', 'احدي', 'اثنا', 'اثني', 'اثنتا', 'اثنتي', 'ثنتا'];
 
     private const ORDINAL = ['st', 'nd', 'rd', 'th'];
@@ -744,7 +746,7 @@ final class Reader
                     $gap = Text::strip($this->toks[$j]->gap);
                     $onlySpace = $gap === '' || ($gap === '-' && $v > 12 && $cur !== null && $cur < 20); // two-fifty; not "five-ten", "fifty-fifty"
                     $english = $j > 0 && $this->isEnglishNumber($j - 1) && $this->isEnglishNumber($j);
-                    $new = $this->join($cur, $v, $and, $total, $onlySpace, $english);
+                    $new = $this->join($cur, $v, $and, $total, $onlySpace, $english, $this->toks[$j]->latin);
                     if ($new === null) {
                         break;
                     }
@@ -967,6 +969,16 @@ final class Reader
             $digit = $d[0] === 'digits' || ($d[0] === 'value' && Text::isWhole($d[1]) && $d[1] < 100);
             if (! $digit || preg_match('/[,،.?!]/u', $this->toks[$j + $count]->gap)) {
                 break;
+            }
+            // three point seventy five, ثلاثة فاصلة خمسة وسبعين
+            $tens = static fn (int|float $v): bool => $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0;
+            $ones = static fn (int|float $v): bool => $v >= 1 && $v < 10;
+            $last = $count > 0 ? $this->look($j + $count - 1) : null;
+            $last = $last !== null && $last[0] === 'value' && ! $last[2] ? $last[1] : null;
+            if ($last !== null && $d[0] === 'value' && ($d[2] ? $ones($last) && $tens($d[1]) : $tens($last) && $ones($d[1]))) {
+                $tail = substr($tail, 0, -strlen(Text::str($last))).Text::str($last + $d[1]);
+
+                continue;
             }
             $tail .= $d[0] === 'value' ? Text::str($d[1]) : $this->word($j + $count);
         }
@@ -1201,7 +1213,7 @@ final class Reader
     }
 
     /** Can [$v] follow [$cur] inside one number? The number they make, or null. [$english]: both are English words in other letters. */
-    private function join(int|float|null $cur, int|float $v, bool $and, int|float $total, bool $onlySpace, bool $english): int|float|null
+    private function join(int|float|null $cur, int|float $v, bool $and, int|float $total, bool $onlySpace, bool $english, bool $latin): int|float|null
     {
         if ($cur === null) {
             return $v;
@@ -1214,7 +1226,7 @@ final class Reader
             return $cur + $v;
         }
         $ones = $low >= 1 && $low <= 9;
-        if ($this->lang === 'ar' && $ones && $v == 10 && ! $and) {
+        if ($this->lang === 'ar' && $ones && $v == 10 && ! $and && ! $latin) {
             return $cur + 10; // ثلاثة عشر
         }
         if ($this->lang === 'ar' && $ones && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0 && $and) {
@@ -1277,9 +1289,10 @@ final class Reader
      * "Half upfront", نص المبلغ مقدم, آدھا ایڈوانس, "a third on delivery": a part of a payment is a percent. Only beside a word
      * about paying: half a day and "the first half" are none.
      *
+     * @param  list<Fact>  $facts
      * @return Got
      */
-    private function partOfPayment(int $i): ?array
+    private function partOfPayment(int $i, array $facts): ?array
     {
         $hit = $this->at('payment_part', $i, $this->lang === 'ar');
         if ($hit === null || $this->unitAt($i + $hit[1]) || $this->hasThingAfter($i + $hit[1])) {
@@ -1300,10 +1313,13 @@ final class Reader
         // it (نص مقدم ونص بعد شهر, نص عند التوقيع ونص). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
         $k = $this->beforeAndHalf($i);
         $unit = $k !== null && $this->isOneUnit($k);
-        $before = $k === null ? $paying($from, $i)
-            : ! $unit && array_any(range(max(0, $k - 2), $k), fn (int $s): bool => $s + ($this->at('payment', $s)[1] ?? 0) === $k + 1);
+        $paid = $k !== null && array_any(range(max(0, $k - 2), $k), fn (int $s): bool => $s + ($this->at('payment', $s)[1] ?? 0) === $k + 1);
+        // نص المبلغ كاش ونص تحويل: the first half was a part of the payment, so the second one is too
+        $before = $k === null ? $paying($from, $i) : ! $unit && ($paid || ($paying($from, $i) && $this->hasPaidPart($facts, $i)));
+        $behind = $paying($next, $to);
+        $odd = $unit || ($k !== null && ! $behind && ! $paid && ! $this->endsAPayment($k));
 
-        return $paying($next, $to) || $before ? [new Fact('percent', $hit[0][1], odd: $unit), $next] : null;
+        return $behind || $before ? [new Fact('percent', $hit[0][1], odd: $odd), $next] : null;
     }
 
     /** The word before an Arabic "and a half" at [$i], بدرهم ونص and بدرهم و نص. */
@@ -1333,6 +1349,7 @@ final class Reader
     /** "half" and ربع count only in front of a million, a percent, an hour or money. */
     private function hasThingAfter(int $j): bool
     {
+        $j += $this->word($j) === 'of' && self::small($this->word($j + 1)) ? 1 : 0; // a quarter of an hour
         while (self::small($this->word($j))) {
             $j++;
         }
@@ -1369,7 +1386,7 @@ final class Reader
             }
             $last = $out === [] ? null : $out[count($out) - 1];
             $got = $this->skipPhrase($i) ?? $this->perWord($i, $last) ?? $this->perAfterAmount($i, $last) ?? $this->clockWords($i, $last)
-                ?? $this->namedDay($i) ?? $this->dualWord($i) ?? $this->numberFact($i, $last) ?? $this->wrongGroups($i)
+                ?? $this->namedDay($i) ?? $this->dualWord($i) ?? $this->numberFact($i, $last, $out) ?? $this->wrongGroups($i)
                 ?? $this->lostPercent($i) ?? $this->noWord($i);
             if ($got === null) {
                 $i++;
@@ -1424,6 +1441,7 @@ final class Reader
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);
+        $this->oneBreath($facts);
         $facts = $this->perhapsAnother($facts);
         foreach ([...$this->brokenWords(), ...$this->perhapsTwo()] as [$start, $end]) {
             foreach ([...$facts, ...$weak] as $f) { // "3hirtwo thousand": the thousand too
@@ -1502,20 +1520,30 @@ final class Reader
             return $k !== null && $k[0] === 'value' && ! $k[2] && ! $k[3] && Text::isWhole($k[1]) && $k[1] >= $low && $k[1] <= $high;
         };
         $english = fn (int $n): int|float|null => $this->toks[$n]->latin ? $this->b->en->value[$this->word($n)] ?? null : null;
-        $hundreds = function (int $at) use ($english): bool {
-            [$a, $b] = [$english($at - 1), $english($at)];
+        $hundreds = function (int $at, Fact $f) use ($english): bool {
+            $digits = fn (): int|float|null => Text::startsWithDigit($this->word($at - 1)) ? $this->oneNumber($at - 1) : null;
+            [$a, $b] = [$english($at - 1) ?? $digits(), $english($at)];
+            if ($a === null || $b === null || $a < 1 || $a > 19 || $b < 10 || $b > 90) {
+                return false;
+            }
+            // "five ten minutes" and "ten fifteen rupees" are ranges, "twelve fifty" and "eleven twenty" none
+            $last = $this->tokenAt($f->end - 1);
+            $counted = in_array($f->kind, ['duration', 'percent'], true) || ($last !== null && $this->thingAfter($last));
 
-            // "ten fifteen minutes" is a range, "twelve fifty" none
-            return $a !== null && $b !== null && $b >= 10 && $b <= 90 && (($a >= 1 && $a <= 9) || ($a >= 10 && $a <= 19 && $b > 2 * $a));
+            return ! (self::isUsualRange($a, $b) && ($counted || ($a >= 10 && Text::mod($a, 5) == 0)));
         };
         $two = match ($this->lang) {
-            'ar' => fn (int $at): bool => $number($at, 20, 90) && $number($at - 1, 1, 9),
+            'ar' => fn (int $at, Fact $f): bool => ($this->joined($at) && $number($at, 20, 90) && $number($at - 1, 1, 9)) || $hundreds($at, $f),
             'ur', 'ur-Latn' => $hundreds,
             default => null,
         };
         foreach ($two !== null ? $facts : [] as $n => $f) {
             $at = $this->tokenAt($f->start);
-            if ($at === null || $at === 0 || ! $this->joined($at) || ! in_array($f->kind, self::COUNTED, true) || ! $two($at)) {
+            if ($at === null || $at === 0 || ! in_array($f->kind, self::COUNTED, true)) {
+                continue;
+            }
+            $hyphen = Text::strip($this->toks[$at]->gap) === '-' && $english($at) !== null; // one-fifty
+            if (! ($this->joined($at) || $hyphen) || ! $two($at, $f)) {
                 continue;
             }
             $before = $n > 0 && $this->tokenAt($facts[$n - 1]->end - 1) === $at - 1 ? $facts[$n - 1] : null;
@@ -1610,7 +1638,7 @@ final class Reader
             $number = $and && $first > 0 && array_all(range($first, $h), fn (int $n): bool => $this->joined($n)) ? $this->toks[$first - 1] : null;
             // "9 am and half past 5": no bare number, and the half is not read into it
             $bare = $number !== null && $this->oneNumber($first - 1) !== null;
-            if ($number !== null && ! array_any($facts, fn (Fact $f): bool => $f->start < $number->end && $f->end > ($bare ? $number : $this->toks[$first])->start)) {
+            if ($number !== null && ! array_any($facts, fn (Fact $f): bool => $f->start < $number->end && $f->end > ($bare && $f->kind !== 'time' ? $number : $this->toks[$first])->start)) {
                 $number = null;
             }
             // وهاف باست 6 is read as a six: also alone it is never clear
@@ -2235,20 +2263,16 @@ final class Reader
             if ($hit !== null) {
                 [[$unit, $value], $count] = $hit;
                 $half = $this->partAnd($i + $count);
+                $small = $half === null && $kind === 'amount' ? $this->withSmallMoney($value, $unit, $i + $count) : null;
+                if ($small !== null) {
+                    return [new Fact($kind, $small[0], $unit), $small[1]]; // ريالين وخمسين هللة
+                }
 
                 return [new Fact($kind, Text::tidy($value + ($half ?? 0)), $unit), $i + $count + ($half === null ? 0 : 1)];
             }
         }
 
         return null;
-    }
-
-    /** The part behind a unit: ساعة ونص, مليون ريال ونص. */
-    private function partAnd(int $i): int|float|null
-    {
-        $k = $this->look($i);
-
-        return $k !== null && $k[0] === 'part' && $k[2] ? $k[1] : null;
     }
 
     /** Behind the word "minutes" when it stands there. */
@@ -3052,8 +3076,11 @@ final class Reader
             ? $before->start : null;
     }
 
-    /** @return Got */
-    private function numberFact(int $i, ?Fact $last): ?array
+    /**
+     * @param  list<Fact>  $facts
+     * @return Got
+     */
+    private function numberFact(int $i, ?Fact $last, array $facts): ?array
     {
         $t = $this->toks[$i];
         $digits = Text::startsWithDigit($t->word);
@@ -3064,7 +3091,7 @@ final class Reader
         if ($digits && preg_match('/^(\d{1,2}):(\d{2})$/', $t->word, $m) && (int) $m[1] <= 24 && (int) $m[2] < 60) {
             return $this->timeFact((int) $m[1] + (int) $m[2] / 60, $i + 1, $i);
         }
-        $part = $this->partOfPayment($i);
+        $part = $this->partOfPayment($i, $facts);
         if ($part !== null) {
             return $part;
         }
@@ -3211,7 +3238,9 @@ final class Reader
         $fact = new Fact('number', $value, also: $also, size: $range, bare: $bare);
         $correction = $value >= 100 && $i > 0 && $this->b->has('not', $this->word($i - 1)); // مو ألف
         if ($single && ! $correction && $this->isWeak($i) && ! $this->countsThings($i) && ! $this->footLong($j)) {
-            $k = $this->b->has('range', $this->word($j)) ? $j + 1 : $j;
+            // "between two and three"
+            $between = isset(Lists::all()->between[$this->word($i - 1)]) && ($this->look($j)[0] ?? '') === 'and';
+            $k = $between || $this->b->has('range', $this->word($j)) ? $j + 1 : $j;
             $second = isset($this->toks[$k]) && $this->mayJoin($k) ? $this->number($k) : null;
             // نو سے پانچ بجے: nine is an hour here
             $hour = $k > $j && $second !== null && ($this->at('clock_after', $second['next']) !== null || $this->partOfDay($second['next']) !== null);
