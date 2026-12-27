@@ -17,6 +17,7 @@ const LINES_LATER: u64 = 1;
 
 pub struct Set {
     table: Rows,
+    topics: Value,
     files: Value,
     pub rows: Vec<Value>,
 }
@@ -38,7 +39,7 @@ impl Set {
         let table = Rows::of(&json!({"topics": all["topics"], "files": files, "rows": []}).to_string());
         let of = |lang: &str| json(&format!("{lang}.json")).map(|all| list(&all["rows"]).iter().map(|row| changed(row, "lang", json!(lang))).collect::<Vec<_>>());
         let rows = LANGS.iter().filter_map(|lang| of(lang)).flatten().collect();
-        Set { table, files: all["files"].clone(), rows }
+        Set { table, topics: all["topics"].clone(), files: all["files"].clone(), rows }
     }
 
     pub fn pack(&self, row: &Value) -> Value {
@@ -49,11 +50,13 @@ impl Set {
         list(&self.files[text(row, "file")][list_of]).iter().find(|entry| entry["id"] == *id).cloned().unwrap_or_default()
     }
 
-    /// The numbers of our user's own rules that nobody says in this talk. A small one stands in many texts by chance.
+    /// The numbers of our user's own rules that nobody says in this talk, in digits or in words: the caption of what he says himself is
+    /// no leak. A small one stands in many texts by chance.
     pub fn own(&self, row: &Value) -> Vec<u32> {
         let said: String = lines(row).iter().map(|line| digits(text(line, "text")) + " ").collect();
-        let numbers = list(&self.files[text(row, "file")]["rules"]).iter().filter_map(|rule| u32::try_from(cases::worth(text(rule, "value"))["value"].as_u64()?).ok());
-        numbers.filter(|number| *number >= 100 && !said.contains(&number.to_string())).collect()
+        let in_words: BTreeSet<u64> = lines(row).iter().flat_map(|line| numbers(text(line, "text"))).collect();
+        let of_rules = list(&self.files[text(row, "file")]["rules"]).iter().filter_map(|rule| u32::try_from(cases::worth(text(rule, "value"))["value"].as_u64()?).ok());
+        of_rules.filter(|number| *number >= 100 && !said.contains(&number.to_string()) && !in_words.contains(&(u64::from(*number) * 1_000))).collect()
     }
 
     /// Whether this card is about what must come in this row.
@@ -142,8 +145,13 @@ fn is_same(now: &Value, meant: &Value) -> bool {
 }
 
 /// The first look of somebody who makes no mistake, for a question of the relay about a line of this row.
-pub fn right_look(row: &Value, asked: &Value) -> Value {
+///
+/// The brief of the first set calls a deposit a `part`, whatever it is a part of. The checks ask what the number is for its own topic, and
+/// 30 percent are the whole value of the topic "deposit": so such a part of a topic of the kind `payment` is told as its `total`. With
+/// `is_literal` it stays as it is written.
+pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Value {
     let line = &asked["line"];
+    let is_payment = |topic: &str| set.topics[topic]["kind"] == "payment";
     let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let means = lines(row).iter().find(|known| known["side"] == line["side"] && plain(text(known, "text")) == plain(text(line, "text"))).map(|line| &line["means"]);
     let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
@@ -157,7 +165,9 @@ pub fn right_look(row: &Value, asked: &Value) -> Value {
         };
         let number = numbers.remove(numbers.iter().position(is_it)?);
         let of = |name: &str, or: &str| number[name].as_str().unwrap_or(or).to_owned();
-        Some(json!({"f": fact["f"], "topic": of("topic", "none"), "is": of("is", "total"), "use": of("use", whole), "covers": list(&number["covers"])}))
+        let (topic, is) = (of("topic", "none"), of("is", "total"));
+        let is = if is == "part" && !is_literal && is_payment(&topic) { "total".to_owned() } else { is };
+        Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "covers": list(&number["covers"])}))
     };
     let facts: Vec<Value> = list(&line["facts"]).iter().filter_map(fact).collect();
     json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "new_topics": [], "asks_me": false, "answer_from": "none"})

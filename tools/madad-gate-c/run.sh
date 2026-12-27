@@ -2,7 +2,9 @@
 # Plays a set of short talks with their right answers through the running relay and counts the cards of Madad (gate C).
 # What it does and how it counts stands in services/assist-relay/tests/gate_c.rs.
 #
-#   sh tools/madad-gate-c/run.sh <folder of the set> <nobody, sheet or real> <highest cost in US$>
+#   sh tools/madad-gate-c/run.sh <folder of the set> <nobody, sheet, literal or real> <highest cost in US$>
+#
+# sheet: the first look of the sheet. literal: the same with "part" where the sheet calls a deposit so.
 #
 # GATE_EVERY=20      only each 20th row: a small run before the big one
 # GATE_LIVE=yes      an answer takes as long as it really took, as in a call
@@ -17,7 +19,7 @@ set -eu
 
 key=${MADAD_CLAUDE_TEST_KEY:-}
 unset MADAD_CLAUDE_TEST_KEY
-export GATE_SET="${1:?the folder of the set}" GATE_LOOKS="${2:?nobody, sheet or real}" REAL_MOST_USD="${3:?the highest cost in US\$}" REAL_KEY=pipe
+export GATE_SET="${1:?the folder of the set}" GATE_LOOKS="${2:?nobody, sheet, literal or real}" REAL_MOST_USD="${3:?the highest cost in US\$}" REAL_KEY=pipe
 
 cd "$(dirname "$0")/../../services/assist-relay"
 export REAL_FOLDER="${REAL_FOLDER:-$HOME/EchoLedgerTeam/madad-real-answers}"

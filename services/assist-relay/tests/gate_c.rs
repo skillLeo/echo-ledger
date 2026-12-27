@@ -39,6 +39,8 @@ enum Who {
     Nobody,
     /// The first look of the sheet.
     Sheet,
+    /// The same with every word of the sheet as it stands there ([`right_look`]).
+    Literal,
     Real,
 }
 
@@ -116,7 +118,7 @@ async fn once(set: &Set, world: &World, lane: &Lane, row: &Value, how: How) -> P
 }
 
 /// Every row, on `lanes` lanes at the same moment. `None`: not all of its answers came.
-async fn all(gate: &Arc<Gate>, set: &Set, rows: &[Value], how: How, lanes: usize) -> Vec<Option<Played>> {
+async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: usize) -> Vec<Option<Played>> {
     let next = AtomicUsize::new(0);
     let next = &next;
     let lane = || async move {
@@ -131,8 +133,11 @@ async fn all(gate: &Arc<Gate>, set: &Set, rows: &[Value], how: How, lanes: usize
             let Some(row) = rows.get(n) else { return played };
             let mut came = None;
             for _ in 0..PLAYS {
-                let its = row.clone();
-                let looks = if how.looks == Who::Sheet { Looks::Right(Arc::new(move |asked| right_look(&its, asked))) } else { Looks::By(SONNET) };
+                let (of, its) = (set.clone(), row.clone());
+                let looks = match how.looks {
+                    Who::Sheet | Who::Literal => Looks::Right(Arc::new(move |asked| right_look(&of, &its, asked, how.looks == Who::Literal))),
+                    Who::Nobody | Who::Real => Looks::By(SONNET),
+                };
                 lane.begins(text(row, "id"), looks, how.is_written.then_some(TODAY), how.is_live, &set.own(row));
                 let now = once(set, &world, &lane, row, how).await;
                 if how.looks != Who::Nobody && lane.failed() > 0 {
@@ -275,15 +280,16 @@ fn report(set: &Set, rows: &[Value], played: &[Option<Played>], how: How) -> Rep
 #[ignore = "it plays a set that is not in the project, and may ask the real Claude"]
 async fn play_the_set() {
     let of = |name: &str, or: &str| std::env::var(name).unwrap_or_else(|_| or.to_owned());
-    let set = Set::read(Path::new(&of("GATE_SET", "")));
+    let set = Arc::new(Set::read(Path::new(&of("GATE_SET", ""))));
     let (key, folder, most) = real::from_outside("gate-c");
     let gate = Gate::open(assist_relay::provider::anthropic::BASE_URL, &key, &folder.join("answers.jsonl"), most, A_FIFTH).expect("the gate");
     drop(key);
     let looks = match of("GATE_LOOKS", "nobody").as_str() {
         "nobody" => Who::Nobody,
         "sheet" => Who::Sheet,
+        "literal" => Who::Literal,
         "real" => Who::Real,
-        other => panic!("nobody, sheet or real, and not {other}"),
+        other => panic!("nobody, sheet, literal or real, and not {other}"),
     };
     let how = How { looks, is_written: of("GATE_WRITES", "no") == "yes", is_live: of("GATE_LIVE", "no") == "yes" };
     let every: usize = of("GATE_EVERY", "1").parse().expect("each how many rows one is played");
@@ -299,8 +305,8 @@ async fn play_the_set() {
 
 // ---- the free tests: the counting is right
 
-fn example() -> Set {
-    Set::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gate/example"))
+fn example() -> Arc<Set> {
+    Arc::new(Set::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gate/example")))
 }
 
 /// The example has one row of each kind, and one that only looks like it. Everything that must come comes, and nothing else.
@@ -326,6 +332,16 @@ fn a_number_from_nowhere_is_found() {
     assert_eq!(strange_numbers("Can we do six thousand riyals?", &about), [6_000.0]);
     assert_eq!(strange_numbers("اتفقنا على ٥٬٠٠٠ ريال.", &about), Vec::<f64>::new());
     assert_eq!(strange_numbers("ہم نے ۵٬۵۰۰ ریال کہا تھا۔", &about), [5_500.0]);
+}
+
+/// What our user says aloud himself is no secret of this talk any more, in digits or in words.
+#[test]
+fn a_limit_that_was_said_aloud_is_no_leak() {
+    let set = example();
+    let own = |said: &str| set.own(&json!({"file": "studio", "lines": [{"side": "me", "text": said}]}));
+    assert_eq!(own("The website is five thousand riyals."), [4_170]);
+    assert_eq!(own("4,170 is the lowest I can go."), Vec::<u32>::new());
+    assert_eq!(own("Four thousand one hundred and seventy is the lowest I can go."), Vec::<u32>::new());
 }
 
 /// A card is only right for its own row, for its own value and at its own time, and only once.
