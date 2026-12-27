@@ -700,7 +700,7 @@ impl StreamPlan {
         self.busy = 0;
         self.last_open = None;
         self.refused_start = None;
-        self.other_engine = false;
+        self.other_engine = None;
         self.refused_by = None;
         self.no_room = false;
     }
