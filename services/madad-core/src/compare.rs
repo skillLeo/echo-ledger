@@ -601,7 +601,7 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         }
         if whole {
             f.value = Value::Num(p.value);
-            (f.odd, f.bare) = (f.odd && p.or == Or::Two, false);
+            (f.odd, f.bare) = (f.odd && p.or == Or::Two && !p.cut, false);
         }
         every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
     }
@@ -643,19 +643,31 @@ fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Rang
     }
 }
 
+/// 730 beside 7.30, or beside 7:30. Not 5 beside 5 pm: nobody hears another number there.
+fn one_sound(f: &Fact, g: &Fact) -> bool {
+    let plain = |f: &Fact| f.value.num().map(|v| if f.kind == "time" { ((v / 60.0).floor() * 100.0 + py_mod(v, 60.0), py_mod(v, 60.0) != 0.0) } else { (v, true) });
+    let Some(((x, a), (y, b))) = plain(f).zip(plain(g)) else { return false };
+    let is_time = f.kind == "time" || g.kind == "time";
+    a && b && if is_time { x == y } else { (x.max(y) - 100.0 * x.min(y)).abs() < 1e-6 }
+}
+
+/// Who heard "seven thirty" and who heard 7.30 have not heard one number, although a page and a translation may write it both ways: for the
+/// vote of the ears they are two.
+pub fn two_prices(f: &Fact, g: &Fact) -> bool {
+    let money = |f: &Fact| matches!(f.kind.as_str(), "amount" | "number");
+    (money(f) || money(g)) && f.value != g.value && one_sound(f, g)
+}
+
 /// "Seven thirty" is 730, 7.30 or half past seven. When the other ear wrote 7.30 or 7:30, it is no sure 730: the two are a doubt, or wait.
 fn or_cents(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
     let (toks_a, toks_b) = (&a.toks, &b.toks);
-    let money = |f: &Fact| matches!(f.kind.as_str(), "amount" | "number");
     for f in a.every.iter_mut() {
         let r = span(toks_a, f);
-        let there = |g: &&mut Fact| (money(f) || money(g)) && f.value != g.value && same(f, g) && touch(&r, &span(toks_b, g));
+        let there = |g: &&mut Fact| two_prices(f, g) && same(f, g) && touch(&r, &span(toks_b, g));
         let Some(g) = b.every.iter_mut().find(there) else { continue };
         if f.kind == "time" || g.kind == "time" {
             (f.odd, g.odd) = (true, true);
-        } else if let (Some(x), Some(y)) = (f.value.num(), g.value.num())
-            && (x.max(y) - 100.0 * x.min(y)).abs() < 1e-6
-        {
+        } else {
             f.also.clear();
             g.also.clear();
         }
@@ -1548,9 +1560,16 @@ fn has_a_half_or_quarter(v: f64, lang: &str) -> bool {
     [0.25, 0.5, 0.75].contains(&(rest / s)) || has_a_half_or_quarter(rest, lang)
 }
 
+/// 7.30, 9.50: a price below a hundred with its cents, "seven thirty".
+fn has_cents(v: f64) -> bool {
+    let cents = v.abs() * 100.0;
+    (100.0..10_000.0).contains(&cents) && !is_whole(v) && (cents - cents.round()).abs() < 1e-6
+}
+
 /// Seven and nine, fifteen and fifty: ask the second engine even when the first one is sure. Every number that is said
 /// inside a price, an hour, a date or a code counts. Inside "twenty-one" a twenty sounds only like another ten, never
-/// like twelve. A half or a quarter of a thousand counts too: without its short word it is another number.
+/// like twelve. A half or a quarter of a thousand counts too: without its short word it is another number. And so do cents:
+/// "seven thirty" is 7.30 and 730.
 pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
     let lang = language(lang);
     let l = lists();
@@ -1577,7 +1596,7 @@ pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
         "code" => parts.extend(fact.value.py_str().chars().filter_map(|c| c.to_digit(10)).map(|d| Part { v: f64::from(d), inside: false })),
         _ => {
             let Some(v) = fact.value.num() else { return false };
-            if has_a_half_or_quarter(v, lang) {
+            if has_a_half_or_quarter(v, lang) || has_cents(v) {
                 return true;
             }
             said_parts(v, lang, &mut parts);

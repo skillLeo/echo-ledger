@@ -405,11 +405,16 @@ async fn two_ears_that_lost_a_part_do_not_outvote_the_one_that_heard_it() {
 /// "Seven thirty" is 730, 7.30 or half past seven. Beside a 7.30 it is no sure 730, also when somebody writes "seven thirty" once more.
 #[tokio::test(start_paused = true)]
 async fn seven_thirty_beside_a_price_with_cents_is_never_a_sure_730() {
-    for (one, two, third) in [
-        ("The price is seven thirty.", "The price is 7.30.", "The price is seven thirty."),
-        ("The price is 7.30.", "The price is seven thirty.", "The price is seven thirty."),
-        ("It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs nine fifty dollars."),
-        ("It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs 9.50 dollars."),
+    for (lang, one, two, third) in [
+        ("en", "The price is seven thirty.", "The price is 7.30.", "The price is seven thirty."),
+        ("en", "The price is 7.30.", "The price is seven thirty.", "The price is seven thirty."),
+        ("en", "It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs nine fifty dollars."),
+        ("en", "It costs nine fifty dollars.", "It costs 9.50 dollars.", "It costs 9.50 dollars."),
+        ("en", "The price is one twenty.", "The price is 1.20.", "The price is one twenty."),
+        ("en", "It costs 2.50 dollars.", "It costs two fifty dollars.", "It costs two fifty dollars."),
+        ("ar", "السعر سبعمية وثلاثين درهم.", "السعر 7.30 درهم.", "السعر 7.30 درهم."),
+        ("ar", "السعر 2.50 درهم.", "السعر ميتين وخمسين درهم.", "السعر 2.50 درهم."),
+        ("ur", "قیمت سات سو تیس روپے ہے۔", "قیمت 7.30 روپے ہے۔", "قیمت 7.30 روپے ہے۔"),
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(600, two));
@@ -417,12 +422,33 @@ async fn seven_thirty_beside_a_price_with_cents_is_never_a_sure_730() {
             relay.stage.does(engine, says(500, third));
         }
         let mut app = App::new(&relay, AGAIN).await;
-        app.line(one, "en", "").await;
+        app.line(one, lang, "").await;
         app.pass(10_000).await;
         let shown = app.now_shown();
         for fact in shown["facts"].as_array().unwrap().iter().filter(|fact| matches!(fact["kind"].as_str(), Some("amount" | "number"))) {
             assert!(fact["state"] != "clear" || fact["value"].as_f64().is_some_and(|value| value < 10.0), "{one} / {two} / {third}: {fact}");
         }
+    }
+}
+
+/// "Seven thirty in the evening" is one hour, however the ears write it: it is clear, without a question and without a listen.
+#[tokio::test(start_paused = true)]
+async fn seven_thirty_in_the_evening_stays_one_clear_hour() {
+    for (lang, one, two) in [
+        ("en", "We meet at seven thirty in the evening.", "We meet at 7.30 in the evening."),
+        ("en", "We meet at 7:30 pm.", "We meet at seven thirty pm."),
+        ("ar", "الموعد الساعة سبعة ونص المسا.", "الموعد الساعة 7:30 المسا."),
+        ("ur", "شام سات تیس بجے ملتے ہیں۔", "شام 7:30 بجے ملتے ہیں۔"),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, two));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, lang, "").await;
+        app.pass(10_000).await;
+        let shown = app.now_shown();
+        let facts = shown["facts"].as_array().unwrap();
+        let hour = facts.iter().find(|fact| fact["kind"] == "time").unwrap_or_else(|| panic!("{one}: {shown}"));
+        assert!(hour["state"] == "clear" && hour["value"]["min"] == 450, "{one} / {two}: {hour}");
     }
 }
 

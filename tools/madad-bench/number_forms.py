@@ -756,6 +756,11 @@ form(talk, "percent", "its word first", "pay", [(f"بالمية {t}", "percent",
 form(talk, "length", "two or more, less a smaller one", "length", [(t, [["duration", v, u], ["not", "not", None]]) for t, v, u in (("سنتين إلا شهر", 23, "month"), ("ثلاث سنوات إلا شهرين", 34, "month"), ("ساعتين إلا عشر دقائق", 110, "minute"))])
 for talk in ("en", "ar-en", "ur-en"):
     form(talk, "million", "in short", "price", [(f"{n} {w} {c}", "amount", v, u) for n, v in (("1.2", 1_200_000), ("3", 3_000_000), ("2.5", 2_500_000)) for w in ("mil", "mill", "mln") for c, u in (("dollars", "dollar"), ("dirhams", "dirham"))])
+    form(talk, "two meanings", "mil, a size and no million", "alone", [(t, "number", v, None) for t, v in (("take 5 mil of the syrup", 5), ("a 10 mil socket", 10), ("the 5 mill workers", 5))])
+    form(talk, "million", "in short, no coin", "price", [(f"{n} mil", "number", v, None) for n, v in (("1.2", 1_200_000), ("3", 3_000_000), ("one point two", 1_200_000), ("five", 5_000_000))])
+    form(talk, "million", "and the rest in short", "price", [(t, "number", v, None) for t, v in (("a million two", 1_200_000), ("two million five", 2_500_000), ("three million four hundred", 3_400_000))])
+    form(talk, "small money", "a coin and a part", "price", [(f"a {w} and {p}", "amount", 1 + v, u) for w, u in (("dollar", "dollar"), ("dirham", "dirham")) for p, v in (("a quarter", .25), ("a half", .5), ("three quarters", .75))])
+    form(talk, "small money", "a coin, and, tens", "price", [(f"{one} dollar and {t}", "amount", 1 + v / 100, "dollar") for one in ("a", "one") for t, v in (("fifty", 50), ("seventy five", 75), ("20", 20))])
     form(talk, "small money", "bucks", "price", [("a buck fifty", "amount", 1.5, "dollar"), ("two bucks fifty", "amount", 2.5, "dollar"), ("ten bucks", "amount", 10, "dollar"), ("fifty bucks", "amount", 50, "dollar")])
     form(talk, "small money", "a rate in two pieces", "alone", [(f"the {w} is at {t}", "number", v, None) for w in ("dollar", "euro") for t, v in (("three seventy five", 3.75), ("three sixty seven", 3.67), ("four twenty", 4.2))])
     form(talk, "small money", "a price for each, in two pieces", "price", [(f"{t} a {w}", [["number", v, None]] + ([["per", "piece", None]] if w == "piece" else [])) for w in ("piece", "kilo") for t, v in (("two fifty", 2.5), ("three fifty", 3.5), ("one seventy five", 1.75))])
@@ -763,6 +768,23 @@ for talk in ("en", "ar-en", "ur-en"):
     form(talk, "digits one by one", "triple", "alone", [(f"the number is {t}", "code", v, None) for t, v in (("two triple five", "2555"), ("one triple zero", "1000"))])
     form(talk, "thousands", "and some more", "price", [(f"{t} odd thousand {c}", "amount", v, u) for t, v in (("thirty", 30_000), ("fifty", 50_000), ("20", 20_000)) for c, u in (("dollars", "dollar"), ("dirhams", "dirham"))])
 form("ur-Latn", "two meanings", "mil, got and no million", "alone", [(f"mujhe {t} mil gaye", "number", n, None) for t, n in (("5", 5), ("500", 500), ("5000", 5000))])
+
+talk = "ar"
+form(talk, "time", "minutes before the hour", "time_at", [(f"{h} إلا {m}", "time", clock(n, -v), None) for h, n in (("7", 7), ("10", 10), ("سبعة", 7), ("تسعة", 9)) for m, v in (("5", 5), ("10", 10), ("5 دقائق", 5), ("خمسة", 5), ("خمسة وعشرين دقيقة", 25))])
+form(talk, "time", "minutes before the hour, no word for it", "alone", [(f"{w} {h} إلا {m}", "time", clock(n, -v), None) for w in ("نلتقي", "بوصل") for h, n in (("7", 7), ("8", 8), ("سبعة", 7), ("تسعة", 9)) for m, v in (("5", 5), ("5 دقائق", 5), ("خمسة", 5), ("خمس دقائق", 5), ("عشرة", 10))])
+form(talk, "two meanings", "only, and nothing less", "alone", [(f"{w} {a} إلا {b}", [["not", "not", None], ["number", x, None], ["number", y, None]]) for w in ("ما دفع من", "ما وصلنا من", "لم يدفع من") for a, b, x, y in (("الخمسة آلاف", "ألفين", 5000, 2000), ("5000", "2000", 5000, 2000), ("10,000", "3,000", 10_000, 3000), ("مية ألف", "عشرين ألف", 100_000, 20_000))])
+form(talk, "length", "one, less a smaller one", "length", [(t, [["not", "not", None], ["duration", v, u]]) for t, v, u in (("شهر إلا يومين", 28, "day"), ("ساعة إلا عشر دقائق", 50, "minute"), ("سنة إلا شهرين", 10, "month"))])
+form(talk, "length", "the first or the last one, and a smaller one", "alone", [(f"{w} شهر و{t}", "duration", v, u) for w in ("أول", "آخر", "نفس") for t, v, u in (("عشرة أيام", 10, "day"), ("أسبوعين", 2, "week"))])
+form(talk, "small money", "in its coin, and a part", "price", [(f"{c} {p}", "amount", 1 + v, u) for c, u in (("بدرهم", "dirham"), ("بريال", "riyal"), ("بدولار", "dollar")) for p, v in (("ونص", .5), ("وربع", .25))] + [("بدينار وخمسمية فلس", "amount", 1.5, "dinar"), ("بريال وخمسين هللة", "amount", 1.5, "riyal")])
+form(talk, "range", "hours, the second with a part, in one word", "alone", [(f"من {a} {d} ل{b} {p}", [["time", h * 60, half], ["time", k * 60 + m, None]]) for a, d, b, h, k, half in (("تسعة", "الصبح", "خمسة", 9, 5, "am"), ("ثمانية", "الصبح", "أربعة", 8, 4, "am")) for p, m in (("ونص", 30), ("وربع", 15))])
+form(talk, "thousands", "in two pieces, the ones first", "price", [(f"{o} و{t} درهم", "amount", (o + n) * by, "dirham") for o in (3, 5, 8) for t, n, by in (("40,000", 40, 1000), ("60,000", 60, 1000), ("40 ألف", 40, 1000), ("20", 20, 1))])
+form(talk, "thousands", "in two pieces, the hundreds first", "price", [(f"{h} و{t} درهم", "amount", h * by + n, "dirham") for h in (100, 200) for t, n, by in (("3,000", 3000, 1000), ("50,000", 50_000, 1000), ("20 ألف", 20_000, 1000), ("40", 40, 1))] + [("100 و8 و40,000 درهم", "amount", 148_000, "dirham"), ("3 و100,000 درهم", "amount", 103_000, "dirham")])
+form(talk, "thousands", "with its zeros apart", "price", [(f"{n}{g}000 درهم", "amount", n * 1000, "dirham") for n in (5, 48, 120) for g in (". ", " .", ", ")])
+form(talk, "time", "digits, and the minutes in digits", "time_at", [(f"الساعة {h} و{m}{w}", "time", clock(h, m), None) for h in (5, 8, 11) for m, w in ((10, ""), (30, ""), (45, ""), (20, " دقيقة"))])
+for talk, w in (("ur", (("سال", "year", (("چھ مہینے", 6, "month"),)), ("مہینہ", "month", (("دس دن", 10, "day"),)), ("گھنٹہ", "hour", (("دس منٹ", 10, "minute"),)))), ("ur-Latn", (("saal", "year", (("cheh mahine", 6, "month"),)), ("mahina", "month", (("das din", 10, "day"),))))):
+    form(talk, "length", "one, and a smaller one", "length", [(f"{x} {'اور' if talk == 'ur' else 'aur'} {y}", [["duration", 1, u], ["duration", n, v]]) for x, u, more in w for y, n, v in more])
+for talk, c, u in (("en", "dollars", "dollar"), ("ur", "روپے", "rupee")):
+    form(talk, "thousands", "with its zeros apart", "price", [(f"{n}{g}000 {c}", "amount", n * 1000, u) for n in (5, 48, 120) for g in (". ", " .")])
 
 # as engines write سوا, ڈیڑھ and ساڑھے
 form("ur", "and a quarter", "as engines write it", "price", [(f"{w} {t} روپے", "amount", (n + .25) * v, "rupee") for w in ("صبح", "سوال", "سوات", "سوار", "سو") for t, n, v in (("ہزار", 1, 1000), ("لاکھ", 1, 100_000), ("کروڑ", 1, 10_000_000), ("دو سو", 2, 100), ("تین سو", 3, 100), ("تین ہزار", 3, 1000), ("تین لاکھ", 3, 100_000), ("تین کروڑ", 3, 10_000_000)) if (w, t) != ("سو", "تین ہزار")])
