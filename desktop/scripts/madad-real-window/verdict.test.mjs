@@ -247,16 +247,16 @@ test("narrow: all of it in the window, or what was not", () => {
 });
 
 /** What the app asks its page (PAGE in stands.rs), of a page 512 × 310 with these lists of lines: `[left, top, right, bottom]` each. */
-function pageSays(lists, window) {
+function pageSays(lists, window, ids = []) {
   const asks = readFileSync(new URL("../../src-tauri/src/smoke/stands.rs", import.meta.url), "utf8").match(/const PAGE: &str = r#"(.*?)"#;/s)[1];
   const at = ([left, top, right, bottom]) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
   const lines = lists.flatMap(({ box, lines }) => {
     const list = box && { getBoundingClientRect: () => at(box) };
-    return lines.map((line) => ({ getBoundingClientRect: () => at(line), closest: (what) => (what === ".mdb-box" ? list : null) }));
+    return lines.map((line, i) => ({ __reactFiber$1: { key: null, return: { key: ids[i] ?? null, return: null } }, getBoundingClientRect: () => at(line), closest: (what) => (what === ".mdb-box" ? list : null) }));
   });
   const page = { querySelectorAll: (what) => (what === ".mdw-line" ? lines : []), documentElement: { scrollWidth: 512 } };
-  const { cut, newest, times } = JSON.parse(new Function("document", "window", "innerWidth", "innerHeight", "devicePixelRatio", `return ${asks}`)(page, window ?? {}, 512, 310, 2));
-  return window ? { times } : { cut, newest };
+  const { cut, newest, told, missing, twice, times } = JSON.parse(new Function("document", "window", "innerWidth", "innerHeight", "devicePixelRatio", `return ${asks}`)(page, window ?? {}, 512, 310, 2));
+  return window ? { told, missing, twice, times } : { cut, newest };
 }
 
 test("the page counts a line as there only where its own list shows it", () => {
@@ -329,13 +329,14 @@ test("ownPart: what the machine stood still at the same time is not the page's o
   assert.equal(ownPart([1_000, 200], [[1_100, 40]]), 160, "only what it really stood still, and nothing around it");
   assert.equal(ownPart([1_000, 200], [[1_100, 40], [1_100, 40], [1_120, 30]]), 150);
   assert.equal(ownPart([1_000, 135], [[1_050, 26]]), 109, "a hiccup of the machine does not hide a freeze");
-  assert.equal(ownPart([1_000, 90], [[975, 85]]), 5, "the places of the two clocks may be 30 ms apart");
+  assert.equal(ownPart([1_000, 90], [[975, 85]]), 30, "only what lies in it");
+  assert.equal(ownPart([1_000, 90], [[975, 85]], 30), 5, "the places of the two clocks may be 30 ms apart");
 });
 
 /** Twelve minutes with an open window: a report every second, a line every two. `change` may alter one of them. */
 function longRun(change = () => ({})) {
   const seen = Array.from({ length: 720 }, (_, second) => {
-    const one = { shows: "window", pages: 1, visible: true, second, said: Math.floor(second / 2) + 1, page: { lines: 20, newest: true }, late: second ? [] : null, machine: [] };
+    const one = { shows: "window", pages: 1, visible: true, second, said: Math.floor(second / 2) + 1, page: { lines: 20, newest: true, told: Math.floor(second / 2) + 1, missing: [], twice: 0 }, late: second ? [] : null, machine: [] };
     return { at: 2_000 + second * 1_000, text: `[echoledger] smoke test: stands ${JSON.stringify({ ...one, ...change(second) })}` };
   });
   return { code: 0, lines: [...seen, { at: 730_000, text: "[echoledger] smoke test: ok" }] };
@@ -356,6 +357,10 @@ test("long: a freeze of the page's own is a failure with its place, one of the w
   const hiccup = judged((second) => (second % 60 === 59 ? { late: [[second * 1_000 - 500, 135]], machine: [[second * 1_000 - 450, 26]] } : {}));
   assert.equal(hiccup.result, "FAILED");
   assert.match(hiccup.words, /^12 freezes over 50 ms: 109 ms at 0:58/);
+  const beside = judged((second) => (second === 300 ? { late: [[299_500, 75], [299_700, 66]], machine: [[299_474, 26]] } : {}));
+  assert.equal(beside.result, "passed", "the timer's own wait and the two clocks may be all of it");
+  assert.match(beside.words, /0 freezes of the page's own over 50 ms, 2 that may have been over it \(at most 75 ms\)$/);
+  assert.equal(judged((second) => (second === 300 ? { late: [[299_500, 67]] } : {})).result, "FAILED");
   const both = judged((second) => (second === 300 ? { late: [[299_500, 81]], machine: [[299_490, 90]] } : {}));
   assert.equal(both.result, "passed");
   assert.match(both.words, /0 freezes of the page's own over 50 ms, 1 more while the machine itself stood still$/);
@@ -366,7 +371,12 @@ test("long: what grows, goes away, loads again or falls behind is a failure", ()
   assert.match(judged(undefined, flat((minute) => ({ app: 150 + minute * 7 }))).words, /^the app grew by 49\.0 MB/);
   assert.match(judged((second) => (second === 400 ? { visible: false } : {})).words, /^the window was gone 1 of 720 times/);
   assert.match(judged((second) => (second > 400 ? { pages: 2 } : {})).words, /^its page was loaded 1 times more/);
-  assert.match(judged((second) => (second === 400 ? { page: { lines: 20, newest: false } } : {})).words, /^the newest line was not in the window 1 of 717 times/);
+  const page = (second, more) => ({ page: { lines: 20, newest: true, told: Math.floor(second / 2) + 1, missing: [], twice: 0, ...more } });
+  assert.match(judged((second) => (second === 400 ? page(second, { newest: false }) : {})).words, /^the newest line was not in the window 1 of 717 times/);
+  assert.match(judged((second) => page(second, { lines: 1, missing: second > 3 ? [2_000, 4_000] : [] })).words, /^a line that was said was not on the screen 715 of 720 times/, "one line drawn of 360");
+  assert.match(judged((second) => page(second, { told: Math.min(100, Math.floor(second / 2) + 1) })).words, /^a line that was said was not on the screen/);
+  assert.match(judged((second) => (second === 400 ? page(second, { twice: 1 }) : {})).words, /^a line was drawn twice 1 times/);
+  assert.equal(judged((second) => (second === 400 ? { page: null } : {})).result, "passed", "a look without an answer is no missing line");
 });
 
 test("long: too little time, too few lines, a page nobody watched and no memory are no pass", () => {
@@ -374,6 +384,8 @@ test("long: too little time, too few lines, a page nobody watched and no memory 
     ["a build that does not watch", () => ({ late: undefined })],
     ["a page that did not answer in the last ten seconds", (second) => (second >= 710 ? { late: null } : {})],
     ["a page that was watched only after ten seconds", (second) => (second < 10 ? { late: null } : {})],
+    ["a page that hardly answers", (second) => (second % 8 ? {} : { page: null })],
+    ["a build that does not say which lines are drawn", () => ({ page: { lines: 20, newest: true } })],
     ["lines that stopped", (second) => ({ said: Math.min(100, second) })],
     ["no memory", undefined, []],
     ["memory of a program that was not found", undefined, flat(() => ({ page: 0 }))]
@@ -391,26 +403,42 @@ test("long: an answer that did not come is no hole when the next one has it all,
 });
 
 const placesOf = (count) => Array.from({ length: count }, (_, n) => [n * 2_000, n * 2_000 + 1_200]);
-/** Thirty seconds with lines: one every two seconds, a look every second. */
+/** A page with `count` lines, all of them drawn. */
+const drew = (count, more) => ({ lines: count, newest: true, told: count, missing: [], twice: 0, times: placesOf(count).slice(-20), at: count * 2_000 + 6_000, ...more });
+/** Thirty seconds with lines: one every two seconds, a look every second. The window opened six seconds into the call. */
 const withLines = (change = () => ({})) => ({ code: 0, lines: [...lines.slice(0, 2), ...Array.from({ length: 30 }, (_, second) => {
   const count = Math.floor(second / 2) + 1;
-  return { at: 2_000 + second * 1_000, text: `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", visible: true, pages: 1, second, said: count, page: { lines: count, newest: true, times: placesOf(count), at: second * 1_000 + 300 }, ...change(second, count) })}` };
+  return { at: 2_000 + second * 1_000, text: `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", visible: true, pages: 1, second, said: count, page: drew(count), ...change(second, count) })}` };
 }), { at: 33_000, text: "[echoledger] smoke test: ok" }] });
 
-test("linesHeld: every line stays and the newest one is in sight, and a busy computer may be late but not lose one", () => {
-  assert.match(linesHeld(withLines()).words, /^15 lines, none was gone again, the newest one in sight all 30 times$/);
-  const late = withLines((second, count) => (second === 13 ? { page: { lines: count, newest: false } } : second === 14 ? { page: null } : {}));
-  assert.equal(linesHeld(late).result, "FAILED");
-  assert.equal(linesHeld(late, { mayBeLate: true }).result, "passed");
-  assert.match(linesHeld(late, { mayBeLate: true }).words, /did not answer 2 of 30 times$/);
+test("linesHeld: every line said is drawn once, and a busy computer may be late but not lose one", () => {
+  assert.match(linesHeld(withLines()).words, /^15 lines said and each on the screen once$/);
+  const onItsWay = withLines((second, count) => (second % 2 ? {} : { page: drew(count, { missing: [(count - 1) * 2_000], newest: count === 1 }) }));
+  assert.equal(linesHeld(withLines((second, count) => (second % 2 ? {} : { page: drew(count, { missing: [(count - 1) * 2_000] }) }))).result, "passed", "a line that just came has until the next look");
+  assert.equal(linesHeld(onItsWay, { mayBeLate: true }).result, "passed");
+  const late = withLines((second, count) => ([12, 13].includes(second) ? { page: drew(count, { missing: [12_000] }) } : {}));
+  assert.match(linesHeld(late).words, /^a line that was said was not on the screen \(1 times\)/);
+  assert.match(linesHeld(late, { mayBeLate: true }).words, /each on the screen once, some later than a second \(1 of 30 looks\)$/);
+  const silent = withLines((second) => (second === 14 ? { page: null } : {}));
+  assert.match(linesHeld(silent).words, /the page did not answer at once 1 of 30 times$/, "nobody saw anything wrong");
+  assert.equal(linesHeld(silent).result, "passed");
   for (const [what, change] of [
-    ["a line that went", (second, count) => (second > 20 ? { page: { lines: count - 3, newest: true } } : {})],
+    ["two of fifteen lines drawn", (_, count) => ({ page: drew(count, { lines: Math.min(2, count), missing: placesOf(count).slice(2).map(([start]) => start) }) })],
+    ["one of fifteen", (_, count) => ({ page: drew(count, { lines: 1, missing: placesOf(count).slice(1).map(([start]) => start) }) })],
+    ["each drawn three times", (_, count) => ({ page: drew(count, { lines: 3 * count, twice: 2 * count }) })],
+    ["the page never heard of the last ones", (_, count) => ({ page: drew(Math.min(count, 9)) })],
     ["another page", (second) => (second > 20 ? { pages: 2 } : {})],
     ["the small bar", (second) => (second === 20 ? { shows: "bar" } : {})],
-    ["the newest one never came", (second, count) => (second > 25 ? { page: { lines: count, newest: false } } : {})]
-  ]) assert.equal(linesHeld(withLines(change), { mayBeLate: true }).result, "FAILED", what);
-  assert.equal(linesHeld(withLines(() => ({ page: null }))).result, "not measured");
-  assert.equal(linesHeld(withLines(() => ({ said: 2 }))).result, "not measured");
+    ["the newest one never in sight", (second, count) => (second > 25 ? { page: drew(count, { newest: false }) } : {})]
+  ]) for (const mayBeLate of [true, false]) assert.equal(linesHeld(withLines(change), { mayBeLate }).result, "FAILED", what);
+  for (const [what, change] of [
+    ["one answer in thirty", (second) => (second === 20 ? {} : { page: null })],
+    ["no answer", () => ({ page: null })],
+    ["no answer at the end", (second) => (second > 25 ? { page: null } : {})],
+    ["two lines", () => ({ said: 2 })],
+    ["a build that does not say which lines are drawn", (_, count) => ({ page: { lines: count, newest: true } })],
+    ["a page whose lines nobody can tell apart", (_, count) => ({ page: drew(count, { missing: null }) })]
+  ]) for (const mayBeLate of [true, false]) assert.equal(linesHeld(withLines(change), { mayBeLate }).result, "not measured", what);
   assert.equal(linesHeld(good).result, "not measured");
 });
 
@@ -422,21 +450,19 @@ test("clock and busy: without lines in the window only the recording was measure
   assert.equal(busy(slow, how).result, "not measured");
   assert.equal(busy(slow, how, withLines()).result, "passed");
   assert.equal(busy(slow, how, withLines((second) => (second > 20 ? { pages: 2 } : {}))).result, "FAILED");
-  const jumps = Array.from({ length: 5 }, (_, i) => ({ at: 4_000 + i * 200, hours: 1 }));
+  const jumps = Array.from({ length: 5 }, (_, i) => ({ at: 3_000 + i * 1_500, hours: 1 }));
   assert.equal(clock(good, jumps).result, "not measured");
   assert.match(clock(good, jumps).words, /no line stood in the window$/);
   assert.equal(clock(good, jumps, { run: withLines(), jumps }).result, "passed");
-  assert.match(clock(good, jumps, { run: withLines(), jumps }).words, /the place of all 15 of them in the recording right to the millisecond$/);
-  const page = (count, more) => ({ page: { lines: count, newest: true, times: placesOf(count), at: 9_300, ...more } });
-  for (const [what, more, result] of [
-    ["an hour on", (count) => ({ times: [...placesOf(count - 1), [3_600_000 + (count - 1) * 2_000, null]] }), "FAILED"],
-    ["the call an hour older", () => ({ at: 3_609_300 }), "FAILED"],
-    ["the call without an age", () => ({ at: null }), "FAILED"]
-  ]) assert.equal(clock(good, jumps, { run: withLines((second, count) => (second === 9 ? page(count, more(count)) : {})), jumps }).result, result, what);
-  const lost = withLines((second, count) => ({ page: { lines: count, newest: true, times: placesOf(Math.min(count, 9)), at: second * 1_000 } }));
-  assert.equal(clock(good, jumps, { run: lost, jumps }).result, "FAILED");
-  const older = withLines((_, count) => ({ page: { lines: count, newest: true } }));
-  assert.equal(clock(good, jumps, { run: older, jumps }).result, "not measured", "a build that does not say the places");
+  assert.match(clock(good, jumps, { run: withLines(), jumps }).words, /all 15 came with the place they were given, and the call's age went on as before/);
+  assert.equal(clock(good, jumps.slice(0, 1), { run: withLines(), jumps }).result, "not measured", "one look at it is no hour on");
+  assert.equal(clock(good, jumps, { run: withLines(), jumps: jumps.slice(0, 1) }).result, "not measured");
+  for (const [what, more] of [
+    ["an hour on", (count) => ({ times: [...placesOf(count - 1), [3_600_000 + (count - 1) * 2_000, null]] })],
+    ["a line left out", (count) => ({ times: placesOf(count + 1).toSpliced(1, 1) })],
+    ["the call an hour older", () => ({ at: 3_609_300 })],
+    ["the call without an age", () => ({ at: null })]
+  ]) assert.equal(clock(good, jumps, { run: withLines((second, count) => (second === 9 ? { page: drew(count, more(count)) } : {})), jumps }).result, "FAILED", what);
   assert.equal(clock(good, jumps, { run: withLines(), jumps: [] }).result, "not measured");
   assert.equal(clock(good, jumps, { run: withLines((second) => (second === 9 ? { visible: false } : {})), jumps }).result, "FAILED");
 });
@@ -456,7 +482,13 @@ test("the page keeps where each line stands, as it was told last, and passes eve
   assert.deepEqual(window.smokeHeard.times, { "them-1": [0, 1_200], "them-2": [4_000, null], "me-1": [2_000, 3_200] });
   assert.equal(window.smokeHeard.at, 5_000);
   assert.equal(got.length, 5);
-  assert.deepEqual(pageSays([], window).times, [[0, 1_200], [2_000, 3_200], [4_000, null]]);
+  const says = (...drawn) => pageSays([{ box: [0, 0, 512, 310], lines: drawn.map(() => [10, 60, 170, 90]) }], window, drawn);
+  assert.deepEqual(says("them-1", "me-1", "them-2"), { told: 3, missing: [], twice: 0, times: [[0, 1_200], [2_000, 3_200], [4_000, null]] });
+  assert.deepEqual(says("them-1", "me-1").missing, [4_000]);
+  assert.deepEqual(says("them-2", "them-2"), { told: 3, missing: [2_000], twice: 1, times: [[0, 1_200], [2_000, 3_200], [4_000, null]] }, "a list draws its newest lines, and the other one draws none");
+  assert.equal(says(null, "me-1").missing, null);
+  callbacks.get(7)({ index: 4, message: { seq: 5, at_ms: 6_000, data: { line_id: "me-1", reason: "echo" } } });
+  assert.deepEqual(Object.keys(window.smokeHeard.times), ["them-1", "them-2"], "one that was taken back is not missed");
 });
 
 /** The page's own watch (LATE in smoke/freezes.rs), in this program: it has a clock and a timer too. */

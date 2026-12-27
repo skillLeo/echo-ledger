@@ -182,14 +182,25 @@ pub fn made_up_recording() -> Option<Recorded> {
 
 /// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
 /// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
-/// whether the end of the newest line of every list stands in it. `times` are where every line it was told of begins and ends
-/// in the recording, and `at` how old the call was at the newest message ([`HEARS`]): whatever view stands in the window, a
-/// time there is one of these. verdict.test.mjs tries it.
+/// whether the end of the newest line of every list stands in it. A list draws its newest 60 lines (`lineList.ts`), so their
+/// number alone says nothing in a long call: `told` is how many lines the page was told of ([`HEARS`]), `missing` where those
+/// begin in the recording that should be drawn and are not (null: the page does not say which line is which), and `twice` how
+/// many are drawn once more. React keeps a line's id beside what it draws of it. `times` are where the newest ones begin and
+/// end, and `at` how old the call was at the newest message. verdict.test.mjs and pageSays.test.tsx try it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
+  const idOf = (line) => {
+    for (let at = line[Object.keys(line).find((key) => key.startsWith("__reactFiber$"))]; at; at = at.return) if (at.key) return at.key;
+    return null;
+  };
+  const drawn = [...document.querySelectorAll(".mdw-line")].map(idOf);
+  const told = Object.entries(window.smokeHeard?.times ?? {}).map(([id, [start, end]]) => ({ id, side: id.split("-")[0], start, end })).sort((a, b) => a.start - b.start);
+  const from = (side) => told.find((line) => line.side === side && drawn.includes(line.id))?.start ?? 0;
+  const lost = told.filter((line) => line.start >= from(line.side) && !drawn.includes(line.id));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
-    times: Object.values(window.smokeHeard?.times ?? {}).sort((a, b) => a[0] - b[0]), at: window.smokeHeard?.at ?? null,
+    told: told.length, missing: drawn.includes(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - new Set(drawn).size,
+    times: told.slice(-20).map(({ start, end }) => [start, end]), at: window.smokeHeard?.at ?? null,
     lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
     cut: lines.filter(({ box, at }) => {
@@ -215,6 +226,7 @@ const HEARS: &str = r#"(() => {
       heard.newest = data.message?.seq ?? heard.newest;
       heard.at = data.message?.at_ms ?? heard.at;
       const told = data.message?.data ?? {};
+      if (told.line_id && told.reason) delete heard.times[told.line_id];
       // A page that comes late gets the lines before it all at once, the newest first.
       for (const line of [told.line, ...(told.lines ?? [])]) if (line) heard.times[line.id] = [line.start_ms, line.end_ms ?? null];
     }
