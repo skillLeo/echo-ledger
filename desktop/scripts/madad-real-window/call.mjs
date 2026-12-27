@@ -10,8 +10,11 @@
 //            two minutes with every processor full, and what is missing in it is counted on each side
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - stops    only when it is asked for, on a Mac: a steady tone is recorded while the Mac's sound service stands still some times, for
-//            60 ms to 4 s and twice within a second; the other side has to be back within a second, and the microphone loses no more than the stop
+//            60 ms to 4 s and twice within a second; the other side has to be back within two seconds, and the microphone loses no more
+//            than the stop and one opening
 // - apart    the same with two sound cards: one plays, the other one is the microphone
+// - quiet    the same two cards, and the one that plays says nothing at the stop and 20 s after it: nothing may be cut meanwhile, and
+//            what it plays then has to be there at once
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
@@ -28,7 +31,7 @@ import { availableParallelism, constants, cpus, getPriority, release, setPriorit
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { afterStops, arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -96,6 +99,18 @@ const sound = (file) => { const bytes = readFileSync(file); const from = bytes.i
 /** A program of ours goes before the others; on a Mac only the computer's keeper may give that. */
 const ahead = (pid) => (mac ? run("sudo", ["-n", "renice", "-n", "-14", "-p", String(pid)]) : setPriority(pid, constants.priority.PRIORITY_HIGH));
 
+/** Another recorder beside the app, begun before it, for so many seconds. */
+function recordBeside(seconds) {
+  const recorder = join(out, "recorder");
+  if (mac) run("swiftc", [join(here, "recorder-mac.swift"), "-o", recorder]);
+  const child = mac ? spawn(recorder, [REFERENCE, String(seconds)], { stdio: ["ignore", "pipe", "pipe"] })
+    : spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Reference", REFERENCE, "-Seconds", String(seconds)], { stdio: ["ignore", "pipe", "pipe"] });
+  if (mac) ahead(child.pid);
+  load.said = "";
+  for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (load.said += text));
+  load.reference = { ended: new Promise((end) => child.on("close", end)) };
+}
+
 /** The three moments as places in the sound of the app's files, and of the recorder beside it. */
 async function measured() {
   const { free, busy, over } = load.marks;
@@ -131,7 +146,7 @@ async function measured() {
 }
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
-const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null };
+const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [] };
 /** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
@@ -140,8 +155,16 @@ const halting = [
 function stopper() {
   if (!mac) throw new Error("only on a Mac");
   run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", halts.program]);
-  Object.assign(halts, { done: [], from: null, files: null });
+  Object.assign(halts, { done: [], from: null, files: null, rounds: [] });
 }
+/** As on most Macs: the microphone is another device than the one that plays. It hears a tone of its own. */
+function twoCards() {
+  stopper();
+  halts.tone = spawn(halts.program, ["--tone", SECOND, "420"], { stdio: ["ignore", "inherit", "inherit"] });
+  microphone(SECOND);
+}
+/** The player of the other side's tone stands still, or goes on. */
+const player = (goesOn) => run("pkill", [goesOn ? "-CONT" : "-STOP", "-x", "afplay"]);
 async function halt(times, recording) {
   // The drivers' process is not on every Mac, and pgrep that finds nothing ends with an error.
   const pids = ["pgrep -x coreaudiod", "pgrep -f Core-Audio-Driver-Service"].flatMap((find) => run("sh", ["-c", `${find} || true`]).split("\n")).filter(Boolean).join(",");
@@ -156,39 +179,61 @@ async function halt(times, recording) {
   }
   halts.done.push({ at, ms: Date.now() - at, stood, times: times.length });
 }
-function halted(name, summary) {
+async function halted(name, summary) {
   if (!halts.files) return { result: "not measured", words: "the recording could not be read while it ran" };
   if (!halts.done.length) return { result: "not measured", words: "the sound service was never stopped" };
-  const stops = halts.done.map((one) => ({ ...one, at: (halts.from.bytes - 44) / 2 + (one.at - halts.from.at) * 16 }));
-  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|last opening|opening the stream again/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
+  const place = (at) => (halts.from.bytes - 44) / 2 + (at - halts.from.at) * 16;
+  const stops = halts.done.map((one) => ({ ...one, at: place(one.at) }));
+  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|last opening|opening the stream again|listener/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
   const [mic, system] = halts.files;
   const where = (side) => places(side, stops[0].at - 16_000, side.length);
-  writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), log }));
-  return afterStops({ mic, system, stops, log, failures: summary ? summary.failures : ["its own script ended without a summary"] });
+  const failures = summary ? summary.failures : ["its own script ended without a summary"];
+  if (name === "quiet") {
+    const rounds = halts.rounds.map(({ quiet, again }, i) => ({ ...stops[i], quiet: place(quiet), again: place(again), until: i + 1 < halts.rounds.length ? place(halts.rounds[i + 1].quiet) : Math.min(mic.length, system.length) }));
+    writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, rounds, mic: where(mic), system: where(system), log }));
+    return afterQuiet({ mic, system, rounds, log, failures });
+  }
+  let beside = null;
+  try {
+    await load.reference.ended;
+    // With one sound card it hears what the app hears on both sides, with two only the microphone.
+    beside = { sound: sound(REFERENCE), begins: place(JSON.parse(load.said).from), both: name === "stops" };
+  } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
+  writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), begins: beside?.begins, beside: beside && places(beside.sound, 0, beside.sound.length), log }));
+  return afterStops({ mic, system, stops, beside, log, failures });
 }
 
 const tests = {
-  stops: { minutes: 5, steady: true, signedIn: stopper, events: halting, verdict: (summary) => halted("stops", summary) },
+  stops: { minutes: 5, steady: true, signedIn: () => { stopper(); recordBeside(290); }, events: halting, verdict: (summary) => halted("stops", summary) },
   apart: {
     minutes: 5,
     steady: true,
-    // As on most Macs: the microphone is another device than the one that plays. It hears a tone of its own.
-    signedIn: () => { stopper(); halts.tone = spawn(halts.program, ["--tone", SECOND, "420"], { stdio: ["ignore", "inherit", "inherit"] }); microphone(SECOND); },
+    signedIn: () => { twoCards(); recordBeside(290); },
     events: halting,
     verdict: (summary) => halted("apart", summary),
     over: () => halts.tone?.kill("SIGKILL")
+  },
+  quiet: {
+    minutes: 4,
+    steady: true,
+    signedIn: twoCards,
+    // The recording's own script listens to the last ten seconds of each minute: the tone is there then.
+    events: [
+      ...[[62, 400], [122, 4_000]].flatMap(([second, ms]) => [
+        [second, "the other side says nothing", ({ recording }) => { halts.from ??= { at: Date.now(), bytes: statSync(join(recording, "mic.wav")).size }; player(false); halts.rounds.push({ quiet: Date.now() }); }],
+        [second + 5, `the sound service stood still for ${ms} ms`, ({ recording }) => halt([ms], recording)],
+        [second + 27, "the other side speaks again", () => { player(true); halts.rounds.at(-1).again = Date.now(); }]
+      ]),
+      [200, "the sound is read", ({ recording }) => { halts.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
+    ],
+    verdict: (summary) => halted("quiet", summary),
+    over: () => { player(true); halts.tone?.kill("SIGKILL"); }
   },
   full: {
     minutes: 4,
     steady: true,
     signedIn: () => {
-      const recorder = join(out, "recorder");
-      if (mac) run("swiftc", [join(here, "recorder-mac.swift"), "-o", recorder]);
-      const child = mac ? spawn(recorder, [REFERENCE, "225"], { stdio: ["ignore", "pipe", "pipe"] })
-        : spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Reference", REFERENCE, "-Seconds", "225"], { stdio: ["ignore", "pipe", "pipe"] });
-      if (mac) ahead(child.pid);
-      for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (load.said += text));
-      load.reference = { ended: new Promise((end) => child.on("close", end)) };
+      recordBeside(225);
       // What is done at each moment is done in time, also when every processor is full.
       ahead(process.pid);
     },

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -120,7 +120,7 @@ test("full: what is missing in a steady tone is counted, and only a full compute
   }
 });
 
-test("stops: the other side has to be back within six seconds, and the microphone loses only the stop and one opening", () => {
+test("stops: the other side has to be back within two seconds, and the microphone loses only the stop and one opening", () => {
   const RATE = 16_000;
   const quiet = (samples, second, ms) => samples.fill(0, second * RATE, second * RATE + ms * 16);
   const stops = [{ at: 25 * RATE, ms: 301, stood: 301 }, { at: 40 * RATE, ms: 1_002, stood: 602, times: 2 }];
@@ -135,14 +135,15 @@ test("stops: the other side has to be back within six seconds, and the microphon
   };
   const judged = (how) => afterStops(recording(how));
   assert.equal(judged().result, "passed", judged().words);
-  assert.match(judged().words, /^301 ms: the other side back 500 ms after the microphone, which lost 300 ms; 602 ms: the other side back 600 ms after the microphone, which lost 600 ms\./);
+  assert.match(judged().words, /^301 ms: the other side back 500 ms after the stop, the microphone lost 300 ms; 602 ms: the other side back 600 ms after the stop, the microphone lost 600 ms\./);
   assert.equal(judged({ system: [[25.2, 300], [40.2, 300], [40.9, 300]] }).result, "passed", "a Mac on which nothing breaks");
   assert.equal(judged({ chopped: true }).result, "FAILED", "chopped to the end");
   assert.match(judged({ chopped: true }).words, /602 ms: the other side never came back/);
   assert.equal(judged({ system: [[25.2, 800], [40.2, 20_000]] }).result, "FAILED", "silent to the end");
-  assert.equal(judged({ system: [[25.2, 6_400], [40.2, 6_600]] }).result, "FAILED", "back too late");
+  assert.equal(judged({ system: [[25.2, 2_400], [40.2, 1_600]] }).result, "FAILED", "back too late");
   assert.equal(judged({ mic: [[25.2, 300], [30, 500], [40.2, 300], [40.9, 300]] }).result, "FAILED", "the microphone lost more than the stop and one opening");
-  assert.equal(judged({ mic: [[25.2, 300], [30.2, 200], [40.2, 300], [40.9, 300]], system: [[25.2, 5_200], [40.2, 300], [40.9, 300]] }).result, "passed", "opened anew after five seconds, because the microphone never paused");
+  assert.equal(judged({ mic: [[25.2, 300], [26.3, 200], [40.2, 300], [40.9, 300]], system: [[25.2, 1_300], [40.2, 300], [40.9, 300]] }).result, "passed", "opened anew about a second later");
+  assert.equal(judged({ mic: [[25.2, 300], [30.2, 200], [40.2, 300], [40.9, 300]], system: [[25.2, 5_200], [40.2, 300], [40.9, 300]] }).result, "FAILED", "after five seconds is too late: a second tap finds it earlier");
   assert.equal(judged({ mic: [[25.2, 300]], system: [[25.2, 800]] }).result, "not measured", "the second one is in no file");
   assert.equal(afterStops({ ...recording(), failures: ["The recording says it is 299 s long; it recorded for 305 s."] }).result, "FAILED", "a wrong length");
   assert.equal(afterStops({ ...recording(), stops: [] }).result, "not measured");
@@ -150,6 +151,67 @@ test("stops: the other side has to be back within six seconds, and the microphon
   const broken = recording();
   quiet(broken.system, 10, 50);
   assert.equal(afterStops(broken).result, "FAILED", "a hole before any stop is one too");
+  assert.match(afterStops(broken).words, /microphone 0 holes, the other side 1 holes \(no recorder stood beside it\)/);
+});
+
+test("stops: a hole before any stop is the machine's own only when the recorder beside the app has it too", () => {
+  const RATE = 16_000;
+  // The recorder began 15 s before the app: its first sample stands before the app's.
+  const begins = -15 * RATE;
+  const tone = (seconds, without) => {
+    const side = Int16Array.from({ length: seconds * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
+    for (const [second, ms] of without) side.fill(0, Math.round(second * RATE), Math.round(second * RATE) + ms * 16);
+    return side;
+  };
+  const stop = [25.2, 300];
+  const judged = (mic, recorder, { system = [], both = true } = {}) => afterStops({
+    mic: tone(40, [...mic, stop]), system: tone(40, [...system, stop]), stops: [{ at: 25 * RATE, ms: 301, stood: 301 }],
+    beside: recorder && { sound: Array.isArray(recorder) ? tone(50, recorder.map(([second, ms]) => [second + 15, ms])) : recorder, begins, both }
+  });
+  const good = judged([[10, 21]], [[10.3, 21]]);
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /Before the stops: microphone 1 holes, 1 of them the recorder beside it has too, the other side 0 holes\. /);
+  for (const [recorder, why] of [[[], "it has none"], [[[12, 21]], "it has one two seconds later"], [null, "there was none"], [new Int16Array(50 * RATE), "it heard nothing at all"], [new Int16Array(0), "its file is empty"]]) {
+    assert.equal(judged([[10, 21]], recorder).result, "FAILED", why);
+  }
+  assert.equal(judged([[10, 400]], [[10, 21]]).result, "FAILED", "the app lost much more than the machine");
+  assert.equal(judged([[10, 21], [14, 21]], [[10, 21]]).result, "FAILED", "one of two is the app's own");
+  // With two sound cards it only hears the microphone's.
+  assert.equal(judged([], [[10, 21]], { system: [[10, 21]] }).result, "passed");
+  assert.equal(judged([], [[10, 21]], { system: [[10, 21]], both: false }).result, "FAILED");
+  // What comes after a stop has the same limits as before, whatever the recorder says.
+  assert.equal(judged([[30, 700]], [[30, 700]]).result, "FAILED");
+});
+
+test("quiet: nothing is cut while nobody speaks, and the first words are there at once", () => {
+  const RATE = 16_000;
+  // Quiet from 20 to 40 s, the stop at 25 s; and the same half a minute later.
+  const rounds = [[20, 25, 40, 50], [50, 55, 70, 80]].map(([quiet, at, again, until]) => ({ quiet: quiet * RATE, at: at * RATE, stood: 400, again: again * RATE, until: until * RATE }));
+  const judged = ({ mic = [[25.2, 0.4], [40.5, 0.2], [55.2, 0.4], [70.5, 0.2]], system = [[20.1, 20.7], [50.1, 20.7]], ...more } = {}) => afterQuiet({
+    ...Object.fromEntries(Object.entries({ mic, system }).map(([name, without]) => {
+      const side = Int16Array.from({ length: 80 * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
+      for (const [second, long] of without) side.fill(0, Math.round(second * RATE), Math.round((second + long) * RATE));
+      return [name, side];
+    })), rounds, ...more
+  });
+  const good = judged();
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^400 ms while the other side said nothing: the microphone lost 400 ms until they spoke, and 200 ms after it; their words were in the recording 800 ms after the tone went on, with 0 ms missing later; /);
+  assert.equal(judged({ mic: [[25.2, 0.4], [55.2, 0.4]], system: [[20.1, 20], [50.1, 20]] }).result, "passed", "a Mac on which nothing breaks");
+  const wrong = {
+    "a healthy recording is cut while nobody speaks": { mic: [[25.2, 0.4], [30, 0.2], [55.2, 0.4]] },
+    "their words come too late": { system: [[20.1, 21.8], [50.1, 20.7]] },
+    "they never come": { system: [[20.1, 29.9], [50.1, 20.7]] },
+    "the end is silent": { system: [[20.1, 20.7], [50.1, 29.9]] },
+    "something is missing later": { system: [[20.1, 20.7], [45, 0.1], [50.1, 20.7]] },
+    "two openings": { mic: [[25.2, 0.4], [40.5, 0.25], [44, 0.25], [55.2, 0.4]] },
+    "a wrong length": { failures: ["The recording says it is 199 s long; it recorded for 205 s."] }
+  };
+  for (const [why, how] of Object.entries(wrong)) assert.equal(judged(how).result, "FAILED", why);
+  assert.equal(judged({ mic: [[40.5, 0.2]] }).result, "not measured", "the stops are in no file");
+  assert.match(judged({ system: [[20.1, 10], [50.1, 20.7]] }).words, /^the other side was not quiet: /);
+  assert.equal(judged({ rounds: [] }).result, "not measured");
+  assert.equal(afterQuiet({ mic: new Int16Array(80 * RATE), system: new Int16Array(80 * RATE), rounds }).result, "not measured", "no tone");
 });
 
 test("the file with a person's answers: the only one, or the one macOS has open", () => {
