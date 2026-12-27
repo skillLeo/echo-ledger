@@ -27,6 +27,15 @@ describe("a call of which only the microphone is recorded", () => {
     rerender(row("voice.onlyYou"));
     expect(screen.getByRole("status").textContent).toBe(word("voice.onlyYou", lang));
     // In a pause nothing is recorded, so it would not be true.
+    // Their voice is switched off as well: nothing of it is recorded, so nothing says that the text after the call can have it.
+    const off = (onlyYou: OnlyYou) => <SwitchedOff lang={lang} them="James" voicesOff={{ me: true, them: true }} captionsOff={false} recorded onlyYou={onlyYou} onTurnOn={() => {}} />;
+    const said = () => screen.getByRole("status").textContent!.split(word("voice.recorded", lang)).length - 1;
+    rerender(off(null));
+    expect(said()).toBe(2);
+    rerender(off("voice.onlyYou"));
+    expect(said()).toBe(1);
+    rerender(off("voice.nothing"));
+    expect(said()).toBe(0);
     rerender(row("voice.onlyYouYet", false));
     expect(screen.getByRole("status").textContent).toBe("");
     rerender(row(null));

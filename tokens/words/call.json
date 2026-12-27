@@ -820,6 +820,12 @@
       "ur": "ریکارڈنگ جاری ہے۔ ترجمہ دیکھنے کے لیے ونڈو دوبارہ کھولیں۔",
       "note": "New text, not in the design: the small bar after three crashes in one minute, with L.openAgain"
     },
+    "window.openForCaptions": {
+      "en": "Open the window again to see the captions.",
+      "ar": "افتح النافذة مجددًا لترى الترجمة.",
+      "ur": "ترجمہ دیکھنے کے لیے ونڈو دوبارہ کھولیں۔",
+      "note": "New text, not in the design: the second half of window.crashedOften, for a moment in which nothing is recorded"
+    },
     "window.closed": {
       "en": "Recording continues",
       "ar": "التسجيل مستمر",

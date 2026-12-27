@@ -39,7 +39,8 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, only
     pressed.current = null;
     if (document.activeElement === document.body) box.current?.closest(".mdf")?.querySelector<HTMLElement>(".mdf-middle")?.focus({ preventScroll: true });
   });
-  const goesOn = recorded ? ` ${w("voice.recorded")}` : "";
+  // Only of a voice that is recorded.
+  const goesOn = (isMissing: boolean) => (recorded && !isMissing ? ` ${w("voice.recorded")}` : "");
   const line = (what: FrameAction, icon: FrameIconName, text: string, turnOn: string, of?: string) => (
     <div key={what} className="mdf-off">
       <FrameIcon name={icon} />
@@ -53,8 +54,8 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, only
       {/* Without captions no voice is written: which of the two is off makes no difference then. */}
       {noCaptions ? line("captions", "captions", w("window.captionsOff"), w("window.captionsOn")) : (
         <>
-          {voicesOff?.me && line("your_voice", "micOff", w("voice.offMe") + goesOn, w("voice.turnOn"), w("bar.0"))}
-          {voicesOff?.them && line("their_voice", "speakerOff", w("voice.offThem", { name: them }) + goesOn, w("voice.turnOn"), w("bar.1", { name: them }))}
+          {voicesOff?.me && line("your_voice", "micOff", w("voice.offMe") + goesOn(onlyYou === "voice.nothing"), w("voice.turnOn"), w("bar.0"))}
+          {voicesOff?.them && line("their_voice", "speakerOff", w("voice.offThem", { name: them }) + goesOn(onlyYou !== null), w("voice.turnOn"), w("bar.1", { name: them }))}
         </>
       )}
     </div>
