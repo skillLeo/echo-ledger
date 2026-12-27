@@ -1831,7 +1831,8 @@ for somebody else's page and for a page with nothing to sign every address answe
   Rows of signatures are never changed and go only with their project. `Page` alone says whether it is signed.
 - **In the same second** the one who came first counts. A press that finds the text changed, taken back or signed already leads to the page, which says what is true now, and costs no try.
 - **What nobody signs here**: a house or land, a family, a will, a power of attorney, a cheque (`Signing\OfficePaper`, words in `resources/madad/sign/office_papers.json`). The words of the page, of the call
-  and of every new version are read in English, Arabic, Urdu and Urdu in Latin letters, or the mark of whoever read the call says so: one is enough, and in doubt it is stopped. The page can still be confirmed.
+  and of every new version are read in English, Arabic, Urdu and Urdu in Latin letters, and in doubt it is stopped. A mark of whoever read the
+  call would be enough too (`OfficePaper::subject`, `$isMarked`); nobody saves such a mark yet. The page can still be confirmed.
 - **Standard sentences** stand in one table, `resources/madad/sign/standard_sentences.json`: country, language, version, `checked_by_lawyer`, on or off. New words are a new row with the next version. While a
   sentence is not checked, the owner reads "Ask a lawyer to check these sentences once". Nothing here says what a page or a signature is worth before the law.
 - **For two people**: a page with more people can only be confirmed.

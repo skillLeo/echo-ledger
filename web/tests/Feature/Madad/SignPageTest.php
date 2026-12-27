@@ -44,7 +44,9 @@ it('is made from the confirmed page, signed by Khalid, then by James with the co
     expect($signed['khalid']->how)->toBe('signed in')->and($signed['khalid']->to)->toBeNull()
         ->and($signed['james']->how)->toBe('code')->and($signed['james']->to)->toBe('j•••@h•••.example')
         ->and($signed['james']->name)->toBe('James Carter')->and($signed['james']->hand->isDrawn())->toBeTrue();
-    signGet($w, $id)->assertOk()->assertSee('Signed by both');
+    $owner = signGet($w, $id)->assertOk()->assertSee('Signed by both');
+    $happened = array_map(static fn ($one): string => (string) preg_replace('/[\x{2068}\x{2069}]/u', '', (string) $one->firstChild?->textContent), iterator_to_array(pageDocument($owner)->querySelectorAll('.happened li span')));
+    expect($happened)->toBe(['You signed version 1', 'You sent version 1', 'James Carter signed']);
     auth()->forgetGuards();
     pageGet($token)->assertOk();
 });

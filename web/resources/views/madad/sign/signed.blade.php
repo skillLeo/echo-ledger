@@ -14,5 +14,6 @@
             @endforeach
             <a class="btn main" href="{{ $back }}">{{ $say('done') }}</a>
         </div>
+        @include('madad.sign.happened')
     </div></aside>
 </div>

@@ -13,6 +13,7 @@ use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
+use App\Services\Madad\Answering\AnswerWords;
 use App\Services\Madad\Signing\AgreementMaker;
 use App\Services\Madad\Signing\CannotSign;
 use App\Services\Madad\Signing\Handwriting;
@@ -200,11 +201,33 @@ final class SignPageController extends Controller
             'isOut' => $state->isOut(),
             'hasAnswer' => in_array($state, [State::Changes, State::No], true),
             'lastAt' => array_last($page->events())['at'] ?? null,
+            'happened' => $this->happened($page, $this->language($request)),
             'paper' => static fn (string $type): ?string => Route::has('madad.pages.file') ? route('madad.pages.file', ['page' => $agreement->signing->agreement_id, 'type' => $type], false) : null,
             'send' => Route::has('madad.pages.send') ? route('madad.pages.send', ['page' => $agreement->signing->agreement_id], false) : null,
             'answer' => Route::has('madad.pages.answer') ? route('madad.pages.answer', ['page' => $agreement->signing->agreement_id], false) : null,
             'flash' => is_array($flash = $request->session()->get('madad_sign', [])) && is_string($flash[$agreement->signing->agreement_id] ?? null) ? $flash[$agreement->signing->agreement_id] : null,
         ], $no, $status);
+    }
+
+    /** @return list<array{says: string, at: int, good: bool}> every press on it in its order, with the words of the owner's side of a page */
+    private function happened(Page $page, string $language): array
+    {
+        $all = [];
+        foreach ($page->events() as $event) {
+            $with = ['person' => self::name($page, $event['who'], $language), 'version' => (string) $event['version']];
+            $with = array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with);
+            $key = ['sent' => 'did_sent', 'changes' => 'did_changes', 'no' => 'did_no', 'answer taken back' => 'did_back', 'page taken back' => 'did_take_back', 'closed' => 'did_close'][$event['what']] ?? null;
+            $says = match (true) {
+                $event['what'] === 'signed' => SignWords::say($language, $event['who'] === $page->owner ? 'did_you_signed' : 'did_signed', $with),
+                $key !== null => AnswerWords::say($language, $key, $with),
+                default => null,
+            };
+            if ($says !== null) {
+                $all[] = ['says' => $says, 'at' => $event['at'], 'good' => $event['what'] === 'signed'];
+            }
+        }
+
+        return $all;
     }
 
     /** @param  array<string, mixed>  $with */

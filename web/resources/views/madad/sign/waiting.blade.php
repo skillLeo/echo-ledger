@@ -24,5 +24,6 @@
             @endif
             <a class="btn" href="{{ $back }}">{{ $say('done') }}</a>
         </div>
+        @include('madad.sign.happened')
     </div></aside>
 </div>

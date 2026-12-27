@@ -16,6 +16,7 @@
     .six { max-width: 15rem; font-size: 1.5rem; font-weight: 600; letter-spacing: .35em; font-variant-numeric: tabular-nums; }
     .part { margin-top: 14px; }
     .there { display: block; margin-top: 4px; }
+    .act .btn:disabled { opacity: .45; cursor: default; }
     .got { margin-top: 10px; padding: 11px 14px; border: 1px solid var(--okl); border-radius: 14px; background: var(--okb); color: var(--ok); font-weight: 600; }
     @media (min-width: 900px) { .over .sheet { margin: auto; border-radius: 24px; } .over { justify-content: center; padding: 32px 16px; } }
 </style>
