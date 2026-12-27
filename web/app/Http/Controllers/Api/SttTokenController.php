@@ -204,12 +204,6 @@ final class SttTokenController extends Controller
         $provider = $useCase === SttUseCase::LiveCaptions
             ? $router->live($language, $allowed, SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null))->provider
             : $settings->providerFor($useCase);
-        // Since 2.0.0-da: the next engine takes the start when this one is full (only while Admin counts the streams).
-        $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
-        $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
-        $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording, $changes ? ($data['refused'] ?? null) : null);
-        $provider = $seat->provider ?? throw self::noRoom($useCase, $changes);
-        $driver = $stt->driver($provider);
 
         // Since V23-32 captions a running Call Assistant listens to (its session beside this recording) hear differently
         // (below).
@@ -227,12 +221,23 @@ final class SttTokenController extends Controller
             }
         }
 
-        // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet, and its
-        // session lasts at most what is left (SttGrants).
+        // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet (SttGrants).
         $kind = $practice !== null ? SttGrants::KIND_PRACTICE : ($useCase === SttUseCase::LiveCaptions ? SttGrants::KIND_CAPTIONS : SttGrants::KIND_DICTATION);
-        $longest = null;
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
+        }
+
+        // Since 2.0.0-da: the next engine takes the start when this one is full (only while Admin counts the streams).
+        // Asked after what concerns only this person, so nobody waits for room and is then refused all the same.
+        $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
+        $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
+        $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording, $changes ? ($data['refused'] ?? null) : null);
+        $provider = $seat->provider ?? throw self::noRoom($useCase, $changes);
+        $driver = $stt->driver($provider);
+
+        // The session lasts at most what the person and the server have left (SttGrants).
+        $longest = null;
+        if (UsageLedger::isBillable($provider)) {
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
             if ($assistSeconds !== null) {
                 $longest = min($longest, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS);

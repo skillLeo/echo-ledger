@@ -21,6 +21,7 @@ use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\EngineRoom;
+use App\Services\Usage\LiveEngines;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
@@ -98,6 +99,7 @@ final class FirstEar
         private readonly SttManager $stt,
         private readonly UnsavedCalls $unsaved,
         private readonly EngineRoom $room,
+        private readonly LiveEngines $engines,
     ) {}
 
     /**
@@ -123,6 +125,10 @@ final class FirstEar
         }
 
         $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        // It has just refused this device as full: the captions go on at another engine meanwhile.
+        if ($this->room->on() && $this->room->refusedLately($device, SttProviderKey::Soniox->value)) {
+            throw self::unavailable();
+        }
         // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
         $names = $file === null ? [] : LikelyNames::all($file);
         $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true));
@@ -165,6 +171,10 @@ final class FirstEar
             Log::notice('One person started many translated streams in a quarter of an hour', ['person' => $userId, 'started' => $started]);
         }
 
+        // Should this engine refuse the streams as full, the app names it and its captions go on at another one at once.
+        $this->engines->given($call->id);
+        $other = $this->engines->besidesSoniox($device, count($sides), $call->language, $this->entitlements->engines($workspaceId, $userId), $call->id);
+
         return [
             ...$grant->toArray(),
             'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']], $names, $words), $grant->grants),
@@ -172,6 +182,7 @@ final class FirstEar
             'translate' => 'on',
             // An engine takes only so many: the others of this project are heard as they come.
             ...(count($names) > LikelyNames::MOST ? ['names_cut' => true] : []),
+            ...($other !== null ? ['other_engine' => $other] : []),
         ];
     }
 

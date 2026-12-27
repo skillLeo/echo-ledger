@@ -434,6 +434,47 @@ describe('how many at the same time', function (): void {
         expect(app(EngineRoom::class)->open('soniox'))->toBe(0);
     });
 
+    it('says whether the captions could go on at another engine, should this one refuse its streams as full', function (): void {
+        $engines = fn (int $assemblyAi, bool $on = true) => app(SettingsRepository::class)->setMany([EngineRoom::SETTING => $on, EngineRoom::setting('assemblyai') => $assemblyAi]);
+        $engines(6);
+        $first = ear1Ask($this->device, ear1Call($this->device))->assertOk()->assertJsonPath('provider', 'soniox')->assertJsonPath('other_engine', true);
+
+        // Three calls fill the other engine, also what it keeps for calls that are on.
+        foreach (range(1, 3) as $_) {
+            app(SttGrants::class)->note(ear1Person(), SttGrants::KIND_CAPTIONS, 'live_captions', 'assemblyai', 2, 900, 960, true);
+        }
+        $other = ear1Person();
+        ear1Ask($other, ear1Call($other))->assertOk()->assertJsonPath('other_engine', false);
+        ear1Report($this->device, $first); // two translated calls at a time
+        $engines(6, on: false);
+        $third = ear1Person();
+        ear1Ask($third, ear1Call($third))->assertOk()->assertJsonMissingPath('other_engine');
+    });
+
+    it('never gives a device the engine that has just refused it, and its captions go on at the other one', function (): void {
+        app(SettingsRepository::class)->set(EngineRoom::SETTING, true);
+        $first = ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();
+        ear1Report($this->device, $first);
+        ear1AskToday($this->device, $call, ['changes_engine' => true, 'protocols' => ['soniox_rt_header'], 'refused' => 'soniox'])->assertOk()->assertJsonPath('provider', 'assemblyai');
+
+        ear1Ask($this->device, $call)->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
+        $other = ear1Person();
+        ear1Ask($other, ear1Call($other))->assertOk();
+        $this->travel(EngineRoom::REFUSED_SECONDS + 1)->seconds();
+        ear1Ask($this->device, $call)->assertOk();
+    });
+
+    it('lets a translated call that is on use what the other engine keeps for such calls', function (): void {
+        app(SettingsRepository::class)->setMany([EngineRoom::SETTING => true, EngineRoom::setting('assemblyai') => 4]);
+        app(SttGrants::class)->note(ear1Person(), SttGrants::KIND_CAPTIONS, 'live_captions', 'assemblyai', 2, 900, 960, true);
+        $asks = ['changes_engine' => true, 'refused' => 'soniox'];
+
+        ear1AskToday($this->device, ear1Call($this->device), $asks)->assertStatus(429)->assertJsonPath('code', 'engines_full');
+        $other = ear1Person();
+        ear1Ask($other, $call = ear1Call($other))->assertOk()->assertJsonPath('other_engine', true);
+        ear1AskToday($other, $call, $asks)->assertOk()->assertJsonPath('provider', 'assemblyai');
+    });
+
     it('lets a person have one translated call at a time, and everybody else theirs', function (Closure $ends): void {
         $first = ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();
         $sent = Http::recorded()->count();

@@ -51,17 +51,50 @@ final class LiveEngines
         if ($named !== null && in_array($named, self::CHANGES, true)) {
             $this->room->refused($device, $named->value);
         }
-        $next = array_filter(self::CHANGES, fn (SttProviderKey $key): bool => $key !== $first && match ($key) {
-            SttProviderKey::Soniox => $soniox && $this->fallbacks->available($language) && ($allowed === null || in_array($key->value, $allowed, true)),
-            default => $this->router->streamsNow($key, $language) && ($allowed === null || $this->router->planAllowsLive($key, $allowed)),
-        });
-        $goesOn = $recording !== null && Cache::has(self::callKey($recording));
-        $seat = new LiveSeat($this->room, $device, null, [$first, ...array_values($next)], $streams, $goesOn);
+        $seat = new LiveSeat($this->room, $device, null, $this->inOrder($first, $language, $allowed, $soniox), $streams, $this->isOn($recording));
         $seat->takeFirst();
         // Its grant counts from here on by itself, or it got none.
         app()->terminating(static fn () => $seat->release());
 
         return $seat;
+    }
+
+    /**
+     * Whether another engine has room for the captions of [$recording] now, should Soniox refuse the [$streams] streams
+     * that translate it: nothing else translates, so they are given outside of seat(). Null while starts are not counted.
+     *
+     * @param  list<string>  $allowed
+     */
+    public function besidesSoniox(Device $device, int $streams, ?string $language, array $allowed, string $recording): ?bool
+    {
+        if (! $this->room->on()) {
+            return null;
+        }
+        $engines = $this->inOrder(SttProviderKey::Soniox, $language, $allowed, true);
+
+        return new LiveSeat($this->room, $device, SttProviderKey::Soniox, $engines, $streams, $this->isOn($recording))->other();
+    }
+
+    /**
+     * [$first], then every other engine that hears [$language], is in the plan and speaks a stream the app knows.
+     *
+     * @param  list<string>|null  $allowed
+     * @return list<SttProviderKey>
+     */
+    private function inOrder(SttProviderKey $first, ?string $language, ?array $allowed, bool $soniox): array
+    {
+        $next = array_filter(self::CHANGES, fn (SttProviderKey $key): bool => $key !== $first && match ($key) {
+            SttProviderKey::Soniox => $soniox && $this->fallbacks->available($language) && ($allowed === null || in_array($key->value, $allowed, true)),
+            default => $this->router->streamsNow($key, $language) && ($allowed === null || $this->router->planAllowsLive($key, $allowed)),
+        });
+
+        return [$first, ...array_values($next)];
+    }
+
+    /** [$recording] had streams already: it may use the reserve. */
+    private function isOn(?string $recording): bool
+    {
+        return $recording !== null && Cache::has(self::callKey($recording));
     }
 
     /** The streams of [$recording] were given: from now on it is a call that is on. */

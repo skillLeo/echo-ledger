@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\SttTokenController;
 use App\Models\Device;
+use App\Models\Plan;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
 use App\Services\Usage\LiveEngines;
@@ -154,6 +157,26 @@ describe('while Admin counts the open streams', function () {
         ertAsk($this, more: ['protocols' => []])->assertStatus(429)->assertJsonPath('code', 'engines_full');
         expect(ertAsked('soniox.com'))->toBe(0);
     });
+
+    it('tells a person first what only concerns them, also while every engine is full: nobody waits for words that never come', function (Closure $because, int $status, string $code) {
+        $because($this->device);
+        ertOthers('assemblyai', 2);
+        ertOthers('soniox', 2);
+
+        ertAsk($this, 'dictation', more: ['refused' => 'assemblyai'])->assertStatus($status)->assertJsonPath('code', $code);
+        expect(ertAsked('assemblyai.com') + ertAsked('soniox.com'))->toBe(0);
+    })->with([
+        'no dictation in the plan' => [function (Device $device): void {
+            $plan = Plan::query()->create(['key' => 'ert-none', 'name' => 'No live engine', 'on_offer' => false, 'sort_order' => 90, 'engines' => ['own_groq', 'on_device', 'groq'],
+                'monthly_minutes' => 600, 'features' => [...array_fill_keys(Plan::FEATURES, false), 'platform_transcription' => true]]);
+            Workspace::query()->whereKey($device->workspace_id)->update(['plan_id' => $plan->id]);
+            app(Entitlements::class)->forget();
+        }, 403, 'feature_not_in_plan'],
+        'too many of their own live sessions without a report' => [function (Device $device): void {
+            app(SettingsRepository::class)->set(SttGrants::SETTING, 1);
+            app(SttGrants::class)->note($device, SttGrants::KIND_CAPTIONS, 'live_captions', 'soniox', 2, 10800, 10860, true);
+        }, 429, 'live_sessions_open'],
+    ]);
 
     it('waits when this minute is over at one engine and the other has no room', function (bool $new, string $code) {
         app(SettingsRepository::class)->set(StreamingStarts::SETTING, 2);

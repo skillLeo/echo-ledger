@@ -391,6 +391,11 @@ while the old one still runs. Report each `grant_id` with `POST /api/usage` as s
 with 0 ms: until then they keep their places. No report while one of them still runs, as the first one frees both. After a
 lost connection send the report of the dead streams first, then ask for new ones.
 
+While Admin counts the open live streams (off by default, [API.md](API.md), "since 2.0.0-da"), the answer also has
+`other_engine`: whether another engine has room for the call's captions now. Should this one refuse a stream as full, ask
+`POST /api/stt/token` at once with `changes_engine: true` and its name in `refused`: the captions go on there without a
+translation. For 60 seconds this device then gets `503 translation_unavailable` here.
+
 When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
 
 | Answer | When (in this order) |
@@ -410,7 +415,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
 | `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
 | `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
-| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
+| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, the engine has just refused this device, or it gave no key. Also when the plan does not have this engine: then the wait is an hour |
 
 After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
 `retry_after_ms`) says when to ask here again. A call never waits for its translation.
