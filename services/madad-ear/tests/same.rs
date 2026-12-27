@@ -1,6 +1,8 @@
 //! The computer's own words, byte for byte. `streams/*.inputs.jsonl` is what the computer's code
 //! (`desktop/src-tauri/src/stt`, as it was when the parts were copied; its repair of the long lines, 7d09a9d6b, tells the
-//! same) told the call's record for these calls; the same calls played here must give the same text. `*.play.jsonl` is a
+//! same) told the call's record for these calls; the same calls played here must give the same text. One thing is told later
+//! than it was then: a translation that comes while the next line speaks waits until it is sure whose it is ("translated
+//! late", the same rows in another order). `*.play.jsonl` is a
 //! call step by step, as an app sees it; the phone's library and its Kotlin play the same files.
 
 use madad_core::names::{NameIn, NameList};
