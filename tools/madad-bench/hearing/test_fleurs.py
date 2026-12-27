@@ -48,7 +48,7 @@ def folder_of(place: Path, lang: str, numbers: range, more: dict[int, str] | Non
 class Text(unittest.TestCase):
     def test_only_the_way_of_writing_changes(self):
         for before, after in {"رقبہ 19،500 ہے": "رقبہ 19,500 ہے", "15اگست 1940": "15 اگست 1940", "بنا کر7 وکٹیں": "بنا کر 7 وکٹیں", "7واں حصہ، 11ویں صدی": "7واں حصہ، 11ویں صدی", "1978ء میں": "1978 میں", "سن 1963 ء میں": "سن 1963 میں",
-                              "دو،  تین": "دو، تین", "في عام ٢ ٠ ١ ١، ثم ٥ أيام": "في عام ٢٠١١، ثم ٥ أيام", "in 1940, 300 men": "in 1940, 300 men", "عام\u200e بات": "عام بات", "5، 100 اور 200": "5، 100 اور 200"}.items():
+                              "دو،  تین": "دو، تین", "في عام ٢ ٠ ١ ١، ثم ٥ أيام": "في عام ٢٠١١، ثم ٥ أيام", "in 1940, 300 men": "in 1940, 300 men", "عام\u200e بات": "عام بات", "حكومة ـ وكان ـ جديدة": "حكومة وكان جديدة", "5، 100 اور 200": "5، 100 اور 200"}.items():
             self.assertEqual(fleurs.even(before), after)
 
     def test_a_person_can_take_a_fact_away_and_put_one_in(self):
@@ -105,7 +105,7 @@ class Calls(unittest.TestCase):
         link.type, link.linkname = tarfile.SYMTYPE, "/etc/hosts"
         folder_of(place / "fleurs", "ur", range(1, 110), {7: "پارک کا رقبہ 19،500 کلومیٹر ہے", 8: "یہ جملہ نہیں چاہیے"}, [link])
         folder_of(place / "fleurs", "en", range(90, 260))
-        folder_of(place / "fleurs", "ar", range(90, 150))
+        folder_of(place / "fleurs", "ar", range(90, 150), {n: f"في عام {1900 + n} كان هناك كتاب" for n in range(120, 135)})
         cls.place, cls.about = place, {"leave": {"ur": {"8": "not wanted"}}, "names": {"ur": {"9": [["Book", "کتاب"]]}}}
         (place / "auto").mkdir()
         cls.calls = [c for kinds in (["ur", "ar"], ["en"], ["sides", "changes"]) for c in fleurs.auto(place / "fleurs", place / "auto", cls.about, ["test"], kinds, many=5, long_ms=40000)]
@@ -140,6 +140,11 @@ class Calls(unittest.TestCase):
             men = {l["lang"] == "en" and int(l["id"].split("-")[2]) % 2 == 1 for l in c["lines"]}
             self.assertEqual(len(men), 1, c["call"])
             self.assertEqual(men.pop(), (c["kind"], c["side"]) == ("en", "them") or c["kind"] == "sides" and c["talk"] == "en", c["call"])
+
+    def test_arabic_numbers_are_spread_over_all_calls(self):
+        for pair in (pairs := {c["pair"] for c in self.calls if c["kind"] == "ar"}):
+            self.assertGreaterEqual(sum(len(l["facts"]) for c in self.calls if c["pair"] == pair for l in c["lines"]), 2, pair)
+        self.assertEqual(len(pairs), 5)
 
     def test_the_languages_are_where_they_belong(self):
         langs = {c["call"]: [l["lang"] for l in c["lines"]] for c in self.calls}

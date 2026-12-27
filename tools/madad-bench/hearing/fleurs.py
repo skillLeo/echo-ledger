@@ -23,6 +23,7 @@ import struct
 import sys
 import tarfile
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +52,7 @@ def even(text: str) -> str:
     """The same words, written as our reader knows them: 19،500 is 19,500, ٢ ٠ ١ ١ is one number, a number does not stick to its neighbour, and the small sign for "AD" behind a year
     (1990ء) is gone: alone it is no word, and our reader stops at it. What an engine wrote goes through here too, before it is counted."""
     text = re.sub("[\u200e\u200f\u202a-\u202e\ufeff]", "", text)
+    text = re.sub(r"(?<!\w)ـ+(?!\w)", " ", text)           # the Arabic stretching sign, written as a dash
     text = re.sub(r"(?<![\d٠-٩])[٠-٩](?: [٠-٩])+(?![\d٠-٩])", lambda m: m[0].replace(" ", ""), text)
     text = re.sub(r"(?<=\d)[،٬](?=\d{3}(?!\d))", ",", text)
     text = re.sub(r"(?<=\d)\s?ء(?![^\W\d_])", "", text)
@@ -185,7 +187,8 @@ class Side:
 
 class Pile:
     """The sentences of each voice in a fixed order, those with a fact or a name first. Each is taken once in all calls, whenever they are made. The twin
-    of a sentence in the other language comes only when nothing else is left, and never in the same call."""
+    of a sentence in the other language comes only when nothing else is left, and never in the same call. In Arabic every second sentence has a number, as long
+    as there are some: which engine hears live Arabic is decided with these calls too."""
 
     def __init__(self, rows: dict[str, dict[int, dict]], urdu: set[int], used: set[str]):
         self.used, self.here, self.rows = set(used), set(), {}
@@ -193,6 +196,9 @@ class Pile:
             order = [r for _, r in sorted(mine.items())]
             random.Random(f"auto {voice}").shuffle(order)
             self.rows[voice] = sorted(order, key=lambda r: (r["lang"] != "ur" and r["number"] in urdu, not (r["facts"] or r["names"])))
+            if voice == "ar":
+                with_, without = [r for r in order if r["facts"]], [r for r in self.rows[voice] if not r["facts"]]
+                self.rows[voice] = [r for two in zip_longest(with_, without) for r in two if r]
 
     def new_call(self) -> None:
         self.here = set()
@@ -201,7 +207,7 @@ class Pile:
         free = [r for r in self.rows[voice] if r["id"] not in self.used and r["number"] not in self.here]
         if not free:
             raise SystemExit(f"not enough sentences in {voice}")
-        alone = (r for r in free if not any(f"F-{lang}-{r['number']}" in self.used for lang in CODES))
+        alone = (r for r in free if voice == "ar" or not any(f"F-{lang}-{r['number']}" in self.used for lang in CODES))
         r = next(alone, free[0])
         self.used.add(r["id"])
         self.here.add(r["number"])
