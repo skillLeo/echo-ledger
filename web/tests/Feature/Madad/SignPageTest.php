@@ -568,8 +568,11 @@ it('can be changed or taken back while a new version waits for its signature', f
     if ($isSigned) {
         signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
     }
+    $step = fn (TestResponse $page): ?string => pageDocument($page->assertOk())->querySelector('.steps [aria-current="step"] span')?->textContent;
     $to = pageDocument(signGet($w, $id)->assertOk())->querySelector('a[href*="show=change"]')?->getAttribute('href');
-    expect($to)->toContain("/madad/pages/{$id}/answer");
+    expect($to)->toContain("/madad/pages/{$id}/answer")
+        // It is not sent, so nobody waits for James: both pages show the same step.
+        ->and($step($this->actingAs($w['user'])->get($to)))->toBe($isSigned ? 'Send' : 'Check')->toBe($step(signGet($w, $id)));
 
     // Another change makes version 3, which needs his signature too. James still reads nothing of it.
     $at = array_find_key($w['door']->page($id)->body()['points'], fn (array $line): bool => ($line['value']['money'] ?? null) === 900_000);
@@ -613,6 +616,16 @@ it('names the same two people in the text, on the sheet and in the signatures, w
         pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => "c{$n}", 'why' => 'want', 'line' => Between::LINE, ...$change]])])->assertStatus(422);
     }
     expect($w['door']->page($id)->state()->isOut())->toBeTrue()->and($w['door']->page($id)->answerOf('james'))->toBeNull();
+});
+
+it('can be made again with the right name after James asked about it', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    pagePress($token, ['answer' => 'no', 'step' => 'question', 'reason' => Page::REASONS[2], 'name' => 'James Carter', 'words' => 'Is my name right?'])->assertOk();
+    $agreement = ['page' => $id] + $w;
+    answerPress($agreement, answerGet($agreement)->assertOk(), 'close')->assertOk();
+
+    expect($w['door']->page($id)->state())->toBe(State::Closed)->and(signMade($w))->not->toBe($id);
 });
 
 it('tells its owner when the signature has another name than the agreement', function (string $name, bool $isTold) {

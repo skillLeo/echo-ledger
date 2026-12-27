@@ -285,6 +285,12 @@ final class AnswerPageController extends Controller
             'say' => $say,
             'count' => static fn (string $key, int $count, array $with = []): string => AnswerWords::count($language, $key, $count, $isolated($with)),
             'screen' => $screen,
+            // Of the four steps on top. A version that is not sent stands where the page of the signature shows it.
+            'at' => match (true) {
+                $screen === 'agreed' => 4,
+                ! self::isNotSentAgain($page) => 3,
+                default => Signatures::has($page, $page->owner) ? 2 : 1,
+            },
             'answer' => $answer,
             'page' => $page,
             'people' => $people,
