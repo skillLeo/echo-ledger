@@ -46,6 +46,8 @@ struct Computer {
     /// The services that say which devices there are, and what is allowed, answer nobody.
     says_nothing: [AtomicBool; 2],
     empty_buffers: Arc<AtomicU64>,
+    /// So many frames of the other side went to the recording.
+    brought: AtomicU64,
     /// So many openings of each kind came back.
     came_back: [AtomicUsize; 2],
     /// What the limits of an opening are measured by: they are over only for what hangs.
@@ -89,6 +91,7 @@ impl Computer {
             first_sound_ms: AtomicU64::new(0),
             says_nothing: Default::default(),
             empty_buffers: Arc::default(),
+            brought: AtomicU64::new(0),
             came_back: Default::default(),
             time: Time::default(),
             openings: OnceLock::new(),
@@ -183,6 +186,7 @@ impl Computer {
                 }
                 tx = tx.or_else(|| waits.try_recv().ok());
                 if let Some(tx) = &tx {
+                    self.brought.fetch_add(kept.iter().filter(|chunk| chunk.channel == Channel::System).map(|chunk| chunk.samples.len() as u64).sum(), Ordering::SeqCst);
                     kept.drain(..).for_each(|chunk| drop(tx.send(chunk)));
                 }
             }
@@ -563,7 +567,8 @@ fn a_call_that_had_both_sides_is_never_told_as_one_of_only_your_voice() {
 fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
     begin(&capture, computer, dir.path()).unwrap();
-    // A moment is known as well as the recording was looked at: on a slow computer the longest time between two looks.
+    // A moment is known as well as the recording was looked at: on a slow computer the longest time between two looks, and never later
+    // than the look that found it.
     let (looked, longest) = (std::cell::Cell::new(Instant::now()), std::cell::Cell::new(Duration::ZERO));
     let failure = |capture: &CaptureController| {
         let failure = failure(capture);
@@ -577,17 +582,25 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
     computer.now(Does::Opens, Does::Hangs);
     *computer.output.lock().unwrap() = "headset".into();
     soon("it is missing", || failure(&capture).as_deref() == Some(NOT_YET));
+    let known_ms = capture.elapsed_ms();
     computer.now(Does::Opens, Does::Refuses);
     soon("the no is told", || failure(&capture).as_deref() == Some("permission denied for told no"));
     let notes = || capture.lock().as_ref().unwrap().capture_notes.clone();
+    let written = capture.lock().as_ref().unwrap().link.system_frames.clone();
+    // The recorder still writes what was captured before the no: that is no other side that is back.
+    let late = 320;
+    written.fetch_add(late, Ordering::SeqCst);
     for _ in 0..12 {
         wait_ms(100);
         failure(&capture);
         assert!(notes().is_empty(), "it is not back: {:?}", notes());
     }
+    soon("all of before is written", || written.load(Ordering::SeqCst) == computer.brought.load(Ordering::SeqCst) + late);
+    failure(&capture);
     computer.now(Does::Opens, Does::Opens);
     *computer.output.lock().unwrap() = "speaker".into();
     soon("it is back", || failure(&capture).is_none() && !notes().is_empty());
+    let back_ms = capture.elapsed_ms();
     let done = capture.stop().unwrap().unwrap();
     let system = frames_of(&done.output.system_wav);
     // The longest silence of the file, in ms: where the note has to stand.
@@ -611,8 +624,11 @@ fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
     };
     let most = 1 + longest.get().as_secs();
     let [note] = &done.capture_notes[..] else { panic!("{:?}", done.capture_notes) };
-    assert!(at(note, "missing from ").abs_diff(hole.0 as u64 / 16_000) <= most, "{note}, in the file from {} ms", hole.0 / 16);
-    assert!(at(note, " to ").abs_diff(hole.1 as u64 / 16_000) <= most && hole.1 / 16 > 2_000, "{note}, in the file to {} ms", hole.1 / 16);
+    for (said, in_file, found_ms) in [(at(note, "missing from "), hole.0 as u64 / 16_000, known_ms), (at(note, " to "), hole.1 as u64 / 16_000, back_ms)] {
+        let latest = (in_file + most).max(found_ms.div_ceil(1_000));
+        assert!((in_file.saturating_sub(most)..=latest).contains(&said), "{note}, in the file at {in_file} s, found at {found_ms} ms");
+    }
+    assert!(hole.1 / 16 > 2_000 && at(note, "missing from ") < at(note, " to "), "{note}");
     assert_eq!(done.joined, Joined::InTime);
 }
 

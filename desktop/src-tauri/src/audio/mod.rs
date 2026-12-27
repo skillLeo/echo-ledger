@@ -506,8 +506,8 @@ impl CaptureController {
         }
         if waits && frames == 0 {
             active.joined = Joined::NotYet;
-        } else if waits && active.joined != Joined::NotYet {
-            // It was there before: the call has both sides, with a hole in one.
+        } else if (waits && active.joined != Joined::NotYet) || (failure.is_some() && active.missing_from.is_some()) {
+            // It was there before: the call has both sides, with a hole in one, also when the answer is a no in the end.
             // What the recorder still writes meanwhile is from before.
             active.missing_from = Some((active.missing_from.map_or(active.system_seen.1, |(from_ms, _)| from_ms), frames));
         }
