@@ -787,9 +787,9 @@ for talk, c, u in (("en", "dollars", "dollar"), ("ur", "روپے", "rupee")):
     form(talk, "thousands", "with its zeros apart", "price", [(f"{n}{g}000 {c}", "amount", n * 1000, u) for n in (5, 48, 120) for g in (". ", " .")])
 
 # as engines write سوا, ڈیڑھ and ساڑھے
-form("ur", "and a quarter", "as engines write it", "price", [(f"{w} {t} روپے", "amount", (n + .25) * v, "rupee") for w in ("صبح", "سوال", "سوات", "سوار", "سو") for t, n, v in (("ہزار", 1, 1000), ("لاکھ", 1, 100_000), ("کروڑ", 1, 10_000_000), ("دو سو", 2, 100), ("تین سو", 3, 100), ("تین ہزار", 3, 1000), ("تین لاکھ", 3, 100_000), ("تین کروڑ", 3, 10_000_000)) if (w, t) != ("سو", "تین ہزار")])
+form("ur", "and a quarter", "as engines write it", "price", [(f"{w} {t} روپے", "amount", (n + .25) * v, "rupee") for w in ("صبح", "سوال", "سوات", "سوار", "سو") for t, n, v in (("ہزار", 1, 1000), ("لاکھ", 1, 100_000), ("کروڑ", 1, 10_000_000), ("دو سو", 2, 100), ("تین سو", 3, 100), ("تین ہزار", 3, 1000), ("تین لاکھ", 3, 100_000), ("تین کروڑ", 3, 10_000_000), ("دو ملین", 2, 1_000_000), ("ایک بلین", 1, 1_000_000_000)) if (w, t) != ("سو", "تین ہزار")])
 form("ur", "and a quarter", "in one word", "price", [(f"{w}{c}", "amount", 125_000, "rupee") for w in ("سوالاکھ", "سوالاک") for c in (" روپے", " روپیہ")])
-form("ur", "and a half", "as engines write it", "price", [("ڈیل ہزار روپے", "amount", 1500, "rupee"), ("سالے سات سو روپے", "amount", 750, "rupee"), ("سالہ سات لاکھ روپے", "amount", 750_000, "rupee"), ("سالے تین ہزار روپے", "amount", 3500, "rupee"), ("ساہے پانچ لاکھ روپے", "amount", 550_000, "rupee"), ("ساہے پانچ ہزار روپے", "amount", 5500, "rupee")])
+form("ur", "and a half", "as engines write it", "price", [("ڈیل ہزار روپے", "amount", 1500, "rupee"), ("سالے سات سو روپے", "amount", 750, "rupee"), ("سالہ سات لاکھ روپے", "amount", 750_000, "rupee"), ("سالے تین ہزار روپے", "amount", 3500, "rupee"), ("ساہے پانچ لاکھ روپے", "amount", 550_000, "rupee"), ("ساہے پانچ ہزار روپے", "amount", 5500, "rupee"), ("سالے دو ملین روپے", "amount", 2_500_000, "rupee")])
 
 # ---------------------------------------------------------------- known mistakes: they stay, and why
 KNOWN: dict[str, dict] = {}

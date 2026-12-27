@@ -249,7 +249,7 @@ trait OneBreath
     private function soundsLikeUrduPart(int|float $v, int $from, int $to): bool
     {
         // سو لاکھ, سو تین لاکھ
-        if ($this->b->has('breath_sau', $this->word($from)) && array_any([1000, 100_000, 10_000_000], static fn (int $s): bool => Text::mod($v, $s) == 0 && $v / $s >= 100 && $v / $s < 200)) {
+        if ($this->b->has('breath_sau', $this->word($from)) && array_any([1000, 100_000, 1_000_000, 10_000_000, 1_000_000_000], static fn (int $s): bool => Text::mod($v, $s) == 0 && $v / $s >= 100 && $v / $s < 200)) {
             return true;
         }
         $scale = fn (int $k): bool => in_array($this->look($k)[0] ?? '', ['hundred', 'hundreds', 'scale'], true);
@@ -259,8 +259,14 @@ trait OneBreath
         }
         $word = $this->word($from - 1);
         // ساڑھے تین لاکھ, ڈیڑھ لاکھ, 125,000: nobody says one quarter more of these
-        $size = array_find([10_000_000, 100_000, 1000, 100], static fn (int $s): bool => $v >= $s);
-        $more = $size !== null && Text::mod($v, $size) == 0;
+        $size = array_find([1_000_000_000, 10_000_000, 100_000, 1000, 100], static fn (int $s): bool => $v >= $s);
+        // صبح دو ملین is سوا دو ملین as well, and دو سو ملین a quarter of a hundred million more
+        $last = array_find(array_reverse(range($from, $to)), fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale');
+        $said = $last === null ? 0 : $this->look($last)[1] ?? 0;
+        if ($said == 1_000_000 || $said == 1_000_000_000) {
+            $size = $v / $said < 100 ? $said : 100 * $said;
+        }
+        $more = $size !== null && $v < 100 * $size && Text::mod($v, $size) == 0;
 
         return ($more && ($this->b->has('breath_near_quarter', $word) || $this->b->has('breath_near_half', $word) || ($this->b->has('breath_near_dedh', $word) && $scale($from)))) // ڈیل ہزار is ڈیڑھ ہزار
             || (($this->b->has('breath_near_quarter', $this->word($from)) || str_starts_with($this->word($from), 'سوا')) && $this->b->has('breath_ke', $word)); // ڈبے کے سوا لاکھ روپے: apart from the box a lakh

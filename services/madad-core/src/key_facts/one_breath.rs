@@ -91,8 +91,15 @@ fn pair_of(f: &Fact) -> Option<(f64, f64)> {
 
 /// A half or a quarter more of the last scale: 325,000 for 300,000, 1,250 for 1,000. Not of 350,000, which has its half already.
 fn part_more(v: f64, part: f64) -> Option<f64> {
-    let scale = [1e7, 1e5, 1e3, 1e2].into_iter().find(|s| v >= *s && py_mod(v, *s) == 0.0)?;
+    let scale = [1e9, 1e7, 1e5, 1e3, 1e2].into_iter().find(|s| v >= *s && py_mod(v, *s) == 0.0)?;
     (v < 100.0 * scale).then(|| tidy(v + scale * part))
+}
+
+/// The same where somebody said the million or the billion: صبح دو ملین is 2,000,000, or سوا دو ملین, 2,250,000, and with دو سو ملین 225 million.
+fn part_more_of(v: f64, said: f64, part: f64) -> Option<f64> {
+    let many = v / said;
+    let of = if many < 100.0 { said } else { 100.0 * said };
+    (many < 10_000.0 && py_mod(v, of) == 0.0).then(|| tidy(v + of * part))
 }
 
 /// The same in Arabic: 2,250 for 2,000, and 225 for 200. Nobody says "and a quarter" of 2,500 and means 2,525.
@@ -104,7 +111,7 @@ fn arabic_part_more(v: f64, part: f64) -> Option<f64> {
 impl Reader<'_> {
     /// 300,000 and 2,300,000 are whole lakhs, 350,000 and 125,000 are none. In Urdu.
     fn is_whole_of_its_scale(&self, v: f64) -> bool {
-        [1e7, 1e5, 1e3, 1e2].into_iter().find(|s| v >= *s).is_some_and(|s| py_mod(v, s) == 0.0)
+        [1e9, 1e7, 1e5, 1e3, 1e2].into_iter().find(|s| v >= *s).is_some_and(|s| py_mod(v, s) == 0.0)
     }
 
     /// Nothing but a space stands before word `n`.
@@ -263,7 +270,7 @@ impl Reader<'_> {
         let list = &self.b.one_breath;
         let scale = |k: usize| self.look(k).is_some_and(|k| matches!(k.kind, K::Hundred | K::Hundreds | K::Scale));
         // سو لاکھ, سو تین لاکھ
-        let by = || [1e7, 1e5, 1e3].into_iter().find(|s| py_mod(v, *s) == 0.0 && (100.0..200.0).contains(&(v / s)));
+        let by = || [1e9, 1e7, 1e6, 1e5, 1e3].into_iter().find(|s| py_mod(v, *s) == 0.0 && (100.0..200.0).contains(&(v / s)));
         if let Some(by) = Some(from).filter(|k| list.sau.contains(self.word(*k))).and_then(|_| by()) {
             return Some(Some(if v == 100.0 * by { 1.25 * by } else { v - 99.75 * by }));
         }
@@ -272,7 +279,11 @@ impl Reader<'_> {
             return None;
         }
         // ساڑھے تین لاکھ, ڈیڑھ لاکھ, 125,000: nobody says one quarter more of these
-        let more = |part: f64| part_more(v, part).filter(|_| self.is_whole_of_its_scale(v)).map(Some);
+        let said = (from..=to).rev().find_map(|k| self.look(k).filter(|k| k.kind == K::Scale)).map(|k| k.v).filter(|v| matches!(*v, 1e6 | 1e9));
+        let more = |part: f64| match said {
+            Some(said) => part_more_of(v, said, part).map(Some),
+            None => part_more(v, part).filter(|_| self.is_whole_of_its_scale(v)).map(Some),
+        };
         let word = self.word(before);
         // ڈبے کے سوا لاکھ روپے: apart from the box a lakh
         let whole = |s: &f64| v > *s && py_mod(v - 0.25 * s, *s) == 0.0;

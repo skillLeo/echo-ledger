@@ -24537,6 +24537,94 @@
    "note": "nothing owns the 8: 68,000 in two pieces"
   },
   {
+   "id": "R1838",
+   "lang": "ur",
+   "text": "کل صبح دو ملین روپے ملے تھے۔",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     2000000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "two million, or a quarter of a million more"
+  },
+  {
+   "id": "R1839",
+   "lang": "ur",
+   "text": "کل صبح ایک بلین روپے ملے تھے۔",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     1000000000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "a billion, or a quarter more"
+  },
+  {
+   "id": "R1840",
+   "lang": "ur",
+   "text": "کل صبح ڈھائی ملین روپے ملے تھے۔",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     2500000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "2.5 million has its half: nobody says a quarter more of it"
+  },
+  {
+   "id": "R1841",
+   "lang": "ur-Latn",
+   "text": "Kal subah do million rupay mile.",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     2000000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same in Latin letters"
+  },
+  {
    "id": "R1652",
    "lang": "en",
    "text": "3 days and half past 6",
