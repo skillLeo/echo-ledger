@@ -631,6 +631,10 @@ impl Keeper {
             if let Some(work) = &mut self.lines[i].work {
                 work.translating.miss(text, &plain.shown.text, by, &fit);
             }
+            // What is open about the line may be forgotten before the next answer comes.
+            if before.state == TranslationState::Settled && self.lines[i].trust == Trust::Replaceable {
+                self.lines[i].trust = Trust::Marked;
+            }
             return false;
         }
         let (text, fit, trust) = if is_right && keeps_mark {
