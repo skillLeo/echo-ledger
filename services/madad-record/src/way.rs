@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::input::{Name, Relay};
+use crate::input::{FileNames, Name, Relay};
 use crate::keeper::Now;
 use crate::output::{Message, Out};
 use crate::record::{Captions, Checks, Moment, Sides};
@@ -210,6 +210,7 @@ struct Said {
     text: Option<String>,
     of: Option<String>,
     data: Option<Value>,
+    names: Option<Vec<Name>>,
     #[serde(rename = "do")]
     job: Option<String>,
     fact_id: Option<String>,
@@ -415,6 +416,10 @@ impl Way {
             ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
             ("looks", Some(state)) if is_for_us => Some(looks(state)),
             ("pack", Some(state)) if is_for_us => Some(pack(state, said.file_id.clone())),
+            ("names", _) if is_ours && said.names.is_some() => {
+                let names = FileNames { file_id: said.file_id, names: said.names.unwrap_or_default() };
+                Some(Says::Result(json!({"in": "file_names", "data": names}).to_string()))
+            }
             // The checks were never away: only the money for sentences is used up.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))),
             // It speaks of listening again. It comes with the end of an older round, so the checks may be paused by then.

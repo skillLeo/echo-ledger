@@ -843,6 +843,36 @@ impl Keeper {
         self.lines[i].plain = Self::write_translation(line, asked, &text, fit, before.state, false);
     }
 
+    /// The names came after these lines. A settled translation that has another name in it gets its mark now, and somebody else
+    /// is asked for a better one. Marks are only added here, also beside those of a number, and only in the newest lines: the list
+    /// comes soon after the file.
+    pub(super) fn hold_against_new_names(&mut self) {
+        const MOST: usize = 60;
+        for i in self.lines.len().saturating_sub(MOST)..self.lines.len() {
+            let entry = &self.lines[i];
+            // A name that is wrong marks the whole text.
+            let is_marked = |now: &Translation| now.doubt.iter().any(|doubt| doubt.at == [0, units(&now.text)]);
+            let is_open = |now: &&Translation| now.state == TranslationState::Settled && !now.text.is_empty() && !is_marked(now);
+            let Some(before) = entry.line.translation.as_ref().filter(is_open).filter(|_| entry.phase == Phase::Settled) else { continue };
+            let marks = before.doubt.clone();
+            let (mut line, asked, plain) = (entry.line.clone(), entry.asked.clone(), entry.plain.clone());
+            self.translate_same(i, &mut line, &asked);
+            let Some(now) = line.translation.as_mut().filter(|now| is_marked(now)) else {
+                self.lines[i].plain = plain;
+                continue;
+            };
+            let gone: Vec<_> = marks.into_iter().filter(|mark| !now.doubt.contains(mark)).collect();
+            now.doubt.extend(gone);
+            let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
+            let words = Entry::plain_line(&line, &asked).shown.text;
+            self.lines[i].trust = Trust::Replaceable;
+            self.lines[i].work_from(ended_at).translating.start_again();
+            self.send_line(i, "line.translation", line, About::default());
+            self.ask_model(i, words);
+            self.track(i);
+        }
+    }
+
     /// The translation of a line in which this fact has other words now. `text`: a new one, when it is there.
     pub(super) fn translate_changed(&mut self, i: usize, line: &mut Line, asked: &[Asked], fact_id: &str, text: Option<(String, Translator)>) {
         let Some(before) = line.translation.clone() else { return };

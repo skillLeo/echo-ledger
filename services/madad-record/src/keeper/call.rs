@@ -62,6 +62,7 @@ impl Keeper {
         }
         if next.file_id != before.file_id {
             self.forget_file();
+            self.forget_names_of_the_file();
         }
         if next.state == Moment::Ended {
             self.end_all();

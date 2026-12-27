@@ -70,6 +70,8 @@ pub enum Input {
     /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
     /// of it, the app's own word counts.
     Pack(HasPack),
+    /// The names the relay works with in this call: the app's own and those of the person's file. The newest list counts.
+    FileNames(FileNames),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -90,7 +92,7 @@ impl Input {
 }
 
 /// One name of the call: a person, a company, a place, a product (as `madad_core::names::NameIn`).
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Name {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,6 +139,15 @@ pub struct HasPack {
     /// Whose file it is. Of another one than that of the call it says nothing: our user has picked another person since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FileNames {
+    /// Whose file it is. The names of another one than that of the call are dropped: our user has picked another person since.
+    /// `None`: they are only the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    pub names: Vec<Name>,
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new

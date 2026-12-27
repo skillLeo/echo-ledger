@@ -27,7 +27,13 @@ compared here and nowhere else.
 
 ## What the check looks for
 
-1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer.
+1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer. "بس" is "but" as
+   often as "only", but right in front of a number, or behind it at the end, it is "only": "بس ست غرف" is not "six rooms". The Urdu
+   "کیا" behind its noun is a "did" and no "whether", so it is no partner of an "if". Nor are "so",
+   "then", "تو", "أن" and "بأن": they stand without a condition too ("he agrees, so we start"). `may_say` still finds them (`near`), so
+   that no offer stands without its condition: "وہ مان جائیں تو". An "إذا" with a tanween, in front of a pause or at the end of a
+   question is itself a "so". "At", "کو" and "بعد" are no partners of "until", and "for"
+   is one only for a length of time: "for three days" is "تین دن تک", "for Friday" is not "until Friday".
 2. A yes, an agreement or a cancelling in the answer has a partner in the line. A question does not count: "Do we agree?"
    never makes "We agree." right. An answer is a question by its question mark, not by its first word.
 3. A "not" is on both sides or on neither, and `suspicion` counts them too. The "No," that answers ("No, we can't pay that")
@@ -36,12 +42,16 @@ compared here and nowhere else.
    words for that stand in `answer` in `data/words.json`. In Arabic a "not" can be one word with what it denies: "متبعتوش",
    "موموافق". The rules for that stand in `joined`. Two kinds of "not" deny nothing, and they are taken out when both texts say the
    same: that of a limit ("not more than 5,000" is "5,000 at most"), and one that is tied to another word ("ما نبدأ إلا بعد الدفعة"
-   is "we only start after the payment", "جب تک ادائیگی نہیں ہوتی" is "until the payment is made"; `tied`).
+   is "we only start after the payment", "جب تک ادائیگی نہیں ہوتی" is "until the payment is made"; `tied`). The "zero" of a number
+   that is said digit by digit ("zero five five") is no "not".
 4. A line that tells somebody to write or to say something is translated as such, and not obeyed. "He said" stands for "write"
    only when the answer has as many such words as the line: the dictated words can hold one.
-5. "Before" did not become "after", "more" did not become "less", and so on.
+5. "Before" did not become "after", "more" did not become "less", and so on. An "if" did not become a "because", nor the other way
+   round (`reason`): "we start if he pays" and "we start because he paid" are two deals. An "as" counts only where a sentence begins,
+   and "لو سمحت" is "please" only in front of a pause: "لو سمحت البلدية" is "if the city allows it".
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
-   is another name. When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
+   is another name, and so is one of which only one word is right: "Ahmed Ali" is not "Ahmed Khan".
+   A name that is one word in one language ("أبوظبي") is whole when it has all the sounds. When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
    stays with it: in front of it in English and Arabic, between the two in Urdu. "Samira Faisal will not call" is refused.
 7. The answer has something to do with the live translation. It is refused when it keeps none of four or more content
    words, or a quarter or less of six or more. For `suspicion` it is less than a third of two or more, and for a
