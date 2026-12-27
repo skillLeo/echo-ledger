@@ -4,6 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 /// Allows `rate` bytes a second, and `burst` at once.
@@ -46,6 +48,44 @@ impl Bucket {
         self.fill(now);
         self.left -= bytes as f64;
         (self.left < 0.0).then(|| now + Duration::from_secs_f64(-self.left / self.rate))
+    }
+}
+
+/// What a clip is cut for, the least important first. When little is left of what one call may have heard again, the clips end
+/// in this order, and never all at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClipFor {
+    /// The other side paused, and nobody knows yet what is in their line.
+    Pause,
+    /// A line of ordinary words.
+    Words,
+    /// A price, a date, a name, a "not".
+    Fact,
+}
+
+impl ClipFor {
+    /// A line with these facts. One that cannot be read counts as one that matters.
+    pub(super) fn of(facts: &[Box<RawValue>]) -> Self {
+        #[derive(Deserialize)]
+        struct Fact {
+            kind: String,
+        }
+        let mut kinds = facts.iter().map(|fact| serde_json::from_str::<Fact>(fact.get()));
+        if kinds.all(|fact| fact.is_ok_and(|fact| fact.kind == "word")) {
+            ClipFor::Words
+        } else {
+            ClipFor::Fact
+        }
+    }
+
+    /// Whether one more may be cut when a call has used `cut_ms` of `most_ms`.
+    pub(super) fn goes_on(self, cut_ms: u64, most_ms: u64) -> bool {
+        let kept = match self {
+            ClipFor::Pause => 20,
+            ClipFor::Words => 10,
+            ClipFor::Fact => 0,
+        };
+        cut_ms < most_ms - most_ms / 100 * kept
     }
 }
 
@@ -218,6 +258,35 @@ mod tests {
             "100 over at 100 a second"
         );
         assert_eq!(bucket.owe(0, after(61_000)), None);
+    }
+
+    #[test]
+    fn little_is_left_first_for_a_pause_then_for_words_and_last_for_a_fact() {
+        let goes_on = |cut_ms| {
+            [ClipFor::Pause, ClipFor::Words, ClipFor::Fact].map(|what| what.goes_on(cut_ms, 100_000))
+        };
+        assert_eq!(goes_on(79_999), [true, true, true]);
+        assert_eq!(goes_on(80_000), [false, true, true]);
+        assert_eq!(goes_on(90_000), [false, false, true]);
+        assert_eq!(goes_on(100_000), [false, false, false]);
+        // No call of four hours comes near the first step, however fast it goes.
+        let most_ms = crate::config::CallsConfig::default().clip_secs_per_call * 1_000;
+        assert!(ClipFor::Pause.goes_on(4 * 3_600 * 1_500 + 90_000, most_ms));
+    }
+
+    #[test]
+    fn a_line_of_ordinary_words_is_one_without_a_fact_that_matters() {
+        let of = |facts: &[&str]| {
+            let raw = |fact: &&str| RawValue::from_string((*fact).to_owned()).unwrap();
+            ClipFor::of(&facts.iter().map(raw).collect::<Vec<_>>())
+        };
+        assert_eq!(of(&[]), ClipFor::Words);
+        assert_eq!(of(&[r#"{"kind": "word"}"#]), ClipFor::Words);
+        for kind in ["amount", "date", "name", "not", "of a later app"] {
+            let fact = format!(r#"{{"kind": "{kind}"}}"#);
+            assert_eq!(of(&[r#"{"kind": "word"}"#, &fact]), ClipFor::Fact, "{kind}");
+        }
+        assert_eq!(of(&["{}"]), ClipFor::Fact);
     }
 
     #[test]

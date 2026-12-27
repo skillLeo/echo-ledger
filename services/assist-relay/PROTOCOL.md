@@ -1423,7 +1423,7 @@ it passes on.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
     `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s), `busy` (too many lines at once, or this call has had as
-    much heard again as it may), `saving` (little of the call's money is left, and no fact stands in this line) or `no_ear`
+    much heard again as it may), `saving` (little is left of the call's money or of its seconds of clips, and no fact stands in this line) or `no_ear`
     (no engine for this language is open and has a key, all of them rest, none had an answer, or the ticket does not allow such a line:
     see `ear2_me`).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
@@ -1466,7 +1466,7 @@ it passes on.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
   the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
-  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, and with
+  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money, or until the call ends when it has had as much heard again as one call may; and with
   `no_engine`, once, when the last engine was switched off in the middle of a call, until there is one again; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
   used up: "Listening again is used up for this call. Captions and checks continue." `on` with `no_more_answers`,
@@ -1548,7 +1548,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | Lines the checks look back at, for one call | 15 MB, 3,000 bytes and more for each: about four hours of talk | the oldest go, with their cards (`line_gone`) |
 | Sound and lines held for all calls | 530 MB, enough for every call that has a place | with less than a tenth free, a call that has more than 1 MB of lines forgets its oldest. With nothing free, the checks of the call that comes last pause, until there is room again |
 | Sound kept | 90 s of each side | the older goes |
-| Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
+| Clips cut for one call | 90 s at once, then 1.5 s a second, 8 hours in all, more than a call of 4 hours can use. With a fifth left nothing starts early any more, with a tenth only lines with a fact are heard again (`saving`) | its lines are `busy`; the checks pause with `no_money`, once; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
