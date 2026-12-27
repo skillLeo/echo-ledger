@@ -765,6 +765,39 @@ mod tests {
         assert_eq!(call.newest_line()["id"], "them-6", "and no number is used twice");
     }
 
+    /// Our user pauses in the middle of a line, and the record ends it there. Then the last sentence of the old stream comes, and
+    /// after the pause the line goes on.
+    #[test]
+    fn a_line_that_a_pause_cut_goes_on_after_a_line_that_was_said_before_it() {
+        for late in [0, 1, 2] {
+            let mut call = Call::new();
+            call.put(10, "call", json!({"sides": {"me": {"lang": "en"}, "them": {"lang": "ur"}}}));
+            words(&mut call, 3_000, 2, 2_600, "یہ کرسی بہت");
+            call.put(3_100, "call", json!({"state": "paused"}));
+            call.stands = Some(3_100);
+            call.until(5_500);
+            for n in 0..late {
+                end(&mut call, 5_600 + n, 3 + n, [1_200 + 500 * n, 1_600 + 500 * n], "پیر کو");
+            }
+            call.put(8_000, "call", json!({"state": "live"}));
+            call.stands = Some(3_500);
+            words(&mut call, 8_500, 2, 2_600, "یہ کرسی بہت آرام");
+            end(&mut call, 9_000, 2, [2_600, 3_400], "یہ کرسی بہت آرام دہ ہے");
+            let is_rest = |text: &str| !text.starts_with("پیر");
+            let rest: Vec<_> = lines(&call).into_iter().map(|(text, ..)| text).filter(|text| is_rest(text)).collect();
+            assert_eq!(rest, ["یہ کرسی بہت", "آرام دہ ہے"], "{late} late lines: every word once");
+            assert_eq!(call.keeper.counts().late, 0, "{late} late lines");
+            // The translation of the whole line fits neither part of it.
+            call.put(9_200, "own_translation", json!({"side": "them", "ear_line": 2, "text": "This chair is very comfortable"}));
+            call.until(20_000);
+            assert!(!call.sent.iter().any(|message| message["data"]["line"]["translation"]["text"].as_str().is_some_and(|text| text.contains("comfortable"))), "{late} late lines");
+            // An echo is taken back with both.
+            call.put(20_100, "gone", json!({"side": "them", "ear_line": 2, "reason": "echo"}));
+            let gone = call.sent.iter().filter(|message| message["type"] == "line.gone").count();
+            assert_eq!(gone, 2, "{late} late lines");
+        }
+    }
+
     /// The side speaks Arabic by then, and the ear names no language: "خمسة" and "five" are read in another way.
     #[test]
     fn a_line_that_comes_late_is_in_the_language_its_side_spoke_when_it_was_said() {
@@ -778,10 +811,15 @@ mod tests {
                 call.put(4_000, "words", json!({"side": "them", "ear_line": 3, "start_ms": 3_600, "fixed": ["نبدأ"]}));
             }
             call.put(4_200, "end", unnamed(4, 1_100, "We start on Monday"));
-            let late = call.newest("line.final")["line"].clone();
-            assert_eq!((late["shown"]["text"].as_str(), late["side_lang"].as_str()), (Some("We start on Monday"), Some("en")));
-            assert!(late["translation"].is_null(), "our user reads English");
-            call.put(6_000, "end", unnamed(5, 5_000, "شكرا لك"));
+            call.put(4_300, "end", unnamed(5, 1_900, "The price is fifteen"));
+            call.put(4_400, "end", unnamed(6, 1_950, "And that is all"));
+            for text in ["We start on Monday", "The price is fifteen", "And that is all"] {
+                let is_it = |message: &&Value| message["type"] == "line.final" && message["data"]["line"]["shown"]["text"] == text;
+                let late = &call.sent.iter().find(is_it).unwrap()["data"]["line"];
+                assert_eq!(late["side_lang"].as_str(), Some("en"), "{text}");
+                assert!(late["translation"].is_null(), "our user reads English: {text}");
+            }
+            call.put(6_000, "end", unnamed(7, 5_000, "شكرا لك"));
             let next = &call.newest("line.final")["line"];
             assert_eq!((next["side_lang"].as_str(), next["translation"]["lang"].as_str()), (Some("ar"), Some("en")), "the next one is not");
         }
