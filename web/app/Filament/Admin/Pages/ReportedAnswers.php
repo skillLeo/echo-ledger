@@ -8,6 +8,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\AiFeedback;
 use App\Models\User;
 use App\Services\Staff\StaffAccess;
+use App\Services\Workspaces\TestWorkspaces;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -70,8 +71,8 @@ class ReportedAnswers extends Page implements HasTable
     public function getSubheading(): ?string
     {
         $since = now()->subDays(30);
-        $up = AiFeedback::query()->where('rating', 'up')->where('created_at', '>=', $since)->count();
-        $down = AiFeedback::query()->where('rating', 'down')->where('created_at', '>=', $since)->count();
+        $up = TestWorkspaces::leaveOutPeople(AiFeedback::query(), 'user_id')->where('rating', 'up')->where('created_at', '>=', $since)->count();
+        $down = TestWorkspaces::leaveOutPeople(AiFeedback::query(), 'user_id')->where('rating', 'down')->where('created_at', '>=', $since)->count();
 
         return "AI answers people reported from Ask, Call Assistant and practice, with the answer they sent. Each report is deleted 90 days after it arrives. Last 30 days: {$up} thumbs up, {$down} thumbs down.";
     }

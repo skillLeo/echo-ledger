@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Support\SitePlans;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -54,7 +55,7 @@ it('shows them again once one is on, in both languages', function (string $which
 })->with(['gemini', 'elevenlabs']);
 
 it('keeps the new design\'s pricing page the same', function () {
-    app(App\Services\InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+    app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
 
     expect(html_entity_decode((string) $this->get('/pricing')->assertOk()->getContent()))->not->toMatch('/premium engines/i');
     ($this->gemini)();

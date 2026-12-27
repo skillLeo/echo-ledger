@@ -23,6 +23,7 @@ use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
 use App\Services\Usage\UsagePeriod;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Formats;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -120,6 +121,12 @@ class CustomerResource extends Resource
                 'home_trial_ends_at' => self::homeWorkspaceColumn('trial_ends_at'),
                 'home_trial_ended_at' => self::homeWorkspaceColumn('trial_ended_at'),
             ]);
+    }
+
+    /** @return Builder<User> getEloquentQuery() without our own test accounts: the list and its file */
+    public static function customers(): Builder
+    {
+        return TestWorkspaces::leaveOutPeople(self::getEloquentQuery(), 'users.id');
     }
 
     /** A column of the first workspace the row's person owns, as a subquery (Customers::homeWorkspaceId()). */
@@ -227,6 +234,14 @@ class CustomerResource extends Resource
                         'deleting' => $query->whereNotNull('deletes_at'),
                         default => $query,
                     }),
+                // Our own test accounts are no customers; there is something to choose only while there is one.
+                SelectFilter::make('test')->label('Test accounts')->visible(fn (): bool => TestWorkspaces::people() !== [])
+                    ->options(['none' => 'Left out', 'only' => 'Only these', 'all' => 'With the customers'])->default('none')->selectablePlaceholder(false)
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? 'none') {
+                        'only' => $query->whereIn('users.id', TestWorkspaces::people()),
+                        'all' => $query,
+                        default => TestWorkspaces::leaveOutPeople($query, 'users.id'),
+                    }),
             ])
             // Since v1.6 (P4.4): a row opens a quick look in a drawer on the right (Esc closes it); Open is the full page.
             ->recordActions([self::peekAction(), ViewAction::make()->label('Open')])
@@ -237,7 +252,7 @@ class CustomerResource extends Resource
                     ->action(function (array $data, Schema $schema): StreamedResponse {
                         ConfirmItsYou::confirm($data, $schema);
 
-                        return self::download(self::getEloquentQuery()->orderBy('id')->limit(10000)->get());
+                        return self::download(self::customers()->orderBy('id')->limit(10000)->get());
                     }),
             ])
             ->toolbarActions([

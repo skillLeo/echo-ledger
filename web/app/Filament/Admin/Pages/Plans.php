@@ -146,7 +146,8 @@ class Plans extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => Plan::query()->withCount('workspaces'))
+            // The customers' for the column; every one for Delete, which a plan with a test account on it must not offer.
+            ->query(fn () => Plan::query()->withCount(['workspaces', 'workspaces as customers_count' => fn (Builder $q) => $q->where('is_test', false)]))
             ->filters([
                 SelectFilter::make('shown')->label('Show')->options(['current' => 'Current plans', 'archived' => 'Archived', 'all' => 'All'])
                     ->default('current')->selectablePlaceholder(false)
@@ -172,7 +173,7 @@ class Plans extends Page implements HasTable
                     ->state(fn (Plan $record): array => array_keys(array_filter($record->featureMap())))
                     ->formatStateUsing(fn (string $state): string => Plan::featureLabel($state))
                     ->placeholder('None'),
-                TextColumn::make('workspaces_count')->label('Workspaces')->numeric(),
+                TextColumn::make('customers_count')->label('Workspaces')->numeric(),
             ])
             ->headerActions([
                 // Since v1.7: the account customers pay into, shown with each upgrade request's reference and amount.
@@ -453,7 +454,7 @@ class Plans extends Page implements HasTable
                     ->fillForm(fn (Plan $record): array => ['key' => self::freeKey($record->key.'-copy'), 'name' => $record->name.' (copy)'])
                     ->action(function (Plan $record, array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
-                        $copy = $record->replicate(['workspaces_count', 'retention_from']);
+                        $copy = $record->replicate(['workspaces_count', 'customers_count', 'retention_from']);
                         $copy->forceFill(['key' => (string) $data['key'], 'name' => trim((string) $data['name']), 'is_default' => false, 'on_offer' => false, 'archived_at' => null])->save();
                         app(AuditLog::class)->record('plan_created', (int) auth()->id(), $copy, "Plan {$copy->name} made as a copy of {$record->name}");
                         Notification::make()->title(e("Plan {$copy->name} made"))->success()->send();

@@ -232,6 +232,15 @@ them), sign out every device, suspend or restore, and delete the account (as if 
   is sent when they are not near full.
 - **End a storage add-on:** for a refund.
 
+**Test accounts.** Our own test account is no customer. `php artisan echoledger:test-account <email> --apply` flags the
+workspaces it owns (`workspaces.is_test`; without `--apply` it only says what it would change, `--off` takes the flag away),
+and a workspace it makes later is flagged too. It works as before, but stands in no number about customers: the Dashboard,
+Customers and its file, Server usage with its files, Call Assistant's numbers, the storage report, the workspaces of a plan,
+add-ons, promo codes, app versions, missed recordings, screen-share checks, thumbs and the weekly numbers of the calls (what
+was counted there before the flag stays in). Find it with the **Test accounts** filter on Customers, or pick its workspace on
+Server usage. What guards the bill, the disk or your work still counts everybody: cost and spend alerts, limits, unusual
+use, the disk, and requests, feedback and reports that wait for an answer.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
