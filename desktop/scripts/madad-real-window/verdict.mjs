@@ -80,14 +80,54 @@ export function typing(run, typing) {
   return passed(`${inTime.length} numbers typed into another program while the window opened, closed and was killed: every one arrived${pressed.length ? `, but ${pressed.length} in the moment the test itself pressed into our window` : ""}${starting}`);
 }
 
-/** Window test 14: the computer's clock jumps. `jumps` are the hours it was really off, read back each time. */
-export function clock(run, jumps) {
+/**
+ * Window test 14: the computer's clock jumps. `jumps` are the hours it was really off, read back each time. The app's own test has
+ * no line in its window, so a second run has them (`withLines`, `{ run, jumps }`): without it only the recording was measured, and
+ * that is no pass.
+ */
+export function clock(run, jumps, withLines) {
+  const off = (run, jumps) => {
+    const when = moments(run.lines);
+    const seen = jumps.filter(({ at, hours }) => when && at >= when.open && at <= when.end && Math.abs(hours) > 0.9);
+    const seconds = seen.length ? Math.round((seen.at(-1).at - seen[0].at) / 1000) : 0;
+    // One look at a clock that was put right at once is no hour on.
+    return seconds >= 5 ? seconds : null;
+  };
   const wrong = app(run);
   if (wrong) return wrong;
-  const when = moments(run.lines);
-  const seen = jumps.filter(({ at, hours }) => when && at >= when.open && at <= when.end && Math.abs(hours) > 0.9);
-  if (!seen.length) return unmeasured("the clock did not jump while the call was recorded");
-  return passed(`the clock was an hour off for ${Math.round((seen.at(-1).at - seen[0].at) / 1000)} s of the recording: no gap, right length, no window lost`);
+  const seconds = off(run, jumps);
+  if (seconds === null) return unmeasured("the clock did not jump while the call was recorded");
+  const recorded = `the clock was an hour off for ${seconds} s of the recording: no gap, right length, no window lost`;
+  if (!withLines) return unmeasured(`only the recording was (${recorded}), no line stood in the window`);
+  const lines = linesHeld(withLines.run);
+  if (lines.result !== "passed") return { ...lines, words: `with lines in the window: ${lines.words} (without them: ${recorded})` };
+  const jumped = off(withLines.run, withLines.jumps);
+  if (jumped === null) return unmeasured(`only the recording was (${recorded}), the clock did not jump while lines came`);
+  const times = timesHeld(withLines.run);
+  if (times.result !== "passed") return { ...times, words: `with lines in the window: ${times.words} (without them: ${recorded})` };
+  return passed(`${recorded}; and for ${jumped} s while lines came: ${lines.words}, ${times.words}`);
+}
+
+/** Made-up line n begins 2 n seconds into the recording and ends 1.2 s later (LINE_EVERY and SPOKEN in stands.rs). */
+const [LINE_EVERY_MS, SPOKEN_MS] = [2_000, 1_200];
+/**
+ * Whether the lines the page was told of have the places they were given, one after the other, and the call its own age, whatever
+ * the clock says. What the window writes as a time, and a proof, are not looked at here.
+ */
+export function timesHeld(run) {
+  const { wrong, seen } = stood(run);
+  if (wrong) return wrong;
+  const looks = seen.filter((one) => one.page?.times?.length);
+  if (!looks.length) return unmeasured("this build does not say where its lines stand in the recording");
+  const isRight = ({ page: { told, times } }) => times.every(([start, end], i) => start === (told - times.length + i) * LINE_EVERY_MS && (end === null || end === start + SPOKEN_MS));
+  // The call is older than its window: by so much as at the first look, all the time. The newest message is at most a line old.
+  const before = ({ second, page: { at } }) => (at === null ? NaN : at / 1_000 - second);
+  const mistakes = [
+    ["a line stood at a wrong place of the recording", looks.filter((one) => !isRight(one)).length],
+    ["the call had a wrong age", looks.filter((one) => !(Math.abs(before(one) - before(looks[0])) < 5)).length]
+  ].filter(([, times]) => times);
+  if (mistakes.length) return failed(`${mistakes.map(([words, times]) => `${words} (${times} of ${looks.length} times)`).join(" · ")}, at last ${JSON.stringify(looks.at(-1).page.times.slice(-4))}`);
+  return passed(`all ${looks.at(-1).page.told} came with the place they were given, and the call's age went on as before (what the window writes as a time, and a proof, are not looked at)`);
 }
 
 /** What the window says of itself once a second while `--stands` keeps it open (src-tauri/src/smoke/stands.rs). */
@@ -140,16 +180,61 @@ export function smaller(run, at) {
 }
 
 /**
+ * The looks in which the newest line had no end in the window. One that came since the look before is still on its way: the next
+ * look, a second later, has to have it. A page that did not answer says nothing, neither good nor bad: its looks are counted apart.
+ */
+const withoutNewest = (seen) => seen.filter((one, i) => one.page && one.page.newest !== true && !(i > 0 && one.page.lines > (seen[i - 1].page?.lines ?? 0) && (seen[i + 1]?.page?.newest ?? true) === true));
+
+/**
+ * The lines that were said and are not on the screen (PAGE in stands.rs), in the looks the page answered. A line has until the next
+ * look, a second later: `lost` are the looks at which one was missing for the second time. `untold` are those at which the page had
+ * not even heard of a line from the look before. `isGone`: something was missing still when the window closed.
+ */
+function onScreen(looks) {
+  const answered = looks.filter((one) => one.page);
+  if (!answered.length || answered.some(({ page }) => !Array.isArray(page.missing))) return null;
+  const lost = answered.filter(({ page }, i) => i > 0 && page.missing.some((start) => answered[i - 1].page.missing.includes(start)));
+  const untold = answered.filter(({ page }, i) => i > 0 && page.told < answered[i - 1].said);
+  const last = answered.at(-1);
+  return { answered, lost, untold, twice: answered.filter(({ page }) => page.twice !== 0), isGone: lost.includes(last) || untold.includes(last) };
+}
+const NOT_SAID = "this build does not say which of its lines are drawn";
+
+/**
+ * What became of the lines while something was done to the computer: every look at the window finds it there, on the same page,
+ * with every line that was said, each once, and the newest one in sight. `mayBeLate`: a computer that is kept busy may show a line
+ * late, or not answer at once. That is only told; at the end every one has to stand there all the same.
+ */
+export function linesHeld(run, { mayBeLate = false } = {}) {
+  const { wrong, seen } = stood(run);
+  if (wrong) return wrong;
+  const looks = seen.slice(Math.max(0, seen.findIndex((one) => one.page?.lines)));
+  const said = looks.at(-1).said ?? 0;
+  if (said < 5) return unmeasured(`only ${said} lines were said`);
+  const screen = onScreen(looks);
+  if (!screen) return unmeasured(looks.some((one) => one.page) ? NOT_SAID : "the page never answered");
+  const { answered, lost, untold, twice, isGone } = screen;
+  const silent = looks.length - answered.length;
+  const least = mayBeLate ? 0.5 : 0.8;
+  if (answered.length < looks.length * least || !looks.slice(-3).some((one) => one.page)) return unmeasured(`the page answered only ${answered.length} of ${looks.length} times, or not at the end`);
+  const late = new Set([...withoutNewest(looks), ...lost, ...untold]).size;
+  const mistakes = [
+    ["the window was gone", looks.filter((one) => one.shows !== "window" || !one.visible).length],
+    ["its page was loaded again", looks.at(-1).pages - looks[0].pages],
+    ["a line was drawn twice", twice.length],
+    ["a line that was said was not on the screen", mayBeLate ? 0 : new Set([...lost, ...untold]).size],
+    ["the newest line was not in the window", mayBeLate ? 0 : withoutNewest(looks).length],
+    ["a line was still missing at the end", isGone || !answered.slice(-3).some((one) => one.page.newest) ? 1 : 0]
+  ].filter(([, times]) => times);
+  if (mistakes.length) return failed(`${mistakes.map(([words, times]) => `${words} (${times} times)`).join(" · ")}, looked at ${looks.length} times`);
+  return passed(`${answered.at(-1).page.told} lines said and each on the screen once${late ? `, some later than a second (${late} of ${looks.length} looks)` : ""}${silent ? `, the page did not answer at once ${silent} of ${looks.length} times` : ""}`);
+}
+
+/**
  * Window test 9: a screen 1024 wide and letters twice as large. The page has to be drawn that large (it then counts half as many
  * points as the window has), and from 3 s on nothing of it may stand outside: no line, no page to scroll sideways, and the end of
  * the newest line is always there. How it looks is judged by a person, from `picture`.
  */
-/**
- * The looks in which the newest line had no end in the window. One that came since the look before is still on its way: the next
- * look, a second later, has to have it.
- */
-const withoutNewest = (seen) => seen.filter((one, i) => one.page?.newest !== true && !(one.page && i > 0 && one.page.lines > (seen[i - 1].page?.lines ?? 0) && (seen[i + 1]?.page?.newest ?? true) === true));
-
 export function narrow(run, { letters, picture, lang = "en" }) {
   const { wrong, seen } = stood(run);
   if (wrong) return wrong;
@@ -189,11 +274,16 @@ export function changes(run) {
 }
 
 /** Window test 12: every processor is kept busy. The app's own test runs with limits that are `slow` times as long. */
-export function busy(run, { workers, slow }) {
+export function busy(run, { workers, slow }, withLines) {
   const wrong = app(run);
   if (wrong) return wrong;
   if (!run.lines.some(({ text }) => text.includes(`every limit is ${slow} times as long`))) return unmeasured("this build does not know a busy computer (--slow)");
-  return passed(`${workers} programs kept every processor busy: opened, closed and ended as in the app's own test, no gap, within ${slow} times its limits`);
+  const window = `${workers} programs kept every processor busy: opened, closed and ended as in the app's own test, no gap, within ${slow} times its limits`;
+  // The app's own test has no line in its window: whether the captions stay calm needs a run that has them.
+  if (!withLines) return unmeasured(`only the window was (${window}), no line stood in it`);
+  const lines = linesHeld(withLines, { mayBeLate: true });
+  if (lines.result !== "passed") return { ...lines, words: `with lines in the window: ${lines.words} (without them: ${window})` };
+  return passed(`${window}; with lines in the window: ${lines.words}`);
 }
 
 /**
@@ -218,19 +308,30 @@ export function shared(run, pictures) {
 
 /** "No freeze over 0.05 s" (40-QUALITY.md, section 5, test 10). */
 const FREEZE_MS = 50;
+/** So many seconds at the beginning and the end of hours may pass before the watch stands. They are told. */
+const UNWATCHED_S = 5;
 /** What the app and its page may grow from minute 10 to the end: the bounds of the hour-long run (soak-mac.mjs, soak-windows.ps1). */
 const GROWS_MB = { app: 48, page: 96 };
 
-/** How much of a pause of the page (`[when it was due, ms late]`) is its own: what the machine stood still at the same time is not. */
-export function ownPart([at, ms], machine) {
-  const held = machine.map(([from, late]) => [Math.max(from - 30, at), Math.min(from + late + 30, at + ms)]).filter(([from, to]) => to > from).sort((a, b) => a[0] - b[0]);
-  let [own, last] = [ms, at];
+/** The page looks at its clock every 10 ms, on Windows every 16: so much of the time between two looks may be no freeze (freezes.rs). */
+const TIMER_MS = 16;
+/** The clocks of the page and of the app are read one after the other: a place may be so many ms off. */
+const APART_MS = 30;
+
+/**
+ * How much of a pause of the page (`[when it began, ms]`) is its own: what the machine stood still at the same time is not.
+ * `apart`: so far beside it the machine's may stand and still be the same moment.
+ */
+export function ownPart([at, ms], machine, apart = 0) {
+  const [begin, end] = [at - apart, at + ms + apart];
+  const held = machine.map(([from, late]) => [Math.max(from, begin), Math.min(from + late, end)]).filter(([from, to]) => to > from).sort((a, b) => a[0] - b[0]);
+  let [own, last] = [ms, begin];
   for (const [from, to] of held) {
     if (to <= last) continue;
     own -= to - Math.max(from, last);
     last = to;
   }
-  return own;
+  return Math.max(0, own);
 }
 
 /**
@@ -242,8 +343,15 @@ export function long(run, memory, { minutes }) {
   const { wrong, seen } = stood(run);
   if (wrong) return wrong;
   const watched = seen.filter((one) => Array.isArray(one.late) && Array.isArray(one.machine));
-  // The first look of a page only begins the watch.
-  if (seen.length < minutes * 60 * 0.9 || watched.length < seen.length * 0.98) return unmeasured(`the page was watched in ${watched.length} of ${minutes * 60} seconds`);
+  // The first look of a page only begins the watch, and each answer has everything since the one before it: a look without an answer
+  // is no hole when one with an answer comes after it on the same page (smoke/freezes.rs). What is before the first and behind the
+  // last answer nobody watched.
+  const begun = seen[seen.indexOf(watched[0]) - 1] ?? watched[0];
+  const seconds = watched.length ? Math.round((watched.at(-1).at - begun.at) / 1_000) : 0;
+  if (seconds < minutes * 60 - UNWATCHED_S) return unmeasured(`the page was watched in ${seconds} of ${minutes * 60} seconds`);
+  const screen = onScreen(seen);
+  if (!screen) return unmeasured(NOT_SAID);
+  if (screen.answered.length < seen.length * 0.9) return unmeasured(`the page answered only ${screen.answered.length} of ${seen.length} times`);
   const said = seen.at(-1).said ?? 0;
   if (said < minutes * 30 * 0.98) return unmeasured(`only ${said} lines were said in ${minutes} minutes`);
   const start = Math.min(10, Math.floor(minutes / 3));
@@ -255,15 +363,21 @@ export function long(run, memory, { minutes }) {
   if (seen.at(-1).pages !== seen[0].pages) mistakes.push(`its page was loaded ${seen.at(-1).pages - seen[0].pages} times more`);
   const behind = withoutNewest(seen).filter((one) => seen.indexOf(one) >= 3);
   if (behind.length) mistakes.push(`the newest line was not in the window ${behind.length} of ${seen.length - 3} times`);
+  if (screen.twice.length) mistakes.push(`a line was drawn twice ${screen.twice.length} times`);
+  const missed = new Set([...screen.lost, ...screen.untold]);
+  if (missed.size) mistakes.push(`a line that was said was not on the screen ${missed.size} of ${seen.length} times`);
   const machine = seen.flatMap((one) => one.machine ?? []);
   const late = watched.flatMap((one) => one.late);
-  const own = late.map((one) => [one[0], ownPart(one, machine)]).filter(([, ms]) => ms > FREEZE_MS).sort((a, b) => b[1] - a[1]);
+  // A freeze that was surely the page's own and surely too long is a failure. What may have been one is told with its length.
+  const parts = late.map((one) => ({ at: one[0], ms: ownPart(one, machine), sure: ownPart(one, machine, APART_MS) - TIMER_MS })).filter(({ ms }) => ms > FREEZE_MS);
+  const own = parts.filter(({ sure }) => sure > FREEZE_MS).map(({ at, ms }) => [at, ms]).sort((a, b) => b[1] - a[1]);
+  const maybe = parts.filter(({ sure }) => sure <= FREEZE_MS).map(({ ms }) => ms);
   if (own.length) mistakes.push(`${own.length} freezes over ${FREEZE_MS} ms: ${own.slice(0, 5).map(([at, ms]) => `${ms} ms at ${Math.floor(at / 60_000)}:${String(Math.floor(at / 1000) % 60).padStart(2, "0")}`).join(", ")}`);
   const [first, last] = [settled[0], settled.at(-1)];
   const grew = Object.entries(GROWS_MB).map(([what, most]) => ({ what, most, by: last[what] - first[what] }));
   for (const { what, most, by } of grew) if (by >= most) mistakes.push(`the ${what} grew by ${by.toFixed(1)} MB from minute ${first.minute} to ${last.minute}, ${most} are allowed`);
-  const held = late.length - own.length;
-  const numbers = `${minutes} minutes, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${held ? `, ${held} more while the machine itself stood still` : ""}`;
+  const held = late.length - parts.length;
+  const numbers = `${minutes} minutes, watched for ${seconds} s, ${said} lines; ${grew.map(({ what }) => `${what} ${first[what].toFixed(1)} MB in minute ${first.minute}, ${last[what].toFixed(1)} MB in minute ${last.minute}`).join("; ")}; ${own.length} freezes of the page's own over ${FREEZE_MS} ms${maybe.length ? `, ${maybe.length} that may have been over it (at most ${Math.max(...maybe)} ms)` : ""}${held ? `, ${held} more while the machine itself stood still` : ""}`;
   return mistakes.length ? failed(`${mistakes.join(" · ")} (${numbers})`) : passed(numbers);
 }
 

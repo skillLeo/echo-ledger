@@ -182,11 +182,25 @@ pub fn made_up_recording() -> Option<Recorded> {
 
 /// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
 /// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
-/// whether the end of the newest line of every list stands in it. verdict.test.mjs tries it.
+/// whether the end of the newest line of every list stands in it. A list draws its newest 60 lines (`lineList.ts`), so their
+/// number alone says nothing in a long call: `told` is how many lines the page was told of ([`HEARS`]), `missing` where those
+/// begin in the recording that should be drawn and are not (null: the page does not say which line is which), and `twice` how
+/// many are drawn once more. React keeps a line's id beside what it draws of it. `times` are where the newest ones begin and
+/// end, and `at` how old the call was at the newest message. verdict.test.mjs and pageSays.test.tsx try it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
+  const idOf = (line) => {
+    for (let at = line[Object.keys(line).find((key) => key.startsWith("__reactFiber$"))]; at; at = at.return) if (at.key) return at.key;
+    return null;
+  };
+  const drawn = [...document.querySelectorAll(".mdw-line")].map(idOf);
+  const told = Object.entries(window.smokeHeard?.times ?? {}).map(([id, [start, end]]) => ({ id, side: id.split("-")[0], start, end })).sort((a, b) => a.start - b.start);
+  const from = (side) => told.find((line) => line.side === side && drawn.includes(line.id))?.start ?? 0;
+  const lost = told.filter((line) => line.start >= from(line.side) && !drawn.includes(line.id));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
+    told: told.length, missing: drawn.includes(null) ? null : lost.slice(-20).map(({ start }) => start), twice: drawn.length - new Set(drawn).size,
+    times: told.slice(-20).map(({ start, end }) => [start, end]), at: window.smokeHeard?.at ?? null,
     lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
     cut: lines.filter(({ box, at }) => {
@@ -198,16 +212,24 @@ const PAGE: &str = r#"JSON.stringify((() => {
 })())"#;
 
 /// Runs in the pages of the call window's test before any script of theirs: keeps what the core tells them, on its way to
-/// the page's own ear. Messages of the call are counted. News is kept with its time and its yes or no, and so is what the
+/// the page's own ear. Messages of the call are counted, and of a line its place in the recording is kept. News is kept with its time and its yes or no, and so is what the
 /// page writes to the console as a mistake: fixed sentences (`lib/callErrors.ts`).
 const HEARS: &str = r#"(() => {
-  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [] };
+  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [], times: {}, at: null };
   const { callbacks } = window.__TAURI_INTERNALS__ ?? {};
   if (!callbacks) return;
   const keep = (list, one) => { if (list.length < 40) list.push(one); };
   const set = callbacks.set.bind(callbacks);
   callbacks.set = (id, run) => set(id, (data) => {
-    if (Number.isInteger(data?.index)) { heard.messages++; heard.newest = data.message?.seq ?? heard.newest; }
+    if (Number.isInteger(data?.index)) {
+      heard.messages++;
+      heard.newest = data.message?.seq ?? heard.newest;
+      heard.at = data.message?.at_ms ?? heard.at;
+      const told = data.message?.data ?? {};
+      if (told.line_id && told.reason) delete heard.times[told.line_id];
+      // A page that comes late gets the lines before it all at once, the newest first.
+      for (const line of [told.line, ...(told.lines ?? [])]) if (line) heard.times[line.id] = [line.start_ms, line.end_ms ?? null];
+    }
     else if (typeof data?.event === "string" && data.event !== "call:ask") keep(heard.news, [Math.round(performance.now()), data.event, typeof data.payload === "boolean" ? data.payload : null]);
     return run(data);
   });

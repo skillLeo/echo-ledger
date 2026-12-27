@@ -109,12 +109,16 @@ impl Reader for Listens {
 const THINGS: [&str; 3] = ["Test", "deal", "sentence"];
 
 /// How often each mark stands anywhere in the page, its attributes too, how many of the things of each can be read in it, and
-/// the words of each line.
+/// the words of each line. The deal stands in the side panel, behind its second tab, and in a window of ordinary width the panel
+/// is closed: a look presses what opens it, as a person does, and has it at the latest the next time (changes.test.tsx).
 const PAGE: &str = r#"JSON.stringify((() => {
+  const tab = document.querySelectorAll(".mdf-tab")[1];
+  if (!tab) document.querySelector('.mdf-icon-button[aria-label="Side panel"][aria-expanded="false"]')?.click();
+  else if (tab.getAttribute("aria-pressed") !== "true") tab.click();
   const [page, text] = [document.documentElement.outerHTML, document.body.innerText];
   return {
     marks: MARKS.map((mark) => page.split(mark).length - 1),
-    reads: MARKS.map((mark) => THINGS.filter((thing) => text.includes(mark + " " + thing)).length),
+    reads: MARKS.map((mark) => THINGS.filter((thing) => text.includes(mark + " " + thing))),
     lines: [...document.querySelectorAll(".mdw-line")].map((line) => line.textContent)
   };
 })())"#;
@@ -123,7 +127,8 @@ const PAGE: &str = r#"JSON.stringify((() => {
 #[derive(Debug, PartialEq, Eq)]
 struct Look {
     marks: [u64; 3],
-    reads: [u64; 3],
+    /// Which of the [`THINGS`] of each can be read.
+    reads: [Vec<String>; 3],
     /// The numbers of the lines in it, one for each time that a line stands there.
     lines: Vec<u32>,
 }
@@ -131,15 +136,16 @@ struct Look {
 impl Look {
     /// What the page answered (pure). `None`: it does not answer, or this is no answer.
     fn of(answer: &Value) -> Option<Self> {
-        let three = |of: &str| -> Option<[u64; 3]> { answer[of].as_array()?.iter().filter_map(Value::as_u64).collect::<Vec<_>>().try_into().ok() };
+        let marks = answer["marks"].as_array()?.iter().filter_map(Value::as_u64).collect::<Vec<_>>().try_into().ok()?;
+        let reads = serde_json::from_value(answer["reads"].clone()).ok()?;
         let mut lines: Vec<u32> = answer["lines"].as_array()?.iter().filter_map(Value::as_str).flat_map(words::numbers).collect();
         lines.sort_unstable();
-        Some(Self { marks: three("marks")?, reads: three("reads")?, lines })
+        Some(Self { marks, reads, lines })
     }
 
     /// Whether everything of `person` can be read, and nothing of the others stands there (pure).
     fn is_with(&self, person: usize) -> bool {
-        self.reads[person] == THINGS.len() as u64 && self.marks.iter().enumerate().all(|(k, times)| k == person || *times == 0)
+        self.reads[person] == THINGS && self.marks.iter().enumerate().all(|(k, times)| k == person || *times == 0)
     }
 
     /// Whether lines 0 to `count` stand there, each once and nothing else (pure).
@@ -346,16 +352,18 @@ mod tests {
     fn a_line_that_is_missing_or_stands_there_twice_is_seen() {
         let look = |lines: &[u32]| {
             let lines: Vec<String> = lines.iter().map(|n| format!("You {}", words::word(*n, (*n % 2) as usize))).collect();
-            Look::of(&json!({ "marks": [0, 5, 0], "reads": [0, 3, 0], "lines": lines })).unwrap()
+            Look::of(&json!({ "marks": [0, 5, 0], "reads": [[], THINGS, []], "lines": lines })).unwrap()
         };
         assert!(look(&[1, 0, 2]).has_each_once(3));
         for wrong in [&[0, 1][..], &[0, 1, 2, 2], &[0, 1, 3], &[]] {
             assert!(!look(wrong).has_each_once(3), "{wrong:?}");
         }
         assert!(look(&[]).is_with(1) && !look(&[]).is_with(0));
-        let left = Look::of(&json!({ "marks": [1, 5, 0], "reads": [0, 3, 0], "lines": [] })).unwrap();
+        let half = Look::of(&json!({ "marks": [0, 5, 0], "reads": [[], ["Test", "sentence"], []], "lines": [] })).unwrap();
+        assert!(!half.is_with(1), "the deal is not there");
+        let left = Look::of(&json!({ "marks": [1, 5, 0], "reads": [[], THINGS, []], "lines": [] })).unwrap();
         assert!(!left.is_with(1), "a name that stands in an attribute only is left of the first person too");
-        for no in [json!(null), json!({ "marks": [1, 2], "reads": [0, 0, 0], "lines": [] }), json!({ "marks": [0, 0, 0], "reads": [0, 0, 0] })] {
+        for no in [json!(null), json!({ "marks": [1, 2], "reads": [[], [], []], "lines": [] }), json!({ "marks": [0, 0, 0], "reads": [[], []], "lines": [] }), json!({ "marks": [0, 0, 0], "reads": [[], [], []] })] {
             assert_eq!(Look::of(&no), None, "{no}: this is no answer, and never a good one");
         }
     }

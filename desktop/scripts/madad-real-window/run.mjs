@@ -265,14 +265,22 @@ const tests = {
     const [workers, slow] = [availableParallelism() * 2, 4];
     const burners = Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
     try {
-      return busy(await smoke(program, ["--slow", String(slow)], 600_000).ended, { workers, slow });
+      const own = await smoke(program, ["--slow", String(slow)], 600_000).ended;
+      const held = busy(own, { workers, slow });
+      // What went wrong without lines is the answer. Else the same with them.
+      if (held.result === "FAILED") return held;
+      return busy(own, { workers, slow }, await smoke(program, ["--stands", "30", "--slow", String(slow)], 600_000).ended);
     } finally {
       burners.forEach((one) => one.kill("SIGKILL"));
     }
   },
 
   async shared() {
-    if (mac) screen("modes"); // Compiled before the window stands: that takes longer than the window does.
+    // A small window that anybody may see stands beside the call window, and the size GitHub's screens begin with has no room for
+    // both. Asked before the window stands: on a Mac that also compiles the tool, and that takes longer than the window stands.
+    const large = sizes().at(-1);
+    if (large) screen("set", ...large);
+    await sleep(2000);
     const call = smoke(program, ["--stands", "20"]);
     const pictures = (await stands(call, 2)) ? screen("shared", call.pid) : [];
     const ran = await call.ended;
@@ -297,22 +305,34 @@ const tests = {
 
   async clock() {
     clockIsOurs(true);
-    const jumps = [];
     let off = 0;
+    /** The clock an hour on for eight seconds, and how far off it really was each time. */
+    const jump = async () => {
+      const jumps = [];
+      putClock(1);
+      off = 1;
+      for (let i = 0; i < 40; i++) {
+        jumps.push({ at: now(), hours: (Date.now() - now()) / 3_600_000 });
+        await sleep(200);
+      }
+      putClock(-1);
+      off = 0;
+      return jumps;
+    };
     try {
       const call = smoke(program);
+      let jumps = [];
       if (await call.said(OPEN)) {
         await sleep(1000);
-        putClock(1);
-        off = 1;
-        for (let i = 0; i < 40; i++) {
-          jumps.push({ at: now(), hours: (Date.now() - now()) / 3_600_000 });
-          await sleep(200);
-        }
-        putClock(-1);
-        off = 0;
+        jumps = await jump();
       }
-      return clock(await call.ended, jumps);
+      const own = await call.ended;
+      const held = clock(own, jumps);
+      if (held.result === "FAILED") return held;
+      // Once more with lines in the window. The jump comes with some of them there, and more come after it.
+      const lines = smoke(program, ["--stands", "26"]);
+      const during = (await stands(lines, 3)) ? await jump() : [];
+      return clock(own, jumps, { run: await lines.ended, jumps: during });
     } finally {
       if (off) putClock(-off);
       clockIsOurs(false);
@@ -329,7 +349,7 @@ for (const name of options.only.split(",")) {
     result = await tests[name]();
   } catch (error) {
     // A program that ended without a word was ended: then only its signal says why.
-    const why = error.status !== undefined ? ` (${error.signal ?? `code ${error.status}`}${error.stderr?.trim() ? `: ${error.stderr.trim().split(/\r?\n/).at(-1)}` : ", without a word"})` : "";
+    const why = error.status !== undefined ? ` (${error.signal ?? `code ${error.status}`}${error.stderr?.trim() ? `: ${error.stderr.split(/^At .*:\d+ char:\d+/m)[0].trim().replace(/\s+/g, " ").slice(0, 300)}` : ", without a word"})` : "";
     result = { result: "not measured", words: `the test itself broke: ${error.message.split(/\r?\n/)[0]}${why}` };
     await endAll();
   }
