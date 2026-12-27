@@ -23,6 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
@@ -763,6 +764,56 @@ class DictationCapacityTest : AppTest() {
     }
 
     @Test
+    fun `a lost connection or a server in trouble ends no wait for room, and the words are typed all the same`() {
+        val heard = AtomicInteger()
+        countedGives(hearingAssemblyAi("Send the invoice.", heard = heard))
+        val answers = ArrayDeque(
+            listOf(
+                FakeServer.json(429, full),
+                // Twice: the first may only be a connection of the pool that is asked for anew at once.
+                MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
+                MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
+                FakeServer.json(503, "{}")
+            )
+        )
+        server.on("POST", "/api/stt/token") { _ -> synchronized(answers) { answers.removeFirstOrNull() } ?: token(other = false) }
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        val lines = session.linesUntil("an engine with room") { heard.get() > 0 }
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertFalse("the wait goes on: $lines", DictationTokens.OFFLINE in lines || DictationTokens.UNAVAILABLE in lines)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `a wait whose connection stays lost says so after a minute, and a refusal for good at once`() {
+        val time = AtomicInteger()
+        for ((answer, why) in listOf(
+            MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() to DictationTokens.OFFLINE,
+            FakeServer.json(403, """{"message":"x","code":"budget_exceeded"}""") to DictationTokens.BUDGET
+        )) {
+            time.set(0)
+            val asked = AtomicInteger()
+            server.on("POST", "/api/stt/token") { _ -> if (asked.getAndIncrement() == 0) FakeServer.json(429, full) else answer }
+            tone()
+            val session = dictation(waitMs = 50, clock = { time.get().toLong() })
+
+            session.start()
+            pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+            pumpUntil("the second question") { asked.get() >= 2 }
+            if (why == DictationTokens.OFFLINE) time.set(60_000)
+            pumpUntil("the reason") { session.ui.value.phase == DictationPhase.Idle }
+
+            assertEquals(why, session.line())
+        }
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
     fun `an engine that refuses is named and another one takes over at once`() {
         val heard = AtomicInteger()
         countedGives(busyAssemblyAi(), hearingAssemblyAi("Send the invoice.", heard = heard), other = true)
@@ -813,6 +864,21 @@ class DictationCapacityTest : AppTest() {
         assertTrue("not shown in the clipboard's preview", clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
         val kept = DictationHistory.of(app).all().map { it.text }
         assertTrue("$kept", kept.single().contains("Send the invoice"))
+    }
+
+    @Test
+    fun `words copied long after letting go whose engine never said that they were all say so`() {
+        countedGives(busyAssemblyAi(), lostAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 1_500, typedWithinMs = 500, clock = { System.nanoTime() / 1_000_000 })
+
+        session.start()
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.letGo()
+
+        assertEquals(DictationTokens.COPIED_IN_PART, session.line())
+        assertEquals(emptyList<String>(), typed)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertTrue(clip.getItemAt(0).text.toString().contains("Send the invoice"))
     }
 
     @Test

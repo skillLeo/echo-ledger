@@ -69,8 +69,9 @@ class DictationTokens(
     }
 
     /**
-     * [refusedBy]: the engine that refused this dictation's last stream as full, named once; [onFull] runs each time no
-     * engine has room, before the server's wait.
+     * [refusedBy]: the engine that refused this dictation's last stream as full, named until the server has heard it;
+     * [onFull] runs each time no engine has room, before the server's wait. While [waitsForRoom], a lost connection or a
+     * server in trouble ends nothing: the words are kept, so it is asked again for as long as they are.
      */
     suspend fun fetch(
         clientId: String?,
@@ -78,10 +79,19 @@ class DictationTokens(
         stillWanted: () -> Boolean = { true },
         refusedBy: String? = null,
         onFull: suspend () -> Unit = {},
+        waitsForRoom: () -> Boolean = { false },
         onClientGone: suspend () -> Unit
     ): Outcome {
         var client = clientId
         var full = refusedBy
+
+        // [why] may pass: null once it was waited out and the server is asked again.
+        suspend fun unlessItPasses(why: String, waitMs: Long = AGAIN_MS): Outcome? {
+            if (!waitsForRoom()) return Outcome.Refused(why)
+            if (stillWanted()) wait(waitMs)
+            return if (stillWanted()) null else Outcome.Refused(why)
+        }
+
         while (true) {
             try {
                 val token = api.sttToken("dictation", listOf("me"), client, fallback = fallback, refused = full)
@@ -119,18 +129,28 @@ class DictationTokens(
                         client = null
                     }
 
+                    e.status in PASSING || e.status >= 500 ->
+                        unlessItPasses(UNAVAILABLE, SttCapacity.queueWaitMs(e).coerceAtMost(LONGEST_AGAIN_MS))?.let { return it }
+
                     else -> return Outcome.Refused(UNAVAILABLE)
                 }
             } catch (e: NotPairedException) {
                 return Outcome.Refused(NOT_PAIRED)
             } catch (e: IOException) {
-                return Outcome.Refused(OFFLINE)
+                unlessItPasses(OFFLINE)?.let { return it }
             }
         }
     }
 
     companion object {
         val PROTOCOLS = SttCapacity.STREAMS
+
+        /** So long until the server is asked again that did not answer, and at most when it says how long. */
+        const val AGAIN_MS = 2_000L
+        const val LONGEST_AGAIN_MS = 10_000L
+
+        /** Answers that say "not now": a request that took too long, or too many of them. */
+        private val PASSING = setOf(408, 429)
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
 
@@ -140,6 +160,7 @@ class DictationTokens(
         /** The desktop's words: no engine has room and what happens meanwhile, and words that came late. */
         const val WAITS = "Your words are kept and typed as soon as there is room."
         const val COPIED = "Your words are copied. Paste them where you want them."
+        const val COPIED_IN_PART = "Your words are copied, but the last ones may be missing."
         const val TURNED_OFF = "Dictation is turned off for now. Try again later."
         const val OFFLINE = "No connection. Try again when you are online."
         const val NOT_PAIRED = "Sign in to EchoLedger first"
@@ -319,7 +340,8 @@ class DictationSession(
                 onFull = {
                     noRoom(set)
                     if (!speaks) speaks = speakMeanwhile(settings)
-                }
+                },
+                waitsForRoom = { fullSinceMs != null }
             ) { forgetClient() }
             if (speaks) return@launch goOn(outcome, set, settings)
             val token = when (outcome) {
@@ -458,7 +480,8 @@ class DictationSession(
                 fallback = capacity.fallback(),
                 stillWanted = { wanted(set) && !waitedOut() },
                 refusedBy = capacity.refused(),
-                onFull = { noRoom(set) }
+                onFull = { noRoom(set) },
+                waitsForRoom = { fullSinceMs != null }
             ) { forgetClient() }
             goOn(outcome, set, settings)
         }
@@ -617,18 +640,22 @@ class DictationSession(
             // field may have it too: copied, never typed.
             withContext(Dispatchers.Main) {
                 copied = !closed && counted && clock() - letGoAt > typedWithinMs
-                if (copied) copy(text) else if (!closed) onText(text)
+                when {
+                    copied -> copy(text)
+                    !closed -> onText(text)
+                }
             }
         }
+        // Not all of it was heard, or its engine never said that all words had come: the last ones may be missing.
+        val missing = last.unheard || (late && !all) || (tellsEnd && finished != set)
         val why = when {
             closed -> null
 
+            copied -> if (missing) DictationTokens.COPIED_IN_PART else DictationTokens.COPIED
+
             last.unheard -> last.message ?: if (busy) DictationTokens.BUSY else DictationTokens.UNAVAILABLE
 
-            // Not all of it was heard, or it never said that all words had come: the last ones may be missing.
-            (late && !all) || (tellsEnd && finished != set) -> DictationTokens.UNAVAILABLE
-
-            copied -> DictationTokens.COPIED
+            missing -> DictationTokens.UNAVAILABLE
 
             text.isNotBlank() -> null
 

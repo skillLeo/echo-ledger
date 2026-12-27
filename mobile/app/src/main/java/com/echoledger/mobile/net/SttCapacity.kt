@@ -309,7 +309,11 @@ object SttCapacity {
         @Synchronized
         fun queued(full: Boolean = false): Shown {
             refusedBy = null
-            return if (full) Shown.NoRoom else if (live) Shown.Connecting else beforeLive(firstBusyAt)
+            return when {
+                full -> Shown.NoRoom
+                live -> Shown.Connecting
+                else -> beforeLive(firstBusyAt)
+            }
         }
 
         /** The next token asks for Soniox: a refusal and its two retries were refused, the last start recent enough. */

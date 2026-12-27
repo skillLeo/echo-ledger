@@ -251,6 +251,16 @@ class ApiClientEndpointsTest {
         assertEquals(listOf(null, "assemblyai"), bodies.map { it["refused"]?.jsonPrimitive?.content })
     }
 
+    @Test
+    fun `callEar keeps a translated call's sound as long as any other while it waits for room`() = runBlocking {
+        val path = "/api/madad/calls/${ServerFixtures.SESSION_ID}/ear1"
+        server.on("POST", path, FakeServer.json(200, ServerFixtures.sonioxGrants()))
+        assertFalse(client().callEar(ServerFixtures.SESSION_ID, JsonObject(emptyMap())).grants.single().longWait)
+
+        server.on("POST", path, FakeServer.json(200, ServerFixtures.sonioxGrants().replaceFirst("{", "{\"other_engine\":false,")))
+        assertTrue(client().callEar(ServerFixtures.SESSION_ID, JsonObject(emptyMap())).grants.single().longWait)
+    }
+
     /**
      * API 2.0.0-bx: every speech token (captions, dictation, a practice's speech) and every Live Translate key is asked
      * for saying the phone reports every grant, and both answers' `grant_id` is read.

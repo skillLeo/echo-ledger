@@ -469,9 +469,6 @@ impl StreamPlan {
     /// for at once, so the words of the wait are few. At most [`CHANGES_PER_WINDOW`] a minute; then the waits as always. A
     /// server that changes engines is told in any case who refused: it knows then that this one is full.
     pub fn ended_on(&mut self, how: Ended, engine: Option<&str>, now: Instant) -> Vec<Step> {
-        if self.running() && how != Ended::TooManySessions {
-            self.no_room = false;
-        }
         let other = std::mem::take(&mut self.other_engine);
         let mut steps = self.ended(how, now);
         while self.changes.front().is_some_and(|at| now.saturating_duration_since(*at) >= START_WINDOW) {
@@ -510,6 +507,10 @@ impl StreamPlan {
             self.phase = Phase::Idle;
             self.forget();
             return vec![Step::Terminate];
+        }
+        // Lost, or refused for good: that captions come back with the next free engine is not known any more.
+        if how != Ended::TooManySessions {
+            self.no_room = false;
         }
         match how {
             Ended::Refused => {

@@ -449,6 +449,28 @@ fn with_no_engine_free_the_person_reads_that_captions_come_back_and_the_recordin
 }
 
 #[test]
+fn a_wait_for_room_that_loses_the_network_says_that_it_reconnects() {
+    for lost in [|plan: &mut StreamPlan, now| plan.ended(Ended::Dropped, now), |plan: &mut StreamPlan, now| plan.throttled(now, secs(1))] {
+        let t0 = Instant::now();
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.started(t0 + secs(1));
+        plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(2));
+        plan.tick(t0 + secs(70));
+        plan.no_room(t0 + secs(71), secs(5));
+        assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+        // Asked again, and the question itself finds no server: that room will come is not known any more.
+        assert_eq!(plan.tick(t0 + secs(77)), vec![Step::Open]);
+        lost(&mut plan, t0 + secs(78));
+        assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+        // The server answers again, and still has none.
+        assert_eq!(plan.tick(t0 + secs(140)), vec![Step::Open]);
+        plan.no_room(t0 + secs(141), secs(5));
+        assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    }
+}
+
+#[test]
 fn a_session_that_starts_after_busy_refusals_is_live_and_a_later_busy_spell_reconnects_and_never_gives_up() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
