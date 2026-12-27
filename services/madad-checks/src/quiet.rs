@@ -5,7 +5,6 @@
 //! is closed, also with "not important", only a value still farther away from the deal is worth another one. And a value is no
 //! news while it is only asked for: our user is about to answer, and his yes makes it one.
 
-use std::collections::HashSet;
 use std::ops::Range;
 
 use madad_core::text::Token;
@@ -16,7 +15,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Use};
+use crate::look::Act;
 use crate::value;
 use crate::words::{self, List};
 
@@ -290,73 +289,18 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
     false
 }
 
-/// Our line says yes to the value of this card: in the words of our lists, or as the first look has read it.
+/// Our line says yes to the value of this card, in the words of our lists. What only the first look calls a yes is none: it says yes to
+/// something, and nobody knows to what ("send me the contract. And can it be 4,000?" · "Sure, I will send it today").
 pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes(known, seen, finding))
+    seen.line.side == Side::Me && is_our_yes(known, seen, finding)
 }
 
-/// "Consider it done", «ولا يهمك، بمشيها هيك», "نہیں یار ناراض کیوں، کر دیں": no list holds every yes, so what the first look calls one
-/// is one. Not when it names another number, asks at its end, waits for something, or may be the answer to something else.
-fn is_read_as_a_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    let is_read = matches!(seen.act(), Some((Act::Accept, Use::Now)));
-    let is_open = || [List::Hesitates, List::Condition, List::Maybe].iter().any(|list| seen.holds(*list));
-    is_read && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && !is_open() && !tells_how_it_is(seen) && is_about_it(known, seen, finding)
-}
-
-/// "Okay, that is the price", "okay, let's settle on the website", «طيب، خلها», "ہم ایسے ہی کرتے ہیں", "okay, let's do it this way": our lists
-/// know why this is no yes, or not to what. The first look often reads one in it all the same.
-fn tells_how_it_is(seen: &Seen) -> bool {
-    let marks = |lists: &[List]| words::marks(seen.words.len(), words::places(lists, &seen.words, seen.lang));
-    let around = marks(&[&YES[..], &BESIDE[..]].concat());
-    // "Let's settle on" and "leave it at" want their number.
-    let wants_a_number = || seen.numbers().next().is_none() && words::places(&[List::BesideOurNumber], &seen.words, seen.lang).any(|at| !at.clone().all(|word| around[word]));
-    let says_how = || {
-        let is_our_yes = words::places(&[List::OurYes], &seen.words, seen.lang).next().is_some();
-        is_our_yes && clear_yeses(seen).is_some_and(|yeses| yeses.is_empty())
-    };
-    let is_this_way = || seen.words.iter().zip(seen.words.iter().skip(1)).any(|(word, next)| matches!((word.word.as_str(), next.word.as_str()), ("this" | "that", "way") | ("نسوي" | "نسويها", "كذا")));
-    clear_yeses(seen).is_none() || wants_a_number() || says_how() || is_this_way()
-}
-
-/// Whether our line answers this number. A yes that only a model has read says yes to something, and nobody knows to what: "Can the
-/// website be 4,000? And please send me the contract." · "Sure, I will send it tonight." So it has to name the thing or its number, or
-/// they said nothing behind the number that it may answer. A reason is nothing to answer: "Could we load on the 31st? It's a Thursday."
-fn is_about_it(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    let named = known.named(seen);
-    if seen.numbers().next().is_some() || named.iter().any(|named| finding.is_about(&named.topic.id)) {
-        return true;
-    }
-    let Some((asked, fact)) = finding.fact_id.as_deref().and_then(|id| known.fact(id)) else { return false };
-    let between = known.lines.iter().skip_while(|line| line.line.id != asked.line.id).skip(1).take_while(|line| line.line.id != seen.line.id);
-    let is_silent = between.filter(|line| line.is_spoken()).all(|line| line.line.side == Side::Me);
-    named.is_empty() && is_silent && !asks_more_behind(asked, asked.places[fact].start, seen)
-}
-
-/// Behind the sentence of this word they ask for something else too: with a question, with a word like "please" or "can", or our answer
-/// takes up a word of it ("… the contract by email." · "Sure, I will send the contract tonight.").
-fn asks_more_behind(asked: &Seen, number: usize, answer: &Seen) -> bool {
-    const SMALL: [List; 11] = [List::Plain, List::Links, List::Filler, List::WithYes, List::BesideAYes, List::BesideOurYes, List::OurYes, List::YesWeak, List::YesStrong, List::YesToAWish, List::CallsYou];
-    let Some(from) = asked.sentence_of(number).map(|sentence| sentence.words.end) else { return true };
-    let is_a_question = asked.sentences.iter().any(|sentence| sentence.words.start >= from && sentence.has_question_mark());
-    let asks_for = words::places(&[List::AsksFor], &asked.words, asked.lang).any(|at| at.start >= from);
-    // A number or a day that both say is the value they talk about.
-    let small = |seen: &Seen| words::marks(seen.words.len(), words::places(&SMALL, &seen.words, seen.lang).chain(seen.places.iter().filter(|place| !place.is_empty()).cloned()));
-    let (theirs, ours) = (small(asked), small(answer));
-    let said: HashSet<&str> = (from..asked.words.len()).filter(|at| !theirs[*at]).map(|at| asked.words[at].word.as_str()).collect();
-    is_a_question || asks_for || answer.words.iter().zip(&ours).any(|(word, is_small)| !is_small && said.contains(word.word.as_str()))
-}
-
-/// Whether this line of ours may be the yes to a value that they only asked for a moment ago, and our lists cannot say it: then the
-/// first look has to read it. Before their line was read itself, a question in it is enough.
-pub(crate) fn may_be_our_yes(known: &Known, at: usize, only_asked: &'static str) -> bool {
-    let seen = &known.lines[at];
-    let before = known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(ANSWERED_WITHIN);
-    let Some(theirs) = before.filter(|line| line.line.side == Side::Them).find(|line| line.numbers().next().is_some()) else { return false };
-    let is_asked = theirs.kept_quiet.contains(&only_asked) || (theirs.answer().is_none() && theirs.holds_a_question());
-    let is_theirs = |fact: &Fact| theirs.numbers().any(|(_, other)| other.value == fact.value);
-    let is_about = |topic: &str| known.named(theirs).iter().any(|named| named.topic.id == topic);
-    let is_known = || is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_theirs(fact)), is_about);
-    seen.line.side == Side::Me && seen.counts() && is_asked && !is_known()
+/// "Forget it", "leave it as we agreed", "sorry, I meant the app": they go back on what they said, and name no number. A card that is not
+/// there yet does not come behind it.
+pub(crate) fn goes_back(seen: &Seen) -> bool {
+    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
+    let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
+    seen.line.side == Side::Them && seen.numbers().next().is_none() && (seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry())
 }
 
 /// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
@@ -377,15 +321,8 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    is_yes_in_words(known, seen, names_no_other(seen, finding), |topic| finding.is_about(topic))
-}
-
-const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
-/// What may stand around a yes.
-const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
-
-/// The words of a yes in this line. `None`: something in it says that the line is no yes at all, whoever reads one in it.
-fn clear_yeses(seen: &Seen) -> Option<Vec<Range<usize>>> {
+    const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
+    const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
     // "Okay, can you give me that": the ear lost its question mark.
     let asks_us = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| at.len() > 1 && seen.begins_a_part(at.start));
     let is_asking = asks_us || seen.sentences.iter().any(Sentence::has_question_mark);
@@ -403,27 +340,17 @@ fn clear_yeses(seen: &Seen) -> Option<Vec<Range<usize>>> {
     };
     let ours: Vec<Range<usize>> = words::places(&[List::OurYes], &seen.words, seen.lang).collect();
     let is_yours = |at: &Range<usize>| ours.contains(at) && (seen.clause(at).start..at.start).any(is_you);
-    let is_none = |at: &Range<usize>| is_yours(at) || (!is_alone(at) && (is_so(at) || whys.iter().any(|why| at.contains(&why.start))));
-    // «ہیں» is written like the Arabic word for "easy": a word inside of what is no yes is none either.
-    let is_in_none = |at: &Range<usize>| ours.iter().any(|ours| ours.len() > at.len() && ours.start <= at.start && at.end <= ours.end && is_none(ours));
-    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).filter(|at| !is_none(at) && !is_in_none(at)).collect();
+    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).filter(|at| !is_yours(at) && (is_alone(at) || !(is_so(at) || whys.iter().any(|why| at.contains(&why.start))))).collect();
     // "Got it" alone is no yes, "you've got it" is one.
     let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
-    let is_never = seen.numbers().next().is_none() && words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
+    let is_never = words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
     // "Okay, that is the price", "جی، قیمت یہی ہے": which price, theirs or ours? "For that price" and "4,000 is a good price" say it.
     let phrases: Vec<Range<usize>> = words::places(&BESIDE, &seen.words, seen.lang).filter(|at| at.len() > 1).collect();
-    // "The price for neighbours is another one" says more than that, and no list knows what.
-    let around = words::marks(seen.words.len(), words::places(&[&YES[..], &BESIDE[..]].concat(), &seen.words, seen.lang));
-    let is_this_very = |word: usize| matches!(seen.words[word].word.as_str(), "يهي" | "yehi" | "yahi");
-    let is_all_it_says = |at: &Range<usize>| seen.clause(at).all(|word| at.contains(&word) || around[word] || is_this_very(word));
-    let is_open_price = |at: Range<usize>| is_all_it_says(&at) && !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
+    let is_open_price = |at: Range<usize>| !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
     let is_a_price = seen.numbers().next().is_none() && words::places(&[List::Fee], &seen.words, seen.lang).any(is_open_price);
-    (!is_asking && !is_never && !is_a_price).then_some(yeses)
-}
-
-/// `names_no_other`: every number in it is the one that was asked for. `is_about`: these topics may be named in a yes.
-fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: impl Fn(&str) -> bool) -> bool {
-    let Some(yeses) = clear_yeses(seen).filter(|_| seen.counts() && names_no_other) else { return false };
+    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never || is_a_price {
+        return false;
+    }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
     let facts = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_yes(fact)).map(|(_, place)| place.clone());
     let mut places: Vec<Range<usize>> = yeses.into_iter().chain(facts).collect();
@@ -435,7 +362,7 @@ fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: i
         places.extend(words::places(&[List::BesideOurNumber], &seen.words, seen.lang));
     }
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
-    places.extend(known.named(seen).into_iter().filter(|named| is_about(&named.topic.id)).map(|named| named.words));
+    places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
     places.extend(with_its_object(seen, &[&YES[..], &BESIDE[..]].concat()));
     has_a_yes && words::are_all_in(0..seen.words.len(), &places)
 }

@@ -278,6 +278,11 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
         ("taken back", "them-2", "No, not 4,000 riyals, leave the website as agreed.", "f2", "refuse"),
         ("put right", "them-2", "Sorry, 5,000 riyals for the website.", "f1", "statement"),
         ("answered", "me-1", OURS, "f2", "refuse"),
+        ("taken back without a number", "them-2", "Okay okay, leave it as we agreed.", "", "accept"),
+        ("taken back without a number", "them-2", "Forget it.", "", "refuse"),
+        ("taken back without a number", "them-2", "Sorry, I meant the app.", "", "statement"),
+        ("taken back without a number", "them-2", "خلاص انسى الموضوع.", "", "refuse"),
+        ("taken back without a number", "them-2", "معذرت، میرا مطلب ایپ تھا۔", "", "statement"),
     ];
     for (what, id, text, fact, act) in settled {
         for is_read in [true, false] {
@@ -285,7 +290,7 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
             let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
             let (step, mut out) = checks.line(&line(id, 3_000, text));
             if let Step::Look(second) = step {
-                out.extend(if is_read { checks.look(&second, Look::new(answer(act, &[(fact, "t-website")]))) } else { checks.no_look(&second) });
+                out.extend(if is_read { checks.look(&second, Look::new(if fact.is_empty() { answer(act, &[]) } else { answer(act, &[(fact, "t-website")]) })) } else { checks.no_look(&second) });
             }
             let mut came = cards(&sent(out));
             came.extend(cards(&comes(&mut checks, &first, website("offer"))));

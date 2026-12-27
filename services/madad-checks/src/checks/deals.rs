@@ -215,13 +215,14 @@ impl<'a> Price<'a> {
         all.is_some_and(|all| is_it(&all))
     }
 
-    /// "Another agency takes 4,000", "another agency came to us, 4,000 for the website". In "the market is slow, can't you give it to us for
+    /// "Another agency takes 4,000", "another agency came to us, 4,000 for the website, what do you say?". In "the market is slow, can't you give it to us for
     /// 9,000?" they ask our user for it, and the word stands in another part of the sentence.
     fn is_somebody_elses(&self, act: Act) -> bool {
         let seen = self.case.seen;
         let clause = seen.clause(&seen.places[self.number.fact]);
         let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
-        let is_asked_of_us = || act == Act::Offer && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
+        let asks_for_it = || words::places(&[List::AsksFor, List::AsksFirst], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
+        let is_asked_of_us = || act == Act::Offer && asks_for_it() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
         quiet::is_elsewhere(seen) && (!is_asked_of_us() || is_here())
     }
 
@@ -258,10 +259,9 @@ impl<'a> Price<'a> {
         if found.stays_quiet("maybe_bargaining", is_good.is_none() && (matches!(act, Act::Question | Act::Condition) || (act == Act::Offer && is_money))) {
             return false;
         }
-        // "It can be on the 18th." · "Or we do it on the 20th.": they look for a day together.
-        let clause = seen.clause(&seen.places[self.number.fact]);
-        let is_a_choice = || words::places(&[List::Or], &seen.words, seen.lang).any(|or| clause.contains(&or.start) && or.end <= seen.places[self.number.fact].start);
-        if found.stays_quiet("this_or_that", is_a_choice()) {
+        // "It can be on the 18th." · "The 20th works too.": they look for a day together, and nobody has fixed one yet.
+        let only_offered = |at: usize| known.lines[at].act().is_some_and(|(act, _)| act == Act::Offer);
+        if found.stays_quiet("this_or_that", self.number.value.kind == "date" && act == Act::Offer && only_offered(from)) {
             return false;
         }
         if found.stays_quiet("corrects_himself", !has_card && earlier.is_some_and(|earlier| self.is_corrected(earlier.at))) {

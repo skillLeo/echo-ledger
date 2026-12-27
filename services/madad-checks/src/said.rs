@@ -158,8 +158,8 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     matches!(pointed.is, Is::Total | Is::Limit) || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
 
-/// So many words may stand between "send" and what is sent: "send you the 2,000".
-const SENT_WITHIN: usize = 2;
+/// So many words may stand between "send" and what is sent: "send you right now the first 2,000".
+const SENT_WITHIN: usize = 5;
 
 /// "Two trips are 3,800, 1,900 a trip as always": the agreed price stands beside it as the price of one, so this is what several cost.
 fn is_a_sum(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
@@ -327,13 +327,15 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // "I'm putting in the second day at 2,700 and sending the order up": an offer of all of it, and something else is sent. "I can send
     // 2,000 today" sends the money, whatever the first look makes of the line: the word stands right before the number, in Urdu behind it.
     let is_offered = seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
-    let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN) || (seen.lang == "ur" && word.start == place.end);
+    let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN && seen.clause(place).contains(&word.start)) || (seen.lang == "ur" && word.start == place.end);
     let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word);
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     // The first look has called the number the whole value. A word takes that back only in the same part of the sentence: "I put six
     // thousand on it, you just sign it and send it back" sends no money.
     // "Give us a discount on the website, 1,000 riyals": a part that holds nothing but the number belongs to the words around it.
-    let clause = Some(seen.clause(place)).filter(|clause| clause != place).or_else(|| seen.sentence_of(place.start).map(|sentence| sentence.words.clone())).unwrap_or_default();
+    let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::Plain, List::CallsYou], &seen.words, seen.lang));
+    let says_more = |clause: &Range<usize>| clause.clone().any(|word| !place.contains(&word) && !small[word]);
+    let clause = Some(seen.clause(place)).filter(says_more).or_else(|| seen.sentence_of(place.start).map(|sentence| sentence.words.clone())).unwrap_or_default();
     let is_here = |at: &Range<usize>| seen.answer().is_none() || (clause.start <= at.start && at.end <= clause.end);
     // How it is paid in parts may stand anywhere in the line. That something is sent ("I'll send it. And do the website for 4,000")
     // may be about anything, so it has to stand beside the number.
