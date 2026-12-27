@@ -2,7 +2,7 @@
 // The answers of the server go through the real readers and the real pages; a page that shows such a fact in a new way is red here.
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { before as beforePage, after as afterPage } from "../../../scripts/screens/madadPagesData";
 import { FilePanel } from "../side/FilePanel";
@@ -169,7 +169,7 @@ it("a new place that reads kept facts says here how it marks them", () => {
   const root = join(__dirname, "../..");
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((one) => (one.isDirectory() ? files(join(dir, one.name)) : /\.tsx?$/.test(one.name) && !/\.test\.tsx?$/.test(one.name) ? [join(dir, one.name)] : []));
   const reads = /\bentriesIn\b|\bmadad(Before|After)\b|["/]answers"/;
-  const readers = files(root).filter((path) => reads.test(readFileSync(path, "utf8"))).map((path) => path.slice(root.length + 1)).sort();
+  const readers = files(root).filter((path) => reads.test(readFileSync(path, "utf8"))).map((path) => path.slice(root.length + 1).split(sep).join("/")).sort();
   expect(readers).toEqual([
     // The door itself.
     "lib/ipc.ts",
