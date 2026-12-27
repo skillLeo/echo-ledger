@@ -239,6 +239,13 @@ class Live(unittest.TestCase):
         got = self.cut((3300, self.even("We leave tomorrow and arrive at half past ten.", 500, 2600)), (7100, self.even("After 15 months the rent goes up.", 3300, 6500)), (9900, self.even("He never paid.", 8000, 9000)))
         self.assertEqual([(g["text"], g["settled_ms"]) for g in got], [("We leave tomorrow and arrive at half past ten.", 700), ("After 15 months the rent goes up.", 600), ("He never paid.", 900)])
 
+    def test_the_same_word_in_other_letters_still_fits(self):
+        """An English word in an Arabic sentence comes back in Arabic letters, and Urdu may come back in Hindi ones: the sound decides where the cut is."""
+        lines = [{**l, "text": t} for l, t in zip(self.CUT, ("بعد ستة أسابيع الـ rent يزيد forty percent.", "الـ flight توصل the eighth of May الساعة خمس.", "ڈاکٹر نے اتوار کو بلایا ہے۔"))]
+        said = ["بعد ستة أسابيع الرينت يزيد 40%.", "الفلايت توصل 8 مايو الساعة 5.", "डॉक्टर ने इतवार को बुलाया है।"]
+        kept = [[9900, {"type": "Turn", "turn_order": 0, "end_of_turn": True, "words": [{"text": w, "start": a, "end": b} for w, a, b in self.even(" ".join(said), 500, 9000)]}]]
+        self.assertEqual([g["text"] for g in live.by_sentence(live.AssemblyAI("ar-en"), kept, lines)], said)
+
     def test_the_cut_hides_no_mistake(self):
         """Every word stays on the screen, in its order, also one that nobody said, and a sentence that was not heard gets nothing of the next one's."""
         got = self.cut((3300, self.even("We leave tomorrow and arrive at half past two. Really.", 500, 2600)), (9900, self.even("He never paid.", 8000, 9000)))

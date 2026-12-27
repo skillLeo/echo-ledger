@@ -31,6 +31,7 @@ import time
 import unicodedata
 import wave
 from array import array
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -42,6 +43,8 @@ from live_ear import MARKS, Failed, Socket, word_for  # noqa: E402
 STEP_MS, TOLD_MS, WAIT_S, CLOCK = 100, 500, 45, -1          # how much sound goes out at once; when a sentence is over; how long the last answer may take
 NEAR_MS = 2500                                             # the time an engine gives to a word may be wrong by this much
 MIXED = ("ur-en", "ar-en")
+ENDS = tuple(".?!؟۔।")
+NAMED = {"en": "English", "ar": "Arabic", "ur": "Urdu"}
 
 
 def parse(query: str) -> dict[str, str]:
@@ -154,7 +157,7 @@ class AssemblyAI(Engine):
     """Only its servers in Europe: by its own page sound there trains no model, and a free account cannot switch that off anywhere else. A turn comes again and
     again, each time whole, until it ends; when an ended turn comes once more, the newer one counts. The settings are those of the app (AssemblyAiDriver.php:
     the quickest, a turn ends after 640 ms). One language is named to it; with English mixed in, nothing is named, as its page advises. choice: "one" names the
-    language also then, "two" names it and English in every talk, "accurate" takes its most careful setting in place of the app's."""
+    language also then, "two" names it and English in every talk, "told" names it and says it once more in words, as its page advises when it slips into another, "accurate" takes its most careful setting in place of the app's."""
     quick = {"mode": "min_latency", "min_turn_silence": 320, "max_turn_silence": 640}
     key, usd, url, model = "ASSEMBLYAI_API_KEY", 0.30, "wss://streaming.eu.assemblyai.com/v3/ws", "assemblyai-stt-3-7-realtime"
 
@@ -162,12 +165,13 @@ class AssemblyAI(Engine):
         return {"Authorization": key}
 
     def codes(self) -> list[str]:
-        return both(self.lang) if "two" in self.choice else [self.lang] if self.talk not in MIXED or "one" in self.choice else []
+        return both(self.lang) if "two" in self.choice else [self.lang] if self.talk not in MIXED or self.choice in ("one", "told") else []
 
     def query(self) -> str:
         codes = self.codes()
         how = {"mode": "max_accuracy"} if "accurate" in self.choice else self.quick
-        return urlencode({"speech_model": self.model, "encoding": "pcm_s16le", "sample_rate": 16000, **how, **({"language_codes": json.dumps(codes)} if codes else {})}, quote_via=quote)
+        return urlencode({"speech_model": self.model, "encoding": "pcm_s16le", "sample_rate": 16000, **how, **({"language_codes": json.dumps(codes)} if codes else {}),
+                          **({"prompt": f"Conversation in {NAMED[self.lang]}{' with English words' * (self.talk in MIXED)}."} if self.choice == "told" else {})}, quote_via=quote)
 
     def end(self) -> list[str]:
         return [json.dumps({"type": "Terminate"})]
@@ -463,28 +467,44 @@ def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: floa
     return kept
 
 
+SOUNDS = {c: s for s, letters in {"b": "bpبپबपभ", "f": "fvفڤफव", "t": "tتطٹثटठतथ", "d": "dدڈذضडढदध", "k": "kcqgjxكقغخجکگچकखगघचछजझ", "s": "szسشصزظژसशष", "m": "mمम", "n": "nنںणनञङ",
+                                  "l": "lلल", "r": "rرڑर"}.items() for c in letters}
+
+
 def bare(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
+def sound(text: str) -> str:
+    """Only its consonants and its numbers, so that "flight" and الفلايت are nearly the same. It decides where a cut is, and never what is right."""
+    return "".join(SOUNDS.get(c) or (str(unicodedata.digit(c)) if c.isdigit() else "") for c in unicodedata.normalize("NFKC", text).casefold())
+
+
+def alphabets(text: str) -> dict[str, float]:
+    """The share of each alphabet in a text."""
+    n = Counter(unicodedata.name(c, "?").split()[0] for c in text if c.isalpha())
+    return {k: v / n.total() for k, v in n.items()}
+
+
 def beginnings(truth: str, heard: str) -> list[int]:
-    """How many letters are wrong when truth is compared with the first 0, 1, 2 .. letters of heard. When most of them are, it is another sentence: then
-    all letters of both are wrong, or a sentence that nobody heard would look better with the left-over words of its neighbour in it."""
+    """How many letters of both have no partner when truth is compared with the first 0, 1, 2 .. letters of heard."""
     import numpy as np
     n, letters = np.arange(len(heard) + 1), np.array([ord(c) for c in heard], dtype=np.int64)
     row = n.copy()
     for k, c in enumerate(truth, 1):
-        best = np.concatenate(([k], np.minimum(row[1:] + 1, row[:-1] + (letters != ord(c)))))
+        best = np.concatenate(([k], np.minimum(row[1:] + 1, row[:-1] + 2 * (letters != ord(c)))))
         row = np.minimum.accumulate(best - n) + n
-    return np.where(row > 0.6 * np.maximum(n, len(truth)), n + len(truth), row).tolist()
+    return row.tolist()
 
 
 def cuts(words: list[tuple[str, float, float]], lines: list[dict], borders: list[float]) -> list[int]:
     """The first word of each sentence but the first. words: (text, middle in ms, how far that may be wrong). By the clock the border is the middle of the
     pause, but some engines spread their words evenly over a turn and put a word of one sentence into the time of the next. So a word near the border goes to
-    the side where the letters of both sentences fit best, the clock decides when that is equal. It only moves the cut: no word is left out or changed."""
-    texts = [bare(w[0]) for w in words]
-    long = [0]
+    the other side when more than half of its letters fit there and not here; the end of a sentence that the engine wrote itself is a good place for a cut.
+    Left-over words are not moved into a sentence that nobody heard. It only moves the cut: no word is left out or changed."""
+    said, heard = alphabets(" ".join(l["text"] for l in lines)), alphabets(" ".join(w[0] for w in words))
+    how = sound if any(abs(said.get(k, 0) - heard.get(k, 0)) > 0.05 for k in {*said, *heard}) else bare            # an English word may come back in Arabic letters
+    texts, long = [how(w[0]) for w in words], [0]
     for t in texts:
         long.append(long[-1] + len(t))
     whole, ways = "".join(texts), []
@@ -494,10 +514,10 @@ def cuts(words: list[tuple[str, float, float]], lines: list[dict], borders: list
             low -= 1
         while high < len(words) and abs(words[high][1] - b) <= words[high][2]:
             high += 1
-        ways.append({k: abs(k - at) / 1000 for k in range(low, high + 1)})
+        ways.append({k: abs(long[k] - long[at]) + abs(k - at) / 1000 - 4 * bool(k and words[k - 1][0].rstrip().endswith(ENDS)) for k in range(low, high + 1)})
     best, back = {0: 0.0}, []                       # the cheapest way to every possible beginning of the next sentence
     for line, way in zip(lines, [*ways, {len(words): 0.0}]):
-        truth, then, came = bare(line["text"]), {}, {}
+        truth, then, came = how(line["text"]), {}, {}
         for begin, paid in best.items():
             wrong = beginnings(truth, whole[long[begin]: long[max(way)]]) if max(way) >= begin else []
             for end, late in way.items():
@@ -572,7 +592,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
-    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
+    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
     ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--speed", type=float, default=1.0, help="for a pretend engine only")
