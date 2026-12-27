@@ -57,13 +57,23 @@ const went = (run, during, before) => {
 };
 
 /** Window test 13: somebody types in another program while the window opens. `typing` is what the typist wrote down. */
+/** What belongs to our app, as Windows names its processes and a Mac its programs: the page of a window has a process of its own. */
+const OURS = /echoledger|msedgewebview2|webkit/i;
 export function typing(run, typing) {
   const wrong = app(run);
+  // The app's own test ends when another program is in front than before. The one who types saw which: when it is none of ours,
+  // nobody can say any more where the keys went, and that is no pass and no failure of the window.
+  const others = (typing.lostFront ?? []).filter(({ to }) => !OURS.test(to));
+  if (wrong && /another app is in front now/.test(wrong.words) && others.length && others.length === typing.lostFront.length) {
+    const from = moments(run.lines)?.open ?? run.lines[0].at;
+    return unmeasured(`${[...new Set(others.map(({ to }) => to))].join(", ")} came to the front ${others[0].at - from} ms after the window opened: a program that is not ours. What brought it there is not known`);
+  }
   if (wrong) return wrong;
   const when = moments(run.lines);
   const inTime = when && typing.times.filter((at) => at >= when.recording && at <= when.end);
   if (!inTime?.length) return unmeasured("nothing was typed while the window opened and closed");
   const { missing, strange, inOrder } = arrived(typing.text, typing.times);
+  if (missing.length === typing.times.length) return unmeasured(`not one of ${typing.times.length} numbers is in the other program's file: it was not saved, or no key ever came there${went(run, missing, (at) => at)}`);
   // The app that starts may come to the front as any app does. That is before a call and not this test.
   const before = missing.filter(({ at }) => at < when.recording);
   const lostNow = missing.filter(({ at }) => at >= when.recording && at <= when.end);

@@ -34,6 +34,27 @@ test("typing: one number that went to our window is a failure, with its moment",
   assert.match(words, /1 of 81 numbers.*200 ms after the recording started/);
 });
 
+test("typing: another program that came to the front is named, and ours is a failure", () => {
+  const ended = { code: 12, lines: [...lines.slice(0, 2), { at: 5_000, text: "smoke test: call window failed: another app is in front now (process 1516 before, 11408 after)" }] };
+  const typed = (...lostFront) => ({ text: text(), times, lostFront });
+  const other = typing(ended, typed({ at: 1_970, to: "WindowsTerminal" }));
+  assert.equal(other.result, "not measured");
+  assert.match(other.words, /^WindowsTerminal came to the front 570 ms after the window opened: a program that is not ours/);
+  for (const to of ["EchoLedger Test", "msedgewebview2", "com.echoledger.desktop.test"]) {
+    assert.equal(typing(ended, typed({ at: 1_970, to })).result, "FAILED", to);
+    assert.equal(typing(ended, typed({ at: 1_970, to: "WindowsTerminal" }, { at: 2_970, to })).result, "FAILED", to);
+  }
+  assert.equal(typing(ended, typed()).result, "FAILED", "nobody saw which one it was");
+  assert.equal(typing({ code: 12, lines: [...lines.slice(0, 2), { at: 5_000, text: "smoke test: call window failed: a gap" }] }, typed({ at: 1_970, to: "WindowsTerminal" })).result, "FAILED");
+});
+
+test("typing: a file with not one number in it says nothing about the window", () => {
+  const nothing = typing(good, { text: "\n", times });
+  assert.equal(nothing.result, "not measured");
+  assert.match(nothing.words, /^not one of 100 numbers/);
+  assert.equal(typing(good, { text: "10000", times }).result, "FAILED", "one that arrived shows that the way there was open");
+});
+
 test("typing: half a number is a missing one", () => {
   assert.equal(typing(good, { text: text().replace("10030", "130"), times }).result, "FAILED");
   assert.deepEqual(arrived("10000 102", [1, 2, 3]).missing.map((m) => m.number), [10001, 10002]);

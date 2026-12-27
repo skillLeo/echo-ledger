@@ -21,7 +21,7 @@
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,7 +95,11 @@ async function typist() {
       if (!(await file(typed, 20_000))) { keys.kill(); return { text: "", times: [] }; }
       run("open", ["-a", "TextEdit", page]);
       await sleep(1000);
+      // The keys that were typed come before this one. A slow machine needs its time for all of them.
+      const saved = () => statSync(page).mtimeMs;
+      const before = saved();
       run("osascript", ["-e", 'tell application "System Events" to keystroke "s" using command down']);
+      for (const until = now() + 30_000; saved() === before && now() < until; ) await sleep(200);
       await sleep(1500);
       return { text: readFileSync(page, "utf8"), times: JSON.parse(readFileSync(typed, "utf8")), lostFront };
     }
