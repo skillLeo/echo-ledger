@@ -426,7 +426,7 @@ it('has every word of its lists in four writings, and finds each of them in a li
     // an "and" that is written onto the next word, a "two" that is only an ending, the English "twelfth", a "half" of the
     // next number written with Latin letters, a number that the reader takes for another word.
     $notNeeded = [
-        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'is_words ar', 'will_words en',
+        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'un_behind en', 'un_behind ar', 'is_words ar', 'will_words en',
         'will_words ar', 'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar', 'no_and en',
         'no_and ur', 'no_and ur-Latn', 'not_alone ar', 'half_before en', 'half_before ar', 'half_before ur', 'two_things en',
         'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn', 'two_alone en', 'two_alone ur',

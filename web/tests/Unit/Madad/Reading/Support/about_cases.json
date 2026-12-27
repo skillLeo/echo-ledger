@@ -10,6 +10,14 @@
     "oak": {"en": "Oak", "ar": "البلوط", "ur": "شیشم", "words": [], "kind": "scope"},
     "deposit": {"en": "Deposit", "ar": "العربون", "ur": "ایڈوانس", "words": [], "kind": "payment"}
   }, "cases": [
+    ["ur", "ہوسٹنگ مفت نہیں، 500 ریال", [["500 ریال", "price", "host"]]],
+    ["ur", "ویب سائٹ تیار ہے، ہوسٹنگ مفت نہیں، 500 ریال", [["500 ریال", "price", "host"]]],
+    ["ur", "ویب سائٹ کے ساتھ ہوسٹنگ مفت نہیں ہے، 500 ریال", [["500 ریال", "price", "host"]]],
+    ["ur", "ویب سائٹ کے ساتھ ہوسٹنگ شامل نہیں، 500 ریال", [["500 ریال", "price", "host"]]],
+    ["ur", "ویب سائٹ کے ساتھ ہوسٹنگ مفت تھوڑی ہے، 500 ریال", [["500 ریال", "price", "host"]]],
+    ["ur", "ویب سائٹ کے ساتھ ہوسٹنگ مفت ہے، 500 ریال", [["500 ریال", "price", "web"]]],
+    ["ar", "الموقع جاهز، والاستضافة غير مجانية، 500 ريال", [["500 ريال", "price", "host"]]],
+    ["en", "The website is ready, the hosting is not free, 500 riyals", [["500 riyals", "price", "host"]]],
     ["en", "The website is 5,000 and the app is 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
     ["en", "For the website it's 5,000, for the app 3,000.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
     ["en", "5,000 for the website, 3,000 for the app.", [["5,000", "price", "web"], ["3,000", "price", "app"]]],
