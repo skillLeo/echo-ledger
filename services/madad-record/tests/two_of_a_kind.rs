@@ -221,6 +221,27 @@ fn a_late_name_is_looked_for_in_a_kept_translation_too() {
     }
 }
 
+/// While the line was spoken, ear 1 wrote something else, so a second engine is asked although nothing looks wrong in the first text. Then
+/// nobody knows which one is right: the first one stays, with a mark.
+#[test]
+fn a_right_one_that_only_the_live_text_speaks_against_is_not_replaced_without_a_mark() {
+    for live in ["هل", "لا ندفع", "السيارة جديدة"] {
+        for (first, second) in [(PRICES_RIGHT, PRICES_TURNED), (PRICES_TURNED, PRICES_RIGHT)] {
+            for second_at in [3_700, 7_000] {
+                let mut call = Call::new("en", "ar", &[]);
+                call.live(PRICES, Some(live));
+                call.end(PRICES, "en");
+                call.heard(2_900, PRICES);
+                call.answer(3_300, PRICES, first);
+                assert_eq!(call.asked.iter().filter(|job| job.again).count(), 1, "{live}");
+                call.answer(second_at, PRICES, second);
+                call.until(40_000);
+                assert_eq!((&call.now()["translation"]["text"], is_marked(call.now())), (&json!(first), true), "{live} {second_at}");
+            }
+        }
+    }
+}
+
 /// Our user has a word heard again, and it was another one. The translation of the new words takes the place of the old one, which nobody
 /// may read any more, and the mark stays.
 #[test]
