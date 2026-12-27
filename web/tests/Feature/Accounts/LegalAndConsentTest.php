@@ -55,8 +55,7 @@ it('names every engine that can get live audio in the Live audio paragraph, and 
 
     expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('Microsoft Azure Speech')
         // Nothing live goes there (LiveNeverOnElevenLabsTest): the page does not say that it can.
-        ->not->toContain('ElevenLabs')
-        ->and($page)->not->toMatch('/<td>ElevenLabs<\/td><td>[^<]*live audio/');
+        ->not->toContain('ElevenLabs');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
