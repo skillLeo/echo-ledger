@@ -426,6 +426,16 @@ fn differences(a: &[u64], b: &[u64]) -> usize {
     }
 }
 
+/// The sounds of a word as [`apart`] compares them.
+pub(crate) fn sound_masks(word: &str) -> Vec<u64> {
+    masks(&sound_list(word))
+}
+
+/// How many sounds are different: 0, 1, or 2 for all that is more.
+pub(crate) fn apart(a: &[u64], b: &[u64]) -> usize {
+    differences(a, b)
+}
+
 // ---------------------------------------------------------------- vowels
 
 /// More vowels than any name writes after one consonant; the rest of a longer row is left out.

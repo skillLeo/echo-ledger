@@ -11,6 +11,7 @@ pub mod difflib;
 pub mod glued;
 pub mod key_facts;
 pub mod listen_again;
+pub mod months;
 pub mod names;
 pub mod settle;
 pub mod text;

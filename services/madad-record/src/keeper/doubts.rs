@@ -2,7 +2,7 @@
 //! answers (contract, section 5).
 
 use super::line::{
-    add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
+    add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, has_month_now, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
     with_partners, with_reading,
 };
 use super::places::{at, fits, overlap, tidy, units, word_places};
@@ -149,6 +149,9 @@ impl Shape {
             if let Some(q) = asked.iter().position(|question| question.id == *id) {
                 let question = asked.remove(q);
                 put_words(&mut line, id, &question.words)?;
+            }
+            if let Some(place) = place_with_month(&line, &line.facts[k], &one.fact) {
+                line.facts[k].in_shown = place;
             }
             let stood = at(&line.shown.text, line.facts[k].in_shown)?.to_string();
             if one.fact.state == State::Ask {
@@ -442,7 +445,8 @@ impl Keeper {
             }
             return;
         };
-        let Some(fact) = mend(Fact { in_shown: old.in_shown, ..fact }, Some(&old), line, &line.shown.text, &self.lang_of(line)) else {
+        let in_place = Fact { in_shown: place_with_month(line, &old, &fact).unwrap_or(old.in_shown), ..fact };
+        let Some(fact) = mend(in_place, Some(&old), line, &line.shown.text, &self.lang_of(line)) else {
             self.counts.unreadable += 1;
             return;
         };
@@ -1351,6 +1355,13 @@ fn in_shown(line: &Line, place: Place) -> Option<Place> {
     }
     // Words of ear 2 may stand there: then the nearest ones that are the same.
     nearest(&line.shown.text, words, now[0])
+}
+
+/// A day whose month is read only now stands on the word of the month too, when no other fact has that one.
+fn place_with_month(line: &Line, old: &Fact, now: &Fact) -> Option<Place> {
+    let place = now.in_heard.filter(|_| has_month_now(now, old)).and_then(|place| in_shown(line, place))?;
+    let is_free = |other: &Fact| other.id == old.id || !overlap(other.in_shown, place);
+    (place[0] <= old.in_shown[0] && old.in_shown[1] <= place[1] && line.facts.iter().all(is_free)).then_some(place)
 }
 
 /// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one.

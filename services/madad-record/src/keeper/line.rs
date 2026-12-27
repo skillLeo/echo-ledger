@@ -65,7 +65,11 @@ pub fn is_said(fact: &Fact) -> bool {
 fn as_reading(fact: &Fact, reading: &Reading) -> Fact {
     // The person is the one of the fact's own value: another name is another person, or nobody knows whose it is.
     let name_id = fact.name_id.clone().filter(|_| reading.value == fact.value);
-    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), name_id, ..fact.clone() }
+    let kind = reading.kind.clone().unwrap_or_else(|| fact.kind.clone());
+    // What else its own words may mean, "at 9" an hour, is nothing that the words of another reading say: "9 August".
+    let is_own = kind == fact.kind && reading.value == fact.value;
+    let (also, two_meanings) = if is_own { (fact.also.clone(), fact.two_meanings.clone()) } else { Default::default() };
+    Fact { kind, value: reading.value.clone(), unit: reading.unit.clone(), name_id, also, two_meanings, ..fact.clone() }
 }
 
 fn is_same_reading(fact: &Fact, a: &Reading, b: &Reading) -> bool {
@@ -142,9 +146,11 @@ pub fn with_reading(fact: &Fact, k: usize) -> Option<Fact> {
 
 /// Readings stay in the order they were heard and never go away (section 4.3): what is new comes behind them.
 fn add_readings(fact: &Fact, old: &[Reading], news: &[Reading]) -> Vec<Reading> {
+    // "The 14th" and "14 August" can be one day, and still only one of them says the month.
+    let may_be_one = |one: &Reading, two: &Reading| facts::is_about_other(&fact.kind, old) || !facts::is_month_in_one(&fact.kind, one, two);
     let mut all = old.to_vec();
     for reading in news {
-        match all.iter_mut().find(|one| is_same_reading(fact, one, reading)) {
+        match all.iter_mut().find(|one| is_same_reading(fact, one, reading) && may_be_one(one, reading)) {
             Some(one) => one.ears = one.ears.max(reading.ears),
             None => all.push(reading.clone()),
         }
@@ -182,14 +188,18 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: 
             reading.kind = None;
         }
     }
-    let before: Vec<Reading> = old.map(|old| kind_of_readings(old, &kind)).unwrap_or_default();
+    let mut before: Vec<Reading> = old.map(|old| kind_of_readings(old, &kind)).unwrap_or_default();
+    if old.is_some_and(|old| has_month_now(&fact, old)) {
+        before.clear();
+    }
     let news = std::mem::take(&mut fact.readings);
     fact.readings = add_readings(&fact, &before, &news);
     // Its place may have taken the words beside it, "ما نقدر" for "ما". A reading that still says only its own word would lose them
     // as soon as the question stands there.
     if old.is_some_and(|old| old.in_shown != fact.in_shown) {
         for reading in &news {
-            if let Some(k) = fact.readings.iter().position(|one| is_same_reading(&fact, one, reading)) {
+            let is_it = |one: &Reading| is_same_reading(&fact, one, reading) && !facts::is_month_in_one(&fact.kind, one, reading);
+            if let Some(k) = fact.readings.iter().position(is_it) {
                 fact.readings[k].text.clone_from(&reading.text);
             }
         }
@@ -206,6 +216,16 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: 
         fact.state = State::Held;
     }
     Some(fact)
+}
+
+/// Ear 1 wrote "14th of Ogust", and the line had only the 14th of it. Now its own words are read as 14 August: what the line had is no
+/// reading of anybody any more, and the fact takes the word of the month too.
+pub fn has_month_now(fact: &Fact, old: &Fact) -> bool {
+    // News of other ears are about the words that the fact has already. Only a new reading of ear 1's own line has more of them.
+    let has_more = |(was, now): (Place, Place)| was != now && now[0] <= was[0] && was[1] <= now[1];
+    let was = kind_of_readings(old, &fact.kind);
+    old.in_heard.zip(fact.in_heard).is_some_and(has_more)
+        && matches!((&was[..], fact.readings.first()), ([was], Some(now)) if facts::says_more_than(&fact.kind, now, was))
 }
 
 /// The readings of a fact, said for another kind of it.

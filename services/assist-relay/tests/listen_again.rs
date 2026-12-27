@@ -1967,6 +1967,95 @@ async fn another_date_or_time_stands_in_the_question_too() {
 }
 
 /// Our user wants a date heard again, and two engines say another one: it is not lost, it stands there or is a part of the question.
+/// "The 15th" of a third engine is a vote for 15 January when the doubt is about the day, and no third reading of it.
+#[tokio::test(start_paused = true)]
+async fn a_day_alone_is_a_vote_when_the_doubt_is_not_about_the_month() {
+    let mut wrong = Vec::new();
+    for (lang, one, two, day) in [
+        ("en", "The tenant leaves on January 15.", "The tenant leaves on January 16.", "The tenant leaves on the 15th."),
+        ("ar", "نسلمك الشقة يوم 15 يناير.", "نسلمك الشقة يوم 16 يناير.", "نسلمك الشقة يوم 15."),
+        ("ur", "شادی 15 جنوری کو ہے۔", "شادی 16 جنوری کو ہے۔", "شادی 15 تاریخ کو ہے۔"),
+    ] {
+        for (first, second) in [(one, two), (two, one)] {
+            let relay = relay();
+            relay.stage.does_first("mai-2.5", &[says(600, second), says(700, day)]);
+            relay.stage.does("groq-whisper", says(900, day));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(first, lang, "").await;
+            app.pass(14_000).await;
+            let readings = app.now_shown()["facts"][0]["readings"].as_array().expect("readings").clone();
+            if readings.iter().any(|reading| reading["value"].get("month").is_none()) {
+                wrong.push(format!("{first} / {second}: {:?} {readings:?}", names(&app)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// One ear has the day alone and the other one the same day with its month, also written as a word that only sounds like one. Until a third
+/// engine has said which it was, nothing is clear, and what is clear then has the month that two of them heard.
+#[tokio::test(start_paused = true)]
+async fn a_month_that_only_one_ear_heard_is_asked_or_heard_again() {
+    // Never both writings of the month one behind the other.
+    let is_once = |shown: &str| !["of August of ", "أغسطس أقصطس", "نوفمبر نوفمبل", "دسمبر Desember"].iter().any(|twice| shown.contains(twice));
+    let mut wrong = Vec::new();
+    for (lang, day, month, strange, value) in [
+        ("en", "The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The tenant leaves on the 14th of Ogust.", json!({"day": 14, "month": 8})),
+        ("ar", "نسلمك الشقة يوم 9.", "نسلمك الشقة يوم 9 أغسطس.", "نسلمك الشقة يوم تسعة أقصطس.", json!({"day": 9, "month": 8})),
+        ("ar", "نسلمك الشقة قبل 9.", "نسلمك الشقة قبل 9 أغسطس.", "نسلمك الشقة قبل تسعة أقصطس.", json!({"day": 9, "month": 8})),
+        ("ur", "شادی 25 تاریخ کو ہے۔", "شادی 25 دسمبر کو ہے۔", "شادی 25 Desember کو ہے۔", json!({"day": 25, "month": 12})),
+        ("ar", "الـ launch يوم 3.", "الـ launch يوم 3 نوفمبر.", "الـ launch يوم 3 نوفمبل.", json!({"day": 3, "month": 11})),
+    ] {
+        // Ear 1 has the month, and ear 2 has it too, in its own writing: nothing is asked for that.
+        for (one, two) in [(month, strange)] {
+            for ear2_ms in [600, 2_200] {
+                let relay = relay();
+                relay.stage.does_first("mai-2.5", &[says(ear2_ms, two), says(700, month)]);
+                relay.stage.does("groq-whisper", says(900, month));
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(one, lang, "").await;
+                app.pass(14_000).await;
+                let (states, shown, fact) = (names(&app), shown(&app), app.now_shown()["facts"][0].clone());
+                if states.last().map(String::as_str) != Some("clear") || fact["value"] != value || !is_once(&shown) {
+                    wrong.push(format!("{one} / {two} after {ear2_ms}: {states:?} {} {shown}", fact["value"]));
+                }
+            }
+        }
+        for (one, two) in [(day, month), (month, day), (day, strange), (strange, day)] {
+            for third in [Some(month), Some(strange), Some(day), None] {
+                // In time, and when the line has settled.
+                for ear2_ms in [600, 2_200] {
+                    let relay = relay();
+                    let again = |ms: u64| third.map_or_else(|| fails(ms, EngineError::Network), |text| says(ms, text));
+                    relay.stage.does_first("mai-2.5", &[says(ear2_ms, two), again(700)]);
+                    for engine in ["groq-whisper", "gpt-transcribe", "scribe-v3"] {
+                        relay.stage.does(engine, again(900));
+                    }
+                    let mut app = App::new(&relay, AGAIN).await;
+                    app.line(one, lang, "").await;
+                    app.pass(14_000).await;
+                    let (states, shown, fact) = (names(&app), shown(&app), app.now_shown()["facts"][0].clone());
+                    let is_right = match (fact["state"].as_str(), third) {
+                        (Some("clear"), Some(third)) if third != day => fact["value"] == value,
+                        (Some("clear"), Some(_)) => fact["value"].get("month").is_none(),
+                        // Both stand in the question, the day with its month and the day alone.
+                        (Some("ask"), _) => {
+                            let readings = fact["readings"].as_array().expect("readings");
+                            let has_month = |reading: &Value| reading["value"].get("month").is_some();
+                            readings.iter().any(|one| one["value"] == value) && readings.iter().any(|one| !has_month(one)) && shown.contains(['?', '؟'])
+                        }
+                        _ => false,
+                    };
+                    if !is_right || !is_once(&shown) || !states.iter().any(|state| state == "checking") {
+                        wrong.push(format!("{one} / {two} after {ear2_ms} / {third:?}: {states:?} {} {shown}", fact["readings"]));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn our_user_gets_another_date_too() {
     for (line, unsure, other, wanted) in [

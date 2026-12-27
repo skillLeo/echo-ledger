@@ -161,6 +161,13 @@ pub(super) fn same_reading(kind: &str, a: &Reading, b: &Reading) -> bool {
     })
 }
 
+/// One of the two readings says the month of the day and the other one does not. Then the doubt is about the month, and [`same_reading`], for
+/// which "the 14th" and "14 August" can be one day, says too much.
+pub(super) fn is_month_in_one(kind: &str, a: &Reading, b: &Reading) -> bool {
+    let core = |reading: &Reading| to_core(reading.kind.as_deref().unwrap_or(kind), reading.value.as_ref()?, reading.unit.as_deref());
+    matches!((core(a), core(b)), (Some(a), Some(b)) if madad_core::months::is_in_one(&a, &b))
+}
+
 fn same_value(a_kind: &str, a: &Value, b_kind: &str, b: &Value, core: impl Fn() -> bool) -> bool {
     match (a.is_null(), b.is_null()) {
         (true, true) => true,

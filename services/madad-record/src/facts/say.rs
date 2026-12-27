@@ -170,7 +170,7 @@ impl Speech {
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
     let (first, others) = readings.split_first()?;
     let mut best: Option<&Reading> = None;
-    for other in others.iter().filter(|r| !value::same_reading(kind, first, r)) {
+    for other in others.iter().filter(|r| value::is_month_in_one(kind, first, r) || !value::same_reading(kind, first, r)) {
         if best.is_none_or(|b| other.ears > b.ears) {
             best = Some(other);
         }
@@ -355,6 +355,11 @@ fn month(value: &Value, speech: &Speech) -> Option<String> {
         Some("ramadan") => speech.table["ramadan"].as_str().map(str::to_string),
         _ => speech.table["month"].get(usize::try_from(value.as_u64()?).ok()?.checked_sub(1)?)?.as_str().map(str::to_string),
     }
+}
+
+/// The name of a month in the language of a line.
+pub(super) fn month_name(number: u8, lang: &str) -> Option<String> {
+    month(&Value::from(number), speech(lang).or_else(|| speech("en"))?)
 }
 
 fn date(value: &Value, lang: &str, speech: &Speech) -> Option<String> {

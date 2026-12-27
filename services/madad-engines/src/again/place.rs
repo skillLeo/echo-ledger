@@ -11,6 +11,7 @@ use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_anothe
 use madad_core::data::{number_words, strings};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
+use madad_core::months::{Usual, day_and_month, is_in_one, is_said_beside};
 use madad_core::names::sounds;
 use madad_core::settle::alike;
 use madad_core::text::{Token, arabic_letters, fold, slice, tokens};
@@ -141,6 +142,16 @@ impl Place {
         self.facts().next().is_some_and(|(_, fact)| fact.kind == "word")
     }
 
+    /// One ear heard the day alone, and the other one the same day with its month.
+    fn is_about_month(&self) -> bool {
+        let lang = language(&self.language);
+        let mut facts = self.facts();
+        facts.next().zip(facts.next()).is_some_and(|((ear1, one), (ear2, two))| {
+            let has_heard = |whole: &Fact, (ear, day): (&Ear, &Fact)| day_and_month(whole).is_some_and(|(_, month)| is_said_beside(&ear.text, lang, day, month));
+            is_in_one(one, two) && !has_heard(one, (ear2, two)) && !has_heard(two, (ear1, one))
+        })
+    }
+
     fn ears(&self) -> impl Iterator<Item = &Ear> {
         std::iter::once(&self.ear1).chain(&self.ear2)
     }
@@ -157,6 +168,8 @@ pub(super) struct Sameness<'a> {
     lang: &'a str,
     /// The two readings of the place are nearly the same word ("Samir", "Samira"): then only the same letters count.
     letters: bool,
+    /// Only one of the two says the month: then "the 14th" is no vote for "14 August".
+    month: bool,
 }
 
 impl<'a> Sameness<'a> {
@@ -164,17 +177,17 @@ impl<'a> Sameness<'a> {
         let lang = language(&place.language);
         let mut facts = place.facts().map(|(_, fact)| fact);
         let letters = facts.next().zip(facts.next()).is_some_and(|(one, two)| is_words(one) && one.text != two.text && spelled_alike(one, two, lang));
-        Sameness { lang, letters }
+        Sameness { lang, letters, month: place.is_about_month() }
     }
 
     #[cfg(test)]
     pub(super) fn plain(lang: &'a str) -> Self {
-        Sameness { lang, letters: false }
+        Sameness { lang, letters: false, month: false }
     }
 
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
         if !is_words(one) && !is_words(two) {
-            return same(one, two);
+            return same(one, two) && !(self.month && is_in_one(one, two));
         }
         is_words(one) && is_words(two) && (folded(one, self.lang) == folded(two, self.lang) || (!self.letters && spelled_alike(one, two, self.lang)))
     }
@@ -261,6 +274,13 @@ impl Written {
         Written { text, words }
     }
 
+    /// The same with the usual name of a month where a word only sounds like one: "14th of Ogust".
+    fn with_usual_months(&self, lang: &str) -> Self {
+        let usual = Usual::of(&self.text, lang);
+        let words = self.words.iter().map(|(word, start, end)| (usual.word(&self.text, word), *start, *end)).collect();
+        Written { text: usual.text, words }
+    }
+
     /// When each of these words of the text was said. `None` when the engine gave no times, not for every word, or times that go back: then the
     /// words alone count.
     fn times(&self, tokens: &[Token]) -> Option<Times> {
@@ -320,12 +340,14 @@ const LONGEST_ANSWER: usize = 4_000;
 
 /// What an engine heard at the place. `next`: what ear 1 wrote in the next line of this person, `None` as long as nobody knows it.
 pub(super) fn heard_at(place: &Place, written: &Written, next: Option<&str>) -> Result<Heard, NoVote> {
-    let text = written.text.as_str();
-    if text.chars().nth(LONGEST_ANSWER).is_some() {
+    if written.text.chars().nth(LONGEST_ANSWER).is_some() {
         return Err(NoVote::Elsewhere);
     }
     let plain = |vote: Option<Fact>| Heard { vote, is_only_a_no: false };
     let lang = language(&place.language);
+    let with_months = place.is_about_month().then(|| written.with_usual_months(lang));
+    let written = with_months.as_ref().unwrap_or(written);
+    let text = written.text.as_str();
     let all = tokens(text, lang);
     if all.is_empty() {
         return Err(NoVote::Empty);
