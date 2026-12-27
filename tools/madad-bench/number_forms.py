@@ -179,6 +179,61 @@ FRAMES = {
         "alone": [["{}"], ["theek hai, {}."]],
     },
 }
+# Other everyday sentences for the same forms. The rules were made with those above, and in these ones "seven thirty works for me" was still 730.
+MORE = {
+    "en": {
+        "price": [["She offered {} and left"], ["{} works for us"], ["We agreed on {} with Omar"], ["He still owes me {}"], ["Could you do {} instead?"], ["{}? That is too high"]],
+        "count": [["There are {} in the van."], ["Please bring {} with you"], ["{} are missing"], ["{} came back broken"]],
+        "percent": [["They keep {} of the profit"], ["Sales went up by {} again"], ["{} sounds fair"]],
+        "time_at": [["I will be there at {} sharp"], ["At {} we start"], ["Call me at {} if you can"]],
+        "time": [["{} works for me"], ["{} sounds good"], ["Let us say {} then"], ["How about {}?"], ["{} suits everybody"]],
+        "date": [["We move in on {}"], ["On {} we close the shop"], ["The contract ends on {} for good"]],
+        "length": [["It lasted {} in total"], ["After {} it was done"], ["He worked {} without a break", [], [["not", "not", None]]]],
+        "code": [["Type {} and press enter"], ["Write down {} for me"]],
+        "pay": [["They pay {} as agreed"], ["So it is {} then"]],
+        "alone": [["Right, {} then"], ["{}?"]],
+    },
+    "ar": {
+        "price": [["يبي {} زيادة"], ["وصلني {} منهم"], ["{} مناسب لي"], ["دفعوا {} للمعلم"], ["{}؟ هذا غالي"], ["باقي له {} عندي"]],
+        "count": [["عندنا {} في المخزن"], ["جيب {} معك"], ["وصل {} مكسورة"]],
+        "percent": [["ياخذون {} من الربح"], ["الضريبة {} عندنا"]],
+        "time_at": [["بكون عندك الساعة {} بالضبط"], ["الساعة {} نبدأ الشغل"], ["اتصل فيني الساعة {} ضروري"]],
+        "time": [["{} يناسبني"], ["خلينا نقول {} إذن"], ["شرايك {}؟"]],
+        "date": [["ننتقل {} إن شاء الله"], ["{} نسكر المحل"], ["العقد ينتهي {} خلاص"]],
+        "length": [["انتظرت {} برا"], ["بعد {} خلصنا"], ["اشتغل {} بدون راحة", [], [["not", "not", None]]]],
+        "code": [["اكتب {} واضغط"], ["سجل عندك {} لو تكرمت"]],
+        "pay": [["اتفقنا ندفع {} خلاص"], ["يعني {} مثل ما قلنا"]],
+        "alone": [["يعني {} بس"], ["{}؟"]],
+    },
+    "ur": {
+        "price": [["انہوں نے {} مانگے تھے"], ["میں نے {} دے دیے"], ["عمر کو {} چاہیے"], ["{}؟ یہ مہنگا ہے"], ["{} بہت ہیں"]],
+        "count": [["گودام میں {} پڑے ہیں"], ["{} لے آئیں"], ["{} کم ہیں"]],
+        "percent": [["وہ منافع کا {} لیتے ہیں"], ["ٹیکس {} لگے گا"]],
+        "time_at": [["میں {} پہنچ جاؤں گا"], ["دکان {} بند ہوتی ہے"], ["{} شروع کریں گے"]],
+        "time": [["{} چلے گا"], ["چلیں {} رکھتے ہیں"], ["{} کیسا رہے گا؟"]],
+        "date": [["ہم {} کو منتقل ہوں گے"], ["{} کو دکان بند ہے"], ["معاہدہ {} کو ختم ہوگا"]],
+        "length": [["میں نے {} انتظار کیا"], ["{} گزر گئے"], ["وہ {} کام کرتا رہا"]],
+        "code": [["{} لکھ کر بھیجیں"], ["یہ {} نوٹ کر لیں"]],
+        "pay": [["طے ہوا کہ ہم {} دیں گے"]],
+        "alone": [["یعنی {}"], ["{}؟"]],
+    },
+    "ur-Latn": {
+        "price": [["unhon ne {} maange the"], ["main ne {} de diye"], ["Omar ko {} chahiye"], ["{}? yeh mehnga hai"], ["{} bohat hain"]],
+        "count": [["godaam mein {} pade hain"], ["{} le aayein"], ["{} kam hain"]],
+        "percent": [["woh munafe ka {} lete hain"], ["tax {} lagega"]],
+        "time_at": [["main {} pohanch jaunga"], ["dukaan {} band hoti hai"], ["{} shuru karenge"]],
+        "time": [["{} chalega"], ["chalein {} rakhte hain"], ["{} kaisa rahega?"]],
+        "date": [["hum {} ko shift honge"], ["{} ko dukaan band hai"], ["muahida {} ko khatam hoga"]],
+        "length": [["main ne {} intezar kiya"], ["{} guzar gaye"], ["woh {} kaam karta raha"]],
+        "code": [["{} likh kar bhejein"], ["yeh {} note kar lein"]],
+        "pay": [["tay hua ke hum {} denge"]],
+        "alone": [["yani {}"], ["{}?"]],
+    },
+}
+for _lang, _kinds in MORE.items():
+    for _kind, _frames in _kinds.items():
+        FRAMES[_lang][_kind] += _frames
+
 TALKS = OrderedDict([("en", "en"), ("ar", "ar"), ("ur", "ur"), ("ur-Latn", "ur-Latn"), ("ar-en", "ar"), ("ur-en", "ur")])     # kind of talk -> the language an engine is told
 TALK_NAMES = {"en": "English", "ar": "Arabic", "ur": "Urdu", "ur-Latn": "Urdu in Latin letters", "ar-en": "Arabic with English", "ur-en": "Urdu with English"}
 
@@ -604,6 +659,41 @@ form(talk, "two numbers", "price and hour", "alone", [(f"{a(n)} درهم الس�
 form(talk, "count", "words", "count", [(f"{arabic(n)} {'كراتين' if n <= 10 else 'كرتون'}", "number", n, None) for n in (3, 4, 5, 8, 10, 12, 15, 20, 50, 75)])
 form(talk, "count", "digits", "count", [(f"{n} {'كراتين' if n <= 10 else 'كرتون'}", "number", n, None) for n in (3, 4, 5, 8, 10, 12, 15, 20, 50, 75)])
 form(talk, "coin in front", "digits", "price", [(f"{w} {n}", "amount", v, u) for w, u in (("ريال", "riyal"), ("درهم", "dirham")) for n, v in (("500", 500), ("1,500", 1500), ("25,000", 25000))])
+
+# ---------------------------------------------------------------- found on 28 December by reading other sentences, all kinds of talk
+both_ends = lambda x, y, kind, u: [[kind, x, u], [kind, y, u]]
+for talk in ("en", "ar-en", "ur-en"):
+    c, u = coin(talk, 5)
+    form(talk, "hundreds", "words and digits", "price", [(f"{EN[h]} hundred {n} {c}", "amount", h * 100 + n, u) for h, n in ((3, 50), (5, 20), (8, 75), (2, 15), (9, 99))])
+    form(talk, "no coin", "ninety nine", "price", [(f"{EN[n]} ninety {EN[c]}", "number", n + .9 + c / 100, None) for n in (2, 4, 5, 7, 9) for c in (5, 9)])
+    pre = "at " if talk == "ur-en" else ""
+    form(talk, "time", "hour of the day and minutes", "time_at", [(f"{pre}{h} {m}", "time", v, None) for h, m, v in (("nineteen", "thirty", 1170), ("seventeen", "forty five", 1065), ("fourteen", "fifteen", 855), ("sixteen", "thirty", 990), ("twenty", "thirty", 1230))])
+    form(talk, "time", "quarter of", "time_at", [(f"{pre}{a}quarter of {EN[h]}", "time", h * 60 - 15, None) for a in ("", "a ") for h in (3, 6, 8, 11)])
+    form(talk, "length", "one or two", "length", [(f"{w} or two", both_ends(1, 2, "duration", y)) for w, y in (("an hour", "hour"), ("a day", "day"), ("a week", "week"), ("a month", "month"))])
+    form(talk, "range", "with a comma", "price", [(f"{EN[x]}, {EN[y]} {w} {c}", both_ends(x * v, y * v, "amount", u)) for x, y in ((2, 3), (5, 6), (10, 15)) for w, v in (("hundred", 100), ("thousand", 1000)) if y < 10 or v == 1000])
+    form(talk, "size and weight", "and a half", "count", [(f"{EN[n]} {w} and a half", "number", n + .5, None) for n in (2, 3, 5) for w in ("kilos", "metres", "tons", "boxes")])
+    form(talk, "size and weight", "metres and centimetres", "count", [(f"{EN[n]} {w} {c}", "number", v, None) for n, w, c, v in ((2, "metres", "fifty", 2.5), (1, "metre", "eighty", 1.8), (3, "metres", "twenty", 3.2), (1, "meter", "seventy five", 1.75))])
+    form(talk, "date", "third of the fifth", "date", [(f"the {EN_TH[d]} of the {EN_TH[m]}", "date", f"{d}-{m}", None) for d, m in ((3, 5), (4, 6), (10, 9))] + [(f"the {d} of the {m}", "date", v, None) for d, m, v in (("3rd", "5th", "3-5"), ("21st", "6th", "21-6"))])
+talk = "ar"
+form(talk, "hundreds", "words and digits", "price", [(f"{w} {n} درهم", "amount", v + n, "dirham") for w, v in (("ثلاثمية", 300), ("خمسمية", 500), ("ميتين", 200)) for n in (50, 25)])
+form(talk, "length", "one or two", "length", [(f"{x} {y}", both_ends(1, 2, "duration", u)) for x, y, u in (("ساعة", "ساعتين", "hour"), ("يوم", "يومين", "day"), ("أسبوع", "أسبوعين", "week"), ("شهر", "شهرين", "month"), ("سنة", "سنتين", "year"))])
+form(talk, "range", "one or two coins", "price", [(f"{x} {y}", both_ends(1, 2, "amount", u)) for x, y, u in (("درهم", "درهمين", "dirham"), ("ريال", "ريالين", "riyal"), ("دينار", "دينارين", "dinar"))])
+form(talk, "range", "a hundred or two", "price", [(f"{x} {y} درهم", both_ends(v, 2 * v, "amount", "dirham")) for x, y, v in (("مية", "ميتين", 100), ("ألف", "ألفين", 1000))])
+form(talk, "range", "with a comma", "price", [(f"{x}، {y} درهم", both_ends(v, w, "amount", "dirham")) for x, y, v, w in (("خمسة", "ستة آلاف", 5000, 6000), ("ثلاث", "أربع آلاف", 3000, 4000), ("عشرة", "خمستعش ألف", 10000, 15000))])
+form(talk, "small money", "one coin and tens", "price", [(f"{x} {y}", "amount", 1 + v / 100, u) for x, u in (("درهم", "dirham"), ("ريال", "riyal")) for y, v in (("وخمسين", 50), ("وعشرين", 20), ("وخمسة وسبعين", 75))])
+form(talk, "size and weight", "and a half", "count", [(f"{n} {w} ونص", "number", v + .5, None) for n, v in (("خمسة", 5), ("ثلاثة", 3), ("5", 5)) for w in ("كيلو", "متر", "طن")] + [(f"{w} ونص", "number", 1.5, None) for w in ("كيلو", "متر", "طن")])
+form(talk, "size and weight", "metres and centimetres", "count", [(t, "number", v, None) for t, v in (("متر وثمانين", 1.8), ("متر وسبعين", 1.7), ("مترين وثلاثين", 2.3), ("كيلو وميتين", 1.2), ("كيلو وسبعمية", 1.7), ("طن وميتين", 1.2))])
+form(talk, "two numbers", "how many for how much", "alone", [(f"{n} ب{w} درهم", [["number", v, None], ["amount", p, "dirham"]]) for n, v, w, p in (("ثلاثة", 3, "خمسين", 50), ("خمسة", 5, "مية", 100), ("عشرة", 10, "ميتين", 200), ("3", 3, "50", 50))])
+form(talk, "payment", "three parts", "pay", [(t, [["percent", 33.33, None]] * 3 + more) for t, more in (("ثلث مقدم وثلث عند التوقيع وثلث عند التسليم", []), ("ثلث الحين وثلث بعد شهر وثلث عند التسليم", []),
+     ("ثلث اليوم وثلث بكرة وثلث عند التسليم", [["day", "today", None], ["day", "tomorrow", None]]))])
+for talk, sau, hazar, words, c in (("ur", "سو", "ہزار", UR, "روپے"), ("ur-Latn", "sau", "hazar", URL, "rupay")):
+    comma = "،" if talk == "ur" else ","
+    form(talk, "hundreds", "words and digits", "price", [(f"{words[h]} {sau} {n} {c}", "amount", h * 100 + n, "rupee") for h, n in ((3, 50), (5, 20), (8, 75), (2, 15))])
+    form(talk, "hundreds", "the same for each", "price", [(f"{words[n]} {words[n]} {w} {c}", "amount", n * v, "rupee") for n in (2, 5, 3) for w, v in ((sau, 100), (hazar, 1000))])
+    form(talk, "range", "with a comma", "price", [(f"{words[x]}{comma} {words[y]} {w} {c}", both_ends(x * v, y * v, "amount", "rupee")) for x, y in ((2, 3), (5, 6)) for w, v in ((sau, 100), (hazar, 1000))])
+form("ur", "length", "one or two", "length", [(f"{x} {y}", both_ends(1, v, "duration", u)) for x, y, v, u in (("گھنٹہ", "دو گھنٹے", 2, "hour"), ("مہینہ", "دو مہینے", 2, "month"), ("ہفتہ", "دو ہفتے", 2, "week"), ("مہینہ", "ڈیڑھ مہینہ", 1.5, "month"), ("گھنٹہ", "ڈیڑھ گھنٹہ", 1.5, "hour"))])
+form("ur-Latn", "length", "one or two", "length", [(f"{x} {y}", both_ends(1, v, "duration", u)) for x, y, v, u in (("ghanta", "do ghante", 2, "hour"), ("mahina", "do mahine", 2, "month"), ("hafta", "do hafte", 2, "week"), ("mahina", "dedh mahina", 1.5, "month"))])
+form("ur-Latn", "two meanings", "saath, with", "alone", [(f"{w} ke saath {t}", facts) for w in ("aap", "un", "gaari") for t, facts in (("150 rupay", [["amount", 150, "rupee"]]), ("20 hazar rupay", [["amount", 20000, "rupee"]]), ("do sau rupay", [["amount", 200, "rupee"]]), ("5 log", [["number", 5, None]]))])
 
 # ---------------------------------------------------------------- known mistakes: they stay, and why
 KNOWN: dict[str, dict] = {}
