@@ -458,7 +458,8 @@ struct Spoken {
     lang: &'static str,
     /// Those that can be a name: of an English line only the ones with a capital letter.
     names: Vec<Vec<String>>,
-    all: Vec<Vec<String>>,
+    /// The same with the first word of an English line: it has a capital letter also when it is no name.
+    maybe: Vec<Vec<String>>,
 }
 
 impl Spoken {
@@ -467,8 +468,8 @@ impl Spoken {
         let is_name = |word: &&Word| read.lang != "en" || (!NO_NAMES.contains(&word.tok.word) && (word.known.is_some() || (has_capital(&word.tok) && !word.is_first)));
         let heard = |sounds: &&Vec<String>| sounds.len() > 1;
         let names = read.toks.iter().filter(is_name).flat_map(|word| &word.sounds).filter(heard).cloned().collect();
-        let all = read.toks.iter().flat_map(|word| &word.sounds).filter(heard).cloned().collect();
-        Spoken { lang: read.lang, names, all }
+        let maybe = read.toks.iter().filter(|word| read.lang != "en" || word.known.is_some() || has_capital(&word.tok)).flat_map(|word| &word.sounds).filter(heard).cloned().collect();
+        Spoken { lang: read.lang, names, maybe }
     }
 
     fn says(&self, word: &Word) -> bool {
@@ -478,7 +479,7 @@ impl Spoken {
 
 /// Arabic and Urdu write a name with the same letters as every other word, and most names are in no list. But when both have a word that
 /// the other one lacks beside the same word, one of the two is a word of the line as it sounds, and they sound nearly alike, then a name
-/// was heard in two ways.
+/// was heard in two ways. An English line writes a name with a capital letter, so "part" is none: پرزہ, پارٹ.
 fn are_two(was: &Read, is: &Read, spoken: &Spoken) -> bool {
     let own = |one: &Read, other: &Read| -> Vec<(Vec<String>, [Option<String>; 2])> {
         let theirs: HashSet<&Vec<String>> = other.toks.iter().flat_map(|word| &word.sounds).collect();
@@ -488,7 +489,7 @@ fn are_two(was: &Read, is: &Read, spoken: &Spoken) -> bool {
     };
     let is_beside_the_same = |one: &[Option<String>; 2], two: &[Option<String>; 2]| one[0] == two[0] || one[1] == two[1];
     let (was, is) = (own(was, is), own(is, was));
-    was.iter().any(|(one, at)| is.iter().any(|(two, there)| is_beside_the_same(at, there) && spoken.all.iter().any(|heard| are_alike(heard, one) || are_alike(heard, two)) && is_near(one, two)))
+    was.iter().any(|(one, at)| is.iter().any(|(two, there)| is_beside_the_same(at, there) && spoken.maybe.iter().any(|heard| are_alike(heard, one) || are_alike(heard, two)) && is_near(one, two)))
 }
 
 /// One sound more, less or another one. An "s" more is only the English plural: پیمنٹس.

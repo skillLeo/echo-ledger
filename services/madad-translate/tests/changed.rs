@@ -139,6 +139,20 @@ fn a_changed_not_is_seen() {
 }
 
 #[test]
+fn a_word_that_only_sounds_like_the_other_one_is_a_name_when_the_english_line_writes_it_as_one() {
+    both_ways(
+        &[
+            ("Only the part, without the work.", "en", "ur", "صرف پرزہ، کام کے بغیر۔", "صرف پارٹ، کام کے بغیر۔", ""),
+            ("The wooden ones are 500 rupees a desk.", "en", "ur", "لکڑی والے 500 روپے فی کس ہیں۔", "لکڑی والے 500 روپے فی ڈیسک ہیں۔", ""),
+            ("Only Gulzin, without the others.", "en", "ur", "صرف گلزین، دوسروں کے بغیر۔", "صرف گلدین، دوسروں کے بغیر۔", "name"),
+            // The first word has a capital letter, whatever it is.
+            ("Gulzin will pay.", "en", "ur", "گلزین ادا کرے گا۔", "گلدین ادا کرے گا۔", "name"),
+        ],
+        &NameList::new(&[]),
+    );
+}
+
+#[test]
 fn other_words_for_the_same_are_no_change() {
     both_ways(
         &[
