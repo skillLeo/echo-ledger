@@ -27,6 +27,8 @@ struct End {
     /// Every value that was ever called clear.
     clear: Vec<f64>,
     was_red: bool,
+    /// How many times it became a question.
+    asked: usize,
     line: Value,
 }
 
@@ -46,6 +48,7 @@ fn end(app: &App, what: &str) -> End {
         values,
         clear: all.iter().filter(|fact| fact["state"] == "clear").filter_map(|fact| fact["value"].as_f64()).collect(),
         was_red: all.iter().any(|fact| fact["state"] == "checking"),
+        asked: all.windows(2).filter(|two| two[0]["state"] != "ask" && two[1]["state"] == "ask").count(),
         line,
     }
 }
@@ -195,23 +198,75 @@ async fn a_morning_that_only_the_others_heard_never_makes_their_number_clear() {
     }
 }
 
-/// The same number in both ears, and only ear 2 has the "subah". The line that the app settles does not say so: the shared reader does, as soon as it
-/// knows this sound.
+/// The same number in both ears, and only ear 2 has the "subah". The line that the app settles does not say so, the relay knows it: also when ear 2
+/// answers long after that, and when the same number stands there once more.
 #[tokio::test(start_paused = true)]
-async fn a_morning_that_only_ear_2_heard_is_asked_as_soon_as_the_reader_knows_it() {
-    let (lang, subah, sawa, one, more) = MORNINGS[0];
-    if !asks_itself(subah, lang) {
-        println!("NOT PLAYED: this needs the reader of the numbers in one breath");
-        return;
+async fn a_morning_that_only_ear_2_heard_is_heard_again_and_asked() {
+    let mut wrong = Vec::new();
+    for (lang, subah, sawa, one, more) in MORNINGS {
+        // Ear 1 has lost the word.
+        let own = text(subah.split(' ').filter(|word| !["صبح", "subah", "subh"].contains(word)).collect::<Vec<_>>().join(" "));
+        for third in [subah, sawa] {
+            for after in [IN_TIME, LATE, 5_000] {
+                let relay = relay();
+                hears(&relay, after, subah, third);
+                relay.stage.judge_says(300, Says::A);
+                let what = format!("{own} / {subah} / {third}, {after}");
+                let app = plays(&relay, AGAIN, own, lang).await;
+                let end = end(&app, &what);
+                if end.state != "ask" || end.values != [one, more] || !end.was_red || end.clear.contains(&more) || end.asked != 1 || relay.stage.who().len() < 2 {
+                    wrong.push(format!("{what}: {} {:?}, clear {:?}, red {}, asked {}", end.state, end.values, end.clear, end.was_red, end.asked));
+                }
+            }
+        }
     }
-    for third in [subah, sawa] {
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Only the number that ear 2 wrote the "subah" before is asked, and not the same one elsewhere in the line. And one with an hour or another word behind
+/// it is no question here either.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_only_ear_2_heard_is_about_its_own_number() {
+    for (one, two, asked) in [
+        ("تین لاکھ روپے کل ملے اور تین لاکھ روپے آج دیے۔", "تین لاکھ روپے کل ملے اور صبح تین لاکھ روپے آج دیے۔", vec![1]),
+        ("دو ہزار روپے کل ملے اور تین لاکھ روپے آج دیے۔", "صبح دو ہزار روپے کل ملے اور تین لاکھ روپے آج دیے۔", vec![0]),
+        ("تین لاکھ روپے کل ملے تھے۔", "صبح آپ کو تین لاکھ روپے کل ملے تھے۔", vec![]),
+        ("تین لاکھ روپے ملے تھے۔", "صبح، تین لاکھ روپے ملے تھے۔", vec![]),
+    ] {
         for after in [IN_TIME, LATE] {
             let relay = relay();
-            hears(&relay, after, subah, third);
-            relay.stage.judge_says(300, Says::A);
-            let end = end(&plays(&relay, AGAIN, "کیا آپ تین لاکھ روپے دیں گے؟", lang).await, subah);
-            assert_eq!((end.state.as_str(), end.values), ("ask", vec![one, more]), "{third}, {after}: {}", end.line);
-            assert!(relay.stage.who().len() >= 2, "{third}, {after}: it is heard again");
+            hears(&relay, after, two, two);
+            let app = plays(&relay, AGAIN, one, "ur").await;
+            let shown = app.now_shown();
+            let prices = shown["facts"].as_array().unwrap().iter().filter(is_price);
+            let found: Vec<usize> = prices.enumerate().filter(|(_, fact)| fact["state"] == "ask").map(|(n, _)| n).collect();
+            assert_eq!(found, asked, "{two}, {after}: {shown}");
+        }
+    }
+}
+
+/// Without the right to listen again, or with nobody who could, the question is there all the same.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_only_ear_2_heard_is_asked_also_when_nobody_can_listen() {
+    let (lang, subah, _, one, more) = MORNINGS[0];
+    for what in ["no right", "a fault", "no other engine", "no money"] {
+        for after in [IN_TIME, LATE] {
+            let relay = relay_with(|config| {
+                if what == "no money" {
+                    config.again.usd_per_call = 0.000_001;
+                }
+            });
+            relay.stage.does("mai-2.5", says(after, subah));
+            for engine in OTHERS {
+                match what {
+                    "a fault" => relay.stage.does(engine, fails(300, EngineError::Network)),
+                    "no other engine" => {}
+                    _ => relay.stage.does(engine, says(500, subah)),
+                }
+            }
+            let app = plays(&relay, if what == "no right" { EAR2 } else { AGAIN }, "کیا آپ تین لاکھ روپے دیں گے؟", lang).await;
+            let end = end(&app, what);
+            assert_eq!((end.state.as_str(), end.values, end.was_red), ("ask", vec![one, more], true), "{what}, {after}");
         }
     }
 }
@@ -406,12 +461,14 @@ async fn a_morning_that_ends_not_checked_is_asked_too() {
 #[tokio::test(start_paused = true)]
 async fn with_listening_again_switched_off_all_is_as_before() {
     let (lang, subah, ..) = MORNINGS[0];
-    let relay = relay_with(|config| config.again.enabled = false);
-    hears(&relay, IN_TIME, subah, subah);
-    let app = plays(&relay, AGAIN, subah, lang).await;
-    let end = end(&app, "off");
-    assert_eq!((end.state.as_str(), end.was_red), if asks_itself(subah, lang) { ("ask", true) } else { ("clear", false) });
-    assert_eq!(relay.stage.who(), ["mai-2.5"]);
+    for one in [subah, "کیا آپ تین لاکھ روپے دیں گے؟"] {
+        let relay = relay_with(|config| config.again.enabled = false);
+        hears(&relay, IN_TIME, subah, subah);
+        let app = plays(&relay, AGAIN, one, lang).await;
+        let end = end(&app, "off");
+        assert_eq!((end.state.as_str(), end.was_red), if asks_itself(subah, lang) { ("ask", true) } else { ("clear", false) }, "{one}");
+        assert_eq!(relay.stage.who(), ["mai-2.5"], "{one}");
+    }
 }
 
 /// The app says the state of a fact again with every step, and so does a late ear 2: one loop, one red line, one question.

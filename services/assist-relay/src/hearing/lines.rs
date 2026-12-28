@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, AROUND_MS, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Known, Of, Open, Wrote};
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -822,8 +822,9 @@ impl Lines {
         self.fit();
     }
 
-    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
-    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    /// The app settled this line. When there is an answer of a second engine that the app may not have had yet, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet. And the numbers that only the second one wrote a
+    /// "subah" before.
     pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
         let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
@@ -842,13 +843,18 @@ impl Lines {
                     .take(),
             )
         };
-        let open = results
-            .iter()
-            .filter_map(data)
-            .flat_map(|data| self.both_heard(&id, &data))
-            .collect();
+        let mut open = self.mornings_of_ear2(&id);
+        open.extend(results.iter().filter_map(data).flat_map(|data| self.both_heard(&id, &data)));
         self.fit();
         open
+    }
+
+    /// First of all: behind a "subah" both numbers are asked, however surely both ears heard the one ([`again::mornings_of_ear2`]).
+    pub(super) fn mornings_of_ear2(&mut self, id: &str) -> Vec<Open> {
+        let Some(Kept { line, known, early: Some(early), .. }) = self.find(id) else {
+            return Vec::new();
+        };
+        again::mornings_of_ear2(early, &Of::new(line, known))
     }
 
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line

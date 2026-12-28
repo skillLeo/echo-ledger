@@ -573,7 +573,8 @@ impl Keeper {
         match (old.state, wanted) {
             // The quiet check is over, and it has heard the same words.
             (State::Held, State::Clear) if is_odd => self.end_held(i, &old.id),
-            (State::Held | State::Clear | State::Checking, State::Checking) => {
+            // Not checked: the line got no second ear, and only the relay knows that the number may be another one all the same.
+            (State::Held | State::Clear | State::Checking | State::NotChecked, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
                 self.doubt(i, &old, Change::new(fact, State::Checking, by));
             }

@@ -44,7 +44,7 @@ use tokio::time::Instant;
 
 use super::ears::{Names, Speech};
 use super::limits::Hold;
-use super::lines::{Answer, Lines, MAX_ID_BYTES};
+use super::lines::{self, Answer, Lines, MAX_ID_BYTES};
 use super::money::Money;
 
 /// The sound a longer clip has around the line, on both sides.
@@ -396,9 +396,7 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
     };
     let mornings = mornings(line);
     let more = |fact: &Fact| {
-        // Not checked: the line got no second ear at all.
-        let is_plain = matches!(fact.state, State::Held | State::Clear | State::NotChecked) && fact.readings.len() <= 1;
-        let of_it = |(id, _): &&(String, Reading)| is_plain && *id == fact.id;
+        let of_it = |(id, _): &&(String, Reading)| is_plain(fact) && *id == fact.id;
         mornings.iter().find(of_it).map(|(_, more)| more.clone())
     };
     let one = |fact: &Fact| match more(fact) {
@@ -411,6 +409,11 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
         .filter_map(one)
         .take(MAX_OPEN)
         .collect()
+}
+
+/// Whether the app has only one number for it, and no doubt. Not checked: the line got no second ear at all.
+fn is_plain(fact: &Fact) -> bool {
+    matches!(fact.state, State::Held | State::Clear | State::NotChecked) && fact.readings.len() <= 1
 }
 
 /// The numbers of a line that a "subah" stands directly before: which fact, and what it is when that was a "sawa".
@@ -452,11 +455,45 @@ fn behind_a_morning(line: &Record, fact: &Fact, more: Reading) -> Open {
     open
 }
 
-/// A line that settled before a second engine answered, when facts of it are `held` until one does. Only what [`both_heard`] needs is
-/// kept of it.
+/// The numbers of a line that only a second ear wrote a "subah" before. The line that the app settles has no word of it, so nobody else would ask. From now
+/// on each one is in doubt here too, so it is found one time.
+pub(super) fn mornings_of_ear2(line: &mut Record, of: &Of<'_>) -> Vec<Open> {
+    let mut found = Vec::new();
+    for wrote in &of.known.ear2 {
+        let mornings = or_a_quarter_more(&wrote.text, of.lang());
+        if mornings.is_empty() {
+            continue;
+        }
+        let beside = two_ears(of.heard, &wrote.text, of.lang());
+        for (own, more) in mornings {
+            // The same number may stand there once more, without that word.
+            let is_there = |fact: &Fact| {
+                let there = fact.in_heard.and_then(|at| beside.places.in_second(in_chars(of.heard, at)));
+                there.is_none_or(|at| stands_at(&own, at))
+            };
+            let is_it = |fact: &&Fact| {
+                is_number(&fact.kind) && is_plain(fact) && fact.value.as_ref().and_then(Value::as_f64) == own.value.num() && is_there(fact)
+            };
+            let Some(at) = line.facts.iter().position(|fact| is_it(&fact)) else {
+                continue;
+            };
+            let fact = &line.facts[at];
+            found.push(behind_a_morning(line, fact, a_quarter_more(fact, &own, more, of.lang())));
+            line.facts[at].state = State::Checking;
+        }
+    }
+    found.truncate(MAX_OPEN);
+    found
+}
+
+/// A line that settled before a second engine answered, when facts of it are `held` until one does, and one with a number that such an engine may have
+/// written a "subah" before. Only what [`both_heard`] and [`mornings_of_ear2`] need is kept of it.
 pub(super) fn waits_for_ear2(line: Record) -> Option<Record> {
+    let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
+    let is_urdu = key_facts::language(line.lang.as_deref().unwrap_or_else(|| guess_lang(heard))).starts_with("ur");
     let waits = |fact: &Fact| {
-        fact.state == State::Held && fact.ears.unwrap_or(1) < 2 && fact.readings.len() < 2
+        let is_held = fact.state == State::Held && fact.ears.unwrap_or(1) < 2 && fact.readings.len() < 2;
+        is_held || is_urdu && is_number(&fact.kind) && is_plain(fact)
     };
     line.facts.iter().any(waits).then(|| Record {
         translation: None,
@@ -603,7 +640,18 @@ pub(super) struct Of<'a> {
     pub known: &'a Known,
 }
 
-impl Of<'_> {
+impl<'a> Of<'a> {
+    pub(super) fn new(line: &'a lines::Line, known: &'a Known) -> Self {
+        Of {
+            side: line.side,
+            start_ms: line.start_ms,
+            end_ms: line.end_ms,
+            lang: line.lang.as_deref(),
+            heard: &line.heard,
+            known,
+        }
+    }
+
     fn lang(&self) -> &str {
         self.lang.unwrap_or_else(|| guess_lang(self.heard))
     }
