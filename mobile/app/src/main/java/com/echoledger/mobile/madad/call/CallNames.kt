@@ -3,6 +3,8 @@ package com.echoledger.mobile.madad.call
 import com.echoledger.mobile.madad.NameAdded
 import com.echoledger.mobile.net.ApiException
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** The answer of `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): the name as the list has it. */
@@ -26,10 +28,13 @@ internal class CallNames(
 
         with() != file -> NameAdded.Not("names.person")
 
-        else -> try {
-            NameAdded.Known(send(file, name)).also { knowsMore() }
-        } catch (e: IOException) {
-            NameAdded.Not(WHY[(e as? ApiException)?.code] ?: "names.failed")
+        // What has gone out is finished, also when the field is closed meanwhile: the server may have the name already.
+        else -> withContext(NonCancellable) {
+            try {
+                NameAdded.Known(send(file, name)).also { knowsMore() }
+            } catch (e: IOException) {
+                NameAdded.Not(WHY[(e as? ApiException)?.code] ?: "names.failed")
+            }
         }
     }
 

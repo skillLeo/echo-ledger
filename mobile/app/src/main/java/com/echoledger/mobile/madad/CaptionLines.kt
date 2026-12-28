@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +42,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.roundToInt
 
 /**
  * What both sides said, the newest at the bottom and big. It stays at the newest line, unless the person has gone back to
@@ -74,7 +82,12 @@ internal fun CaptionLines(
         if (newest != seen.id && wasAtNewest) list.requestScrollToItem(0)
         seen.id = newest
     }
-    Column(modifier) {
+    // Android does not make this window smaller for the keyboard. It covers what stands under the captions first, then the field.
+    val density = LocalDensity.current
+    var under by remember { mutableIntStateOf(0) }
+    val covered = if (adds != null && said != null) (WindowInsets.ime.getBottom(density) - under).coerceAtLeast(0) else 0
+    val place = Modifier.onGloballyPositioned { under = it.findRootCoordinates().size.height - it.boundsInRoot().bottom.roundToInt() }
+    Column(modifier.then(place).padding(bottom = with(density) { covered.toDp() })) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = list,
