@@ -245,7 +245,7 @@ class AddNameTest {
 
     @Test
     fun `the field and its buttons stand over the keyboard, and the newest line is still seen`() {
-        val screen = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val screen = compose.activity.findViewById<ViewGroup>(android.R.id.content)
         val dp = compose.activity.resources.displayMetrics.density
         // The keyboard is higher than what stands under the captions, and lower, and then it is gone.
         for ((bar, keys) in listOf(0 to 300, 120 to 300, 245 to 300, 245 to 200, 245 to 0)) {
