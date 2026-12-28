@@ -4350,5 +4350,9 @@
   "Screen help is paused for now. Your recording and captions go on.": "اسکرین مدد ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
   "Suggestions are paused for now. Your recording and captions go on.": "تجاویز ابھی رکی ہوئی ہیں۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
   "Practice is paused for now. Your recordings are safe: try again later.": "مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
-  "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔"
+  "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
+  "Recording goes on": "ریکارڈنگ جاری ہے",
+  "Windows was about to close EchoLedger, so the recording was stopped. A new recording has started now. What was said in between is missing.": "ریکارڈنگ رک گئی کیونکہ EchoLedger کو Windows بند کرنے والا تھا۔ اب ایک نئی ریکارڈنگ شروع ہو گئی ہے۔ درمیان میں جو کہا گیا، وہ ریکارڈ نہیں ہوا۔",
+  "Recording stopped": "ریکارڈنگ رک گئی",
+  "Windows was about to close EchoLedger, so the recording was stopped. EchoLedger is still open, but nothing is being recorded now. Press Record to go on.": "ریکارڈنگ رک گئی کیونکہ EchoLedger کو Windows بند کرنے والا تھا۔ EchoLedger اب بھی کھلا ہے، مگر اس وقت کچھ ریکارڈ نہیں ہو رہا۔ جاری رکھنے کے لیے “ریکارڈ” دبائیں۔"
 }
