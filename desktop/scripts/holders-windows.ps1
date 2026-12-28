@@ -28,8 +28,6 @@ public static class EchoLedgerHolders {
   [DllImport("rstrtmgr.dll")]
   static extern uint RmGetList(uint session, out uint needed, ref uint count, [In, Out] Found[] found, out uint reasons);
   [DllImport("rstrtmgr.dll")]
-  static extern uint RmShutdown(uint session, uint flags, IntPtr progress);
-  [DllImport("rstrtmgr.dll")]
   static extern uint RmEndSession(uint session);
 
   static uint Start(string file) {
@@ -57,16 +55,6 @@ public static class EchoLedgerHolders {
       if (found == null) return new Found[0];
       Array.Resize(ref found, (int)count);
       return found;
-    } finally { RmEndSession(session); }
-  }
-
-  // Has them all closed, by force after its own wait, as the uninstaller does. 0 when all are closed, else Windows' error.
-  public static uint Close(string file) {
-    uint session = Start(file);
-    try {
-      uint needed, reasons, count = 0;
-      RmGetList(session, out needed, ref count, null, out reasons);
-      return RmShutdown(session, 1, IntPtr.Zero);
     } finally { RmEndSession(session); }
   }
 }

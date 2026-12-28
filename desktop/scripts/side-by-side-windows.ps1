@@ -9,6 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw "side-by-side-windows.ps1 runs on GitHub's runners only." }
+. "$PSScriptRoot/holders-windows.ps1"
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 
 function Install([string]$Setup, [string]$Name) {
@@ -29,9 +30,21 @@ function Remove-App($App) {
   if (-not $process.WaitForExit(120000)) { throw "$($App.Name)'s uninstaller was still running after 120 s." }
   $deadline = (Get-Date).AddSeconds(120)
   while ((Test-Path $App.Exe) -or (Test-Path "$uninstall\$($App.Name)")) {
-    if ((Get-Date) -gt $deadline) { throw "$($App.Name) is still installed 120 s after its uninstaller." }
+    if ((Get-Date) -gt $deadline) { throw "$($App.Name) is still installed 120 s after its uninstaller, held by: $((Holders $App.Exe) -join ' | ')" }
     Start-Sleep -Seconds 2
   }
+}
+
+# The released uninstaller gives up without a word while anybody holds the program, and on Windows 11 on Arm Windows' own
+# service (XtaCache) holds an x64 program that ran (uninstall-trial-windows.ps1, the case held, measures how long).
+# EchoLedger Test's uninstaller waits for that itself (src-tauri/windows/close-first.nsh): it is started at once.
+function Wait-Free($App) {
+  $since = [System.Diagnostics.Stopwatch]::StartNew()
+  while ($held = (Holders $App.Exe) -join ' | ') {
+    if ($since.Elapsed.TotalSeconds -gt 60) { throw "$($App.Name)'s program is still held 60 s after it ended: $held" }
+    Start-Sleep -Milliseconds 100
+  }
+  "$($App.Name)'s program was held for $([math]::Round($since.Elapsed.TotalSeconds, 1)) s after it ended."
 }
 
 function Wait-File([string]$Path) {
@@ -112,6 +125,7 @@ Start-Sleep -Seconds 20
 $testWrote = Written $testApp.Exe
 $realRun.Kill()
 $realRun.WaitForExit()
+Wait-Free $realApp
 Remove-App $realApp
 if ($testRun.HasExited) { throw 'Removing EchoLedger closed EchoLedger Test.' }
 if (-not (Test-Path $testApp.Exe) -or -not (Test-Path (Join-Path $other 'recordings\side-by-side-test.marker'))) { throw "Removing EchoLedger took something of EchoLedger Test's." }
