@@ -76,6 +76,22 @@ impl OneBreath {
     }
 }
 
+/// The first of the twenties, the thirties and so on that is no number word and no ordinal alone: الإحدى والعشرين, الأولى والعشرين.
+const FIRST_OF_TENS: [&str; 2] = ["احدي", "اولي"];
+
+/// The word "day" in front of the number of a day: "5000 day 25".
+const A_DAY: [&str; 5] = ["يوم", "day", "days", "دن", "din"];
+/// A number before the word "day" is a price behind one of these, and a length of time behind the other ones; the last ones only right before the number.
+const PAYS: [&str; 18] = ["دفع", "سعر", "مبلغ", "قسط", "عطيك", "نحول", "احول", "تحويل", "سدد", "قيمت", "رقم", "اداييگي", "pay", "paid", "price", "cost", "transfer", "instal"];
+const LASTS: [&str; 14] = ["ايام", "تنفيذ", "مده", "فتره", "مهله", "ضمان", "ضمانت", "مدت", "وارنٹي", "گارنٹي", "period", "duration", "warranty", "guarantee"];
+const LASTS_BESIDE: [&str; 14] = ["عن", "علي", "في", "كل", "خلال", "بعد", "قبل", "باقي", "for", "in", "after", "within", "every", "each"];
+/// The coins that people write in front of a price.
+const CODES: [&str; 12] = ["sar", "aed", "usd", "eur", "gbp", "pkr", "qar", "kwd", "bhd", "omr", "inr", "rs"];
+/// "Of them" behind the small number: 1000 يوم 20 منها إجازة.
+const OF_THEM: [&str; 4] = ["منها", "منهم", "منه", "of"];
+/// Words in front of a price that say nothing about it.
+const WELL: [&str; 16] = ["طيب", "تمام", "نعم", "ايوه", "اوكي", "خلاص", "يعني", "و", "هان", "جي", "اچها", "ok", "okay", "yes", "so", "and"];
+
 /// Two numbers side by side that people say for "from ... to": 5 10, 10 15, 7 8, 10 12.
 pub(super) fn is_usual_range(a: f64, b: f64) -> bool {
     b == a + 1.0 || py_mod(a, 5.0) == 0.0 && py_mod(b, 5.0) == 0.0 && is_range(a, b) || a == 10.0 && b == 12.0
@@ -128,6 +144,329 @@ fn arabic_part_more(v: f64, part: f64) -> Option<f64> {
 }
 
 impl Reader<'_> {
+    /// "On the 25th" and "the one and twenty thousand", في اليوم الخامس والعشرين and الواحد والعشرين ألف, in Arabic: the reader finds "per day" or "today" in the first and
+    /// 20,000 in the second, and nobody can hear what was meant. This rule only takes certainty away: no fact is made, changed or left out here.
+    pub(super) fn the_day_or_the_one(&self, facts: &mut [Fact]) {
+        if self.lang != "ar" {
+            return;
+        }
+        let mut odd: Vec<usize> = (0..facts.len()).filter(|n| self.is_on_a_day(&facts[*n], facts)).collect();
+        for n in 0..self.toks.len() {
+            let Some((at, day)) = self.one_and_ten(n, facts) else { continue };
+            let (from, to) = (self.toks[n].start as i64, self.toks[at].end as i64);
+            let bare = self.near(at + 1) && self.look(at + 1).is_some_and(|k| !k.and && k.kind == K::Scale);
+            let counted = bare || self.near(at + 1) && [&self.b.currency, &self.b.percent].iter().any(|p| p.at(&self.toks, at + 1, false).is_some());
+            // read as one: الساعة الواحدة والعشرين دقيقة is twenty past one, الخامس والعشرين من مارس the 25th
+            let whole = |f: &Fact| f.start < self.toks[n].end as i64 && f.end >= to && if f.kind == "time" { !counted } else { f.kind == "date" && f.value.as_str().and_then(|v| v.split('-').next()).and_then(|v| v.parse().ok()) == Some(day) };
+            // الخامس والعشرين ألف: the reader takes the thousand behind such a day for a number of its own
+            let touches = |f: &Fact| f.start < to && f.end > from || bare && self.token_at(f.start) == Some(at + 1);
+            odd.extend((0..facts.len()).filter(|m| touches(&facts[*m]) && !whole(&facts[*m])));
+        }
+        for n in odd {
+            facts[n].odd = true;
+            facts[n].pieces.iter_mut().for_each(|p| p.cut = false);
+        }
+    }
+
+    /// The words of `f` are في اليوم, باليوم or لليوم, read as "per day" or as "today", and a day of the month stands behind them.
+    fn is_on_a_day(&self, f: &Fact, facts: &[Fact]) -> bool {
+        let per = f.kind == "per" && f.value.as_str() == Some("day");
+        if !per && !(f.kind == "day" && f.value.as_str() == Some("today")) {
+            return false;
+        }
+        self.token_at(f.end - 1).is_some_and(|last| self.day_word(last).is_some_and(|on| per || on) && (self.is_day_of_month(last + 1, facts, false) || self.is_weekday(last + 1)))
+    }
+
+    /// Word `n` is باليوم, لليوم, اليوم or the يوم of كل يوم, and whether "on" or "each" stands in it or before it: في اليوم.
+    fn day_word(&self, n: usize) -> Option<bool> {
+        let word = self.word(n);
+        match word.strip_prefix(['و', 'ف']).unwrap_or(word) {
+            "باليوم" | "لليوم" => Some(true),
+            "اليوم" => Some(n > 0 && self.near(n) && matches!(self.word(n - 1), "في" | "وفي")),
+            "يوم" => (n > 0 && self.near(n) && matches!(self.word(n - 1), "كل" | "وكل" | "لكل" | "ولكل")).then_some(true), // كل يوم 25: each 25th
+            _ => None,
+        }
+    }
+
+    /// The words of [`Reader::day_word`] that have a day of the month behind them, for the comparison with another ear.
+    pub(super) fn words_before_a_day(&self, facts: &[Fact]) -> Vec<(usize, bool)> {
+        let words = if self.lang == "ar" { self.toks.len() } else { 0 };
+        (0..words).filter_map(|n| Some((n, self.day_word(n)?))).filter(|(n, _)| self.is_day_of_month(n + 1, facts, false) || self.is_weekday(n + 1)).collect()
+    }
+
+    /// A weekday right behind the word "day", كل يوم جمعة: every Friday, and no price a day. Without its ال the reader leaves some of them out.
+    fn is_weekday(&self, n: usize) -> bool {
+        self.near(n) && (self.b.weekday.at(&self.toks, n, false).is_some() || matches!(self.word(n), "احد" | "اثنين" | "ثلاثا" | "اربعا" | "خميس" | "جمعه" | "سبت"))
+    }
+
+    /// A sentence ends before word `n`. A comma ends none.
+    fn ends_a_sentence(&self, n: usize) -> bool {
+        self.toks.get(n).is_some_and(|t| t.gap.contains(['.', '!', '?', '؟', ';', '؛', '۔', '…', '\n']))
+    }
+
+    /// A day of the month stands at word `n`, the first to the thirty first: الخامس, الواحد والعشرين, 25, 25/3, رقم خمسة وعشرين, الموافق 25. Not what is counted, and no weekday.
+    /// Behind باليوم a small number and a part of the day are an hour, باليوم 5 الصبح; behind "day" alone (`no_hour`) they are not.
+    pub(super) fn is_day_of_month(&self, n: usize, facts: &[Fact], no_hour: bool) -> bool {
+        let at = (n..n + 3).find(|k| !self.is_named_day(self.word(*k))).unwrap_or(n + 3);
+        if at >= self.toks.len() || (n..=at).any(|k| self.ends_a_sentence(k)) {
+            return false;
+        }
+        if self.digit_date(at).is_some() || self.one_and_ten(at, facts).is_some() {
+            return true;
+        }
+        // في اليوم الاثنين is Monday, في اليوم الاثنين والعشرين the 22nd, and في اليوم الأحد 25/3 the 25th
+        if let Some((_, words)) = self.b.weekday.at(&self.toks, at, false) {
+            return self.ten_behind(at).is_some() || self.is_day_of_month(at + words, facts, false);
+        }
+        if self.word(at).starts_with("ال") && self.ordinal(at).is_some_and(|(v, _)| (1.0..=31.0).contains(&v)) {
+            return true;
+        }
+        // في اليوم 25 ألف, باليوم 21 عامل, في اليوم 5 مساء
+        let Some(day) = self.number(at).filter(|d| is_int(d.value) && (1.0..=31.0).contains(&d.value) && !self.look(at).is_some_and(|k| k.and)) else { return false };
+        // باليوم 25 الصبح, باليوم رقم 5 الصبح, باليوم الـ5 الصبح are days: only a bare 1 to 12 can be an hour
+        let is_hour = || !no_hour && at == n && day.value <= 12.0 && !self.word(at).starts_with("ال");
+        let counted = || if self.part_of_day(day.next).is_some() { is_hour() } else { self.unit_at(day.next) || self.is_size(day.next) || self.thing_after(day.next - 1) };
+        self.month_behind(day.next).is_some() || !(self.near(day.next) && counted())
+    }
+
+    /// A price beside a day, in every language. "On the 25th", "a day" and "today" are three prices, and where a line can mean two of them it asks. As
+    /// above, this only takes certainty away.
+    pub(super) fn a_price_beside_a_day(&self, facts: &mut [Fact]) {
+        let mut odd: Vec<usize> = Vec::new();
+        for (m, f) in facts.iter().enumerate() {
+            let (Some(first), Some(last)) = (self.token_at(f.start), self.token_at(f.end - 1)) else { continue };
+            let next = if self.near(last + 1) { self.word(last + 1) } else { "" };
+            let asks = match (f.kind.as_str(), f.value.num().filter(|v| is_int(*v))) {
+                // في اليوم الواحد 5000 ريال: a price for each day, and never sure "today"
+                ("day", _) => self.lang == "ar" && f.value.as_str() == Some("today") && self.day_word(last) == Some(true) && (self.has_price_beside(last, facts) || self.is_bare_number(last + 1)),
+                // "every day Friday", "per day the 25th", فی دن 15 تاریخ
+                ("per", _) => self.lang != "ar" && f.value.as_str() == Some("day") && facts.get(m + 1).is_some_and(|g| self.is_that_day(last, g)),
+                // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
+                ("amount", Some(v)) if v <= 31.0 => first > 0 && self.near(first) && (A_DAY.contains(&self.word(first - 1)) || self.lang == "ar" && self.day_word(first - 1).is_some()) && self.has_no_own_coin(first, last),
+                // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
+                ("duration", Some(_)) => {
+                    let a_day = |g: &Fact, next: &str| g.value.num().is_some_and(|v| v >= 1000.0) && matches!(next, "كي" | "كا" | "ke" | "ka" | "kay");
+                    // 5000 أو 6000 يوم 25, پانچ یا چھ ہزار دن کے: the first has its "days" from the second, so it asks as that one does
+                    let second = |g: &Fact| g.odd || self.token_at(g.end - 1).is_some_and(|k| self.near(k + 1) && a_day(g, self.word(k + 1)));
+                    let borrowed = || !A_DAY.contains(&self.word(last)) && facts.get(m + 1).is_some_and(|g| g.kind == "duration" && g.unit == f.unit && second(g));
+                    f.unit.as_deref() == Some("day") && (a_day(f, next) || borrowed())
+                }
+                ("number", Some(v)) if v > 31.0 && self.hides_a_day(v, first, last, next) => {
+                    let behind = self.toks.get(last + 1).map(|t| t.start as i64);
+                    odd.extend(facts.iter().position(|g| self.lang == "en" && Some(g.start) == behind));
+                    true
+                }
+                _ => false,
+            };
+            if asks {
+                odd.push(m);
+            }
+        }
+        for n in odd {
+            facts[n].odd = true;
+            facts[n].pieces.iter_mut().for_each(|p| p.cut = false);
+        }
+    }
+
+    /// A number stands right behind في اليوم and counts nothing that the line names: العامل في اليوم 80 may be the price a day.
+    fn is_bare_number(&self, n: usize) -> bool {
+        let n = n + usize::from(self.word(n) == "الواحد");
+        let counted = |k: usize| self.part_of_day(k).is_some() || self.near(k) && (self.unit_at(k) || self.is_size(k) || self.thing_after(k - 1));
+        self.near(n) && self.number(n).is_some_and(|d| !counted(d.next))
+    }
+
+    /// The date or the weekday `g` stands right behind "a day", whose last word is `last`, and begins no "Monday to Friday".
+    fn is_that_day(&self, last: usize, g: &Fact) -> bool {
+        let at = last + 1 + usize::from(self.word(last + 1) == "the");
+        let (Some(from), Some(to)) = (self.token_at(g.start), self.token_at(g.end - 1)) else { return false };
+        let on = self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "se" | "tak");
+        matches!(g.kind.as_str(), "date" | "weekday") && (from == last + 1 || from == at) && (last + 1..=at).all(|k| self.near(k)) && !on
+    }
+
+    /// The price at the words `first` to `last` has no coin of its own: "day 25 5000 dollars", "day 25 $5000", "day 25 SAR 5000". Its own are $25, SAR 25,
+    /// 25 دولار أمريكي and the one of "25 dollars 8 hours".
+    fn has_no_own_coin(&self, first: usize, last: usize) -> bool {
+        let coin = |k: usize| self.b.currency.at(&self.toks, k, false).is_some();
+        let counted = |n: usize| self.near(n) && (self.unit_at(n) || self.is_size(n) || self.thing_after(n - 1));
+        let of_next = || {
+            let glued = self.toks.get(last + 1).is_some_and(|t| t.gap.is_empty());
+            self.near(last + 1) && self.number(last + 1).is_some_and(|d| glued || d.value >= 1000.0 && CODES.contains(&self.word(last)) && !counted(d.next))
+        };
+        !(first..=last + 1).any(coin) || !coin(first) && coin(last) && of_next()
+    }
+
+    /// The number `v` has swallowed the day behind a price: پانچ ہزار پچیس تاریخ کو is 5,000 on the 25th and no 5,025, and "five thousand twenty fifth" no
+    /// 5,020 on the 5th.
+    fn hides_a_day(&self, v: f64, first: usize, last: usize, next: &str) -> bool {
+        let rest = py_mod(v, 100.0);
+        if self.lang.starts_with("ur") && (1.0..=31.0).contains(&rest) {
+            let day = self.b.date_word.contains(next) && self.number(last + 2).is_none();
+            // دو ہزار پچیس کو is the year
+            return day || last > first && matches!(next, "كو" | "ko") && !(1900.0..2100.0).contains(&v);
+        }
+        self.lang == "en" && v >= 1000.0 && (rest == 20.0 || rest == 30.0) && !first_is_digit(self.word(last)) && self.b.en.ordinal.get(next).is_some_and(|o| *o < 10.0)
+    }
+
+    /// A price stands in the sentence of word `n`.
+    fn has_price_beside(&self, n: usize, facts: &[Fact]) -> bool {
+        facts.iter().any(|f| {
+            let price = f.kind == "amount" || f.kind == "number" && f.value.num().is_some_and(|v| v >= 1000.0);
+            price && self.token_at(f.start).is_some_and(|at| !(at.min(n) + 1..=at.max(n)).any(|k| self.ends_a_sentence(k)))
+        })
+    }
+
+    /// في اليوم, في اليوم الواحد at word `n`, and how many words that is.
+    pub(super) fn arabic_day_before(&self, n: usize) -> Option<usize> {
+        if self.lang != "ar" || !matches!(self.word(n), "في" | "وفي") || self.word(n + 1) != "اليوم" {
+            return None;
+        }
+        let words = if self.word(n + 2) == "الواحد" { 3 } else { 2 };
+        (n + 1..=n + words).all(|k| self.near(k)).then_some(words)
+    }
+
+    /// يوم واحد is one day, and يوم واحد وعشرين the 21st; in يوم واحد وعشرين بالمية nobody knows what the one belongs to.
+    pub(super) fn is_one_alone(&self, n: usize) -> bool {
+        let counted = |next: usize| self.near(next) && (self.unit_at(next) || self.is_size(next) || self.thing_after(next - 1));
+        self.word(n) == "واحد" && self.number(n).is_none_or(|n| n.value == 1.0 || counted(n.next))
+    }
+
+    /// "5000 day 25", 5000 يوم 25, 5000 دن 25: a day of the month stands right behind the word "day" at `k`, which then says which day it is and not how many.
+    pub(super) fn says_which_day(&self, k: usize, facts: &[Fact]) -> bool {
+        A_DAY.contains(&self.word(k)) && self.near(k + 1) && self.is_day_of_month(k + 1, facts, true)
+    }
+
+    /// The number at word `i`, the word "day" at `k` and a day of the month: 1000 يوم 20 may be 1,000 days and 20 of them, and no price on the 20th. It is
+    /// only surely a price behind "pay" or "the price", or where nothing else stands around it, 5000 يوم 25.
+    pub(super) fn may_count_days(&self, i: usize, k: usize, facts: &[Fact]) -> bool {
+        let (next, is_date) = self.behind_the_day(k + 1, facts);
+        if self.word(k) == "days" || self.near(next) && OF_THEM.contains(&self.word(next)) {
+            return true;
+        }
+        if self.unit_before(i).is_some() || self.lang == "ar" && self.word(i).starts_with('ب') {
+            return false;
+        }
+        // إن شاء الله, و3000 يوم 30
+        let and = |w: &str| self.is_and(next) || self.look(next).is_some_and(|l| l.and) || w.strip_prefix('و').is_some_and(first_is_digit);
+        let ends = !self.near(next) || self.lang == "ar" && matches!(self.word(next), "ان" | "انشا" | "انشالله") || and(self.word(next));
+        let open = !(is_date || ends || self.part_of_day(next).is_some() || self.b.weekday.at(&self.toks, next, false).is_some());
+        let (mut other, mut numbers) = (false, false); // a word that says nothing about the number, and another number
+        for m in (0..i).rev() {
+            if self.ends_a_sentence(m + 1) {
+                break;
+            }
+            let word = self.word(m);
+            let bare = word.trim_start_matches(['و', 'ف', 'ل', 'ب']);
+            if m + 1 == i && LASTS_BESIDE.contains(&word.strip_prefix('و').unwrap_or(word)) || LASTS.contains(&bare.strip_prefix("ال").unwrap_or(bare)) {
+                return true;
+            }
+            if PAYS.iter().any(|p| word.contains(p)) {
+                // السعر مليون والتنفيذ 1000 يوم 20: the price has its number already. أحول لك 5000 يوم 25 والباقي: a new part begins
+                return other && (numbers || open && !(self.lang == "ar" && self.word(next).starts_with('و')));
+            }
+            let number = self.look(m).is_some() || first_is_digit(word);
+            numbers |= number;
+            other |= !number && !A_DAY.contains(&word) && !WELL.contains(&word);
+        }
+        // يوم الخامس والعشرين is one name, and nobody counts days with it
+        (other || open) && !self.word(k + 1).starts_with("ال")
+    }
+
+    /// The word behind the day of the month at word `n`, and whether it can only be a date: الخامس, 25/3, 25 مارس, رقم 25, 25 تاریخ, 25 کو.
+    fn behind_the_day(&self, n: usize, facts: &[Fact]) -> (usize, bool) {
+        let at = (n..n + 3).find(|k| !self.is_named_day(self.word(*k))).unwrap_or(n + 3);
+        if let Some((_, next)) = self.digit_date(at) {
+            return (next, true);
+        }
+        if let Some((ten, _)) = self.one_and_ten(at, facts) {
+            return (ten + 1, true);
+        }
+        if let Some((_, words)) = self.b.weekday.at(&self.toks, at, false) {
+            return self.behind_the_day(at + words, facts);
+        }
+        if let Some((_, next)) = Some(()).filter(|()| self.word(at).starts_with("ال")).and_then(|()| self.ordinal(at)) {
+            return (next, true);
+        }
+        let next = self.number(at).map_or(at + 1, |d| d.next);
+        let date = || self.near(next) && (self.b.date_word.contains(self.word(next)) || self.lang.starts_with("ur") && matches!(self.word(next), "كو" | "ko") || self.b.of_month.at(&self.toks, next, false).is_some());
+        (next, at > n || self.month_behind(next).is_some() || date())
+    }
+
+    /// رقم, الموافق, بتاريخ: a word in front of the number of a day.
+    fn is_named_day(&self, w: &str) -> bool {
+        let bare = w.strip_prefix('ب').unwrap_or(w);
+        matches!(w, "رقم" | "الموافق" | "المصادف" | "ال") || self.b.date_word.contains(bare.strip_prefix("ال").unwrap_or(bare)) || self.b.date_word.contains(bare)
+    }
+
+    /// يوم الخامس والعشرين, يوم الواحد والعشرين, يوم الخامس عشر: the day of the month in words that count it. يوم الثاني may be the next day too, so one to ten
+    /// asks. With its month behind it is read with the month.
+    pub(super) fn arabic_day_in_words(&self, i: usize, facts: &[Fact]) -> Got {
+        let at = i + 1;
+        if self.lang != "ar" || self.word(i) != "يوم" || !self.near(at) || self.b.weekday.at(&self.toks, at, false).is_some() || !self.word(at).starts_with("ال") {
+            return None;
+        }
+        let both = self.one_and_ten(at, facts).map(|(ten, day)| (day, ten + 1));
+        let (day, next) = both.or_else(|| self.ordinal(at))?;
+        let counted = self.near(next) && (self.unit_at(next) || self.is_size(next));
+        if !(1.0..=31.0).contains(&day) || counted || self.month_behind(next).is_some() || self.b.of_month.at(&self.toks, next, false).is_some() {
+            return None;
+        }
+        let mut f = Fact::new("date", num_str(day), None);
+        f.odd = day <= 10.0;
+        Some((Some(f), next))
+    }
+
+    /// والعشرين, و العشرين, وال عشرين, وتسعين, و20, وال20 behind word `n`: where the ten stands, the ten, and whether it has its ال. With it, a comma or a
+    /// stop of the engine may stand before it.
+    fn ten_behind(&self, n: usize) -> Option<(usize, f64, bool)> {
+        let at = (n + 1..n + 4).find(|k| !matches!(self.word(*k), "و" | "وال" | "ال"))?;
+        let and = (n + 1..at).any(|k| self.word(k).starts_with('و'));
+        let own = if and { self.word(at) } else { self.word(at).strip_prefix('و')? };
+        let the = own.starts_with("ال") || (n + 1..at).any(|k| self.word(k).ends_with("ال"));
+        if !(the || self.near(n + 1)) || !(n + 2..=at).all(|k| self.near(k)) {
+            return None;
+        }
+        let digits = || Some(own.strip_prefix("ال").unwrap_or(own)).filter(|w| first_is_digit(w)).and_then(read_digits).map(|(v, _)| v);
+        self.one_number(at).or_else(digits).filter(|v| (20.0..=90.0).contains(v) && py_mod(*v, 10.0) == 0.0).map(|v| (at, v, the))
+    }
+
+    /// الواحد والعشرين, الحادي والثلاثين, الخامس والعشرين, also with ب, ل or و in front: "the one" or "the fifth" at word `n`, and a ten behind its "and".
+    /// Where the ten stands, and the number of the two together. Not where the ten is a second price.
+    fn one_and_ten(&self, n: usize, facts: &[Fact]) -> Option<(usize, f64)> {
+        let (word, list) = (self.word(n), &self.b.words);
+        if !word.contains("ال") && !word.contains("لل") || self.b.weekday.at(&self.toks, n, false).is_some() {
+            return None;
+        }
+        let first = |w: &str| {
+            let ordinal = || list.ordinal.get(w).or_else(|| list.ordinal.get(w.strip_suffix('ه')?)).copied().filter(|v| *v < 10.0);
+            let one = list.value.get(w) == Some(&1.0);
+            if one || FIRST_OF_TENS.contains(&w) { Some((1.0, one)) } else { ordinal().map(|v| (v, false)) }
+        };
+        let (one, each) = arabic_prefixes(word).into_iter().filter(|(p, _)| p.ends_with("ال") || p.ends_with("لل")).find_map(|(_, w)| first(&w))?;
+        let (at, ten, the) = self.ten_behind(n)?;
+        (!each || the || !self.is_price_for_each(n, at, facts)).then_some((at, one + ten))
+    }
+
+    /// خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not before a
+    /// thousand, and not over the end of a sentence.
+    fn is_price_for_each(&self, n: usize, at: usize, facts: &[Fact]) -> bool {
+        if !(self.near(at + 1) && (self.b.currency.at(&self.toks, at + 1, false).is_some() || self.word(at + 1).starts_with("لل"))) {
+            return false;
+        }
+        let from = self.toks[n].start as i64;
+        let Some(price) = facts.iter().filter(|f| f.kind == "amount" && f.end <= from).filter_map(|f| self.token_at(f.end - 1)).max() else { return false };
+        let per = |k: usize| facts.iter().any(|f| f.kind == "per" && f.start <= self.toks[k].start as i64 && f.end >= self.toks[k].end as i64);
+        let noun = |k: usize, front: &[&str]| front.iter().any(|p| self.word(k).strip_prefix(p).is_some_and(|w| !self.b.date_word.contains(w)));
+        if (price + 1..=n).any(|k| self.ends_a_sentence(k)) {
+            return false;
+        }
+        match n - price - 1 {
+            0 => true,
+            1 if noun(n - 1, &["لل", "بال"]) => true,
+            2 if matches!(self.word(n - 2), "في" | "على" | "عن") && noun(n - 1, &["ال"]) => true,
+            _ => (price + 1..n).all(per),
+        }
+    }
+
     /// 300,000 and 2,300,000 are whole lakhs, 350,000 and 125,000 are none. In Urdu.
     fn is_whole_of_its_scale(&self, v: f64) -> bool {
         [1e9, 1e7, 1e5, 1e3, 1e2].into_iter().find(|s| v >= *s).is_some_and(|s| py_mod(v, s) == 0.0)

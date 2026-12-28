@@ -1428,7 +1428,7 @@ final class Reader
                 continue;
             }
             $last = $out === [] ? null : $out[count($out) - 1];
-            $got = $this->skipPhrase($i) ?? $this->perWord($i, $last) ?? $this->perAfterAmount($i, $last) ?? $this->clockWords($i, $last)
+            $got = $this->skipPhrase($i) ?? $this->perWord($i, $last) ?? $this->perAfterAmount($i, $last, $out) ?? $this->clockWords($i, $last)
                 ?? $this->namedDay($i) ?? $this->dualWord($i) ?? $this->numberFact($i, $last, $out) ?? $this->wrongGroups($i)
                 ?? $this->lostPercent($i) ?? $this->noWord($i);
             if ($got === null) {
@@ -1487,6 +1487,8 @@ final class Reader
         $this->lostAnd($facts);
         $this->oneBreath($facts);
         $facts = $this->perhapsAnother($facts);
+        $this->theDayOrTheOne($facts);
+        $this->aPriceBesideADay($facts);
         foreach ([...$this->brokenWords(), ...$this->perhapsTwo()] as [$start, $end]) {
             foreach ([...$facts, ...$weak] as $f) { // "3hirtwo thousand": the thousand too
                 $f->odd = $f->odd || (($f->start < $end || ($f->bare && $f->start <= $end + 1)) && $f->end > $start);
@@ -1942,47 +1944,72 @@ final class Reader
 
         $noPrice = $delay && ! $behindPrice && ! $money($i + $hit[1]);
 
-        return [new Fact('per', $noPrice ? 'delay' : $hit[0], weak: $noPrice, late: $delay || $behindWale), $i + $hit[1]];
+        // المجموع 500 ريال وفي اليوم 50 ريال: the "and" begins a new part, so the price before it is not the one for the day. نوصل 5 في اليوم 50 ريال: the
+        // five are counted, and no price
+        $isPrice = $behindPrice && ($price->kind === 'amount' || ($price->kind === 'number' && (Text::number($price->value) ?? 0) >= 1000));
+        $within = (! $isPrice || $this->word($i) === 'وفي') && $this->lang === 'ar' && in_array($this->word($i), ['في', 'وفي'], true) && $this->word($i + 1) === 'اليوم';
+
+        return [new Fact('per', $noPrice ? 'delay' : $hit[0], weak: $noPrice, late: $delay || $behindWale, odd: $within), $i + $hit[1]];
     }
 
     /**
-     * دن کے پانچ ہزار روپے, ہفتے کے صرف دس ہزار روپے: the price for each day stands right behind it, or behind one more word.
+     * دن کے پانچ ہزار روپے, ہفتے کے صرف دس ہزار روپے: the price for each day stands right behind it, or behind one more word. في اليوم خمسة آلاف ريال and
+     * في اليوم الواحد خمسة آلاف ريال: right behind it. That may be the price for what is done within the day too, نوصل في اليوم 50 ريال, so it asks where no
+     * price stands before it.
      *
      * @return array{0: mixed, 1: int}|null
      */
     private function perBeforeMoney(int $i): ?array
     {
-        $hit = $this->at('per_before_money', $i);
-        if ($hit === null) {
-            return null;
-        }
-        $next = $i + $hit[1];
         $money = function (int $k): bool {
             $n = $this->number($k);
 
             return $n !== null && $this->at('currency', $n['next']) !== null;
         };
+        if ($this->lang === 'ar' && in_array($this->word($i), ['في', 'وفي'], true) && $this->word($i + 1) === 'اليوم') {
+            $next = $this->word($i + 2) === 'الواحد' ? $i + 3 : $i + 2;
+
+            return array_all(range($i + 1, $next), $this->joined(...)) && $money($next) ? ['day', $next - $i] : null;
+        }
+        $hit = $this->at('per_before_money', $i);
+        if ($hit === null) {
+            return null;
+        }
+        $next = $i + $hit[1];
 
         return $money($next) || ($this->look($next) === null && $money($next + 1)) ? $hit : null;
     }
 
     /**
-     * ألفين ريال في الشهر, بیس ہزار روپے مہینہ: only right after an amount, and not before "next", "in" or a number.
+     * ألفين ريال في الشهر, بیس ہزار روپے مہینہ: only right after an amount, and not before "next", "in" or a number. 5000 لليوم 25 is for the 25th, or a price
+     * a day: it asks.
      *
+     * @param  list<Fact>  $facts
      * @return Got
      */
-    private function perAfterAmount(int $i, ?Fact $last): ?array
+    private function perAfterAmount(int $i, ?Fact $last, array $facts): ?array
     {
         if ($last === null || ! in_array($last->kind, self::PRICES, true) || $this->toks[$i]->start - $last->end > 2 || ! $this->joined($i)) {
             return null;
         }
-        $hit = $this->at('per_after_amount', $i);
+        // پانچ ہزار روپے روز, روز کے, روز کا: a price for each day. پیر کے روز, on Monday, does not stand right behind a price;
+        // روز بروز is "day by day", روز مرہ "everyday", روز اول "the first day" and روز جمعہ "on Friday". Without a coin 10 روز are ten days, and
+        // 5000 روز may be both: it asks
+        $coin = $last->kind !== 'number';
+        $daily = str_starts_with($this->lang, 'ur') && in_array($this->word($i), ['روز', 'roz'], true)
+            && ! in_array($this->word($i + 1), ['بروز', 'مره', 'اول', 'baroz', 'marra', 'awwal', 'awal'], true)
+            && $this->at('weekday', $i + 1) === null && ($coin || (Text::number($last->value) ?? 0) >= 1000);
+        $hit = $daily ? ['day', 1] : $this->at('per_after_amount', $i);
         $next = $i + ($hit[1] ?? 0);
-        if ($hit === null || $this->b->has('per_not_before', $this->word($next)) || $this->number($next) !== null) {
+        $not = $this->b->has('per_not_before', $this->word($next)) && ! ($daily && in_array($this->word($next), ['كي', 'كا', 'ke', 'ka', 'kay'], true));
+        if ($hit === null || $not) {
             return null;
         }
+        if ($this->number($next) !== null) {
+            return $this->word($i) === 'لليوم' && $this->isDayOfMonth($next, $facts) ? [new Fact('per', $hit[0], maybe: true, odd: true), $next] : null;
+        }
 
-        return [new Fact('per', $hit[0], maybe: true), $next];
+        return [new Fact('per', $hit[0], maybe: true, odd: $daily && ! $coin), $next];
     }
 
     /** @return Got */
@@ -3190,7 +3217,7 @@ final class Reader
     {
         $t = $this->toks[$i];
         $digits = Text::startsWithDigit($t->word);
-        $special = ($digits ? $this->digitDate($i) : null) ?? $this->spelledCode($i) ?? $this->arabicDay($i);
+        $special = ($digits ? $this->digitDate($i) : null) ?? $this->spelledCode($i) ?? $this->arabicDay($i) ?? $this->arabicDayInWords($i, $facts);
         if ($special !== null) {
             return $special;
         }
@@ -3321,11 +3348,14 @@ final class Reader
             $k++;
         }
         $unit = isset($this->toks[$k]) && Text::strip($this->toks[$k]->gap) !== '/' ? $this->durationAt($k) : null;
-        if ($unit !== null) {
+        // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25, ألف يوم 25 and مدة العقد 1000 يوم 20 may be both, and
+        // 5000 يوم واحد is for one day, so they ask
+        $which = $unit !== null && $this->saysWhichDay($k, $facts);
+        if ($unit !== null && (! $which || $value < 1000 || ($bare && $single) || $this->isOneAlone($k + 1) || $this->mayCountDays($i, $k, $facts))) {
             $half = $this->partAnd($k + $unit[1]); // ساعة ونص
 
             return [
-                new Fact('duration', Text::tidy($value + ($half ?? 0)), $unit[0], also: $also, soft: $half === null && ($value == 1 || $couple)),
+                new Fact('duration', Text::tidy($value + ($half ?? 0)), $unit[0], also: $also, soft: $half === null && ($value == 1 || $couple), odd: $which),
                 $k + $unit[1] + ($half === null ? 0 : 1),
             ];
         }
@@ -3442,7 +3472,7 @@ final class Reader
      */
     private function arabicDay(int $i): ?array
     {
-        if ($this->lang !== 'ar' || ! in_array($this->word($i), ['تاريخ', 'يوم'], true) || $this->word($i + 1) === 'واحد' || $this->at('weekday', $i + 1) !== null) {
+        if ($this->lang !== 'ar' || ! in_array($this->word($i), ['تاريخ', 'يوم'], true) || $this->isOneAlone($i + 1) || $this->at('weekday', $i + 1) !== null) {
             return null;
         }
         if ($this->look($i + 1)[2] ?? false) {
@@ -3454,7 +3484,8 @@ final class Reader
         }
         $next = $n['next'];
         $month = $this->monthBehind($next);
-        if ($month === null && ($this->toks[$next]->gap ?? '') === ' ') { // يوم خمسة ثلاثة: the 5th of March
+        // يوم خمسة ثلاثة: the 5th of March. يوم 25 الاثنين is Monday the 25th, and not February
+        if ($month === null && ($this->toks[$next]->gap ?? '') === ' ' && $this->at('weekday', $next) === null) {
             $m = $this->number($next);
             $month = $m !== null && self::isHour($m['value']) && ! $this->unitAt($m['next']) && ! $this->thingAfter($m['next'] - 1) ? [Text::str($m['value']), $m['next']] : null;
         }
@@ -3463,6 +3494,29 @@ final class Reader
         }
 
         return [new Fact('date', Text::str($n['value'])), in_array($this->word($next), self::ORDINAL, true) ? $next + 1 : $next];
+    }
+
+    /**
+     * يوم الخامس والعشرين, يوم الواحد والعشرين, يوم الخامس عشر: the day of the month in words that count it. يوم الثاني may be the next day too, so one to ten
+     * asks. With its month behind it is read with the month.
+     *
+     * @param  list<Fact>  $facts
+     * @return Got
+     */
+    private function arabicDayInWords(int $i, array $facts): ?array
+    {
+        $at = $i + 1;
+        if ($this->lang !== 'ar' || $this->word($i) !== 'يوم' || ! $this->joined($at) || $this->at('weekday', $at) !== null || ! str_starts_with($this->word($at), 'ال')) {
+            return null;
+        }
+        $both = $this->oneAndTen($at, $facts);
+        [$day, $next] = $both !== null ? [$both[1], $both[0] + 1] : $this->ordinal($at) ?? [0, $at];
+        $counted = $this->joined($next) && ($this->unitAt($next) || $this->isSize($next));
+        if (! self::isDay($day) || $counted || $this->monthBehind($next) !== null || $this->at('of_month', $next) !== null) {
+            return null;
+        }
+
+        return [new Fact('date', Text::str($day), odd: $day <= 10), $next];
     }
 
     /**
@@ -3836,6 +3890,6 @@ final class Reader
             }
         }
 
-        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include, $but);
+        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include, $but, $this->wordsBeforeADay($every));
     }
 }
