@@ -81,8 +81,8 @@ pub fn later(line: &Line, rev: u32, state: State) -> Line {
 
 /// What the first look answers: the act, and for each fact its topic. Everything else is as in most lines.
 pub fn answer(act: &str, facts: &[(&str, &str)]) -> Value {
-    let facts: Vec<Value> = facts.iter().map(|(f, topic)| json!({"f": f, "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []})).collect();
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    let facts: Vec<Value> = facts.iter().map(|(f, topic)| json!({"f": f, "topic": topic, "is": "total", "use": "now", "stance": "fixed", "covers": []})).collect();
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false})
 }
 
 pub fn state(checks: &mut Checks, call: &Value, at_ms: u64) -> Vec<Out> {

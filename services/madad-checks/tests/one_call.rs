@@ -719,6 +719,49 @@ fn an_answer_that_does_not_fit_its_question_says_nothing() {
     }
 }
 
+/// The first look writes only what it has to say: a fact without `use` has that of its line, and a list that is missing is empty. The long form of
+/// 27 December, with every word, means the same.
+#[test]
+fn an_answer_may_leave_out_what_goes_without_saying() {
+    for (whole, own, is_told) in [("now", None, true), ("past", None, false), ("other_person", None, false), ("now", Some("past"), false), ("past", Some("now"), true)] {
+        let mut fact = json!({"f": "f1", "topic": "t-website", "is": "total", "stance": "fixed"});
+        if let Some(own) = own {
+            fact["use"] = json!(own);
+        }
+        let short = json!({"act": "offer", "use": whole, "facts": [fact], "open": []});
+        let mut long = short.clone();
+        for (field, value) in [("includes", json!([])), ("yes_to", json!([])), ("new_topics", json!([])), ("asks_me", json!(false)), ("answer_from", json!("none"))] {
+            long[field] = value;
+        }
+        for (field, value) in [("use", json!(own.unwrap_or(whole))), ("better", json!("unknown")), ("covers", json!([]))] {
+            long["facts"][0][field] = value;
+        }
+        let told = [short, long].map(|look| {
+            let mut checks = open_call();
+            let out = say(&mut checks, &line("them-1", 0, "The website for 4,000 riyals."), look);
+            assert_eq!((checks.counts().lies, checks.counts().answers), (0, 1), "{whole} {own:?}");
+            out
+        });
+        assert_eq!(told[0], told[1], "{whole} {own:?}");
+        assert_eq!(told[0].iter().any(|out| out.get("card").is_some()), is_told, "{whole} {own:?}");
+    }
+}
+
+/// "Can you do the logo too?" holds no number and nothing that the file knows. Without a look at it the price behind it would belong to nothing, and nobody
+/// would see that it is another one later.
+#[test]
+fn a_thing_that_comes_up_in_a_question_has_its_price_from_the_next_line() {
+    let mut checks = open_call();
+    let mut look = answer("question", &[]);
+    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": "logo"}}]);
+    assert!(say(&mut checks, &line("them-1", 0, "Can you do the logo for us too?"), look).is_empty());
+    let out = say(&mut checks, &line("them-2", 2_000, "I can pay 800 riyals for it."), answer("offer", &[("f1", "c-1")]));
+    assert_eq!((out.len(), &out[0]["said"]["topic"]["names"]["en"]), (1, &json!("logo")), "{out:?}");
+    checks.line(&line("me-1", 4_000, "Fine, thank you."));
+    let out = say(&mut checks, &line("them-3", 60_000, "So the logo for 600 riyals."), answer("offer", &[("f1", "c-1")]));
+    assert!(out.iter().any(|out| out["card"]["item"]["check"] == 2), "another price for the same thing in this call: {out:?}, quiet {:?}", checks.counts().quiet);
+}
+
 /// The name of a new topic was only pointed at by a model, so it must stand in the line, in words that nobody doubts.
 #[test]
 fn a_new_topic_of_this_call() {

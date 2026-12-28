@@ -88,7 +88,7 @@ impl Table {
 }
 
 fn nothing() -> Value {
-    json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false})
 }
 
 /// A card as it stands in the table.

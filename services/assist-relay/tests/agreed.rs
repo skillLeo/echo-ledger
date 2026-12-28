@@ -92,8 +92,8 @@ async fn model(body: String) -> Response {
     } else {
         "t-website"
     };
-    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}],
-                      "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "covers": []}],
+                      "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false});
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     pieces::answer(&json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
                            "stop_reason": "end_turn", "usage": usage}))

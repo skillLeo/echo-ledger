@@ -387,8 +387,8 @@ pub fn price(n: u32, riyals: u32, state: &str, rev: u32) -> Value {
 }
 
 pub fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
-           "asks_me": false, "answer_from": "none"})
+    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
+           "asks_me": false})
 }
 
 /// The line comes, and both ears agree on it.

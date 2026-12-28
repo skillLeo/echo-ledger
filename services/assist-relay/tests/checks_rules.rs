@@ -85,8 +85,8 @@ fn knows(call: &Value) -> Value {
     let text = call["line"]["text"].as_str().expect("a text");
     let (_, act, topic) = KNOWS.into_iter().find(|(line, ..)| *line == text).unwrap_or_else(|| panic!("nobody thought of this line: {text}"));
     let facts = call["line"]["facts"].as_array().into_iter().flatten();
-    let facts: Vec<Value> = facts.map(|fact| json!({"f": fact["f"], "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []})).collect();
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": act == "question", "answer_from": "none"})
+    let facts: Vec<Value> = facts.map(|fact| json!({"f": fact["f"], "topic": topic, "is": "total", "use": "now", "stance": "fixed", "covers": []})).collect();
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": act == "question"})
 }
 
 async fn world(file: &Value) -> World {

@@ -118,9 +118,9 @@ const CONTEXTS: [&str; 8] = ["price", "price_app", "hosting", "in_call_price", "
 fn knows(asked: &Value) -> Value {
     let text = asked["line"]["text"].as_str().expect("a text");
     let heard = CONTEXTS.into_iter().filter_map(scene).flat_map(|scene| scene.heard).find(|heard| heard.text == text).expect("a line of a scene");
-    let fact = |_: &(&str, Value)| json!({"f": "f1", "topic": heard.topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": heard.covers});
+    let fact = |_: &(&str, Value)| json!({"f": "f1", "topic": heard.topic, "is": "total", "use": "now", "stance": "fixed", "covers": heard.covers});
     let facts: Vec<Value> = heard.fact.iter().map(fact).collect();
-    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false})
 }
 
 fn line(n: usize, heard: &Heard) -> Value {
