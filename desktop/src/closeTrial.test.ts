@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a plain Node script without types
-import { LONGEST_MS, STATES, WAYS, plan, problems, times, wrongLength } from "../scripts/close-trial-rules.mjs";
+import { LONGEST_MS, STATES, WAYS, plan, problems, ranUntilTheEnd, times, wrongLength } from "../scripts/close-trial-rules.mjs";
 
 const root = resolve(__dirname, "../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
@@ -124,6 +124,23 @@ describe("the length of a recording", () => {
     expect(wrongLength(10_883, 8000, 11_000)).toBeNull();
     expect(wrongLength(13_600, 8000, 11_000)).toMatch(/8000 to 11000 ms/);
     expect(wrongLength(5400, 8000, 11_000)).toMatch(/5400 ms long/);
+  });
+});
+
+describe("a recording that the setup ends", () => {
+  // As on Windows 11 on Arm: the person said OK 3.1 s after the setup was started, and the app was gone after 4.7 s.
+  const slow = { ...seen, begun: 100_000, asked: 103_100, free: 106_000, ended: 113_000 };
+
+  it("has to be there until the setup asked, not only until it was started", () => {
+    const { ran, until } = ranUntilTheEnd(92_000, slow, 104_700);
+    expect({ ran, until }).toEqual({ ran: 11_100, until: 12_700 });
+    expect(wrongLength(11_400, ran, until)).toBeNull();
+    expect(wrongLength(5600, ran, until)).toMatch(/5600 ms long/);
+    expect(wrongLength(8400, ran, until)).toMatch(/8400 ms long/);
+  });
+
+  it("counts from the start of the setup when nobody saw it ask", () => {
+    expect(ranUntilTheEnd(92_000, { ...slow, asked: null }, 104_700)).toEqual({ ran: 8000, until: 12_700 });
   });
 });
 

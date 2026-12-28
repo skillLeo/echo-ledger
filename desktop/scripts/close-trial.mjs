@@ -26,7 +26,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { LONGEST_MS, STATES, WAYS, plan, problems, times, wrongLength } from "./close-trial-rules.mjs";
+import { LONGEST_MS, STATES, WAYS, plan, problems, ranUntilTheEnd, times, wrongLength } from "./close-trial-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { rounds: "40", first: "0", sound: "true", by: "mixed", "never-ends": "false" };
@@ -247,7 +247,7 @@ async function round(number) {
     recordings: mine.map((r) => r.id), setup: setupSaw,
   };
   // Still running when the end began, it went on until the app stopped it. One that was just stopped by hand did not.
-  if (state !== "just ended" && app.goneAt !== null) runs.until = app.goneAt - runs.at;
+  if (state !== "just ended" && app.goneAt !== null) Object.assign(runs, setupSaw ? ranUntilTheEnd(runs.at, setupSaw, app.goneAt) : { until: app.goneAt - runs.at });
   facts.rounds.push(row);
   recordings.push(...mine.map((r) => ({ ...r, number, state })));
   say(`${number} ${state}, by ${by}: exit ${row.exit} after ${row.ms} ms, the recording ${row.kept ? "kept before the end" : "left for the next start"}${row.panicked ? ", PANICKED" : ""}`

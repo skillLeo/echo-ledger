@@ -47,6 +47,15 @@ export function wrongLength(fileMs, ran, until = ran) {
   return `ran for ${until === ran ? ran : `${ran} to ${until}`} ms and is ${fileMs} ms long.`;
 }
 
+/**
+ * How long a recording ran that the end stopped, from `at`, when it began: at least until the setup asked, when somebody saw
+ * that, else until the setup was begun; at the most until the app was gone.
+ */
+export function ranUntilTheEnd(at, seen, goneAt) {
+  const { asked } = times(seen, goneAt, null);
+  return { ran: seen.begun + (asked ?? 0) - at, until: goneAt - at };
+}
+
 /** What is wrong with one end; nothing when it went well. `setup`: what the watcher of the setup saw (setup-watch-windows.ps1). */
 export function problems(row) {
   const found = [];
