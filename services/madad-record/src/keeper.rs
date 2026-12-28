@@ -172,7 +172,7 @@ struct Entry {
     /// How good the settled translation is.
     trust: translate::Trust,
     /// The finished translation that the readers have.
-    read: Option<translate::Read>,
+    read: Option<Box<translate::Read>>,
     /// While something of the line is open.
     work: Option<Box<Work>>,
 }

@@ -2,7 +2,9 @@
 //! settled, whoever wrote it. It is asked for once more when something is missing, and what still does not fit is marked
 //! (contract, section 4.2).
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::VecDeque;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use madad_core::names::NameList;
@@ -477,15 +479,28 @@ impl Entry {
     }
 }
 
-/// A finished translation as somebody read it.
+/// A finished translation as somebody read it. Each line of a call keeps one, so it holds no text twice.
 pub(super) struct Read {
-    /// The words of the line that it is made from, without an open question.
-    words: String,
-    /// The translation, without an open question and as it stood there.
-    plain: String,
+    /// Which words of the line it is made from, without an open question: only whether they are the same ones is asked.
+    words: u64,
     text: String,
+    /// The same without its open question, when there was one.
+    plain: Option<String>,
     /// What stood there before it, if that said something else.
     was: Option<String>,
+}
+
+impl Read {
+    fn plain(&self) -> &str {
+        self.plain.as_deref().unwrap_or(&self.text)
+    }
+}
+
+/// A number for these words, the same one each time.
+fn mark_of(words: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    words.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Keeper {
@@ -582,25 +597,25 @@ impl Keeper {
         let words = Entry::plain_line(line, &entry.asked).shown.text;
         let lang = self.lang_of(line);
         let Some(now) = line.translation.as_mut() else { return };
-        let before = entry.read.as_ref();
+        let before = entry.read.as_deref();
         now.was = before.and_then(|before| before.was.clone());
         if now.state != TranslationState::Settled || now.text.is_empty() {
             return;
         }
-        let plain = entry.plain.as_ref().unwrap_or(&now.text);
-        if before.is_some_and(|before| before.plain == *plain) {
+        let plain = entry.plain.as_deref().unwrap_or(&now.text);
+        if before.is_some_and(|before| before.plain() == plain) {
             // The words may be others now, or a question stands in it: that is no change of the translator.
             return;
         }
-        if let Some(before) = before.filter(|before| before.words == words) {
+        if let Some(before) = before.filter(|before| before.words == mark_of(&words)) {
             let said = madad_translate::Said { text: &words, lang: &lang };
-            if madad_translate::changed(said, &before.plain, plain, &now.lang, &self.names).is_some() {
+            if madad_translate::changed(said, before.plain(), plain, &now.lang, &self.names).is_some() {
                 now.was = Some(before.text.clone());
             }
         }
         now.was.take_if(|was| *was == now.text);
-        let read = Read { words, plain: plain.clone(), text: now.text.clone(), was: now.was.clone() };
-        self.lines[i].read = Some(read);
+        let read = Read { words: mark_of(&words), text: now.text.clone(), plain: (plain != now.text).then(|| plain.to_string()), was: now.was.clone() };
+        self.lines[i].read = Some(Box::new(read));
     }
 
     /// Writes the translation into the record of a line: where each fact stands in it, both readings of an open question,
