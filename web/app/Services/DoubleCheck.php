@@ -225,7 +225,7 @@ final class DoubleCheck
                     continue;
                 }
                 $billedMs += $heard['billed_ms'];
-                if ($heard['text'] !== '' && ! self::agrees((string) $s['text'], $heard['text'])) {
+                if ($heard['text'] !== '' && ! self::agrees((string) $s['text'], RiyalWords::asMended($heard['text'], [$s]))) {
                     $checks[$i] = ['text' => (string) $s['text'], 'heard' => $heard['text']];
                 }
             }

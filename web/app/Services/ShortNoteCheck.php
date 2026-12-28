@@ -309,7 +309,8 @@ final class ShortNoteCheck
             $stats['words'] += count($mine);
             $disputedBefore = $stats['disputed'];
             $other = WordAlign::tokens($text);
-            $ops = WordAlign::align($mine, $other);
+            // Compared with its prices written like the mended ones of the first engine (RiyalWords); shown as it wrote them.
+            $ops = WordAlign::align($mine, WordAlign::tokens(RiyalWords::asMended($text, $segments)));
             if ($other === [] || WordAlign::agreement($ops) < self::MIN_AGREEMENT) {
                 $stats['unreliable'][] = $channel; // it heard something else, or nothing: no word is marked on its say-so
 
@@ -318,7 +319,7 @@ final class ShortNoteCheck
             // What the third engine heard at each of my words (only when it is asked).
             $third = [];
             if (isset($tieHeard[$channel])) {
-                $tieTokens = WordAlign::tokens($tieHeard[$channel]);
+                $tieTokens = WordAlign::tokens(RiyalWords::asMended($tieHeard[$channel], $segments));
                 foreach (WordAlign::align($mine, $tieTokens) as $o) {
                     if ($o['a'] !== null) {
                         $third[$o['a']] = $o['b'] === null ? '' : $tieTokens[$o['b']];

@@ -173,6 +173,28 @@ final class RiyalWords
     }
 
     /**
+     * What a second engine heard, with the prices that were mended in [$lines] written the same way, so that two engines which
+     * both wrote "7,500 reals" do not disagree. Only for comparing: what it wrote is shown as it is.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     */
+    public static function asMended(string $heard, array $lines): string
+    {
+        $coins = [];
+        foreach (array_merge(...array_map(self::mendedIn(...), array_values($lines))) as $m) {
+            if (preg_match(self::PRICE, $m['heard'], $price) === 1) {
+                $coins[mb_strtolower(str_replace(',', '', $price['number']))] = rtrim((string) preg_replace('/^.*[\s-]/su', '', $m['shown']), 's');
+            }
+        }
+
+        return $coins === [] ? $heard : (string) preg_replace_callback(self::PRICE, function (array $m) use ($coins): string {
+            $coin = $coins[mb_strtolower(str_replace(',', '', $m['number']))] ?? null;
+
+            return $coin === null ? $m[0] : $m['number'].($m['many'] !== '' ? $m['gap'].$coin.'s' : '-'.$coin);
+        }, $heard);
+    }
+
+    /**
      * Riyal or rial, or null when nothing may be changed.
      *
      * @param  list<array<string, mixed>>  $lines

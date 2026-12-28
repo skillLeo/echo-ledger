@@ -10,9 +10,11 @@ use App\Filament\Support\HintLine;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Transcript;
+use App\Services\DoubleCheck;
 use App\Services\EngineComparison;
 use App\Services\RiyalWords;
 use App\Services\SettingsRepository;
+use App\Services\ShortNoteCheck;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptStore;
 use App\Services\Views\TranscriptViews;
@@ -152,6 +154,22 @@ it('writes riyals for a person called Al Omani', function (string $name): void {
 it('changes nothing when Oman stands beside Saudi Arabia or Qatar: one rial is worth about ten riyals', function (): void {
     expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'From Muscat to Riyadh.'])))->toBe('It is 400 reals.')
         ->and(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'In Doha.'], ['name' => 'Muscat Trading'])))->toBe('It is 400 reals.');
+});
+
+it('is no disagreement with a second engine that wrote the same, or riyals', function (string $second): void {
+    $transcript = finishedRiyalCall('It is 7,500 reals.');
+    $marked = ShortNoteCheck::mark($transcript->segments, [1 => $second], SttProviderKey::Groq);
+
+    expect($marked['stats']['disputed'])->toBe(0)->and($marked['segments'][0])->not->toHaveKey('check')->not->toHaveKey('uncertain')
+        // The check of single lines counts "7500" and "7,500" as two, with or without riyals.
+        ->and(DoubleCheck::agrees($transcript->segments[0]['text'], RiyalWords::asMended(str_replace('7500', '7,500', $second), $transcript->segments)))->toBeTrue();
+})->with(['It is 7,500 reals.', 'It is 7500 reels.', 'It is 7,500 riyals.']);
+
+it('still shows a second engine that heard another price, in its own words', function (): void {
+    $marked = ShortNoteCheck::mark(finishedRiyalCall('Yes, it is 7,500 reals for the car.')->segments, [1 => 'Yes, it was 7,500 reals for the car.'], SttProviderKey::Groq);
+
+    expect($marked['segments'][0]['check']['text'])->toContain('was')->toContain('reals')->not->toContain('riyals')
+        ->and(ShortNoteCheck::mark(finishedRiyalCall('It is 7,500 reals.')->segments, [1 => 'It is 7,500 dollars.'], SttProviderKey::Groq)['stats']['disputed'])->toBe(1);
 });
 
 it('keeps the whole number that stood before the word', function (): void {
