@@ -5496,7 +5496,7 @@ pub(crate) mod press_tests {
         in_order("fn begins_beside(", &["!state.capture.is_recording()", ".being_stopped().is_some();", "recording_over(app, PillAfter::Stay);"]);
         in_order("pub async fn start_call_recording_with(", &["begins_beside(app);", "gate::before_start(", "state.capture.start("]);
         in_order("fn start_microphone_or_sound(", &["begins_beside(app);", "state.capture.start("]);
-        // Live Assist: End and the undo of a start by name; one that failed as its recording was gone discards nothing.
+        // Live Assist: End by name (the undo of a start: `assist::live`).
         let live = include_str!("assist/live.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
         let of = |start: &str| {
             let from = &live[live.find(start).unwrap_or_else(|| panic!("{start}"))..];
@@ -5504,11 +5504,6 @@ pub(crate) mod press_tests {
         };
         let end = of("pub async fn end(app: &AppHandle)");
         assert!(end.find("crate::actions::press(&state, crate::pending::Press::Stop, Some(started));").unwrap() < end.find("finish_end(app, taken).await").unwrap(), "{end}");
-        assert!(of("async fn undo(").contains("Some(_) => discard_started(app, attempt).await"));
-        assert!(of("async fn undo_what_runs(").contains("match undo_for(attempt, running.as_deref()) {"));
-        for gone in ["if matches!(asked, Asked::Stopped) { undo(app, &attempt).await } else { undo_what_runs(app, &attempt).await }", "if stopped { undo(app, &attempt).await } else { undo_what_runs(app, &attempt).await }"] {
-            assert_eq!(live.matches(gone).count(), 1, "{gone}");
-        }
         assert!(!body("pub async fn toggle_recording(").contains("state.capture."));
         in_order("pub(crate) fn press(", &["state.capture.info()", "state.session_link.lock()", "link.start(runs);", "discards(meant,", "link.pressed(press, one);"]);
         let menu = include_str!("native_menu.rs");

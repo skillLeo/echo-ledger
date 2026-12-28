@@ -890,7 +890,8 @@ impl SessionLink {
         failed
     }
 
-    fn by_quit_alone(&self, client_ref: &str) -> bool {
+    /// Only a quit stopped `client_ref`, or is stopping it; nobody else asked for that.
+    pub fn by_quit_alone(&self, client_ref: &str) -> bool {
         self.asked.get(client_ref).is_some_and(|asked| asked.by_quit && !asked.by_others)
     }
 
