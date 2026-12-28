@@ -34,21 +34,21 @@ beforeEach(function () {
 });
 
 /** A counted call as the numbers see it, with the minutes after it was made. */
-function numbersRow(array $w, array $minutes = [], string $made = '2027-01-05 10:00:00'): void
+function pageNumbersRow(array $w, array $minutes = [], string $made = '2027-01-05 10:00:00'): void
 {
     $at = Carbon::parse($made, 'UTC');
     DB::table('madad_pages_made')->insert(['workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id, 'capture_session_id' => (string) Str::ulid(), 'made_at' => $at,
         ...array_map(fn (int $after) => $at->copy()->addMinutes($after), $minutes)]);
 }
 
-function numbersPaid(array $w, string $useCase, float $usd, ?string $call = null, string $at = '2027-01-05 10:00:00'): void
+function pageNumbersPaid(array $w, string $useCase, float $usd, ?string $call = null, string $at = '2027-01-05 10:00:00'): void
 {
     UsageLedgerEntry::query()->withoutGlobalScopes()->forceCreate(['workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id, 'capture_session_id' => $call, 'provider' => 'anthropic', 'use_case' => $useCase, 'model' => 'claude-opus-5-5',
         'source' => 'server', 'report_id' => (string) Str::ulid(), 'billable' => false, 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => $usd, 'occurred_at' => $at]);
 }
 
 /** @return array<string, mixed> the row of [$day] */
-function numbersOn(string $day): array
+function pageNumbersOn(string $day): array
 {
     return array_find(app(PageNumbers::class)->days(), fn (array $row): bool => $row['day'] === $day) ?? [];
 }
@@ -78,7 +78,7 @@ it('counts a page from Next to the yes of the other person, each step once and w
     $first = $row();
     $w['client']->forceDelete();
     expect($row())->toEqual($first)
-        ->and(numbersOn('2027-01-05'))->toMatchArray(['pages' => 1, 'sent' => 1, 'opened' => 1, 'yes' => 1, 'changes' => 0, 'no' => 0, 'minutes' => 40]);
+        ->and(pageNumbersOn('2027-01-05'))->toMatchArray(['pages' => 1, 'sent' => 1, 'opened' => 1, 'yes' => 1, 'changes' => 0, 'no' => 0, 'minutes' => 40]);
 });
 
 it('never stops a press when it cannot count it', function () {
@@ -101,39 +101,39 @@ it('gives no page back that has gone to Next', function () {
 
 it('counts each step on its own day, the newest day first, and takes the middle of the times until the answer', function () {
     $w = readJobFile();
-    numbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'yes_at' => 25], '2027-01-04 10:00:00');
-    numbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'changes_at' => 65, 'yes_at' => 500], '2027-01-04 10:00:00');
-    numbersRow($w, ['sent_at' => 5, 'opened_at' => 1450, 'no_at' => 1505], '2027-01-04 10:00:00');
-    numbersRow($w, [], '2027-01-05 09:00:00');
-    numbersRow($w, [], '2026-12-01 09:00:00'); // too long ago
+    pageNumbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'yes_at' => 25], '2027-01-04 10:00:00');
+    pageNumbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'changes_at' => 65, 'yes_at' => 500], '2027-01-04 10:00:00');
+    pageNumbersRow($w, ['sent_at' => 5, 'opened_at' => 1450, 'no_at' => 1505], '2027-01-04 10:00:00');
+    pageNumbersRow($w, [], '2027-01-05 09:00:00');
+    pageNumbersRow($w, [], '2026-12-01 09:00:00'); // too long ago
 
     $days = app(PageNumbers::class)->days();
     expect($days)->toHaveCount(30)->and($days[0]['day'])->toBe('2027-01-05')->and($days[29]['day'])->toBe('2026-12-07')
         // 20 and 60 minutes: the one in the middle of two is their half.
-        ->and(numbersOn('2027-01-04'))->toMatchArray(['pages' => 3, 'sent' => 3, 'opened' => 2, 'yes' => 2, 'changes' => 1, 'no' => 0, 'minutes' => 40])
-        ->and(numbersOn('2027-01-05'))->toMatchArray(['pages' => 1, 'sent' => 0, 'opened' => 1, 'yes' => 0, 'no' => 1, 'minutes' => 1500])
+        ->and(pageNumbersOn('2027-01-04'))->toMatchArray(['pages' => 3, 'sent' => 3, 'opened' => 2, 'yes' => 2, 'changes' => 1, 'no' => 0, 'minutes' => 40])
+        ->and(pageNumbersOn('2027-01-05'))->toMatchArray(['pages' => 1, 'sent' => 0, 'opened' => 1, 'yes' => 0, 'no' => 1, 'minutes' => 1500])
         ->and(app(PageNumbers::class)->total())->toMatchArray(['pages' => 4, 'sent' => 3, 'opened' => 3, 'yes' => 2, 'changes' => 1, 'no' => 1, 'minutes' => 60]);
 });
 
 it('says what a page cost, and the reading of its call beside it', function () {
     $w = checkWorld([checkLine('l1')]);
     app(PagesAMonth::class)->take($w['session']->id, $w['user'], (int) $w['client']->workspace_id);
-    numbersRow($w);
+    pageNumbersRow($w);
     foreach (['client_page_write' => 0.07, 'client_page_check' => 0.11, 'client_page_voice' => 0.02] as $useCase => $usd) {
-        numbersPaid($w, $useCase, $usd, $w['session']->id);
+        pageNumbersPaid($w, $useCase, $usd, $w['session']->id);
     }
-    numbersPaid($w, 'client_call_facts', 0.14, $w['session']->id);
-    numbersPaid($w, 'client_call_facts', 5.0); // a call without a page
-    numbersPaid($w, 'client_ask', 5.0, $w['session']->id); // something else
-    $day = numbersOn('2027-01-05');
+    pageNumbersPaid($w, 'client_call_facts', 0.14, $w['session']->id);
+    pageNumbersPaid($w, 'client_call_facts', 5.0); // a call without a page
+    pageNumbersPaid($w, 'client_ask', 5.0, $w['session']->id); // something else
+    $day = pageNumbersOn('2027-01-05');
     expect(round($day['cents_a_page'], 4))->toBe(10.0)->and(round($day['reading_cents'], 4))->toBe(14.0)
-        ->and(numbersOn('2027-01-04')['cents_a_page'])->toBeNull();
+        ->and(pageNumbersOn('2027-01-04')['cents_a_page'])->toBeNull();
 });
 
 it('leaves our own test accounts out', function () {
     $w = readJobFile();
-    numbersRow($w, ['sent_at' => 1]);
-    numbersPaid($w, 'client_page_write', 0.5);
+    pageNumbersRow($w, ['sent_at' => 1]);
+    pageNumbersPaid($w, 'client_page_write', 0.5);
     Workspace::query()->whereKey($w['client']->workspace_id)->update(['is_test' => true]);
     expect(app(PageNumbers::class)->total())->toMatchArray(['pages' => 0, 'sent' => 0, 'cents_a_page' => null]);
 });
@@ -144,8 +144,8 @@ it('shows the days to the super admin only, with nothing of anybody', function (
     $w = checkWorld([checkLine('l1')]);
     checkNext($w)->assertStatus(303);
     $w['client']->forceFill(['name' => 'Marked Trading'])->save();
-    numbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'yes_at' => 130]);
-    numbersPaid($w, 'client_page_write', 0.182);
+    pageNumbersRow($w, ['sent_at' => 5, 'opened_at' => 10, 'yes_at' => 130]);
+    pageNumbersPaid($w, 'client_page_write', 0.182);
     Filament::setCurrentPanel('admin');
     $html = Livewire::actingAs(Fx::user(['is_super_admin' => true]))->test(PageNumbersPage::class)->assertOk()->assertSee('Tue 5 Jan')->assertSee('2 h 5 min')->assertSee('9.1 ¢')->html();
     foreach (['Marked Trading', 'James', 'Miller', 'Website', '5,000', $w['user']->name, $w['user']->email, $w['session']->id] as $word) {
