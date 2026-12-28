@@ -303,3 +303,43 @@ describe("what never gets out", () => {
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).toBe("{}");
   });
 });
+
+describe("Add this name", () => {
+  /** The call up to its first finished line, with this person. */
+  const until = CALL.findIndex(({ type }) => type === "line.settled") + 1;
+  const begins = (file_id?: string) => CALL.slice(0, until).map((one) => (one.type === "call.state" ? says(one.seq, { state: "live", file_id }) : one));
+  const next = (change: Partial<CallState>) => says(CALL[until - 1].seq + 1, change);
+  /** The offer of the newest line, reached with the keyboard: this page draws no letters that could be pressed. */
+  const adds = async (name: string) => {
+    fireEvent.click([...document.querySelectorAll<HTMLElement>(".mdg-name")].pop()!);
+    fireEvent.change(document.querySelector(".mdg-label input")!, { target: { value: name } });
+    await act(async () => void fireEvent.submit(document.querySelector(".mdg-card form")!));
+  };
+
+  it("goes to the list of the person the call is with now, and to nobody else's", async () => {
+    const add = vi.spyOn(api, "madadNameAdd").mockImplementation((_call, _file, name) => Promise.resolve(name));
+    render(page());
+    give(...begins("p_james"));
+    await adds("Zentrix");
+    expect(add.mock.calls).toEqual([[first.call, "p_james", "Zentrix"]]);
+    // Our user picks somebody else in the middle of the call: the next name is that person's.
+    act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
+    give(next({ state: "live", file_id: "p_sara" }));
+    await adds("Orbitalis");
+    expect(add.mock.calls[1]).toEqual([first.call, "p_sara", "Orbitalis"]);
+    add.mockRestore();
+  });
+
+  it("asks nothing of the server while nobody is picked, and is gone when the call is over", () => {
+    const add = vi.spyOn(api, "madadNameAdd");
+    render(page());
+    give(...begins());
+    fireEvent.click(document.querySelector(".mdg-name")!);
+    expect(document.querySelector(".mdg-card input")).toBeNull();
+    expect(text()).toContain(word("names.person", "en"));
+    give(next({ state: "after" }));
+    expect(document.querySelector(".mdg-name")).toBeNull();
+    expect(add).not.toHaveBeenCalled();
+    add.mockRestore();
+  });
+});

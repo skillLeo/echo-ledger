@@ -6,6 +6,7 @@
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=said (the answer of "What did I miss?") or 0 (without its button) &again=1 (the button that asks for a line again)
+//             &names=1|offline|nobody, with again=1 (a word can be added as a name; it cannot now; nobody was picked)
 //             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound|coming|ask, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
 //             &tools=1 (Languages and Look at screen open over their buttons) &langs=changing|failed|unsaid &look=pick|off|secret|answer
@@ -185,7 +186,8 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 
 /** window.madadTo(ms): the saved call goes on to that moment, in the same window. window.madadAsked: what was asked for again. */
 let newest = firstStory;
-const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), right: () => {}, now: () => newest?.at_ms ?? 0 };
+const ADDS = params.has("names") ? { to: params.get("names") === "nobody" ? null : "p_1", name: (name: string) => (params.get("names") === "offline" ? Promise.reject({ code: "offline" }) : Promise.resolve(name)) } : undefined;
+const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), right: () => {}, now: () => newest?.at_ms ?? 0, add: ADDS };
 
 /** The longest thing the core says when a call cannot start. */
 const REFUSED = {

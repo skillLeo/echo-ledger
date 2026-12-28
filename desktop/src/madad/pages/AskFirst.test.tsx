@@ -72,3 +72,21 @@ describe("what is asked before a call", () => {
     expect(on.onConfirm).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("what counts as a known name", () => {
+  const says = (lang: "en" | "ar" | "ur", more: object = {}) => {
+    const { container, unmount } = render(<Before {...props(handlers())} lang={lang} data={before(lang, "ready")} {...more} />);
+    const own = before(lang, "ready").them!.name;
+    const count = container.textContent!.replace(/[\u2066-\u2069\u200e\u200f\u061c]/g, "").split(word("before.names", lang, { name: own })).length - 1;
+    unmount();
+    return count;
+  };
+  it.each(["en", "ar", "ur"] as const)("is said in one sentence, with the name of the person whose list it is: %s", (lang) => {
+    expect(says(lang)).toBe(1);
+  });
+  it("is not said while nobody is picked, and not before a call that keeps nothing", () => {
+    expect(says("en", { keepsNothing: true })).toBe(0);
+    const { container } = render(<Before {...props({ ...handlers(), data: before("en", "nobody") })} />);
+    expect(container.textContent).not.toContain("fine dotted line");
+  });
+});
