@@ -307,6 +307,19 @@ fn what_was_measured_lives_as_long_as_the_streams_of_its_recording() {
     assert_eq!(known(&ears.start("rec", false)), None, "nothing stays when nobody uses it");
 }
 
+#[test]
+fn sound_that_is_not_handed_over_at_the_times_of_the_recording_is_looked_up_where_it_stands() {
+    let mut ears = Ears::default();
+    let recording = ears.start("rec", false);
+    let sounds = recording.sounds();
+    // One second of a voice, two of silence that nobody said, and the rest of the voice.
+    sounds.push(Channel::Mic, 0, tone(1_000, 0.3).into_iter().chain(vec![0; 32_000]).chain(tone(3_000, 0.3)));
+    assert_eq!(sounds.of(Channel::Mic, 1_500, 2_500), Some(Sound::Gaps));
+    sounds.places(Channel::Mic, |from, to| (from + 2_000, to + 2_000));
+    assert_eq!(sounds.of(Channel::Mic, 1_500, 2_500), Some(Sound::Normal));
+    assert_eq!(sounds.of(Channel::System, 1_500, 2_500), None, "the other side has its own");
+}
+
 // ---- the translation stays with its line ----------------------------------------------------------------------------
 
 #[test]
