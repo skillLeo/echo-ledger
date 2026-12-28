@@ -858,7 +858,7 @@ fn a_stop_beside_files_that_are_being_finished_ends_the_start_that_waits() {
         soon("the second one waits", || begun() > before && capture.is_opening());
         wait_ms(LIMIT.as_millis() as u64 * 6);
         assert!(!second.is_finished(), "the person reads the question");
-        capture.end_opening();
+        capture.stop_pressed();
         assert!(quick("the end of the start", || second.join().unwrap()).is_err());
     });
     // Somebody allows it afterwards.
@@ -868,6 +868,33 @@ fn a_stop_beside_files_that_are_being_finished_ends_the_start_that_waits() {
     let kept = files.finish().unwrap();
     assert!(kept.info.client_ref == first && kept.output.duration_ms > 0);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "the second one left nothing");
+}
+
+/// A call by hand takes the place of a note, and Stop is pressed before the call has come to its devices. What the call does itself
+/// with the note is no Stop.
+#[test]
+fn a_stop_counts_for_a_start_from_its_first_step_on() {
+    for stops in [false, true] {
+        let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+        let note = begin(&capture, computer, dir.path()).unwrap().client_ref;
+        let is_stopped = capture.is_stopped();
+        let files = capture.detach().unwrap();
+        assert!(!is_stopped());
+        if stops {
+            capture.stop_pressed();
+        }
+        // As `CaptureController::start` does it.
+        let in_time = capture.goes_on(None);
+        let goes_on = || in_time() && !is_stopped();
+        let call = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, || false, goes_on));
+        assert_eq!((call.is_err(), capture.is_recording()), (stops, !stops));
+        assert_eq!(files.finish().unwrap().info.client_ref, note);
+        if stops {
+            soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
+        } else {
+            capture.stop().unwrap().unwrap();
+        }
+    }
 }
 
 /// Everybody said yes, the computer asks its own question, and then somebody says no in the call window. Whoever allows it in the

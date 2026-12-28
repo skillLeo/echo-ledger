@@ -58,6 +58,11 @@ pub(super) const AHEAD_MS: u64 = 280;
 const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
 /// A jump before a listener answers, or so soon after that, may come from its opening (1 of 80 new devices had one).
 const OWN_BEGINNING: Duration = Duration::from_secs(1);
+/// A word of [`LASTS_MS`] fills a whole block of the recording for sure when the block is half as long. With longer ones the word
+/// may lie across two of them, and a healthy side would look broken: nothing is compared there. The usual block is 11 ms.
+const LONGEST_BLOCK_MS: u64 = LASTS_MS / 2;
+/// A Mac whose sound stops every second writes no more lines than this about its stops.
+const STOPS_SAID: u64 = 100;
 /// A side that came in pieces may do so again soon, or turn to nothing at all: a good listener stays until there was so much clear
 /// sound of theirs after the last ones. It is no time by the clock, because a quiet proves nothing.
 const STAYS_MS: u64 = 30_000;
@@ -186,6 +191,7 @@ impl Counts {
             stops: zero(),
             stop_ms: zero(),
             frames: zero(),
+            block: zero(),
             clear: zero(),
             row: zero(),
             lasting: zero(),
@@ -357,8 +363,8 @@ struct Listening {
     /// What both had counted when the comparing began; the listener's once it hears.
     ours: Counted,
     theirs: Option<Counted>,
-    /// Since when it hears what the recording does not.
-    heard_at: Option<Instant>,
+    /// Since when it hears what the recording does not, and how much the recording had brought by then.
+    heard_at: Option<(Instant, u64)>,
     /// How much sound, whole or in pieces, the recording and the listener had brought when the listener last brought some, and its
     /// stops by then.
     sound: Option<(u64, u64, u64)>,
@@ -432,6 +438,13 @@ impl Mending {
     pub fn look(&mut self, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
         if counted.stops != self.stops {
             self.stood_still(counted, now);
+        }
+        if counted.block_ms > LONGEST_BLOCK_MS {
+            // A stop is not forgotten: the watching begins when the blocks are shorter.
+            if !matches!(self.state, State::Whole) {
+                self.state = State::Watching { begins: now, from: None, always: true };
+            }
+            return None;
         }
         if counted.broken_to_ns != self.broken_to_ns {
             self.comes_in_pieces(counted, now);
@@ -595,11 +608,13 @@ impl Mending {
             listening.heard_at.get_or_insert((now, counted.brought_ms));
         }
         self.state = State::Listening(listening);
-        if let Some(at) = listening.heard_at {
+        if let Some((at, brought_ms)) = listening.heard_at {
             // Beside pieces it is the amount that proves it, and nothing has to be waited for.
             let is_behind = !is_broken || both.is_some_and(|(theirs, then)| counted.behind_ms(&listening.ours, &theirs, &then) >= AHEAD_MS);
             let sure_after = if self.is_new { SURE_OF_A_NEW_ONE } else if is_broken { Duration::ZERO } else { SURE_FOR };
-            if is_behind && since(at) >= sure_after {
+            // Only the recording's own sound tells that they are missing in it. Beside pieces the amount has that in it already.
+            let has_own = is_broken || counted.brought_ms.saturating_sub(brought_ms) >= WATCHED_MS;
+            if is_behind && has_own && since(at) >= sure_after {
                 if self.stop_ms == 0 {
                     self.by_itself.drain(..(self.by_itself.len() + 1).saturating_sub(AN_HOUR));
                     self.by_itself.push_back(now);
@@ -1104,6 +1119,30 @@ mod tests {
         assert_eq!(mending.listener(), None);
         (20..30).for_each(|tenth| assert_eq!(mending.look(of(tenth, 10), None, after(t0, tenth * 100)), None));
         assert!(mending.listener().is_some());
+    }
+
+    #[test]
+    fn long_blocks_in_pieces_use_up_no_listener_and_the_first_short_ones_have_one_at_once() {
+        // Pieces are judged by comparing too, and blocks this long cannot be compared: a listener would be asked for in vain.
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        let of = |tenth: u64, block_ms| Counted { first_ns: 1, brought_ms: tenth * 100, block_ms, broken_to_ns: tenth * 100_000_000, ..Counted::default() };
+        for tenth in 1..50 {
+            assert_eq!(mending.look(of(tenth, 85), None, after(t0, tenth * 100)), None);
+            assert!(matches!(mending.state, State::Whole) && mending.listener == 0 && mending.full_at.is_none(), "look {tenth}");
+        }
+        mending.look(of(50, 10), None, after(t0, 5_000));
+        assert_eq!(mending.listener(), Some(1));
+    }
+
+    #[test]
+    fn a_stop_before_long_blocks_has_its_listener_afterwards_also_when_none_is_in_store() {
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        while mending.has_one_more(t0) {}
+        let of = |tenth: u64, block_ms| Counted { stops: 1, first_ns: 1, brought_ms: tenth * 100, block_ms, ..Counted::default() };
+        (0..10).for_each(|tenth| assert_eq!(mending.look(of(tenth, 85), None, after(t0, tenth * 100)), None));
+        assert_eq!(mending.listener(), None);
+        (10..20).for_each(|tenth| assert_eq!(mending.look(of(tenth, 10), None, after(t0, tenth * 100)), None));
+        assert!(mending.listener().is_some() && !mending.has_one_more(after(t0, 2_000)), "a stop always has one");
     }
 
     #[test]

@@ -371,13 +371,15 @@ pub struct CaptureController {
     opened: std::sync::Condvar,
     /// Counts the stops and the pauses: what opens for a press before one of them is not wanted any more.
     ends: AtomicU64,
+    /// Counts the person's Stops alone: a call that takes the place of a note ends what the note opens, and goes on itself.
+    stops: AtomicU64,
     /// What recorded time is counted with.
     sleep_clock: Box<dyn SleepClock + Sync>,
 }
 
 impl Default for CaptureController {
     fn default() -> Self {
-        Self { active: Mutex::default(), opens: Mutex::default(), opened: std::sync::Condvar::new(), ends: AtomicU64::new(0), sleep_clock: Box::new(SystemClock) }
+        Self { active: Mutex::default(), opens: Mutex::default(), opened: std::sync::Condvar::new(), ends: AtomicU64::new(0), stops: AtomicU64::new(0), sleep_clock: Box::new(SystemClock) }
     }
 }
 
@@ -743,6 +745,20 @@ impl CaptureController {
     /// Ends a start or a resume that still opens the devices: what it opens is closed and records nothing.
     pub fn end_opening(&self) {
         self.ends.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The person pressed Stop: every start that has begun by now is over, also one that has not come to its devices yet
+    /// ([`CaptureController::is_stopped`]).
+    pub fn stop_pressed(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        self.end_opening();
+    }
+
+    /// Whether the person has pressed Stop since now. For a start from its first step on: it may wait long before it opens the devices,
+    /// for what the computer allows or for the end of a note.
+    pub fn is_stopped(&self) -> impl Fn() -> bool + '_ {
+        let stops = self.stops.load(Ordering::SeqCst);
+        move || self.stops.load(Ordering::SeqCst) != stops
     }
 
     /// Resumes a paused recording on fresh devices. The recorder is told first, so the new backend's first packet is

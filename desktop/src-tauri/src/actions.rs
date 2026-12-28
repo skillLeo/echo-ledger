@@ -390,6 +390,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         return Ok(false);
     }
     let state = app.state::<crate::AppState>();
+    let is_stopped = state.capture.is_stopped();
     // One recording at a time: a call during a voice note saves the note and carries on in its pill.
     let mut switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
         CallStart::AlreadyRecording => return Ok(false),
@@ -419,9 +420,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // While the computer asks the person, or the note is stopped, somebody can say no, or choose that the call is only read: from
     // then on not one moment of it is taken, however late the computer opens its sound.
     let is_taken_back = || !crate::said_yes::gate::still_agreed() || crate::read_only::app::is_on(app);
-    // The call can end, too: then its start ends as well.
+    // The call can end, too, and the person can press Stop: then its start ends as well.
     let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
-    let goes_on = || !is_taken_back() && opening.as_ref().is_none_or(OpensByItself::goes_on);
+    let goes_on = || !is_taken_back() && !is_stopped() && opening.as_ref().is_none_or(OpensByItself::goes_on);
     let mut note = None;
     let info = loop {
         // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
@@ -720,6 +721,7 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
         return Ok(());
     }
     let state = app.state::<crate::AppState>();
+    let is_stopped = state.capture.is_stopped();
     begins_beside(app);
     if !state.is_paired() {
         return Err(AppError::NotPaired);
@@ -739,7 +741,7 @@ pub(crate) fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, so
     // Another start was first while this one waited, or a call takes the place of this one: that one does all that belongs to the
     // beginning, once.
     let is_read = || crate::read_only::app::is_on(app);
-    let started = match state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read()) {
+    let started = match state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped()) {
         // The person chose meanwhile that the call is only read.
         Err(_) if is_read() => None,
         started => started?,
@@ -1232,10 +1234,10 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         return Ok(());
     }
     let pressed = press(&state, Press::Stop, None);
-    // The person's Stop also ends a start that still waits for the computer, beside files that are being finished too. Now, and not
-    // with the capture below: it could get through before that, and would record after the Stop.
+    // The person's Stop also ends a start that still waits, for the computer or for the end of a note, beside files that are being
+    // finished too. Now, and not with the capture below: it could get through before that, and would record after the Stop.
     if !from_auto {
-        state.capture.end_opening();
+        state.capture.stop_pressed();
     }
     if pressed == Pressed::Finishes {
         return Ok(());
@@ -4800,7 +4802,7 @@ mod pill_tests {
         assert!(taken < goes_on && goes_on < begins);
         assert!(call[begins..].contains("if !crate::said_yes::gate::still_agreed() {\n                    return Err(AppError::WaitsForYes);\n                }\n                return if crate::read_only::app::is_on(app) { Ok(false) } else { Err(e) };"));
         let note = body(code, "fn start_microphone_or_sound(");
-        assert!(note.contains("Some(BY_HAND_WAITS), &|| !is_read())") && note.contains("Err(_) if is_read() => None,"));
+        assert!(note.contains("Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped())") && note.contains("Err(_) if is_read() => None,"));
         // And what the start asks the computer before that has an end too.
         assert!(body(code, "fn checked_permissions(").contains("let Some(now) = state.permissions_in_time() else { return Ok(Vec::new()) };"));
         assert!(include_str!("lib.rs").contains("audio::in_time::allowed(permissions::read).map(|read| self.take_permissions(read))"));
@@ -4895,7 +4897,13 @@ mod pill_tests {
         assert!(opens < asks && asks < known && known < over, "never a moment in which the end of the call does not know whose recording it is");
         // Kept from before the note is stopped, over both beginnings, and asked by each of them.
         assert!(opens < start.find("let info = loop {").unwrap() && start.contains("client_id.clone(), waits, &goes_on)"));
-        assert!(start.contains("let goes_on = || !is_taken_back() && opening.as_ref().is_none_or(OpensByItself::goes_on);"));
+        assert!(start.contains("let goes_on = || !is_taken_back() && !is_stopped() && opening.as_ref().is_none_or(OpensByItself::goes_on);"));
+        // The person's Stop counts from the first step of a start on: it may wait for seconds before it comes to its devices.
+        for (start, waits) in [("pub async fn start_call_recording_with(", vec!["begins_beside(app);", "checked_permissions(", "stop_note_for_call(app).await", "state.capture.start("]), ("fn start_microphone_or_sound(", vec!["begins_beside(app);", "checked_permissions(", "state.capture.start("])] {
+            let start = body(code(), start);
+            let counts = start.find("let state = app.state::<crate::AppState>();\n    let is_stopped = state.capture.is_stopped();\n").unwrap_or_else(|| panic!("{start}"));
+            assert!(waits.iter().all(|waits| counts < start.find(waits).unwrap()), "{waits:?}");
+        }
         let stop = body(code(), "pub async fn stop_recording(");
         assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
         // The end of the call never stops the note that the person began, and is known before anything is looked at.
@@ -4903,7 +4911,7 @@ mod pill_tests {
             .map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
         assert!(over < waits && waits < note && note < pressed && pressed < ends, "and no Stop is noted on that note");
         // The person's Stop ends every start that waits, also when it is meant for files that are still being finished.
-        let [start_ends, files] = ["    if !from_auto {\n        state.capture.end_opening();\n    }\n", "    if pressed == Pressed::Finishes {\n        return Ok(());"].map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
+        let [start_ends, files] = ["    if !from_auto {\n        state.capture.stop_pressed();\n    }\n", "    if pressed == Pressed::Finishes {\n        return Ok(());"].map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
         assert!(pressed < start_ends && start_ends < files && files < ends);
         assert!(stop.contains("let auto = opens || state.auto_started.load(Ordering::SeqCst);"));
         // Two can wait at a time (the watchdog's second try): when one of them is through, the other one still waits.
@@ -6296,7 +6304,7 @@ mod record_here_tests {
         let call = body(code, "pub async fn start_call_recording_with(");
         assert!(call.contains("let client_id = recording_project(&state);"), "{call}");
         let room = body(code, "fn start_microphone_or_sound(");
-        assert!(room.contains("source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read()) {"), "{room}");
+        assert!(room.contains("source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| !is_read() && !is_stopped()) {"), "{room}");
         assert!(!call.contains("settings().client_id") && !room.contains("settings().client_id"));
     }
 
