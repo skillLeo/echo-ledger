@@ -67,6 +67,20 @@ class CallReaderTest {
     }
 
     @Test
+    fun `a line that was cut stays one after a tap took that away, for the values that still wait for theirs`() {
+        val open = Open()
+        fun line(id: String, rev: Int, more: String) =
+            """{"line":{"id":"$id","side":"them","rev":$rev,"state":"not_checked","start_ms":100,$more"shown":{"text":"15%"},"facts":[]}}"""
+        assertTrue(open.say("line.settled", line("them-1", 1, "\"cut\":true,")))
+        assertTrue(open.stored("them-1").wasCut)
+        assertTrue(open.say("fact.clear", line("them-1", 2, "")))
+        assertFalse(open.line("them-1").cut)
+        assertTrue(open.stored("them-1").wasCut)
+        assertTrue(open.say("line.settled", line("them-2", 1, "")))
+        assertFalse(open.stored("them-2").wasCut)
+    }
+
+    @Test
     fun `reads every sample of the contract, whole`() {
         val files = messageFiles()
         assertTrue("only ${files.size} samples", files.size >= 48)
