@@ -37,7 +37,8 @@ impl Keeper {
         is_used(line) && !line.echo && !self.lines[i].is_unsure
     }
 
-    /// The numbers of a line that settles which are clear by themselves and far away: they wait in it as doubts with both readings. The ids of them.
+    /// The numbers of a line that settles which are clear by themselves and far away: they are held in it with both readings, until [`Keeper::ask_far`].
+    /// The line may have the words of ear 2, and those have no doubt when it settles. The ids of them.
     pub(super) fn find_far(&self, i: usize, line: &mut Line, own: &mut [State]) -> Vec<String> {
         let is_clear = |(k, fact): &(usize, &Fact)| own[*k] == State::Clear && is_a_number(fact);
         let clear: Vec<usize> = line.facts.iter().enumerate().filter(is_clear).map(|(k, _)| k).collect();
@@ -49,10 +50,20 @@ impl Keeper {
         let mut ids = Vec::new();
         for (k, last) in far {
             line.facts[k].readings.push(last);
-            own[k] = State::Checking;
+            own[k] = State::Held;
             ids.push(line.facts[k].id.clone());
         }
         ids
+    }
+
+    /// Nobody can hear more in a number that both ears heard alike, so each of them is a question as soon as its line is settled.
+    pub(super) fn ask_far(&mut self, i: usize, ids: Vec<String>) {
+        for id in ids {
+            // More open numbers than a line may have: it is not checked, and that is a mark too.
+            let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Held).cloned() else { continue };
+            self.put(i, &Change::new(Fact { tries: Some(1), ..fact }, State::Checking, By::Ears), None);
+            self.end_try(i, &id, false);
+        }
     }
 
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
@@ -155,6 +166,28 @@ mod tests {
                 assert!(shown.contains(words.rsplit_once(' ').map_or(words, |(number, _)| number)), "{words} in {shown}");
             }
             assert_eq!(state_of(&call, &one), "clear");
+        }
+    }
+
+    /// The words may be those of ear 2: its line settles without a doubt in it, and nobody sees the number as a sure one.
+    #[test]
+    fn it_is_held_then_checked_then_asked_and_never_sure() {
+        for (lang, first, then) in TALKS {
+            let mut call = Call::new();
+            both(&mut call, 2_000, "them", lang, first);
+            let id = end(&mut call, 6_000, "them", lang, then);
+            let from = call.sent.len();
+            let settled = settled(&call, &id, &format!("{}!", then.trim_end_matches(['.', '۔'])));
+            call.put(6_800, "settled", settled);
+            assert_eq!(line(&call, &id)["shown"]["from"], "ear2", "{then}");
+            let states: Vec<(String, String)> = call.sent[from..]
+                .iter()
+                .filter(|message| message["data"]["line"]["id"] == id.as_str())
+                .map(|message| (message["type"].as_str().unwrap_or_default().to_string(), message["data"]["line"]["facts"].to_string()))
+                .map(|(kind, facts)| (kind, ["held", "checking", "ask", "clear"].into_iter().filter(|state| facts.contains(&format!("\"state\":\"{state}\""))).collect::<Vec<_>>().join(" ")))
+                .collect();
+            let wanted = [("line.settled", "held"), ("fact.checking", "checking"), ("fact.ask", "ask")].map(|(kind, state)| (kind.to_string(), state.to_string()));
+            assert_eq!(states, wanted, "{then}");
         }
     }
 

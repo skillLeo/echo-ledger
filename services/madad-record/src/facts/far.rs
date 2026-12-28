@@ -9,7 +9,8 @@
 //! | One word in common, in the same part of both lines | "الموقع بخمسة آلاف" … "نص ألف للموقع" | 8 to 125 times |
 //!
 //! And when they are not, or the distance is meant: another money or another "a month", a count or a percent said close by that explains it
-//! ("10 boxes", "10% now"), a number that was just said so before, and a last number for the same thing that is near. The borders were chosen
+//! ("10 boxes", "10% now"), a bare number that was just said as a percent, a number that was just said so before, and a last number for the same
+//! thing that is near. The borders were chosen
 //! by counting on whole talks. Nothing here knows a word of a talk.
 
 use madad_core::value::num_str;
@@ -120,6 +121,11 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
         return None;
     }
     let before = &before[..before.len().min(LINES_BACK)];
+    // "I pay fifty percent first." "Fifteen or fifty?"
+    let is_percent = |old: &Fact| old.kind == "percent" && sizes(old).any(|(size, _)| is_near(size, value));
+    if fact.kind == "number" && fact.unit.is_none() && before.iter().take(LINES_OF_A_COUNT).flat_map(|line| line.facts).any(is_percent) {
+        return None;
+    }
     let has_money = |old: &Fact| fact.unit.is_some() || old.unit.is_some();
     let mine = words_beside(&line, fact);
     let (mut digits_of, mut word_of): (Option<(f64, usize, &Fact)>, Option<(usize, f64, usize, &Fact)>) = (None, None);
@@ -234,6 +240,11 @@ mod tests {
             ("en", &["The website is 5,000 riyals.", "The website is 4,000 riyals."], &[]),
             ("en", &["The deposit is 450 riyals.", "The website is 5,000 riyals.", "The deposit is 500 riyals."], &[]),
             ("en", &["The hosting is 500 riyals.", "The website is 5,000 riyals and it is ready.", "Yes, 500 riyals for the hosting."], &[]),
+            // The bare fifty is the percent that was just said, and with a money it is none.
+            ("en", &["Yes, five thousand. I can pay fifty percent first.", "Just to be sure: fifteen, one-five, or fifty, five-zero?"], &[]),
+            ("en", &["The website is 5,000 riyals.", "I pay 50 percent first.", "So the website is 50 riyals."], &["5,000 riyals"]),
+            ("ar", &["نعم، خمسة آلاف. أستطيع دفع خمسين بالمية أولًا.", "للتأكد فقط: خمسة عشر أم خمسون؟"], &[]),
+            ("ur", &["جی ہاں، پانچ ہزار۔ میں پہلے پچاس فیصد دے سکتا ہوں۔", "صرف تصدیق کے لیے: پندرہ یا پچاس؟"], &[]),
             ("ar", &["الإيجار خمسة آلاف ريال بالشهر.", "يعني الإيجار ستين ألف ريال بالسنة."], &[]),
             ("ar", &["الكرتون بخمسين ريال.", "نبي عشرة كراتين.", "يعني خمسمية ريال للكراتين."], &[]),
             ("ur", &["کرایہ پانچ ہزار ریال مہینہ ہے۔", "یعنی کرایہ ساٹھ ہزار ریال سالانہ۔"], &[]),

@@ -246,10 +246,7 @@ impl Keeper {
                 self.put(i, &Change::new(Fact { tries: Some(1), ..fact }, State::Checking, By::Ears), None);
             }
         }
-        // Nobody can hear more in a number that both ears heard alike.
-        for id in far {
-            self.end_try(i, &id, false);
-        }
+        self.ask_far(i, far);
         self.ask_after_settled(i, changed);
         self.answered(i);
     }
