@@ -340,3 +340,24 @@ async fn an_answer_without_a_year_does_not_choose_between_two_years() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// The other side: a second engine with the same year makes the date clear with it, and where nobody wrote a year, no question comes from that.
+#[tokio::test(start_paused = true)]
+async fn two_years_are_no_question_when_two_engines_wrote_one_and_no_year_is_none() {
+    let mut wrong = Vec::new();
+    for (lang, [first, second, none, next_day]) in [
+        ("en", ["Pay on the 21st of August 2026.", "Pay on the 21st of August 2027.", "Pay on the 21st of August.", "Pay on the 22nd of August."]),
+        ("ar", ["ندفع يوم 21 أغسطس 2026.", "ندفع يوم 21 أغسطس 2027.", "ندفع يوم 21 أغسطس.", "ندفع يوم 22 أغسطس."]),
+        ("ur", ["21 اگست 2026 کو دیں۔", "21 اگست 2027 کو دیں۔", "21 اگست کو دیں۔", "22 اگست کو دیں۔"]),
+    ] {
+        for (one, two, third, year) in [(first, second, first, Some(2026)), (second, first, first, Some(2026)), (none, next_day, none, None), (next_day, none, none, None)] {
+            for ear2_ms in EAR2_MS {
+                let end = play_judged(lang, one, [two, two], Some(third), ear2_ms, None).await;
+                if end.clear_months().iter().filter(|date| date["day"] == 21 && date["month"] == 8 && date["year"].as_u64() == year).count() != 1 {
+                    wrong.push(format!("@{ear2_ms} {one} | {two} | {third}: {}", end.told()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
