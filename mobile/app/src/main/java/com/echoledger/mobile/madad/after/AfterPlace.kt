@@ -49,7 +49,9 @@ class AfterAround(
     /** When the app asks by itself; left out, there is no such choice on the page. */
     val asks: AskChoice? = null,
     /** The app's language was chosen in Settings, so the phone's own does not count. */
-    val languageChosen: Boolean = false
+    val languageChosen: Boolean = false,
+    /** Holds what was chosen and typed while they listen to the recording; left out, it goes with the page. */
+    val kept: AfterKept? = null
 )
 
 /** When "What now?" comes by itself after a call. */
@@ -62,7 +64,8 @@ enum class Asks { Always, WithPrice, Never }
 /** "What now?" of the call [session] (behind md_page, pictures 65 and 66), with "Check" and "Send" behind its first button. */
 @Composable
 fun CallAfterPlace(session: String, around: AfterAround, modifier: Modifier = Modifier) = AfterTheme(around) {
-    var answer by remember(session) { mutableStateOf<String?>(null) }
+    val kept = around.kept ?: rememberAfterKept(session)
+    var answer by kept.typed("answer of $session") { null as String? }
     val page = answer
     if (page == null) CallAfter(session, around, modifier) { answer = it } else AnswerAfter(page, around, modifier) { answer = null }
 }
@@ -83,8 +86,10 @@ private fun AfterTheme(around: AfterAround, content: @Composable () -> Unit) {
 internal fun CallAfter(session: String, around: AfterAround, modifier: Modifier = Modifier, onAnswer: (String) -> Unit) {
     val language = LocalPeopleWords.current.language
     val scope = rememberCoroutineScope()
-    val source = remember(session, language) { around.source(language) }
-    val desk = remember(source) { CallDesk(session, source, around.door, scope) }
+    val kept = around.kept ?: rememberAfterKept(session)
+    val desk = remember(kept, session, language) {
+        kept.keep("call $session $language") { CallDesk(session, around.source(language), around.door, kept.scope) }
+    }
     var choosing by remember { mutableStateOf(false) }
     // Read as the page opens and each time the app comes back; while the page is made, every few seconds.
     val waits = desk.paper.answer?.state == "waiting"
@@ -123,6 +128,7 @@ internal fun CallAfter(session: String, around: AfterAround, modifier: Modifier 
         modifier,
         settings = page?.words?.say("ask_me")?.takeIf { around.asks != null && it.isNotBlank() },
         onSettings = { choosing = true },
+        scroll = desk.fields.place(if (sheet == null) "now" else "check"),
         bottom = buttons.takeIf { page != null && (sheet == null || sheet.ready) }
     ) {
         Loaded(desk.paper, R.string.md_af_no_project_about, { scope.launch { desk.paper.again() } }) { shown ->
@@ -150,6 +156,7 @@ internal fun SendAfter(desk: SendDesk, head: Head?, around: AfterAround, modifie
         page?.words?.say("only").orEmpty(),
         onBack,
         modifier,
+        scroll = desk.fields.place("send"),
         bottom = buttons.takeIf { goes }
     ) { Loaded(desk.paper, R.string.md_af_not_here_about, { scope.launch { desk.paper.again() } }) { Sending(it, desk) } }
 }
@@ -158,17 +165,24 @@ internal fun SendAfter(desk: SendDesk, head: Head?, around: AfterAround, modifie
 internal fun AnswerAfter(id: String, around: AfterAround, modifier: Modifier = Modifier, onBack: () -> Unit) {
     val language = LocalPeopleWords.current.language
     val scope = rememberCoroutineScope()
-    val source = remember(id, language) { around.source(language) }
-    val desk = remember(source) { AnswerDesk(id, source, around.door, scope) }
-    var telling by remember(source) { mutableStateOf<SendDesk?>(null) }
+    val kept = around.kept ?: rememberAfterKept(id)
+    val desk = remember(kept, id, language) {
+        kept.keep("answer $id $language") { AnswerDesk(id, around.source(language), around.door, kept.scope) }
+    }
+    var choosing by remember { mutableStateOf(false) }
     val page = desk.paper.answer
     val head = page?.let { answer ->
         val came = if (answer.screen in ANSWERED) answer.words.say("answer_came") else ""
-        Head(names(answer.person, answer.project), listOf(came, answer.at).filter { it.isNotBlank() }.joinToString(" · "))
+        val dot = when (answer.screen) {
+            "changes", "no" -> Dot.Asks
+            "agreed" -> Dot.Good
+            else -> Dot.Quiet
+        }
+        Head(names(answer.person, answer.project), listOf(came, answer.at).filter { it.isNotBlank() }.joinToString(" · "), dot)
     }
-    telling?.let { message ->
+    desk.telling?.let { message ->
         fun toAnswer() {
-            telling = null
+            desk.told()
             scope.launch { desk.paper.again() }
         }
         BackHandler { toAnswer() }
@@ -181,17 +195,22 @@ internal fun AnswerAfter(id: String, around: AfterAround, modifier: Modifier = M
         if (!desk.back()) onBack()
     }
     BackHandler { back() }
-    val ways = AnswerWays(around.onHear, around.onProject) { telling = SendDesk(id, source, around.door, scope) }
+    val ways = AnswerWays(around.onHear, around.onProject, desk::tell)
     val buttons: @Composable ColumnScope.() -> Unit = { if (page != null) AnswerButtons(page, desk, ways) }
     AfterFrame(
         head ?: Head("", ""),
         page?.words?.say("only").orEmpty(),
         ::back,
         modifier,
+        settings = page?.words?.say("ask_me")?.takeIf { around.asks != null && it.isNotBlank() },
+        onSettings = { choosing = true },
+        scroll = desk.fields.place("${page?.screen} ${desk.at} ${desk.last}"),
         bottom = buttons.takeIf { page?.answers == true }
     ) {
         Loaded(desk.paper, R.string.md_af_not_here_about, { scope.launch { desk.paper.again() } }) { Answer(it, desk, ways) }
     }
+    val asks = around.asks
+    if (choosing && asks != null && page != null) AskSheet(page.words, asks) { choosing = false }
 }
 
 /** The answer, or why there is none. What was read before a line broke stays, and says that it may be old. */

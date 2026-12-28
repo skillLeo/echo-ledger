@@ -23,6 +23,8 @@ data class CallPage(
     val note: String = "",
     @SerialName("confirm_text") val confirmText: String = "",
     @SerialName("can_want") val canWant: Boolean = false,
+    /** Its words, or their reading, are still to come: it is worth looking again. */
+    val later: Boolean = false,
     /** While the page is made: 1, 2 or 3. */
     val step: Int? = null,
     val heard: List<Told> = emptyList(),

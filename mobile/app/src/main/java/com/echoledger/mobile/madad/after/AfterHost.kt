@@ -43,7 +43,8 @@ internal fun AfterHost(
     target: AfterTarget,
     onBack: () -> Unit,
     onHear: (recording: String, atMs: Long) -> Unit,
-    onProject: (String) -> Unit
+    onProject: (String) -> Unit,
+    kept: AfterKept
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as EchoLedgerApp
@@ -63,7 +64,8 @@ internal fun AfterHost(
         },
         onProject = onProject,
         asks = memory,
-        languageChosen = WhatNow.languageChosen(settings)
+        languageChosen = WhatNow.languageChosen(settings),
+        kept = kept
     )
     when (target) {
         is AfterTarget.Call -> {

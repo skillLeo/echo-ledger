@@ -158,7 +158,7 @@ private fun OneLine(
 private fun Asked(question: CallPage.Question, page: CallPage, desk: CallDesk, onEdit: () -> Unit) {
     val c = EchoV2.colors
     val words = page.words
-    var name by remember(question) { mutableStateOf("") }
+    var name by desk.fields.typed("name ${question.id}") { "" }
     var picking by remember(question) { mutableStateOf(false) }
     ToneBox(c.warningSoft, c.warning, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Column {

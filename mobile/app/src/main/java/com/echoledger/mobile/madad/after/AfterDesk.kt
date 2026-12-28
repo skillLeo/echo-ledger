@@ -47,6 +47,9 @@ internal class Paper<T : Any>(private val read: suspend () -> T) {
 
 /** One press at a time: a second one while the first is under way does nothing. */
 internal abstract class Desk(private val scope: CoroutineScope) {
+    /** What stands in the fields of this page, and where it was scrolled to. */
+    val fields = Kept()
+
     /** The press that is under way, by its name. */
     var busy by mutableStateOf<String?>(null)
         private set
@@ -263,8 +266,12 @@ internal class CallDesk(
 }
 
 /** The answer of the other person: one change after the other, then our user's answer to all of them. */
-internal class AnswerDesk(private val page: String, private val source: AfterSource, private val door: AfterDoor, scope: CoroutineScope) :
-    Desk(scope) {
+internal class AnswerDesk(
+    private val page: String,
+    private val source: AfterSource,
+    private val door: AfterDoor,
+    private val scope: CoroutineScope
+) : Desk(scope) {
     val paper = Paper { source.answer(page) }
 
     /** The change that is on the screen. */
@@ -277,6 +284,18 @@ internal class AnswerDesk(private val page: String, private val source: AfterSou
 
     /** Something else is offered for the change on the screen. */
     var offering by mutableStateOf(false)
+
+    /** A short message about the page is written. */
+    var telling by mutableStateOf<SendDesk?>(null)
+        private set
+
+    fun tell() {
+        telling = SendDesk(page, source, door, scope)
+    }
+
+    fun told() {
+        telling = null
+    }
 
     val chosen = mutableStateMapOf<String, String>()
     val typed = mutableStateMapOf<String, Map<String, String>>()
@@ -302,6 +321,7 @@ internal class AnswerDesk(private val page: String, private val source: AfterSou
         chosen[change.id] = how
         if (how == OFFER) typed[change.id] = offer else typed.remove(change.id)
         offering = false
+        fields.drop(offerOf(change.id))
         refusal = null
         when {
             at < answer.changes.lastIndex -> at++
@@ -343,6 +363,7 @@ internal class AnswerDesk(private val page: String, private val source: AfterSou
             at = 0
             last = false
             offering = false
+            for (id in chosen.keys + answer.changes.map { it.id }) fields.drop(offerOf(id))
             chosen.clear()
             typed.clear()
             fair = null
@@ -377,5 +398,8 @@ internal class AnswerDesk(private val page: String, private val source: AfterSou
         const val ACCEPT = "accept"
         const val KEEP = "keep"
         const val OFFER = "offer"
+
+        /** The name under which a typed offer is kept until it is taken. */
+        fun offerOf(change: String) = "offer $change"
     }
 }

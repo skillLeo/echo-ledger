@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -65,7 +66,7 @@ internal fun ColumnScope.WhatNow(page: CallPage, desk: CallDesk) {
     if (page.state !in setOf("who", "waiting", "sent")) ToSign(page)
     if (page.heard.isNotEmpty()) {
         CardBox(null) {
-            Marked(EchoIcons.Privacy, words.say("heard"), c.accentText)
+            Marked(EchoIcons.Assist, words.say("heard"), c.accentText)
             Column { ToldRows(page.heard, words.say("has_question")) }
         }
     }
@@ -132,7 +133,7 @@ private fun ToSign(page: CallPage) {
     val words = page.words
     CardBox(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
-            Sign(EchoIcons.Rename, c.bgSubtle, c.textSecondary)
+            Sign(Icons.Outlined.Draw, c.bgSubtle, c.textSecondary)
             Column(Modifier.weight(1f)) {
                 Line(words.say("sign"), EchoV2.type.bodyStrong, color = c.textSecondary)
                 Line(words.say("sign_for"), EchoV2.type.meta, color = c.textSecondary)

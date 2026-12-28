@@ -18,6 +18,8 @@ import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
 import com.echoledger.mobile.ui.v2.shell.ShellOpen
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import com.echoledger.mobile.ui.v2.shell.V2Route
+import com.echoledger.mobile.ui.v2.shell.pageBehind
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.io.File
@@ -71,6 +73,17 @@ class AfterDoorsTest : ScreenTest() {
         pumpUntil("the page") { sees("Nothing goes until you send it.") }
         compose.onNode(says("Back", whole = true) and hasClickAction()).performClick()
         pumpUntil("the tabs") { !sees("Nothing goes until you send it.") }
+    }
+
+    @Test
+    fun `a recording that was opened from the page keeps the page behind it`() {
+        val page = AfterTarget.Call(call)
+        val after = V2Route.AfterCall(page)
+        assertEquals(page, pageBehind(after))
+        assertEquals(page, pageBehind(V2Route.Recording("r1", from = after)))
+        assertEquals(page, pageBehind(V2Route.Recording("r2", from = V2Route.Project("c1", from = after))))
+        assertEquals(null, pageBehind(V2Route.Recording("r1")))
+        assertEquals(null, pageBehind(V2Route.Tabs))
     }
 
     @Test

@@ -120,7 +120,7 @@ class AfterShotsTest : ScreenTest() {
         of: (language: String) -> AnswerPage
     ) = take(name, looks, taps, until = { if (taps(it).isEmpty()) of(it).title else of(it).words.say("only") }) { language ->
         val server = FakeAfter(answer = of(language)).apply { fair = AfterSample.fair(language) }
-        AnswerAfter("p1", AfterAround({ server }, FakeDoor(), onBack = {}, onProject = {})) {}
+        AnswerAfter("p1", AfterAround({ server }, FakeDoor(), onBack = {}, onProject = {}, asks = FakeAsks())) {}
     }
 
     @Test

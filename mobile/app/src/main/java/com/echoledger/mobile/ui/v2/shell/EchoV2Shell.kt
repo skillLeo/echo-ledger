@@ -37,6 +37,7 @@ import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.madad.after.AfterHost
 import com.echoledger.mobile.madad.after.AfterTarget
 import com.echoledger.mobile.madad.after.WhatNowComes
+import com.echoledger.mobile.madad.after.rememberAfterKept
 import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.shortcuts.AppShortcuts
@@ -163,6 +164,15 @@ sealed interface V2Route {
     /** The page after a call, or the answer to one (flag md_page); Back goes to [from]. */
     data class AfterCall(val target: AfterTarget, val from: V2Route = Tabs) : V2Route
 }
+
+/** The page after a call that is open, or that Back leads to from [route]: a recording or a project opened from it. */
+internal fun pageBehind(route: V2Route): AfterTarget? = generateSequence(route) {
+    when (it) {
+        is V2Route.Recording -> it.from
+        is V2Route.Project -> it.from
+        else -> null
+    }
+}.firstNotNullOfOrNull { (it as? V2Route.AfterCall)?.target }
 
 /**
  * Whether the storage banner shows under [route]'s header (STO-C): on every new-design page; not on a classic page,
@@ -349,6 +359,7 @@ private fun ShellBody(
         tabSettled = true
     }
     var route by remember { mutableStateOf(startRoute) }
+    val afterKept = rememberAfterKept(pageBehind(route))
     LaunchedEffect(openActivity) { if (openActivity > 0) route = V2Route.Activity }
     LaunchedEffect(openLibrary) {
         if (openLibrary > 0) {
@@ -867,7 +878,8 @@ private fun ShellBody(
                             r.target,
                             onBack = { route = r.from },
                             onHear = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
-                            onProject = { id -> route = V2Route.Project(id, from = r) }
+                            onProject = { id -> route = V2Route.Project(id, from = r) },
+                            kept = afterKept
                         )
 
                         V2Route.Tabs -> when (tab) {

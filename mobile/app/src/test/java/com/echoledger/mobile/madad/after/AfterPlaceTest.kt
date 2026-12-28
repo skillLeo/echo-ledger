@@ -1,6 +1,9 @@
 package com.echoledger.mobile.madad.after
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -43,9 +46,14 @@ class AfterPlaceTest : ScreenTest() {
     @After
     fun away() = AppClock.reset()
 
+    /** They listen to the recording, as the app does it: another page stands where this one was. */
+    private var listening by mutableStateOf(false)
+
     private fun open() = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             CompositionLocalProvider(LocalEchoToasts provides EchoToastState()) {
+                val stays = rememberAfterKept("s1")
+                if (listening) return@CompositionLocalProvider
                 PeopleTheme("en") {
                     val around = AfterAround(
                         { server },
@@ -53,7 +61,8 @@ class AfterPlaceTest : ScreenTest() {
                         onBack = { went += "back" },
                         onHear = { id, at -> went += "hear $id $at" },
                         onKeep = { went += "keep $it" },
-                        asks = choice
+                        asks = choice,
+                        kept = stays
                     )
                     CallAfter("s1", around) { went += "answer $it" }
                 }
@@ -148,6 +157,24 @@ class AfterPlaceTest : ScreenTest() {
         val question = if (all) null else sheet.question
         val seen = if (all) whole?.seen else null
         return page.copy(check = sheet.copy(groups = groups, question = question, seen = seen, send = whole?.send))
+    }
+
+    @Test
+    fun `listening to the recording loses nothing of what they typed`() {
+        check()
+        val field = compose.onAllNodes(hasSetTextAction())[0]
+        field.performTextClearance()
+        field.performTextInput("Please look at this")
+        compose.waitForIdle()
+        listening = true
+        compose.waitForIdle()
+        assertFalse("another page is open", sees("Check it once"))
+        listening = false
+        wait("Check it once")
+        assertTrue(there(hasText("Please look at this")))
+        tap("Open WhatsApp")
+        pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
+        assertEquals("Please look at this", server.last("send").text("message"))
     }
 
     @Test

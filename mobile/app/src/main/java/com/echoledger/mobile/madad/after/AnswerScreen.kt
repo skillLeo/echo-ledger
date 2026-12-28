@@ -137,8 +137,8 @@ private fun InTheCall(change: AnswerPage.Change, page: AnswerPage, ways: AnswerW
 @Composable
 private fun Offer(change: AnswerPage.Change, page: AnswerPage, desk: AnswerDesk) {
     val words = page.words
-    var typed by remember(change.id) {
-        mutableStateOf(desk.typed[change.id] ?: change.fields.associate { it.part to it.now })
+    var typed by desk.fields.typed(AnswerDesk.offerOf(change.id)) {
+        desk.typed[change.id] ?: change.fields.associate { it.part to it.now }
     }
     CardBox(null, strong = true) {
         Line(words.say("your_offer"), EchoV2.type.titleS)

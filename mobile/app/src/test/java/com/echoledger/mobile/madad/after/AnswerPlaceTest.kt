@@ -1,9 +1,13 @@
 package com.echoledger.mobile.madad.after
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -30,11 +34,22 @@ class AnswerPlaceTest : ScreenTest() {
     private val door = FakeDoor()
     private val went = mutableListOf<String>()
 
+    /** They listen to the recording: another page stands where this one was. */
+    private var listening by mutableStateOf(false)
+
     private fun open() = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             CompositionLocalProvider(LocalEchoToasts provides EchoToastState()) {
+                val stays = rememberAfterKept("p1")
+                if (listening) return@CompositionLocalProvider
                 PeopleTheme("en") {
-                    val around = AfterAround({ server }, door, onBack = { went += "back" }, onProject = { went += "project $it" })
+                    val around = AfterAround(
+                        { server },
+                        door,
+                        onBack = { went += "back" },
+                        onProject = { went += "project $it" },
+                        kept = stays
+                    )
                     AnswerAfter("p1", around) { went += "back" }
                 }
             }
@@ -128,6 +143,32 @@ class AnswerPlaceTest : ScreenTest() {
         tap("Send version 2")
         wait("Waiting for James Carter")
         assertEquals("offer", chosen("reply").text(id))
+    }
+
+    @Test
+    fun `listening to the call loses neither an answer nor an offer`() {
+        server.answer = AfterSample.two()
+        val (first, second) = server.answer.changes
+        open()
+        wait("1 / 2")
+        tap(first.ways.first { it.`do` == "keep" }.text)
+        wait("2 / 2")
+        tap("Say something else")
+        wait("What do you offer?")
+        val field = compose.onAllNodes(hasSetTextAction())[0]
+        field.performTextClearance()
+        field.performTextInput("4,800")
+        compose.waitForIdle()
+        listening = true
+        compose.waitForIdle()
+        assertFalse("another page is open", sees("2 / 2"))
+        listening = false
+        wait("2 / 2")
+        assertTrue(there(hasText("4,800")))
+        tap("Use this")
+        wait("Your answer")
+        assertEquals("keep", chosen("look").text(first.id))
+        assertEquals("4,800", ((server.last("look")["o"] as JsonObject)[second.id] as JsonObject).text("money"))
     }
 
     @Test

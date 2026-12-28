@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.after
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,8 +48,11 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
-/** The words over a page: whose it is, and what happened last ([good] in green, else a quiet dot). */
-internal class Head(val name: String, val under: String, val good: Boolean = true)
+/** What happened last: something good, something that waits for our user, or neither. The words beside it say which. */
+internal enum class Dot { Good, Asks, Quiet }
+
+/** The words over a page: whose it is, and what happened last. */
+internal class Head(val name: String, val under: String, val dot: Dot = Dot.Good)
 
 /**
  * The frame of the pages after a call (pictures 65 and 66): who it is about, "Only you", the page, and its buttons along the
@@ -63,6 +67,7 @@ internal fun AfterFrame(
     /** The name of the sliders at the end; null: there are none. */
     settings: String? = null,
     onSettings: () -> Unit = {},
+    scroll: ScrollState = rememberScrollState(),
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -83,7 +88,12 @@ internal fun AfterFrame(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                     ) {
-                        Box(Modifier.size(EchoTokens.Space.s8).background(if (head.good) c.success else c.borderStrong, CircleShape))
+                        val ink = when (head.dot) {
+                            Dot.Good -> c.success
+                            Dot.Asks -> c.danger
+                            Dot.Quiet -> c.borderStrong
+                        }
+                        Box(Modifier.size(EchoTokens.Space.s8).background(ink, CircleShape))
                         Line(head.under, EchoV2.type.meta, color = c.textSecondary, maxLines = if (under) 2 else 1)
                     }
                 }
@@ -96,7 +106,7 @@ internal fun AfterFrame(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = margin, vertical = EchoTokens.Space.s16),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {

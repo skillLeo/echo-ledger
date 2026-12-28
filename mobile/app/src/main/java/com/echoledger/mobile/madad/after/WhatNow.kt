@@ -86,7 +86,7 @@ object WhatNow {
         asks == Asks.Never -> Turn.Never
         page.asks -> if (asks == Asks.Always || page.hasPrice) Turn.Ask else Turn.Never
         // Nobody has read the call yet.
-        page.state == "none" && page.marked == null && page.because.isBlank() && page.note.isBlank() -> Turn.Later
+        page.later -> Turn.Later
         else -> Turn.Never
     }
 

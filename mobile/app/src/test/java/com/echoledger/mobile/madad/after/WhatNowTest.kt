@@ -206,7 +206,8 @@ class WhatNowTest : AppTest() {
         assertEquals(Turn.Ask, WhatNow.turn(none, Asks.Always))
         for (one in listOf(price, none)) assertEquals(Turn.Never, WhatNow.turn(one, Asks.Never))
         assertEquals("a private call is never asked about", Turn.Never, WhatNow.turn(AfterSample.call("keep"), Asks.Always))
-        assertEquals("nobody read it yet", Turn.Later, WhatNow.turn(CallPage(CallPage.Talk("s1")), Asks.Always))
+        assertEquals("nobody read it yet", Turn.Later, WhatNow.turn(CallPage(CallPage.Talk("s1"), later = true), Asks.Always))
+        assertEquals("nobody will read it by itself", Turn.Never, WhatNow.turn(CallPage(CallPage.Talk("s1")), Asks.Always))
         assertEquals("one that went out", Turn.Never, WhatNow.turn(AfterSample.call("sent"), Asks.Always))
     }
 
