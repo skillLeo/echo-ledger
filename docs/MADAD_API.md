@@ -1370,6 +1370,12 @@ row of that model is open on Admin › Engines for calls, `asks` has one more ki
     few cents that a newer ticket brings. A relay that starts again in the middle of a call has to hear the languages first: when only the
     smaller sum is over by then, it pays nothing with the larger one and says nothing until both sides have said two lines. The dear model
     leaves the 12 cents also where a direction names it alone.
+  - **A ticket in the middle of a call**, as after a change of its languages, names what is left of both sums, whatever languages the money was
+    spent in. The relay goes on counting from the beginning of the call, so no ticket brings money twice. A call that has once been between
+    Arabic and Urdu keeps the larger sum. For a closed language there is no ticket at all, and what was spent before still counts with the
+    next one. The relay takes a part that was booked less than 30 seconds before a ticket for not counted in it: until the next ticket it
+    spends that much less, never more. When that is a lot (a quarter of the sum, as after the server was away), the dear model waits for that ticket,
+    and the relay doesn't say `used_up`.
   - Join the relay first and the server after it: a relay that does not know `translator` would let the larger `most_cents` take from `cents`.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
