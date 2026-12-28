@@ -143,7 +143,11 @@ Then each finished line goes out as a job to translate with `"every_line": true`
 `moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the last
 word of the line, `end_ms` (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
 share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, or
-when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. Two models may be
+asked at the same moment (`stands_in`, `more`). The line is the first one's: when the time is over and only the other one has answered, that text
+stands there, and until 6 s after the last word the first one still takes its place: a text without a mark only with a right one, a text
+with a mark with whatever it has. When the two say the opposite about who pays, the text stays and gets the mark. A line changes like this
+once, and not when our user has decided about something in it. Only when the first one never comes a third model is asked about a mark. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
 for older words is dropped.
 
 ```json

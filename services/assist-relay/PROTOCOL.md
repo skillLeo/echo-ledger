@@ -1280,7 +1280,8 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   in `data` says that it is the one of the second model, and `more: true` that the other one may still answer. When one of them fails,
   the app hears nothing of it while the other one may still come; a `not_here` says that nothing more comes. Which one stands there the
   app decides: the first one that its check calls right, or else the first one of all, with a mark.
-- The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark.
+- The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark,
+  and that of the first model the place of the text that had stood in for it.
 - The question is ours, or the `question` that the server names in `asks` for the first model. A model of OpenAI gets the short one
   (services/madad-translate/data/every_line_question.json), one of Anthropic the long one with examples (every_line_question_long.json):
   so each was measured. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
