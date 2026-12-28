@@ -350,5 +350,6 @@ it('gives facts to nobody but the parts that are looked at here', function () {
         'Services/Madad/Pack/Sentences.php', // Leaves it out (SentencePoint).
         'Services/Madad/People.php', // Says it.
         'Services/Madad/Rules.php', // Leaves it out.
+        'Services/Madad/Shown/PeopleView.php', // The tab Agreed: only the sure deals of calls, and quotes of pages (AgreedTabTest).
     ]);
 });

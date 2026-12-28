@@ -10,6 +10,7 @@ use App\Models\ClientFact;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\User;
+use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\ProjectTree;
@@ -652,4 +653,30 @@ it('takes a voice note for what it is', function () {
     packSaid($note, $story['topics']['logo'], 2000, 'I pay the logo tomorrow.', ['value' => ['kind' => 'day', 'value' => 'tomorrow', 'due' => '2026-12-23']]);
 
     expect(packOf($story['file'])['promises'][0]['proof'][0])->toMatchArray(['kind' => 'voice_note', 'recording_id' => $note->id, 'said_by' => 'them', 'playable' => true]);
+});
+
+it('gives the engines the names on a page that both agreed on, and never a price, a day or a number of it', function () {
+    require_once __DIR__.'/Support/agreed_world.php';
+    pageSwitch(true);
+    $file = packStory()['file'];
+    $lines = fn (string $mark): array => array_map(fn (string $id, string $label): array => agreedLine($id, null, agreedMoney(7000), $label), ['a', 'b', 'c'], ["{$mark} Portal", "{$mark} 12", "{$mark} Monday"]);
+    // A name with a price or a date in it never comes onto a page.
+    foreach ([['Zerqan 7,000 SAR', agreedMoney(7000)], ['Zerqan 14 January', ['date' => '2027-01-14']]] as [$label, $value]) {
+        expect(fn () => agreedYesPage($file, null, [agreedLine('a', null, $value, $label)], '2026-12-02 09:00'))->toThrow(Refused::class);
+    }
+    agreedYesPage($file, null, $lines('Zerqan'), '2026-12-02 10:00');
+    foreach (['draft' => 'Wadqan', 'sent' => 'Sarqan', 'changes' => 'Tarqan', 'no' => 'Narqan', 'back' => 'Barqan'] as $until => $mark) {
+        agreedYesPage($file, null, $lines($mark), '2026-12-03 10:00', $until);
+    }
+    $other = Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id]);
+    agreedYesPage($other, null, $lines('Farqan'), '2026-12-03 10:00');
+
+    $names = packOf($file)['names'];
+    $all = json_encode($names, JSON_UNESCAPED_UNICODE);
+    expect(array_values(array_filter(array_column($names, 'en'), fn (string $name): bool => str_contains($name, 'Zerqan'))))->toBe(['Zerqan Portal'])
+        ->and(array_column($names, 'en'))->toContain('James')
+        ->and($all)->not->toMatch('/Wadqan|Sarqan|Tarqan|Narqan|Barqan|Farqan/')->not->toMatch('/7[,.]?000|700000|Zerqan 12|Monday|Zerqan (for|by)/i');
+
+    pageSwitch(false);
+    expect(json_encode(packOf($file)['names']))->not->toContain('Zerqan');
 });

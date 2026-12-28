@@ -84,7 +84,7 @@ uses(ApiClient::class);
 const PRIVATE_DOORS_OWN_COPY = 'export of the whole account';
 
 /** The doors that may show Bob his own facts, agreements and topics: his full copy. Add his own pages here, nothing else. */
-const PRIVATE_DOORS_THAT_SHOW_FACTS = [PRIVATE_DOORS_OWN_COPY, 'People', 'Person', 'Person tab facts', 'Person tab calls', 'Person tab documents', 'Person tab rules'];
+const PRIVATE_DOORS_THAT_SHOW_FACTS = [PRIVATE_DOORS_OWN_COPY, 'People', 'Person', 'Person tab facts', 'Person tab agreed', 'Person tab calls', 'Person tab documents', 'Person tab rules'];
 
 beforeEach(function () {
     Fx::fakeRecordingsDisk();
@@ -354,7 +354,7 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
     expectFactsNotShownYet($shown);
     expectLookedInto($shown, ['CaptureSessionResource index', 'CaptureSessionResource view', 'ClientResource index', 'ClientResource view', 'ClientResource edit',
         'project tab overview', 'project tab recordings', 'project tab files', 'project tab ask', 'AssistPrepPage', 'AssistReportPage', 'search "riyals"', 'search "'.PRIVATE_DOORS_PLANT.'"',
-        ...($allOn ? ['project tab memory', 'V2RecentRecordingsWidget', 'People', 'Person', 'Person tab facts', 'Person tab calls', 'Person tab documents', 'Person tab rules'] : [])]);
+        ...($allOn ? ['project tab memory', 'V2RecentRecordingsWidget', 'People', 'Person', 'Person tab facts', 'Person tab agreed', 'Person tab calls', 'Person tab documents', 'Person tab rules'] : [])]);
 })->with(['as the console is today' => false, 'with every part that can be switched on' => true]);
 
 // ---- Files, apps and other people ---------------------------------------------------------------------------------

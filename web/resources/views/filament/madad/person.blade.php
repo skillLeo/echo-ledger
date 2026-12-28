@@ -9,7 +9,7 @@
     $icons = ['agreed' => 'heroicon-o-check-circle', 'document' => 'heroicon-o-document-text', 'changed' => 'heroicon-o-arrow-path', 'open' => 'heroicon-o-clock', 'said' => 'heroicon-o-chat-bubble-left',
         'noted' => 'heroicon-o-pencil', 'unsure' => 'heroicon-o-question-mark-circle', 'cancelled' => 'heroicon-o-x-mark'];
     $counts = $one['counts'];
-    $tabs = ['facts' => ['knows', count($one['topics'])], 'calls' => ['calls', $counts['calls']], 'documents' => ['documents', $counts['documents']], 'rules' => ['rules', $counts['rules']]];
+    $tabs = ['facts' => ['knows', count($one['topics'])], ...($agreed === null ? [] : ['agreed' => ['agreed.tab', count($agreed['pages'])]]), 'calls' => ['calls', $counts['calls']], 'documents' => ['documents', $counts['documents']], 'rules' => ['rules', $counts['rules']]];
 @endphp
 <x-filament-panels::page>
     @include('filament.madad.people-style')
@@ -143,6 +143,8 @@
                     <p class="pp-calm">{{ $words->w('knowsNothingAbout') }}</p>
                     <x-filament::button tag="a" href="{{ $project }}?tab=files">{{ $words->w('uploadFiles') }}</x-filament::button>
                 </div>
+            @elseif ($at === 'agreed')
+                @include('filament.madad.agreed')
             @elseif ($at === 'calls' && $one['calls'] !== [])
                 <ul class="pp-rows" aria-label="{{ $words->w('calls') }}">
                     @foreach ($one['calls'] as $call)

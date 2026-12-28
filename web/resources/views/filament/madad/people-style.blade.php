@@ -146,6 +146,19 @@
     /* The whole card leads to the person; the mark leads to its own fact there. */
     .el-pp .pp-point .pp-mark { position: relative; display: flex; width: fit-content; }
 
+    /* The tab Agreed (picture 63). */
+    .el-pp .pp-deal { display: flex; flex-direction: column; gap: var(--space-6); max-width: 48rem; }
+    .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
+    .el-pp .pp-deal h2 + p { margin-bottom: var(--space-3); }
+    .el-pp .pp-deal-quote { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    .el-pp .pp-deal-quote ul { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+    .el-pp .pp-deal-quote li, .el-pp .pp-deal-quote b { overflow-wrap: anywhere; }
+    .el-pp .pp-deal-quote b { display: block; font-weight: 600; }
+    .el-pp .pp-deal-quote .pp-small { flex: none; }
+    .el-pp .pp-deal-quote[data-asked] { margin-top: var(--space-2); border-style: dashed; border-color: var(--border-strong); }
+    .el-pp .pp-deal-icon svg { width: 1.25rem; height: 1.25rem; }
+    .el-pp .pp-row[data-signed] { border-color: var(--success); }
+
     .el-pp .pp-rules { display: flex; flex-direction: column; gap: var(--space-4); max-width: 60rem; }
     .el-pp .pp-add { display: flex; gap: var(--space-3); }
     .el-pp .pp-add .pp-field { flex: 1; min-width: 0; }
@@ -178,6 +191,7 @@
         .el-pp .pp-where { gap: 0 var(--space-2); }
         .el-pp .pp-where .pp-plain { padding: 0 var(--space-1); }
         .el-pp .pp-row { flex-wrap: wrap; padding: var(--space-4); }
+        .el-pp .pp-deal .pp-row > .pp-what { flex-basis: 60%; }
         .el-pp .pp-row .pp-end { width: 100%; }
         .el-pp .pp-add { flex-direction: column; }
         .el-pp .pp-does { width: 100%; }

@@ -956,6 +956,7 @@ of a teammate in the same workspace, answers `404`.
 | `checked` | `false`: read in a finished call, a voice note or a paper, and the person has not looked at it yet. It is for the page to say so beside its words; no app does that yet. Missing for everything else |
 | `sentences` | "You can begin with": what our user can ask first. `state` `none`: nobody writes any, so the page says nothing of them. `writing`: they are on their way, ask again every ten seconds. `ready`: `items` has up to three, or none when nothing that was written was good enough. An app that finds no `sentences` takes it as `none` |
 | `sentences.items` | `lang` and `text`: in the language of the calls (`en`, `ar` or `ur`); `meaning`: the same in the two others |
+| `agreed_page` | the newest page that both sides said yes to, as a quote with its day ([MADAD_PACK.md](MADAD_PACK.md), section 6). Missing without one. It is a document: nothing above is another because of it |
 
 It shows nothing of a private rule, also not that there is one.
 

@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
+use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageOnLink;
@@ -131,6 +132,8 @@ final class ProjectFacts
     private const KNOWN = ['waiting', 'reading', 'read'];
 
     private ?string $zone = null;
+
+    private ?User $person = null;
 
     private function __construct(
         public readonly string $projectId,
@@ -1181,10 +1184,8 @@ final class ProjectFacts
                 $this->one(ClientAgreement::class, $version['id'], lock: true)->update(['capture_session_id' => null]);
             }
         }
-        // A page after a call stands as it was sent, but from here it opens no call that is filed elsewhere.
         if ($call->client_id !== $this->projectId) {
-            $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('capture_session_id', $call->id)->lockForUpdate()->get()
-                ->each(static fn (ClientAgreement $version) => $version->update(['capture_session_id' => null]));
+            $this->pagesLeft($call);
         }
         $agreed = [];
         foreach ($only === null ? $roots : array_intersect_key($roots, [$only => true]) as $root => $versions) {
@@ -1217,6 +1218,39 @@ final class ProjectFacts
         }
 
         return $agreed;
+    }
+
+    /**
+     * A call was filed: under another person or project, in the Inbox, or back where it was. A page after it stands as it was sent,
+     * but what it says is no agreement with the person the call left (agreedPages), also when the call is deleted later. When the
+     * call comes back, it is one again.
+     *
+     * @param  CaptureSession  $recording  its whole row, as it is filed now
+     */
+    public static function callFiled(CaptureSession $recording): void
+    {
+        $pages = static fn (): Builder => ClientAgreement::acrossPeople()->whereNotNull('kind');
+        $left = $pages()->where('capture_session_id', $recording->id)->when($recording->client_id !== null, static fn (Builder $q) => $q->where('client_id', '!=', $recording->client_id));
+        $back = $recording->client_id === null ? null : $pages()->where(['left_call' => $recording->id, 'client_id' => $recording->client_id]);
+        // Most calls have no page: it is only asked for, and no row is locked.
+        $files = collect([$left, $back])->filter()->flatMap(static fn (Builder $of) => $of->toBase()->distinct()->get(['client_id', 'workspace_id', 'user_id']))->sortBy('client_id');
+        foreach ($files as $of) {
+            $door = new self($of->client_id, (int) $of->workspace_id, (int) $of->user_id);
+            $door->saving(static fn () => $recording->client_id === $door->projectId ? $door->pagesBack($recording) : $door->pagesLeft($recording));
+        }
+    }
+
+    /** From here a page opens no call that is filed elsewhere, and it remembers which one it was. */
+    private function pagesLeft(CaptureSession $call): void
+    {
+        $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('capture_session_id', $call->id)->lockForUpdate()->get()
+            ->each(static fn (ClientAgreement $version) => $version->forceFill(['capture_session_id' => null, 'left_call' => $call->id])->save());
+    }
+
+    private function pagesBack(CaptureSession $call): void
+    {
+        $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('left_call', $call->id)->lockForUpdate()->get()
+            ->each(static fn (ClientAgreement $version) => $version->forceFill(['capture_session_id' => $call->id, 'left_call' => null])->save());
     }
 
     /**
@@ -1364,6 +1398,53 @@ final class ProjectFacts
     }
 
     /**
+     * The pages of this project that everybody said yes to, the one that was sent last first; they are documents, and no fact changes
+     * because of them. None while the pages after a call are switched off for their owner, and none whose call the person took out of this
+     * file since: a page of that call is no agreement with this person. It only reads.
+     *
+     * @return list<AgreedPage>
+     */
+    public function agreedPages(): array
+    {
+        return array_values(array_filter($this->pagesWithYes(), static fn (AgreedPage $page): bool => $page->page->state()->isAgreed()));
+    }
+
+    /**
+     * The same, and those on which somebody asks for changes that their owner has not answered.
+     *
+     * @return list<AgreedPage>
+     */
+    public function pagesWithYes(): array
+    {
+        $owner = $this->person();
+        if ($owner === null || ! app(PageSwitch::class)->isOn($owner, $this->workspaceId)) {
+            return [];
+        }
+        $pages = PageRows::withYes($this->rows(ClientAgreement::class)->whereNull('left_call'), $this->rows(ClientAgreementEvent::class));
+        $calls = array_filter(array_map(static fn (array $one): ?string => $one[0]->capture_session_id, $pages));
+        // Wherever that call is now, also in another workspace: only its place is asked.
+        $calls = $calls === [] ? collect() : CaptureSession::acrossPeople()->withTrashed()->where('user_id', $this->userId)->whereKey($calls)->toBase()->pluck('client_id', 'id');
+        $here = array_filter($pages, fn (array $one): bool => $calls->get((string) $one[0]->capture_session_id, $this->projectId) === $this->projectId);
+        $here = array_map(static fn (array $one): AgreedPage => new AgreedPage($one[0]->id, $one[1]), array_values($here));
+        usort($here, static fn (AgreedPage $a, AgreedPage $b): int => [$b->sentAt() ?? $b->at(), $b->at(), $b->id] <=> [$a->sentAt() ?? $a->at(), $a->at(), $a->id]);
+
+        return $here;
+    }
+
+    /**
+     * The projects in which a page was agreed on, for the bell of a day on a page (Agreed\AgreedDays): whose they are, and nothing of
+     * the pages. Which of them counts is for agreedPages to say.
+     *
+     * @return list<array{client_id: string, workspace_id: int, user_id: int}>
+     */
+    public static function withAgreedPages(): array
+    {
+        return array_values(ClientAgreement::acrossPeople()->whereNotNull('kind')->whereNull('root_id')->whereNull('withdrawn_at')->whereNull('left_call')->whereIn('page_state', [State::Agreed->value, State::Signed->value])
+            ->orderBy('client_id')->distinct()->toBase()->get(['client_id', 'workspace_id', 'user_id'])
+            ->map(static fn (object $row): array => ['client_id' => (string) $row->client_id, 'workspace_id' => (int) $row->workspace_id, 'user_id' => (int) $row->user_id])->all());
+    }
+
+    /**
      * One press of the page's owner: `$door->press($id, fn (Page $page, int $at) => $page->send($seen, $at))`. Presses on one page
      * come one after the other, also those of two people in the same second: each gets the page as the one before left it.
      * What Page refuses comes back as Refused, and nothing is written. When the page ends, its links end with it.
@@ -1378,11 +1459,17 @@ final class ProjectFacts
                 throw new Refused($rows->page->state() === State::Closed ? Reason::Closed : Reason::TakenBack);
             }
             $events = $rows->page->events();
+            $was = $rows->page->state();
             // A server's clock that was set back never makes a press older than the one before it.
             $press($rows->page, max(now()->getTimestamp(), $events === [] ? 0 : $events[count($events) - 1]['at']));
             $rows->save($this->keys(), $linkId);
             if ($rows->isShut()) {
                 app(AgreementLinks::class)->takeBack($pageId, $this->workspaceId, $this->userId);
+            }
+            // An agreed page, and what is asked for since, are quoted in the pack: a call that runs reads it again.
+            $isQuoted = static fn (State $state): bool => $state->isAgreed() || $state === State::Changes;
+            if ($rows->page->state() !== $was && ($isQuoted($was) || $isQuoted($rows->page->state()))) {
+                $this->savedNow();
             }
 
             return $rows->page;
@@ -2407,7 +2494,7 @@ final class ProjectFacts
      *
      * @param  Closure(): TResult  $save
      * @param  array<string, mixed>  $from  what a new row is read from: the words, the recording or the file
-     * @param  bool  $isKnown  false for what no pack holds: a press on a page never makes a call that runs read its pack again
+     * @param  bool  $isKnown  false for what no pack holds: a press on a page makes a call that runs read its pack again only when that page is quoted there
      * @return TResult
      */
     private function saving(Closure $save, array $from = [], bool $isKnown = true): mixed
@@ -2424,11 +2511,17 @@ final class ProjectFacts
             }
             $saved = $save();
             if ($isKnown) {
-                $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+                $this->savedNow();
             }
 
             return $saved;
         }, self::ATTEMPTS);
+    }
+
+    /** A pack of this project from before this moment can lack something. */
+    private function savedNow(): void
+    {
+        $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
     }
 
     /** @return Builder<Client> this file, or every file of this person in this workspace */
@@ -2440,7 +2533,12 @@ final class ProjectFacts
     /** The person's time zone: the day it is for them, and the times of a proof. */
     private function zone(): string
     {
-        return $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
+        return $this->zone ??= app(SettingsRepository::class)->timezoneFor($this->person());
+    }
+
+    private function person(): ?User
+    {
+        return $this->person ??= User::query()->find($this->userId);
     }
 
     /** @return array{client_id: string, workspace_id: int, user_id: int} */

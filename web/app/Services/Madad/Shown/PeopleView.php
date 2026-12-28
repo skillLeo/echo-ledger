@@ -7,7 +7,9 @@ namespace App\Services\Madad\Shown;
 use App\Enums\SourceApp;
 use App\Models\Client;
 use App\Models\User;
+use App\Services\Madad\Pack\Known;
 use App\Services\Madad\People;
+use App\Services\Madad\Signing\SignSwitch;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptExporter;
@@ -30,14 +32,15 @@ final readonly class PeopleView
 
     private Clock $clock;
 
-    private function __construct(public PeopleWords $words, string $zone)
+    /** @param  bool  $signs  whether this person has the pages on which agreements are signed: without them a signed page has no address */
+    private function __construct(public PeopleWords $words, string $zone, private bool $signs)
     {
         $this->clock = new Clock($words, $zone);
     }
 
-    public static function for(User $person): self
+    public static function for(User $person, int $workspaceId): self
     {
-        return new self(PeopleWords::in(), app(SettingsRepository::class)->timezoneFor($person));
+        return new self(PeopleWords::in(), app(SettingsRepository::class)->timezoneFor($person), app(SignSwitch::class)->isOn($person, $workspaceId));
     }
 
     // ---- The list ------------------------------------------------------------------------------------------------
@@ -125,6 +128,16 @@ final readonly class PeopleView
             'documents' => array_map($this->paper(...), $answer['documents']),
             'counts' => ['calls' => $answer['counts']['calls'] + $answer['counts']['voice_notes'], 'documents' => $answer['counts']['documents'], 'rules' => $answer['counts']['rules']],
         ];
+    }
+
+    /**
+     * What the tab Agreed of this person shows (AgreedView).
+     *
+     * @return array<string, mixed>
+     */
+    public function agreed(Client $file): array
+    {
+        return (new AgreedView($this->words, $this->clock, Known::of($file), $this->signs))->all();
     }
 
     /**

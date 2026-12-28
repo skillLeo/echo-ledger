@@ -6,6 +6,7 @@ namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
 use App\Models\User;
+use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\TwoValues;
@@ -34,6 +35,8 @@ final readonly class Known
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
      * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
+     * @param  list<AgreedPage>  $pages  those both sides said yes to, the newest first: documents, which change nothing above
+     * @param  list<AgreedPage>  $asked  those on which somebody asks for changes
      */
     private function __construct(
         public ProjectFacts $door,
@@ -45,6 +48,9 @@ final readonly class Known
         public array $deals,
         public array $reading,
         private array $dismissed,
+        public array $pages,
+        public array $asked,
+        public ?User $person,
     ) {}
 
     public static function of(Client $file): self
@@ -56,9 +62,12 @@ final readonly class Known
         $stands = static fn (array $fact): bool => $fact['replaced_at'] === null;
         $doubts = array_filter($door->doubts(), static fn (array $fact): bool => $fact['proof'] !== []);
 
+        $pages = $door->pagesWithYes();
+        $person = User::query()->find($file->user_id);
+
         return new self(
             door: $door,
-            zone: app(SettingsRepository::class)->timezoneFor(User::query()->find($file->user_id)),
+            zone: app(SettingsRepository::class)->timezoneFor($person),
             topics: array_column($door->topics(), null, 'id'),
             facts: array_values(array_filter($facts, $stands)),
             doubts: array_values($doubts),
@@ -66,6 +75,9 @@ final readonly class Known
             deals: array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []),
             reading: $reading,
             dismissed: $door->dismissedPromises(),
+            pages: array_values(array_filter($pages, static fn (AgreedPage $page): bool => $page->page->state()->isAgreed())),
+            asked: array_values(array_filter($pages, static fn (AgreedPage $page): bool => ! $page->page->state()->isAgreed())),
+            person: $person,
         );
     }
 

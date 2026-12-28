@@ -20,6 +20,7 @@ use App\Models\ClientAgreementLink;
 use App\Models\ClientFile;
 use App\Models\RequestUpload;
 use App\Models\Transcript;
+use App\Services\Madad\Agreed\AgreedDays;
 use App\Services\Madad\Agreed\PageRows;
 use App\Services\Madad\AgreementNotices;
 use App\Services\Madad\CompanyRoom;
@@ -96,6 +97,9 @@ final class MadadServiceProvider extends ServiceProvider
         // Every hour: pages that went out and wait ask their owner, never the other person.
         $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => config('madad.open') !== true ? null
             : $schedule->call(static fn () => app(WaitingPages::class)->ask())->hourlyAt(20)->name('madad-pages-that-wait')->withoutOverlapping(30));
+        // Every hour: a day on a page that both sides said yes to is today, where its owner is. Only the owner is told.
+        $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => config('madad.open') !== true ? null
+            : $schedule->call(static fn () => app(AgreedDays::class)->ring())->hourlyAt(25)->name('madad-agreed-days')->withoutOverlapping(30));
         // With the routes cached (php artisan route:cache) they are read from there, as the door was when it was made.
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));

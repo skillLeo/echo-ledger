@@ -1,6 +1,6 @@
 # The call pack
 
-Version 1.2. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
+Version 1.4. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
 The server makes it, the checks in the relay read it. It never goes to an app, a window or a page: they get cards, sentences and the deal
 ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)). How the relay asks for it: [MADAD_API.md](MADAD_API.md), MM-05.
 
@@ -38,7 +38,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 ```json
 {
-  "pack": "1.2",
+  "pack": "1.4",
   "version": 1798185600000,
   "workspace_id": 12, "user_id": 31, "file_id": "p_james",
   "kind": "client",
@@ -111,6 +111,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 | `promises[]` | open promises only, one for each `topic` and side, however often it was made. One is here when the person has looked at it, and nobody has said another day since, or called it off, in words that wait for a look. A paper, and a speaker nobody knows, call nothing off: `last` says that there are such words; `proof` has only what they looked at. One that was kept or is "Not important" to the person settles every older one of its side; so does calling it off, and the side that calls off what it never promised lets the other one go. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
 | `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word. The likeliest to be said stand first, as an engine takes only so many: the contacts of the file, who spoke in its last three calls, whom an open promise names, the people it remembers, its vocabulary. The title of the file is never among them, nor a part of it: people note there what they think. A name has the other two alphabets when a small model wrote them before the call and code found the same name in them. `contact: true` (since 1.2) stands on a contact of the file and on nobody else: a colleague or somebody who was only mentioned has no such mark, so when a file has exactly one contact, that name is the other side |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `at_least` and `at_most` always have a `value` with a number. `never` has a `value` (what it forbids: a kind, with its unit or value when it has one, `{"kind": "duration", "unit": "installment"}`), a `topic` (all of it), or both. A rule with neither could never speak: it is not here, and the person was told when they wrote it. `text` is for the person's own private card only |
+| `page?` | the newest page that both sides said yes to, as a quote (section 6). Missing without one |
 | `cut?` | `true` when something was left out because of a limit |
 | `silent_rule?` | `true` when the person has a rule that is not in `private.rules`, or one without a `value`: no code can compare it with what they type, so nothing they type in the call goes to a model. Nothing else is told about it: no words, no kind, no topic, no number of them. No card and no text on a screen says that it is there. Missing: there is none, or the pack is from before this field |
 
@@ -176,6 +177,36 @@ Two values are compared only when all of this holds. Otherwise the check stays q
 
 Two values are **the same** when the shared comparison (`services/madad-core`) says so.
 
+## 6. An agreed page is a quote
+
+After a call its owner can send a page, and the other side says yes to it. `page` holds the newest one of the file, the one that was sent last:
+
+```json
+"page": {
+  "id": "01…", "version": 2, "at": "2027-01-05T15:40:00+03:00", "about": "On the page of 5 Jan",
+  "lines": [
+    {"group": "price_dates", "text": "Website: 5,000 SAR · without VAT", "lang": "en"},
+    {"group": "tasks", "by": "them", "text": "James: Sends the photos · Sunday 3 January 2027", "lang": "en"}
+  ],
+  "asked": [{"by": "James", "text": "Website: 4,500 SAR", "lang": "en", "page": "01…"}]
+}
+```
+
+1. **It is only quoted.** `lines` are its prices, its days and who does what, word for word as the page shows them, in the language of the person. No line is under a topic, none has a value that code can compare, and none is called agreed or signed.
+   People type, rename and copy lines, so no code can be sure what a line is about.
+2. **Nothing else in the pack changes because of it.** Topics, deals, promises and rules are what the calls and papers say, byte for byte as without the page. No check compares anything with it, and no card opens it. The one other thing it gives
+   are names for the word lists of the engines (`names[]`): who said yes and what its lines are called, never one with a number, a price or a day in it.
+3. **`asked`** is what the other side asks for on a page that waits for our user's answer, when that page is not older than the quoted one: the line as it would be, or with `out`: `true` the line that they want out.
+4. **Which page.** Only one that everybody said yes to. A page that was only sent, has open changes, got a no, was taken back or closed is none, nor is one whose call was moved to another file, also when that call is deleted later; when the
+   call comes back, its page counts again. The same while the pages after a call are switched off (`md_page`). A call that runs reads its pack again after the last yes, and when somebody asks for changes.
+5. It has 32 KiB at most, 60 lines and 60 changes, and only the room that everything else leaves; its own `cut` says when something did not fit. A page that cannot be quoted is left out and reported, and the pack is made without it.
+
+Outside of a call, also behind `md_page`: the page before a call has the same quote (`agreed_page`), and so has the tab Agreed of the person. On a day that stands on an agreed page, between 8 and 20 o'clock where its owner lives, their bell says once
+"A page has a day today" and leads to it, without a name, a price or a word of the page. Whether that day still counts is for them to see there. An agreement is silent while signing is switched off (`md_sign`): it has no address then.
+A project that is deleted takes its pages, presses, links, files, PDFs and their items in the bell with it.
+
+The calls of `services/madad-checks/data/page_calls.json` have packs as the server makes them. Each is played with the page and without it, and gets the same cards.
+
 ## Changes
 
 | Version | Date | Why |
@@ -185,3 +216,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.2 | 2026-12-26 | `names[].contact`: which names are contacts of the file, so that "what did James say" can be answered when James is its only contact. Nothing else changed; a reader that does not know it leaves it out |
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
+| 1.4 | 2026-12-28 | `page`: the newest page that both sides said yes to, as a quote (section 6), and its names in `names[]`. Nothing else changed; a reader that does not know it leaves it out |

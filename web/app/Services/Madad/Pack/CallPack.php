@@ -27,11 +27,14 @@ use Illuminate\Support\Carbon;
 final readonly class CallPack
 {
     /** Another first number is another format: the relay takes such a pack as none. */
-    public const FORMAT = '1.2';
+    public const FORMAT = '1.4';
 
     private const MAX_BYTES = 256 * 1024;
 
-    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50];
+    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50, 'lines' => 60];
+
+    /** The room for what the newest agreed page says; everything else has its room before it. */
+    private const PAGE_BYTES = 32 * 1024;
 
     /** The values a later call can be compared with. "Tomorrow" and "Thursday" mean another day by then. */
     private const LASTING = ['amount', 'percent', 'number', 'duration', 'date', 'month', 'time'];
@@ -83,7 +86,7 @@ final readonly class CallPack
         $promises = $this->promises();
         $open = self::fit($promises, intdiv(self::MAX_BYTES, 4), self::MAX['promises']);
         $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')),
-            $this->known->door->nameForms(), LikelyNames::promised($this->known));
+            $this->known->door->nameForms(), LikelyNames::promised($this->known), $this->known->pages);
 
         $pack = [
             'pack' => self::FORMAT,
@@ -122,7 +125,10 @@ final readonly class CallPack
             $pack['topics'][$n] = array_filter([...$topic, 'holds' => array_values(array_intersect($topic['holds'] ?? [], $there))], static fn (mixed $part): bool => $part !== []);
         }
 
-        return array_filter([...$pack, 'cut' => $cut ?: null], static fn (mixed $part): bool => $part !== null);
+        $pack = array_filter([...$pack, 'cut' => $cut ?: null], static fn (mixed $part): bool => $part !== null);
+        $page = $this->page(min(self::PAGE_BYTES, self::MAX_BYTES - self::size($pack)));
+
+        return $page === null ? $pack : [...$pack, 'page' => $page];
     }
 
     /**
@@ -315,6 +321,25 @@ final readonly class CallPack
         $units = array_values(array_filter($units, is_string(...)));
 
         return array_combine($units, $units);
+    }
+
+    /**
+     * The newest page that both sides said yes to, as a quote: it is under no topic, and nothing else in the pack is another because of it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function page(int $bytes): ?array
+    {
+        $page = AgreedQuote::of($this->known, (string) $this->known->person?->preferredLocale());
+        if ($page === null) {
+            return null;
+        }
+        $head = [...$page, 'lines' => [], 'asked' => [], 'cut' => true];
+        $asked = array_values(self::fit($page['asked'] ?? [], $bytes - self::size(['page' => $head]), self::MAX['lines']));
+        $lines = array_values(self::fit($page['lines'], $bytes - self::size(['page' => [...$head, 'asked' => $asked]]), self::MAX['lines']));
+        $isCut = $lines !== $page['lines'] || $asked !== ($page['asked'] ?? []);
+
+        return $lines === [] ? null : [...$page, 'lines' => $lines, ...($asked === [] ? [] : ['asked' => $asked]), ...($isCut ? ['cut' => true] : [])];
     }
 
     /**

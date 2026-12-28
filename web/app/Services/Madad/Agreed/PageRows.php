@@ -29,6 +29,9 @@ use LogicException;
  */
 final class PageRows
 {
+    /** Of a press only that it is there: who pressed what and when. */
+    private const HEADS = ['id', 'agreement_id', 'n', 'version', 'what', 'hash', 'head'];
+
     /** How many presses were there when it was read. */
     private int $saved;
 
@@ -85,6 +88,47 @@ final class PageRows
     }
 
     /**
+     * Every page of these queries that everybody said yes to, and those on which somebody asks for changes, with its first version as its
+     * row: four questions to the database, however many pages there are. It only reads. One that is not whole is reported and left out.
+     *
+     * @param  Builder<ClientAgreement>  $versions
+     * @param  Builder<ClientAgreementEvent>  $events
+     * @return list<array{0: ClientAgreement, 1: Page}>
+     */
+    public static function withYes(Builder $versions, Builder $events): array
+    {
+        $wanted = [State::Agreed, State::Signed, State::Changes];
+        $first = $versions->clone()->whereNotNull('kind')->whereNull('root_id')->whereNull('withdrawn_at')->whereIn('page_state', $wanted)->orderBy('id')->get();
+        if ($first->isEmpty()) {
+            return [];
+        }
+        $ids = $first->modelKeys();
+        $later = $versions->clone()->whereIn('root_id', $ids)->orderBy('version')->get()->groupBy('root_id');
+        $heads = $events->clone()->whereIn('agreement_id', $ids)->orderBy('n')->get(self::HEADS)->groupBy('agreement_id');
+        // What says how it stands: these are opened, of all the others only that they are there.
+        $yes = $events->clone()->whereIn('agreement_id', $ids)->whereIn('what', ['sent', 'yes', 'signed', 'changes'])->get()->groupBy('agreement_id');
+        $pages = [];
+        foreach ($first as $row) {
+            $rows = [$row, ...$later->get($row->id, [])];
+            $said = $yes->get($row->id, collect())->keyBy('n');
+            try {
+                $page = self::whole($rows, $heads->get($row->id, collect())->map(static fn (ClientAgreementEvent $one): ?array => $one->head())->values()->all(),
+                    static fn (int $n): ?array => ($said->get($n) ?? $events->clone()->where('agreement_id', $row->id)->where('n', $n)->first())?->press());
+                $isWanted = in_array($page->state(), $wanted, true);
+            } catch (Refused) {
+                // Somebody presses just now, or it is not the one that was saved: `of` looks once more, and says which.
+                $again = rescue(static fn (): ?self => self::of($versions, $events, $row->id), report: false);
+                [$rows, $page, $isWanted] = [$again->versions ?? [], $again?->page, in_array($again?->page->state(), $wanted, true)];
+            }
+            if ($page !== null && $isWanted && ! array_any($rows, static fn (ClientAgreement $one): bool => $one->withdrawn_at !== null)) {
+                $pages[] = [$row, $page];
+            }
+        }
+
+        return $pages;
+    }
+
+    /**
      * @param  Builder<ClientAgreement>  $versions
      * @param  Builder<ClientAgreementEvent>  $events
      * @param  'write'|'read'|null  $lock  with which lock: nobody else reads it to write, nobody else writes, or none
@@ -101,7 +145,7 @@ final class PageRows
             return null;
         }
         $rows = [$first, ...$versions->clone()->where('root_id', $pageId)->orderBy('version')->get()];
-        $heads = $events->clone()->where('agreement_id', $pageId)->orderBy('n')->get(['id', 'agreement_id', 'n', 'version', 'what', 'hash', 'head'])->map(static fn (ClientAgreementEvent $row): ?array => $row->head())->values()->all();
+        $heads = $events->clone()->where('agreement_id', $pageId)->orderBy('n')->get(self::HEADS)->map(static fn (ClientAgreementEvent $row): ?array => $row->head())->values()->all();
         // A press never changes once it is there, so it can be opened later than the rest was read.
         $page = self::whole($rows, $heads, static fn (int $n): ?array => $unlocked->clone()->where('agreement_id', $pageId)->where('n', $n)->first()?->press());
         // Everything that counts now is opened here, so one that is not whole is refused before anybody is shown it.

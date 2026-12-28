@@ -904,14 +904,22 @@ it('stays shut after a restored backup in which it was not taken back yet', func
         ->and(PageRows::broken())->toBe([]);
 });
 
-it('touches no recording and does not make a call that runs read its pack again', function () {
-    $w = pageWorld();
-    $rows = fn (): array => [DB::table('clients')->where('id', $w['client']->id)->first(), DB::table('capture_sessions')->where('id', $w['session']->id)->first()];
+it('touches no recording, and makes a call that runs read its pack again only after the last yes', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    $rows = fn (): array => [(array) DB::table('clients')->where('id', $w['client']->id)->first(), (array) DB::table('capture_sessions')->where('id', $w['session']->id)->first()];
     $before = $rows();
+    // Opened, and the first of two yes: nothing is agreed.
     $this->travel(1)->minutes();
-    pagePress(pageLink($w), PAGE_YES)->assertOk();
-
+    pageGet($first = pageLink($w))->assertOk();
+    pagePress($first, PAGE_YES)->assertOk();
     expect($rows())->toEqual($before);
+
+    // The last yes: what both sides said yes to is in the pack (AG-12), so a call that runs reads it again. Nothing else changes.
+    $this->travel(1)->minutes();
+    pagePress(pageLink($w, 'helen'), PAGE_YES)->assertOk();
+    [$client, $recording] = $rows();
+    expect($recording)->toEqual($before[1])->and(array_diff_key($client, ['facts_saved_ms' => 0]))->toEqual(array_diff_key($before[0], ['facts_saved_ms' => 0]))
+        ->and($client['facts_saved_ms'])->toBe((int) now()->getTimestampMs());
 });
 
 it('is none of the agreements of a call: they do not show, send or take back a page', function () {
