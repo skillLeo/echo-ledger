@@ -40,6 +40,9 @@ const WHO_CALLS = ['a customer' => ['customer', true], 'a tester' => ['tester', 
 
 const LANGUAGE_REFUSAL = ['message' => 'The translation and the checks aren’t ready for the language of this call yet, but everything else in your call goes on.', 'code' => 'turned_off', 'feature' => 'madad', 'reason' => 'language'];
 
+/** The same while nobody knows the language, and it can still turn out to be an open one. */
+const UNKNOWN_REFUSAL = ['message' => 'There is no translation and there are no checks in this call yet, but everything else in your call goes on.', 'code' => 'turned_off', 'feature' => 'madad', 'reason' => 'language_unknown'];
+
 beforeEach(function (): void {
     $this->freezeSecond();
     assistRelaySetUp();
@@ -170,14 +173,14 @@ it('is closed for customers at the start, and with anything else than the clear 
     }
 })->with(['never saved' => ['never saved'], 'null' => [null], 'off' => ['off'], 'the test account only' => ['test'], 'true' => [true], 'a list' => [['everyone']], 'another case' => ['Everyone'], 'a word nobody knows' => ['yes']]);
 
-it('opens a call only when every language that can be in it is open', function (array $open, ?string $me, ?string $them, bool $isOpen): void {
+it('opens a call only when every language that can be in it is open', function (array $open, ?string $me, ?string $them, bool $isOpen, array $no = LANGUAGE_REFUSAL): void {
     openForCustomers(...$open);
     $device = talkPerson('customer');
     $call = talkCall($device);
 
     foreach ([talkTicket(...), talkStreams(...)] as $ask) {
         $answer = $ask($device, $call, $me, $them);
-        $isOpen ? $answer->assertOk() : $answer->assertForbidden()->assertExactJson(LANGUAGE_REFUSAL);
+        $isOpen ? $answer->assertOk() : $answer->assertForbidden()->assertExactJson($no);
     }
 })->with([
     'English alone' => [['en'], 'en', 'en', true],
@@ -189,7 +192,13 @@ it('opens a call only when every language that can be in it is open', function (
     'Arabic without its English words' => [['en', 'ar'], 'ar', 'ar', false],
     'Urdu and Arabic, English closed' => [['ur', 'ur-en', 'ar', 'ar-en'], 'ur', 'ar', true],
     // Nobody has said it yet: it can be any of them.
-    'one side is not known' => [['en', 'ar', 'ar-en', 'ur'], 'en', null, false],
+    'one side is not known' => [['en', 'ar', 'ar-en', 'ur'], 'en', null, false, UNKNOWN_REFUSAL],
+    'our user is not known' => [['en'], null, 'en', false, UNKNOWN_REFUSAL],
+    'no side is known, and one language is open' => [['ur', 'ur-en'], null, null, false, UNKNOWN_REFUSAL],
+    // What is known is closed already, or nothing is open that it could turn out to be: nobody waits for anything.
+    'one side is not known, and the other one speaks a closed one' => [['en'], 'ur', null, false],
+    'no side is known, and no language is open as a whole' => [['ur', 'ar-en'], null, null, false],
+    'no side is known, and nothing is open' => [[], null, null, false],
     'no side is known' => [['en', 'ar', 'ar-en', 'ur', 'ur-en'], null, null, true],
     'with its country' => [['ar', 'ar-en'], 'ar-AE', 'ar-SA', true],
     'with its country, closed' => [['ur', 'ur-en'], 'ur', 'ar-AE', false],
@@ -199,7 +208,7 @@ it('opens a call only when every language that can be in it is open', function (
     'a language the app does not offer' => [['en', 'ar', 'ur', 'ar-en', 'ur-en'], 'sw', 'en', false],
 ]);
 
-it('counts what our user was heard to speak, and asks the engine as before', function (array $open, ?string $language, ?string $speaks, bool $isOpen): void {
+it('counts what our user was heard to speak, and asks the engine as before', function (array $open, ?string $language, ?string $speaks, bool $isOpen, array $no = LANGUAGE_REFUSAL): void {
     openForCustomers(...$open);
     $device = talkPerson('customer');
     $call = talkCall($device);
@@ -208,20 +217,43 @@ it('counts what our user was heard to speak, and asks the engine as before', fun
     ]);
 
     if (! $isOpen) {
-        $answer->assertForbidden()->assertExactJson(LANGUAGE_REFUSAL);
+        $answer->assertForbidden()->assertExactJson($no);
         Http::assertNothingSent();
 
         return;
     }
-    expect($answer->assertOk()->json('grants.0.init_messages.0.language_hints'))->toBe($language === null ? ['ar', 'ur', 'en'] : ['en'])->and(json_encode($answer->json()))->not->toContain('"speaks"');
+    expect($answer->assertOk()->json('grants.0.init_messages.0.language_hints'))->toBe(in_array($language, [null, 'auto'], true) ? ['ar', 'ur', 'en'] : ['en'])->and(json_encode($answer->json()))->not->toContain('"speaks"');
 })->with([
-    'nobody knows it' => [['en'], null, null, false],
+    'nobody knows it' => [['en'], null, null, false, UNKNOWN_REFUSAL],
     'heard in an open one' => [['en'], null, 'en', true],
+    'on Auto, and heard in an open one' => [['en'], 'auto', 'en', true],
     'heard in a closed one' => [['en', 'ur'], null, 'ur', false],
     'thought to speak an open one, and heard in a closed one' => [['en'], 'en', 'ur', false],
     'heard in one that nobody measured' => [['en', 'ar', 'ur', 'ar-en', 'ur-en'], null, 'fr', false],
+    // What is heard opens nothing that is closed for what the call is set to.
+    'thought to speak a closed one, and heard in an open one' => [['en'], 'ur', 'en', false],
     'an app that says nothing of it' => [['en'], 'en', null, true],
+    // The phone: nobody listens for the language there, so what the call is set to proves nothing.
+    'an app that says that nobody listens for it' => [['en'], 'en', 'auto', false, UNKNOWN_REFUSAL],
+    'the same, with four of the five open' => [['en', 'ar', 'ar-en', 'ur'], 'en', 'auto', false, UNKNOWN_REFUSAL],
+    'the same, with every kind open' => [['en', 'ar', 'ur', 'ar-en', 'ur-en'], 'en', 'auto', true],
 ]);
+
+it('counts both sides for the streams, also the one that gets none', function (): void {
+    openForCustomers('en');
+    $device = talkPerson('customer');
+    $call = talkCall($device);
+    $english = ['language' => 'en', 'into' => 'en'];
+    $ask = fn (array $sides): TestResponse => $this->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ear1", ['sides' => $sides, 'reports_all' => true]);
+    app(SettingsRepository::class)->set('captions.channels', 'client_only');
+
+    $ask(['me' => [...$english, 'speaks' => 'ur'], 'client' => $english])->assertForbidden()->assertExactJson(LANGUAGE_REFUSAL);
+    $ask(['me' => [...$english, 'speaks' => 'auto'], 'client' => $english])->assertForbidden()->assertExactJson(UNKNOWN_REFUSAL);
+    // Nothing is said of our user at all.
+    $ask(['client' => $english])->assertForbidden()->assertExactJson(UNKNOWN_REFUSAL);
+    Http::assertNothingSent();
+    $ask(['me' => $english, 'client' => $english])->assertOk()->assertJsonCount(1, 'grants');
+});
 
 it('closes a call of an app that does not say its languages, until every kind is open', function (): void {
     $device = talkPerson('customer');
@@ -230,7 +262,7 @@ it('closes a call of an app that does not say its languages, until every kind is
     $ask()->assertOk();
 
     openForCustomers('en', 'ar', 'ar-en', 'ur');
-    $ask()->assertForbidden()->assertExactJson(LANGUAGE_REFUSAL);
+    $ask()->assertForbidden()->assertExactJson(UNKNOWN_REFUSAL);
     expect(talkStops($call))->toBe([$call->id]);
 });
 
@@ -322,9 +354,10 @@ it('counts a customer who works in a team as a customer, and the owner as the ow
     talkTicket($device->refresh(), talkCall($device), 'ur', 'ur')->assertOk();
 });
 
-it('says the refusal in Urdu too', function (): void {
+it('says the refusal in Urdu too', function (string $reason, array $no): void {
+    expect(LanguageSwitch::refusal($reason)->said())->toBe($no['message']);
     app()->setLocale('ur');
-    $said = LanguageSwitch::refusal()->said();
+    $said = LanguageSwitch::refusal($reason)->said();
 
-    expect($said)->not->toBe(LANGUAGE_REFUSAL['message'])->and(preg_match('/^[\p{Arabic}\s،۔]+$/u', $said))->toBe(1);
-});
+    expect($said)->not->toBe($no['message'])->and(preg_match('/^[\p{Arabic}\s،۔]+$/u', $said))->toBe(1);
+})->with([['language', LANGUAGE_REFUSAL], ['language_unknown', UNKNOWN_REFUSAL]]);

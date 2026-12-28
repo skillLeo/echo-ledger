@@ -116,9 +116,10 @@ impl Way {
         way::Way::picked(out)
     }
 
-    /// The server gives the call no ticket, because its language is not open: our user is told why nothing is checked.
-    pub fn not_open(&self) {
-        self.tell(Says::Is(Relay::Language));
+    /// The server gives the call no ticket, because its language is not open or not known yet: our user is told why nothing is
+    /// checked.
+    pub fn not_open(&self, is_known: bool) {
+        self.tell(Says::Is(if is_known { Relay::Language } else { Relay::LanguageUnknown }));
     }
 
     /// The last message of the call was given.

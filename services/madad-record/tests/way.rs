@@ -62,6 +62,7 @@ impl Rig {
             Says::Is(There::New) => json!("new"),
             Says::Is(There::UsedUp) => json!("used_up"),
             Says::Is(There::Language) => json!("language"),
+            Says::Is(There::LanguageUnknown) => json!("language_unknown"),
             Says::Result(text) => serde_json::from_str(&text).unwrap(),
             Says::Whole => json!("whole"),
         });
@@ -947,6 +948,25 @@ fn a_language_that_is_not_open_is_said_until_the_relay_takes_the_call_again() {
     call.checks_are("paused", "no_money");
     call.hand_on(Says::Is(There::Language));
     assert_eq!(call.checks(), NOT_OPEN);
+}
+
+#[test]
+fn while_nobody_knows_the_language_that_is_said_and_not_that_it_is_not_ready() {
+    const UNKNOWN: (Option<&str>, Option<&str>) = (Some("paused"), Some("language_unknown"));
+    let mut call = Joined::new();
+    let before = call.states.len();
+    call.hand_on(Says::Is(There::LanguageUnknown));
+    call.hand_on(Says::Is(There::LanguageUnknown));
+    assert_eq!((call.checks(), call.states.len()), (UNKNOWN, before + 1), "said once");
+    assert_eq!(call.states.last().unwrap()["captions"], "on");
+    // It is heard, and it is a closed one.
+    call.hand_on(Says::Is(There::Language));
+    assert_eq!((call.checks(), call.states.len()), ((Some("paused"), Some("language")), before + 2));
+    // Then nobody is sure of it any more, and then it is an open one.
+    call.hand_on(Says::Is(There::LanguageUnknown));
+    assert_eq!(call.checks(), UNKNOWN);
+    call.ready(READY);
+    assert_eq!(call.checks(), (Some("on"), None));
 }
 
 #[test]

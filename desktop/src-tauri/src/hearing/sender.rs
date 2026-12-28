@@ -64,6 +64,8 @@ pub enum NoTicket {
     /// The language of the call is not open. Asked for again as soon as something else has to stand in the ticket
     /// ([`Sender::wants_another`]), and now and then, because it may be opened meanwhile.
     NotOpen,
+    /// The same while nobody knows the language: it can still turn out to be an open one.
+    NotKnown,
 }
 
 /// Fetches a ticket for this call.
@@ -320,7 +322,7 @@ impl Task {
                         }
                     }
                     Some(Err(NoTicket::Never)) => return no_checks(),
-                    Some(Err(NoTicket::NotOpen)) => {
+                    Some(Err(NoTicket::NotOpen | NoTicket::NotKnown)) => {
                         self.has = wanted;
                         if self.may_be_open().await.is_none() {
                             return EndReason::Closed;
@@ -565,7 +567,7 @@ impl Task {
                         Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
                         // Not one word more of it goes to the relay.
-                        Err(NoTicket::NotOpen) => {
+                        Err(NoTicket::NotOpen | NoTicket::NotKnown) => {
                             self.has = wanted;
                             return Served::NotOpen;
                         }

@@ -15,6 +15,7 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Teach;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -197,12 +198,13 @@ it('makes no page of a call in a closed language, says why at once, and makes it
     draftWanted($w);
     draftRun(1);
     expect(draftSeen($w))->toMatchArray(['state' => 'failed', 'reason' => 'language', 'page' => null])
-        ->and([$this->model->asked, $this->writer->asked, $this->second->asked])->toBe([0, 0, 0]);
+        ->and([$this->model->asked, $this->writer->asked, $this->second->asked])->toBe([0, 0, 0])
+        ->and(DB::table('madad_pages_made')->count())->toBe(0, 'it is none of the pages of the month');
 
     openForCustomers('en');
     draftWanted($w);
     draftRun();
-    expect(draftSeen($w)['state'])->toBe('ready');
+    expect(draftSeen($w)['state'])->toBe('ready')->and(DB::table('madad_pages_made')->count())->toBe(1);
 
     // One that is there stays when the language is closed again.
     openForCustomers();

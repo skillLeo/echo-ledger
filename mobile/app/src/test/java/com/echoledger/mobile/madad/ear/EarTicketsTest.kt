@@ -49,7 +49,7 @@ class EarTicketsTest {
         assertEquals(0, plain)
         // The computer's body (`ear1` in docs/MADAD_API.md).
         val body =
-            """{"sides":{"me":{"language":"ur","into":"ar","chosen":true},"client":{"language":null,"into":"ur"}},"sample_rate":16000,"reports_all":true,"file_id":"p_1"}"""
+            """{"sides":{"me":{"language":"ur","into":"ar","chosen":true,"speaks":"auto"},"client":{"language":null,"into":"ur"}},"sample_rate":16000,"reports_all":true,"file_id":"p_1"}"""
         assertEquals(Json.parseToJsonElement(body).jsonObject, asked.single())
         assertEquals("/api/madad/calls/s_1/ear1", EarTickets.path("s_1"))
     }
@@ -64,7 +64,7 @@ class EarTicketsTest {
     @Test
     fun `a language that was only guessed is never one that was chosen`() {
         val guessed = EarTickets.body(EarLanguages(SideLanguages("ur", false, "ar"), SideLanguages(null, true, "ur")), everybody = false)
-        assertEquals("""{"me":{"language":"ur","into":"ar"},"client":{"language":null,"into":"ur"}}""", guessed["sides"].toString())
+        assertEquals("""{"me":{"language":"ur","into":"ar","speaks":"auto"},"client":{"language":null,"into":"ur"}}""", guessed["sides"].toString())
     }
 
     @Test

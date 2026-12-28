@@ -141,6 +141,7 @@ fn told(says: impl IntoIterator<Item = Says>) -> String {
         Says::Is(Relay::UsedUp) => "is used_up".to_string(),
         // Said by the app that asked for the ticket, never by the relay.
         Says::Is(Relay::Language) => "is language".to_string(),
+        Says::Is(Relay::LanguageUnknown) => "is language_unknown".to_string(),
         Says::Result(json) => format!("r{json}"),
         Says::Whole => "whole".to_string(),
     };
@@ -240,6 +241,7 @@ mod tests {
         let both = [Says::Is(Relay::On), Says::Result(r#"{"in":"pack","data":{"state":"none"}}"#.into())];
         assert_eq!(told(both), "is on\nr{\"in\":\"pack\",\"data\":{\"state\":\"none\"}}", "one thing in each line");
         assert_eq!(told([Says::Is(Relay::Language)]), "is language", "as the record reads it");
+        assert_eq!(told([Says::Is(Relay::LanguageUnknown)]), "is language_unknown");
         assert_eq!(talk.lost(), "is away");
         assert!(!talk.message(now(900), 9, "line.final", "{}"));
     }

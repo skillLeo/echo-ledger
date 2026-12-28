@@ -30,8 +30,14 @@ final class LanguageSwitch
     /** `reason` beside `403 turned_off` for `madad`: not for everybody, but for the language of this call. */
     public const REASON = 'language';
 
+    /** The `reason` while nobody knows the language of a side: it can still turn out to be one that is open. */
+    public const UNKNOWN = 'language_unknown';
+
     /** What people read then; its Urdu is in lang/ur.json. No recording in it: a call that is only read has none. */
     public const NOT_READY = 'The translation and the checks aren’t ready for the language of this call yet, but everything else in your call goes on.';
+
+    /** The same for [UNKNOWN]. It says nothing of a language: nobody knows whether that one is ready. */
+    public const NOT_YET = 'There is no translation and there are no checks in this call yet, but everything else in your call goes on.';
 
     /** What can be heard in a call that is set to a language. English words come into Arabic and Urdu at any time, and nobody knows it before. */
     private const CAN_BE = ['en' => ['en'], 'ar' => ['ar', 'ar-en'], 'ur' => ['ur', 'ur-en']];
@@ -64,22 +70,48 @@ final class LanguageSwitch
     }
 
     /**
-     * Whether a customer's call may have Madad in which the sides speak [$spoken]. A side that nobody has said (null) can speak any
-     * of the five; another language than these was never counted and is never open.
+     * Whether a customer's call may have Madad in which the sides speak [$spoken].
      *
      * @param  array<array-key, mixed>  $spoken
      */
     public function isOpenFor(array $spoken): bool
     {
-        foreach ($spoken as $language) {
-            $isUnknown = $language === null || $language === '' || $language === 'auto';
-            $kinds = $isUnknown ? array_keys(self::KINDS) : (self::CAN_BE[LanguageChoice::normalize($language) ?? ''] ?? []);
-            if ($kinds === [] || array_filter($kinds, fn (string $kind): bool => ! $this->isOpen($kind)) !== []) {
-                return false;
+        return $this->whyClosed($spoken) === null;
+    }
+
+    /**
+     * Why a customer's call has no Madad in which the sides speak [$spoken]; null: it may have it. A side that nobody has said
+     * (null, or 'auto') can speak any of the five; another language than these was never counted and is never open.
+     *
+     * @param  array<array-key, mixed>  $spoken
+     * @return self::REASON|self::UNKNOWN|null
+     */
+    private function whyClosed(array $spoken): ?string
+    {
+        $known = array_filter($spoken, static fn (mixed $language): bool => ! self::isUnknown($language));
+        foreach ($known as $language) {
+            if (! $this->areOpen(self::CAN_BE[LanguageChoice::normalize($language) ?? ''] ?? [])) {
+                return self::REASON;
             }
         }
+        if ($spoken !== [] && ($known === $spoken || $this->areOpen(array_keys(self::KINDS)))) {
+            return null;
+        }
 
-        return $spoken !== [];
+        // With no language open there is nothing it could turn out to be.
+        return array_filter(self::CAN_BE, $this->areOpen(...)) === [] ? self::REASON : self::UNKNOWN;
+    }
+
+    /** Whether [$language] says that nobody knows it. */
+    public static function isUnknown(mixed $language): bool
+    {
+        return in_array($language, [null, '', 'auto'], true);
+    }
+
+    /** @param  list<string>  $kinds */
+    private function areOpen(array $kinds): bool
+    {
+        return $kinds !== [] && array_all($kinds, fn (string $kind): bool => $this->isOpen($kind));
     }
 
     /**
@@ -89,8 +121,9 @@ final class LanguageSwitch
      */
     public function check(User $user, int $workspaceId, array $spoken): void
     {
-        if (! $this->mayHave($user, $workspaceId, $spoken)) {
-            throw self::refusal();
+        $why = self::hasEvery($user, $workspaceId) ? null : $this->whyClosed($spoken);
+        if ($why !== null) {
+            throw self::refusal($why);
         }
     }
 
@@ -102,7 +135,7 @@ final class LanguageSwitch
      */
     public function mayRead(User $user, int $workspaceId, array $lines): bool
     {
-        return $this->mayHave($user, $workspaceId, self::spokenIn($lines));
+        return self::hasEvery($user, $workspaceId) || $this->isOpenFor(self::spokenIn($lines));
     }
 
     /**
@@ -152,15 +185,19 @@ final class LanguageSwitch
         return 2 * count($others) > count($lines);
     }
 
-    /** @param  array<array-key, mixed>  $spoken */
-    private function mayHave(User $user, int $workspaceId, array $spoken): bool
+    /** The owner and our test accounts have every language. */
+    private static function hasEvery(User $user, int $workspaceId): bool
     {
-        return $user->is_super_admin || TestWorkspaces::has($workspaceId) || $this->isOpenFor($spoken);
+        return $user->is_super_admin || TestWorkspaces::has($workspaceId);
     }
 
-    /** The code of the switch for everybody (CallSwitch): at that one the apps hand the captions of a running call over at once. */
-    public static function refusal(): ApiError
+    /**
+     * The code of the switch for everybody (CallSwitch): at that one the apps hand the captions of a running call over at once.
+     *
+     * @param  self::REASON|self::UNKNOWN  $reason
+     */
+    public static function refusal(string $reason = self::REASON): ApiError
     {
-        return new ApiError(403, AiOff::CODE, self::NOT_READY, ['feature' => CallSwitch::FEATURE, 'reason' => self::REASON]);
+        return new ApiError(403, AiOff::CODE, $reason === self::UNKNOWN ? self::NOT_YET : self::NOT_READY, ['feature' => CallSwitch::FEATURE, 'reason' => $reason]);
     }
 }

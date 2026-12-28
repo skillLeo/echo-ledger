@@ -248,9 +248,9 @@ internal class AppCall(
         private val picked = Picked()
         private val relay = CallRelay(
             ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, again ->
-                val now = host.now()
+                // Nobody listens for the language on the phone, so what our user speaks is never said (docs/MADAD_API.md, MX-42).
                 (host.api() ?: throw IOException("signed out"))
-                    .callTicket(session, me = inTicket(oursOf(now)), them = inTicket(now.speaks), person, again)
+                    .callTicket(session, me = null, them = inTicket(host.now().speaks), person, again)
             },
             talk,
             sound,

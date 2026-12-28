@@ -54,6 +54,9 @@ export const checksUsedUp = (state: CallState | undefined) => state?.checks === 
 /** There is no translation and there are no checks for the language of this call yet, and it still runs. */
 export const notReady = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "language" && !isOver(state);
 
+/** Nobody knows the language of this call yet, and until then there is no translation and there are no checks. It still runs. */
+export const notKnown = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "language_unknown" && !isOver(state);
+
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
 
@@ -63,6 +66,7 @@ export function whyNoAsk(state: CallState | undefined): WordKey {
   if (state.state === "paused") return "window.pausedStrip";
   if (checksUsedUp(state)) return "strip.checksUsedUp";
   if (notReady(state)) return "strip.language";
+  if (notKnown(state)) return "strip.languageUnknown";
   if (usedUp(state)) return "strip.usedUp";
   if (state.checks !== "on") return "strip.noChecks";
   return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
@@ -74,9 +78,9 @@ export const usedUpWords = (state: CallState, lang: WindowLang) =>
 
 /** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
 const noChecksWords = (state: CallState, lang: WindowLang) =>
-  notReady(state)
+  notReady(state) || notKnown(state)
     // Not "the captions go on": in Arabic and Urdu that is the word for the translation, and there is none.
-    ? [word("strip.language", lang), ...(state.state === "live" ? [word("strip.restGoesOn", lang)] : [])].join(" ")
+    ? [word(notReady(state) ? "strip.language" : "strip.languageUnknown", lang), ...(state.state === "live" ? [word("strip.restGoesOn", lang)] : [])].join(" ")
     : checksUsedUp(state)
     ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
     : word("strip.noChecks", lang);

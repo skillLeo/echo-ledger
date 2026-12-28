@@ -920,6 +920,32 @@ async fn a_server_that_gives_no_ticket_leaves_the_call_as_it_was() {
     }
 }
 
+/// Nobody knows the language yet: nothing leaves the computer, and the window does not say that it is not ready. When it is heard
+/// the server is asked again at once, and the call has its checks, or the window says that this one is not ready.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn while_nobody_knows_the_language_the_window_says_that_and_not_that_it_is_not_ready() {
+    for is_open in [true, false] {
+        let relay = Relay::start().await;
+        let app = App::new(&relay);
+        *lock(&app.server) = Server::Says(NoTicket::NotKnown);
+        let stage = Stage::new(&app, quick());
+        let says = || (stage.window.state()["checks"].clone(), stage.window.state().get("checks_why").cloned());
+        stage.records(0, |recorded| recorded.speaks = None);
+        app.records(0, 2_000).await;
+        until("the reason", || says() == (json!("paused"), Some(json!("language_unknown")))).await;
+        a_moment().await;
+        assert_eq!((lock(&app.asked).len(), relay.connections(), relay.refused.load(Ordering::SeqCst)), (1, 0, 0), "nothing leaves this computer");
+        assert_eq!(stage.window.state()["captions"], "on");
+
+        let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+        *lock(&app.server) = if is_open { gives } else { Server::Says(NoTicket::NotOpen) };
+        stage.records(2_000, |recorded| recorded.speaks = Some("ur".into()));
+        let then = if is_open { (json!("on"), None) } else { (json!("paused"), Some(json!("language"))) };
+        until("what is true now", || says() == then).await;
+        assert_eq!((lock(&app.asked).len(), relay.connections()), (2, usize::from(is_open)));
+    }
+}
+
 /// The language of the call is not open for this person: nothing leaves the computer, the window says why, and nobody asks again
 /// and again. In an open language the call has its checks, and in the next closed one it loses them at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1497,6 +1523,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::New) => json!("new"),
                 FromRelay::Is(There::UsedUp) => json!("used_up"),
                 FromRelay::Is(There::Language) => json!("language"),
+                FromRelay::Is(There::LanguageUnknown) => json!("language_unknown"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })

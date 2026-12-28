@@ -574,13 +574,13 @@ class CallScreensTest {
             language = reads
             now = CallNow(closed)
             compose.waitForIdle()
-            assertTrue(reads, has(words("strip.language") + " " + words("strip.restGoesOn")))
+            assertTrue(reads, has(words("phone.notReady") + " " + words("strip.restGoesOn")))
             assertFalse(reads, has(words("strip.noChecks")) || has(words("strip.checksUsedUp")))
         }
         for (state in listOf(closed.copy(state = "after"), live)) {
             now = CallNow(state)
             compose.waitForIdle()
-            assertFalse("$state", has(words("strip.language")))
+            assertFalse("$state", has(words("phone.notReady")))
         }
     }
 

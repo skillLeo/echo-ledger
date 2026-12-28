@@ -11,7 +11,7 @@ class CallLanguagesTest {
         Recorded(paused = false, captions = "on", app = null, reads = reads, speaks = speaks, with = null, picked = picked)
     )
 
-    /** The computer's rule too (`ours` in hearing/app.rs): the server opens each language alone, and is told what is known. */
+    /** The computer's rule too (`ours` in hearing/app.rs). It is for the engine: the server is told that nobody listens for it. */
     @Test
     fun `what our user speaks is known only when they read the language of the call`() {
         fun ours(reads: String, speaks: String?) = oursOf(Recorded(false, "on", null, reads, speaks, null, picked = true))

@@ -64,7 +64,7 @@ class CallAiSteps extends Page
     public const LANGUAGES = [
         'name' => 'Languages open for customers',
         'about' => 'Open a language only when its quality was measured and is good enough. Closed: a customer’s call in it gets no translated captions and no checks, and a call that runs now loses the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on. A finished call in it is not read for its file until the language is open. You and our test accounts keep every language.',
-        'mixed' => 'English words can come into a call in Arabic or Urdu at any time. So a call in Urdu needs “Urdu” and “Urdu with English”, and a call in Arabic needs “Arabic” and “Arabic with English”. While nobody has said the language of a call, it needs all five.',
+        'mixed' => 'English words can come into a call in Arabic or Urdu at any time. So a call in Urdu needs “Urdu” and “Urdu with English”, and a call in Arabic needs “Arabic” and “Arabic with English”. While nobody knows the language of a call, it needs all five. On the phone every call of a customer needs all five, because nobody listens for the language there.',
     ];
 
     /** The third row: what a limit does and what all of them together can cost; and why a kind that was saved as on is off. */

@@ -561,6 +561,7 @@ describe("a question of the user", () => {
       [{ checks: "paused", checks_why: "used_up" }, "strip.checksUsedUp"],
       [{ checks: "paused", checks_why: "used_up", sentences: "off", sentences_why: "used_up" }, "strip.checksUsedUp"],
       [{ checks: "paused", checks_why: "language" }, "strip.language"],
+      [{ checks: "paused", checks_why: "language_unknown" }, "strip.languageUnknown"],
       [{ sentences: "off", sentences_why: "used_up" }, "strip.usedUp"],
       [{ checks: "paused" }, "strip.noChecks"],
       [{ sentences: "off" }, "strip.noAnswers"],
@@ -694,13 +695,20 @@ describe("in a low window", () => {
   });
 });
 
-describe("when the language of the call is not open yet", () => {
-  const closed: CallState = { ...state, checks: "paused", checks_why: "language" };
-  const WORDS = {
+describe.each([
+  ["is not open yet", "language", "strip.language", {
     en: "Translation and checks aren't ready for this language yet. Everything else goes on.",
     ar: "الترجمة والتنبيهات غير جاهزة لهذه اللغة بعد. كل شيء آخر مستمر.",
     ur: "ترجمہ اور تنبیہات ابھی اس زبان کے لیے تیار نہیں ہیں۔ باقی سب کچھ جاری ہے۔",
-  };
+  }],
+  ["is not known yet", "language_unknown", "strip.languageUnknown", {
+    en: "No translation and no checks until the language of this call is clear. Everything else goes on.",
+    ar: "لا ترجمة ولا تنبيهات حتى تتضح لغة هذه المكالمة. كل شيء آخر مستمر.",
+    ur: "جب تک اس کال کی زبان واضح نہ ہو، ترجمہ اور تنبیہات نہیں ہوں گی۔ باقی سب کچھ جاری ہے۔",
+  }],
+] as const)("when the language of the call %s", (_, checks_why, key, WORDS) => {
+  const closed: CallState = { ...state, checks: "paused", checks_why };
+  const other = key === "strip.language" ? "strip.languageUnknown" : "strip.language";
   const place = () => document.querySelector(".mds-place--check, .mds-over")!;
 
   it("says it calmly in the person's language, and never that a translation goes on", () => {
@@ -709,7 +717,7 @@ describe("when the language of the call is not open yet", () => {
         draw({ lang, as, actions: all(), call: { state: closed } });
         if (as === "row") fireEvent.click(button(word("switch.check", lang)));
         expect(place().textContent, `${lang} ${as}`).toContain(WORDS[lang]);
-        for (const not of ["strip.noChecks", "strip.captionsGoOn", "L.okQuiet"] as const) expect(document.body.textContent, `${lang} ${as} ${not}`).not.toContain(word(not, lang));
+        for (const not of ["strip.noChecks", "strip.captionsGoOn", "L.okQuiet", other] as const) expect(document.body.textContent, `${lang} ${as} ${not}`).not.toContain(word(not, lang));
         expect(place().querySelectorAll("section input, section button, [role=alert], a, [data-tone]").length, `${lang} ${as}`).toBe(0);
         cleanup();
       }
@@ -718,15 +726,15 @@ describe("when the language of the call is not open yet", () => {
 
   it("is told to a screen reader once, and ends with an open language or with the call", () => {
     const { rerender } = draw({ call: { state } });
-    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes("aren't ready"));
+    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes(word(key, "en")));
     expect(told()).toEqual([]);
     for (const change of [{}, { wall: "2026-12-25T11:12:00+03:00" }, { state: "paused" }] as Partial<CallState>[]) {
       rerender(strip({ call: { state: { ...closed, ...change } } }));
-      expect(told()).toEqual([word("strip.language", "en")]);
+      expect(told()).toEqual([word(key, "en")]);
     }
     for (const over of [state, { ...closed, state: "after" }] as CallState[]) {
       rerender(strip({ call: { state: over } }));
-      expect(text()).not.toContain("aren't ready");
+      expect(text()).not.toContain(word(key, "en"));
     }
   });
 });

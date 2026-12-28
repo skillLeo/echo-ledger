@@ -164,7 +164,12 @@ internal class EarTickets(
                 if (everybody) {
                     putJsonObject(EarSide.ME.grant) { side(SideLanguages(null, false, languages.them.into)) }
                 } else {
-                    putJsonObject(EarSide.ME.grant) { side(languages.me) }
+                    putJsonObject(EarSide.ME.grant) {
+                        side(languages.me)
+                        // For the server's switch for one language alone, never for the engine: a call can go on in another
+                        // language than the one it is set to, and nobody listens for that on the phone.
+                        put("speaks", "auto")
+                    }
                     putJsonObject(EarSide.THEM.grant) { side(languages.them) }
                 }
             }

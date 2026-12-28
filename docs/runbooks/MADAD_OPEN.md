@@ -143,7 +143,8 @@ Not the same as section 4 with "everyone". Before it, all of this is true:
 
 Then open the languages that are good enough, each one alone: Admin › AI in calls, under the first row. All five are closed until
 the owner opens them there. English needs only "English". A call in Arabic or Urdu may turn to English at any moment, so it needs
-its own row and the one "with English". A call whose languages nobody has named needs all five.
+its own row and the one "with English". A call whose languages nobody has named needs all five. **On the phone every call of a
+customer needs all five:** nobody listens for the language there, so nobody would notice when a call goes on in a closed one.
 
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.

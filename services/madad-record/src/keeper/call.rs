@@ -135,6 +135,7 @@ impl Keeper {
         match relay {
             Relay::UsedUp => self.checks_why = Some(ChecksWhy::UsedUp),
             Relay::Language => self.checks_why = Some(ChecksWhy::Language),
+            Relay::LanguageUnknown => self.checks_why = Some(ChecksWhy::LanguageUnknown),
             Relay::On | Relay::New => self.checks_why = None,
             // A connection that is lost brings none back.
             Relay::Away => {}

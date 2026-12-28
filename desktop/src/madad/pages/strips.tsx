@@ -21,6 +21,7 @@ export function BeforeStrip({ lang, as, onPractice, asks = false }: { lang: Wind
 const learnedText = (lang: WindowLang, assistant: string, data: AfterData) => {
   const left = data.learned.slice(0, 5).filter((l) => !l.answer).length;
   if (data.reading && data.learned.length === 0) return word("before.notReadYet", lang);
+  if (data.notReady && left === 0) return word("after.notRead", lang);
   return left === 0 ? word("after.nothingToCheck", lang) : left === 1 ? word("after.learnedOne", lang, { assistant }) : word("X.learned", lang, { assistant, count: left });
 };
 

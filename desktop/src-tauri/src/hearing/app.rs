@@ -200,9 +200,10 @@ fn also_heard(mut languages: Languages, heard: Option<String>) -> Languages {
 }
 
 /// The same for a call that is read only: its record has both sides exactly so (`madad::read_now`), and nobody picks a
-/// language for it alone.
+/// language for it alone. Nobody listens for the language of such a call either, so the server is told that nobody knows it: it
+/// can go on in another one than it is set to (docs/MADAD_API.md, MX-42).
 pub fn read_only_translated(recording: &str, speaks: Option<&str>) -> Option<Languages> {
-    translated(&languages::reads(recording), speaks, false)
+    translated(&languages::reads(recording), speaks, false).map(|languages| also_heard(languages, Some("auto".into())))
 }
 
 /// What the app knows of the choices of a file in one call. Our user may move the call on the website too, so a pick that is
@@ -327,7 +328,7 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
             continue;
         }
         match &answer {
-            Ok(reply) if is_not_open(reply) => ears().not_open(asked_at),
+            Ok(reply) if not_open(reply).is_some() => ears().not_open(asked_at),
             Ok(reply) if is_turned_off(reply) => ears().turned_off(Instant::now()),
             _ => {}
         }
@@ -350,9 +351,13 @@ fn is_turned_off(reply: &AccountReply) -> bool {
     (reply.status, reply.code.as_deref(), reply.feature.as_deref()) == (403, Some("turned_off"), Some("madad"))
 }
 
-/// Whether it is the language of this call that has no Madad yet (pure).
-fn is_not_open(reply: &AccountReply) -> bool {
-    is_turned_off(reply) && reply.reason.as_deref() == Some("language")
+/// The no for the language of this call alone (pure): it is not open, or nobody knows it yet.
+fn not_open(reply: &AccountReply) -> Option<NoTicket> {
+    match reply.reason.as_deref().filter(|_| is_turned_off(reply))? {
+        "language" => Some(NoTicket::NotOpen),
+        "language_unknown" => Some(NoTicket::NotKnown),
+        _ => None,
+    }
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a
@@ -364,12 +369,16 @@ fn read(answer: AppResult<AccountReply>, pins: Vec<String>) -> Result<RelayGrant
         token: String,
         expires_at: DateTime<Utc>,
     }
+    if let Ok(reply) = &answer
+        && let Some(no) = not_open(reply)
+    {
+        return Err(no);
+    }
     match answer {
         Ok(reply) if reply.ok => {
             let Ticket { url, token, expires_at } = serde_json::from_value(reply.data).map_err(|_| NoTicket::Later)?;
             Ok(RelayGrant { url, token, expires_at, pins })
         }
-        Ok(reply) if is_not_open(&reply) => Err(NoTicket::NotOpen),
         Ok(reply) if matches!(reply.status, 402 | 403 | 404 | 409 | 422) => Err(NoTicket::Never),
         // Signed out in the middle of the call.
         Err(AppError::NotPaired) => Err(NoTicket::Never),
@@ -389,6 +398,16 @@ mod tests {
             assert!(!is_turned_off(&no(status, code, feature)), "{status} {code} {feature}");
         }
         assert!(!is_turned_off(&AccountReply::from_answer(200, serde_json::json!({"code": "turned_off", "feature": "madad"}), None)));
+    }
+
+    #[test]
+    fn a_call_that_is_only_read_never_says_that_its_language_is_known() {
+        for speaks in [Some("en"), Some("ur"), None] {
+            let reads = languages::reads("read-only-1");
+            let (now, plain) = (read_only_translated("read-only-1", speaks).unwrap(), translated(&reads, speaks, false).unwrap());
+            assert_eq!(now.me.speaks.as_deref(), Some("auto"), "{speaks:?}");
+            assert_eq!((EarSide { speaks: None, ..now.me }, now.them), (plain.me, plain.them), "the engine is asked as before: {speaks:?}");
+        }
     }
 
     /// The first time a pick says nothing of a number or a time. Told again, it says how long ago it was made, with the time

@@ -72,6 +72,7 @@ class CallTicketTest {
         }
         val no = """"code":"turned_off","feature":"madad","message":"Not yet.""""
         assertEquals(TicketAnswer.NotOpen, says("""{$no,"reason":"language"}"""))
+        assertEquals("nobody knows it", TicketAnswer.NotOpen, says("""{$no,"reason":"language_unknown"}"""))
         assertEquals("another reason is one for everybody", TicketAnswer.Never, says("""{$no,"reason":"other"}"""))
         assertEquals(TicketAnswer.Never, says("""{"code":"not_allowed","reason":"language","message":"No."}"""))
     }

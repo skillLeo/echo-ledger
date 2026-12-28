@@ -50,7 +50,9 @@ async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_op
     common::init_tls();
     let server = MockServer::start(Router::new().route("POST", PATH, |request: &Recorded, _| {
         let is_open = request.json()["langs"] == json!({"me": "en", "them": "en"});
-        let refusal = json!({"code": "turned_off", "feature": "madad", "reason": "language", "message": "Not ready."});
+        let is_known = !request.json()["langs"].as_object().unwrap().values().any(Value::is_null);
+        let reason = if is_known { "language" } else { "language_unknown" };
+        let refusal = json!({"code": "turned_off", "feature": "madad", "reason": reason, "message": "Not ready."});
         if is_open { given() } else { Reply::json(403, refusal) }.into()
     }));
     let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
@@ -67,7 +69,8 @@ async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_op
     for (pair, langs, is_open) in rows {
         choice.lock().unwrap().speak(Some(spoken(&pair, None)));
         let answer = ticket(&api, "s-1", &Person::AsBefore, &choice, vec![]).await.map(|grant| grant.token);
-        assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(NoTicket::NotOpen) }, "{pair:?}");
+        let no = if langs["me"].is_null() { NoTicket::NotKnown } else { NoTicket::NotOpen };
+        assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(no) }, "{pair:?}");
         assert_eq!(server.requests_to("POST", PATH).last().unwrap().json(), json!({"langs": langs}), "{pair:?}");
     }
 }

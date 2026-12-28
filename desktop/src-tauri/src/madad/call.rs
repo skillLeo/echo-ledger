@@ -359,9 +359,9 @@ impl Calls {
                             here.opens_again(&recording);
                         }
                     }
-                    Err(NoTicket::NotOpen) => {
+                    Err(no @ (NoTicket::NotOpen | NoTicket::NotKnown)) => {
                         was_closed.store(true, Ordering::SeqCst);
-                        way.not_open();
+                        way.not_open(no == NoTicket::NotOpen);
                     }
                     Err(_) => {}
                 }

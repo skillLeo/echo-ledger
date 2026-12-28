@@ -170,7 +170,7 @@ class CallBubbleTest {
 
     @Test
     fun `it says why nothing comes, and one thing at a time`() {
-        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks", "strip.checksUsedUp", "strip.language")
+        val notes = listOf("window.pausedStrip", "window.crashed", "strip.noChecks", "strip.checksUsedUp", "phone.notReady")
         fun says() = notes.filter { has(word(it)) }
         for (language in listOf("ur", "ar", "en")) {
             val good = Look("talk", SavedCall.TALK, language)

@@ -258,7 +258,7 @@ export interface CallState {
   captions: "on" | "reconnecting" | "off";
   checks: "on" | "paused" | "off";
   /** Beside `paused`: this call has had as many as it may, or there are none for its language yet, until they are on again. */
-  checks_why?: "used_up" | "language";
+  checks_why?: "used_up" | "language" | "language_unknown";
   /** `off`: nobody can write a sentence in this call. Missing means on. */
   sentences?: "on" | "off";
   /** Beside `off`: this call has had as many as it may, until it ends. */

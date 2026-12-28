@@ -262,14 +262,14 @@ private fun Notice(state: CallState?) {
 
 /**
  * Why nothing is checked while the captions go on. A pause for a moment ends by itself; checks that are used up do not, nor
- * those of a language that is not open.
+ * those of a language that is not open. Nobody listens for the language on the phone, so nothing is said about which one it is.
  */
 @Composable
 internal fun noChecksText(state: CallState): String {
     val words = CallLook.words
     val keys = when {
         state.checksUsedUp -> listOf("strip.checksUsedUp", "strip.captionsGoOn")
-        state.notReady -> listOf("strip.language", "strip.restGoesOn")
+        state.notReady -> listOf("phone.notReady", "strip.restGoesOn")
         else -> listOf("strip.noChecks")
     }
     return keys.joinToString(" ") { words.word(it) }

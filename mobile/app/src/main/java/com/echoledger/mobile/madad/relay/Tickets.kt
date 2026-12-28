@@ -55,8 +55,13 @@ sealed interface TicketAnswer {
     }
 }
 
-/** The no for the language of a call alone. `turned_off` without this reason is one for everybody, and for the whole call. */
-internal fun ApiException.isNotOpen(): Boolean = code == "turned_off" && body?.get("reason") == JsonPrimitive("language")
+/**
+ * The no for the language of a call alone: it is not open, or nobody knows it. `turned_off` without one of these reasons is
+ * one for everybody, and for the whole call.
+ */
+internal fun ApiException.isNotOpen(): Boolean = code == "turned_off" && body?.get("reason") in LANGUAGE
+
+private val LANGUAGE = setOf(JsonPrimitive("language"), JsonPrimitive("language_unknown"))
 
 /** Fetches a ticket for this call. */
 fun interface Tickets {

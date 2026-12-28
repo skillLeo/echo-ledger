@@ -1300,6 +1300,12 @@
       "ur": "{assistant} ابھی اس زبان کی کالیں نہیں پڑھ سکتا۔ آپ کی ریکارڈنگ محفوظ ہے۔",
       "note": "New text, not in the design: the language of this call is not open for customers yet"
     },
+    "after.notRead": {
+      "en": "This call was not read",
+      "ar": "لم تُقرأ هذه المكالمة",
+      "ur": "یہ کال نہیں پڑھی گئی",
+      "note": "New text, not in the design: beside the assistant's name, where after.nothingToCheck stands otherwise. Why it was not read stands on the page (after.language)"
+    },
     "after.noSteps": {
       "en": "No next steps from this call.",
       "ar": "لا توجد خطوات تالية من هذه المكالمة.",
@@ -2075,6 +2081,12 @@
       "ar": "{value} كحد أقصى",
       "ur": "زیادہ سے زیادہ {value}",
       "note": "New text, not in the design: your own rule (check 6)"
+    },
+    "phone.notReady": {
+      "en": "Translation and checks aren't ready for this call yet.",
+      "ar": "الترجمة والتنبيهات غير جاهزة لهذه المكالمة بعد.",
+      "ur": "ترجمہ اور تنبیہات ابھی اس کال کے لیے تیار نہیں ہیں۔",
+      "note": "New text, not in the design: on the phone in place of strip.language. Nobody listens for the language of the call there, so it says nothing of a language"
     },
     "phone.never": {
       "en": "never",
@@ -3035,6 +3047,12 @@
       "ar": "الترجمة والتنبيهات غير جاهزة لهذه اللغة بعد.",
       "ur": "ترجمہ اور تنبیہات ابھی اس زبان کے لیے تیار نہیں ہیں۔",
       "note": "New text, not in the design: the language of this call is not open for customers yet. No offer beside it"
+    },
+    "strip.languageUnknown": {
+      "en": "No translation and no checks until the language of this call is clear.",
+      "ar": "لا ترجمة ولا تنبيهات حتى تتضح لغة هذه المكالمة.",
+      "ur": "جب تک اس کال کی زبان واضح نہ ہو، ترجمہ اور تنبیہات نہیں ہوں گی۔",
+      "note": "New text, not in the design: nobody knows the language of this call yet, and not every language is open for customers. strip.restGoesOn stands behind it"
     },
     "strip.restGoesOn": {
       "en": "Everything else goes on.",
