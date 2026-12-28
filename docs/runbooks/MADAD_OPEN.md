@@ -205,7 +205,8 @@ MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-lu
 4. The money of the translator is its own, beside the 150 US cents of the call (decided on 28 December 2026): `MADAD_TRANSLATES_CENTS` is 60 when it
    is not set, for a whole call, and `MADAD_TRANSLATES_CENTS_AR_UR` is 120, for a call between Arabic and Urdu, where both sides go to Sonnet. An
    hour of talk that all goes to Sonnet takes about 110. The limit of the person's month stays, and both count in it. When the money is over, Luna goes
-   on alone, and the window says it in one calm sentence. The relay goes live before the website: an older relay pays every translation from
+   on alone, and the window says it in one calm sentence. That can come up to about 4 cents too early, when the relay is not sure of the last minute.
+   After the website was away the sentence can come up to 10 minutes after Luna is alone. More than the sum is never spent. The relay goes live before the website: an older relay pays every translation from
    the money of the call.
 5. When Sonnet's line comes after Luna's and says anything else, the person sees that it changed: they may have said it already. Only more
    spaces, capital letters and the signs at the end of a line change quietly, and a question mark never does.
