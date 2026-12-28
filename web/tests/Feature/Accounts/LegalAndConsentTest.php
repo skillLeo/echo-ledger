@@ -165,7 +165,8 @@ it('names every engine that can get live audio in the Live audio paragraph, and 
 
     expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('Microsoft Azure Speech')
         // Nothing live goes there (LiveNeverOnElevenLabsTest): the page does not say that it can.
-        ->not->toContain('ElevenLabs');
+        ->not->toContain('ElevenLabs')
+        ->and(strip_tags($live[1] ?? ''))->toContain('Since 28 December 2026, AssemblyAI may not use new sound from us to train its models.');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
