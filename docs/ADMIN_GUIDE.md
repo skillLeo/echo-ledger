@@ -841,7 +841,7 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free
   the next minute. Only a device whose start was just held back
   gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
-  half of the minute, so nobody can shut the others out.
+  half of the minute and at most 10, so nobody can shut the others out.
 - The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows
   "Connecting…" and asks again when the server says), and nothing fails. Sessions started outside this server, with the
   same AssemblyAI key, count only at AssemblyAI.
