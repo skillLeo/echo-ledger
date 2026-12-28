@@ -150,7 +150,7 @@ impl Question {
         let in_rows = examples.iter().flat_map(|(about, rows)| std::iter::once(about).chain(rows.iter().flat_map(|row| [&row.en, &row.ar_said, &row.ar, &row.ur])));
         let letters = words.chain(in_rows).map(|words| words.chars().count()).sum::<usize>();
         let to_whom = question["to_whom"] == true;
-        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, rules, into_english, into, to_whom, when_known, when_not_known, examples, last })
+        (!into.is_empty() && letters <= MOST_LETTERS).then_some(Question { text, rules, into_english, into, to_whom, when_known, when_not_known, examples, last })
     }
 
     /// Whether [`text`] has to say who is spoken to, and whether the two are men or women. `is_known`: our user has said it of one of them.
