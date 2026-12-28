@@ -65,7 +65,7 @@ soft-delete rows act as sync tombstones.
 | Table | Purpose | Key constraints |
 |---|---|---|
 | `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call speaks to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). | Unique per user in the database; names are also unique per workspace by validation. |
-| `client_keyterms` | Vocabulary hints per client. | Unique `(client_id, term)`, max 100 characters. |
+| `client_keyterms` | Vocabulary hints per client. `added_in_call_at`: added as a name in a call. | Unique `(client_id, term)`, max 100 characters. |
 | `capture_sessions` | One conversation: source labels, client, title, timing, `pauses`, status, final provider, `pinned`, `keep_forever`, `speaker_names`, `media_erased_at`. | Unique `(device_id, client_ref)` makes creation idempotent. Soft deletes are the tombstones and the undo bin. |
 | `session_markers` | Bookmarks: `at_ms`, tag, note, source (`device` or `web`). | Indexed by session and time. |
 | `session_labels` | Free labels on a recording. | Unique `(session, label)`. |

@@ -37,7 +37,7 @@ final class NamesController extends Controller
         if (KeytermPolicy::carriesNumber($name) || ! PackNames::isSafe($name)) {
             throw new ApiError(422, 'name_is_number', 'A name with a number, a day or a time in it cannot be added.');
         }
-        $kept = $names->add($file, $name) ?? throw new ApiError(409, 'names_full', 'This project has as many words as fit. Remove one first.');
+        $kept = $names->add($file, $name, inCall: true) ?? throw new ApiError(409, 'names_full', 'This project has as many words as fit. Remove one first.');
 
         return response()->json(['name' => $kept], 201)->header('Cache-Control', 'no-store, private');
     }

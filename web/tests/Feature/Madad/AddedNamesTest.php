@@ -111,19 +111,64 @@ it('says that the list is full, and a name that is there already is still right'
     expect($this->file->keyterms()->count())->toBe(VocabularyController::MAX_CLIENT_KEYTERMS);
 });
 
-it('is told to the engines also in a project with more words than they take: what came since the call began stands before the older words', function (int $words, int $takes) {
-    $this->file->contacts()->create(['name' => 'Farah']);
-    $this->file->keyterms()->createMany(array_map(static fn (int $n): array => ['term' => 'Name'.strtr((string) $n, '0123456789', 'abcdefghij')], range(1, $words)));
-    // The call that runs now. The server does not know yet whose file it is.
+/** What the engine that takes the fewest names is told of this project: ten. */
+function toldFirst(Client $file): array
+{
+    return array_map(static fn (array $name): string => $name['en'] ?? $name['ar'] ?? $name['ur'], array_slice(LikelyNames::all($file->fresh()), 0, 10));
+}
+
+/** @return list<string> so many invented names */
+function inventedNames(string $of, int $many): array
+{
+    return array_map(static fn (int $n): string => $of.strtr((string) $n, '0123456789', 'abcdefghij'), $many > 0 ? range(1, $many) : []);
+}
+
+it('is told to every engine, also to the one that takes ten, in this call and in later ones', function (int $contacts, int $words) {
+    foreach (['Farah', ...inventedNames('Person', $contacts)] as $name) {
+        $this->file->contacts()->create(['name' => $name]);
+    }
+    $this->file->keyterms()->createMany(array_map(static fn (string $term): array => ['term' => $term], inventedNames('Word', $words)));
+    $call = fn (): CaptureSession => CaptureSession::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id, 'client_id' => $this->file->id, 'started_at' => now()]);
     $this->travel(1)->hours();
-    CaptureSession::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id, 'client_id' => null, 'started_at' => now()]);
+    $call();
     $this->travel(5)->minutes();
 
     addName($this->file, 'Zentrix')->assertCreated();
+    expect(toldFirst($this->file))->toContain('Farah', 'Zentrix');
 
-    $told = array_slice(LikelyNames::all($this->file->fresh()), 0, $takes);
-    expect(array_column($told, 'en'))->toContain('Farah', 'Zentrix');
-})->with(['the first ear' => [LikelyNames::MOST + 20, LikelyNames::MOST], 'the second ear, which takes ten at least' => [25, 10]]);
+    // The next call, a week later. Meanwhile our user has typed more words in the settings: they stand behind.
+    $this->travel(1)->weeks();
+    $this->file->keyterms()->createMany(array_map(static fn (string $term): array => ['term' => $term], inventedNames('Later', 30)));
+    $call();
+    expect(toldFirst($this->file))->toContain('Farah', 'Zentrix');
+})->with(['a hundred and twenty words' => [0, 120], '25 words' => [0, 25], '12 contacts' => [12, 0], '25 contacts and 25 words' => [25, 25]]);
+
+it('brings a name forward that was on the list already, and a contact stays a contact', function () {
+    foreach (['Farah', ...inventedNames('Person', 25), 'Omar'] as $name) {
+        $this->file->contacts()->create(['name' => $name]);
+    }
+    $this->file->keyterms()->createMany(array_map(static fn (string $term): array => ['term' => $term], [...inventedNames('Word', 25), 'Zentrix']));
+    expect(toldFirst($this->file))->not->toContain('Zentrix')->not->toContain('Omar');
+
+    addName($this->file, 'zentrix')->assertCreated()->assertJsonPath('name', 'Zentrix');
+    addName($this->file, 'Omar')->assertCreated();
+
+    expect(toldFirst($this->file))->toContain('Farah', 'Zentrix', 'Omar');
+    $omar = array_values(array_filter(LikelyNames::all($this->file->fresh()), static fn (array $name): bool => ($name['en'] ?? '') === 'Omar'));
+    expect($omar)->toHaveCount(1)->and($omar[0]['kind'])->toBe('person')->and($omar[0]['contact'] ?? false)->toBeTrue();
+});
+
+it('leaves room for the people of the project: of many added names the newest five stand in front', function () {
+    foreach (['Farah', ...inventedNames('Person', 9)] as $name) {
+        $this->file->contacts()->create(['name' => $name]);
+    }
+    foreach (inventedNames('Added', 8) as $name) {
+        $this->travel(1)->minutes();
+        addName($this->file, $name)->assertCreated();
+    }
+    expect(toldFirst($this->file))->toBe(['Farah', 'Personb', 'Personc', 'Persond', 'Persone', 'Addedi', 'Addedh', 'Addedg', 'Addedf', 'Addede'])
+        ->and(LikelyNames::all($this->file->fresh()))->toHaveCount(18);
+});
 
 it('is not there while the call window is off, and keeps nothing', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_WINDOW, false, 0, [], []);
@@ -131,6 +176,14 @@ it('is not there while the call window is off, and keeps nothing', function () {
     expect($this->file->keyterms()->count())->toBe(0);
 });
 
-it('needs no new column: the name stands in the list of words that is there already', function () {
-    expect(Schema::getColumnListing('client_keyterms'))->not->toContain('source')->and(CaptureSession::query()->count())->toBe(0);
+it('marks only what is added in a call: the new column is empty for every other word, and goes again without a loss', function () {
+    $this->file->keyterms()->create(['term' => 'Harbour']);
+    addName($this->file, 'Zentrix')->assertCreated();
+    expect($this->file->keyterms()->whereNull('added_in_call_at')->pluck('term')->all())->toBe(['Harbour']);
+
+    $step = require database_path('migrations/2027_03_27_000001_a_word_knows_that_it_was_added_in_a_call.php');
+    $step->down();
+    expect(Schema::hasColumn('client_keyterms', 'added_in_call_at'))->toBeFalse()->and($this->file->keyterms()->orderBy('id')->pluck('term')->all())->toBe(['Harbour', 'Zentrix']);
+    $step->up();
+    expect(Schema::hasColumn('client_keyterms', 'added_in_call_at'))->toBeTrue()->and($this->file->keyterms()->count())->toBe(2);
 });

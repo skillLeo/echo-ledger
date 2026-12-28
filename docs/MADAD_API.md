@@ -1929,10 +1929,10 @@ for somebody else's page and for a page with nothing to sign every address answe
 `POST /api/madad/projects/{project}/names`: "Add this name" on a word of the captions. Flag `md_window`, right `sessions:write`, 30 a minute.
 
 - Body: `{"name": "Zentrix"}`, as the person wrote it. It begins with the word as it was heard, so a wrong hearing is written right here.
-- Answer: `201 {"name": "Zentrix"}`, the name as the list has it. The same name again gives the one that is there and writes nothing.
+- Answer: `201 {"name": "Zentrix"}`, the name as the list has it. The same name again gives the one that is there and brings it forward.
 - The name goes among the own words of this project (`client_keyterms`), never among the words of the workspace. Only the owner of the project can do it; anybody else's project is `404`.
 - Refusals: `422 validation_failed` (no letter, more than five words, too long, an address), `422 name_is_number` (a number, a day or a time: the call pack leaves those out, so nobody is told that it is known), `409 names_full`.
-- The call pack has the name at once (kind `product`; an engine takes only the first names, some of them ten, so the words that came since the newest call began stand before the older words), and its version goes up. In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
+- The call pack has the name at once (kind `product`), and its version goes up. An engine takes only the first names, some of them ten: so the five names that were added last in a call stand behind the first five of the project, in this call and in later ones (`client_keyterms.added_in_call_at`, empty for every other word). In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
 - No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
 - **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
 
