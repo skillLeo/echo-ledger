@@ -77,6 +77,20 @@ it('knows the one person of a file by the name that a call had for them', functi
     speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => 'him']]);
     speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her'])->assertOk();
     expect($file->refresh()->spoken_to_as)->toBe(['james' => 'her']);
+
+    // Another call had another name: whose name stands in the file's own is still theirs.
+    SpeakTo::say($file, 'Omar', 'him');
+    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her']]);
+    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => null])->assertOk();
+    expect($file->refresh()->spoken_to_as)->toBe(['james' => 'both', 'omar' => 'him']);
+});
+
+it('keeps what our user says of the file itself beside the names of two calls that are not in it', function (): void {
+    $file = speakFile(User::factory()->create());
+    SpeakTo::say($file, 'Omar', 'him');
+    SpeakTo::say($file, 'Noor', 'her');
+    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => null]]);
+    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'him'])->assertOk()->assertJsonPath('people.0.spoken_to_as', 'him');
 });
 
 it('is our user\'s own: nobody else reads it or changes it, also not in the same workspace', function (): void {

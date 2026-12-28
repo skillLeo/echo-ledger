@@ -36,9 +36,10 @@ use axum::body::Bytes;
 use futures_util::future::BoxFuture;
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameIn;
+use madad_record::input::SpokenAs;
 use madad_record::output::Translate;
 use madad_sound::Side;
-use madad_translate::{Request, ready, tidy};
+use madad_translate::{Request, ready_for, tidy};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
@@ -880,7 +881,8 @@ impl Translations {
             .from
             .clone()
             .unwrap_or_else(|| guess_lang(&job.text).to_owned());
-        if let Some(text) = ready(&job.text, &from, &job.to) {
+        let is_her = [job.said_by, job.said_to].map(|form| form == Some(SpokenAs::Her));
+        if let Some(text) = ready_for(&job.text, &from, &job.to, is_her) {
             let to = if job.every_line { To::EveryLine } else { To::Doubtful };
             return self.end((job, to), Ok(text.to_owned()), None);
         }

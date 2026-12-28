@@ -169,8 +169,9 @@ file; nobody guesses it, and null is "not said". Only the app may say it:
 ```
 
 A job to translate into one of these languages then says `said_by` and `said_to`, `her` or `him`, each only when it is known. The people
-count only while `file_id` is the file of the call. With several people in it, the other side is the one whose name the call shows for them;
-when none fits, nothing is said of them. `me` counts in every call. It is in no message, no snapshot and no saved record.
+count only while `file_id` is the file of the call. With several people in it, the other side is the one whose name the call shows for them.
+The only person of a file counts when the call has no name for the other side, or one with a word of theirs: another caller is somebody
+else. When none fits, nothing is said of them. `me` counts in every call. It is in no message, no snapshot and no saved record.
 
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 

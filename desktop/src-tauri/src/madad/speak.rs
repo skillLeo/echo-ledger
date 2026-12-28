@@ -22,7 +22,7 @@ pub fn look(app: &AppHandle, recording: String, file: Option<String>) {
         for wait in AGAIN.into_iter().map(Some).chain([None]) {
             let answer = ask(&app, file.as_deref()).await;
             // The call is over, or our user picked somebody else meanwhile: what was asked is about nobody of it.
-            if hear::recorded_now(&app).as_deref() != Some(&recording) || (file.is_some() && after::person_of(&app, &recording) != file) {
+            if hear::recorded_now(&app).as_deref() != Some(&recording) || after::person_of(&app, &recording) != file {
                 return;
             }
             match (answer, wait) {

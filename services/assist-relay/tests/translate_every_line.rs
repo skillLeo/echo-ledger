@@ -475,6 +475,28 @@ async fn a_man_and_a_woman_are_told_apart_in_every_direction() {
     assert!(companies.asked().last().unwrap()["input"].as_str().unwrap().contains("a woman</speaker>\n<to>our user, not known</to>"));
 }
 
+/// A greeting waits for no model, and it has the form all the same.
+#[tokio::test]
+async fn a_greeting_has_the_form_and_asks_nobody() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    let rows = [
+        ("How are you?", "ur", json!({"said_to": "her"}), "آپ کیسی ہیں؟"),
+        ("How are you?", "ur", json!({"said_to": "him", "said_by": "her"}), "آپ کیسے ہیں؟"),
+        ("How are you?", "ur", json!({}), "آپ کیسے ہیں؟"),
+        ("Can you hear me?", "ar", json!({"said_to": "her"}), "هل تسمعينني؟"),
+        ("Sorry", "ar", json!({"said_by": "her"}), "آسفة"),
+    ];
+    for (n, (text, to, forms, wanted)) in rows.into_iter().enumerate() {
+        for every_line in [true, false] {
+            let mut job = json!({"line_id": format!("them-{n}-{every_line}"), "text": text, "from": "en", "to": to, "keep": [], "every_line": every_line});
+            job.as_object_mut().unwrap().extend(forms.as_object().unwrap().clone());
+            assert_eq!(call.answer(serde_json::from_value(job).expect("a job")).await.as_deref(), Ok(wanted), "{text} {forms}");
+        }
+    }
+    assert_eq!((companies.times(), companies.doubtful()), (0, 0));
+}
+
 /// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.
 #[tokio::test]
 async fn the_question_may_be_another_text_of_the_server() {

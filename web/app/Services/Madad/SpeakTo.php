@@ -84,12 +84,24 @@ final class SpeakTo
         return $contacts !== [] || in_array($file->kind, self::NO_PERSON, true) ? $contacts : [trim($file->name)];
     }
 
-    /** The one person of a file without contacts may be known by the name that a call had for them ("James" for "James · Harbor Foods"). */
+    /**
+     * The one person of a file without contacts may be known by the name that a call had for them ("James" for "James · Harbor Foods").
+     * When calls had more names than one, theirs is the one that stands in the file's own.
+     */
     private static function called(Client $file, string $name): string
     {
-        $known = array_keys($file->spoken_to_as ?? []);
+        $known = array_map(strval(...), array_keys($file->spoken_to_as ?? []));
+        if (in_array(self::key($name), $known, true) || self::key($name) !== self::key($file->name) || $file->contacts()->exists()) {
+            return $name;
+        }
+        $words = static fn (string $of): array => preg_split('/[^\p{L}\p{N}]+/u', self::key($of), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $theirs = array_values(array_filter($known, static fn (string $one): bool => $words($one) !== [] && array_diff($words($one), $words($file->name)) === []));
 
-        return count($known) === 1 && self::key($name) === self::key($file->name) && ! $file->contacts()->exists() ? (string) $known[0] : $name;
+        return match (true) {
+            count($known) === 1 => $known[0],
+            count($theirs) === 1 => $theirs[0],
+            default => $name,
+        };
     }
 
     public static function isAnswered(Client $file, string $person): bool

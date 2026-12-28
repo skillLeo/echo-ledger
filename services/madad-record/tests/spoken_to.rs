@@ -112,6 +112,41 @@ fn of_more_people_the_one_whose_name_the_call_has() {
     }
 }
 
+/// The only person of a file is not everybody who calls. The name that the call has for the other side must have a word of theirs;
+/// without a name it is the one whom our user picked.
+#[test]
+fn another_caller_does_not_get_the_form_of_the_only_person_of_the_file() {
+    let rows = [
+        (Value::Null, "Sara", true),
+        (json!("Sara"), "Sara", true),
+        (json!("sara khan (work)"), "Sara", true),
+        (json!("James"), "James · Harbor Foods", true),
+        (json!("Omar Aziz"), "Sara", false),
+        (json!("Saranya"), "Sara", false),
+        (json!("O. S."), "Sara S.", false),
+    ];
+    for (name, person, is_theirs) in rows {
+        let mut call = call("ar", "en");
+        call.put(0, "call", json!({"sides": {"me": {"lang": "ar"}, "them": {"lang": "en", "name": name}}}));
+        call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&[(person, Some("her"))])}));
+        let wanted = if is_theirs { json!("her") } else { Value::Null };
+        assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{name}, {person}");
+    }
+}
+
+/// A line that waits for nobody has the form too, and as soon as it is said.
+#[test]
+fn a_greeting_has_the_form_as_well() {
+    for (theirs, line, me, wanted) in [("en", "How are you?", Some("her"), "آپ کیسی ہیں؟"), ("en", "How are you?", None, "آپ کیسے ہیں؟"), ("en", "How are you?", Some("him"), "آپ کیسے ہیں؟")] {
+        let mut call = call("ur", theirs);
+        call.put(0, "spoken_to", json!({"file_id": "p_1", "me": me, "people": people(&[("James", Some("him"))])}));
+        call.put(10_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 8_000, "end_ms": 9_900, "text": line, "lang": theirs}));
+        call.until(16_000);
+        assert_eq!(call.now()["translation"]["text"], wanted, "{me:?}");
+        assert!(!one_line::is_marked(call.now()) && call.asked.is_empty(), "{me:?}");
+    }
+}
+
 /// It is the app's own word. What comes from outside may only bring results.
 #[test]
 fn nobody_outside_the_app_may_say_it() {

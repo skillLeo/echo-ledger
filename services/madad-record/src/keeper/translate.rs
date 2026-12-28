@@ -175,6 +175,16 @@ pub struct Pending {
     pub until: u64,
 }
 
+/// Whether two names have a word in common. One letter is none.
+fn shares_a_word(one: &str, other: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        let name = name.to_lowercase();
+        name.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().nth(1).is_some()).map(str::to_string).collect()
+    };
+    let known = words(one);
+    words(other).iter().any(|word| known.contains(word))
+}
+
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
 fn has_two_of_a_kind(line: &Line) -> bool {
     const KINDS: [&[&str]; 5] = [&["amount", "number"], &["percent"], &["date", "weekday", "month", "day"], &["time"], &["duration"]];
@@ -444,7 +454,8 @@ impl Keeper {
     /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it. It ends as
     /// the line does, like every other translation: "Okay." is "تمام." and "ٹھیک ہے۔".
     fn ready(&self, line: &Line, to: &str) -> Option<String> {
-        let text = madad_translate::ready(&line.shown.text, &self.lang_of(line), to)?;
+        let is_her = self.spoken_in(line.side, to).map(|form| form == Some(SpokenAs::Her));
+        let text = madad_translate::ready_for(&line.shown.text, &self.lang_of(line), to, is_her)?;
         let end = match line.shown.text.trim_end().chars().next_back() {
             _ if !text.ends_with(char::is_alphanumeric) => "", // "How are you?" has its own
             Some('.' | '۔') if is_same_language(to, "ur") => "۔",
@@ -687,13 +698,14 @@ impl Keeper {
         }
     }
 
-    /// Nobody of another file, and of more people only the one whose name the call has.
+    /// Nobody of another file, and of more people only the one whose name the call has. The only one of a file is not everybody who calls:
+    /// when the call has a name, a word of it has to be theirs.
     fn them_spoken_to(&self) -> Option<SpokenAs> {
         let said = &self.spoken_to;
         let same = |one: &str, other: &str| one.trim().to_lowercase() == other.trim().to_lowercase();
         let person = match said.people.as_slice() {
             _ if said.file_id.is_none() || said.file_id != self.state.file_id => None,
-            [only] => Some(only),
+            [only] => Some(only).filter(|only| self.state.sides.them.name.as_ref().is_none_or(|name| shares_a_word(&only.name, name))),
             people => self.state.sides.them.name.as_ref().and_then(|name| people.iter().find(|person| same(&person.name, name))),
         };
         person.and_then(|person| person.spoken_to_as)

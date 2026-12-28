@@ -338,9 +338,8 @@ fn give(app: &AppHandle, picked: &mut Picked, call: String, file: Option<String>
             let app = app.clone();
             tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording.clone(), move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
         }
-        if file.is_some() {
-            super::speak::look(app, recording, file.clone());
-        }
+        // Also when nobody is picked any more: what was asked before is about another one, and our user is still our user.
+        super::speak::look(app, recording, file.clone());
     }
     super::pick(call, file);
 }
