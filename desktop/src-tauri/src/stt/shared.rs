@@ -1144,8 +1144,8 @@ pub fn queue_wait(wait: Duration, seed: u128) -> Duration {
 
 /// Whether a start that failed so is asked for again with all that was said since it was asked for (pure): no engine has
 /// room, and up to a minute waits for the first one that has.
-pub fn waits_with_its_sound(_e: &AppError) -> bool {
-    false
+pub fn waits_with_its_sound(e: &AppError) -> bool {
+    matches!(open_failure(e), OpenFailure::Full(_))
 }
 
 /// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any

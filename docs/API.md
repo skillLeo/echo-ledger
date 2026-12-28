@@ -1388,7 +1388,7 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
     gets AssemblyAI's for the rest of the call (4 hours). When Soniox gives no key, no start of anybody waits for it for
     the next minute.
   - When AssemblyAI can't take such a start either, its starts of this minute being used up, the answer is
-    `429 engines_full` (2.0.0-da), never `429 streaming_busy`: the app keeps the sound and asks again.
+    `429 engines_full` (2.0.0-da), never `429 streaming_busy`: the app keeps the sound since it asked and asks again.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;

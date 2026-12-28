@@ -1931,7 +1931,7 @@ class RecordingService : LifecycleService() {
             // No engine has room: what is said until one has waits, and goes to it first (Madad's ear keeps its own).
             onFull = {
                 session.noRoom = true
-                if (keepsSound && run == session.captionsRun) session.soundWaits(fromNow = true)
+                if (keepsSound && run == session.captionsRun) session.soundWaits()
                 notice(captionWords(CaptionTokens.words(session.capacity.queued(full = true))), true)
             },
             refusedBy = refusedBy,
@@ -3101,17 +3101,8 @@ class RecordingService : LifecycleService() {
         /** No engine had room for the first streams: what each side says meanwhile, in memory only. */
         private val waiting = ConcurrentHashMap<Int, HeldSound>()
 
-        /** The first no of a server without room: the sound waits from there on, not from the ask. */
-        private var waitsFromNo = false
-
-        /**
-         * From here on the sound of a side without a stream waits; true when it did not before. [fromNow]: the server has no
-         * room, and what waited since the ask is not needed.
-         */
-        @Synchronized
-        fun soundWaits(fromNow: Boolean = false): Boolean {
-            if (fromNow && !waitsFromNo) waiting.clear()
-            waitsFromNo = waitsFromNo || fromNow
+        /** From here on the sound of a side without a stream waits; true when it did not before. */
+        fun soundWaits(): Boolean {
             val sides = if (channels == 2) listOf(1, 2) else listOf(1)
             var begins = false
             for (side in sides) if (streamers[side] == null) begins = (waiting.putIfAbsent(side, HeldSound()) == null) || begins
