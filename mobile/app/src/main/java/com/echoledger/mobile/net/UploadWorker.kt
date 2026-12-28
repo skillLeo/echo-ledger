@@ -100,6 +100,10 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     com.echoledger.mobile.calls.PhoneAppRecordings.uploaded(applicationContext, id)
                     // Sent from its after-call notification (v2.1): that notification will say "Transcript ready".
                     session?.let { com.echoledger.mobile.notify.AfterCallNotice.uploaded(applicationContext, id, it) }
+                    // "What now?" once it is written down and read (md_page): asked later, and never in the way of an upload.
+                    session?.takeIf { current.transcribe != false }?.let { done ->
+                        runCatching { com.echoledger.mobile.madad.after.WhatNow.uploaded(applicationContext, id, done) }
+                    }
                     // Its screenshots, when the after-call notification's Add asked for them (MOM-03).
                     session?.let { com.echoledger.mobile.calls.AddScreenshotsWorker.uploaded(applicationContext, id, it) }
                     runCatching { graph.library.refresh() }

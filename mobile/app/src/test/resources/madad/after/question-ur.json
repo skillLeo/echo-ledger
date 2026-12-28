@@ -1,0 +1,315 @@
+{
+    "call": {
+        "id": "01mayjr01x15wzzn8kzvttv7fy",
+        "person": "Ahmed",
+        "project": "Falcon Trading",
+        "project_id": "01mayjr01b57jrdp4e4yyx5frn",
+        "started_at": "2027-01-05T09:48:00+00:00",
+        "duration_ms": 232000,
+        "is_call": true
+    },
+    "state": "ready",
+    "asks": true,
+    "has_price": true,
+    "marked": "confirm",
+    "because": "آپ نے قیمت یا تاریخ کی بات کی۔",
+    "note": "",
+    "confirm_text": "Ahmed دیکھ کر ہاں کہیں گے یا بدلیں گے۔ دستخط نہیں چاہیے۔",
+    "can_want": false,
+    "step": null,
+    "heard": [
+        {
+            "name": "40 کارٹن",
+            "value": ""
+        },
+        {
+            "name": "ڈلیوری",
+            "value": "جمعرات 7 جنوری 2027، ⁨4:00 PM⁩"
+        },
+        {
+            "name": "دکانوں کی فہرست بھیجنا",
+            "value": ""
+        }
+    ],
+    "voices": [],
+    "page": null,
+    "check": {
+        "language": "ar",
+        "them": "Ahmed",
+        "title": "تصدیق کے لیے خلاصہ",
+        "call": "مكالمتنا يوم الثلاثاء 5 يناير 2027، ⁨9:48 ص⁩ في ⁨غرينتش+0⁩",
+        "each": false,
+        "groups": [
+            {
+                "title": "السعر والمواعيد",
+                "rows": [
+                    {
+                        "id": "l1",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "40 كرتونًا",
+                        "says": "⁨3,200 ريال⁩",
+                        "small": [],
+                        "means": "40 کارٹن · ⁨3,200 ریال⁩",
+                        "minute": "2:31",
+                        "start_ms": 151000,
+                        "ready": false,
+                        "held": "یہاں مدد کا ایک سوال ہے",
+                        "tick": null,
+                        "edit": {
+                            "label": {
+                                "ur": "40 کارٹن",
+                                "ar": "40 كرتونًا",
+                                "en": "40 boxes"
+                            },
+                            "text": {},
+                            "money": "3,200",
+                            "unit": "",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "40 boxes, that makes 3,200",
+                            "mine": false
+                        }
+                    },
+                    {
+                        "id": "l2",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "التسليم",
+                        "says": "الخميس 7 يناير 2027، ⁨4:00 م⁩",
+                        "small": [],
+                        "means": "ڈلیوری · جمعرات 7 جنوری 2027، ⁨4:00 PM⁩",
+                        "minute": "3:12",
+                        "start_ms": 192000,
+                        "ready": true,
+                        "held": "",
+                        "tick": null,
+                        "edit": {
+                            "label": {
+                                "ur": "ڈلیوری",
+                                "ar": "التسليم",
+                                "en": "Delivery"
+                            },
+                            "text": {},
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "2027-01-07",
+                            "time": "16:00",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "Thursday the seventh, at four",
+                            "mine": false
+                        }
+                    }
+                ]
+            },
+            {
+                "title": "من يفعل ماذا",
+                "rows": [
+                    {
+                        "id": "l3",
+                        "group": "tasks",
+                        "who": "Omar Khan",
+                        "about": "",
+                        "says": "إرسال قائمة المحلات",
+                        "small": [],
+                        "means": "Omar Khan · دکانوں کی فہرست بھیجنا",
+                        "minute": "3:21",
+                        "start_ms": 201000,
+                        "ready": false,
+                        "held": "یہاں مدد کا ایک سوال ہے",
+                        "tick": null,
+                        "edit": {
+                            "label": {},
+                            "text": {
+                                "ur": "دکانوں کی فہرست بھیجنا",
+                                "ar": "إرسال قائمة المحلات",
+                                "en": "Sends the list of shops"
+                            },
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "date",
+                                "time"
+                            ],
+                            "who": "me",
+                            "quote": "I send you the list of the shops",
+                            "mine": false
+                        }
+                    }
+                ]
+            }
+        ],
+        "question": {
+            "n": 1,
+            "of": 2,
+            "count": "2 میں سے 1",
+            "id": "l1",
+            "title": "کون سی کرنسی مراد تھی؟",
+            "quote": "40 boxes, that makes 3,200",
+            "parts": [
+                {
+                    "asks": "",
+                    "says": "40 کارٹن: ⁨3,200 ریال⁩"
+                }
+            ],
+            "presses": [
+                {
+                    "text": "⁨3,200 ریال⁩",
+                    "do": "pick",
+                    "id": "l1",
+                    "with": {
+                        "ask": "ask which money was meant",
+                        "n": 0,
+                        "is": "4c1099934f62",
+                        "line": "5c09faa9cf6e2aa5"
+                    }
+                },
+                {
+                    "text": "⁨3,200 درہم⁩",
+                    "do": "pick",
+                    "id": "l1",
+                    "with": {
+                        "ask": "ask which money was meant",
+                        "n": 1,
+                        "is": "3897ca0df575",
+                        "line": "5c09faa9cf6e2aa5"
+                    }
+                },
+                {
+                    "text": "رہنے دیں",
+                    "do": "out",
+                    "id": "l1",
+                    "with": {}
+                }
+            ],
+            "day": null,
+            "edit": true,
+            "person": false
+        },
+        "out": [],
+        "open": 2,
+        "seen": "1776f2bb99dbfe93130a278acf095bca1a8abcc1c760ca393a467c3a4425fd5f",
+        "send": {
+            "message": "مرحبًا، معك Omar. هذا ملخص مكالمتنا. يرجى الاطلاع عليه والموافقة، أو تعديل ما ليس صحيحًا.",
+            "means": "ہیلو، یہ Omar کا پیغام ہے۔ یہ ہماری کال کا خلاصہ ہے۔ براہ کرم دیکھ کر ہاں کہہ دیں، یا جو درست نہیں اسے بدل دیں۔",
+            "lock_text": "24 گھنٹے بعد صفحہ ⁨Ahmed⁩ کے فون کے آخری 4 ہندسے پوچھے گا۔"
+        },
+        "units": {
+            "SAR": "ریال",
+            "AED": "درہم",
+            "QAR": "قطری ریال",
+            "KWD": "کویتی دینار",
+            "BHD": "بحرینی دینار",
+            "OMR": "عمانی ریال",
+            "PKR": "روپے",
+            "USD": "ڈالر",
+            "GBP": "پاؤنڈ",
+            "EUR": "یورو"
+        }
+    },
+    "words": {
+        "now": "اب کیا کریں؟",
+        "yes": "ہاں، یہ درست ہے",
+        "sign": "دستخط کے لیے معاہدہ",
+        "soon": "ابھی تیار نہیں",
+        "confirm": "تصدیق کے لیے خلاصہ",
+        "copy": "صرف کاپی بھیجیں",
+        "copy_text": "جواب ضروری نہیں",
+        "keep": "میرے پاس رہنے دیں",
+        "making": "مدد آپ کی کال پڑھ رہا ہے",
+        "leave": "آپ جا سکتے ہیں۔ صفحہ یہیں رہے گا۔",
+        "making_1": "کال لکھی جا رہی ہے",
+        "making_2": "مدد قیمتیں، دن اور کام ڈھونڈ رہا ہے",
+        "making_3": "صفحہ لکھا اور جانچا جا رہا ہے",
+        "whose": "آپ کی آواز کون سی ہے؟",
+        "whose_text": "اس ریکارڈنگ میں دونوں آوازیں ایک ساتھ ہیں۔",
+        "my_voice": "یہ میں ہوں",
+        "start": "صفحہ تیار کریں",
+        "again": "دوبارہ کوشش کریں",
+        "not_made": "صفحہ تیار نہیں ہوا",
+        "check": "ایک بار دیکھ لیں",
+        "has_question": "یہاں مدد کا ایک سوال ہے",
+        "change": "بدلیں",
+        "another_day": "کوئی اور دن",
+        "put_back": "واپس لائیں",
+        "you_left": "آپ نے یہ شامل نہیں کیا",
+        "leave_out": "رہنے دیں",
+        "edit": "یہ سطر بدلیں",
+        "why": "یہ تبدیلی کیا ہے؟",
+        "why_said": "ہم نے کال میں یہی کہا تھا",
+        "why_want": "میں اب یہ چاہتا ہوں",
+        "why_text": "تب صفحے پر «کال کے بعد شامل کیا گیا» لکھا ہوگا۔",
+        "words": "چند الفاظ میں",
+        "words_two": "اگر آپ صرف ایک زبان میں لکھیں تو دوسری زبان میں مدد لکھتا ہے۔ اگر وہ نہ لکھ سکے تو دونوں آپ کے الفاظ پڑھیں گے۔",
+        "amount": "رقم",
+        "unit": "کرنسی",
+        "percent": "فیصد",
+        "date": "دن",
+        "time": "وقت",
+        "who": "یہ کون کرے گا؟",
+        "me": "میں",
+        "save": "محفوظ کریں",
+        "cancel": "منسوخ کریں",
+        "back": "واپس",
+        "was_said": "کال میں",
+        "ask_person": "آپ نے کس سے بات کی؟",
+        "ask_person_text": "یہ نام صفحے پر آئے گا۔",
+        "name": "نام",
+        "take_name": "یہ نام رکھیں",
+        "all_from_calls": "ہر سطر آپ کی کالز سے ہے۔ مدد نے کچھ نہیں جوڑا۔",
+        "sent": "یہ صفحہ بھیجا جا چکا ہے۔",
+        "see_send": "جواب دیکھیں",
+        "close": "بند کریں",
+        "send_lock": "تالا",
+        "send_open_whatsapp": "واٹس ایپ کھولیں",
+        "send_note_whatsapp": "واٹس ایپ تیار پیغام کے ساتھ کھلے گا۔ وہاں بھیجنے کا بٹن آپ خود دبائیں گے۔",
+        "send_share": "شیئر کریں",
+        "send_message": "آپ کا پیغام",
+        "send_means": "اس کا مطلب:",
+        "send_press_question": "کیا آپ نے واٹس ایپ میں بھیجنے کا بٹن دبایا تھا؟",
+        "send_press_text": "ایک دن گزر گیا اور صفحہ نہیں کھولا گیا۔ ہم نہیں دیکھ سکتے کہ آپ کا پیغام گیا یا نہیں۔",
+        "send_press_yes": "جی ہاں، دبایا تھا",
+        "send_press_no": "نہیں، واٹس ایپ کھولیں",
+        "send_remind_question": "نرم یاد دہانی بھیجیں؟",
+        "send_remind_text": "دو دن سے جواب نہیں آیا۔ مدد نے یہ آپ کے لیے لکھا ہے۔ بھیجیں گے آپ۔",
+        "send_again": "دوبارہ بھیجیں",
+        "send_late": "یہ صفحہ 30 دن سے پرانا ہے، اس لیے اب اس کا جواب نہیں دیا جا سکتا۔ نیا صفحہ بنائیں۔",
+        "send_over": "اس صفحے پر سب کی ہاں ہو گئی ہے۔ اب کچھ بھیجنا باقی نہیں۔",
+        "send_ended": "یہ صفحہ واپس لے لیا گیا یا بند کر دیا گیا۔ اب اسے نہیں بھیجا جا سکتا۔",
+        "only": "صرف آپ",
+        "ended": "کال ختم ہوئی",
+        "now_text": "جب تک آپ نہ بھیجیں، کچھ نہیں جاتا۔",
+        "better": "بہتر",
+        "sign_for": "بڑی رقم یا نئے کام کے لیے",
+        "heard": "مدد نے یہ سنا",
+        "check_and_send": "دیکھیں اور بھیجیں",
+        "other_app": "کوئی اور ایپ",
+        "share_pdf": "PDF بھیجیں",
+        "digits": "آخری 4 ہندسے",
+        "answer_came": "جواب آیا",
+        "rest_yes": "باقی سب پر ہاں ہے۔",
+        "accept_now": "مان لیں، بات پکی",
+        "something_else": "کچھ اور کہیں",
+        "only_you_see": "یہ صرف آپ دیکھتے ہیں۔",
+        "ask_me": "کال کے بعد مجھ سے پوچھیں",
+        "ask_always": "ہمیشہ",
+        "ask_price": "صرف قیمت یا تاریخ ہو تو",
+        "ask_never": "کبھی نہیں"
+    }
+}

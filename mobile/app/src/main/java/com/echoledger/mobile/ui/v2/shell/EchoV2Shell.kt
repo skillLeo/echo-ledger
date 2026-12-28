@@ -34,6 +34,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.core.Readiness
+import com.echoledger.mobile.madad.after.AfterHost
+import com.echoledger.mobile.madad.after.AfterTarget
+import com.echoledger.mobile.madad.after.WhatNowComes
+import com.echoledger.mobile.madad.after.rememberAfterKept
 import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.shortcuts.AppShortcuts
@@ -156,7 +160,19 @@ sealed interface V2Route {
 
     /** The submissions of project [clientId], or with no project (null: the Library's Submissions); Back goes to [from]. */
     data class Submissions(val clientId: String? = null, val from: V2Route = Tabs) : V2Route
+
+    /** The page after a call, or the answer to one (flag md_page); Back goes to [from]. */
+    data class AfterCall(val target: AfterTarget, val from: V2Route = Tabs) : V2Route
 }
+
+/** The page after a call that is open, or that Back leads to from [route]: a recording or a project opened from it. */
+internal fun pageBehind(route: V2Route): AfterTarget? = generateSequence(route) {
+    when (it) {
+        is V2Route.Recording -> it.from
+        is V2Route.Project -> it.from
+        else -> null
+    }
+}.firstNotNullOfOrNull { (it as? V2Route.AfterCall)?.target }
 
 /**
  * Whether the storage banner shows under [route]'s header (STO-C): on every new-design page; not on a classic page,
@@ -343,6 +359,7 @@ private fun ShellBody(
         tabSettled = true
     }
     var route by remember { mutableStateOf(startRoute) }
+    val afterKept = rememberAfterKept(pageBehind(route))
     LaunchedEffect(openActivity) { if (openActivity > 0) route = V2Route.Activity }
     LaunchedEffect(openLibrary) {
         if (openLibrary > 0) {
@@ -496,6 +513,7 @@ private fun ShellBody(
             is V2Route.Requests -> r.from
             is V2Route.Submission -> r.from
             is V2Route.Submissions -> r.from
+            is V2Route.AfterCall -> r.from
             V2Route.ClassicProjects -> if (flags.isOn(UiFlags.ASK)) V2Route.Tabs else V2Route.Projects
             else -> V2Route.Tabs
         }
@@ -575,7 +593,8 @@ private fun ShellBody(
         },
         onUnread = { vm.refreshBadge() },
         onBack = onBack,
-        onOpenStorage = { route = V2Route.SettingsPage("storage") }
+        onOpenStorage = { route = V2Route.SettingsPage("storage") },
+        onOpenPage = { page: String -> route = V2Route.AfterCall(AfterTarget.Page(page), from) }.takeIf { flags.isOn(UiFlags.CALL_PAGE) }
     )
     val askOn = flags.isOn(UiFlags.ASK)
     // A storage notification's Free up space (STO-C), over whatever is open.
@@ -609,8 +628,11 @@ private fun ShellBody(
             else -> {
                 val target = openShortcut.target?.takeIf { openShortcut.serial > 0 }
                 val upgrade = com.echoledger.mobile.MainActivity.OPEN_UPGRADE_PREFIX
+                val after = AfterTarget.of(target)
                 when {
                     target == null -> Unit
+
+                    after != null -> route = if (flags.isOn(UiFlags.CALL_PAGE)) V2Route.AfterCall(after) else V2Route.Tabs
 
                     target.startsWith(upgrade) -> route = V2Route.SettingsPage("plan", upgrade = target.removePrefix(upgrade))
 
@@ -665,6 +687,12 @@ private fun ShellBody(
             ),
             onDismiss = { recordSheet = false }
         )
+    }
+    // "What now?" by itself after a call (md_page), only over the tabs with nothing else open.
+    if (flags.isOn(UiFlags.CALL_PAGE)) {
+        WhatNowComes(
+            free = route == V2Route.Tabs && !sheetOpen && !whatsNew && !tileOffer && !recordSheet && !moreOpen && !recording
+        ) { route = V2Route.AfterCall(it) }
     }
     // Storage (STO-C): its banner under the main screens' header, "Storage full" once a day, and Free up space anywhere.
     com.echoledger.mobile.ui.v2.storage.StorageHost(
@@ -837,10 +865,22 @@ private fun ShellBody(
                                     startAtMs = r.atMs,
                                     startOnAsk = r.ask,
                                     onCaptureTest = { route = V2Route.Setup },
-                                    onOpenSettings = { page -> route = V2Route.SettingsPage(page) }
+                                    onOpenSettings = { page -> route = V2Route.SettingsPage(page) },
+                                    // Only for the person's own recordings: a teammate's is theirs to send.
+                                    onSummary = { route = V2Route.AfterCall(AfterTarget.Call(item.id), from = r) }
+                                        .takeIf { flags.isOn(UiFlags.CALL_PAGE) && r.item == null && item.client != null }
                                 )
                             }
                         }
+
+                        is V2Route.AfterCall -> AfterHost(
+                            vm,
+                            r.target,
+                            onBack = { route = r.from },
+                            onHear = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
+                            onProject = { id -> route = V2Route.Project(id, from = r) },
+                            kept = afterKept
+                        )
 
                         V2Route.Tabs -> when (tab) {
                             V2Tab.Library -> if (flags.library) {

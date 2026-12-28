@@ -1,0 +1,102 @@
+{
+    "page": "01mayjr18j9bvzj4hdps0v9n38",
+    "screen": "waiting",
+    "version": 2,
+    "seen": "a5ac40d1f43a97e25f9067732a4168c1590d11253e2ad7a18d83ce15eb79dddc",
+    "project": "Invented Trading PcQ228",
+    "project_id": "01mayjr17fqz59j8jczeyx69f7",
+    "recording": "01mayjr17hca3r4aa3gx3wt00s",
+    "person": "James Carter",
+    "at": "",
+    "title": "Waiting for ⁨James Carter⁩",
+    "text": "Nothing is agreed yet. Your bell tells you when an answer comes.",
+    "at_once": false,
+    "fair": false,
+    "changes": [],
+    "lines": [
+        {
+            "name": "Website, 8 pages",
+            "value": "4,800 SAR"
+        },
+        {
+            "name": "James Carter · First payment, 50%",
+            "value": "2,400 SAR, Tuesday 5 January 2027"
+        },
+        {
+            "name": "Go live",
+            "value": "Thursday 14 January 2027"
+        },
+        {
+            "name": "Khalid Al Amri",
+            "value": "Sends the price for the mobile app, Tuesday 5 January 2027"
+        },
+        {
+            "name": "Khalid Al Amri",
+            "value": "Confirms the VAT in writing"
+        },
+        {
+            "name": "James Carter",
+            "value": "Sends the first payment, Tuesday 5 January 2027"
+        },
+        {
+            "name": "James Carter",
+            "value": "Logo, 800 SAR. Which day will you pay?"
+        },
+        {
+            "name": "",
+            "value": "The mobile app. It has its own price."
+        }
+    ],
+    "late": false,
+    "words": {
+        "send": "Send version ⁨3⁩",
+        "before": "Before",
+        "after": "New",
+        "your_offer": "What do you offer?",
+        "one_is_enough": "The amount or the percent. One of them is enough.",
+        "your_answer": "Your answer",
+        "fair": "A fair answer you can send",
+        "fair_text": "Choose first. Then it is written here, and you can change it.",
+        "fair_means": "It means:",
+        "yours": "A few words from you",
+        "yours_text": "More than one person asked, and all of them read this text. So I do not write it for you.",
+        "sees_new": "The other side sees only what is new, and says yes to it.",
+        "at_once": "Accept everything as it was asked, and it is agreed at once.",
+        "tell": "Send a message about it",
+        "tell_text": "The other side sees it on the same link. A short message helps.",
+        "way_close": "Close it",
+        "way_close_text": "Nothing is saved as agreed. The reason stays with this page.",
+        "way_call": "Plan a short call",
+        "way_call_do": "Open the project",
+        "take_back": "Take the page back",
+        "take_back_text": "The link stops working, and nothing is agreed.",
+        "take_back_do": "Yes, take it back",
+        "also_says": "In another language the page would say this. Please read it too.",
+        "listen": "Listen",
+        "sure": "I know. Send it anyway.",
+        "done": "Done",
+        "locked": "This page is locked. A change needs a new page.",
+        "fair_leaves": "This text goes to ⁨James Carter⁩. Leave it empty if you like.",
+        "take_line": "Use this",
+        "way_call_text": "Everything about this project is there, ready for the call.",
+        "only": "Only you",
+        "ended": "Call ended",
+        "now_text": "Nothing goes until you send it.",
+        "better": "Better",
+        "sign_for": "For a large amount or new work",
+        "heard": "Madad heard this",
+        "check_and_send": "Check and send",
+        "other_app": "Another app",
+        "share_pdf": "Send the PDF",
+        "digits": "Last 4 digits",
+        "answer_came": "Answer came",
+        "rest_yes": "Everything else is a yes.",
+        "accept_now": "Accept, agreed",
+        "something_else": "Say something else",
+        "only_you_see": "Only you see this.",
+        "ask_me": "Ask me after a call",
+        "ask_always": "Always",
+        "ask_price": "Only with a price or a date",
+        "ask_never": "Never"
+    }
+}

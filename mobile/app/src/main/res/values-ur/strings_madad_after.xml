@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page after a call on the phone (behind md_page, madad/after/). Urdu; needs_native_check. -->
+<resources>
+    <string name="md_af_now">اب کیا کریں؟</string>
+    <string name="md_af_now_text">آپ کی ریکارڈنگ تیار ہے۔ خلاصہ بھیجیں، یا اپنے پاس رکھیں۔</string>
+    <string name="md_af_send_summary">خلاصہ بھیجیں</string>
+    <string name="md_af_hear">%1$s پر سنیں</string>
+    <string name="md_af_offline">ابھی انٹرنیٹ نہیں ہے۔ براہ کرم دوبارہ کوشش کریں۔</string>
+    <string name="md_af_nothing_opened">کوئی ایپ اسے نہیں کھول سکی، اس لیے کچھ نہیں بھیجا گیا۔</string>
+    <string name="md_af_not_here">یہ صفحہ یہاں نہیں کھلتا</string>
+    <string name="md_af_not_here_about">یہ حذف ہو گیا ہے، یا یہ دستخط کا معاہدہ ہے۔ وہ براؤزر میں کھلتا ہے۔</string>
+    <string name="md_af_no_project_about">ریکارڈنگ کسی پروجیکٹ میں نہیں ہے، یا حذف ہو گئی ہے۔</string>
+</resources>

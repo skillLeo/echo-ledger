@@ -1,0 +1,322 @@
+{
+    "call": {
+        "id": "01mayjr0wzbd3dnapvadsdrzqw",
+        "person": "Ahmed",
+        "project": "Falcon Trading",
+        "project_id": "01mayjr0wd1we5571arbzms7tb",
+        "started_at": "2027-01-05T09:48:00+00:00",
+        "duration_ms": 232000,
+        "is_call": true
+    },
+    "state": "ready",
+    "asks": true,
+    "has_price": true,
+    "marked": null,
+    "because": "سُجّل طرف واحد فقط. راجع كل سطر بنفسك من فضلك.",
+    "note": "سُجّل طرف واحد فقط. راجع كل سطر بنفسك من فضلك.",
+    "confirm_text": "يراجعه Ahmed ويوافق أو يغيّره. بلا توقيع.",
+    "can_want": false,
+    "step": null,
+    "heard": [
+        {
+            "name": "40 كرتونًا",
+            "value": ""
+        },
+        {
+            "name": "التسليم",
+            "value": ""
+        },
+        {
+            "name": "إرسال قائمة المحلات",
+            "value": ""
+        }
+    ],
+    "voices": [],
+    "page": null,
+    "check": {
+        "language": "ar",
+        "them": "Ahmed",
+        "title": "ملخص للتأكيد",
+        "call": "مكالمتنا يوم الثلاثاء 5 يناير 2027، ⁨9:48 ص⁩ في ⁨غرينتش+0⁩",
+        "each": true,
+        "groups": [
+            {
+                "title": "السعر والمواعيد",
+                "rows": [
+                    {
+                        "id": "l1",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "40 كرتونًا",
+                        "says": "⁨3,200 ريال⁩",
+                        "small": [],
+                        "means": "",
+                        "minute": "2:31",
+                        "start_ms": 151000,
+                        "ready": false,
+                        "held": "لدى مدد سؤال هنا",
+                        "tick": {
+                            "text": "نعم، هذا صحيح",
+                            "do": "yes",
+                            "id": "l1",
+                            "with": {
+                                "ask": "look",
+                                "is": "321ce4c7813ad38c"
+                            }
+                        },
+                        "edit": {
+                            "label": {
+                                "ar": "40 كرتونًا",
+                                "en": "40 boxes",
+                                "ur": "40 کارٹن"
+                            },
+                            "text": {},
+                            "money": "3,200",
+                            "unit": "SAR",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "40 boxes, that makes 3,200",
+                            "mine": false
+                        }
+                    },
+                    {
+                        "id": "l2",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "التسليم",
+                        "says": "الخميس 7 يناير 2027، ⁨4:00 م⁩",
+                        "small": [],
+                        "means": "",
+                        "minute": "3:12",
+                        "start_ms": 192000,
+                        "ready": false,
+                        "held": "لدى مدد سؤال هنا",
+                        "tick": {
+                            "text": "نعم، هذا صحيح",
+                            "do": "yes",
+                            "id": "l2",
+                            "with": {
+                                "ask": "look",
+                                "is": "7935a61e98cbe0c5"
+                            }
+                        },
+                        "edit": {
+                            "label": {
+                                "ar": "التسليم",
+                                "en": "Delivery",
+                                "ur": "ڈلیوری"
+                            },
+                            "text": {},
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "2027-01-07",
+                            "time": "16:00",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "Thursday the seventh, at four",
+                            "mine": false
+                        }
+                    }
+                ]
+            },
+            {
+                "title": "من يفعل ماذا",
+                "rows": [
+                    {
+                        "id": "l3",
+                        "group": "tasks",
+                        "who": "Omar Khan",
+                        "about": "",
+                        "says": "إرسال قائمة المحلات",
+                        "small": [],
+                        "means": "",
+                        "minute": "3:21",
+                        "start_ms": 201000,
+                        "ready": false,
+                        "held": "لدى مدد سؤال هنا",
+                        "tick": {
+                            "text": "نعم، هذا صحيح",
+                            "do": "yes",
+                            "id": "l3",
+                            "with": {
+                                "ask": "look",
+                                "is": "06ec141c23746766"
+                            }
+                        },
+                        "edit": {
+                            "label": {},
+                            "text": {
+                                "ar": "إرسال قائمة المحلات",
+                                "en": "Sends the list of shops",
+                                "ur": "دکانوں کی فہرست بھیجنا"
+                            },
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "date",
+                                "time"
+                            ],
+                            "who": "me",
+                            "quote": "I send you the list of the shops",
+                            "mine": false
+                        }
+                    }
+                ]
+            }
+        ],
+        "question": {
+            "n": 1,
+            "of": 3,
+            "count": "1 من 3",
+            "id": "l1",
+            "title": "هل هذا السطر صحيح؟",
+            "quote": "40 boxes, that makes 3,200",
+            "parts": [
+                {
+                    "asks": "",
+                    "says": "40 كرتونًا: ⁨3,200 ريال⁩"
+                }
+            ],
+            "presses": [
+                {
+                    "text": "نعم، هذا صحيح",
+                    "do": "yes",
+                    "id": "l1",
+                    "with": {
+                        "ask": "look",
+                        "is": "321ce4c7813ad38c"
+                    }
+                },
+                {
+                    "text": "اتركه",
+                    "do": "out",
+                    "id": "l1",
+                    "with": {}
+                }
+            ],
+            "day": null,
+            "edit": true,
+            "person": false
+        },
+        "out": [],
+        "open": 3,
+        "seen": null,
+        "send": null,
+        "units": {
+            "SAR": "ريال",
+            "AED": "درهم",
+            "QAR": "ريال قطري",
+            "KWD": "دينار كويتي",
+            "BHD": "دينار بحريني",
+            "OMR": "ريال عماني",
+            "PKR": "روبية باكستانية",
+            "USD": "دولار أمريكي",
+            "GBP": "جنيه إسترليني",
+            "EUR": "يورو"
+        }
+    },
+    "words": {
+        "now": "ماذا الآن؟",
+        "yes": "نعم، هذا صحيح",
+        "sign": "اتفاق للتوقيع",
+        "soon": "غير جاهز بعد",
+        "confirm": "ملخص للتأكيد",
+        "copy": "إرسال نسخة فقط",
+        "copy_text": "لا يلزم رد",
+        "keep": "أحتفظ به لنفسي",
+        "making": "مدد يقرأ مكالمتك",
+        "leave": "يمكنك المغادرة. الصفحة تنتظرك هنا.",
+        "making_1": "كتابة ما قيل في المكالمة",
+        "making_2": "يبحث مدد عن الأسعار والمواعيد والمهام",
+        "making_3": "كتابة الصفحة ومراجعتها",
+        "whose": "أي صوت هو صوتك؟",
+        "whose_text": "الصوتان في هذا التسجيل على مسار واحد.",
+        "my_voice": "هذا أنا",
+        "start": "تجهيز الصفحة",
+        "again": "المحاولة مرة أخرى",
+        "not_made": "الصفحة غير جاهزة",
+        "check": "راجعه مرة واحدة",
+        "has_question": "لدى مدد سؤال هنا",
+        "change": "تغييره",
+        "another_day": "يوم آخر",
+        "put_back": "أعِده",
+        "you_left": "ما تركته أنت",
+        "leave_out": "اتركه",
+        "edit": "تغيير هذا السطر",
+        "why": "ما هذا التغيير؟",
+        "why_said": "قلنا هذا في المكالمة",
+        "why_want": "أريد هذا الآن",
+        "why_text": "عندها تذكر الصفحة «أُضيف بعد المكالمة».",
+        "words": "بكلمات قليلة",
+        "words_two": "إذا كتبته بلغة واحدة فقط، يكتبه مدد باللغة الأخرى. وإن لم يستطع، فسيقرأ كلاكما ما كتبته أنت.",
+        "amount": "المبلغ",
+        "unit": "العملة",
+        "percent": "النسبة",
+        "date": "اليوم",
+        "time": "الوقت",
+        "who": "من سيقوم به؟",
+        "me": "أنا",
+        "save": "حفظ",
+        "cancel": "إلغاء",
+        "back": "رجوع",
+        "was_said": "في المكالمة",
+        "ask_person": "مع من تحدثت؟",
+        "ask_person_text": "يظهر هذا الاسم في الصفحة.",
+        "name": "الاسم",
+        "take_name": "اختيار هذا الاسم",
+        "all_from_calls": "كل سطر من مكالماتك. لم يضف مدد شيئًا.",
+        "sent": "أُرسلت هذه الصفحة.",
+        "see_send": "عرض الرد",
+        "close": "إغلاق",
+        "send_lock": "القفل",
+        "send_open_whatsapp": "افتح واتساب",
+        "send_note_whatsapp": "يفتح واتساب ورسالتك جاهزة. أنت تضغط «إرسال» هناك.",
+        "send_share": "مشاركة",
+        "send_message": "رسالتك",
+        "send_means": "المعنى:",
+        "send_press_question": "هل ضغطت «إرسال» في واتساب؟",
+        "send_press_text": "مر يوم ولم تُفتح الصفحة. لا يمكننا أن نرى إن خرجت رسالتك.",
+        "send_press_yes": "نعم، ضغطت",
+        "send_press_no": "لا، افتح واتساب",
+        "send_remind_question": "هل ترسل تذكيرًا لطيفًا؟",
+        "send_remind_text": "مر يومان بلا رد. كتب مدد هذا لك، وأنت ترسله.",
+        "send_again": "أرسلها مرة أخرى",
+        "send_late": "مر على هذه الصفحة أكثر من 30 يومًا، فلا يمكن الرد عليها. أنشئ صفحة جديدة.",
+        "send_over": "وافق الجميع على هذه الصفحة. لم يبق شيء للإرسال.",
+        "send_ended": "سُحبت هذه الصفحة أو أُغلقت، فلا يمكن إرسالها.",
+        "only": "لك وحدك",
+        "ended": "انتهت المكالمة",
+        "now_text": "لا يُرسل شيء قبل أن ترسله.",
+        "better": "الأنسب",
+        "sign_for": "لمبلغ كبير أو عمل جديد",
+        "heard": "هذا ما سمعه مدد",
+        "check_and_send": "مراجعة وإرسال",
+        "other_app": "تطبيق آخر",
+        "share_pdf": "إرسال ملف PDF",
+        "digits": "آخر 4 أرقام",
+        "answer_came": "وصل الرد",
+        "rest_yes": "كل ما عدا ذلك مقبول.",
+        "accept_now": "قبول، اتفقنا",
+        "something_else": "اقتراح شيء آخر",
+        "only_you_see": "لا يرى هذا أحد غيرك.",
+        "ask_me": "السؤال بعد المكالمة",
+        "ask_always": "دائمًا",
+        "ask_price": "فقط مع سعر أو موعد",
+        "ask_never": "أبدًا"
+    }
+}

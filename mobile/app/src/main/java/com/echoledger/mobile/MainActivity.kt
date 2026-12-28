@@ -464,6 +464,14 @@ class MainActivity : FragmentActivity() {
                 tab = TAB_YOU
                 shellShortcut = ShellOpen(it, shellShortcut.serial + 1)
             }
+            // The page after a call, over the tabs of the new design; the old one shows the Library.
+            com.echoledger.mobile.madad.after.AfterTarget.of(open)?.let {
+                showItem(null)
+                showSetup = false
+                showWaiting = false
+                tab = TAB_LIBRARY
+                shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
+            }
             if (open == OPEN_READY) {
                 showReady = true
                 readyFix = intent?.getStringExtra(EXTRA_FIX)?.let { f -> ReadyFix.entries.firstOrNull { it.name == f } }
@@ -1188,6 +1196,10 @@ class MainActivity : FragmentActivity() {
 
         /** `shared:<local id>,<local id>`: the voice notes just shared to EchoLedger from another app (since v1.3). */
         const val OPEN_SHARED_PREFIX = "shared:"
+
+        /** `what-now:<session>`: the page after that call; `page-answer:<page>`: the answer to a page (madad/after, md_page). */
+        const val OPEN_WHAT_NOW_PREFIX = "what-now:"
+        const val OPEN_PAGE_ANSWER_PREFIX = "page-answer:"
 
         /** `link:<url>`: a share, project or request link opened in the app (since v1.5). */
         const val OPEN_LINK_PREFIX = "link:"

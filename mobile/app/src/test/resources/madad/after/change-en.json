@@ -1,0 +1,113 @@
+{
+    "page": "01mayjr18j9bvzj4hdps0v9n38",
+    "screen": "changes",
+    "version": 1,
+    "seen": "c912b1d852a12ded4d3aa0cbef782991f127c28ea3516421e37defe648fdc5f9",
+    "project": "Invented Trading PcQ228",
+    "project_id": "01mayjr17fqz59j8jczeyx69f7",
+    "recording": "01mayjr17hca3r4aa3gx3wt00s",
+    "person": "James Carter",
+    "at": "Tue 5 Jan, 8:16 AM",
+    "title": "⁨James Carter⁩ asks for 1 change",
+    "text": "Everything else is a yes.",
+    "at_once": true,
+    "fair": true,
+    "changes": [
+        {
+            "id": "c-ca2605ca9558cf0d470f8f2c2de5bb97-0",
+            "about": "Website, 8 pages",
+            "why": "⁨James Carter⁩: I want to change it now",
+            "voice": "",
+            "old": "5,000 SAR",
+            "new": "4,500 SAR",
+            "goes": false,
+            "also": [],
+            "does": [
+                "⁨500 SAR⁩ less",
+                "⁨James Carter · First payment, 50%⁩ becomes ⁨2,250 SAR, Tuesday 5 January 2027⁩"
+            ],
+            "call": [
+                {
+                    "text": "⁨5,000 SAR⁩ was said at ⁨0:00⁩",
+                    "quote": "The website is five thousand riyals",
+                    "start_ms": 0
+                }
+            ],
+            "rules": [],
+            "ways": [
+                {
+                    "do": "accept",
+                    "text": "Accept"
+                },
+                {
+                    "do": "keep",
+                    "text": "Keep ⁨5,000 SAR⁩"
+                },
+                {
+                    "do": "offer",
+                    "text": "Offer something else"
+                }
+            ],
+            "fields": [
+                {
+                    "part": "money",
+                    "name": "Amount · SAR",
+                    "now": "4,500"
+                }
+            ]
+        }
+    ],
+    "lines": [],
+    "late": false,
+    "words": {
+        "send": "Send version ⁨2⁩",
+        "before": "Before",
+        "after": "New",
+        "your_offer": "What do you offer?",
+        "one_is_enough": "The amount or the percent. One of them is enough.",
+        "your_answer": "Your answer",
+        "fair": "A fair answer you can send",
+        "fair_text": "Choose first. Then it is written here, and you can change it.",
+        "fair_means": "It means:",
+        "yours": "A few words from you",
+        "yours_text": "More than one person asked, and all of them read this text. So I do not write it for you.",
+        "sees_new": "The other side sees only what is new, and says yes to it.",
+        "at_once": "Accept everything as it was asked, and it is agreed at once.",
+        "tell": "Send a message about it",
+        "tell_text": "The other side sees it on the same link. A short message helps.",
+        "way_close": "Close it",
+        "way_close_text": "Nothing is saved as agreed. The reason stays with this page.",
+        "way_call": "Plan a short call",
+        "way_call_do": "Open the project",
+        "take_back": "Take the page back",
+        "take_back_text": "The link stops working, and nothing is agreed.",
+        "take_back_do": "Yes, take it back",
+        "also_says": "In another language the page would say this. Please read it too.",
+        "listen": "Listen",
+        "sure": "I know. Send it anyway.",
+        "done": "Done",
+        "locked": "This page is locked. A change needs a new page.",
+        "fair_leaves": "This text goes to ⁨James Carter⁩. Leave it empty if you like.",
+        "take_line": "Use this",
+        "way_call_text": "Everything about this project is there, ready for the call.",
+        "only": "Only you",
+        "ended": "Call ended",
+        "now_text": "Nothing goes until you send it.",
+        "better": "Better",
+        "sign_for": "For a large amount or new work",
+        "heard": "Madad heard this",
+        "check_and_send": "Check and send",
+        "other_app": "Another app",
+        "share_pdf": "Send the PDF",
+        "digits": "Last 4 digits",
+        "answer_came": "Answer came",
+        "rest_yes": "Everything else is a yes.",
+        "accept_now": "Accept, agreed",
+        "something_else": "Say something else",
+        "only_you_see": "Only you see this.",
+        "ask_me": "Ask me after a call",
+        "ask_always": "Always",
+        "ask_price": "Only with a price or a date",
+        "ask_never": "Never"
+    }
+}

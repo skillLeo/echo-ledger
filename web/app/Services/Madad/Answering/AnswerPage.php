@@ -339,6 +339,44 @@ final class AnswerPage
     }
 
     /**
+     * The fair answer of the app to exactly these choices, in the language [$in], for an app that has no script to write it: the owner
+     * reads it and can change it before anything goes. Empty when more than one person asked. Nothing is saved, and what is not clear is
+     * refused as reply() refuses it.
+     *
+     * @param  array<string, string>  $chosen
+     * @param  array<string, Typed>  $typed
+     *
+     * @throws CannotAnswer
+     */
+    public function fairNote(array $chosen, array $typed, string $seen, string $lang, string $in): string
+    {
+        $this->mustStand($seen);
+        $askers = $this->whoSaid('changes');
+        if (count($askers) !== 1) {
+            return '';
+        }
+        $answers = [];
+        foreach (PageChanges::sent($this->page, $askers[0])->changes as $change) {
+            $how = $chosen[$change['id']] ?? '';
+            $answers[$change['id']] = match ($how) {
+                'accept', 'keep' => $how,
+                'offer' => ['offer' => $this->offer($askers[0], $change, $typed[$change['id']] ?? [], $lang)],
+                default => throw new CannotAnswer('answer_every', $change['id']),
+            };
+        }
+        $says = $this->chosenSentences($answers, $typed, $in);
+        $note = '';
+        foreach (['keep', 'offer', 'accept'] as $how) {
+            foreach ($says as $one) {
+                $next = trim($note.' '.$one['says']);
+                $note = $one['how'] === $how && mb_strlen($next) <= self::LETTERS ? $next : $note;
+            }
+        }
+
+        return $note;
+    }
+
+    /**
      * Sends the page as the owner changed it themselves: every answer to the one before ends with it.
      *
      * @param  string  $known  the rules of their own they said "I know" to
@@ -598,6 +636,19 @@ final class AnswerPage
             return $note; // then the app wrote nothing into it
         }
         $lang = $this->languageOf($askers[0]);
+
+        return FairAnswer::follow($note, $this->sentences($lang), $this->chosenSentences($answers, $typed, $lang), self::LETTERS) ?? throw new CannotAnswer('text_other', 'note');
+    }
+
+    /**
+     * The sentence of the app for each answer that was chosen, with an offer as the page writes it (`says`) and as it was typed.
+     *
+     * @param  array<string, 'accept'|'keep'|array{offer: array<string, mixed>}>  $answers
+     * @param  array<string, Typed>  $typed
+     * @return array<string, array{how: string, says: string, typed: string}>
+     */
+    private function chosenSentences(array $answers, array $typed, string $lang): array
+    {
         $sentences = $this->sentences($lang);
         $now = [];
         foreach ($this->asked($lang) as $one) {
@@ -620,7 +671,7 @@ final class AnswerPage
             $now[$id] = ['how' => $how, 'says' => $with($says), 'typed' => $with($as)];
         }
 
-        return FairAnswer::follow($note, $sentences, $now, self::LETTERS) ?? throw new CannotAnswer('text_other', 'note');
+        return $now;
     }
 
     /**

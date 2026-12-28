@@ -1,0 +1,322 @@
+{
+    "call": {
+        "id": "01mayjqzhgss3jqsy7d64r1vhm",
+        "person": "Ahmed",
+        "project": "Falcon Trading",
+        "project_id": "01mayjqzhbbf35qb7nyn7t6w2r",
+        "started_at": "2027-01-05T09:48:00+00:00",
+        "duration_ms": 232000,
+        "is_call": true
+    },
+    "state": "ready",
+    "asks": true,
+    "has_price": true,
+    "marked": null,
+    "because": "Only one side was recorded. Please look at each line yourself.",
+    "note": "Only one side was recorded. Please look at each line yourself.",
+    "confirm_text": "Ahmed looks and says yes, or changes it. No signature.",
+    "can_want": false,
+    "step": null,
+    "heard": [
+        {
+            "name": "40 boxes",
+            "value": ""
+        },
+        {
+            "name": "Delivery",
+            "value": ""
+        },
+        {
+            "name": "Sends the list of shops",
+            "value": ""
+        }
+    ],
+    "voices": [],
+    "page": null,
+    "check": {
+        "language": "ar",
+        "them": "Ahmed",
+        "title": "Summary to confirm",
+        "call": "مكالمتنا يوم الثلاثاء 5 يناير 2027، ⁨9:48 ص⁩ في ⁨غرينتش+0⁩",
+        "each": true,
+        "groups": [
+            {
+                "title": "السعر والمواعيد",
+                "rows": [
+                    {
+                        "id": "l1",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "40 كرتونًا",
+                        "says": "⁨3,200 ريال⁩",
+                        "small": [],
+                        "means": "40 boxes · 3,200 SAR",
+                        "minute": "2:31",
+                        "start_ms": 151000,
+                        "ready": false,
+                        "held": "Madad has a question here",
+                        "tick": {
+                            "text": "Yes, that is right",
+                            "do": "yes",
+                            "id": "l1",
+                            "with": {
+                                "ask": "look",
+                                "is": "321ce4c7813ad38c"
+                            }
+                        },
+                        "edit": {
+                            "label": {
+                                "en": "40 boxes",
+                                "ar": "40 كرتونًا",
+                                "ur": "40 کارٹن"
+                            },
+                            "text": {},
+                            "money": "3,200",
+                            "unit": "SAR",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "40 boxes, that makes 3,200",
+                            "mine": false
+                        }
+                    },
+                    {
+                        "id": "l2",
+                        "group": "price_dates",
+                        "who": "",
+                        "about": "التسليم",
+                        "says": "الخميس 7 يناير 2027، ⁨4:00 م⁩",
+                        "small": [],
+                        "means": "Delivery · Thursday 7 January 2027, 4:00 PM",
+                        "minute": "3:12",
+                        "start_ms": 192000,
+                        "ready": false,
+                        "held": "Madad has a question here",
+                        "tick": {
+                            "text": "Yes, that is right",
+                            "do": "yes",
+                            "id": "l2",
+                            "with": {
+                                "ask": "look",
+                                "is": "7935a61e98cbe0c5"
+                            }
+                        },
+                        "edit": {
+                            "label": {
+                                "en": "Delivery",
+                                "ar": "التسليم",
+                                "ur": "ڈلیوری"
+                            },
+                            "text": {},
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "2027-01-07",
+                            "time": "16:00",
+                            "has": [
+                                "money",
+                                "date",
+                                "time"
+                            ],
+                            "who": null,
+                            "quote": "Thursday the seventh, at four",
+                            "mine": false
+                        }
+                    }
+                ]
+            },
+            {
+                "title": "من يفعل ماذا",
+                "rows": [
+                    {
+                        "id": "l3",
+                        "group": "tasks",
+                        "who": "Omar Khan",
+                        "about": "",
+                        "says": "إرسال قائمة المحلات",
+                        "small": [],
+                        "means": "Omar Khan · Sends the list of shops",
+                        "minute": "3:21",
+                        "start_ms": 201000,
+                        "ready": false,
+                        "held": "Madad has a question here",
+                        "tick": {
+                            "text": "Yes, that is right",
+                            "do": "yes",
+                            "id": "l3",
+                            "with": {
+                                "ask": "look",
+                                "is": "06ec141c23746766"
+                            }
+                        },
+                        "edit": {
+                            "label": {},
+                            "text": {
+                                "en": "Sends the list of shops",
+                                "ar": "إرسال قائمة المحلات",
+                                "ur": "دکانوں کی فہرست بھیجنا"
+                            },
+                            "money": "",
+                            "unit": "",
+                            "percent": "",
+                            "date": "",
+                            "time": "",
+                            "has": [
+                                "date",
+                                "time"
+                            ],
+                            "who": "me",
+                            "quote": "I send you the list of the shops",
+                            "mine": false
+                        }
+                    }
+                ]
+            }
+        ],
+        "question": {
+            "n": 1,
+            "of": 3,
+            "count": "1 of 3",
+            "id": "l1",
+            "title": "Is this line right?",
+            "quote": "40 boxes, that makes 3,200",
+            "parts": [
+                {
+                    "asks": "",
+                    "says": "40 boxes: 3,200 SAR"
+                }
+            ],
+            "presses": [
+                {
+                    "text": "Yes, that is right",
+                    "do": "yes",
+                    "id": "l1",
+                    "with": {
+                        "ask": "look",
+                        "is": "321ce4c7813ad38c"
+                    }
+                },
+                {
+                    "text": "Leave it out",
+                    "do": "out",
+                    "id": "l1",
+                    "with": {}
+                }
+            ],
+            "day": null,
+            "edit": true,
+            "person": false
+        },
+        "out": [],
+        "open": 3,
+        "seen": null,
+        "send": null,
+        "units": {
+            "SAR": "SAR",
+            "AED": "AED",
+            "QAR": "QAR",
+            "KWD": "KWD",
+            "BHD": "BHD",
+            "OMR": "OMR",
+            "PKR": "rupees",
+            "USD": "US dollars",
+            "GBP": "pounds",
+            "EUR": "euros"
+        }
+    },
+    "words": {
+        "now": "What now?",
+        "yes": "Yes, that is right",
+        "sign": "Agreement to sign",
+        "soon": "Not ready yet",
+        "confirm": "Summary to confirm",
+        "copy": "Only send a copy",
+        "copy_text": "No answer is needed",
+        "keep": "Keep it for me",
+        "making": "Madad is reading your call",
+        "leave": "You can leave. The page waits here.",
+        "making_1": "The call is written down",
+        "making_2": "Madad looks for prices, days and tasks",
+        "making_3": "The page is written and checked",
+        "whose": "Which voice is yours?",
+        "whose_text": "This recording has both voices on one track.",
+        "my_voice": "This is me",
+        "start": "Prepare the page",
+        "again": "Try again",
+        "not_made": "The page is not ready",
+        "check": "Check it once",
+        "has_question": "Madad has a question here",
+        "change": "Change it",
+        "another_day": "Another day",
+        "put_back": "Put it back",
+        "you_left": "What you left out",
+        "leave_out": "Leave it out",
+        "edit": "Change this line",
+        "why": "What is this change?",
+        "why_said": "We said this in the call",
+        "why_want": "I want this now",
+        "why_text": "Then the page says “Added after the call”.",
+        "words": "In a few words",
+        "words_two": "If you write it in one language only, Madad writes the other one. If it cannot, both of you read yours.",
+        "amount": "Amount",
+        "unit": "Currency",
+        "percent": "Percent",
+        "date": "Day",
+        "time": "Time",
+        "who": "Who does it?",
+        "me": "Me",
+        "save": "Save",
+        "cancel": "Cancel",
+        "back": "Back",
+        "was_said": "In the call",
+        "ask_person": "Who did you talk to?",
+        "ask_person_text": "This name stands on the page.",
+        "name": "Name",
+        "take_name": "Take this name",
+        "all_from_calls": "Every line comes from your calls. Madad added nothing.",
+        "sent": "This page is sent.",
+        "see_send": "See the answer",
+        "close": "Close",
+        "send_lock": "Lock",
+        "send_open_whatsapp": "Open WhatsApp",
+        "send_note_whatsapp": "WhatsApp opens with your message ready. You press Send there.",
+        "send_share": "Share",
+        "send_message": "Your message",
+        "send_means": "It says:",
+        "send_press_question": "Did you press Send in WhatsApp?",
+        "send_press_text": "A day is over and nobody opened the page. We cannot see if your message went out.",
+        "send_press_yes": "Yes, I did",
+        "send_press_no": "No, open WhatsApp",
+        "send_remind_question": "Send a friendly reminder?",
+        "send_remind_text": "Two days without an answer. Madad wrote this for you. You send it.",
+        "send_again": "Send it again",
+        "send_late": "This page is older than 30 days, so nobody can answer it any more. Make a new one.",
+        "send_over": "Everybody said yes to this page. There is nothing more to send.",
+        "send_ended": "This page was taken back or closed. It cannot be sent any more.",
+        "only": "Only you",
+        "ended": "Call ended",
+        "now_text": "Nothing goes until you send it.",
+        "better": "Better",
+        "sign_for": "For a large amount or new work",
+        "heard": "Madad heard this",
+        "check_and_send": "Check and send",
+        "other_app": "Another app",
+        "share_pdf": "Send the PDF",
+        "digits": "Last 4 digits",
+        "answer_came": "Answer came",
+        "rest_yes": "Everything else is a yes.",
+        "accept_now": "Accept, agreed",
+        "something_else": "Say something else",
+        "only_you_see": "Only you see this.",
+        "ask_me": "Ask me after a call",
+        "ask_always": "Always",
+        "ask_price": "Only with a price or a date",
+        "ask_never": "Never"
+    }
+}

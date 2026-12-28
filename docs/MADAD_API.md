@@ -2110,3 +2110,49 @@ for somebody else's page and for a page with nothing to sign every address answe
 The phone does the same (`CallNames`, `CallChecks.knowsMore`). In the window the command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
 
 A name counts as known only from the list: a fact of the kind `name` with a `ref`, in the state `clear`. The captions draw a fine dotted line under it. Every other word stays plain.
+
+## AG-13
+
+The page after a call on the phone of its owner: "What now?", "Check", "Send" and the answer. It is the same page as in the browser (AG-05,
+AG-06, AG-09) with the same rules: `Checking\CheckPage`, `Sending\SendPage` and `Answering\AnswerPage` decide, `OnPhone\*` only writes it down
+for an app. Every sentence comes in the language of `?lang=` (`en`, `ar`, `ur`; else English), and every button comes as the press it is, so an
+app has no rule of its own. A call or page of somebody else, a call without a project and an agreement to sign answer 404. All answers have
+`Cache-Control: no-store, private`.
+
+| Address, behind `md_page` | Right | What it does |
+|---|---|---|
+| `GET /api/madad/calls/{session}/page` | `library:read` | "What now?" and "Check" in one answer (below). Changes nothing, asks no model, costs nothing |
+| `POST …/page/want` | `sessions:write` | The owner wants the page. `voice`: which voice is theirs |
+| `POST …/page/change` | `sessions:write` | One press of "Check": `do`, `id` and what stands in `with`. Gives the same as the GET |
+| `POST …/page/next` with `seen` | `sessions:write` | The page is made, for its owner alone. Gives the same as `GET …/send` |
+| `GET /api/madad/pages/{page}/send` | `library:read` | To whom, the message and its meaning, and what happened since |
+| `POST /api/madad/pages/{page}/send` | `sessions:write` | `how` (`whatsapp`, `link`), `locks` (on unless it is `false`), `last4`, `language`, `message`, `reminder`, `again` (the same message once more, while `asks` is `press`). Gives `open` (the chat in WhatsApp) and `text` (the message with its link, for WhatsApp or a share sheet). **Nothing goes out from the server** |
+| `POST /api/madad/pages/{page}/pressed` | `sessions:write` | "Yes, I pressed Send in WhatsApp" |
+| `GET /api/madad/pages/{page}/file/pdf` | `library:read` | The page as a PDF |
+| `GET /api/madad/pages/{page}/answer` | `library:read` | `screen`: `changes`, `no`, `waiting`, `agreed`, `ended`; each change with `old`, `new` and its `ways` |
+| `POST /api/madad/pages/{page}/answer` | `sessions:write` | `do`: `look` writes the fair answer and saves nothing; `reply`, `take_back` and `close` are presses, with `seen` and `version` as in AG-09 |
+
+What the first address gives:
+
+- `state`: `none` (nobody asked for a page), `who` (which voice is theirs?), `waiting`, `ready`, `failed`, `sent`.
+- `asks`: whether the app may ask "What now?" by itself. False while the call is not read, when nothing was found, for something private and
+  after it was sent. `has_price`: whether a price or a day is in it, and not only a task. False too when no page is left
+  this month, for its button would lead nowhere. A file that was brought in is read by no model until its owner wants the page: `asks` is true
+  when our own rules find an amount or a date in its words, and `heard` stays empty. `later`: its words or their reading are still to come, so
+  the app looks again; when it is false the answer stands. **An app never shows a name, a price or a day of it on a lock screen.**
+- A call about health, a court case or bank codes is judged as on the web (AG-17), from its finished words each time it is asked for: `marked` is
+  `keep`, `asks`, `later` and `has_price` are false, and nothing of the subject goes to a notice. The person can still choose the summary.
+  While the words are written down again `marked` is null and `asks` is false.
+- `marked`: `confirm`, `keep` or null. **With only one side recorded it is null**, `check.each` is true, and every line has its own `tick`: a
+  line without one stays off the page.
+- `heard`: names and values for beside "What now?". A line with an open question has an empty value: there is never one sure number when two
+  readings disagree.
+- `check`: the lines in the language of the other person (`means` in the owner's own), one `question` at a time with its `presses`, `seen` for `next`.
+  `check.send` is the message as it will go out (`message`, `means`, `lock_text`), to be read before the press; null while no page can be made.
+- `call.is_call`: it was a call, not a file or a voice note that was brought in. Only after a call may the page open by itself.
+
+Each answer has `words`: every sentence of these screens that does not depend on the call, by its name. The names of Send begin with `send_`.
+`GET …/send` also has `title` and `text` for what is waited for now.
+
+A press that changed nothing gives `message`, `code` and `field`: 422 when something is missing or not clear, 409 when the page changed meanwhile.
+The names of `code` are the keys of `views/madad/{check,send,answer}/words.php`.

@@ -58,6 +58,11 @@ class ReadyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 return Result.success()
             }
         }
+        // "What now?" stands there for it already and says the same and more (madad/after/WhatNow).
+        if (made && com.echoledger.mobile.madad.after.WhatNow.stands(applicationContext, id)) {
+            notice?.let { AfterCallNotice.markTranscribing(applicationContext, it, false) }
+            return Result.success()
+        }
         val canPost = ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (canPost) {
@@ -102,7 +107,7 @@ class ReadyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         fun notified(context: Context): List<String> = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(NOTIFIED, null)
             ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
 
-        private fun markNotified(context: Context, sessionId: String) {
+        internal fun markNotified(context: Context, sessionId: String) {
             val list = (notified(context) - sessionId + sessionId).takeLast(KEEP)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(NOTIFIED, list.joinToString(",")).apply()
         }
