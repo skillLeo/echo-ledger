@@ -76,7 +76,7 @@ impl Here for App {
 /// Whether the language of `recording` was picked for it itself: not once for all of them in the settings, and not heard.
 fn is_picked(state: &AppState, recording: &str) -> bool {
     state.heard_language(recording).is_none()
-        && state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|(of, language)| of == recording && language.is_some())
+        && state.recording_language.of(recording).is_some_and(|language| language.is_some())
 }
 
 impl Around for App {

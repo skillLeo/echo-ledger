@@ -123,7 +123,7 @@ fn look(app: &AppHandle) -> Option<Was> {
         project: info.client_id,
         by_itself,
         call: if by_itself { crate::detect::followed(app) } else { None },
-        chip: state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref() == Some(info.client_ref.as_str()),
+        chip: state.chip_recording.has(&info.client_ref),
         paused: state.capture.is_paused(),
         captions: state.stream.captions_on(),
         choice,
@@ -137,7 +137,7 @@ fn look(app: &AppHandle) -> Option<Was> {
 }
 
 fn picked_language(state: &crate::AppState, recording: &str) -> Option<Option<String>> {
-    state.recording_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(of, _)| of == recording).map(|(_, picked)| picked.clone())
+    state.recording_language.of(recording)
 }
 
 impl Was {
@@ -332,14 +332,14 @@ pub fn began(app: &AppHandle, recording: &str, answered: Option<Round>) {
         crate::detect::held_off(app);
     }
     if let Some(choice) = was.choice {
-        *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.to_owned(), choice));
+        state.call_choice.set(recording, choice);
     }
     if let Some(picked) = was.language {
         crate::actions::speaks_from(&state, recording, picked, 0);
     }
     if was.chip {
         crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
-        *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(recording.to_owned());
+        state.chip_recording.set(recording, ());
     }
 }
 
@@ -636,7 +636,7 @@ mod tests {
         // Every refusal of a start holds here too: signed out, storage full, permissions, read only, everybody's yes.
         in_order(body("async fn start("), &["follow_again(app, call);", "= Some((was.clone(), None));", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_microphone_or_sound(app, was.mode, &was.source)?;", "began(app, &now.client_ref, None);", "start_captions(app).await", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
         // What was chosen is there before anything can hear, show or help the new one, with a yes and without.
-        in_order(body("pub fn began("), &["if !belongs(", "PARTS.lock()", "held_off(app);", "call_choice.lock()", "speaks_from(&state, recording, picked, 0)", "mark_by_hand("]);
+        in_order(body("pub fn began("), &["if !belongs(", "PARTS.lock()", "held_off(app);", "call_choice.set(", "speaks_from(&state, recording, picked, 0)", "mark_by_hand("]);
         let gate = include_str!("../said_yes/gate.rs");
         let gate = &gate[gate.find("pub fn began(app").unwrap()..];
         let gate = &gate[..gate.find("\n}\n").unwrap()];

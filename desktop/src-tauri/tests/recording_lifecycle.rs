@@ -1070,11 +1070,14 @@ fn a_waiting_recording_carries_the_callers_name_for_its_title() {
 #[test]
 fn the_pill_names_the_caller_of_the_running_recording_only() {
     use desktop_lib::net::models::CallerDto;
-    let noted = |name: &str| ("ref-now".to_string(), CallerDto { name: Some(name.into()), number: None, source: Some("window_title".into()) });
-    assert_eq!(pending::running_caller_name(Some(&noted(" Omar ")), "ref-now").as_deref(), Some("Omar"));
-    assert_eq!(pending::running_caller_name(Some(&noted("Omar")), "ref-next"), None, "noted for another recording");
-    assert_eq!(pending::running_caller_name(Some(&noted(" ")), "ref-now"), None);
-    assert_eq!(pending::running_caller_name(None, "ref-now"), None, "not known yet");
+    let callers = desktop_lib::of_each::OfEach::default();
+    let noted = |name: &str| callers.set("ref-now", CallerDto { name: Some(name.into()), number: None, source: Some("window_title".into()) });
+    assert_eq!(pending::running_caller_name(callers.of("ref-now")), None, "not known yet");
+    noted(" Omar ");
+    assert_eq!(pending::running_caller_name(callers.of("ref-now")).as_deref(), Some("Omar"));
+    assert_eq!(pending::running_caller_name(callers.of("ref-next")), None, "noted for another recording");
+    noted(" ");
+    assert_eq!(pending::running_caller_name(callers.of("ref-now")), None);
 }
 
 #[test]

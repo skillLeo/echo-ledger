@@ -112,11 +112,12 @@ pub fn ending() -> bool {
     ENDING.load(Ordering::SeqCst)
 }
 
-/// The recording that somebody stopped a moment ago: its files are still being finished. Not one whose stop failed: the mark of
-/// it goes, or its sign-in is let go of, and nothing is waited for.
-fn being_stopped(state: &crate::AppState) -> Option<String> {
-    let stopped = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).being_stopped().map(str::to_owned)?;
-    state.recording_sign_ins.of(&stopped).map(|_| stopped)
+/// The recordings that somebody stopped a moment ago: their files are still being finished. Not one whose stop failed: the mark
+/// of it goes, or its sign-in is let go of, and nothing is waited for.
+fn being_stopped(state: &crate::AppState) -> Vec<String> {
+    let mut stopped = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).all_being_stopped().to_vec();
+    stopped.retain(|one| state.recording_sign_ins.of(one).is_some());
+    stopped
 }
 
 tokio::task_local! {
@@ -152,7 +153,8 @@ pub async fn keep(app: &tauri::AppHandle) {
     };
     let runs = state.capture.info().map(|info| info.client_ref);
     // Somebody stopped it already, and its last words may still be waited for.
-    let stopped = being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)));
+    let mut stopped = being_stopped(&state);
+    stopped.extend(runs.clone().filter(|runs| state.stream.ended(runs)));
     let still_runs = || runs.is_some() && state.capture.info().map(|info| info.client_ref) == runs;
     BY_QUIT.scope((), keep_also(quit_save(), still_runs, || crate::actions::save_before_quit(app))).await;
     rest(&state, stopped, runs).await;
@@ -171,29 +173,27 @@ async fn keep_also<F: Future<Output = ()>>(quits: &QuitSave, still_runs: impl Fn
 /// The recordings that are not stored yet once the quit's own stop is through: `stopped`, which somebody else had stopped before,
 /// and the one that ran, `runs`, if somebody has stopped it since. One that only the quit stopped is stored by now, or its files
 /// could not be finished (a full disk): nobody finishes it any more, so nothing waits for it.
-async fn rest(state: &crate::AppState, stopped: Option<String>, runs: Option<String>) {
-    if let Some(stopped) = &stopped {
-        stored(state, stopped).await;
-    }
-    if let Some(runs) = runs.filter(|runs| stopped.as_ref() != Some(runs))
+async fn rest(state: &crate::AppState, mut stopped: Vec<String>, runs: Option<String>) {
+    if let Some(runs) = runs.filter(|runs| !stopped.contains(runs))
         && !state.session_link.lock().unwrap_or_else(|p| p.into_inner()).quit_failed(&runs)
     {
-        stored(state, &runs).await;
+        stopped.push(runs);
     }
+    stored(state, &stopped).await;
 }
 
-/// Waits until `stopped` has its files and its decision, at most [`SAVE_LIMIT`] and [`STORED_WITHIN`]: a stop that never ends
-/// holds no quit up for ever.
-async fn stored(state: &crate::AppState, stopped: &str) {
+/// Waits until each of `stopped` has its files and its decision, all together at most [`SAVE_LIMIT`] and [`STORED_WITHIN`]: a
+/// stop that never ends holds no quit up for ever.
+async fn stored(state: &crate::AppState, stopped: &[String]) {
     let _ = tokio::time::timeout(SAVE_LIMIT, async {
-        while being_stopped(state).as_deref() == Some(stopped) {
+        while being_stopped(state).iter().any(|one| stopped.contains(one)) {
             tokio::time::sleep(STORED_POLL).await;
         }
     })
     .await;
     // Its decision is stored right after that, and its sign-in let go of with it.
     let _ = tokio::time::timeout(STORED_WITHIN, async {
-        while state.recording_sign_ins.of(stopped).is_some() {
+        while stopped.iter().any(|one| state.recording_sign_ins.of(one).is_some()) {
             tokio::time::sleep(STORED_POLL).await;
         }
     })
@@ -510,7 +510,7 @@ pub mod win {
         // Still starting: nothing records yet.
         let state = app.try_state::<crate::AppState>();
         let recording = state.as_ref().is_some_and(|state| state.capture.is_recording());
-        let keeping = state.as_ref().is_some_and(|state| !crate::actions::notes_being_kept(state).is_empty() || super::being_stopped(state).is_some());
+        let keeping = state.as_ref().is_some_and(|state| !crate::actions::notes_being_kept(state).is_empty() || !super::being_stopped(state).is_empty());
         if terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now {
             return;
         }
@@ -755,7 +755,7 @@ pub mod mac {
         let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
         let recording = app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording());
         // Voice notes calls took over, still being kept: waited for like a keeping that runs, once nothing records.
-        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| !crate::actions::notes_being_kept(&s).is_empty() || super::being_stopped(&s).is_some());
+        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| !crate::actions::notes_being_kept(&s).is_empty() || !super::being_stopped(&s).is_empty());
         match terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), system_quit()) {
             TerminatePlan::Now => return NSApplicationTerminateReply::TerminateNow.0,
             TerminatePlan::Keep => {}
@@ -883,7 +883,7 @@ mod tests {
         };
         let took = async |stopped: Option<&str>, runs: Option<&str>| {
             let since = Instant::now();
-            rest(state, stopped.map(str::to_owned), runs.map(str::to_owned)).await;
+            rest(state, stopped.map(str::to_owned).into_iter().collect(), runs.map(str::to_owned)).await;
             since.elapsed()
         };
         let quit_stops = || as_quit(|| link().begin_stop());
@@ -893,7 +893,7 @@ mod tests {
         quit_stops();
         let waited = took(None, Some("rec-1")).await;
         assert!(waited < at_once, "nobody finishes it any more: {waited:?}");
-        assert_eq!(being_stopped(state), None, "the end after the question finds nothing to keep either");
+        assert!(being_stopped(state).is_empty(), "the end after the question finds nothing to keep either");
         // Stored by the quit: nothing to wait for.
         begins("rec-2");
         quit_stops();
@@ -923,7 +923,30 @@ mod tests {
         begins("call");
         quit_stops();
         assert!(took(Some("note"), Some("call")).await < at_once);
-        assert_eq!(being_stopped(state), None);
+        assert!(being_stopped(state).is_empty());
+    }
+
+    /// How long a quit waits for what was stopped before it.
+    async fn rest_takes(state: &crate::AppState) -> Duration {
+        let since = Instant::now();
+        rest(state, being_stopped(state), None).await;
+        since.elapsed()
+    }
+
+    #[tokio::test]
+    async fn a_quit_waits_for_files_that_take_longer_than_their_decision_may() {
+        let data = tempfile::tempdir().unwrap();
+        let state = &crate::AppState::load(data.path().to_path_buf(), None);
+        assert!(state.recording_sign_ins.bind("a-long-call", crate::owner::SignIn::default()));
+        state.session_link.lock().unwrap().start("a-long-call");
+        state.session_link.lock().unwrap().begin_stop();
+        let takes = STORED_WITHIN + Duration::from_millis(500);
+        let (waited, ()) = tokio::join!(rest_takes(state), async {
+            tokio::time::sleep(takes).await;
+            state.session_link.lock().unwrap().end_stop("a-long-call");
+            state.recording_sign_ins.forget("a-long-call");
+        });
+        assert!(waited >= takes && waited < takes + Duration::from_secs(2), "{waited:?}");
     }
 
     #[test]
@@ -996,15 +1019,15 @@ mod tests {
             link().start(recording);
         };
         begins("rec-1");
-        assert_eq!(being_stopped(state), None, "it runs");
+        assert!(being_stopped(state).is_empty(), "it runs");
         link().begin_stop();
-        assert_eq!(being_stopped(state).as_deref(), Some("rec-1"));
+        assert_eq!(being_stopped(state), ["rec-1"]);
         link().begin_stop();
-        assert_eq!(being_stopped(state).as_deref(), Some("rec-1"), "the quit stops once more what stops already");
+        assert_eq!(being_stopped(state), ["rec-1"], "the quit stops once more what stops already");
         let since = Instant::now();
         let (waited, ()) = tokio::join!(
             async {
-                stored(state, "rec-1").await;
+                stored(state, &["rec-1".to_owned()]).await;
                 since.elapsed()
             },
             async {
@@ -1019,16 +1042,32 @@ mod tests {
         begins("rec-2");
         link().begin_stop();
         state.recording_sign_ins.forget("rec-2");
-        assert_eq!(being_stopped(state), None);
+        assert!(being_stopped(state).is_empty());
         let since = Instant::now();
-        stored(state, "rec-2").await;
-        stored(state, "rec-1").await;
+        stored(state, &["rec-2".to_owned()]).await;
+        stored(state, &["rec-1".to_owned()]).await;
         assert!(since.elapsed() < Duration::from_millis(100), "{:?}", since.elapsed());
+        // One that began beside unfinished files and is stored before them takes nobody's place.
+        begins("long");
+        link().begin_stop();
+        begins("short");
+        link().begin_stop();
+        link().end_stop("short");
+        state.recording_sign_ins.forget("short");
+        assert_eq!(being_stopped(state), ["long"], "its files are still being finished");
+        assert_eq!(link().being_stopped(), None, "but the pill's buttons are for the last one only");
+        let (waited, ()) = tokio::join!(rest_takes(state), async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            link().end_stop("long");
+            state.recording_sign_ins.forget("long");
+        });
+        assert!(waited >= Duration::from_millis(200), "the quit waits for them: {waited:?}");
+        assert!(being_stopped(state).is_empty());
         // The next recording is no reason to wait for the one before.
         begins("rec-3");
         link().begin_stop();
         let since = Instant::now();
-        stored(state, "rec-2").await;
+        stored(state, &["rec-2".to_owned()]).await;
         assert!(since.elapsed() < Duration::from_millis(100), "{:?}", since.elapsed());
     }
 
@@ -1153,12 +1192,12 @@ mod tests {
         // Still starting: only a keeping that runs already is waited for.
         let (starting, keep) = keep.split_once("\n    };\n").expect("no state yet");
         assert!(starting.contains("app.try_state::<crate::AppState>() else {\n        if quit_save().saving() {\n            crate::actions::save_before_quit(app).await;"), "{starting}");
-        let order = ["state.capture.info()", "being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)))", "let still_runs = || runs.is_some() && state.capture.info().map(|info| info.client_ref) == runs;", "BY_QUIT.scope((), keep_also(quit_save(), still_runs, || crate::actions::save_before_quit(app))).await;", "rest(&state, stopped, runs).await;"];
+        let order = ["state.capture.info()", "let mut stopped = being_stopped(&state);", "stopped.extend(runs.clone().filter(|runs| state.stream.ended(runs)));", "let still_runs = || runs.is_some() && state.capture.info().map(|info| info.client_ref) == runs;", "BY_QUIT.scope((), keep_also(quit_save(), still_runs, || crate::actions::save_before_quit(app))).await;", "rest(&state, stopped, runs).await;"];
         let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
         assert!(at.is_sorted(), "{keep}");
         assert!(!starting.contains("app.state::") && !keep.contains("app.state::"), "a log-out while the app starts must not panic: {keep}");
         assert_eq!(all.matches("save_before_quit(").count(), 2, "no quit goes past it");
-        assert_eq!(all.matches("being_stopped(state).is_some()").count() + all.matches("being_stopped(&s).is_some()").count(), 2, "a log-out and the Dock's Quit wait for it too");
+        assert_eq!(all.matches("|| !super::being_stopped(state).is_empty()").count() + all.matches("|| !super::being_stopped(&s).is_empty()").count(), 2, "a log-out and the Dock's Quit wait for it too");
         // The Dock's Quit and the system's: kept in a task of its own under the time limit, a timer on the main queue
         // besides, and one answer.
         let mac = code("app_life.rs");

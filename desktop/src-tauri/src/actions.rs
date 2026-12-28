@@ -185,7 +185,7 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
 /// call took over that is still being kept keeps its turns in the buffer (its keeping reads them), every such note.
 pub fn clear_captions(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    state.captions.lock().unwrap_or_else(|p| p.into_inner()).keep_only(&notes_being_kept(&state));
+    state.captions.lock().unwrap_or_else(|p| p.into_inner()).keep_only(&still_read(&state));
     app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
 }
 
@@ -516,6 +516,13 @@ pub fn notes_being_kept(state: &crate::AppState) -> Vec<String> {
     let mut saves = state.note_saves.lock().unwrap_or_else(|p| p.into_inner());
     saves.retain(|(_, task)| task.as_ref().is_none_or(|task| !task.inner().is_finished()));
     saves.iter().map(|(note, _)| note.clone()).collect()
+}
+
+/// The recordings whose turns are still read, once they are kept: those notes, and every recording whose files are being finished.
+fn still_read(state: &crate::AppState) -> Vec<String> {
+    let mut read = notes_being_kept(state);
+    read.extend_from_slice(state.session_link.lock().unwrap_or_else(|p| p.into_inner()).all_being_stopped());
+    read
 }
 
 /// The rest of a voice note a call took over, while the call records: its captions' last turns, its files, and its
@@ -1055,7 +1062,9 @@ pub(crate) fn press(state: &crate::AppState, press: Press, meant: Option<&str>) 
     if let Some(runs) = &runs {
         link.start(runs);
     }
-    let finishes = link.being_stopped().map(str::to_owned);
+    // By name also one whose files take longer than those of the next one, which was stopped since.
+    let named = meant.filter(|meant| link.all_being_stopped().iter().any(|one| one == meant));
+    let finishes = named.or_else(|| link.being_stopped()).map(str::to_owned);
     if let Some(one) = [&runs, &finishes].into_iter().flatten().find(|one| discards(meant, Some(one))) {
         link.pressed(press, one);
         return if runs.as_ref() == Some(one) { Pressed::Runs(one.clone()) } else { Pressed::Finishes };
@@ -1229,7 +1238,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
 
 /// "Stop and delete" for the running recording `client_ref`, kept as its choice (ending its start banner) while it ends.
 fn mark_deleting(state: &crate::AppState, client_ref: &str) {
-    *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), CallChoice::Delete));
+    state.call_choice.set(client_ref, CallChoice::Delete);
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
@@ -1241,7 +1250,7 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
     }
     let state = app.state::<crate::AppState>();
     let Some(info) = state.capture.info() else { return Err(AppError::msg("Nothing is recording.")) };
-    *state.call_choice.lock().unwrap_or_else(|p| p.into_inner()) = Some((info.client_ref.clone(), choice));
+    state.call_choice.set(&info.client_ref, choice);
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
     emit_recording_state(app);
     Ok(())
@@ -1251,7 +1260,7 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
 /// they apply, else this computer's "After a call" (`after_call::by_default`).
 pub fn default_choice(state: &crate::AppState, info: &crate::audio::RecordingInfo) -> Option<CallChoice> {
     let auto = state.auto_started.load(Ordering::SeqCst);
-    let caller = crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &info.client_ref);
+    let caller = crate::pending::running_caller_name(state.recording_caller.of(&info.client_ref));
     let after = match crate::call_rules::Policy::of(state).after(&state.settings(), caller.as_deref(), &info.source_app, rules_apply(state, &info.client_ref, auto)) {
         crate::call_rules::CallAfter::Choose(after) => Some(after),
         crate::call_rules::CallAfter::DontRecord => None,
@@ -1261,7 +1270,7 @@ pub fn default_choice(state: &crate::AppState, info: &crate::audio::RecordingInf
 
 /// The choice made on the pill for the running recording `client_ref`.
 pub fn call_choice_of(state: &crate::AppState, client_ref: &str) -> Option<CallChoice> {
-    state.call_choice.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(r, _)| r == client_ref).map(|(_, c)| *c)
+    state.call_choice.of(client_ref)
 }
 
 /// Whether the start banner shows for the running recording `client_ref` now: its first 5 s, no choice made yet.
@@ -1278,14 +1287,7 @@ fn take_call_choice(state: &crate::AppState, client_ref: &str) -> Option<CallCho
         *banner = None;
     }
     drop(banner);
-    let mut choice = state.call_choice.lock().unwrap_or_else(|p| p.into_inner());
-    match choice.take() {
-        Some((r, c)) if r == client_ref => Some(c),
-        other => {
-            *choice = other;
-            None
-        }
-    }
+    state.call_choice.take(client_ref)
 }
 
 /// Stop and discard at once (the pill's Cancel): nothing is kept, uploaded or transcribed; no card.
@@ -1396,9 +1398,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         // Deleted on purpose: nothing to say about what it held.
         if pill != Some(CallChoice::Delete) && !said_no {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
-            // hid stays hidden; a voice note a call took over is not the pill's any more); the main window has the whole
-            // of it, as before.
-            if interactive && !state.pill_hidden.load(Ordering::SeqCst) {
+            // hid stays hidden; a voice note a call took over is not the pill's any more, nor is this one once another
+            // records); the main window has the whole of it, as before.
+            if interactive && !state.capture.is_recording() && !state.pill_hidden.load(Ordering::SeqCst) {
                 crate::lifecycle::emit(app, crate::overlay::PILL, "pill:nothing", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));
             }
             crate::refusal::say(app, silent_recording_message(withheld), crate::refusal::Asked::Other);
@@ -2480,24 +2482,12 @@ impl Drop for LetGo<'_> {
 
 /// Whether a Live Assist session from a prep saved this recording (cleared with it).
 fn take_assist_saved(state: &crate::AppState, client_ref: &str) -> bool {
-    let mut saved = state.assist_auto_saved.lock().unwrap_or_else(|p| p.into_inner());
-    if saved.as_deref() == Some(client_ref) {
-        *saved = None;
-        return true;
-    }
-    false
+    state.assist_auto_saved.take(client_ref).is_some()
 }
 
 /// Who a finished recording was with (cleared with it).
 fn take_caller(state: &crate::AppState, client_ref: &str) -> Option<crate::net::models::CallerDto> {
-    let mut caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
-    match caller.take() {
-        Some((r, c)) if r == client_ref => Some(c),
-        other => {
-            *caller = other;
-            None
-        }
-    }
+    state.recording_caller.take(client_ref)
 }
 
 /// Caller names (since v1.2): the running recording is with [name] (from the meeting app's window title). The first
@@ -2505,12 +2495,13 @@ fn take_caller(state: &crate::AppState, client_ref: &str) -> Option<crate::net::
 pub fn set_recording_caller(app: &AppHandle, name: String) {
     let state = app.state::<crate::AppState>();
     if let Some(info) = state.capture.info() {
-        {
-            let mut caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
-            if caller.as_ref().is_some_and(|(r, _)| *r == info.client_ref) {
-                return;
-            }
-            *caller = Some((info.client_ref.clone(), crate::net::models::CallerDto { name: Some(name.clone()), number: None, source: Some("window_title".into()) }));
+        let mut first = false;
+        state.recording_caller.change(&info.client_ref, |caller| {
+            first = caller.is_none();
+            caller.get_or_insert_with(|| crate::net::models::CallerDto { name: Some(name.clone()), number: None, source: Some("window_title".into()) });
+        });
+        if !first {
+            return;
         }
         // A "Don't record" for this contact (contract 2.0.0-w, decisions 25 and 29): known only now, so the recording
         // stops at once and what was written goes; only a call recorded by itself (decision 28), and never one with a
@@ -2526,7 +2517,7 @@ pub fn set_recording_caller(app: &AppHandle, name: String) {
 
 /// Whether the call rules apply to the recording `client_ref`: recorded by itself, and not from the "Record?" chip.
 fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
-    crate::call_rules::rules_apply(auto, state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref(), client_ref)
+    crate::call_rules::rules_apply(auto, state.chip_recording.has(client_ref))
 }
 
 /// A contact's "Don't record" met during the call (decisions 25 and 29), or "Someone said no" pressed in the call window
@@ -2593,14 +2584,7 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
 
 /// The chip changes of a finished recording (cleared, so the next recording starts without marks).
 fn take_language_marks(state: &crate::AppState, client_ref: &str) -> Vec<crate::net::models::LanguageMarkDto> {
-    let mut marks = state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner());
-    match marks.take() {
-        Some((r, list)) if r == client_ref => list,
-        other => {
-            *marks = other;
-            Vec::new()
-        }
-    }
+    state.recording_language_marks.take(client_ref).unwrap_or_default()
 }
 
 pub fn pending_set_language(app: &AppHandle, id: &str, language: Option<String>) -> AppResult<pending::PendingItem> {
@@ -2635,16 +2619,25 @@ pub fn speaks_from(state: &crate::AppState, client_ref: &str, language: Option<S
     let was_heard = state.heard_language.lock().unwrap_or_else(|p| p.into_inner()).take_if(|(of, _)| of == client_ref).is_some();
     let before = state.recording_language(client_ref);
     if was_heard || before != language {
-        mark_language(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, before, language.clone(), at_ms);
+        change_marks(state, client_ref, |marks| mark_language(marks, client_ref, before, language.clone(), at_ms));
     }
-    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language));
+    state.recording_language.set(client_ref, language);
+}
+
+/// Changes the marks of the recording `client_ref` in one step.
+fn change_marks(state: &crate::AppState, client_ref: &str, change: impl FnOnce(&mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>)) {
+    state.recording_language_marks.change(client_ref, |list| {
+        let mut marks = list.take().map(|list| (client_ref.to_string(), list));
+        change(&mut marks);
+        *list = marks.map(|(_, list)| list);
+    });
 }
 
 /// They were heard to speak `language` in the recording `client_ref`, since `from_ms`.
 pub fn heard_from(state: &crate::AppState, client_ref: &str, language: &str, from_ms: u64) {
     let picked = state.recording_language(client_ref);
     let before = state.heard_language(client_ref);
-    mark_heard(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, picked, before.as_deref(), language, from_ms);
+    change_marks(state, client_ref, |marks| mark_heard(marks, client_ref, picked, before.as_deref(), language, from_ms));
     *state.heard_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language.to_string()));
 }
 
@@ -4837,7 +4830,7 @@ mod pill_tests {
             .find("crate::lifecycle::emit(app, crate::overlay::PILL, \"pill:nothing\", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));")
             .expect("{silent}");
         assert!(on_purpose < said, "{silent}");
-        assert!(silent.contains("if interactive && !state.pill_hidden.load(Ordering::SeqCst) {"), "a pill the person hid stays hidden, and a call's pill says nothing of the note it took over");
+        assert!(silent.contains("if interactive && !state.capture.is_recording() && !state.pill_hidden.load(Ordering::SeqCst) {"), "a pill the person hid stays hidden, a call's pill says nothing of the note it took over, and a recording that began beside these files is not the one that heard nothing");
         assert!(body(code(), "async fn finish_note_for_call(").contains("note.auto, false, None)"), "the note a call took over is not interactive");
         assert!(silent.contains("crate::refusal::say(app, silent_recording_message(withheld), crate::refusal::Asked::Other);"), "and the main window keeps the whole of it");
     }
@@ -4884,7 +4877,8 @@ mod pill_tests {
         assert!(body(code(), "async fn toggle_note(").contains("start_microphone_or_sound(app, mode, \"voice_note\")"));
         let clear = body(code(), "pub fn clear_captions(");
         assert!(!clear.contains(".clear()"), "{clear}");
-        assert!(clear.contains(".keep_only(&notes_being_kept(&state))") && clear.contains("CaptionEvent::Clear"), "{clear}");
+        assert!(clear.contains(".keep_only(&still_read(&state))") && clear.contains("CaptionEvent::Clear"), "{clear}");
+        assert!(body(code(), "fn still_read(").contains("let mut read = notes_being_kept(state);\n"));
         // Every note still being kept (a second call may take over again before the first note is kept): registered
         // when its capture is detached, until its keeping is done.
         let kept = body(code(), "pub fn notes_being_kept(");
@@ -5421,6 +5415,82 @@ pub(crate) mod press_tests {
         assert_eq!(app.link().being_stopped(), None, "it is stored: no quit waits for it again");
     }
 
+    /// What was found out and chosen for a recording while it ran.
+    fn notes_all_of(app: &Runs, recording: &str, name: &str, choice: Option<CallChoice>, language: &str) {
+        let state = &app.state;
+        state.chip_recording.set(recording, ());
+        state.recording_caller.set(recording, crate::net::models::CallerDto { name: Some(name.into()), number: None, source: None });
+        if let Some(choice) = choice {
+            state.call_choice.set(recording, choice);
+        }
+        speaks_from(state, recording, Some(language.into()), 1_000);
+        state.assist_auto_saved.set(recording, ());
+    }
+
+    #[test]
+    fn what_was_asked_for_and_found_out_stays_with_its_recording_when_the_next_one_begins() {
+        // Asked for by a person both times (a yes, or Record on the chip), and the files of the first take longer.
+        for (action, chosen) in [("dont_record", None), ("always_transcribe", None), ("always_transcribe", Some(CallChoice::Audio))] {
+            let app = app();
+            let first = app.begins();
+            notes_all_of(&app, &first, "Ayesha Test", chosen, "ur");
+            let files = app.quit_lets_go();
+            app.link().controls_gone();
+            let second = app.begins();
+            notes_all_of(&app, &second, "Bilal Test", Some(CallChoice::Transcribe), "ar");
+
+            // What `decide_finished` asks about the first one.
+            let rules = crate::call_rules::Policy::account(
+                serde_json::from_value(serde_json::json!({"after_call": action, "rules": [{"id": "r1", "kind": "contact", "name": "Ayesha Test", "action": action}]})).unwrap(),
+            );
+            let end = |recording: &str, auto: bool| {
+                let pill = take_call_choice(&app.state, recording);
+                let caller = take_caller(&app.state, recording).and_then(|caller| caller.name);
+                let ended = crate::call_rules::Ended {
+                    caller_name: caller.as_deref(),
+                    source_app: "zoom",
+                    is_call: true,
+                    auto,
+                    rules_apply: rules_apply(&app.state, recording, auto),
+                    pill_chosen: pill.is_some(),
+                };
+                (pill, caller.clone(), rules.end_of_call(&app.state.settings(), &ended))
+            };
+            let (pill, caller, ended) = end(&first, true);
+            assert!(!ended.drops && !ended.by_itself, "{action}: no rule deletes what a person asked for");
+            assert_eq!(ended.setting, crate::settings::AfterCall::Ask, "{action}: and none uploads it without asking");
+            assert_eq!((pill, caller.as_deref()), (chosen, Some("Ayesha Test")));
+            assert_eq!(app.state.recording_language(&first).as_deref(), Some("ur"));
+            let marks = |recording: &str| take_language_marks(&app.state, recording).into_iter().map(|mark| mark.language).collect::<Vec<_>>();
+            assert_eq!(marks(&first), [None, Some("ur".to_owned())]);
+            assert!(take_assist_saved(&app.state, &first) && !take_assist_saved(&app.state, &first), "once");
+            assert_eq!(app.decided(files), None);
+
+            // And the second one has its own.
+            let (pill, caller, _) = end(&second, true);
+            assert_eq!((pill, caller.as_deref()), (Some(CallChoice::Transcribe), Some("Bilal Test")));
+            assert_eq!((app.state.recording_language(&second).as_deref(), marks(&second)), (Some("ar"), vec![None, Some("ar".to_owned())]));
+            assert!(take_assist_saved(&app.state, &second));
+            // One that nobody asked for: the rules apply to it.
+            assert!(end("another", true).2.by_itself);
+        }
+    }
+
+    #[test]
+    fn the_live_turns_of_a_recording_stay_until_it_is_kept_however_many_begin_beside_its_files() {
+        let app = app();
+        let first = app.begins();
+        let files = app.quit_lets_go();
+        assert_eq!(still_read(&app.state), std::slice::from_ref(&first), "a second one begins: `clear_captions` leaves the first one's");
+        app.begins();
+        let short = app.quit_lets_go();
+        assert_eq!(app.decided(short), None);
+        assert_eq!(still_read(&app.state), [first], "and a third one");
+        assert_eq!(app.decided(files), None);
+        assert!(still_read(&app.state).is_empty());
+        assert!(body("pub fn clear_captions(").contains(".keep_only(&still_read(&state));"));
+    }
+
     #[test]
     fn a_voice_note_s_button_never_counts_as_a_stop_of_a_call() {
         let app = app();
@@ -5443,11 +5513,14 @@ pub(crate) mod press_tests {
             let other = app.begins();
             assert_eq!(press(&app.state, pressed, Some(&started)), Pressed::Finishes);
             assert!(app.link().stopped_by_others(&started) && !app.link().stopped_by_others(&other));
+            // Nor when that other one is stopped too: its name counts, and the pill's buttons are for the last one.
+            let other_files = app.quit_lets_go();
+            assert_eq!(press(&app.state, pressed, Some(&started)), Pressed::Finishes);
+            assert!(!app.link().stopped_by_others(&other));
             assert_eq!(app.decided(files), told);
             assert_eq!(app.folder(&started).exists(), told.is_none());
             // Stored already: it does not record again.
-            let files = app.quit_lets_go();
-            app.decided(files);
+            assert_eq!(app.decided(other_files), None);
             assert_eq!(press(&app.state, pressed, Some(&other)), Pressed::Nothing);
             assert!(app.link().stopped_by_others(&other));
         }

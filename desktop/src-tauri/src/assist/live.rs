@@ -1227,12 +1227,12 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     // From a prep: the call is saved without the after-call card.
     if started.auto_saved && let Some(info) = state.capture.info() {
-        *state.assist_auto_saved.lock().unwrap_or_else(|p| p.into_inner()) = Some(info.client_ref);
+        state.assist_auto_saved.set(&info.client_ref, ());
     }
     // The card comes on now, saying it listens, never waiting for the relay's `ready`: a relay connection that takes its
     // time (a slow network, reconnects) once left the card blank for minutes while the call ran.
     let call = state.capture.info();
-    let caller = call.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref));
+    let caller = call.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.of(&i.client_ref)));
     let named = card::Named {
         title: prep.as_ref().map(|p| p.title.trim().to_string()).filter(|t| !t.is_empty()).or(caller),
         source_app: call.filter(|_| !practice).map(|i| i.source_app),
@@ -1762,8 +1762,9 @@ pub enum Why {
 }
 
 /// [`undo_for`], also when only a quit let go of the recording it started (`by_quit`: it is finishing the files, or has them
-/// stored) (pure). Then only the person's own no deletes it; a start that failed leaves the files, and nothing records again.
-/// One that the person stopped themselves is theirs.
+/// stored) (pure). Then only the person's own no deletes it, and only while its files are being finished: once it is stored it
+/// waits for its choice like every other, and the no only keeps it from recording again. A start that failed leaves the files, and
+/// nothing records again. One that the person stopped themselves is theirs.
 pub fn undo_of(attempt: &Attempt, running: Option<&str>, by_quit: bool, why: Why) -> Undo {
     if attempt.started_recording.is_none() || attempt.started_recording.as_deref() == running || !by_quit {
         return undo_for(attempt, running);
@@ -2911,7 +2912,7 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
             if state.assist.session_id().is_some() || state.capture.info().map(|i| i.client_ref) != Some(info.client_ref.clone()) {
                 return;
             }
-            let caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(r, _)| *r == info.client_ref).and_then(|(_, c)| c.name.clone());
+            let caller = state.recording_caller.of(&info.client_ref).and_then(|c| c.name);
             let call = CallStart { mode: info.mode, started_at: info.started_at, source_app: &info.source_app, caller: caller.as_deref() };
             let (decision, offer) = {
                 let armed = state.assist.armed();

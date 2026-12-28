@@ -95,10 +95,9 @@ pub struct PendingItem {
     pub recovered: bool,
 }
 
-/// The name of who the running recording `client_ref` is with, from the caller noted for it (none for a caller noted
-/// for another recording, or a blank name).
-pub fn running_caller_name(noted: Option<&(String, CallerDto)>, client_ref: &str) -> Option<String> {
-    noted.filter(|(r, _)| r == client_ref).and_then(|(_, c)| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
+/// The name of who the running recording is with, from the caller noted for it (none for a blank name).
+pub fn running_caller_name(noted: Option<CallerDto>) -> Option<String> {
+    noted.as_ref().and_then(|c| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
 }
 
 /// What `from_recording` needs besides the finished files.
@@ -776,7 +775,8 @@ impl DecisionFiles {
 pub struct SessionLink {
     recording: Option<String>,
     session: Option<String>,
-    stopping: Option<String>,
+    /// The recordings that are being stopped and not decided yet: one can begin beside the files of the one before.
+    stopping: Vec<String>,
     /// The recording whose stop began last.
     last: Option<String>,
     /// What was asked of each recording of this run.
@@ -848,7 +848,7 @@ impl SessionLink {
         if self.recording.as_deref() == Some(client_ref) {
             self.session = Some(session_id.to_string());
             Attach::Current
-        } else if self.stopping.as_deref() == Some(client_ref) {
+        } else if self.is_stopping(client_ref) {
             self.late.insert(client_ref.to_string(), session_id.to_string());
             Attach::Deferred
         } else {
@@ -862,30 +862,39 @@ impl SessionLink {
         if let Some(running) = self.recording.take() {
             self.last = Some(running.clone());
             self.asked.entry(running.clone()).or_default().stopped = true;
-            self.stopping = Some(running);
+            self.stopping.push(running);
         }
         if let Some(last) = &self.last {
             let asked = self.asked.entry(last.clone()).or_default();
             if crate::app_life::by_quit() { asked.by_quit = true } else { asked.by_others = true }
         }
         let session = self.session.take();
-        if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
+        if let (Some(client_ref), Some(session)) = (self.stopping.last(), &session) {
             self.had.insert(client_ref.clone(), session.clone());
         }
         session
     }
 
-    /// The recording that is being stopped: its files are being finished, and nothing is decided about it yet.
+    fn is_stopping(&self, client_ref: &str) -> bool {
+        self.stopping.iter().any(|one| one == client_ref)
+    }
+
+    /// The recording whose stop began last, while its files are being finished and nothing is decided about it yet.
     pub fn being_stopped(&self) -> Option<&str> {
-        self.stopping.as_deref()
+        self.last.as_deref().filter(|last| self.is_stopping(last))
+    }
+
+    /// Every recording whose files are being finished: [`Self::being_stopped`], and those it began beside.
+    pub fn all_being_stopped(&self) -> &[String] {
+        &self.stopping
     }
 
     /// A quit stopped `client_ref`, and that stop is through. True when it failed: nobody else stops that recording, so nobody
     /// finishes it any more, and it no longer counts as being stopped. The next start brings back what was written.
     pub fn quit_failed(&mut self, client_ref: &str) -> bool {
-        let failed = self.by_quit_alone(client_ref) && self.being_stopped() == Some(client_ref);
+        let failed = self.by_quit_alone(client_ref) && self.is_stopping(client_ref);
         if failed {
-            self.stopping = None;
+            self.stopping.retain(|one| one != client_ref);
         }
         failed
     }
@@ -925,7 +934,7 @@ impl SessionLink {
 
     /// Somebody presses `press` for `client_ref`: kept for whoever stops it, and for whoever might start it again.
     pub fn pressed(&mut self, press: Press, client_ref: &str) {
-        let open = [&self.recording, &self.stopping].into_iter().any(|one| one.as_deref() == Some(client_ref));
+        let open = self.recording.as_deref() == Some(client_ref) || self.is_stopping(client_ref);
         let asked = self.asked.entry(client_ref.to_owned()).or_default();
         match press {
             Press::Pause => asked.paused = true,
@@ -958,9 +967,7 @@ impl SessionLink {
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.
     pub fn end_stop(&mut self, client_ref: &str) -> Option<String> {
-        if self.stopping.as_deref() == Some(client_ref) {
-            self.stopping = None;
-        }
+        self.stopping.retain(|one| one != client_ref);
         self.had.remove(client_ref);
         self.late.remove(client_ref)
     }

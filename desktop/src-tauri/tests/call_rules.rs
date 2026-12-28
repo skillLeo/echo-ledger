@@ -264,7 +264,7 @@ fn only_a_contact_s_dont_record_deletes_a_recording_and_only_one_recorded_by_its
         source_app: "zoom",
         is_call: true,
         auto,
-        rules_apply: call_rules::rules_apply(auto, chip, "rec-1"),
+        rules_apply: call_rules::rules_apply(auto, chip == Some("rec-1")),
         pill_chosen: pill,
     };
 

@@ -91,7 +91,7 @@ pub fn began(app: &AppHandle, recording: &str) -> bool {
     let state = app.state::<crate::AppState>();
     // The person asked for this one, as with Record on the chip: no call rule deletes it, and it still ends with its call.
     crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
-    *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(recording.to_owned());
+    state.chip_recording.set(recording, ());
     // What was pressed and when, at 0:00. It never says that anybody agreed.
     if let Err(e) = state.capture.mark(Some(in_language(&MARK, &crate::words::language())), Some(&pressed(yes.to_keep()))) {
         eprintln!("[echoledger] marking the yes a recording began with: {e}");
