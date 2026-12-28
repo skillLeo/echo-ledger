@@ -23,13 +23,10 @@ impl Keeper {
     /// so it does not matter which of two lines settles first.
     /// `answers`: the questions that this line closes as soon as it is settled, with the number that they get.
     fn is_far(&self, i: usize, line: &Line, k: usize, answers: &[(usize, Fact)]) -> bool {
-        let mut line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
-        if let Some(meant) = self.as_it_is_meant(i, &line, k) {
-            line.facts.to_mut()[k] = meant;
-        }
-        let older = |at: usize| {
+        let said = || SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
+        let older = |new: &Fact, at: usize| {
             // A long call has thousands of lines, and nearly all of them end here.
-            if !facts::may_be_ten_times_away(&line.facts[k], &self.lines[at].line.facts) {
+            if !facts::may_be_ten_times_away(new, &self.lines[at].line.facts) {
                 return None;
             }
             let mut old = self.said_line(at)?;
@@ -38,27 +35,49 @@ impl Keeper {
             }
             Some(old)
         };
-        facts::is_ten_times_away(&line, k, i, &older)
+        let heard = said();
+        let Some(meant) = self.as_it_is_meant(i, &heard, k) else {
+            return facts::is_ten_times_away(&heard, k, i, &|at| older(&heard.facts[k], at));
+        };
+        // "Fifty. Is the delivery okay with that?": what names the thing of an older price may be about that price after all.
+        let of_its_thing = |at: usize| older(&heard.facts[k], at).filter(|old| facts::share_a_thing(&heard, old));
+        let mut line = said();
+        line.facts.to_mut()[k] = meant;
+        facts::is_ten_times_away(&heard, k, i, &of_its_thing) || facts::is_ten_times_away(&line, k, i, &|at| older(&line.facts[k], at))
     }
 
-    /// Bare number `k` of line `i` with the kind of the question that it answers or asks once more: one that stood open in the lines just before it, also
-    /// when this very number has closed it, or one that was only said. `None`: there is none, or there are two, and it is what was heard.
+    /// Bare number `k` of line `i` with the kind of the question that it answers: "fifty" behind "15% or 50%?". The question is the last that was said
+    /// before it, and the side that was asked says the number and nothing else. Or somebody asks for all its readings once more. `None`: what was heard.
     fn as_it_is_meant(&self, i: usize, line: &SaidLine, k: usize) -> Option<Fact> {
-        let near = self.lines[..i].iter().rev().take(2 * ANSWER_LINES as usize).filter(|entry| is_used(&entry.line) && !entry.line.echo && !entry.was_cut);
-        let questions = near.flat_map(|entry| {
-            entry.line.facts.iter().filter(move |fact| match fact.state {
-                State::Ask => entry.asked.iter().any(|one| one.id == fact.id && one.until > self.ended(i)),
-                State::Clear => entry.picked.contains(&fact.id),
-                _ => false,
-            })
-        });
-        let meant: Vec<Fact> = questions.filter_map(|question| facts::as_answer(line, k, question)).collect();
-        let Some(first) = meant.first() else {
-            let theirs = (0..i).rev().take(2).find(|at| self.lines[*at].line.side != self.lines[i].line.side).and_then(|at| self.said_line(at));
-            return facts::as_just_asked(line, k, theirs.as_ref());
+        if let Some(fact) = facts::as_said_just_before(line, k) {
+            return Some(fact);
+        }
+        let side = |at: usize| self.lines[at].line.side;
+        let before = || (0..i).rev().take(2 * ANSWER_LINES as usize).filter(|at| !self.lines[*at].line.echo);
+        let is_question = |entry: &Entry, fact: &Fact| match fact.state {
+            State::Ask => entry.asked.iter().any(|one| one.id == fact.id && one.until > self.ended(i)),
+            State::Clear => entry.picked.contains(&fact.id),
+            _ => false,
         };
-        let is_one = meant.iter().all(|other| (&other.kind, &other.unit, &other.value) == (&first.kind, &first.unit, &first.value));
-        is_one.then(|| first.clone())
+        let mut found: Vec<(usize, &Fact, Fact)> = Vec::new();
+        for at in before() {
+            let entry = &self.lines[at];
+            for question in entry.line.facts.iter().filter(|fact| !entry.was_cut && is_question(entry, fact)) {
+                found.extend(facts::as_reading_of(line, k, question).map(|said| (at, question, said)));
+            }
+        }
+        let Some((at, question, said)) = found.first() else {
+            let asked = before().next().filter(|at| side(*at) != side(i))?;
+            return facts::as_just_asked(line, k, &self.said_line(asked)?);
+        };
+        // Two questions with this number, and nobody knows which one it answers.
+        let is_one = found.iter().all(|(_, _, other)| (&other.kind, &other.unit, &other.value) == (&said.kind, &said.unit, &said.value));
+        let is_next = before().take_while(|between| between > at).all(|between| self.said_line(between).is_some_and(|line| facts::asks_again(&line, question)));
+        let is_last = self.said_line(*at).is_some_and(|line| line.facts.iter().any(|fact| fact.id == question.id && facts::is_in_the_last_sentence(&line, fact)));
+        // A question that is over counts only for the reading that was picked.
+        let is_so = question.state == State::Ask || question.value == said.value;
+        let is_answer = side(*at) == side(i) && is_so && facts::says_nothing_else(line, k);
+        (is_one && is_next && is_last && (is_answer || facts::asks_again(line, question))).then(|| said.clone())
     }
 
     /// "500 or 5,000?", and the same person says "5,000 riyals": that is the answer and no number beside an earlier 500.
@@ -834,7 +853,14 @@ mod tests {
             ("The discount is 5 percent.", percent, "Fifty."),
             ("The website is 5,000 riyals.", percent, "The delivery is fifty."),
             ("The website is 5,000 riyals.", percent, "The delivery? Fifty."),
+            ("The website is 5,000 riyals.", percent, "The other one? Fifty."),
             ("The website is 5,000 riyals.", percent, "Fifty boxes."),
+            ("The website is 5,000 riyals.", percent, "Fifty, for the delivery."),
+            ("The website is 5,000 riyals.", percent, "Fifty. For the delivery."),
+            ("The website is 5,000 riyals.", percent, "For Khalid, fifty."),
+            ("The website is 5,000 riyals.", percent, "Two hundred. Fifty."),
+            // The next question names the thing of the older price.
+            ("The delivery is 500 riyals.", percent, "Fifty. Is the delivery okay with that?"),
         ] {
             for (one, two) in [(one, two), (two, one)] {
                 let mut call = Call::new();
@@ -849,8 +875,14 @@ mod tests {
         for (before, said) in [
             ("Shall we keep it at 50%?", "The delivery is fifty."),
             ("Shall we keep it at 50%?", "The delivery? Fifty."),
+            ("Shall we keep it at 50%?", "Fifty, for the delivery."),
+            ("Shall we keep it at 50%? And the delivery?", "Fifty."),
+            ("Shall we keep it at 50%? And the other one?", "Fifty."),
+            ("Shall we keep it at 50%?", "Two hundred. Fifty."),
             ("You pay fifty percent first.", "Fifty."),
             ("Good, thank you.", "You pay fifty percent first. Is the delivery fifty?"),
+            ("Good, thank you.", "You pay fifty percent first. And the delivery? Fifty?"),
+            ("Good, thank you.", "You pay fifty percent first, and the delivery. Fifty?"),
         ] {
             let mut call = Call::new();
             both(&mut call, 2_000, "them", "en", "The website is 5,000 riyals.");
@@ -859,6 +891,53 @@ mod tests {
             call.until(60_000);
             assert_eq!(state_of(&call, &id), "ask", "{before} {said}");
         }
+    }
+
+    /// Something else was said between the question and the number, or somebody else says it, or he has picked the other reading.
+    #[test]
+    fn a_bare_number_that_is_not_the_next_word_of_the_one_who_was_asked_stays_what_was_heard() {
+        for (lang, price, [one, two], between, last) in [
+            ("en", "The delivery is 500 riyals.", ["I can pay fifteen percent first.", "I can pay fifty percent first."], ["And the delivery?", "And the other one?"], "Fifty."),
+            ("ar", "التوصيل بـ 500 ريال.", ["أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا."], ["والتوصيل؟", "والثاني؟"], "خمسون."),
+            ("ur", "ڈیلیوری 500 روپے کی ہے۔", ["میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔"], ["اور ڈیلیوری؟", "اور دوسرا؟"], "پچاس۔"),
+        ] {
+            let open = |call: &mut Call| {
+                both(call, 2_000, "them", lang, price);
+                let asked = two_ways(call, 10_000, "them", lang, one, two);
+                call.until(18_000);
+                assert_eq!(state_of(call, &asked), "ask", "{one}");
+                asked
+            };
+            for between in between {
+                let mut call = Call::new();
+                let asked = open(&mut call);
+                end(&mut call, 19_000, "me", lang, between);
+                let id = both(&mut call, 22_000, "them", lang, last);
+                call.until(80_000);
+                assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["ask", "ask"], "{between} {last}");
+            }
+            // Our user says it, and nobody asked him.
+            let mut call = Call::new();
+            let asked = open(&mut call);
+            let id = both(&mut call, 19_000, "me", lang, last);
+            call.until(80_000);
+            assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["ask", "ask"], "me: {last}");
+            // He taps the other reading.
+            let mut call = Call::new();
+            let asked = open(&mut call);
+            tap(&mut call, 19_000, &asked, 15.0);
+            let id = both(&mut call, 22_000, "them", lang, last);
+            call.until(80_000);
+            assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["clear", "ask"], "15%, then {last}");
+        }
+        // The two are asked once more, but for something else.
+        let mut call = Call::new();
+        both(&mut call, 2_000, "them", "en", "The delivery is 500 riyals.");
+        two_ways(&mut call, 10_000, "them", "en", "I can pay fifteen percent first.", "I can pay fifty percent first.");
+        call.until(18_000);
+        let id = both(&mut call, 19_000, "me", "en", "And the delivery? Fifteen or fifty?");
+        call.until(80_000);
+        assert_eq!(state_of(&call, &id), "ask");
     }
 
     /// An ordinary pair, "15 or 50", is answered as before (section 5 of the contract).
