@@ -359,7 +359,8 @@ unsafe fn sub_devices(device: AudioObjectID) -> Vec<(String, usize)> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Combined {
     id: String,
-    /// Those of its devices that have a microphone.
+    /// Those of its devices that have a microphone. A program's device (a cable like BlackHole) is one of them only where there is no
+    /// real one: beside a real one it carries the computer's sound, and the other person's words would be written as our user's.
     parts: Vec<String>,
 }
 
@@ -370,13 +371,15 @@ impl Combined {
         unsafe {
             let device = device_with_uid(id)?;
             let is_combined = transport(device).is_some_and(is_put_together) || get_u32(device, kAudioObjectPropertyClass, kAudioObjectPropertyScopeGlobal, None) == Some(kAudioAggregateDeviceClassID);
-            is_combined.then(|| Self::of(id, &sub_devices(device)))
+            is_combined.then(|| Self::of(id, &sub_devices(device), |uid| device_with_uid(uid).and_then(|part| transport(part)) == Some(kAudioDeviceTransportTypeVirtual)))
         }
     }
 
     /// `subs` as [`sub_devices`] gives them.
-    fn of(id: &str, subs: &[(String, usize)]) -> Self {
-        Self { id: id.to_owned(), parts: subs.iter().filter(|(_, streams)| *streams > 0).map(|(uid, _)| uid.clone()).collect() }
+    fn of(id: &str, subs: &[(String, usize)], is_a_program_s: impl Fn(&str) -> bool) -> Self {
+        let records: Vec<String> = subs.iter().filter(|(_, streams)| *streams > 0).map(|(uid, _)| uid.clone()).collect();
+        let real: Vec<String> = records.iter().filter(|uid| !is_a_program_s(uid)).cloned().collect();
+        Self { id: id.to_owned(), parts: if real.is_empty() { records } else { real } }
     }
 }
 
@@ -2049,10 +2052,28 @@ mod tests {
         all.iter().map(|(uid, streams)| (uid.to_string(), *streams)).collect()
     }
 
+    /// A combined device of these, in which every "cable" is a program's.
+    fn combined_of(id: &str, all: &[(&str, usize)]) -> Combined {
+        Combined::of(id, &subs(all), |uid| uid.starts_with("cable"))
+    }
+
+    #[test]
+    fn a_cable_beside_a_real_microphone_never_brings_the_other_person_s_voice_to_our_user_s_side() {
+        assert_eq!(combined_of("all", &[("cable", 1), ("usb", 1), ("speakers", 0), ("built-in", 1)]).parts, ["usb", "built-in"]);
+        // In our device the cable has its place when it is the output, and is not read as the microphone.
+        let parts = combined_of("all", &[("cable", 1), ("usb", 1)]).parts;
+        assert_eq!(subdevice_uids("cable", parts.iter().map(String::as_str)), ["cable", "usb"]);
+        assert_eq!(Places::of(&subs(&[("cable", 1), ("usb", 1)]), &parts, 3, true).map(|places| places.at), Some(vec![1]));
+        // Nothing but cables: that is what the person chose.
+        assert_eq!(combined_of("all", &[("cable", 1), ("cable 16", 1)]).parts, ["cable", "cable 16"]);
+        // The real one is pulled out: the parts are others, and the stream opens anew.
+        assert_ne!(combined_of("all", &[("cable", 1), ("usb", 1)]), combined_of("all", &[("cable", 1)]));
+    }
+
     #[test]
     fn a_combined_microphone_stands_in_our_device_as_its_parts_and_each_is_found() {
         // Two microphones and one device without any.
-        let all = Combined::of("all", &subs(&[("usb", 1), ("speakers", 0), ("built-in", 1)]));
+        let all = combined_of("all", &[("usb", 1), ("speakers", 0), ("built-in", 1)]);
         assert_eq!(all.parts, ["usb", "built-in"]);
         assert_eq!(subdevice_uids("headset", all.parts.iter().map(String::as_str)), ["headset", "usb", "built-in"]);
         assert_eq!(subdevice_uids("built-in", ["usb", "built-in", "usb"]), ["built-in", "usb"], "each one once, the output first");
@@ -2061,14 +2082,14 @@ mod tests {
         assert_eq!(places(&[("headset", 1), ("usb", 2), ("built-in", 1)], 5, true), Some(vec![1, 3]), "the first buffer of each");
         assert_eq!(places(&[("headset", 1), ("usb", 2), ("built-in", 1)], 4, false), Some(vec![1, 3]), "a call without the tap");
         // The output is one of the parts: seen on macOS 15 with BlackHole, two streams, and nothing of the microphone.
-        let one = Combined::of("a headset", &subs(&[("cable", 1)]));
+        let one = combined_of("a headset", &[("cable", 1)]);
         assert_eq!(Places::of(&subs(&[("cable", 1)]), &one.parts, 2, true), Some(Places { at: vec![0], buffers: 2 }));
         // One of them did not get in: what was asked for does not make up the buffers, what macOS took does.
         assert_eq!(places(&[("speakers", 0), ("usb", 1), ("built-in", 1)], 2, true), None);
         assert_eq!(places(&[("speakers", 0), ("built-in", 1)], 2, true), Some(vec![0]));
         // None did, or there is no microphone in it.
         assert_eq!(places(&[("speakers", 0)], 1, true), Some(vec![]));
-        assert_eq!(Combined::of("two speakers", &subs(&[("speakers", 0), ("tv", 0)])).parts, uids(&[]));
+        assert_eq!(combined_of("two speakers", &[("speakers", 0), ("tv", 0)]).parts, uids(&[]));
         // An ordinary microphone beside a combined output, which is left out of our device with its streams.
         assert_eq!(mic_buffer(2, 1, false, true), None);
         assert_eq!(Places::of(&subs(&[("combined output", 1), ("usb", 1)]), &uids(&["usb"]), 2, true), None);
@@ -2114,7 +2135,7 @@ mod tests {
     #[test]
     fn a_combined_microphone_that_gives_nothing_is_given_up_once_until_its_parts_change() {
         let now = Instant::now();
-        let mic = Combined::of("all", &subs(&[("usb", 1), ("built-in", 1)]));
+        let mic = combined_of("all", &[("usb", 1), ("built-in", 1)]);
         let stream = |has_place: bool, packets: u64, brought: u64| {
             let mut stream = a_stream(None);
             stream.packets.store(packets, Ordering::Relaxed);
@@ -2136,7 +2157,7 @@ mod tests {
         assert_eq!(host.gives_nothing, None);
         host.look_at_mic(&stream(false, 0, 0));
         assert_eq!(host.gives_nothing, Some(mic.clone()));
-        assert_ne!(host.gives_nothing, Some(Combined::of("all", &subs(&[("built-in", 1)]))), "with other parts it is tried again");
+        assert_ne!(host.gives_nothing, Some(combined_of("all", &[("built-in", 1)])), "with other parts it is tried again");
         assert!(!host.parts_moved(&a_stream(None)), "an ordinary microphone has none");
     }
 
