@@ -6,6 +6,7 @@ use madad_core::key_facts::{read, said_numbers, wrong_script};
 use madad_core::settle::{State, settle};
 use madad_core::value::Value;
 use serde_json::Value as J;
+use unicode_normalization::UnicodeNormalization;
 
 fn list() -> J {
     serde_json::from_str(HINDI_WORDS).expect("hindi_words.json parses")
@@ -135,14 +136,49 @@ fn a_number_lost_beside_an_english_one_is_no_vote() {
     }
 }
 
-/// पास is "near", and पचास, 50, without its च. Beside a thousand nobody can tell, everywhere else it is the everyday word.
+/// Wherever the lost number stands: ear 1 lost it too, and what is left of the line must not be sure.
 #[test]
-fn an_everyday_word_one_letter_from_a_number_is_open_beside_a_thousand() {
-    for line in ["कीमत पास हज़ार रुपये है", "कीमत चार सौ पास है", "कीमत पास thousand रुपये है"] {
-        assert_eq!(vote(line), None, "{line}");
+fn one_word_that_nobody_knows_in_a_line_with_a_fact_is_no_vote() {
+    let lines = [
+        "कीमत {} दर्जन रुपये है", "कीमत चार रुपये {} पैसे है", "दो घंटे {} मिनट", "पाँच बज के {} मिनट", "जुमा {} बजे", "10 {} फीसद", "{} मई को", "कीमत {} thousand है", "नहीं {}", "कीमत है {} मंजूर है पाँच",
+    ];
+    for line in lines {
+        for lost in ["बारा", "तेरा", "पाच", "आट", "सेवेन", "अठरा", "फिफ्थी", "xyz", "پھپھٹی"] {
+            let line = line.replace("{}", lost);
+            assert_eq!(vote(&line), None, "{line}");
+        }
     }
-    for line in ["मेरे पास पाँच लोग हैं", "इसी तरह करते हैं", "पाँच बजे फाइल दो", "वो मेरे पास है"] {
-        assert!(vote(line).is_some(), "{line}");
+    for line in ["कीमत बारह दर्जन रुपये है", "दो घंटे बारह मिनट", "पाँच बज के बारह मिनट", "जुमा बारह बजे", "बारह मई को", "कीमत बारह thousand है"] {
+        assert!(vote(line).is_some(), "every word of it is known: {line}");
+    }
+    for line in ["वो मेरे पास है", "काजिम ने कहा", "launch के बाद"] {
+        assert!(vote(line).is_some(), "nothing in it can be a wrong fact: {line}");
+    }
+}
+
+/// बस is "only", and बीस, 20, without its vowel: such a word is not in the list, so beside a fact it is no vote. The smallest words stand in
+/// every line and are in the list all the same. That is a known limit.
+#[test]
+fn no_everyday_word_of_the_list_is_one_letter_from_a_number() {
+    let smallest = ["ये", "यह", "वो", "वह", "आप", "ने", "को", "के", "से", "है", "थे", "तो", "हो"];
+    let signs = |word: &str| word.nfd().filter(|c| *c != '\u{093c}').map(|c| if c == 'ँ' { 'ं' } else { c }).collect::<Vec<char>>();
+    let numbers: Vec<Vec<char>> = words("facts").iter().filter(|(urdu, _)| !said_numbers(urdu, Some("ur")).is_empty()).map(|(_, hindi)| signs(hindi)).collect();
+    let is_one_slip = |one: &[char], other: &[char]| {
+        let same = one.iter().zip(other).take_while(|(a, b)| a == b).count();
+        let ends_alike = |a: usize, b: usize| one.get(a..).unwrap_or_default() == other.get(b..).unwrap_or_default();
+        match one.len().abs_diff(other.len()) {
+            0 => ends_alike(same + 1, same + 1),
+            1 if one.len() < other.len() => ends_alike(same, same + 1),
+            1 => ends_alike(same + 1, same),
+            _ => false,
+        }
+    };
+    for (urdu, hindi) in words("ordinary") {
+        let near = numbers.iter().any(|number| is_one_slip(&signs(&hindi), number));
+        assert!(!near || smallest.contains(&hindi.as_str()), "{hindi}, {urdu}: this may be a number");
+    }
+    for line in ["बस हज़ार रुपये", "कीमत पास हज़ार रुपये है", "मेरे पास पाँच लोग हैं", "पाँच बजे तक", "सात हज़ार रियाल के साथ", "इसी तरह करते हैं", "पाँच बजे फाइल दो"] {
+        assert_eq!(vote(line), None, "{line}");
     }
 }
 
@@ -165,8 +201,9 @@ fn a_number_word_with_one_slip_is_never_lost_behind_a_hundred() {
                 }
                 tried += 1;
                 // Another Urdu word of the lists is no loss: only a word that nobody knows would be.
-                let line = vote(&format!("कीमत चार सौ {word} है"));
-                assert!(line.is_none() || said_numbers(line.as_deref().unwrap_or_default(), Some("ur")) != [400.0], "{word}: {line:?}");
+                for line in [format!("कीमत चार सौ {word} है"), format!("कीमत {word} दर्जन रुपये है"), format!("दो घंटे {word} मिनट")] {
+                    assert_eq!(vote(&line), None, "{line}");
+                }
             }
         }
     }
@@ -198,7 +235,7 @@ fn english_numbers_days_and_nots_are_heard_too() {
         let line = vote(&format!("कीमत {hindi} हज़ार रुपये है")).expect(hindi);
         assert_eq!(said_numbers(&line, Some("ur")), [number * 1_000.0], "{hindi}: {line}");
     }
-    for (hindi, kind) in [("यह नॉट possible है", "not"), ("यह कैनॉट है", "not"), ("डजंट वर्क", "not"), ("फ्राइडे को आना", "weekday"), ("ट्यूज़डे को आना", "weekday")] {
+    for (hindi, kind) in [("यह नॉट मंजूर है", "not"), ("यह कैनॉट है", "not"), ("यह डजंट है", "not"), ("फ्राइडे को है", "weekday"), ("ट्यूज़डे को है", "weekday")] {
         let line = vote(hindi).expect(hindi);
         assert!(facts(&line).iter().any(|fact| fact.0 == kind), "{hindi}: {line}");
     }
@@ -206,7 +243,7 @@ fn english_numbers_days_and_nots_are_heard_too() {
 
 #[test]
 fn everyday_words_beside_a_number_still_vote() {
-    for hindi in ["मैंने हज़ार रुपये दिए", "मुझे सौ रुपये दो", "कई हज़ार लोग आए", "सात हज़ार आदमी आए", "दो सौ किलो चावल", "सात हज़ार सऊदी रियाल", "सात हज़ार रियाल के साथ", "पंद्रह दिन में", "वो तीन बजे आएगा", "पाँच बजे तक", "दो सौ लोग", "कमरे नंबर पाँच में"] {
+    for hindi in ["मैंने हज़ार रुपये दिए", "मुझे सौ रुपये दो", "कई हज़ार लोग हैं", "सात हज़ार आदमी हैं", "दो सौ किलो चावल", "सात हज़ार सऊदी रियाल", "पंद्रह दिन में", "वो तीन बजे आएगा", "पाँच बजे से पहले", "दो सौ लोग", "कमरे नंबर पाँच में"] {
         assert!(vote(hindi).is_some(), "{hindi}");
     }
 }
@@ -253,7 +290,8 @@ fn a_name_of_the_call_that_may_have_lost_its_dot_gives_no_vote() {
 #[test]
 fn half_hindi_and_half_urdu_is_one_urdu_line() {
     assert_eq!(vote("قیمت सत्तर हज़ार روپے ہے۔").as_deref(), Some("قیمت ستر ہزار روپے ہے۔"));
-    assert_eq!(vote("launch के बाद 70 हज़ार।").as_deref(), Some("launch کے بعد 70 ہزار۔"));
+    assert_eq!(vote("SAR 70 हज़ार।").as_deref(), Some("SAR 70 ہزار۔"));
+    assert_eq!(vote("launch के बाद 70 हज़ार।"), None, "a number, and a word in English letters that no list has");
     for text in ["قیمت سات ہزار روپے ہے۔", "seven thousand", "", " ۔ "] {
         assert_eq!(vote(text).as_deref(), Some(text), "nothing of Hindi in it");
     }
@@ -273,13 +311,18 @@ fn whatever_comes_no_hindi_letter_goes_on() {
 
 #[test]
 fn the_vote_is_the_same_as_that_of_an_answer_in_urdu_letters() {
-    let states = |ear1: &str, hindi: &str| -> Vec<State> {
-        let ear2 = vote(hindi).expect(hindi);
-        let line = settle(ear1, Some(&ear2), "ur", &[], None, None);
+    let with = |ear1: &str, ear2: &str| -> Vec<State> {
+        let line = settle(ear1, Some(ear2), "ur", &[], None, None);
         line.facts.iter().filter(|fact| fact.ear1.as_ref().is_some_and(|fact| fact.kind == "amount")).map(|fact| fact.state).collect()
     };
-    assert_eq!(states("قیمت ستر ہزار روپے ہے", "कीमत सत्तर हज़ार रुपये है"), [State::Clear]);
-    assert_eq!(states("قیمت ستتر ہزار روپے ہے", "कीमत सत्तर हज़ार रुपये है"), [State::Checking], "ear 1 heard another number");
+    let states = |ear1: &str, hindi: &str| with(ear1, &vote(hindi).expect(hindi));
+    // Letter by letter नब्बे would be نبے, which no one reads, and 1,000 would be left.
+    assert_eq!(states("قیمت نوے ہزار روپے ہے", "कीमत नब्बे हज़ार रुपये है"), [State::Clear]);
+    assert_eq!(states("قیمت ساٹھ ہزار روپے ہے", "कीमत नब्बे हज़ार रुपये है"), [State::Checking], "ear 1 heard another number");
+    // 70 and 77 sound alike, so 70 waits for one more listen, whoever wrote it.
+    let seventy = "قیمت ستر ہزار روپے ہے";
+    assert_eq!(states(seventy, "कीमत सत्तर हज़ार रुपये है"), with(seventy, seventy));
+    assert_eq!(states("قیمت ستتر ہزار روپے ہے", "कीमत सत्तर हज़ार रुपये है"), [State::Checking]);
 }
 
 #[test]

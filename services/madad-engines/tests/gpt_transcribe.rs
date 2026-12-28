@@ -248,16 +248,18 @@ async fn urdu_in_hindi_letters_comes_back_in_urdu_letters() {
         assert_eq!(heard.text, "قیمت ستر ہزار روپے ہے۔", "{languages}: 70, not 77");
         assert_eq!((heard.words.len(), heard.confidence.is_some(), heard.cost_micro_usd), (0, true, 300), "{languages}");
     }
-    let both = heard_in("ur", &[], "launch के बाद سات हज़ार", "null").await.unwrap();
-    assert_eq!(both.text, "launch کے بعد سات ہزار");
+    let both = heard_in("ur", &[], "SAR سات हज़ार", "null").await.unwrap();
+    assert_eq!(both.text, "SAR سات ہزار");
 }
 
 #[tokio::test]
 async fn an_answer_that_may_be_another_number_or_name_is_empty_and_no_fault() {
     // Two faults in a row would make the vendor rest for all calls.
-    let answers: [(&str, &[&str], &str); 5] = [
+    let answers: [(&str, &[&str], &str); 7] = [
         ("ur", &[], "वो सो हज़ार है"),
         ("ur", &[], "है ना"),
+        ("ur", &[], "कीमत चार रुपये बारा पैसे है"),
+        ("ur", &[], "launch के बाद سات हज़ार"),
         ("ur", &["کاظم"], "काजिम ने कहा"),
         ("ar", &[], "सात हज़ार"),
         ("en", &[], "seven हज़ार"),

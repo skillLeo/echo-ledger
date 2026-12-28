@@ -17,12 +17,12 @@ use serde_json::{Value, json};
 use stage::{AGAIN, App, EAR2, Pretends, PretendsJudge, Relay, Says, Stage, signer};
 
 const ROUTE: &str = "POST /v1/audio/transcriptions";
-const SEVENTY: &str = "میں ستر ہزار ریال دے سکتا ہوں";
-const SEVENTY_SEVEN: &str = "میں ستتر ہزار ریال دے سکتا ہوں";
-/// 70,000. Letter by letter it would say 77,000.
-const HINDI: &str = "मैं सत्तर हज़ार रियाल दे सकता हूँ।";
+const NINETY: &str = "قیمت نوے ہزار ریال ہے";
+const SIXTY: &str = "قیمت ساٹھ ہزار ریال ہے";
+/// 90,000. Letter by letter it would say 1,000.
+const HINDI: &str = "कीमत नब्बे हज़ार रियाल है।";
 /// "Isn't it", or "not": nobody can tell from these letters.
-const OPEN: &str = "है ना मैं सत्तर हज़ार रियाल दे सकता हूँ।";
+const OPEN: &str = "है ना कीमत नब्बे हज़ार रियाल है।";
 
 fn has_hindi(text: &str) -> bool {
     text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c))
@@ -93,11 +93,11 @@ impl Call {
 #[tokio::test]
 async fn a_line_that_openai_wrote_in_hindi_letters_is_clear_and_stays_urdu() {
     let mut call = Call::new(EAR2, HINDI).await;
-    call.line(SEVENTY, 1_500).await;
+    call.line(NINETY, 1_500).await;
     assert_eq!(call.asked(), 1);
-    assert_eq!(call.app.states().last().unwrap().1, "clear", "both ears heard 70,000");
+    assert_eq!(call.app.states().last().unwrap().1, "clear", "both ears heard 90,000");
     let line = call.app.now_shown();
-    assert_eq!((&line["ear2"]["agrees"], &line["shown"]["text"]), (&json!(true), &json!(SEVENTY)));
+    assert_eq!((&line["ear2"]["agrees"], &line["shown"]["text"]), (&json!(true), &json!(NINETY)));
     assert!(!has_hindi(&call.told()));
 }
 
@@ -105,7 +105,7 @@ async fn a_line_that_openai_wrote_in_hindi_letters_is_clear_and_stays_urdu() {
 #[tokio::test]
 async fn openai_still_gets_no_sound_of_a_customer() {
     let mut call = Call::with(AGAIN, HINDI, None).await;
-    call.line(SEVENTY, 2_000).await;
+    call.line(NINETY, 2_000).await;
     assert_eq!(call.asked(), 0);
     assert!(!call.app.states().iter().any(|(_, state)| state == "clear"), "{:?}", call.app.states());
 }
@@ -113,10 +113,10 @@ async fn openai_still_gets_no_sound_of_a_customer() {
 #[tokio::test]
 async fn a_question_about_another_number_has_no_hindi_letter() {
     let mut call = Call::new(EAR2, HINDI).await;
-    call.line(SEVENTY_SEVEN, 3_000).await;
+    call.line(SIXTY, 3_000).await;
     assert_eq!(call.app.states().last().unwrap().1, "ask");
     let fact = call.app.now_shown()["facts"][0].to_string();
-    assert!(fact.contains("77000") && fact.contains("70000"), "both numbers stand in the question: {fact}");
+    assert!(fact.contains("60000") && fact.contains("90000"), "both numbers stand in the question: {fact}");
     assert!(!has_hindi(&call.told()));
 }
 
@@ -126,7 +126,7 @@ async fn nobody_who_is_asked_again_gets_a_hindi_letter() {
     let mut call = Call::new(AGAIN, HINDI).await;
     call.relay.keys(&["openai", "gemini"]);
     call.relay.stage.judge_says(100, Says::CannotTell);
-    call.line(SEVENTY_SEVEN, 6_000).await;
+    call.line(SIXTY, 6_000).await;
     assert!(!call.app.states().iter().any(|(_, state)| state == "clear"), "{:?}", call.app.states());
     assert!(!has_hindi(&call.told()));
 }
@@ -136,7 +136,7 @@ async fn nobody_who_is_asked_again_gets_a_hindi_letter() {
 async fn an_answer_that_nobody_can_read_for_sure_is_no_vote_and_no_fault() {
     let mut call = Call::new(EAR2, OPEN).await;
     for n in 1..=3 {
-        call.line(SEVENTY, 700).await;
+        call.line(NINETY, 700).await;
         assert_eq!(call.asked(), n, "line {n}");
     }
     call.app.pass(3_000).await;
@@ -168,7 +168,7 @@ async fn no_hindi_letter_is_in_the_log() {
     let writer = log.clone();
     let subscriber = assist_relay::logging::with_reports("trace", move || writer.clone());
     tracing::subscriber::set_global_default(subscriber).unwrap();
-    for (answer, line) in [(HINDI, SEVENTY_SEVEN), (OPEN, SEVENTY)] {
+    for (answer, line) in [(HINDI, SIXTY), (OPEN, NINETY)] {
         let mut call = Call::new(AGAIN, answer).await;
         call.line(line, 2_000).await;
         assert!(call.asked() > 0);
@@ -176,5 +176,5 @@ async fn no_hindi_letter_is_in_the_log() {
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(!log.is_empty() && !has_hindi(&log));
     // Written as numbers they would be Hindi letters all the same.
-    assert!(!log.contains("\\u09") && !log.contains("ستر"));
+    assert!(!log.contains("\\u09") && !log.contains("نوے"));
 }

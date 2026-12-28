@@ -44,10 +44,14 @@ sound, and that is in the money of the call. It opens for everybody at once too,
 
 - **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers, and was as good as Whisper or better in
   numbers, dates, names and "not". 25 of 227 pieces of Urdu readers came back in Hindi letters. The relay writes them in Urdu letters
-  (`services/madad-core/src/hindi.rs`, with a list of the words that carry a number, a day or a "not"), and 23 of the 25 count. Where the
-  letters leave a number, a "not", a day or a name of the call open, the answer is no vote, and the line is asked further or "not checked".
-  So it is too with a word that nobody knows beside a hundred or a thousand, or beside another number when it sounds nearly like one.
-  A Hindi word that is missing in the list belongs in `services/madad-core/data/hindi_words.json`.
+  (`services/madad-core/src/hindi.rs`). An answer with a number, money, a time, a day or a "not" has a vote only when every word of it
+  stands in `services/madad-core/data/hindi_words.json` or in the number lists: one unknown word could be the number that ear 1 lost too.
+  Without a vote the line is asked further or "not checked". Of the 25 pieces 8 count, and none of these holds a number. So this helps in
+  short lines of common words, and each common word that is added to the list helps more. A word that is one letter from a number does not
+  belong there, and a test refuses it: बस (only) can be बीस, 20.
+- **Known limits of it.** ये यह वो वह आप ने को के से है थे तो हो न आज साल are in the list although they are one letter from a number, because
+  they stand in every line. And an engine that writes Urdu letters itself is not asked for known words: there a number word that both ears
+  lost can still leave a wrong number clear.
 - **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
   owner said yes to that on 28 December 2026. Until the answer is there the number is grey, never clear.
 
