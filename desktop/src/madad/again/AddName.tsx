@@ -24,7 +24,7 @@ const LETTERS = 100;
 const WHY: Record<string, WordKey> = { name_is_number: "names.number", validation_failed: "names.short", names_full: "names.full", not_picked: "names.person", call_over: "names.over" };
 const whyNot = (error: unknown): WordKey => WHY[String((error as { code?: unknown } | null)?.code)] ?? "names.failed";
 
-/** What happens in the card stays there: for React it is a child of the line, and a click on a line can open it. */
+/** What happens in the card stays there: for React it is a child of the whole call window. */
 const stays = (event: SyntheticEvent) => event.stopPropagation();
 
 /** The place of the card: over the line, where only older lines are, so the newest words stay free. Under it when there is more room. */

@@ -2,7 +2,7 @@
 // keyboard. Beside it, in a line that was cut, "Right: 15%": a press on the grey number names it, one tap on the button says it.
 // Both send a wish and nothing else. A press on a word that is no value offers "Add this name" beside "Listen again" (AddName.tsx): one
 // menu for all that a person can do with a word. Without <AgainProvider> (the web page, which only reads) there is none.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { CaptionIcon } from "../captions/icons";
@@ -32,7 +32,21 @@ export interface Again {
   add?: Adds;
 }
 const AgainContext = createContext<Again | null>(null);
-export const AgainProvider = AgainContext.Provider;
+
+/** Opens the card in which a name is written. */
+type Card = ComponentProps<typeof AddName>;
+const CardContext = createContext<(card: Card) => void>(() => {});
+
+/** The card stands here and not in its line: where only the last line is seen, that one goes while the person still writes. */
+export function AgainProvider({ value, children }: { value: Again | null; children?: ReactNode }) {
+  const [card, open] = useState<Card>();
+  return (
+    <AgainContext.Provider value={value}>
+      <CardContext.Provider value={open}>{children}</CardContext.Provider>
+      {card && <AddName {...card} onClose={(added) => { open(undefined); card.onClose(added); }} />}
+    </AgainContext.Provider>
+  );
+}
 
 /** Sound inside an arrow that goes back. */
 const EAR = "M4 12a8 8 0 1 0 2.600-5.900M4 4.500v4h4M9.500 11v2M12 9.500v5M14.500 11v2";
@@ -79,6 +93,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   /** The word that was pressed and is no value: as it stands there, and its place in what was said. */
   const [named, setNamed] = useState<{ text: string; at?: TextRange }>();
   const [writes, setWrites] = useState(false);
+  const openCard = useContext(CardContext);
   const nameButton = useRef<HTMLSpanElement>(null);
   const { record } = line;
   const { id, start_ms } = record;
@@ -112,7 +127,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     // While the name is written, its card says when it goes.
     if ((!chosen && !named) || writes) return;
     const leave = (event: Event) => {
-      // The card with the field belongs to the line, though it stands outside of it. It takes the keyboard before this ends.
+      // The card with the field belongs to the word, though it stands outside of the line. It takes the keyboard before this ends.
       if ((event.target as Element).closest?.(".mdg-over")) return;
       if (event instanceof KeyboardEvent ? event.key === "Escape" : !place.current?.closest(".mdw-line")?.contains(event.target as Node)) {
         choose(undefined);
@@ -210,6 +225,17 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     };
   }, [can, offered, painted, record, adds === undefined]);
 
+  const write = (to: Adds) => {
+    setWrites(true);
+    openCard({
+      lang: uiLang, said: named?.text ?? "", adds: to, listens: call?.checks === "on", localDigits: painted.localDigits, from: nameButton,
+      onClose: (added) => {
+        setWrites(false);
+        if (added) setNamed(undefined);
+      },
+    });
+  };
+
   if (!can && !seen && !adds) return null;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
@@ -243,13 +269,12 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
       ))}
       {adds && (
         <span ref={nameButton} className="mdg-name-of">
-          <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} onKeyDown={onKeyDown} onClick={() => setWrites(true)}>
+          <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} onKeyDown={onKeyDown} onClick={() => write(adds)}>
             <CaptionIcon name="person" />
             {named ? <Said text={word("names.offer", uiLang, { name: named.text })} lang={uiLang} digits={painted.localDigits ? "local" : "latin"} own /> : <span>{word("names.empty", uiLang)}</span>}
           </button>
         </span>
       )}
-      {adds && writes && <AddName lang={uiLang} said={named?.text ?? ""} adds={adds} listens={call?.checks === "on"} localDigits={painted.localDigits} from={nameButton} onClose={(added) => { setWrites(false); if (added) setNamed(undefined); }} />}
     </span>
   );
 }
