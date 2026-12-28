@@ -18,8 +18,13 @@ use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckSheet;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Checking\HeardSoFar;
+use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\PageDrafts;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Sending\FirstName;
 use App\Services\Madad\Sending\SendWords;
 use App\Services\Madad\Shown\ValueWords;
@@ -61,7 +66,9 @@ final class CallOnPhone
         $state = $this->state();
         $isReady = in_array($state, ['ready', 'failed', 'sent'], true) && $check->hasLines();
         $sheet = $isReady ? new CheckSheet($check, in_array($this->language, $check->languages(), true) ? $this->language : $check->languages()[0]) : null;
-        [$which, $why] = $isReady ? ($check->draft['page']['now'] ?? ['', '']) : $this->bestFor();
+        [$which, $why, $hasPrice] = $isReady
+            ? [...($check->draft['page']['now'] ?? ['', '']), array_any($check->lines(), static fn (array $line): bool => ! $line['out'] && ($line['group'] === 'price_dates' || $line['value'] !== []))]
+            : $this->bestFor();
         $because = isset(self::REASONS[$why]) ? $this->say(self::REASONS[$why]) : '';
         $isMarked = $which === 'confirm' || $which === 'keep';
 
@@ -70,9 +77,12 @@ final class CallOnPhone
                 // A call that has just ended, not a file or a voice note that was brought in.
                 'is_call' => $check->call->origin === null && LibraryFilters::kind($check->call->source_app->value) === 'call'],
             'state' => $state === 'failed' && $isReady ? 'ready' : $state,
-            'asks' => in_array($state, ['none', 'who', 'waiting', 'ready'], true) && in_array($which, ['confirm', 'agreement', 'look'], true),
+            // With no page left this month its button would lead nowhere.
+            'asks' => (in_array($state, ['waiting', 'ready'], true) || (in_array($state, ['none', 'who'], true) && ! $this->isMonthFull())) && in_array($which, ['confirm', 'agreement', 'look'], true),
             // Whether there is a price or a day in it, for a phone that asks only then.
-            'has_price' => ! in_array($why, ['a task', 'no price, date or task'], true),
+            'has_price' => $hasPrice,
+            // Whether the answer can still become a yes by itself: its words are not there yet, or nobody has read them.
+            'later' => $state === 'none' && $this->isStillRead(),
             'marked' => $isMarked ? $which : null,
             'because' => $because,
             'note' => $this->note($state, $isReady, $isMarked ? '' : $because),
@@ -106,9 +116,14 @@ final class CallOnPhone
 
     private function canWant(string $state, bool $isReady): bool
     {
+        return ($state === 'none' || ($state === 'failed' && ! $isReady)) && ! $this->isMonthFull();
+    }
+
+    private function isMonthFull(): bool
+    {
         $month = $this->check->month();
 
-        return ($state === 'none' || ($state === 'failed' && ! $isReady)) && ! ($month['is_full'] && ! $month['is_counted']);
+        return $month['is_full'] && ! $month['is_counted'];
     }
 
     private function note(string $state, bool $isReady, string $because): string
@@ -130,7 +145,7 @@ final class CallOnPhone
     /**
      * What the call is best for while nobody has asked for its page: the same rule (WhatNow) over what the reading has found already.
      *
-     * @return array{0: string, 1: string}
+     * @return array{0: string, 1: string, 2: bool} the way, why, and whether there is a price or a day in it
      */
     private function bestFor(): array
     {
@@ -138,23 +153,50 @@ final class CallOnPhone
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $this->owner->id);
         $heard = $door->heardIn($this->check->call->id);
         $words = $this->check->call->finalTranscript()->first();
-        if ($heard['state'] !== 'read' || $words?->status !== TranscriptStatus::Completed) {
-            return ['', ''];
+        // Nobody knows the day of a file that was brought in, so no model reads it until its owner wants the page. Our own rules can say
+        // whether an amount or a date is in it, for nothing.
+        $isFile = $heard['state'] === 'skipped' && $this->check->call->origin !== null && app(PageDrafts::class)->mayMake($file, $this->owner);
+        if (! ($heard['state'] === 'read' || $isFile) || $words?->status !== TranscriptStatus::Completed) {
+            return ['', '', false];
         }
         $facts = array_filter($heard['facts'], static fn (array $fact): bool => $fact['verdict'] !== 'not_important');
         $has = static fn (array $kinds): bool => array_any($facts, static fn (array $fact): bool => in_array($fact['kind'], $kinds, true));
         $zone = app(SettingsRepository::class)->timezoneFor($this->owner);
         $country = (new \DateTimeZone($zone))->getLocation()['country_code'] ?? null;
         $about = ['day' => $this->check->call->started_at->copy()->setTimezone($zone)->format('Y-m-d'), 'countries' => [$country === '??' ? null : $country], 'private' => [], 'topics' => [], 'people' => []];
-        $lines = Points::call(Lines::ofCall($words->segments ?? [], $door->mySpeaker($this->check->call->id, $words->id)), $about)['lines'];
+        // Two voices, and nobody said yet which one is the owner's: both sides are there, and which of them is whose changes nothing
+        // here. But the reading keeps no price of theirs until then, so our own rules look for one as in a file.
+        $me = $door->mySpeaker($this->check->call->id, $words->id);
+        $voices = $me === null ? CallReader::voices($words->segments ?? []) : [];
+        $isOpen = $isFile || $voices !== [];
+        $said = Lines::ofCall($words->segments ?? [], $me ?? $voices[0] ?? null);
+        $lines = Points::call($said, $about)['lines'];
+        $hasPrice = $has(self::DATES) || $has(self::PRICES) || ($isOpen && array_any($said, self::namesPrice(...)));
+        if ($isOpen && ! $hasPrice && ! $has(self::TASKS)) {
+            return ['', '', false]; // It was not read to its end, so nobody can say that there is nothing in it.
+        }
 
-        return WhatNow::for([
+        return [...WhatNow::for([
             'lines' => array_values(array_map(static fn (array $line): array => ['side' => $line['side'], 'lang' => $line['lang'], 'text' => $line['text']], $lines)),
             'price' => self::highest($facts),
-            'date' => $has(self::DATES) || $has(self::PRICES),
+            'date' => $hasPrice,
             'task' => $has(self::TASKS),
             'country' => $about['countries'][0],
-        ]);
+        ]), $hasPrice];
+    }
+
+    /** An amount with its money, or a date, in the words themselves. */
+    private static function namesPrice(Line $line): bool
+    {
+        return array_any(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => $fact->kind === 'date' || ($fact->kind === 'amount' && $fact->unit !== null));
+    }
+
+    private function isStillRead(): bool
+    {
+        $file = $this->check->file;
+        $state = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $this->owner->id)->heardIn($this->check->call->id)['state'];
+
+        return ! in_array($state, ['read', 'skipped', 'failed'], true);
     }
 
     /**

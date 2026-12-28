@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Models\CaptureSession;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientPageDraft;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\OtherWords;
@@ -192,6 +195,64 @@ it('marks nothing and asks about each line when only one side was recorded', fun
         phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/change", ['do' => $tick['do'], 'id' => $tick['id'], ...$tick['with']])->assertOk();
     }
     expect(phoneNow($w)->json('check.seen'))->toMatch('/^[0-9a-f]{64}$/')->and(phoneNow($w)->json('check.question'))->toBeNull();
+});
+
+it('never says that a side is missing when nobody knows yet whose the two voices are', function (): void {
+    $w = draftCall([['A', 'The website is five thousand riyals.'], ['B', 'Okay, agreed.']], ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want")->assertOk();
+    draftRun();
+    $who = phoneNow($w);
+    expect($who->json('state'))->toBe('who')->and($who->json('voices'))->toHaveCount(2)->and($who->json('note'))->not->toContain('one side')
+        ->and($who->json('marked'))->toBe('confirm')->and($who->json('asks'))->toBeTrue();
+
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    $before = phoneNow($w);
+    expect($before->json('state'))->toBe('none')->and($before->json('note'))->toBe('')->and($before->json('marked'))->toBe('confirm')
+        ->and($before->json('asks'))->toBeTrue()->and($before->json('has_price'))->toBeTrue();
+});
+
+it('asks about a file that was brought in when an amount or a date is in its words, and no model reads it for that', function (string $said, bool $asks): void {
+    $w = draftCall([['A', $said], ['B', 'Okay, agreed.']], ['origin' => CaptureSession::ORIGIN_IMPORTED]);
+    $now = phoneNow($w)->assertOk();
+    expect($now->json('state'))->toBe('none')->and($now->json('asks'))->toBe($asks)->and($now->json('has_price'))->toBe($asks)->and($now->json('marked'))->toBe($asks ? 'confirm' : null)
+        ->and($now->json('later'))->toBeFalse('nobody reads it by itself, so the phone does not ask again')
+        ->and($now->json('heard'))->toBe([], 'no number is shown that nobody read')
+        ->and($now->json('note'))->toBe('')
+        ->and(app(FactModel::class)->asked)->toBe(0);
+
+    phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want")->assertOk()->assertJson(['state' => 'waiting']);
+})->with([['The website is five thousand riyals.', true], ['We deliver on 14 January.', true], ['How are you, my friend?', false]]);
+
+it('is worth asking again only while the words or their reading are still to come', function (): void {
+    $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    expect(phoneNow($w)->json('later'))->toBeTrue()->and(phoneNow($w)->json('asks'))->toBeFalse();
+    draftWanted($w);
+    draftRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    expect(phoneNow($w)->json('later'))->toBeFalse()->and(phoneNow($w)->json('asks'))->toBeTrue();
+});
+
+it('says whether there is a price or a day in it by what is in it, not by why something is best', function (): void {
+    $task = checkWorld([checkTask('l1')], ['now' => ['look', 'only one side was recorded']]);
+    expect(phoneNow($task)->json('has_price'))->toBeFalse()->and(phoneNow($task)->json('asks'))->toBeTrue();
+});
+
+it('knows a price on the page also when it is best to sign', function (): void {
+    $price = checkWorld([checkLine('l1'), checkTask('l2')], ['now' => ['agreement', 'you talked about signing']]);
+    expect(phoneNow($price)->json('has_price'))->toBeTrue();
+});
+
+it('does not ask when no page is left this month, for the button would lead nowhere', function (): void {
+    $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    draftWanted($w);
+    draftRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    expect(phoneNow($w)->json('asks'))->toBeTrue()->and(phoneNow($w)->json('can_want'))->toBeTrue();
+
+    DB::table('madad_pages_made')->delete();
+    Plan::query()->whereKey(Workspace::query()->whereKey($w['client']->workspace_id)->value('plan_id'))->update(['pages_a_month' => 0]);
+    app()->forgetScopedInstances();
+    expect(phoneNow($w)->json('can_want'))->toBeFalse()->and(phoneNow($w)->json('asks'))->toBeFalse();
 });
 
 it('never asks to send something private', function (string $which, string $why): void {

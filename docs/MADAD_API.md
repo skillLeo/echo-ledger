@@ -2022,7 +2022,10 @@ What the first address gives:
 
 - `state`: `none` (nobody asked for a page), `who` (which voice is theirs?), `waiting`, `ready`, `failed`, `sent`.
 - `asks`: whether the app may ask "What now?" by itself. False while the call is not read, when nothing was found, for something private and
-  after it was sent. `has_price`: whether it was more than a task. **An app never shows a name, a price or a day of it on a lock screen.**
+  after it was sent. `has_price`: whether a price or a day is in it, and not only a task. False too when no page is left
+  this month, for its button would lead nowhere. A file that was brought in is read by no model until its owner wants the page: `asks` is true
+  when our own rules find an amount or a date in its words, and `heard` stays empty. `later`: its words or their reading are still to come, so
+  the app looks again; when it is false the answer stands. **An app never shows a name, a price or a day of it on a lock screen.**
 - `marked`: `confirm`, `keep` or null. **With only one side recorded it is null**, `check.each` is true, and every line has its own `tick`: a
   line without one stays off the page.
 - `heard`: names and values for beside "What now?". A line with an open question has an empty value: there is never one sure number when two
