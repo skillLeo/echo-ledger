@@ -80,6 +80,16 @@ final class CheckSwitches
         return array_values(array_diff(self::underTheNumber(), array_keys($byHand)));
     }
 
+    /**
+     * What a relay is told about the checks of [$user], in the ticket of a call and with a tried sentence. An empty list is left out.
+     *
+     * @return array{quiet?: list<int>, trial?: list<int>}
+     */
+    public function told(User $user, ?int $workspaceId = null): array
+    {
+        return array_filter(['quiet' => $this->offFor($user, $workspaceId), 'trial' => $this->trialFor($user, $workspaceId)]);
+    }
+
     /** @return list<int> the checks that found too few of the planted problems, or were never counted, in order */
     private static function underTheNumber(): array
     {

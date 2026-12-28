@@ -148,7 +148,7 @@ function cardsOf({ call, times: { messages, said }, file }) {
   });
   const [first] = wanted.map(({ row }) => came.find((one) => one.why?.line_id === row?.id)).filter(Boolean);
   if (call.customer) return { faults: strange, good: 'none, as for every customer: this kind is off by its number' };
-  return { faults: [...strange, ...faults], good: `${came.length} card with the word of our trial, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
+  return { faults: [...strange, ...faults], good: first ? `${came.length} card with the word of our trial, at ${seconds(first.at_ms)} s, from the earlier call, and gone when they said the agreed price` : 'none was asked for' };
 }
 
 /** So many live streams a call needs when nothing goes wrong: the app asks for the next one 880 s after one has opened (`stt/handover.rs`). */

@@ -201,7 +201,7 @@ impl CallClaims {
 }
 
 /// The numbers of cards in such a list, each once.
-fn cards_in(list: Option<&Value>) -> Vec<u8> {
+pub(crate) fn cards_in(list: Option<&Value>) -> Vec<u8> {
     let named = list.and_then(Value::as_array).into_iter().flatten();
     let numbers = named.filter_map(|number| u8::try_from(number.as_u64()?).ok());
     let cards: BTreeSet<u8> = numbers.filter(|number| (1..=9).contains(number)).collect();

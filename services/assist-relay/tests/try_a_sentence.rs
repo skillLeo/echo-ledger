@@ -115,6 +115,25 @@ async fn it_is_the_card_that_a_call_shows_for_the_same_words() {
     assert_eq!((door.world.model.times(), door.world.files.times(), door.world.relay.calls.len()), (2, 1, 1));
 }
 
+/// The server names both kinds of checks for this person as in the ticket of a call. What is no list of cards is ignored there too.
+#[tokio::test]
+async fn a_check_that_is_off_for_this_person_shows_no_card_and_one_on_trial_says_so() {
+    let door = Door::of(World::simple().await).await;
+    let mut asked = asks("The website is 6000 riyals.", &pack("p_james", 5_000));
+    for (quiet, trial, says) in [
+        (json!(null), json!(null), ("card", None)),
+        (json!([2]), json!([2, 9]), ("card", None)),
+        (json!("1"), json!({"1": true}), ("card", None)),
+        (json!([1]), json!(null), ("quiet", None)),
+        (json!([1]), json!([1]), ("quiet", None)),
+        (json!([2]), json!([1]), ("card", Some(true))),
+    ] {
+        (asked["quiet"], asked["trial"]) = (quiet.clone(), trial.clone());
+        let tried = door.ask(&asked).await.expect("an answer");
+        assert_eq!((tried["answer"].as_str(), tried["card"]["trial"].as_bool()), (Some(says.0), says.1), "{quiet} {trial}: {tried}");
+    }
+}
+
 #[tokio::test]
 async fn it_stays_quiet_where_a_call_would_and_asks_nobody_when_there_is_nothing_to_ask() {
     let door = Door::of(World::simple().await).await;

@@ -27,6 +27,7 @@ use super::pack::{Brought, Whose, names};
 use super::run::{CallChecks, Kit, Say};
 use super::used::Kinds;
 use crate::hearing::money::Money;
+use crate::hearing::ticket::cards_in;
 
 pub const PATH: &str = "/v1/madad/try";
 /// A pack has at most 256 KiB (docs/MADAD_PACK.md). The rest is room for the sentence and the two sides.
@@ -58,6 +59,9 @@ struct Asked<'a> {
     wall: String,
     me: SideOf,
     them: SideOf,
+    /// The checks that are off for this person and those that they have only as one of our trial, as in the ticket of a call.
+    quiet: Option<Value>,
+    trial: Option<Value>,
 }
 
 /// Why there is no answer at all.
@@ -135,6 +139,8 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     let state = json!({"contract": CONTRACT, "state": "live", "captions": "on", "checks": "on", "wall": asked.wall, "level": "needed",
                        "file_id": file_id, "sides": {"me": asked.me, "them": them}});
     let now = Instant::now();
+    checks.try_out(cards_in(asked.trial.as_ref()));
+    checks.switch_off(cards_in(asked.quiet.as_ref()));
     checks.allow(true);
     checks.message(&message("call.state", &state), 0, now);
     checks.file(Some(&file_id));

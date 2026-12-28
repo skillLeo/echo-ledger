@@ -119,14 +119,7 @@ final class CallTicket
         }
 
         // Asked after the call has its row: for who had none before, a check that went off for new people is off.
-        $off = $this->switches->offFor($user, $workspaceId);
-        if ($off !== []) {
-            $claims['quiet'] = $off;
-        }
-        $trial = $this->switches->trialFor($user, $workspaceId);
-        if ($trial !== []) {
-            $claims['trial'] = $trial;
-        }
+        $claims += $this->switches->told($user, $workspaceId);
 
         // Which choice counts now, also when that is no file: the app says this number with its next pick.
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights, 'file_id' => $row->client_id, 'file_v' => (int) $row->file_version];
@@ -265,13 +258,24 @@ final class CallTicket
         if ($beside !== null) {
             return $beside.self::PATH;
         }
-        $report = $this->relay->recent() ?? $this->relay->check();
-        $isAnotherOnes = in_array(self::RELAY_OF_THE_TRIAL, $report['features'], true) && config('madad.MX-43.is_trial') !== true;
-        if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true) || $isAnotherOnes) {
+        if (! self::takesCalls($this->relay->recent() ?? $this->relay->check())) {
             throw new ApiError(503, 'relay_unavailable', 'Checks are paused. Captions keep working.', ['fallback' => 'captions_only']);
         }
 
         return substr($url, 0, -strlen(RelayToken::PATH)).self::PATH;
+    }
+
+    /**
+     * Whether a relay with this health report takes calls of this server's people. One of the trial does so for a server of the trial only.
+     *
+     * @param  array{ok?: bool, features?: list<string>}  $report
+     */
+    public static function takesCalls(array $report): bool
+    {
+        $features = $report['features'] ?? [];
+
+        return ($report['ok'] ?? false) && in_array(self::RELAY_FEATURE, $features, true)
+            && (! in_array(self::RELAY_OF_THE_TRIAL, $features, true) || config('madad.MX-43.is_trial') === true);
     }
 
     /**
