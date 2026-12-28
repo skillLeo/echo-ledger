@@ -1016,9 +1016,10 @@ Whether the people of a file, and our user, are men or women. Arabic and Urdu ha
 said"), so a line of a call that is translated into them is asked for in the right form. Only our user says it; nobody guesses it,
 and no program fills it in. The apps ask when a call gets its person, so what is changed during a call counts from the next one, or when
 the person is picked again. The form of a person counts only in a call that has the very same name for the other side, titles
-included; capital letters and the spaces around it do not count. In every other call nothing is said of them: another caller, a shorter
-name, the title of a meeting, or no name at all. The server and the apps are held to the same rows
-(`services/madad-record/tests/same_name.json`). The same flags, right and `404` as `where`.
+included; capital letters and the spaces around it do not count. A call that names nobody (no name, a number, a code of Google Meet or
+Zoom, a title made only of words such as "weekly sync") has the form of the one person of the file that our user picked. In every other
+call nothing is said of them: another caller, a shorter name, a title that may name somebody, or no name while the file has more people.
+The server and the apps are held to the same table (`services/madad-record/tests/same_name.json`). The same flags, right and `404` as `where`.
 
 ```json
 {"me": "him", "people": [{"name": "Sara", "spoken_to_as": "her"}, {"name": "Omar", "spoken_to_as": null}]}

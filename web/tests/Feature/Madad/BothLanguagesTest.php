@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
@@ -16,6 +17,7 @@ use App\Services\Madad\Agreed\PageCard;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckSheet;
+use App\Services\Madad\Checking\OwnerWork;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Papers\PaperText;
@@ -258,6 +260,39 @@ it('asks once how to speak to a person, keeps it for them, and holds a line that
     $another = twoLanguagesWorld($line, 'en,ur');
     $this->actingAs($another['user']);
     expect(twoLanguagesCheck($another)->asksHowToSpeak())->toBeTrue();
+});
+
+it('speaks as to the one person of a file after a call that shows only a number, when its owner chose the file', function () {
+    $line = ['text' => ['en' => 'You send the photos', 'ur' => 'آپ تصاویر بھیجیں گی'], 'who' => 'them'];
+    $w = twoLanguagesWorld($line, 'en,ur');
+    $w['client']->contacts()->delete();
+    $w['client']->contacts()->create(['name' => 'Sara Khan']);
+    SpeakTo::say($w['client'], 'Sara Khan', 'her');
+    $asks = static function (?string $name, string $source, string $by, array $work = []) use ($w): bool {
+        $w['session']->forceFill(['caller_name' => $name, 'caller_source' => $source, 'filed_by' => $by])->save();
+        OwnerWork::change($w['draft']->id, static fn (): array => $work);
+
+        return twoLanguagesCheck($w)->asksHowToSpeak();
+    };
+    [$own, $rule, $contact] = [CaptureSession::FILED_BY_USER, CaptureSession::FILED_BY_RULE, CaptureSession::FILED_BY_CONTACT];
+    $number = '+00 000 000 0000';
+
+    expect($asks($number, 'phone', $own))->toBeFalse()->and(twoLanguagesCheck($w)->page())->not->toBeNull()
+        // A rule or a match put the call there: nobody said whose it is.
+        ->and($asks($number, 'phone', $rule))->toBeTrue()->and(twoLanguagesCheck($w)->page())->toBeNull()
+        ->and($asks($number, 'phone', $contact))->toBeTrue()
+        // Somebody else called, or the owner says that it was not the contact.
+        ->and($asks('Omar Khan', 'phone', $own))->toBeTrue()
+        ->and($asks('Weekly sync', 'window_title', $own, ['them' => 'Weekly sync']))->toBeTrue()
+        ->and($asks('Weekly sync', 'window_title', $own, ['them' => 'Sara Khan']))->toBeFalse();
+
+    // What is said after such a call is said of that person, and of a number only where nobody chose the file.
+    $asks($number, 'phone', $own);
+    checkPress($w, 'speak', '', ['as' => 'him'])->assertStatus(303);
+    expect($w['client']->refresh()->spoken_to_as)->toBe(['sara khan' => 'him']);
+    $asks($number, 'phone', $rule);
+    checkPress($w, 'speak', '', ['as' => 'her'])->assertStatus(303);
+    expect($w['client']->refresh()->spoken_to_as)->toBe(['sara khan' => 'him', $number => 'her']);
 });
 
 it('keeps the first language when the owner writes the missing one beside it', function () {

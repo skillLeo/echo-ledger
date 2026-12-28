@@ -71,11 +71,11 @@ it('has a row for each person of a company, and none for a product', function ()
     speakAsk(speakFile($user, ['Sara'], 'team', 'Builders'))->assertOk()->assertJsonPath('people', [['name' => 'Sara', 'spoken_to_as' => null]]);
 });
 
-/** The rows that the app is held to as well: when the name of a call is that of a person. */
-function sameNames(): array
+/** A part of the table that the app is held to as well: with whom a call is. */
+function sameNames(string $part = 'rows'): array
 {
-    $rows = json_decode((string) file_get_contents(base_path('../services/madad-record/tests/same_name.json')), true, flags: JSON_THROW_ON_ERROR)['rows'];
-    expect(array_unique(array_column($rows, 'same')))->toHaveCount(2);
+    $rows = json_decode((string) file_get_contents(base_path('../services/madad-record/tests/same_name.json')), true, flags: JSON_THROW_ON_ERROR)[$part];
+    expect($rows)->not->toBeEmpty();
 
     return $rows;
 }
@@ -97,6 +97,30 @@ it('has a form only for the very same name, as the app does', function (): void 
         SpeakTo::say($file, $call, 'her');
         expect(SpeakTo::people($file->refresh()))->toBe([['name' => $person, 'spoken_to_as' => $same ? 'her' : null]], $row);
     }
+});
+
+it('is that of the only person of a file when the call names nobody, as in the app', function (): void {
+    $user = User::factory()->create();
+    [$one, $two] = [speakFile($user, ['Sara'], 'client', 'Harbour Works'), speakFile($user, ['Sara', 'Zeta'], 'client', 'Harbour Works')];
+    $nobody = speakFile($user, [], 'project', 'Harbour Works');
+    foreach ([...sameNames('names_nobody'), ...sameNames('words')] as $call) {
+        expect(SpeakTo::personOf($one, $call, isPicked: true))->toBe('Sara', "[{$call}]")
+            // With more people nobody can tell, and a file that nobody picked says nothing of who it was.
+            ->and(SpeakTo::personOf($two, $call, isPicked: true))->toBe($call, "[{$call}]")
+            ->and(SpeakTo::personOf($nobody, $call, isPicked: true))->toBe($call, "[{$call}]")
+            ->and(SpeakTo::personOf($one, $call, isPicked: false))->toBe($call, "[{$call}]");
+    }
+    foreach ([...sameNames('may_name_somebody'), ...array_column(sameNames(), 'call')] as $call) {
+        expect(SpeakTo::personOf($one, $call, isPicked: true))->toBe($call, "[{$call}]");
+    }
+});
+
+it('keeps what is said of a name that is only digits when something is said of another one', function (): void {
+    $file = speakFile(User::factory()->create(), ['966501234567', 'Sara'], 'client', 'Harbour Works');
+    foreach (['966501234567' => 'her', 'Sara' => 'him'] as $name => $form) {
+        SpeakTo::sayOf($file, (string) $name, $form);
+    }
+    expect(SpeakTo::people($file->refresh()))->toBe([['name' => '966501234567', 'spoken_to_as' => 'her'], ['name' => 'Sara', 'spoken_to_as' => 'him']]);
 });
 
 it('does not take another caller for the one person of a file, and keeps what was said of both', function (): void {

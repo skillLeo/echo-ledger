@@ -475,6 +475,12 @@ final class CheckPage
         return $this->work['them'] ?? $this->people()[0] ?? '';
     }
 
+    /** The one whose form counts on this page. What the owner answered of who it was, stays as it is. */
+    private function spokenTo(): string
+    {
+        return $this->work['them'] ?? SpeakTo::personOf($this->file, $this->them(), $this->call->filed_by === CaptureSession::FILED_BY_USER);
+    }
+
     /** One name, and not that of a file: a firm said nothing in a call. */
     private function isPersonKnown(): bool
     {
@@ -611,7 +617,7 @@ final class CheckPage
         foreach (['label', 'text'] as $part) {
             $isOwn = $line['mine'] || isset($this->work['lines'][$line['id']][$part]);
             $written = array_intersect_key($line[$part], $isOwn ? [$line['written'][$part] ?? '' => 0] : $line[$part]);
-            $right = [SpeakTo::of($this->file, $this->them()), ...self::spoken(array_diff_key($line[$part], $written))];
+            $right = [SpeakTo::of($this->file, $this->spokenTo()), ...self::spoken(array_diff_key($line[$part], $written))];
             if (array_diff(self::spoken($written), array_filter($right)) !== []) {
                 return new CannotCheck('ask_broken', $part);
             }
@@ -632,7 +638,7 @@ final class CheckPage
     /** Whether the owner is to be asked, once for this person, if a page speaks to them as to a woman or as to a man. [press] `speak` answers it. */
     public function asksHowToSpeak(): bool
     {
-        return ! SpeakTo::isAnswered($this->file, $this->them()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
+        return ! SpeakTo::isAnswered($this->file, $this->spokenTo()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
     }
 
     /** @return list<array<string, string>> the two people of the page, by language */
@@ -721,7 +727,7 @@ final class CheckPage
         $turn = Cache::lock('madad-page-words:'.$this->draft['id'], self::WRITING_SECONDS);
         $may = app(PageDrafts::class)->mayMake($this->file, $this->owner) && $turn->get();
         try {
-            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->them()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->spokenTo()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
         } finally {
             $may ? $turn->release() : null;
         }
@@ -746,7 +752,7 @@ final class CheckPage
         if (! $this->isPersonKnown()) {
             throw new CannotCheck('who_is_it');
         }
-        SpeakTo::say($this->file, $this->them(), $as);
+        SpeakTo::say($this->file, $this->spokenTo(), $as);
         $this->again();
     }
 
