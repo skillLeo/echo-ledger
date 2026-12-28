@@ -299,6 +299,12 @@ impl Money {
         self.purse().used
     }
 
+    /// The call has cost something, whichever money paid for it: who forgets that gives the same money a second time.
+    pub(super) fn has_spent(&self) -> bool {
+        let purse = self.purse();
+        purse.used > 0 || purse.translator.as_ref().is_some_and(|own| own.used > 0)
+    }
+
     /// No clip leaves any more, until a ticket brings more.
     pub fn is_used_up(&self) -> bool {
         self.purse().is_used_up()

@@ -599,10 +599,15 @@ impl Used {
         let mut all = self.all(to);
         let (lines, micros) = *all;
         let after = micros.saturating_add(price);
-        if lines >= row.most_asks || after > row.most_cents.saturating_mul(CENT) {
+        if lines >= row.most_asks || row.most_cents == 0 {
             return None;
         }
+        // The money first: when the translator has its own and it is over, that is what our user is told.
         let held = money()?;
+        if after > row.most_cents.saturating_mul(CENT) {
+            held.unused();
+            return None;
+        }
         *all = (lines + 1, after);
         Some(held)
     }

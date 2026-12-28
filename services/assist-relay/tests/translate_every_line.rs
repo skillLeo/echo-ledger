@@ -1196,6 +1196,26 @@ async fn the_app_hears_that_the_first_translator_is_used_up_and_no_line_is_lost(
     assert_eq!((told.len(), world.companies.doubtful()), (2, seen));
 }
 
+/// The server's row gives no more than the ticket does. Its limit and the end of the purse come with the same line, and the app hears of it.
+#[tokio::test]
+async fn a_purse_that_is_too_small_for_one_line_is_told_with_the_first_one() {
+    let world = World::new().await;
+    let mut rows = switches();
+    two(&mut rows);
+    rows["asks"]["every_line"]["most_cents"] = json!(1);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 1, 1, 1)).await;
+    app.say("line.final", finished("them", 1, LINE)).await;
+    app.job("translate", asked_for("them-1", LINE)).await;
+    let (first, second) = (app.next().await, app.next().await);
+    let mut kinds = [first["type"].as_str().unwrap(), second["type"].as_str().unwrap()];
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["result", "translator"]);
+    let result = if first["type"] == "result" { first } else { second };
+    assert_eq!((&result["data"]["by"], &result["data"]["text"]), (&json!(MODEL), &json!(TEXT)));
+    assert_eq!(world.companies.doubtful(), 0);
+}
+
 /// The server alone says who has it, person by person: the relay of every customer translates each line for a ticket with the right, and
 /// for one without it a call beside it is as it always was. Sonnet alone, as long as our privacy page does not name OpenAI: then the
 /// server names no model of theirs, and nothing goes there, however late Sonnet is.

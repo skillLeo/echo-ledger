@@ -289,8 +289,7 @@ impl List {
     fn tidy(&mut self) {
         let now = unix_now();
         self.known.retain(|_, call| {
-            let spent = call.money.used() > 0;
-            let lasts = LEEWAY_SECS + if spent { MONEY_LASTS } else { 0 };
+            let lasts = LEEWAY_SECS + if call.money.has_spent() { MONEY_LASTS } else { 0 };
             call.running.is_some() || call.claims.exp.saturating_add(lasts) >= now
         });
         self.taken.retain(|_, taken| taken.until >= now);
@@ -1128,6 +1127,47 @@ mod tests {
         assert_eq!(money.used(), 500_000);
         let more = money.hold(row, 1);
         assert!(more.is_none(), "the same amount for the same call");
+    }
+
+    /// The same for the money of its translator, also when that is all the call has spent.
+    #[tokio::test(start_paused = true)]
+    async fn a_translator_that_was_away_gets_no_second_amount() {
+        let signer = CallSigner::new("key", &[7; 32]).unwrap();
+        let mut config = RelayConfig::built_in();
+        config.calls.enabled = true;
+        config.calls.keys = vec![signer.public()];
+        let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", Arc::new(Echo));
+        let ticket = |call: &str, n: u64| {
+            let now = unix_now();
+            signer.sign(&json!({
+                "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": call, "dev": "1", "n": n,
+                "jti": format!("t-{n}"), "iat": now, "exp": now + 600, "rights": ["translate", "every_line"], "cents": 150, "translator": {"cents": 60, "ar_ur": 120}
+            }))
+        };
+        let row = Row {
+            language: "ur",
+            engine: "gpt-6-luna",
+            job: Job::Translation,
+        };
+        for (id, spends) in [("c-1", 600_000), ("c-2", 0), ("c-3", 1)] {
+            calls.admit(&ticket(id, 1)).unwrap();
+            drop(calls.list().known[id].money.hold_translation(row, spends, false));
+        }
+        for (id, hours) in [("c-1", 23), ("c-2", 23), ("c-3", 25)] {
+            calls.list().known.get_mut(id).unwrap().claims.exp = unix_now() - hours * 3600;
+        }
+        calls.admit(&ticket("c-4", 1)).unwrap();
+        let mut left: Vec<String> = calls.list().known.keys().cloned().collect();
+        left.sort_unstable();
+        assert_eq!(left, ["c-1", "c-4"], "nothing is kept for ever");
+
+        tokio::time::advance(CONNECT_EVERY).await;
+        let claims = calls.admit(&ticket("c-1", 2)).unwrap();
+        let (_app, far) = tokio::io::duplex(1024);
+        calls.connect(claims, Wire::new(Box::new(far)));
+        let money = calls.list().known["c-1"].money.clone();
+        assert_eq!((money.used_by_translator(), money.used()), (Some(600_000), 0));
+        assert!(money.hold_translation(row, 1, false).is_none(), "the same amount for the same call");
     }
 
     #[test]
