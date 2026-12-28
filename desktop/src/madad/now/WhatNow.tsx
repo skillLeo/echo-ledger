@@ -133,7 +133,7 @@ export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear
         <section className="mdn-box" aria-labelledby={`${id}-prices`}>
           <h3 id={`${id}-prices`}>{w("prices")}</h3>
           <ul>{values.map(({ id: of, values: said, side, about, quote, proof }) => {
-            const at = proof && timeText(proof.start_ms);
+            const at = timeText(proof.start_ms);
             const from = quote?.lang || lang;
             return (
               <li key={of}>
@@ -141,7 +141,7 @@ export function Heard({ lang, digits, name, values, data, isTwice, comes, onHear
                   <span className="mdn-quiet">{about && <Words lang={lang}>{about}</Words>}{quote && <><bdi>{side === "me" ? word("L.you", lang) : name}</bdi>: <q {...langProps(from)}><Words lang={from}>{quote.text}</Words></q></>}</span>
                   <strong><Words lang={lang} whole>{own(said.join(" · "))}</Words></strong>
                 </span>
-                {proof && at && <button type="button" className="mdn-hear" aria-label={w("hear", { time: at })} onClick={() => onHear(proof)}><FrameIcon name="play" /><bdi dir="ltr">{at}</bdi></button>}
+                {at && <button type="button" className="mdn-hear" aria-label={w("hear", { time: at })} onClick={() => onHear(proof)}><FrameIcon name="play" /><bdi dir="ltr">{at}</bdi></button>}
               </li>
             );
           })}</ul>

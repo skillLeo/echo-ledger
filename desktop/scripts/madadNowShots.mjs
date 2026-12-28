@@ -44,6 +44,8 @@ function measure() {
     if (getComputedStyle(el).position === "absolute" || el.closest("svg, .mdf-only-heard, .mdf-tip")) continue;
     if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && getComputedStyle(el).display !== "inline") problems.push(`wider than its place: ${el.className || el.tagName} "${says(el)}"`);
   }
+  const [tile, mark] = [".mdn-way--big[data-best] .mdn-tile", ".mdn-way--big[data-best] .mdn-best"].map((of) => document.querySelector(of)).map((el) => el && getComputedStyle(el).color);
+  if (tile !== mark) problems.push(`the sign on the marked card is ${tile}, not ${mark}`);
   const buttons = [...document.querySelectorAll(":is(.mdn-question, .mdn-heard) button")].map((el) => [el, el.getBoundingClientRect()]).filter(([, b]) => b.width > 0);
   for (const [el, b] of buttons) if (b.width < 24 || b.height < 24) problems.push(`too small: "${says(el)}" ${Math.round(b.width)} x ${Math.round(b.height)}`);
   for (const [one, a] of buttons) for (const [two, b] of buttons) if (one !== two && !one.contains(two) && !two.contains(one) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) problems.push(`"${says(one)}" lies on "${says(two)}"`);

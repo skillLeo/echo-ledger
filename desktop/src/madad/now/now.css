@@ -17,7 +17,7 @@
 .mdn .mdn-way { display: flex; border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-call-raised); }
 .mdn .mdn-way:not([aria-disabled]):hover { border-color: var(--el-role-accent-default); }
 .mdn .mdn-way[aria-disabled], .mdn .mdn-way[aria-busy] { cursor: default; }
-.mdn .mdn-way[aria-disabled] :is(strong, .mdn-tile) { color: var(--el-role-text-secondary); }
+.mdn .mdn-way[aria-disabled] strong, .mdn .mdn-way[aria-disabled]:not([data-best]) .mdn-tile { color: var(--el-role-text-secondary); }
 .mdn .mdn-way--big { flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-20); border-width: var(--el-border-strong); }
 .mdn .mdn-way--big[data-best] { border-color: var(--el-role-accent-default); background: color-mix(in srgb, var(--el-role-accent-default) 16%, var(--el-role-bg-call-raised)); }
 .mdn .mdn-way--small { align-items: center; gap: var(--el-space-12); min-block-size: var(--el-space-64); padding: var(--el-space-8) var(--el-space-16); }

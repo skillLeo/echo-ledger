@@ -20,8 +20,8 @@ export interface HeardAt {
   quote?: { text: string; lang: string };
   /** A price of the deal. */
   isPrice?: true;
-  /** Where it can be heard; left out when it was not said in this call. */
-  proof?: Extract<Proof, { kind: "this_call" }>;
+  /** Where it can be heard, always in this call. */
+  proof: Extract<Proof, { kind: "this_call" }>;
 }
 
 const PRICE = new Set<Fact["kind"]>(["amount", "percent"]);
@@ -46,12 +46,17 @@ const textOf = (fact: Fact, lang: WindowLang) => {
   return value && fact.soft ? say("about.value", lang, { value }) : value;
 };
 
+/** Nothing in the sentence is open any more. An unsure "not" or name beside a clear price turns round what the sentence says, and here it would
+ *  stand without its red line. */
+const isAllClear = ({ facts }: FinishedLine) => facts.every((fact) => fact.state === "clear" && !fact.two_meanings?.length);
+
 /** The newest lines with a value, in the order they were said. The same value stands there once, where it was said last. */
 export function heardIn(lines: readonly FinishedLine[], lang: WindowLang): HeardAt[] {
   const seen = new Set<string>();
   const out: HeardAt[] = [];
   for (let n = lines.length - 1; n >= 0 && out.length < SHOWN; n--) {
     const line = lines[n];
+    if (!isAllClear(line)) continue;
     const values = [...new Set(line.facts.flatMap((fact) => textOf(fact, lang) ?? []))].filter((text) => !seen.has(text));
     if (!values.length) continue;
     values.forEach((text) => seen.add(text));
@@ -62,18 +67,19 @@ export function heardIn(lines: readonly FinishedLine[], lang: WindowLang): Heard
   return out;
 }
 
-/** The points of the deal by their names, when the call has any: what both sides said yes to, and what one of them said. */
+/** The points of the deal by their names, as far as they were said in this call: what one side says now, then what both had said yes to. A deal
+ *  of an earlier call stands in the file of the person; here it would look like heard today. */
 export function pointsIn(call: CallView, lang: WindowLang, name?: string): HeardAt[] {
   const { agreed, state } = call;
   // The deal of one person is never on the page of another.
   if (!agreed || agreed.state === "none" || (agreed.file_id !== undefined && agreed.file_id !== state?.file_id)) return [];
   return agreed.items.flatMap((item) => {
     const { topic, parts } = pointOf(item, lang, name);
-    return [item.deal, item.offer].filter((one) => one !== undefined).flatMap((given, n): HeardAt[] => {
-      const part = parts[n];
-      if (!part?.value) return [];
-      const proof = given.proof.find((one) => one.kind === "this_call");
-      return [{ id: `${item.id} ${n}`, values: [part.value], side: proof?.said_by ?? "both", about: `${topic} · ${part.state}`, proof, ...(given.value.kind === "amount" && { isPrice: true as const }) }];
+    // With both, the deal is the first part and the offer the last one.
+    return ([["offer", item.offer, parts[parts.length - 1]], ["deal", item.deal, parts[0]]] as const).flatMap(([is, given, part]): HeardAt[] => {
+      const proof = given?.proof.find((one) => one.kind === "this_call");
+      if (!given || !proof || !part?.value) return [];
+      return [{ id: `${item.id} ${is}`, values: [part.value], side: proof.said_by, about: `${topic} · ${part.state}`, proof, ...(given.value.kind === "amount" && { isPrice: true as const }) }];
     });
   });
 }
@@ -82,7 +88,7 @@ export function pointsIn(call: CallView, lang: WindowLang, name?: string): Heard
 export function priceIn(call: CallView, lines: readonly FinishedLine[], lang: WindowLang): string | undefined {
   const deal = pointsIn(call, lang).find(({ isPrice }) => isPrice);
   if (deal) return deal.values[0];
-  for (let n = lines.length - 1; n >= 0; n--) for (const fact of lines[n].facts) if (fact.kind === "amount") { const text = textOf(fact, lang); if (text) return text; }
+  for (const line of [...lines].reverse()) if (isAllClear(line)) for (const fact of line.facts) if (fact.kind === "amount") { const text = textOf(fact, lang); if (text) return text; }
   return undefined;
 }
 
