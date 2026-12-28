@@ -44,6 +44,9 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    /// The system says nothing.
+    pub const UNSAID: Self = Self { microphone: Access::Unknown, system_audio: Access::Unknown, screen: Access::Unknown };
+
     pub fn of(&self, kind: Kind) -> Access {
         match kind {
             Kind::Microphone => self.microphone,
@@ -71,7 +74,7 @@ pub fn read() -> Permissions {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        Permissions { microphone: Access::Unknown, system_audio: Access::Unknown, screen: Access::Unknown }
+        Permissions::UNSAID
     }
 }
 
@@ -380,7 +383,20 @@ pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being r
 /// What a running recording is missing (pure): what the system says ([`missing_during`]) and, for a call whose other
 /// side is not being recorded, that line in place of any other about system audio.
 pub fn missing_with(mode: RecordingMode, permissions: &Permissions, warning: Option<(OtherSide, &str)>) -> Vec<Missing> {
-    let mut out = missing_during(mode, permissions);
+    and_found(mode, missing_during(mode, permissions), warning)
+}
+
+/// [`missing_with`] when the system may not have said in time what it allows (`said`): of that stays what was `known`, and what the
+/// recording finds itself is as new as ever.
+pub fn missing_in(mode: RecordingMode, said: Option<&Permissions>, known: &[Missing], warning: Option<(OtherSide, &str)>) -> Vec<Missing> {
+    match said {
+        Some(permissions) => missing_with(mode, permissions, warning),
+        None => and_found(mode, known.iter().filter(|m| m.other_side.is_none()).cloned().collect(), warning),
+    }
+}
+
+/// `out` with what the recording found about its other side.
+fn and_found(mode: RecordingMode, mut out: Vec<Missing>, warning: Option<(OtherSide, &str)>) -> Vec<Missing> {
     let Some((found, sentence)) = warning.filter(|_| mode == RecordingMode::Call) else { return out };
     let no_microphone = out.iter().any(|m| m.kind == Kind::Microphone);
     // Both sides off already says nothing is recorded. An other side that was only silent so far is recorded.
@@ -546,6 +562,26 @@ mod tests {
         assert_eq!(said(&no_microphone, OtherSide::NoSound, SYSTEM_NO_SOUND), [microphone]);
         // With the microphone it is as before.
         assert_eq!(said(&ON, OtherSide::NotYet, SYSTEM_NOT_YET), [(Kind::SystemAudio, SYSTEM_NOT_YET.to_owned(), Some(OtherSide::NotYet))]);
+    }
+
+    #[test]
+    fn what_a_recording_misses_is_up_to_date_also_when_the_system_does_not_say_what_it_allows() {
+        let call = |known: &[Missing], warning| missing_in(RecordingMode::Call, None, known, warning);
+        let not_yet = Some((OtherSide::NotYet, SYSTEM_NOT_YET));
+        // It started without an answer, so nothing was known. Its other side is not there: that is said, and not once it is.
+        let found = call(&[], not_yet);
+        assert_eq!(found, missing_with(RecordingMode::Call, &ON, not_yet));
+        assert_eq!(call(&found, not_yet), found);
+        assert_eq!(call(&found, Some((OtherSide::Permission, SYSTEM_NOT_RECORDED))), missing_with(RecordingMode::Call, &ON, Some((OtherSide::Permission, SYSTEM_NOT_RECORDED))));
+        assert_eq!(call(&found, None), []);
+        // What the system said before it fell silent stays.
+        let no_microphone = Permissions { microphone: Access::Denied, ..ON };
+        let known = missing_during(RecordingMode::Call, &no_microphone);
+        assert_eq!(call(&known, None), known);
+        assert_eq!(call(&known, not_yet), missing_with(RecordingMode::Call, &no_microphone, not_yet));
+        assert_eq!(call(&call(&known, not_yet), None), known);
+        // With an answer, that alone counts.
+        assert_eq!(missing_in(RecordingMode::Call, Some(&ON), &known, None), []);
     }
 
     #[test]

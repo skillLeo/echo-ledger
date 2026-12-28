@@ -155,6 +155,8 @@ impl From<bool> for Kind {
 #[derive(Default)]
 pub struct Openings {
     listed: Mutex<Listed>,
+    /// Whoever asks what is allowed has this ([`Openings::allowed`]).
+    asks: Mutex<()>,
     #[cfg(test)]
     clock: Option<Clock>,
 }
@@ -172,6 +174,7 @@ struct Listed {
 
 pub static OPENINGS: Openings = Openings {
     listed: Mutex::new(Listed { count: 0, now: Vec::new() }),
+    asks: Mutex::new(()),
     #[cfg(test)]
     clock: None,
 };
@@ -200,7 +203,7 @@ impl Openings {
     /// With a clock of the tests.
     #[cfg(test)]
     pub fn by(clock: impl Fn(&[Kind]) -> Instant + Send + Sync + 'static) -> &'static Self {
-        Box::leak(Box::new(Self { listed: Mutex::default(), clock: Some(Arc::new(clock)) }))
+        Box::leak(Box::new(Self { clock: Some(Arc::new(clock)), ..Self::default() }))
     }
 
     /// Whether nothing at all is under way.
@@ -270,9 +273,19 @@ impl<T: Send + 'static> Question<T> {
     }
 }
 
-/// What this app is allowed to do, asked by `ask` before a start: none when the computer does not say it in time.
+/// What this app is allowed to do, asked by `ask`: none when the computer does not say it in time. Before a start, for the words after
+/// a stop, and again and again while a recording runs.
 pub fn allowed<T: Send + 'static>(ask: impl Fn() -> T + Send + Sync + 'static) -> Option<T> {
-    Question::new(Kind::Allowed, ask, &OPENINGS, OPENS_WITHIN).answer(&|| true)
+    OPENINGS.allowed(ask, OPENS_WITHIN)
+}
+
+impl Openings {
+    /// One after the other: who comes while somebody else asks waits for that one, and when that one hangs he asks nothing more and
+    /// has no answer either. So never more than one thread of these waits for a computer that says nothing.
+    fn allowed<T: Send + 'static>(&'static self, ask: impl Fn() -> T + Send + Sync + 'static, within: Duration) -> Option<T> {
+        let _one = self.asks.lock().unwrap_or_else(|p| p.into_inner());
+        Question::new(Kind::Allowed, ask, self, within).answer(&|| true)
+    }
 }
 
 /// What one opening is to open.
@@ -510,11 +523,17 @@ impl WayIn {
     }
 }
 
-/// Waits for `threads` up to `within`. One that hangs is left behind: it ends by itself when its device comes back.
+/// Waits for `threads` up to `within`, for all of them together. One that hangs is left behind: it ends by itself when its device
+/// comes back.
 pub fn ends_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Duration) {
-    let until = Instant::now() + within;
+    end_within(threads, within, Instant::now);
+}
+
+/// [`ends_within`] by this clock.
+fn end_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Duration, now: impl Fn() -> Instant) {
+    let until = now() + within;
     for thread in threads {
-        while !thread.is_finished() && Instant::now() < until {
+        while !thread.is_finished() && now() < until {
             std::thread::sleep(Duration::from_millis(2));
         }
         if thread.is_finished() {
@@ -1168,5 +1187,61 @@ pub mod tests {
         ends_within([hangs, ended], SHORT * 10);
         assert!(since.elapsed() >= SHORT * 9 && since.elapsed() < AT_LAST);
         drop(go);
+    }
+
+    #[test]
+    fn a_stop_waits_a_second_and_a_half_for_devices_that_hang_and_not_longer() {
+        // By a clock that goes on by 10 ms with each look at it: the computer that runs this may be as slow as it likes.
+        for hanging in [1, 3] {
+            let (go, waits) = (Arc::new(AtomicBool::new(false)), std::cell::Cell::new(0));
+            let threads: Vec<_> = (0..hanging).map(|_| go.clone()).map(|go| std::thread::spawn(move || while !go.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(2)) })).collect();
+            let begun = Instant::now();
+            let clock = || {
+                waits.set(waits.get() + 1);
+                begun + Duration::from_millis(10) * waits.get()
+            };
+            end_within(threads, CLOSES_WITHIN, clock);
+            // The first look says until when, the last ones that it is over.
+            assert!((150..=150 + hanging).contains(&(waits.get() - 1)), "{hanging} that hang: {} looks", waits.get());
+            go.store(true, Ordering::SeqCst);
+        }
+        assert_eq!(CLOSES_WITHIN, Duration::from_millis(1_500), "the person pressed Stop and waits");
+        // That is all that a stop waits for, on both systems.
+        let stop = |code: &'static str, of: &str| {
+            let from = &code[code.find(of).unwrap_or_else(|| panic!("{of}"))..];
+            let from = &from[from.find("    fn stop(&mut self) {\n").unwrap()..];
+            from[..from.find("\n    }\n").unwrap()].lines().skip(1).map(str::trim).filter(|line| !line.starts_with("//")).collect::<Vec<_>>()
+        };
+        assert_eq!(stop(include_str!("platform/macos.rs"), "impl CaptureBackend for MacBackend {"), ["self.stop.store(true, Ordering::SeqCst);", "ends_within(self.watcher.take(), CLOSES_WITHIN);"]);
+        assert_eq!(stop(include_str!("platform/windows.rs"), "impl CaptureBackend for "), ["self.stop.store(true, Ordering::SeqCst);", "ends_within(self.threads.drain(..), CLOSES_WITHIN);", "self.way.close();"]);
+    }
+
+    #[test]
+    fn looks_at_what_is_allowed_never_pile_up_behind_one_that_hangs() {
+        let (openings, go, asked) = (list(), Arc::new(AtomicBool::new(false)), closed());
+        let look = |within| {
+            let go = go.clone();
+            openings.allowed(move || {
+                asked.fetch_add(1, Ordering::SeqCst);
+                while !go.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                7
+            }, within)
+        };
+        // The look of every three seconds, the one after a change of the other side, a start and the words after a stop, all at once.
+        std::thread::scope(|all| {
+            for _ in 0..5 {
+                all.spawn(|| assert_eq!(look(WITHIN), None));
+            }
+        });
+        for _ in 0..20 {
+            assert_eq!(look(WITHIN), None);
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "one waits, and nobody behind it");
+        // The computer answers again: the next look has the answer of that moment.
+        go.store(true, Ordering::SeqCst);
+        assert!(soon(|| openings.are_over()));
+        assert_eq!((look(AT_LAST), asked.load(Ordering::SeqCst)), (Some(7), 2));
     }
 }

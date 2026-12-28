@@ -801,14 +801,13 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
 
 /// What the call recording that runs is missing right now, also before the first look of its check ([`check_system_side`]).
 fn missing_now(state: &crate::AppState) -> Vec<crate::permissions::Missing> {
+    let said = state.permissions_in_time();
     let mut watch = crate::audio::health::SystemWatch::default();
     if let Some(side) = state.capture.system_side() {
         watch.look(&side);
     }
-    match state.permissions_in_time() {
-        Some(now) => crate::permissions::missing_with(RecordingMode::Call, &now, watch.warning()),
-        None => state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone(),
-    }
+    let known = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
+    crate::permissions::missing_in(RecordingMode::Call, said.as_ref(), &known, watch.warning())
 }
 
 /// The watchdog's start (Phase 1C, A5): a detected meeting that was not recording after 5 s.
@@ -1084,22 +1083,31 @@ pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool 
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
 fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: crate::audio::Joined, client_ref: &str) {
-    let state = app.state::<crate::AppState>();
-    let whole_system = crate::audio::platform::system_audio_note().is_some();
-    // A side that was not there from the beginning is said first: why it is missing is known then.
-    let said = crate::call_guard::joined_late(joined, heard.0)
-        .or_else(|| crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system).map(|said| said.in_words()));
-    let Some(said) = said else {
-        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
-        if crate::call_guard::both_sides_heard(duration_ms, heard) {
-            let _ = app.emit("capture:both_sides", client_ref);
-        }
-        return;
-    };
     // In the window's language, on the page and in the notification; tied to its recording.
-    let words = said.for_recording(client_ref);
-    let _ = app.emit("capture:one_sided", &words);
-    crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
+    let say = |app: &AppHandle, said: crate::call_guard::OneSidedWords, client_ref: &str| {
+        let words = said.for_recording(client_ref);
+        let _ = app.emit("capture:one_sided", &words);
+        crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
+    };
+    // A side that was not there from the beginning is said first: why it is missing is known then.
+    if let Some(said) = crate::call_guard::joined_late(joined, heard.0) {
+        say(app, said, client_ref);
+    } else if crate::call_guard::both_sides_heard(duration_ms, heard) {
+        // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.
+        let _ = app.emit("capture:both_sides", client_ref);
+    } else if crate::call_guard::is_one_sided(duration_ms, heard) {
+        // What the computer allows is asked for these words only, and beside the stop: the recording is filed and sent whether it
+        // answers or not.
+        let (app, client_ref) = (app.clone(), client_ref.to_owned());
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<crate::AppState>();
+            let allows = state.permissions_in_time().unwrap_or_else(|| state.permission_memory_now().overlay(crate::permissions::Permissions::UNSAID));
+            let whole_system = crate::audio::platform::system_audio_note().is_some();
+            if let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &allows, whole_system) {
+                say(&app, said.in_words(), &client_ref);
+            }
+        });
+    }
 }
 
 /// Stops the recording; "After a call" decides what comes next (the Saved toast, or the chip). Auto mode never stops a
@@ -2914,20 +2922,25 @@ const READ_PERMISSIONS_EVERY: u32 = 3;
 fn read_recording_permissions(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<crate::AppState>();
-        let Some(info) = state.capture.info() else { return };
-        let permissions = state.permissions_now();
-        let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
-        let next = crate::permissions::missing_with(info.mode, &permissions, warning);
-        // The same recording: a very short one may have ended while the system was asked.
-        if state.capture.info().is_some_and(|i| i.client_ref == info.client_ref) {
-            let mut missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
-            if *missing != next {
-                eprintln!("[echoledger] capture: what this recording may use changed; {} kind(s) missing now", next.len());
-                *missing = next;
-            }
+        if let Some(kinds) = look_at_missing(&app.state::<crate::AppState>()) {
+            eprintln!("[echoledger] capture: what this recording may use changed; {kinds} kind(s) missing now");
         }
     });
+}
+
+/// Brings up to date what the running recording is missing, also when the system does not say in time what it allows. How many
+/// kinds, when that changed.
+fn look_at_missing(state: &crate::AppState) -> Option<usize> {
+    let info = state.capture.info()?;
+    let said = state.permissions_in_time();
+    // The same recording: a very short one may have ended while the system was asked.
+    state.capture.info().filter(|now| now.client_ref == info.client_ref)?;
+    let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
+    let mut missing = state.recording_missing.lock().unwrap_or_else(|p| p.into_inner());
+    let next = crate::permissions::missing_in(info.mode, said.as_ref(), &missing, warning);
+    let kinds = (*missing != next).then_some(next.len());
+    *missing = next;
+    kinds
 }
 
 /// Whether the running call recording records the other side (a Mac: macOS lets a copy of EchoLedger it no longer
@@ -2990,10 +3003,7 @@ fn system_side_changed(app: &AppHandle, verdict: crate::audio::health::SystemVer
         }
     }
     drop(watch);
-    let Some(info) = state.capture.info() else { return };
-    let permissions = state.permissions_now();
-    let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();
-    *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = crate::permissions::missing_with(info.mode, &permissions, warning);
+    look_at_missing(&state);
     emit_status(app);
 }
 
