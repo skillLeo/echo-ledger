@@ -143,7 +143,7 @@ impl Money {
     ///
     /// Its cents are what the person has left without what the server had booked by then. So that much of this call is paid
     /// already, and they are for the rest. What the relay is not sure of counts as not booked: that is never too much.
-    pub(super) fn ticket(&self, cents: Option<u64>, at: i64) {
+    pub(crate) fn ticket(&self, cents: Option<u64>, at: i64) {
         let given = cents.unwrap_or(0).saturating_mul(CENT);
         let mut purse = self.purse();
         let sure = |(booked, _): &&(i64, u64)| *booked < at.saturating_sub(LEEWAY_SECS);
