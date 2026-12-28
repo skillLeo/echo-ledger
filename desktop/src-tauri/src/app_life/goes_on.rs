@@ -185,10 +185,12 @@ fn never(state: &crate::AppState, was: &Was) -> bool {
     stopped || state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in
 }
 
-/// `was`, paused also when Pause was pressed after [`follow`] could see it: the files were being finished already.
-fn paused_too(state: &crate::AppState, was: Was) -> Was {
+/// What becomes of `was` as things are now. Pause counts also when it was pressed after [`follow`] could see it: the files were
+/// being finished already.
+fn decide(state: &crate::AppState, was: &Was, call_goes_on: bool) -> Next {
     let paused = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).paused_by_hand(&was.recording);
-    Was { paused: was.paused || paused, ..was }
+    let another = state.recording_sign_ins.begun() != was.begun;
+    next(&Was { paused: was.paused || paused, ..was.clone() }, was.at.elapsed(), never(state, was), another, call_goes_on)
 }
 
 /// Pure. `ago`: since it was stopped. `never`: [`never`]. `another`: another recording began since and is over, so whoever
@@ -225,10 +227,7 @@ async fn go_on(app: &AppHandle) {
         None => false,
     };
     // Asked after that wait: meanwhile something may have begun.
-    let never = never(&state, &was);
-    let was = paused_too(&state, was);
-    let another = state.recording_sign_ins.begun() != was.begun;
-    let next = next(&was, was.at.elapsed(), never, another, call_goes_on);
+    let next = decide(&state, &was, call_goes_on);
     eprintln!("[echoledger] the log-out was called off: {next:?} after recording {}", was.recording);
     match next {
         Next::Nothing => {}
@@ -411,8 +410,9 @@ mod tests {
         use crate::pending::Press;
         let app = press_tests::app();
         let state = &app.state;
-        let begins = || Was { recording: app.begins(), sign_in: state.sign_in_number(), ..by_hand() };
-        let again = |was: &Was| next(&paused_too(state, was.clone()), SOON, never(state, was), false, false);
+        let begins = || Was { recording: app.begins(), sign_in: state.sign_in_number(), begun: state.recording_sign_ins.begun(), ..by_hand() };
+        // As `go_on` asks it.
+        let again = |was: &Was| decide(state, was, false);
 
         let was = begins();
         let files = app.quit_lets_go();
@@ -444,9 +444,15 @@ mod tests {
             assert!(matches!(press(state, Press::Stop, None), Pressed::Runs(_)));
             let files = app.quit_lets_go();
             app.decided(files);
-            let next = super::next(&paused_too(state, was.clone()), SOON, never(state, &was), true, false);
-            assert_eq!(next, then, "{pressed:?}, and another one since");
+            assert_eq!(again(&was), then, "{pressed:?}, and another one since");
         }
+        // Nobody pressed anything for the first one, but another one was stopped since.
+        let was = begins();
+        app.decided(app.quit_lets_go());
+        begins();
+        press(state, Press::Stop, None);
+        app.decided(app.quit_lets_go());
+        assert_eq!(again(&was), Next::Say, "whoever stopped the next one wants none by itself");
         // The end of its call presses nothing and stops it all the same.
         let was = begins();
         let files = app.quit_lets_go();
@@ -626,7 +632,7 @@ mod tests {
         };
         // After the keeping, ready for the next quit first; what Stop does besides only while nothing else records, whose own it
         // would be.
-        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let never = never(&state, &was);", "match next {"]);
+        in_order(body("async fn go_on("), &["wait_for(|asked| *asked == 0)", "super::quit_save().again();", ".take() else { return };", "if !state.capture.is_recording() {", "end_with_recording(app);", "clear_captions(app);", "emit_status(app);", "emit_recording_state(app);", "still_there(app, call).await", "let next = decide(&state, &was, call_goes_on);", "match next {"]);
         // Every refusal of a start holds here too: signed out, storage full, permissions, read only, everybody's yes.
         in_order(body("async fn start("), &["follow_again(app, call);", "= Some((was.clone(), None));", "start_call_recording_with(app, &was.source, was.by_itself, was.captions)", "start_microphone_or_sound(app, was.mode, &was.source)?;", "began(app, &now.client_ref, None);", "start_captions(app).await", "start_log::by(StartedBy::CalledOff, work)", "Err(AppError::WaitsForYes)", "started?;"]);
         // What was chosen is there before anything can hear, show or help the new one, with a yes and without.
@@ -646,13 +652,13 @@ mod tests {
         let actions = include_str!("../actions.rs");
         in_order(&actions[actions.find("async fn end_capture_with(").unwrap()..], &["if state.stream.end(app) {", "wait_closed(", "begin_stop()", "state.capture.stop()"]);
         assert!(body("fn look(").contains("if choice == Some(CallChoice::Delete) {\n        return None;"));
-        in_order(body("async fn go_on("), &["still_there(app, call).await", "let never = never(&state, &was);", "next(&was, was.at.elapsed(), never,", "Next::Start => match start(app, &was).await"]);
+        in_order(body("async fn go_on("), &["still_there(app, call).await", "let next = decide(&state, &was, call_goes_on);", "Next::Start => match start(app, &was).await"]);
         assert!(body("fn never(").contains("stopped || state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in"));
         // Read while it surely runs: after the stop its choice is taken, and nothing is paused any more.
         in_order(body("pub async fn follow("), &["state.capture.info()", "state.capture.is_paused(), crate::actions::call_choice_of(", "picked_language(", "if state.capture.info().is_none_or(", "return;", "was.changed(paused, choice, language);", "sleep(FOLLOW_POLL)"]);
         // Everybody who stops a recording says so there, right after the last words, and the person's own Stop waits for none.
         assert_eq!(actions.split("\n#[cfg(test)]\nmod ").next().unwrap().matches(".begin_stop();").count(), 2, "a note for a call, and every other stop");
-        assert!(body("async fn go_on(").contains("recording_sign_ins.begun() != was.begun;"));
+        in_order(body("fn decide("), &["paused_by_hand(&was.recording)", "recording_sign_ins.begun() != was.begun;", "was.at.elapsed(), never(state, was), another, call_goes_on)"]);
         assert!(!code.contains("capture.start("));
         // The recording is known before it is stopped, and one that is half gone is not looked at again.
         in_order(body("impl Asked {"), &["look(app)", "was.take_if(|was| was.begun != begun);", "was.recording != now.recording", "*was = Some(now);"]);
