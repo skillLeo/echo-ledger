@@ -112,25 +112,40 @@ fn of_more_people_the_one_whose_name_the_call_has() {
     }
 }
 
-/// The only person of a file is not everybody who calls. The name that the call has for the other side must have a word of theirs;
-/// without a name it is the one whom our user picked.
+/// The only person of a file is not everybody who calls. The name that the call has for the other side must be theirs, and a family, a title
+/// or a company in common is not that. Without a name it is the one whom our user picked, and the title of a meeting is no name.
 #[test]
 fn another_caller_does_not_get_the_form_of_the_only_person_of_the_file() {
     let rows = [
-        (Value::Null, "Sara", true),
-        (json!("Sara"), "Sara", true),
-        (json!("sara khan (work)"), "Sara", true),
-        (json!("James"), "James · Harbor Foods", true),
-        (json!("Omar Aziz"), "Sara", false),
-        (json!("Saranya"), "Sara", false),
-        (json!("O. S."), "Sara S.", false),
+        ("WhatsApp", Value::Null, "Sara", true),
+        ("WhatsApp", json!("Sara"), "Sara", true),
+        ("WhatsApp", json!("sara khan (work)"), "Sara", true),
+        ("WhatsApp", json!("Sara"), "Dr. Sara Khan", true),
+        ("WhatsApp", json!("Dr. Sara Khan"), "Sara Khan", true),
+        ("WhatsApp", json!("Khan, Sara"), "Sara Khan", true),
+        ("WhatsApp", json!("James"), "James · Harbor Foods", true),
+        ("WhatsApp", json!("سارة"), "سارة خان", true),
+        ("WhatsApp", json!("Omar Aziz"), "Sara", false),
+        ("WhatsApp", json!("Saranya"), "Sara", false),
+        ("WhatsApp", json!("O. S."), "Sara S.", false),
+        ("WhatsApp", json!("Omar Khan"), "Sara Khan", false),
+        ("WhatsApp", json!("Khan"), "Sara Khan", false),
+        ("WhatsApp", json!("Dr. Omar Aziz"), "Dr. Sara Khan", false),
+        ("WhatsApp", json!("Dr."), "Dr. Sara", false),
+        ("WhatsApp", json!("Omar Al Hassan"), "Sara Al Maktoum", false),
+        ("WhatsApp", json!("Muhammad Omar"), "Muhammad Ali", false),
+        ("WhatsApp", json!("Omar · Harbor Foods"), "James · Harbor Foods", false),
+        ("WhatsApp", json!("Harbor Foods"), "James · Harbor Foods", false),
+        ("Microsoft Teams", json!("Weekly sync"), "Sara", false),
+        ("Google Meet", json!("Weekly sync"), "Sara", true),
+        ("Zoom", json!("Weekly sync"), "Sara", true),
     ];
-    for (name, person, is_theirs) in rows {
+    for (app, name, person, is_theirs) in rows {
         let mut call = call("ar", "en");
-        call.put(0, "call", json!({"sides": {"me": {"lang": "ar"}, "them": {"lang": "en", "name": name}}}));
+        call.put(0, "call", json!({"app": app, "sides": {"me": {"lang": "ar"}, "them": {"lang": "en", "name": name}}}));
         call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&[(person, Some("her"))])}));
         let wanted = if is_theirs { json!("her") } else { Value::Null };
-        assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{name}, {person}");
+        assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{app}: {name}, {person}");
     }
 }
 

@@ -86,7 +86,7 @@ final class SpeakTo
 
     /**
      * The one person of a file without contacts may be known by the name that a call had for them ("James" for "James · Harbor Foods").
-     * When calls had more names than one, theirs is the one that stands in the file's own.
+     * Theirs is the one that stands in the file's own; another caller is somebody else, also when nobody else ever called.
      */
     private static function called(Client $file, string $name): string
     {
@@ -97,11 +97,7 @@ final class SpeakTo
         $words = static fn (string $of): array => preg_split('/[^\p{L}\p{N}]+/u', self::key($of), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $theirs = array_values(array_filter($known, static fn (string $one): bool => $words($one) !== [] && array_diff($words($one), $words($file->name)) === []));
 
-        return match (true) {
-            count($known) === 1 => $known[0],
-            count($theirs) === 1 => $theirs[0],
-            default => $name,
-        };
+        return count($theirs) === 1 ? $theirs[0] : $name;
     }
 
     public static function isAnswered(Client $file, string $person): bool

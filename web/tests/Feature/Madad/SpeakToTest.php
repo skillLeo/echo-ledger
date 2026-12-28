@@ -85,6 +85,14 @@ it('knows the one person of a file by the name that a call had for them', functi
     expect($file->refresh()->spoken_to_as)->toBe(['james' => 'both', 'omar' => 'him']);
 });
 
+it('does not take another caller for the one person of a file', function (): void {
+    $file = speakFile(User::factory()->create());
+    SpeakTo::say($file, 'Omar', 'him');
+    speakAsk($file)->assertJsonPath('people', [['name' => 'James · Harbor Foods', 'spoken_to_as' => null]]);
+    speakAsk($file, ['name' => 'James · Harbor Foods', 'spoken_to_as' => 'her'])->assertOk()->assertJsonPath('people.0.spoken_to_as', 'her');
+    expect($file->refresh()->spoken_to_as)->toBe(['omar' => 'him', 'james · harbor foods' => 'her']);
+});
+
 it('keeps what our user says of the file itself beside the names of two calls that are not in it', function (): void {
     $file = speakFile(User::factory()->create());
     SpeakTo::say($file, 'Omar', 'him');

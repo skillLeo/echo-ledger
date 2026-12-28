@@ -175,14 +175,24 @@ pub struct Pending {
     pub until: u64,
 }
 
-/// Whether two names have a word in common. One letter is none.
-fn shares_a_word(one: &str, other: &str) -> bool {
+/// The apps in which a call has the title of the meeting where others have the name of a person.
+const NAMES_A_MEETING: [&str; 2] = ["Google Meet", "Zoom"];
+/// They stand before many names, and say nobody's.
+const TITLES: [&str; 20] = [
+    "dr", "mr", "mrs", "ms", "miss", "prof", "engr", "eng", "sir", "madam", "ڈاکٹر", "جناب", "محترمہ", "انجینئر", "دكتور", "دكتورة", "الدكتور", "الدكتورة", "السيد", "السيدة",
+];
+
+/// Whether a call that has this name is with that person. Of the shorter one of the two every word stands in the other, and the first word
+/// of the person is among them: a family, a title or a company in common is not the same person.
+fn is_name_of(person: &str, name: &str) -> bool {
     let words = |name: &str| -> Vec<String> {
         let name = name.to_lowercase();
-        name.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().nth(1).is_some()).map(str::to_string).collect()
+        let words = name.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().nth(1).is_some() && !TITLES.contains(word));
+        words.map(str::to_string).collect()
     };
-    let known = words(one);
-    words(other).iter().any(|word| known.contains(word))
+    let (person, name) = (words(person), words(name));
+    let (short, long) = if person.len() < name.len() { (&person, &name) } else { (&name, &person) };
+    person.first().is_some_and(|first| name.contains(first)) && short.iter().all(|word| long.contains(word))
 }
 
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
@@ -699,16 +709,22 @@ impl Keeper {
     }
 
     /// Nobody of another file, and of more people only the one whose name the call has. The only one of a file is not everybody who calls:
-    /// when the call has a name, a word of it has to be theirs.
+    /// when the call has the name of a person, it has to be theirs.
     fn them_spoken_to(&self) -> Option<SpokenAs> {
         let said = &self.spoken_to;
         let same = |one: &str, other: &str| one.trim().to_lowercase() == other.trim().to_lowercase();
         let person = match said.people.as_slice() {
             _ if said.file_id.is_none() || said.file_id != self.state.file_id => None,
-            [only] => Some(only).filter(|only| self.state.sides.them.name.as_ref().is_none_or(|name| shares_a_word(&only.name, name))),
+            [only] => Some(only).filter(|only| self.name_of_them().is_none_or(|name| is_name_of(&only.name, name))),
             people => self.state.sides.them.name.as_ref().and_then(|name| people.iter().find(|person| same(&person.name, name))),
         };
         person.and_then(|person| person.spoken_to_as)
+    }
+
+    /// The name that the call has for the other side, where it is one of a person and not of a meeting.
+    fn name_of_them(&self) -> Option<&str> {
+        let is_meeting = self.state.app.as_deref().is_some_and(|app| NAMES_A_MEETING.contains(&app));
+        self.state.sides.them.name.as_deref().filter(|_| !is_meeting)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
