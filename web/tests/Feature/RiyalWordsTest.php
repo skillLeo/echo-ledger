@@ -40,7 +40,7 @@ uses(InteractsWithDeviceApi::class, AdminTestHelpers::class);
  * @param  array<string, mixed>  $project
  * @param  array<string, mixed>  $recording
  */
-function heardCall(array|string $lines, array $project = [], string $language = 'en', TranscriptKind $kind = TranscriptKind::Final, ?string $title = null, array $recording = []): Transcript
+function finishedRiyalCall(array|string $lines, array $project = [], string $language = 'en', TranscriptKind $kind = TranscriptKind::Final, ?string $title = null, array $recording = []): Transcript
 {
     $client = $project === [] ? null : Client::factory()->create(['name' => 'Farah Khan', ...array_diff_key($project, ['words' => 1])]);
     foreach ($project['words'] ?? [] as $word) {
@@ -58,13 +58,13 @@ function heardCall(array|string $lines, array $project = [], string $language = 
 }
 
 /** What stands in the first line of the call afterwards. */
-function firstLine(Transcript $transcript): string
+function firstRiyalLine(Transcript $transcript): string
 {
     return $transcript->segments[0]['text'];
 }
 
 it('writes riyals directly behind a number', function (string $heard, string $shown): void {
-    expect(firstLine(heardCall($heard)))->toBe($shown);
+    expect(firstRiyalLine(finishedRiyalCall($heard)))->toBe($shown);
 })->with([
     ['The painting is 7,500 reals for the whole villa.', 'The painting is 7,500 riyals for the whole villa.'],
     ['At least 11,000 reels, or I sell it.', 'At least 11,000 riyals, or I sell it.'],
@@ -78,9 +78,9 @@ it('writes riyals directly behind a number', function (string $heard, string $sh
 ]);
 
 it('changes nothing else', function (string $line): void {
-    $transcript = heardCall($line);
+    $transcript = finishedRiyalCall($line);
 
-    expect(firstLine($transcript))->toBe($line)->and($transcript->segments[0])->not->toHaveKey('mended')->and($transcript->edited_at)->toBeNull();
+    expect(firstRiyalLine($transcript))->toBe($line)->and($transcript->segments[0])->not->toHaveKey('mended')->and($transcript->edited_at)->toBeNull();
 })->with([
     'a price in rupees' => ['The truck is 6,600 rupees and 40 dirhams.'],
     'no number' => ['The reels are ready and it costs reals.'],
@@ -98,18 +98,18 @@ it('changes nothing else', function (string $line): void {
 ]);
 
 it('leaves reels alone when the call speaks of films elsewhere, and still mends reals', function (): void {
-    $transcript = heardCall(['We made 60 reels last year.', 'Nice.', 'Yes.', 'Ok.', 'Ok.', 'They are all on Instagram.', 'What is the price?', 'It is 5,000 reals.']);
+    $transcript = finishedRiyalCall(['We made 60 reels last year.', 'Nice.', 'Yes.', 'Ok.', 'Ok.', 'They are all on Instagram.', 'What is the price?', 'It is 5,000 reals.']);
 
     expect(array_column($transcript->segments, 'text'))->toContain('We made 60 reels last year.', 'It is 5,000 riyals.');
 });
 
 it('leaves reels alone when the project has the word in its list', function (): void {
-    expect(firstLine(heardCall('It was 60 reels.', ['words' => ['Reels']])))->toBe('It was 60 reels.')
-        ->and(firstLine(heardCall('It was 60 reals.', ['words' => ['Reels']])))->toBe('It was 60 riyals.');
+    expect(firstRiyalLine(finishedRiyalCall('It was 60 reels.', ['words' => ['Reels']])))->toBe('It was 60 reels.')
+        ->and(firstRiyalLine(finishedRiyalCall('It was 60 reals.', ['words' => ['Reels']])))->toBe('It was 60 riyals.');
 });
 
 it('writes rials in a call about Oman', function (array|string $lines, array $project = [], ?string $title = null): void {
-    expect(firstLine(heardCall($lines, $project, title: $title)))->toBe('It is 400 rials for a 60-rial repair.');
+    expect(firstRiyalLine(finishedRiyalCall($lines, $project, title: $title)))->toBe('It is 400 rials for a 60-rial repair.');
 })->with([
     'the city' => [['It is 400 reals for a 60-reel repair.', 'Bring it to Muscat.']],
     'the country' => [['It is 400 reals for a 60-reel repair.', 'I am in Oman.']],
@@ -121,18 +121,18 @@ it('writes rials in a call about Oman', function (array|string $lines, array $pr
 ]);
 
 it('writes riyals for a person called Al Omani', function (string $name): void {
-    expect(firstLine(heardCall(['It is 400 reals.', "I am {$name}."])))->toBe('It is 400 riyals.');
+    expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', "I am {$name}."])))->toBe('It is 400 riyals.');
 })->with(['Khalid Al Omani', 'Khalid Al-Omani']);
 
 it('writes riyals when the same call also speaks of Saudi Arabia or Qatar', function (): void {
-    expect(firstLine(heardCall(['It is 400 reals.', 'From Muscat to Riyadh.'])))->toBe('It is 400 riyals.')
-        ->and(firstLine(heardCall(['It is 400 reals.', 'In Doha.'], ['name' => 'Muscat Trading'])))->toBe('It is 400 riyals.');
+    expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'From Muscat to Riyadh.'])))->toBe('It is 400 riyals.')
+        ->and(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'In Doha.'], ['name' => 'Muscat Trading'])))->toBe('It is 400 riyals.');
 });
 
 it('changes nothing in a call about Brazil, and nothing when both are named', function (array|string $lines, array $project = [], string $language = 'en'): void {
-    $transcript = heardCall($lines, $project, $language);
+    $transcript = finishedRiyalCall($lines, $project, $language);
 
-    expect(firstLine($transcript))->toBe(((array) $lines)[0])->and($transcript->text)->not->toContain('iyal')->not->toContain('rials');
+    expect(firstRiyalLine($transcript))->toBe(((array) $lines)[0])->and($transcript->text)->not->toContain('iyal')->not->toContain('rials');
 })->with([
     'the country' => [['It is 400 reals.', 'I live in Brazil.']],
     'the city' => [['It is 400 reals.', 'We are in Sao Paulo.']],
@@ -147,7 +147,7 @@ it('changes nothing in a call about Brazil, and nothing when both are named', fu
 ]);
 
 it('touches only finished texts in English', function (string $language, TranscriptKind $kind): void {
-    expect(firstLine(heardCall('It is 400 reals.', [], $language, $kind)))->toBe('It is 400 reals.');
+    expect(firstRiyalLine(finishedRiyalCall('It is 400 reals.', [], $language, $kind)))->toBe('It is 400 reals.');
 })->with([['ur', TranscriptKind::Final], ['ar', TranscriptKind::Final], ['en', TranscriptKind::Live], ['en', TranscriptKind::Trial]]);
 
 it('leaves a line alone that was heard in another language', function (): void {
@@ -160,11 +160,11 @@ it('leaves a word to a rule that the person wrote for it', function (): void {
     $rule = [['from' => 'reals', 'to' => 'SAR']];
     app(SettingsRepository::class)->set('vocabulary.replacements', [['from' => 'reels', 'to' => 'videos']]);
 
-    expect(firstLine(heardCall('It is 400 reals, 60 reels or 20 riles.', ['replacements' => $rule])))->toBe('It is 400 SAR, 60 videos or 20 riyals.');
+    expect(firstRiyalLine(finishedRiyalCall('It is 400 reals, 60 reels or 20 riles.', ['replacements' => $rule])))->toBe('It is 400 SAR, 60 videos or 20 riyals.');
 });
 
 it('keeps what the engine wrote with the line, and the time of every word', function (): void {
-    $transcript = heardCall(['It is 7,500 reals, not a 60-reel repair.', 'Ok.']);
+    $transcript = finishedRiyalCall(['It is 7,500 reals, not a 60-reel repair.', 'Ok.']);
     $line = $transcript->segments[0];
 
     expect($line['text'])->toBe('It is 7,500 riyals, not a 60-riyal repair.')
@@ -177,7 +177,7 @@ it('keeps what the engine wrote with the line, and the time of every word', func
 });
 
 it('keeps the note while a person edits the rest of the line, and drops it with the price', function (): void {
-    $transcript = heardCall('It is 400 reals for Ali.');
+    $transcript = finishedRiyalCall('It is 400 reals for Ali.');
     $editor = app(TranscriptEditor::class);
 
     expect($editor->edit($transcript, [0 => 'It is 400 riyals for Omar.'])->segments[0]['mended'])->toHaveCount(1)
@@ -188,7 +188,7 @@ it('keeps the note while a person edits the rest of the line, and drops it with 
 it('is found by both words, also after its views were made', function (): void {
     [$device, $token] = $this->enroll(platform: 'windows');
     $this->asToken($token);
-    $transcript = heardCall(['Good morning.', 'It is 7,500 reals.'], recording: ['user_id' => $device->user_id, 'device_id' => $device->id]);
+    $transcript = finishedRiyalCall(['Good morning.', 'It is 7,500 reals.'], recording: ['user_id' => $device->user_id, 'device_id' => $device->id]);
 
     foreach (['riyals' => 'riyals', 'reals' => 'riyals', '"7,500 reals"' => '7,500 riyals'] as $asked => $marked) {
         $found = $this->getJson('/api/search?q='.urlencode($asked))->json('data');
@@ -204,26 +204,26 @@ it('is found by both words, also after its views were made', function (): void {
 it('gives the line with its note to the apps', function (): void {
     [$device, $token] = $this->enroll(platform: 'windows');
     $this->asToken($token);
-    $transcript = heardCall('It is 7,500 reals.', recording: ['user_id' => $device->user_id, 'device_id' => $device->id]);
+    $transcript = finishedRiyalCall('It is 7,500 reals.', recording: ['user_id' => $device->user_id, 'device_id' => $device->id]);
 
     $this->getJson("/api/transcripts/{$transcript->id}")->assertOk()->assertJsonPath('segments.0.text', 'It is 7,500 riyals.')
         ->assertJsonPath('segments.0.mended.0.heard', '7,500 reals');
 });
 
 it('mends a comparison run only when it becomes the transcript', function (): void {
-    $run = heardCall('It is 7,500 reals.', kind: TranscriptKind::Trial);
-    expect(firstLine($run))->toBe('It is 7,500 reals.');
+    $run = finishedRiyalCall('It is 7,500 reals.', kind: TranscriptKind::Trial);
+    expect(firstRiyalLine($run))->toBe('It is 7,500 reals.');
 
     app(EngineComparison::class)->useAsTranscript($run);
     $now = Transcript::query()->findOrFail($run->id);
 
-    expect($now->kind)->toBe(TranscriptKind::Final)->and(firstLine($now))->toBe('It is 7,500 riyals.')->and($now->search_text)->toContain('7,500 reals');
+    expect($now->kind)->toBe(TranscriptKind::Final)->and(firstRiyalLine($now))->toBe('It is 7,500 riyals.')->and($now->search_text)->toContain('7,500 reals');
 });
 
 it('shows under the line what the engine wrote', function (): void {
     Filament::setCurrentPanel('app');
     $admin = $this->signInAsAdmin();
-    $transcript = heardCall('It is 7,500 reals.', recording: ['user_id' => $admin->id]);
+    $transcript = finishedRiyalCall('It is 7,500 reals.', recording: ['user_id' => $admin->id]);
     $this->readyRecording($transcript->captureSession);
 
     $this->panelComponent(ViewCaptureSession::class, ['record' => $transcript->capture_session_id])->assertSee('The engine wrote:')->assertSee('7,500 reals');
