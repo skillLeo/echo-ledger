@@ -5,6 +5,7 @@
 //! Pure functions: the same words always give the same facts. No text, whatever is in it, may make them panic.
 
 use madad_core::names::NameList;
+use serde_json::Value;
 
 use crate::input::{HeardWord, Settled};
 use crate::output::SecondEar;
@@ -115,15 +116,11 @@ pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
     found.iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| core.odd))
 }
 
-/// Whether at this place stand the two pieces of one number, "8 و40,000 ريال", and this value is only the last of them. Whoever hears these words
-/// once more has not said 40,000, also when the button says it plainly.
-pub fn is_last_piece(text: &str, lang: &str, place: Place, value: &Value) -> bool {
-    let text = text::Text::new(text, lang);
-    let (Some(span), Some(value)) = (text.span(place), value.as_f64()) else { return false };
-    let is_last = |core: &madad_core::key_facts::Fact, first: usize| {
-        core.value.num() == Some(value) && core.pieces.as_ref().is_some_and(|two| two.value != value && usize::try_from(two.at.0).is_ok_and(|start| span.0 <= start && start < first))
-    };
-    read::read(&text, &NameList::new(&[])).iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| is_last(core, piece.at.0)))
+/// Whether an ear wrote this value only as the last piece of a larger number, "8 و40,000 ريال" for 48,000. Its button says a plain "40,000 ريال", and
+/// whoever hears these words once more has still not said 40,000.
+pub fn is_last_piece(heard: &str, lang: &str, value: &Value) -> bool {
+    let is_it = |core: &madad_core::key_facts::Fact| core.value.num() == value.as_f64() && say::is_said_as_one(core, lang);
+    value.is_number() && madad_core::key_facts::read(heard, Some(text::language(lang))).iter().any(is_it)
 }
 
 /// Whether a reading has the words of two numbers, "9 to 7,000 rupees", or a dinar that may be a thousandth, "750.000 دينار". Whoever hears

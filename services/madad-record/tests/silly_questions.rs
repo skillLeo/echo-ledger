@@ -49,7 +49,7 @@ fn all_end_so(rows: &[Row]) {
     for row in rows {
         let (asks, facts) = played(row);
         let is_sure = |words: &&str| facts.iter().any(|fact| fact.starts_with("clear ") && fact.contains(*words));
-        if asks != row.asks || row.open.iter().any(|words| is_sure(&words)) {
+        if asks != row.asks || row.open.iter().any(is_sure) {
             others.push(format!("{} / {}\n      asks {asks:?}, not {:?}; facts {facts:?}", row.one, row.two, row.asks));
         }
     }
@@ -92,8 +92,6 @@ fn two_spellings_of_one_word_are_no_question() {
         row("ar", "أربعين كرتون يوصلون يوم الأربعاء، بس المصعد جاهز.", "أربعين كرتون يوصلون يوم الأربعة، بس المصعد جاهز.", &[], &[]),
         // The same letters, and only the spaces are other ones.
         row("ar", "حول 84,000 دينار لحساب عبدالرحمن.", "حول 84,000 دينار لحساب عبد الرحمن.", &[], &[]),
-        // A name of our list, with a letter of the word before it.
-        row("ar", "تمام، العقد باسم جرين بوتل.", "تمام، العقد بس مجرين بوتل.", &[], &[]),
     ]);
 }
 
@@ -114,10 +112,12 @@ fn another_value_is_still_a_question() {
         row("en", "Call Hassan tomorrow.", "Call Hussain tomorrow.", &["Hassan or Hussain?"], &[]),
         row("ar", "المصعد مو جاهز.", "المصعد جاهز.", &["مو جاهز أو جاهز؟"], &[]),
         row("ar", "المصعد مو جاهز.", "المصعد مجاهز.", &["مو جاهز أو مجاهز؟"], &[]),
+        // "In the name of Green Bottle" or "but not Green Bottle": the letters are nearly the same.
+        row("ar", "تمام، العقد باسم جرين بوتل.", "تمام، العقد بس مجرين بوتل.", &["العقد أو العقد بس مجرين؟"], &[]),
         // A name that begins with the letters of another one is another person.
         row("en", "The paper is for Martin today.", "The paper is for Martinez today.", &["Martin or Martinez?"], &[]),
         row("ar", "السعر 63,000 درهم.", "السعر 3 درهم.", &["63,000 أو 3 درهم؟"], &[]),
-        row("ur", "14 اگست والا پروگرام منسوخ نہیں ہوا۔", "چار اگست والا پروگرام منسوخ نہیں ہوا", &["14 اگست یا 4 اگست؟"], &[]),
+        row("ur", "14 اگست والا پروگرام منسوخ نہیں ہوا۔", "چار اگست والا پروگرام منسوخ نہیں ہوا", &["14 اگست یا چار اگست؟"], &[]),
         row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ 17 اپریل کو ہے", &["17 مئی یا 17 اپریل؟"], &[]),
         row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ ستائیس کو ہے", &["17 مئی یا 27؟"], &[]),
         row("ar", "الاجتماع يوم الأربعاء.", "الاجتماع يوم الخميس.", &["الأربعاء أو الخميس؟"], &[]),

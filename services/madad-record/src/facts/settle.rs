@@ -408,18 +408,14 @@ impl Pair<'_> {
         let (mut open, mut alone) = (Vec::new(), Vec::new());
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
-        // Nobody has to choose between a date and a part of it, or between two ways to part the same letters. The other ear has not heard all of it,
-        // so it waits for one more ear and is not sure.
-        open.retain(|pair| match *pair {
-            (Side::Fact(i), Side::Fact(j)) if self.is_part_of_date(j, i) => {
-                alone.push(i);
-                false
-            }
-            (Side::Fact(i), Side::Words(at)) if self.has_a_letter_before(i, at) => {
-                alone.push(i);
-                false
-            }
-            _ => true,
+        // Nobody has to choose between a date and a part of it. The other ear has not heard all of it, so it waits for one more ear and is not sure.
+        open.retain(|pair| {
+            let of_date = match *pair {
+                (Side::Fact(i), Side::Fact(j)) => Some(i).filter(|i| self.is_part_of_date(j, *i)),
+                _ => None,
+            };
+            alone.extend(of_date);
+            of_date.is_none()
         });
         // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
         // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
@@ -658,16 +654,6 @@ impl Pair<'_> {
             }
     }
 
-    /// "باسم جرين بوتل" and "بس مجرين بوتل": a name of the list in both, and ear 2 wrote the last letter of the word before it to the name.
-    fn has_a_letter_before(&self, i: usize, at: Span) -> bool {
-        let letters = |text: String| text.chars().filter(|c| c.is_alphabetic()).collect::<String>();
-        let piece = &self.ones[i];
-        let (name, other) = (letters(self.one.slice(piece.at)), letters(self.two.slice(at)));
-        let before = self.one.words_at(piece.at).0.checked_sub(1).map(|k| letters(self.one.words[k].word.clone()));
-        let more = other.strip_suffix(name.as_str()).filter(|more| !more.is_empty());
-        piece.name_id.is_some() && self.one.lang != "en" && name.chars().count() >= 6 && more.zip(before).is_some_and(|(more, before)| before.ends_with(more))
-    }
-
     /// The "3" of "3 و 200 ألف درهم", where the other ear wrote 63,000: a piece of one number, and nothing that somebody has to be asked about for
     /// itself. Its number stands right behind it, with the "and" of Arabic between them. `k`: which one that is.
     fn is_front_of(&self, j: usize, k: usize) -> bool {
@@ -696,9 +682,10 @@ impl Pair<'_> {
                 .min_by_key(|j| (group(&self.twos[*j].kind) != group(&self.ones[i].kind), (0..self.twos.len()).any(|k| right[k] && together(k) && self.is_front_of(*j, k)), far(i, *j)));
             if let Some(j) = best {
                 close(i, j, left, right);
-                // Ear 1 has one number for the two pieces, so they are one question.
-                if let Some(front) = (0..self.twos.len()).find(|front| right[*front] && together(*front) && self.is_front_of(*front, j)) {
-                    right[front] = false;
+                // Ear 1 has one number for the two pieces, or one date for a day and a month, so they are one question or none.
+                let is_of_it = |k: usize| self.is_front_of(k, j) || self.is_part_of_date(j, i) && self.is_part_of_date(k, i);
+                if let Some(other) = (0..self.twos.len()).find(|k| right[*k] && together(*k) && is_of_it(*k)) {
+                    right[other] = false;
                 }
             }
         }

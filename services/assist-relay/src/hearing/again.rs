@@ -891,7 +891,13 @@ fn place_of(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritt
         // Something else stands at the same words, and is one more reading of this fact. No vote can settle both.
         return Err(AsWritten::default());
     }
-    if fact.readings.iter().any(|reading| facts::in_pieces(&fact.kind, reading)) || facts::or_a_thousandth(fact) {
+    // The button of "8 و40,000 ريال" says a plain 40,000, so what the ears wrote has to say that it is only a piece.
+    let is_last_piece = |reading: &Reading| {
+        let mut heard = std::iter::once(of.heard).chain(of.known.ear2.iter().map(|wrote| wrote.text.as_str()));
+        reading.value.as_ref().is_some_and(|value| heard.any(|heard| facts::is_last_piece(heard, lang, value)))
+    };
+    let in_pieces = |reading: &Reading| facts::in_pieces(&fact.kind, reading) || is_last_piece(reading);
+    if fact.readings.iter().any(in_pieces) || facts::or_a_thousandth(fact) {
         // "6 to 7,000 dollars", "750.000 dinars": who writes these words once more has not said which number it was.
         return Err(AsWritten::default());
     }
