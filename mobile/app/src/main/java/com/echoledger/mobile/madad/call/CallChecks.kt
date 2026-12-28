@@ -119,6 +119,12 @@ internal class CallChecks<H : CallHost>(
     fun pickedFor(recording: String): String? =
         synchronized(lock) { calls[recording] ?: last?.takeIf { it.first == recording }?.second }?.picked
 
+    /** Whether [recording] is a call that still runs. */
+    fun runs(recording: String): Boolean = synchronized(lock) { calls[recording] } != null
+
+    /** The server knows more of the file [recording] is with. */
+    fun knowsMore(recording: String) = with(recording) { it.knowsMore() }
+
     fun loudspeaker(recording: String, on: Boolean) = with(recording) { it.loudspeaker(on) }
 
     /** What the capture helper says about [recording]: my own mute in the call app, and sides that gave no sound. */

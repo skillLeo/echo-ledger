@@ -519,6 +519,8 @@ pub struct Privacy {
     /// The windows the service took off the screen (they were on it, or for the card and the captions were about to come
     /// on), brought back when every reason is gone: the card and the captions through [`gate`].
     put_away: Mutex<BTreeSet<String>>,
+    /// Windows whose page is gone ([`without_page`]): off the screen for as long as that is so.
+    without_page: Mutex<BTreeSet<String>>,
     /// Windows: what the last read-back of each window found.
     pub watch: Mutex<win::Watch>,
     /// The Share Check's windows said they have drawn.
@@ -583,7 +585,18 @@ impl Privacy {
 
     /// Whether a reason keeps `label`'s kind off the screen now; it only reads (see [`off_now`]).
     pub fn off_now(&self, label: &str, choice: &Choice) -> bool {
-        self.kind_of(label).is_some_and(|kind| away(kind, &self.reasons(), choice, asked_for(label, self.main_asked())))
+        self.kind_of(label).is_some_and(|kind| self.is_without_page(label) || away(kind, &self.reasons(), choice, asked_for(label, self.main_asked())))
+    }
+
+    /// Whether this window's page is gone ([`without_page`]).
+    pub fn is_without_page(&self, label: &str) -> bool {
+        lock(&self.without_page).contains(label)
+    }
+
+    /// Notes that this window's page is gone, or that it has one; true when that is new.
+    pub fn note_without_page(&self, label: &str, gone: bool) -> bool {
+        let mut without = lock(&self.without_page);
+        if gone { without.insert(label.to_string()) } else { without.remove(label) }
     }
 
     /// See [`keeps_off`]: whether a reason keeps `label`'s kind off the screen now, and if so it is put away.
@@ -914,7 +927,7 @@ fn built<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     if let (Some(state), Some(kind), Some(protect)) = (app.try_state::<crate::AppState>(), privacy.kind_of(&label), wanted_for(app, &label)) {
         let settings = state.settings();
         enforce(app, window, protect, &settings, &Pass::default());
-        if away(kind, &privacy.reasons(), &choice_now(app), asked_for(&label, privacy.main_asked())) {
+        if privacy.off_now(&label, &choice_now(app)) {
             lock(&privacy.put_away).insert(label);
             put_away(window, true);
         } else if reveals_itself(kind) {
@@ -1018,7 +1031,7 @@ pub fn run_gate(privacy: &Privacy, kind: Kind, choice: &Choice, protect: bool, w
         return None;
     }
     // The reasons are read again here: one that came since this was scheduled keeps the window off.
-    let reveal = privacy.reveal_decision(kind, choice, protect, held);
+    let reveal = if privacy.is_without_page(window.label()) { Reveal::StayAway } else { privacy.reveal_decision(kind, choice, protect, held) };
     privacy.revealed(window.label(), reveal);
     if let Some(off) = gate_step(reveal, visible, may_show) {
         window.put_away(off);
@@ -1295,6 +1308,7 @@ pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Some(privacy) = app.try_state::<Privacy>() {
         lock(&privacy.watch).forget(label);
         lock(&privacy.put_away).remove(label);
+        lock(&privacy.without_page).remove(label);
         lock(&privacy.held_back).remove(label);
         if label == crate::lifecycle::MAIN {
             privacy.main_closed();
@@ -1890,10 +1904,10 @@ pub fn reconcile<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(privacy) = handle.try_state::<Privacy>() else { return };
-        let (reasons, choice, main_asked) = (privacy.reasons(), choice_now(&handle), privacy.main_asked());
+        let choice = choice_now(&handle);
         for (label, kind) in privacy.registered() {
             let Some(window) = handle.get_webview_window(&label) else { continue };
-            let (off, taken) = (away(kind, &reasons, &choice, asked_for(&label, main_asked)), lock(&privacy.put_away).contains(&label));
+            let (off, taken) = (privacy.off_now(&label, &choice), lock(&privacy.put_away).contains(&label));
             if off && !taken && window.is_visible().unwrap_or(false) {
                 put_away(&window, true);
                 lock(&privacy.put_away).insert(label);
@@ -1906,6 +1920,16 @@ pub fn reconcile<R: Runtime>(app: &AppHandle<R>) {
             }
         }
     });
+}
+
+/// A window of the call whose page is gone (`gone`) stays off the screen, whatever else happens meanwhile, and comes back
+/// through [`gate`] like the first time once a new page has drawn: its capture flag is set and read back before. On Windows
+/// there is something to see in such a window: WebView2's own page of a mistake, or what a page that hangs showed last.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn without_page<R: Runtime>(app: &AppHandle<R>, label: &str, gone: bool) {
+    if app.try_state::<Privacy>().is_some_and(|privacy| privacy.note_without_page(label, gone)) {
+        reconcile(app);
+    }
 }
 
 /// A question the app asks in a window of its own (FIX-11: "Stop the recording and quit?"): hidden from screen shares
@@ -2482,6 +2506,48 @@ mod tests {
         let mut captions = FakeWindow { label: crate::overlay::OVERLAY, on_screen: false, holds: true, sets: 0 };
         assert_eq!(run_gate(&privacy, Kind::Captions, &c, true, &mut captions, false), None);
         assert!(!captions.on_screen && captions.sets == 1);
+    }
+
+    #[test]
+    fn a_window_without_its_page_stays_off_whatever_comes_and_is_back_through_the_gate() {
+        let privacy = Privacy::new();
+        let call = crate::overlay::call::CALL;
+        privacy.register(call, Kind::Call);
+        let c = choice(ShareHiding::All, false);
+        let mut window = FakeWindow { label: crate::overlay::call::CALL, on_screen: true, holds: true, sets: 0 };
+        assert!(!privacy.off_now(call, &c));
+        // Its page is gone: said once, and off the screen.
+        assert!(privacy.note_without_page(call, true) && !privacy.note_without_page(call, true));
+        assert!(privacy.off_now(call, &c) && !privacy.off_now(crate::overlay::call::BAR, &c), "that window alone");
+        assert_eq!(run_gate(&privacy, Kind::Call, &c, true, &mut window, false), Some(Reveal::StayAway));
+        assert!(!window.on_screen);
+        // Every other reason comes and goes, and passes that may bring it on: it stays off, also one shown on purpose.
+        privacy.set_hidden(HideReason::Person, true);
+        privacy.set_hidden(HideReason::Person, false);
+        for protect in [true, false] {
+            assert_eq!(run_gate(&privacy, Kind::Call, &c, protect, &mut window, true), Some(Reveal::StayAway));
+            assert!(!window.on_screen && lock(&privacy.put_away).contains(call), "reconcile brings it back");
+        }
+        // The new page has drawn. While its flag does not hold it stays off, and with it held it comes.
+        assert!(privacy.note_without_page(call, false) && !privacy.note_without_page(call, false));
+        assert!(!privacy.off_now(call, &c));
+        window.holds = false;
+        assert_eq!(run_gate(&privacy, Kind::Call, &c, true, &mut window, true), Some(Reveal::HeldBack));
+        assert!(!window.on_screen);
+        window.holds = true;
+        assert_eq!(run_gate(&privacy, Kind::Call, &c, true, &mut window, true), Some(Reveal::Show));
+        assert!(window.on_screen);
+        // Put away by the person when its new page draws: the person's wish holds.
+        privacy.note_without_page(call, true);
+        run_gate(&privacy, Kind::Call, &c, true, &mut window, false);
+        privacy.set_hidden(HideReason::Person, true);
+        privacy.note_without_page(call, false);
+        assert_eq!(run_gate(&privacy, Kind::Call, &c, true, &mut window, true), Some(Reveal::StayAway));
+        // Built, reconciled and asked by the menus: all of them read the same.
+        let code = include_str!("mod.rs");
+        assert!(body_of(code, "fn built<").contains("if privacy.off_now(&label, &choice_now(app)) {"));
+        assert!(body_of(code, "pub fn reconcile<").contains("(privacy.off_now(&label, &choice),"));
+        assert!(body_of(code, "pub fn destroyed<").contains("lock(&privacy.without_page).remove(label);"), "a new window begins without it");
     }
 
     #[test]

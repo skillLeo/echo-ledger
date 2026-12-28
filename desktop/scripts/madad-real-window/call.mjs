@@ -8,6 +8,8 @@
 //            it is changed twice during the recording
 // - full     test 12, and only when it is asked for: a steady tone is recorded, first with the computer free and then for
 //            two minutes with every processor full, and what is missing in it is counted on each side
+// - combined beside headset, on a Mac and only when it is asked for: the microphone is put together from two sound cards with two sample
+//            rates, and for 20 s one of them is gone
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - stops    only when it is asked for, on a Mac: a steady tone is recorded while the Mac's sound service stands still some times, for
 //            60 ms to 4 s and twice within a second; the other side has to be back within two seconds, and the microphone loses no more
@@ -91,10 +93,25 @@ function still(pid, hold, page = false) {
 }
 
 /** A second sound card on a Mac, and a voice that only its microphone hears. It is a device like a USB microphone, and the headset
- *  above is not: that one is put together from others, and a Mac takes no such device into the one the app makes for itself. */
+ *  above is not: that one is put together from others, and the app has to take it apart, because a Mac takes no such device into the
+ *  one that the app makes for itself. */
 const SECOND = "BlackHole 16ch";
 let voice = null;
 const microphone = (name) => run("SwitchAudioSource", ["-t", "input", "-s", name]);
+const secondSpeaks = () => { voice = spawn("sh", ["-c", 'while :; do say -a "$1" "one two three four five six seven eight nine ten"; done', "sh", SECOND], { stdio: "ignore", detached: true }); };
+/** The whole group: the shell and what it says at that moment. */
+const silence = () => { if (voice) process.kill(-voice.pid, "SIGKILL"); voice = null; };
+
+/** What the app says of a microphone that is put together from two cards: both, one, and both again, and never another microphone. */
+function bothParts(folder) {
+  const log = readFileSync(join(folder, "app-err.txt"), "utf8");
+  const said = [...log.matchAll(/the microphone is a combined device; (\d+) of its (\d+) microphones are recorded/g)].map(([, some, all]) => `${some} of ${all}`)
+    // It may open anew on the same ones.
+    .filter((one, i, all) => one !== all[i - 1]);
+  const wrong = /the combined microphone gives no sound|could not open with the combined microphone/.exec(log);
+  if (wrong || said.join() !== "2 of 2,1 of 1,2 of 2") throw new Error(`the app said: ${said.join(", ") || "nothing of a combined microphone"}${wrong ? `; ${wrong[0]}` : ""}`);
+  return "both microphones were recorded, then the one that was left, then both";
+}
 
 /** What "full" keeps: programs that take every processor, the recorder beside the app, and how it stood at each moment.
  *  FULL_EACH: how many busy programs for each processor (2). FULL_APP: the app's own priority from its start on, in Windows' words:
@@ -453,15 +470,29 @@ const tests = {
     words: "a second sound card was the microphone, then the first one for 20 s, then the second again: the recording went on, both sides, right length",
     signedIn: () => {
       if (!mac) throw new Error("only on a Mac");
-      voice = spawn("sh", ["-c", 'while :; do say -a "$1" "one two three four five six seven eight nine ten"; done', "sh", SECOND], { stdio: "ignore", detached: true });
+      secondSpeaks();
       microphone(SECOND);
     },
     events: [
       [70, "the first microphone", () => microphone("BlackHole 2ch")],
       [90, "the second microphone", () => microphone(SECOND)]
     ],
-    // The whole group: the shell and what it says at that moment.
-    over: () => { if (voice) process.kill(-voice.pid, "SIGKILL"); voice = null; }
+    over: silence
+  },
+  combined: {
+    minutes: 4,
+    words: "the microphone was put together from two sound cards, and one of them was gone for 20 s: the recording went on, both sides, right length",
+    signedIn: () => {
+      if (!mac) throw new Error("only on a Mac");
+      secondSpeaks();
+      run(headset, ["two"]);
+    },
+    events: [
+      [70, "one card out", () => run(headset, ["one"])],
+      [90, "both cards", () => run(headset, ["both"])]
+    ],
+    more: bothParts,
+    over: () => { silence(); run(headset, ["out"]); }
   },
   headset: {
     minutes: 4,

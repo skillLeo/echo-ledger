@@ -891,7 +891,13 @@ fn place_of(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritt
         // Something else stands at the same words, and is one more reading of this fact. No vote can settle both.
         return Err(AsWritten::default());
     }
-    if fact.readings.iter().any(|reading| facts::in_pieces(&fact.kind, reading)) || facts::or_a_thousandth(fact) {
+    // The button of "8 و40,000 ريال" says a plain 40,000, so what the ears wrote has to say that it is only a piece.
+    let is_last_piece = |reading: &Reading| {
+        let mut heard = std::iter::once(of.heard).chain(of.known.ear2.iter().map(|wrote| wrote.text.as_str()));
+        reading.value.as_ref().is_some_and(|value| heard.any(|heard| facts::is_last_piece(heard, lang, value)))
+    };
+    let in_pieces = |reading: &Reading| facts::in_pieces(&fact.kind, reading) || is_last_piece(reading);
+    if fact.readings.iter().any(in_pieces) || facts::or_a_thousandth(fact) {
         // "6 to 7,000 dollars", "750.000 dinars": who writes these words once more has not said which number it was.
         return Err(AsWritten::default());
     }
@@ -1461,9 +1467,13 @@ fn as_read(open: &Open, place: &Place, heard: &Core, names: &NameList) -> Option
         .or_else(|| open.fact.readings.first())?;
     let kind = beside.kind.as_deref().unwrap_or(&open.fact.kind);
     if is_words(kind) {
+        let value = match kind {
+            "yesno" => answer_there(&ear.text, own, &heard.text, place.language.as_str()),
+            _ => Some(json!(heard.text)),
+        };
         return Some(Reading {
             kind: beside.kind.clone(),
-            value: Some(json!(heard.text)),
+            value,
             unit: None,
             text: heard.text.clone(),
             ears: 1,
@@ -1519,6 +1529,30 @@ fn as_read(open: &Open, place: &Place, heard: &Core, names: &NameList) -> Option
     }
     reading.kind = Some(new_kind).filter(|new| *new != open.fact.kind);
     Some(reading)
+}
+
+/// Which answer these words are in the ear's line, in the place of its own ones (`own`): yes, no or not yet, in no language. "Okay, but you deliver
+/// it tomorrow?" is not yet a yes, and with an "OK" there it is not one either. `None`: nobody can read them as an answer.
+fn answer_there(line: &str, own: &Core, words: &str, lang: &str) -> Option<Value> {
+    let start = usize::try_from(own.start).ok()?;
+    let end = usize::try_from(own.end).ok()?;
+    let before: String = line.chars().take(start).collect();
+    let behind: String = line.chars().skip(end).collect();
+    let there = format!("{before}{words}{behind}");
+    let until = start + words.chars().count();
+    let is_there = |fact: &Fact| {
+        let at = fact.in_heard.map(|at| in_chars(&there, at));
+        fact.kind == "yesno" && at.is_some_and(|(from, to)| from < until && start < to)
+    };
+    let line = HeardLine {
+        text: &there,
+        lang,
+        start_ms: 0,
+        end_ms: 1,
+        words: &[],
+    };
+    let facts = facts::finished(&line, &NameList::new(&[])).1;
+    facts.into_iter().find(is_there)?.value
 }
 
 /// Whether the clear value is written as nobody says it, "8-1000 riyals": eight thousand, or 8 to 1,000? To hear the same once

@@ -2,17 +2,24 @@
 
 use std::mem::take;
 
+use madad_core::key_facts::half_a_rate;
 use madad_core::names::{NameList, Written};
+use madad_core::text::fold;
 use serde_json::{Value, json};
 
 use super::ears::{self, Differs, Heard, Said, Together};
 use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, usual, wait_for_partners};
-use super::read::{Piece, Span, overlap, read, read_beside};
+use super::read::{Piece, Span, ask_unclear, overlap, read, read_beside};
 use super::text::Text;
 use super::{Ear2Words, HeardLine, value};
 use crate::input::Settled;
 use crate::output::SecondEar;
 use crate::record::{Ear, Ear2, Fact, Reading, State};
+
+/// What an ear writes for a word when it hears it badly, and what is something else in another line: "يوم الأربعة وعشرين" is the 24th, and
+/// "جمعہ کے روز آنا" is "come on Friday". So no list has them: they are read only beside the right word of ear 1. Language, kind and value of that
+/// word, and the two words of ear 2.
+const MISSPELT: [(&str, &str, &str, [&str; 2]); 2] = [("ar", "weekday", "wednesday", ["يوم", "الأربعة"]), ("ur", "per", "day", ["روز", "آنا"])];
 
 /// One ear's side of something the ears do not agree on.
 #[derive(Clone, Copy, PartialEq)]
@@ -97,6 +104,8 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     if !is_one_way {
         pair.or_the_other(&heard);
     }
+    let is_yes = job.facts.iter().any(|fact| fact.kind == "yesno" && fact.value == Some(json!("yes")));
+    ask_unclear(&mut pair.ones, &mut pair.twos, is_yes);
     both_ears(job, ear2, &pair, heard, names)
 }
 
@@ -376,6 +385,12 @@ fn is_next_to(text: &Text, a: Span, b: Span) -> bool {
     a.1 == b.0 || b.1 == a.0
 }
 
+/// The same with one word between them, the "and".
+fn is_next_to_or_and(text: &Text, a: Span, b: Span) -> bool {
+    let (a, b) = (text.words_at(a), text.words_at(b));
+    a.1 == b.0 || a.1 + 1 == b.0
+}
+
 impl Pair<'_> {
     /// "Subah teen lakh" and صبح تین لاکھ: both ears wrote 300,000, and it may be 325,000. The comparison names the other number itself, but it reads
     /// both ears in the letters of the line, and of the ear with the other letters it knows nothing.
@@ -400,9 +415,38 @@ impl Pair<'_> {
         for (i, j) in &both {
             (left[*i], right[*j]) = (false, false);
         }
-        let mut open = Vec::new();
+        let (mut open, mut alone) = (Vec::new(), Vec::new());
+        for (j, is_free) in right.iter_mut().enumerate() {
+            let said = self.said_twice(j);
+            if *is_free && said.len() == 2 && said.iter().all(|i| left[*i]) {
+                *is_free = false;
+                said.iter().for_each(|i| left[*i] = false);
+                alone.extend(said);
+            }
+        }
+        for (i, is_free) in left.iter_mut().enumerate().filter(|(_, is_free)| **is_free) {
+            let Some(there) = self.misspelt(i) else { continue };
+            let of_it: Vec<usize> = (0..self.twos.len()).filter(|j| overlap(self.two.words_at(self.twos[*j].at), there)).collect();
+            if of_it.iter().all(|j| right[*j]) {
+                of_it.iter().for_each(|j| right[*j] = false);
+                // "الأربعة أو الخميس": one more day of ear 2 at this place, which ear 1 has not, is asked as with the right spelling.
+                let (kind, here) = (self.ones[i].kind.as_str(), self.one.words_at(self.ones[i].at));
+                let is_other = |other: &Piece| group(&other.kind) == group(kind) || (kind, other.kind.as_str()) == ("weekday", "date");
+                *is_free = (0..self.twos.len()).any(|j| right[j] && is_other(&self.twos[j]) && self.there.faces(here, self.two.words_at(self.twos[j].at)));
+                alone.extend((!*is_free).then_some(i));
+            }
+        }
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
+        // Nobody has to choose between a date and a part of it. The other ear has not heard all of it, so it waits for one more ear and is not sure.
+        open.retain(|pair| {
+            let of_date = match *pair {
+                (Side::Fact(i), Side::Fact(j)) => Some(i).filter(|i| self.is_part_of_date(j, *i)),
+                _ => None,
+            };
+            alone.extend(of_date);
+            of_date.is_none()
+        });
         // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
         // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
         // An answer is its partner only when it is the same word: "No, no, we can't", and never "No, not on Friday".
@@ -417,7 +461,6 @@ impl Pair<'_> {
         };
         let first_nots: Vec<&Piece> = both.iter().map(|pair| &self.ones[pair.0]).collect();
         let second_nots: Vec<&Piece> = both.iter().map(|pair| &self.twos[pair.1]).collect();
-        let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
             let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
             if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i], false, &first_nots) {
@@ -627,6 +670,63 @@ impl Pair<'_> {
         }
     }
 
+    /// Where ear 2 has the [`MISSPELT`] words of this fact of ear 1. Not when they are a part of something longer ("الأربعة عشر"), when a number, an
+    /// "and" or an "of" goes on behind them ("الأربعة و 20", "الأربعة من الشهر"), or behind "کے", where the second word is a verb.
+    fn misspelt(&self, i: usize) -> Option<(usize, usize)> {
+        let (piece, two) = (&self.ones[i], &self.two);
+        let of_it = |(lang, kind, value, _): &&(&str, &str, &str, [&str; 2])| *lang == two.lang && piece.kind == *kind && piece.value == Some(json!(value));
+        let (lang, _, _, wrong) = MISSPELT.iter().find(of_it)?;
+        let wrong = wrong.map(|word| fold(word, lang));
+        let here = self.one.words_at(piece.at);
+        let is_free = |(from, to): (usize, usize)| {
+            let is_longer = |other: &Piece| {
+                let at = two.words_at(other.at);
+                overlap(at, (from, to)) && (at.0 < from || at.1 > to) || at.0 == to && other.number().is_some()
+            };
+            let is_word = |k: usize, words: &[&str]| two.words.get(k).is_some_and(|token| words.iter().any(|word| token.word == fold(word, lang)));
+            !self.twos.iter().any(is_longer) && !is_word(to, &["و", "من"]) && !(from > 0 && is_word(from - 1, &["کے"]))
+        };
+        let places = (0..two.words.len().saturating_sub(1)).filter(|k| (0..2).all(|n| two.words[k + n].word == wrong[n])).map(|k| (k, k + 2));
+        places.filter(|there| self.there.faces(here, *there)).find(|there| is_free(*there))
+    }
+
+    /// Ear 1 has "17 May", and what ear 2 wrote there says only the 17, or only May: it lost the other word.
+    fn is_part_of_date(&self, j: usize, i: usize) -> bool {
+        let (date, part) = (&self.ones[i], &self.twos[j]);
+        let of_date = |key: &str| date.value.as_ref().and_then(|value| value.get(key));
+        let (Some(day), Some(month), Some(value)) = (of_date("day"), of_date("month"), part.value.as_ref()) else { return false };
+        date.kind == "date"
+            && match part.kind.as_str() {
+                "month" => value == month,
+                "number" => part.unit.is_none() && part.number() == day.as_f64(),
+                "date" => value.get("day") == Some(day) && value.get("month").is_none(),
+                _ => false,
+            }
+    }
+
+    /// "Fifteen. One five." and "15.15": ear 1 has one bare number two times, somebody says it again, and ear 2 wrote the same digits with a point
+    /// between them. With a coin it may be a price. The two facts of ear 1, or fewer when it is no such number.
+    fn said_twice(&self, j: usize) -> Vec<usize> {
+        let piece = &self.twos[j];
+        let words = self.two.slice(piece.at);
+        let twice = words.trim_end_matches('.').split_once('.').filter(|(one, two)| one == two && piece.kind == "number" && piece.unit.is_none());
+        let Some(value) = twice.and_then(|(one, _)| one.parse::<f64>().ok()) else { return Vec::new() };
+        let is_it = |i: &usize| {
+            let own = &self.ones[*i];
+            own.kind == "number" && own.unit.is_none() && own.number() == Some(value) && self.there.faces(self.one.words_at(own.at), self.two.words_at(piece.at))
+        };
+        (0..self.ones.len()).filter(is_it).collect()
+    }
+
+    /// The "3" of "3 و 200 ألف درهم", where the other ear wrote 63,000: a piece of one number, and nothing that somebody has to be asked about for
+    /// itself. Its number stands right behind it, with the "and" of Arabic between them. `k`: which one that is.
+    fn is_front_of(&self, j: usize, k: usize) -> bool {
+        let (small, large) = (&self.twos[j], &self.twos[k]);
+        let is_small = small.kind == "number" && small.unit.is_none() && small.number().is_some_and(|v| (1.0..10.0).contains(&v) && v.fract() == 0.0);
+        let and = || self.two.slice((small.at.1.min(large.at.0), large.at.1)).trim_start().starts_with('و');
+        self.two.lang == "ar" && is_small && large.number().is_some_and(|v| v >= 1_000.0) && is_next_to_or_and(&self.two, small.at, large.at) && and()
+    }
+
     /// 15 and 50: two values at the same place of the two texts. Otherwise the pair of the shared rules, when it is near.
     fn values(&self, heard: &Heard, left: &mut [bool], right: &mut [bool], open: &mut Vec<(Side, Side)>) {
         let words = |k: usize, there: bool| if there { self.two.words_at(self.twos[k].at) } else { self.one.words_at(self.ones[k].at) };
@@ -643,9 +743,14 @@ impl Pair<'_> {
             let together = |j: usize| self.there.faces(here, words(j, true));
             let best = (0..self.twos.len())
                 .filter(|j| right[*j] && self.twos[*j].kind != "not" && together(*j))
-                .min_by_key(|j| (group(&self.twos[*j].kind) != group(&self.ones[i].kind), far(i, *j)));
+                .min_by_key(|j| (group(&self.twos[*j].kind) != group(&self.ones[i].kind), (0..self.twos.len()).any(|k| right[k] && together(k) && self.is_front_of(*j, k)), far(i, *j)));
             if let Some(j) = best {
                 close(i, j, left, right);
+                // Ear 1 has one number for the two pieces, or one date for a day and a month, so they are one question or none.
+                let is_of_it = |k: usize| self.is_front_of(k, j) || self.is_part_of_date(j, i) && self.is_part_of_date(k, i);
+                if let Some(other) = (0..self.twos.len()).find(|k| right[*k] && together(*k) && is_of_it(*k)) {
+                    right[other] = false;
+                }
             }
         }
         let at =
@@ -708,9 +813,11 @@ impl Build<'_> {
         let piece = &pair.ones[i];
         // What stands on the screen tells the unit and the "about".
         let shown = if self.second { &pair.twos[j] } else { piece };
-        let quiet = self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(*q, piece.at));
+        let cores = piece.core.as_ref().zip(pair.twos[j].core.as_ref());
+        let is_half = cores.is_some_and(|(one, two)| half_a_rate(one, two));
+        let quiet = is_half || self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(*q, piece.at));
         let state = if quiet || shown.value.is_none() { State::Held } else { State::Clear };
-        let nobody = piece.core.as_ref().zip(pair.twos[j].core.as_ref()).is_some_and(|(one, two)| ears::nobody_says(one, two));
+        let nobody = is_half || cores.is_some_and(|(one, two)| ears::nobody_says(one, two));
         let both = reading(&pair.one, &pair.ones, i, if nobody { 1 } else { 2 });
         let mut fact = fact(shown, state, vec![both], self.sounds.of(piece.at));
         if self.second {

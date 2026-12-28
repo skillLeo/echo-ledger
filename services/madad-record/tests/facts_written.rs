@@ -371,7 +371,8 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
 }
 
 /// "9 to 7,000 rupees" in both ears is 97,000, or nobody knows what: a question with the words that were heard, never a clear 7,000. In time
-/// the number that people say stands on the screen. The words of a settled line never change, so there what stands is the first reading.
+/// the number that people say stands on the screen. The words of a settled line never change, so there what stands is the first reading. In Arabic each
+/// button has one plain number. Behind the " | " is the screen, where it does not write the question as it is spoken.
 #[test]
 fn both_ears_wrote_pieces() {
     for (from, one, two, in_time, late) in [
@@ -381,7 +382,7 @@ fn both_ears_wrote_pieces() {
         ("en", "It is 6 to 7,000 dollars.", "It is 67,000 dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
         ("en", "It is 67,000 dollars.", "It is 6 to 7,000 dollars.", "67,000 dollars or 6 to 7,000 dollars?", "67,000 dollars or 6 to 7,000 dollars?"),
         ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "100 and 50 dirhams or 150 dirhams?", "100 and 50 dirhams or 150 dirhams?"),
-        ("ar", "السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "68,000 درهم أو ثمانية، وستين ألف درهم؟", "8، و60,000 درهم أو 68,000 درهم؟"),
+        ("ar", "السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "ثمانية وستون أو ستون؟ | 68,000 أو 60,000 درهم؟", "ستون أو ثمانية وستون؟ | 60,000 أو 68,000 درهم؟"),
         ("ar", "السعر ميتين و50,000 درهم.", "السعر ميتين و50 ألف درهم.", "ميتين و50,000 درهم أو 250,000 درهم؟", "ميتين و50,000 درهم أو 250,000 درهم؟"),
         ("en", "It is 60 7,000 dollars.", "It is 6 to 7,000 dollars.", "60 7,000 dollars or 67,000 dollars?", "60 7,000 dollars or 67,000 dollars?"),
         ("en", "It is 6 to 7,000 dollars.", "It is 60 7,000 dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
@@ -416,8 +417,9 @@ fn both_ears_wrote_pieces() {
             let line = call.now();
             let prices: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(is_price).collect();
             let [price] = prices.as_slice() else { panic!("{case}: one price: {line}") };
+            let (asked, on_screen) = asked.split_once(" | ").unwrap_or((asked, asked));
             assert_eq!((price["state"].as_str(), price["question"]["text"].as_str()), (Some("ask"), Some(asked)), "{case}: {line}");
-            assert!(line["shown"]["text"].as_str().is_some_and(|text| text.contains(asked)), "{case}: both stand in the line: {line}");
+            assert!(line["shown"]["text"].as_str().is_some_and(|text| text.contains(on_screen)), "{case}: both stand in the line: {line}");
         }
     }
 }

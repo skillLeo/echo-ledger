@@ -371,7 +371,9 @@ fn a_not_at_the_words_of_a_week_is_one_more_reading() {
     let names = names();
     let rows = [
         ("en", "A week.", "Not.", "checking duration 1 week «A week» [1 week=1 week(1) | not:not=Not(1)]"),
-        ("en", "Yes, a month.", "Yes, never.", "clear yesno yes «Yes» [yes=Yes(2)] · checking duration 1 month «a month» [1 month=1 month(1) | not:not=never(1)]"),
+        ("en", "A month.", "Never.", "checking duration 1 month «A month» [1 month=1 month(1) | not:not=Never(1)]"),
+        // "Yes, never" is an answer that nobody can know, so the yes asks, and only one ear heard the month.
+        ("en", "Yes, a month.", "Yes, never.", "checking yesno yes «Yes» [yes=Yes(1) | no=Yes, never(1)] · held duration 1 month «a month» [1 month=1 month(1)]"),
         ("en", "a year", "it is not", "checking duration 1 year «a year» [1 year=1 year(1) | not:not=it is not(1)]"),
     ];
     for (lang, one, two, expected) in rows {

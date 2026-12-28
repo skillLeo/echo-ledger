@@ -7,6 +7,7 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -17,6 +18,9 @@ final class Belongs
 {
     /** Right behind a week or a month: the first, the fifth, the last one. */
     private const RANK = '/^\s+ال(?:[أا]ول[ىي]?|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|[أا]خير)ة?(?!\p{L})/u';
+
+    /** A weekday behind a word, with and without its ال. */
+    private const WEEKDAY = '/^\s+(?:ال)?(?:[أا]حد|[إا]ثنين|ثلاثاء?|[أا]ربعاء?|خميس|جمع[ةه]|سبت)(?!\p{L})/u';
 
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
@@ -57,11 +61,39 @@ final class Belongs
             }
         }
         $all = [...$mine, ...$open];
+        if (self::isOneDayOfTwoPrices($here, $fact, in_array('day', $all, true))) {
+            return Refusal::Doubt;
+        }
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
+            $per = $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
+
+            // "Each day, 50 dollars, 500 in all": the day in front of the part is as open as the one within it.
+            return $per === 'day' && self::isOneDayOfTwoPrices($here, $fact, true) ? Refusal::Doubt : $per;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * Two prices in the sentence and only one "a day", «المجموع 500 ريال وكل يوم 50 ريال»: whose it is nobody can tell. So neither the price that it
+     * belongs to ([$isADay]) nor the one right behind it is sure. Both may have lost their coin: «المجموع 500 وكل يوم 50». Only a number that
+     * counts something is no price: «ندفع 500 ريال كل يوم، 25 عامل».
+     */
+    private static function isOneDayOfTwoPrices(Span $here, Fact $fact, bool $isADay): bool
+    {
+        $line = $here->line;
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $days = array_values(array_filter(self::pers($sentence), static fn (array $per): bool => $per[2] === 'day'));
+        if (count($days) !== 1) {
+            return false;
+        }
+        if (! $isADay && ($fact->start < $days[0][1] || Nearby::words($line, $days[0][1], $fact->start) > 0)) {
+            return false;
+        }
+        $reader = new Reader($line->text, $line->lang());
+
+        return array_any($line->facts(), static fn (Fact $f): bool => $f->start !== $fact->start && $sentence->holds($f->start, $f->end)
+            && ($f->kind === 'amount' || ($f->kind === 'number' && ! $reader->counts($f))));
     }
 
     /**
@@ -183,12 +215,48 @@ final class Belongs
             if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
                 $per[2] = null;
             }
+            if ($per[2] !== '' && (self::isAsked($line, $per) || ($lang === 'ar' && self::isThatDay($line, $per)))) {
+                $per[2] = null;
+            }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }
         }
 
         return $known;
+    }
+
+    /**
+     * The number reader asks about it: «في اليوم 25» is that day or a price a day, «الواحد والعشرين ألف» is 21,000, or each one and 20,000. What it
+     * says of the price nobody can tell.
+     *
+     * @param  array{0: int, 1: int, 2: string|null}  $per
+     */
+    private static function isAsked(Line $line, array $per): bool
+    {
+        [$from, $to, $what] = $per;
+        $behind = $what === 'piece' && preg_match('/^(?:\s+الواحد[ةه]?)?\s*و\s*/u', mb_substr($line->text, $to, null, 'UTF-8'), $and) === 1 ? $to + mb_strlen($and[0], 'UTF-8') : null;
+
+        return array_any($line->facts(), static fn (Fact $fact): bool => $fact->odd && (in_array($fact->kind, ['per', 'day'], true)
+            ? $fact->start < $to && $fact->end > $from
+            : $behind !== null && $fact->start >= $to && $fact->start <= $behind));
+    }
+
+    /**
+     * «كل يوم جمعة» is every Friday and «كل يوم 25» every 25th, and no price a day.
+     *
+     * @param  array{0: int, 1: int, 2: string|null}  $per
+     */
+    private static function isThatDay(Line $line, array $per): bool
+    {
+        [$from, $to] = $per;
+        if (preg_match('/كل\s+يوم$/u', mb_substr($line->text, $from, $to - $from, 'UTF-8')) !== 1) {
+            return false;
+        }
+
+        return preg_match(self::WEEKDAY, mb_substr($line->text, $to, null, 'UTF-8')) === 1
+            || array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'date' && $fact->start >= $from && $fact->end > $to
+                && ($fact->start < $to || trim(mb_substr($line->text, $to, $fact->start - $to, 'UTF-8')) === ''));
     }
 
     /** "Not monthly", «مو شهرية», "monthly nahi": in Urdu the "not" stands behind it, and one in front answers somebody. */

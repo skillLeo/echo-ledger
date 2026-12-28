@@ -17,7 +17,7 @@ import { main } from './madad-pretend-call/cli.mjs';
 import { isTheDay } from './madad-pretend-call/dates.mjs';
 import { checkRecord, checkStep } from './madad-pretend-call/line.mjs';
 import { MADE, makeCall } from './madad-pretend-call/make.mjs';
-import { countSaid, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
+import { countSaid, numbersIn, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
 import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
 import { checker } from './madad-pretend-call/schema.mjs';
 import { FACTS, SENTENCES, the } from './madad-pretend-call/sentences.mjs';
@@ -462,6 +462,128 @@ describe('check of a line', () => {
     };
     assert.deepEqual(settled('We pay {amount:4,600 dirhams}.').filter((rule) => rule === 'words'), []);
     assert.deepEqual(settled('You pay {amount:4,600 dirhams}.').filter((rule) => rule === 'words'), ['words']);
+  });
+
+  test('a name, a coin or a "not" that is found only at line.settled may be written its usual way too, once, and nothing else changes', () => {
+    const values = { name: { value: 'Paper Boat' }, amount: { value: 4600, unit: 'riyal' }, not: { value: 'not' } };
+    const settled = (heard, shown, known, lang = 'en') => {
+      const [ear, now] = [marked(heard), heardTwice('them-3', 5000, shown, values)];
+      for (const fact of now.facts) {
+        const words = ear.text.slice(...ear.places[fact.kind]);
+        Object.assign(fact, { state: 'checking', in_heard: ear.places[fact.kind], readings: [{ ...fact.readings[0], text: fact.kind === 'not' ? 'not' : words, ears: 1 }], ears: 1 });
+      }
+      Object.assign(now, { lang, state: 'checking', heard: { text: ear.text }, shown: { ...now.shown, names: true }, rev: 2 });
+      const before = structuredClone({ ...now, state: 'held', ears: 1, rev: 1, shown: { from: 'ear1', text: ear.text } });
+      before.facts = before.facts.filter((fact) => known.includes(fact.kind)).map((fact) => ({ ...fact, state: 'held', in_shown: fact.in_heard }));
+      return rulesOf((refuse) => checkStep({ type: 'line.settled', data: { line: now, changed: true }, before, highest: before.facts.length }, refuse)).filter((rule) => rule === 'words');
+    };
+    // The list came late, or only ear 2 heard that it is a name.
+    assert.deepEqual(settled('Ask {name:paper boat} for {amount:4,600 reals}.', 'Ask {name:Paper Boat} for {amount:4,600 riyals}.', ['amount']), []);
+    assert.deepEqual(settled('Ask {name:paper boat} for {amount:4,600 reals}.', 'Ask {name:Paper Boat} for {amount:4,600 riyals}.', []), []);
+    // A new "not" whose place is wider than its word, and no letter is another one.
+    assert.deepEqual(settled('It is {not:not} ready for {name:paper boat}.', 'It is {not:not} ready for {name:Paper Boat}.', ['name']), []);
+    assert.deepEqual(settled('Ask {name:paper boat} for {amount:4,600 reals}.', 'Tell {name:Paper Boat} for {amount:4,600 riyals}.', ['amount']), ['words'], 'another word');
+    assert.deepEqual(settled('Ask {name:paper boat} for {amount:4,600 reals}.', 'Ask {name:Paper Boat} now for {amount:4,600 riyals}.', ['amount']), ['words'], 'one word more');
+  });
+
+  test('a name on the screen is the one of the list or what an ear heard, and never a third one', () => {
+    const line = (shown, more = {}) => {
+      const one = heardTwice('them-3', 5000, `Ask {name:${shown}} today.`, { name: { value: 'Paper Boat', ref: 'n1' } });
+      Object.assign(one, { heard: { text: 'Ask paper bought today.' }, shown: { ...one.shown, names: true } });
+      Object.assign(one.facts[0], { in_heard: [4, 16], readings: [{ value: 'Paper Boat', text: 'paper bought', ears: 2 }], ...more });
+      return one;
+    };
+    assert.deepEqual(record(line('Paper Boat')), []);
+    assert.deepEqual(record(line('paper bought')), []);
+    assert.deepEqual(record(line('Silver Gate')), ['covers']);
+    assert.deepEqual(record(line('بيبر بوت')), [], 'its form in other letters');
+  });
+
+  test('an open question about a time or a date may show it in the language of the line', () => {
+    const asked = (words, readings, rule = 'covers', lang = 'ar') => {
+      const one = heardTwice('me-3', 5000, `الموعد {${readings[0].kind}:${words}}.`, { [readings[0].kind]: { value: readings[0].value } });
+      const heard = `الموعد ${readings[0].text}.`;
+      Object.assign(one, { lang, state: 'ask', heard: { text: heard }, translation: undefined });
+      Object.assign(one.facts[0], { state: 'ask', ears: 1, tries: 1, in_heard: [7, heard.length - 1], readings: readings.map(({ value, text }) => ({ value, text, ears: 1 })) });
+      return record(one).filter((broken) => broken === rule);
+    };
+    const time = (min, text) => ({ kind: 'time', value: { min }, text });
+    const date = (day, month, text) => ({ kind: 'date', value: { day, ...(month && { month }) }, text });
+    assert.deepEqual(asked('10:45 أو 11:15؟', [time(645, 'quarter to 11'), time(675, '11:15')]), []);
+    assert.deepEqual(asked('10:15 أو 11:15؟', [time(645, 'quarter to 11'), time(675, '11:15')]), ['covers'], 'another time than ear 1 heard');
+    assert.deepEqual(asked('16 مايو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), []);
+    assert.deepEqual(asked('16 يونيو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), ['covers'], 'another month');
+    assert.deepEqual(asked('6 مايو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), ['covers'], 'another day');
+    const month = (value, text) => ({ kind: 'month', value, text });
+    const weekday = (value, text) => ({ kind: 'weekday', value, text });
+    assert.deepEqual(asked('نوفمبر أو مارس؟', [month(11, 'November'), month(3, 'مارچ')]), []);
+    assert.deepEqual(asked('ديسمبر أو مارس؟', [month(11, 'November'), month(3, 'مارچ')]), ['covers'], 'another month');
+    assert.deepEqual(asked('الاثنين أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')]), []);
+    assert.deepEqual(asked('الثلاثاء أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')]), ['covers'], 'another weekday');
+    assert.deepEqual(asked('الاثنين أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')], 'question'), [], 'both stand there');
+    assert.deepEqual(asked('الاثنين أو الثلاثاء؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')], 'question'), ['question'], 'only one of them stands there');
+  });
+
+  test('numbers as an ear writes them: a dot behind a comma, two million in one word, an hour, the second', () => {
+    for (const [words, fact] of [
+      ['8,000.200 riyals', { kind: 'amount', value: 8000.2, unit: 'riyal' }],
+      ['مليونين ريال', { kind: 'amount', value: 2_000_000, unit: 'riyal' }],
+      ['an hour', { kind: 'duration', value: 1, unit: 'hour' }],
+      ['a week', { kind: 'duration', value: 1, unit: 'week' }],
+      ['second', { kind: 'number', value: 2 }],
+      ['ساڑھے 300', { kind: 'number', value: 350 }],
+      ['ساڑھے 3 لاکھ روپے', { kind: 'amount', value: 350_000, unit: 'rupee' }],
+      ['ڈھائی لاکھ ریال', { kind: 'amount', value: 250_000, unit: 'riyal' }],
+      ['3 ونص', { kind: 'number', value: 3.5 }],
+      ['11 دينار وربع', { kind: 'amount', value: 11.25, unit: 'dinar' }],
+      ['4 سنوات ونص', { kind: 'duration', value: 4.5, unit: 'year' }],
+      ['3 بجنے میں 15 منٹ', { kind: 'time', value: { min: 165 } }],
+    ]) assert.ok(saysTheSame(fact, words), words);
+    for (const [words, fact] of [
+      ['8,000.200 riyals', { kind: 'amount', value: 8_000_200, unit: 'riyal' }],
+      ['مليونين ريال', { kind: 'amount', value: 1_000_000, unit: 'riyal' }],
+      ['an hour', { kind: 'duration', value: 2, unit: 'hour' }],
+      ['an hour', { kind: 'duration', value: 1, unit: 'week' }],
+      ['a cat', { kind: 'number', value: 1 }],
+      ['third', { kind: 'number', value: 2 }],
+      ['ساڑھے 300', { kind: 'number', value: 300 }],
+      ['ساڑھے 300', { kind: 'number', value: 300.5 }],
+      ['ڈھائی لاکھ ریال', { kind: 'amount', value: 200_000, unit: 'riyal' }],
+      ['3 ونص', { kind: 'number', value: 3 }],
+      ['11 دينار وربع', { kind: 'amount', value: 11.25, unit: 'riyal' }],
+      ['3 بجنے میں 15 منٹ', { kind: 'time', value: { min: 195 } }],
+    ]) assert.ok(!saysTheSame(fact, words), words);
+    assert.deepEqual(numbersIn('8.000 riyals'), [8000], 'without a comma the dot is one');
+    assert.deepEqual(numbersIn('مليونين وخمسمئة ألف'), [2_500_000]);
+  });
+
+  test('two readings that nobody can read are one only when they have the same words', () => {
+    const { line } = sample('fact.ask').data;
+    const [fact] = line.facts;
+    const with_ = (...texts) => {
+      fact.readings = [fact.readings[0], ...texts.map((text) => ({ text, ears: 1 }))];
+      return rulesOf((refuse) => checkRecord(line, refuse)).includes('readings');
+    };
+    assert.equal(with_('eight thou'), false);
+    assert.equal(with_('eight thou', 'ate thousand'), false);
+    assert.equal(with_('eight thou', 'eight thou'), true);
+  });
+
+  test('the last of two pieces is a plain number on its button, and never clear while both pieces stand there', () => {
+    const line = (state, readings, shown = '{amount:8 و40,000 ريال}') => {
+      const one = heardTwice('me-7', 5000, `السعر ${shown}.`, { amount: { value: 40_000, unit: 'riyal' } });
+      Object.assign(one, { lang: 'ar', state, ears: 2, heard: { text: 'السعر 8 و40,000 ريال.' }, translation: undefined });
+      Object.assign(one.facts[0], { state, ears: readings[0].ears, tries: 0, in_heard: [6, 20], readings });
+      return record(one);
+    };
+    const plain = { value: 40_000, unit: 'riyal', text: '40,000 ريال', ears: 1 };
+    const whole = { value: 48_000, unit: 'riyal', text: '48,000 ريال', ears: 1 };
+    assert.deepEqual(line('held', [plain]), []);
+    assert.deepEqual(line('checking', [plain, whole]), []);
+    assert.deepEqual(line('ask', [plain, whole], '{amount:40,000 أو 48,000 ريال؟}'), []);
+    assert.deepEqual(line('held', [{ ...plain, text: '8 و40,000 ريال' }]), ['readings'], 'a person reads 48,000 there');
+    assert.deepEqual(line('clear', [{ ...plain, ears: 2 }]), ['covers'], 'nobody has said 40,000');
+    assert.deepEqual(line('held', [{ ...plain, value: 30_000, text: '30,000 ريال' }]).includes('covers'), true, 'a number that does not stand there');
   });
 
   test('when two ears hear two values the fact is never clear in silence', () => {

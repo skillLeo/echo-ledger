@@ -64,7 +64,7 @@ fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
 }
 
 /// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
-fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
+pub(super) fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
     let letters = || text.chars().filter(|c| c.is_alphabetic());
     let other = letters().filter(|c| !c.is_ascii()).count();
     match language(lang) {

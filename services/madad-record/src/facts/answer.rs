@@ -49,7 +49,7 @@ pub(super) fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact], names
 }
 
 /// "تسعة" answers "سبعة أو تسعة؟" about 7,000 and 9,000: the thousand both readings share may be left out.
-fn scale(open: &Fact) -> f64 {
+pub(super) fn scale(open: &Fact) -> f64 {
     let values: Vec<f64> = open.readings.iter().filter_map(|r| r.value.as_ref()?.as_f64()).collect();
     let fits = |s: &f64| !values.is_empty() && values.iter().all(|v| *v >= *s && v % s == 0.0 && v / s < 100.0);
     [1e9, 1e7, 1e6, 1e5, 1e3].into_iter().find(fits).unwrap_or(1.0)

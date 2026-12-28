@@ -5,6 +5,8 @@
 //! Pure functions: the same words always give the same facts. No text, whatever is in it, may make them panic.
 
 use madad_core::names::NameList;
+use madad_core::short_answers::{self, Short};
+use serde_json::Value;
 
 use crate::input::{HeardWord, Settled};
 use crate::output::SecondEar;
@@ -22,7 +24,7 @@ mod translate;
 mod value;
 mod words;
 
-pub use far::{SaidLine, is_ten_times_away, is_ten_times_question, may_be_ten_times_away, nothing_else};
+pub use far::{SaidLine, as_answer, as_just_asked, is_ten_times_away, is_ten_times_question, may_be_ten_times_away, nothing_else};
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.
@@ -108,6 +110,12 @@ pub fn as_shown(words: &str, other: &str, lang: &str, names: &NameList) -> Strin
     ears::written(&words, Some(&other), None).text
 }
 
+/// Whether this line is a "why not" that says yes, because the line before it asks for one. Behind anything else nobody knows.
+pub(crate) fn is_yes_to(line: (&str, &str), before: (&str, &str)) -> bool {
+    let written = |(text, lang): (&str, &str)| text::as_written(text, lang).to_string();
+    short_answers::of(line.0, Some(&written(line))) == Some(Short::WhyNot) && short_answers::asks_for_yes(before.0, Some(&written(before)))
+}
+
 /// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
 /// still not heard a value.
 pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
@@ -115,6 +123,13 @@ pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
     let Some(span) = text.span(place) else { return false };
     let found = read::read(&text, &NameList::new(&[]));
     found.iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| core.odd))
+}
+
+/// Whether an ear wrote this value only as the last piece of a larger number, "8 و40,000 ريال" for 48,000. Its button says a plain "40,000 ريال", and
+/// whoever hears these words once more has still not said 40,000.
+pub fn is_last_piece(heard: &str, lang: &str, value: &Value) -> bool {
+    let is_it = |core: &madad_core::key_facts::Fact| core.value.num() == value.as_f64() && say::is_said_as_one(core, lang);
+    value.is_number() && madad_core::key_facts::read(heard, Some(text::language(lang))).iter().any(is_it)
 }
 
 /// Whether a reading has the words of two numbers, "9 to 7,000 rupees", or a dinar that may be a thousandth, "750.000 دينار". Whoever hears

@@ -23,7 +23,10 @@ impl Keeper {
     /// so it does not matter which of two lines settles first.
     /// `answers`: the questions that this line closes as soon as it is settled, with the number that they get.
     fn is_far(&self, i: usize, line: &Line, k: usize, answers: &[(usize, Fact)]) -> bool {
-        let line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
+        let mut line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
+        if let Some(meant) = self.as_it_is_meant(i, &line, k) {
+            line.facts.to_mut()[k] = meant;
+        }
         let older = |at: usize| {
             // A long call has thousands of lines, and nearly all of them end here.
             if !facts::may_be_ten_times_away(&line.facts[k], &self.lines[at].line.facts) {
@@ -36,6 +39,26 @@ impl Keeper {
             Some(old)
         };
         facts::is_ten_times_away(&line, k, i, &older)
+    }
+
+    /// Bare number `k` of line `i` with the kind of the question that it answers or asks once more: one that stood open in the lines just before it, also
+    /// when this very number has closed it, or one that was only said. `None`: there is none, or there are two, and it is what was heard.
+    fn as_it_is_meant(&self, i: usize, line: &SaidLine, k: usize) -> Option<Fact> {
+        let near = self.lines[..i].iter().rev().take(2 * ANSWER_LINES as usize).filter(|entry| is_used(&entry.line) && !entry.line.echo && !entry.was_cut);
+        let questions = near.flat_map(|entry| {
+            entry.line.facts.iter().filter(move |fact| match fact.state {
+                State::Ask => entry.asked.iter().any(|one| one.id == fact.id && one.until > self.ended(i)),
+                State::Clear => entry.picked.contains(&fact.id),
+                _ => false,
+            })
+        });
+        let meant: Vec<Fact> = questions.filter_map(|question| facts::as_answer(line, k, question)).collect();
+        let Some(first) = meant.first() else {
+            let theirs = (0..i).rev().take(2).find(|at| self.lines[*at].line.side != self.lines[i].line.side).and_then(|at| self.said_line(at));
+            return facts::as_just_asked(line, k, theirs.as_ref());
+        };
+        let is_one = meant.iter().all(|other| (&other.kind, &other.unit, &other.value) == (&first.kind, &first.unit, &first.value));
+        is_one.then(|| first.clone())
     }
 
     /// "500 or 5,000?", and the same person says "5,000 riyals": that is the answer and no number beside an earlier 500.
@@ -753,6 +776,88 @@ mod tests {
                 call.until(40_000);
                 assert_eq!([&asked, &next].map(|id| state_of(&call, id)), ["ask", "ask"], "{one} {other}");
             }
+        }
+    }
+
+    /// "15% or 50%?" is open, and "fifty" is one of the two: fifty percent, and no price that lost two zeros. It closes the question. Our user may ask for the
+    /// two once more in between, and that is no price either.
+    #[test]
+    fn a_bare_number_that_answers_a_question_is_of_its_kind() {
+        for (lang, price, one, two, again, answer, value) in [
+            ("en", "The website is 5,000 riyals.", "I can pay fifteen percent first.", "I can pay fifty percent first.", "Just to be sure: fifteen or fifty?", "Fifty. Five-zero.", 50.0),
+            ("ar", "الموقع بـ 5,000 ريال.", "أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا.", "للتأكد فقط: خمسة عشر أم خمسون؟", "نعم، خمسون.", 50.0),
+            ("ur", "ویب سائٹ 5,000 ریال کی ہے۔", "میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔", "صرف تصدیق کے لیے: پندرہ یا پچاس؟", "جی، پچاس۔", 50.0),
+            // A price that is answered without its thousand and its coin: nothing here is ten times away from fifty thousand riyals.
+            ("en", "The discount is 5 percent.", "The rent is fifteen thousand riyals.", "The rent is fifty thousand riyals.", "Fifteen or fifty?", "Fifty.", 50_000.0),
+        ] {
+            for (one, two) in [(one, two), (two, one)] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "me", lang, price);
+                let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
+                call.until(18_000);
+                assert_eq!(state_of(&call, &asked), "ask", "{one}");
+                let mine = both(&mut call, 19_000, "me", lang, again);
+                assert_eq!(numbers(&call, &mine).into_iter().map(|number| number.1).collect::<Vec<_>>(), ["clear", "clear"], "{again}");
+                let answer = both(&mut call, 24_000, "them", lang, answer);
+                call.until(80_000);
+                let now = [&asked, &answer, &mine].map(|id| state_of(&call, id));
+                assert_eq!((numbers(&call, &asked)[0].0, now), (value, ["clear"; 3].map(String::from)), "{one} {again}");
+            }
+        }
+    }
+
+    /// The same for a question that was only said: "Shall we keep it at 50%?", "Yes, fifty". And "you said fifty percent first, shall we keep fifty?".
+    #[test]
+    fn a_bare_number_that_was_just_asked_for_is_of_its_kind() {
+        for (lang, price, question, answer) in [
+            ("en", "The website is 5,000 riyals.", "The first payment is 50%. Shall we keep it at 50%?", "Sorry, yes. Fifty."),
+            ("ar", "الموقع بـ 5,000 ريال.", "الدفعة الأولى 50%. هل نبقيها 50%؟", "نعم. خمسون."),
+            ("ur", "ویب سائٹ 5,000 ریال کی ہے۔", "پہلی قسط 50% ہے۔ کیا 50% ہی رکھیں؟", "جی۔ پچاس۔"),
+            ("en", "The website is 5,000 riyals.", "Earlier in this call you said fifty percent first. Shall we keep fifty?", "Yes. Fifty percent."),
+        ] {
+            let mut call = Call::new();
+            both(&mut call, 2_000, "them", lang, price);
+            let ids = [both(&mut call, 10_000, "me", lang, question), both(&mut call, 15_000, "them", lang, answer)];
+            call.until(60_000);
+            for id in ids {
+                assert!(numbers(&call, &id).iter().all(|number| number.0 == 50.0 && number.1 == "clear"), "{question} {answer}: {:?}", numbers(&call, &id));
+            }
+        }
+    }
+
+    /// Here it may be for something else, or is ten times away from another number of its own kind. Then it stays a question, and so does the older one.
+    #[test]
+    fn a_bare_number_beside_a_question_is_asked_when_it_may_be_a_price() {
+        let percent = ["I can pay fifteen percent first.", "I can pay fifty percent first."];
+        for (price, [one, two], answer) in [
+            ("The app is 5,000 riyals.", ["It is fifteen thousand riyals.", "It is fifty thousand riyals."], "Fifty."),
+            ("The discount is 5 percent.", percent, "Fifty."),
+            ("The website is 5,000 riyals.", percent, "The delivery is fifty."),
+            ("The website is 5,000 riyals.", percent, "The delivery? Fifty."),
+            ("The website is 5,000 riyals.", percent, "Fifty boxes."),
+        ] {
+            for (one, two) in [(one, two), (two, one)] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "me", "en", price);
+                let asked = two_ways(&mut call, 10_000, "them", "en", one, two);
+                call.until(18_000);
+                let answered = both(&mut call, 19_000, "them", "en", answer);
+                call.until(80_000);
+                assert_eq!([&asked, &answered].map(|id| state_of(&call, id)), ["ask", "ask"], "{price} {one} {answer}");
+            }
+        }
+        for (before, said) in [
+            ("Shall we keep it at 50%?", "The delivery is fifty."),
+            ("Shall we keep it at 50%?", "The delivery? Fifty."),
+            ("You pay fifty percent first.", "Fifty."),
+            ("Good, thank you.", "You pay fifty percent first. Is the delivery fifty?"),
+        ] {
+            let mut call = Call::new();
+            both(&mut call, 2_000, "them", "en", "The website is 5,000 riyals.");
+            both(&mut call, 10_000, "me", "en", before);
+            let id = both(&mut call, 15_000, "them", "en", said);
+            call.until(60_000);
+            assert_eq!(state_of(&call, &id), "ask", "{before} {said}");
         }
     }
 

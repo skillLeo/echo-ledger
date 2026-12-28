@@ -6,16 +6,17 @@
 //! - a page's process ended: the page is loaded again, and reads the state of now as it does when it starts. One that
 //!   does not say within [`BACK_AFTER`] that it listens is loaded once more, then its window is built again;
 //! - the browser process under every window ended (Windows): WebView2 has closed them all, and nothing in them can be
-//!   loaded again, so each one that is still asked for is built again (`lifecycle::lost`).
+//!   loaded again, so each one that is still asked for is built again (`lifecycle::lost`), once the main thread answers
+//!   quickly again ([`wait_for_calm`]).
 //!
 //! A page that only answers slowly is left alone, and WebView2 starts its helper processes (graphics, sound) again
 //! itself.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{Runtime, WebviewWindow};
+use tauri::{AppHandle, Runtime, WebviewWindow};
 
 /// A page that ended this often within [`LATELY`] is loaded again at once; after that it waits [`LATER`] each time.
 pub const AT_ONCE: usize = 3;
@@ -102,6 +103,96 @@ pub fn ended<R: Runtime>(window: WebviewWindow<R>) {
     });
 }
 
+/// The main thread answers within this on a computer that has time for it.
+pub const QUICK: Duration = Duration::from_millis(100);
+/// It answered that quickly for so long: windows are built again.
+pub const CALM_FOR: Duration = Duration::from_secs(3);
+/// A computer that is never calm: built all the same after this. Nobody is to be without a window for more than a minute.
+pub const CALM_AT_LATEST: Duration = Duration::from_secs(20);
+
+/// Whether windows may be built again after the browser process under all of them ended (pure). To build one holds the app's
+/// main thread until WebView2 answers, and on a computer that was busy it never did (27 December 2026): so it is asked
+/// first how fast it answers. That makes such a freeze rarer. It does not rule it out.
+#[derive(Clone, Copy, Debug)]
+pub struct Calm {
+    from: Instant,
+    quick_since: Option<Instant>,
+}
+
+impl Calm {
+    pub fn new(now: Instant) -> Self {
+        Self { from: now, quick_since: None }
+    }
+
+    /// The main thread was asked at `asked` and answered `now`: true when windows may be built. Only an answer says so: a
+    /// main thread that stands still is given nothing more to do.
+    pub fn answered(&mut self, asked: Instant, now: Instant) -> bool {
+        if now.saturating_duration_since(asked) > QUICK {
+            self.quick_since = None;
+        } else {
+            self.quick_since.get_or_insert(asked);
+        }
+        self.quick_since.is_some_and(|since| now.saturating_duration_since(since) >= CALM_FOR) || now.saturating_duration_since(self.from) >= CALM_AT_LATEST
+    }
+}
+
+/// Windows wait to be built.
+static WAITS: Mutex<bool> = Mutex::new(false);
+/// They had to, at some time since the app started.
+static WAITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CALM: Condvar = Condvar::new();
+
+/// Whether a window that has to be built waits for a calm main thread.
+pub fn builds_wait() -> bool {
+    *WAITS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Whether the browser process ended, a window had no answer or the call window was given up since the app started: from then
+/// on the building of every window has an end (`overlay::call::limit`). Not before: a first web view on a cold computer may take
+/// longer, and without the main window there is no app.
+pub fn has_waited() -> bool {
+    WAITED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Returns once windows may be built. Never on the main thread or a thread of the runtime.
+pub fn until_calm() {
+    let waits = WAITS.lock().unwrap_or_else(|p| p.into_inner());
+    drop(CALM.wait_while(waits, |waits| *waits).unwrap_or_else(|p| p.into_inner()));
+}
+
+/// From now on windows wait to be built until the main thread is calm ([`Calm`]). Told by every window whose browser process
+/// ended, and by the call window as it is given up; the first one counts.
+pub fn wait_for_calm<R: Runtime>(app: &AppHandle<R>) {
+    if std::mem::replace(&mut *WAITS.lock().unwrap_or_else(|p| p.into_inner()), true) {
+        return;
+    }
+    WAITED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let from = Instant::now();
+        let (mut calm, mut slowest) = (Calm::new(from), Duration::ZERO);
+        loop {
+            let (answer, answered) = std::sync::mpsc::channel();
+            let asked = Instant::now();
+            // No answer at all: the app is ending.
+            if app.run_on_main_thread(move || { let _ = answer.send(()); }).is_err() || answered.recv().is_err() {
+                break;
+            }
+            slowest = slowest.max(asked.elapsed());
+            if calm.answered(asked, Instant::now()) {
+                break;
+            }
+            std::thread::sleep(QUICK);
+        }
+        eprintln!("[echoledger] windows are built again after {:.1} s; the main thread's slowest answer took {} ms", from.elapsed().as_secs_f32(), slowest.as_millis());
+        *WAITS.lock().unwrap_or_else(|p| p.into_inner()) = false;
+        // A call's small bar and window first: the bar alone says that the recording goes on.
+        crate::overlay::call::may_build();
+        std::thread::sleep(QUICK * 3);
+        CALM.notify_all();
+    });
+}
+
 /// The call window and its small bar have a watch of their own (`overlay::call::crash`), which also finds a page that hangs
 /// and gives one up that keeps failing. Two would load each page twice, and close a window the other one builds. On a Mac
 /// theirs is told nothing, so [`ended`] loads the page there, as the window library did.
@@ -122,6 +213,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
                 COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
             };
+            use tauri::Manager;
             use webview2_com::ProcessFailedEventHandler;
             let heard = ProcessFailedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -133,6 +225,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
                     ended(window);
                 } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     eprintln!("[echoledger] the browser under the {} window ended", window.label());
+                    wait_for_calm(window.app_handle());
                     tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window, number));
                 }
                 Ok(())
@@ -334,6 +427,61 @@ mod tests {
         assert_eq!(next(1, None, false), Next::Nothing, "a window whose page never says it, or one that is gone");
         // Both steps fit into what the smoke test waits.
         assert!(BACK_AFTER * 2 < crate::smoke::BACK_WITHIN);
+    }
+
+    #[test]
+    fn windows_are_built_again_once_the_main_thread_is_calm_and_at_the_latest_after_twenty_seconds() {
+        let start = Instant::now();
+        // When windows are built, if the main thread takes `took` to answer the question asked at that time.
+        let built = |took: &dyn Fn(Duration) -> Duration| {
+            let (mut calm, mut at) = (Calm::new(start), Duration::ZERO);
+            loop {
+                let answer = at + took(at);
+                if calm.answered(start + at, start + answer) {
+                    return answer;
+                }
+                at = answer + QUICK;
+            }
+        };
+        let (ms, secs) = (Duration::from_millis, Duration::from_secs);
+        let calm = built(&|_| ms(2));
+        assert!(calm >= CALM_FOR && calm < CALM_FOR + ms(200), "{calm:?}");
+        // One slow answer, and the three seconds begin anew.
+        let once = built(&|at| if at >= ms(2_500) && at < ms(2_700) { ms(400) } else { ms(2) });
+        assert!(once >= ms(2_500) + CALM_FOR && once < secs(7), "{once:?}");
+        // Always busy: not before the last moment, and then with the first answer.
+        for took in [ms(101), ms(700), secs(4)] {
+            let never = built(&|_| took);
+            assert!(never >= CALM_AT_LATEST && never <= CALM_AT_LATEST + took + QUICK, "{took:?}: {never:?}");
+        }
+        // It stood still for a minute: with its first answer, not before.
+        assert_eq!(built(&|_| secs(60)), secs(60));
+        // A window that waits so long is still back in what the smoke test waits, and has most of its minute left.
+        assert!(CALM_AT_LATEST < crate::smoke::BACK_WITHIN);
+        assert!(CALM_FOR < CALM_AT_LATEST && CALM_AT_LATEST * 2 < crate::overlay::call::crash::LOAD_WITHIN);
+    }
+
+    #[test]
+    fn every_window_waits_for_the_calm_before_it_is_built_again() {
+        assert!(!builds_wait(), "nothing waits in an app whose browser process lives");
+        until_calm();
+        let own = include_str!("page_life.rs");
+        let watch = &own[own.find("pub fn watch<").unwrap()..own.find("pub enum Under").unwrap()];
+        assert!(watch.find("wait_for_calm(window.app_handle());").unwrap() < watch.find("crate::lifecycle::lost(&window, number)").unwrap());
+        let lifecycle = include_str!("lifecycle.rs");
+        let build = &lifecycle[lifecycle.find("fn spawn_build(").unwrap()..];
+        let build = &build[..build.find("\n}\n").unwrap()];
+        let waits = build.find("crate::page_life::until_calm();").unwrap();
+        assert!(build.find("spawn_blocking(").unwrap() < waits && waits < build.find("build_now(&app, label)").unwrap(), "{build}");
+        // After it had to wait once each of them has an end, and one that was ended is tried again; at a start none has.
+        assert!(!has_waited());
+        let now = &lifecycle[lifecycle.find("fn build_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        assert!(now.contains("#[cfg(windows)]\n    if crate::page_life::has_waited() {\n        return crate::overlay::call::limit::on_main(app, build);"), "{now}");
+        assert!(build.contains("let again = built.is_err() && left > 0 && crate::page_life::has_waited() && slots(&app).still_building(label);"), "{build}");
+        // The call's own first.
+        let calm = &own[own.find("pub fn wait_for_calm<").unwrap()..own.find("pub fn watch<").unwrap()];
+        assert!(calm.find("crate::overlay::call::may_build();").unwrap() < calm.find("CALM.notify_all();").unwrap(), "{calm}");
     }
 
     #[test]

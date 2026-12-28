@@ -19,6 +19,7 @@ final class Line
      * @param  Fact|null  $maybeNot  "wrong", "free", "only": the other language may say it with a "not"
      * @param  bool  $include  "including", شامل
      * @param  bool  $but  a "but" that takes one thing out may stand in it: "every day but Friday"
+     * @param  array<int, bool>  $days  the words في اليوم, اليوم with a day of the month behind them, and whether "on" stands before them
      */
     public function __construct(
         public readonly string $text,
@@ -29,6 +30,7 @@ final class Line
         public readonly ?Fact $maybeNot,
         public readonly bool $include,
         public readonly bool $but,
+        public readonly array $days = [],
     ) {}
 
     /**

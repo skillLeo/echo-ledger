@@ -1,6 +1,6 @@
 //! The call window's page is watched while it is on the screen: a page that died or hangs is loaded again, and one that
-//! keeps failing is given up, so the small bar stays instead of a window that flickers. Nothing here touches the
-//! recording: it runs in the core, whatever the page does.
+//! keeps failing is given up, so the small bar stays instead of a window that flickers. The bar's own page is never given
+//! up ([`Bar`]). Nothing here touches the recording: it runs in the core, whatever the page does.
 //!
 //! The page is asked and has to answer; it never reports by a timer of its own. A web view slows the timers of a page
 //! whose window is covered by another one, so a page that only ticked would look dead behind the meeting's window.
@@ -39,7 +39,7 @@ pub enum Step {
     Ask,
     /// Load the page again.
     Load,
-    /// Nothing is left that could load it: both windows are built anew.
+    /// Nothing is left that could load it: its window is built anew (both, when the browser process ended).
     Build,
     /// It failed too often, or never drew: only the small bar from now on, until the person opens the window again.
     GiveUp,
@@ -67,22 +67,83 @@ pub fn fault(kind: i32) -> Option<Fault> {
     }
 }
 
-/// What the small bar does (pure): its own page is gone, and it loads it again. Of a browser process that ended the window
-/// is told too, and both are built anew then; only where the bar stands alone does it go by its own word.
-pub fn bar_step(fault: Option<Fault>, alone: bool) -> Step {
-    match fault {
-        Some(Fault::PageGone) => Step::Load,
-        Some(Fault::AllGone) if alone => Step::Build,
-        Some(Fault::AllGone | Fault::Hangs) | None => Step::Wait,
-    }
+/// Whether the browser process under both windows ended (pure): the word of either is about the two of them.
+pub fn browser_ended(window: Option<Fault>, bar: Option<Fault>) -> bool {
+    window.max(bar) == Some(Fault::AllGone)
 }
 
-/// From when on the small bar has its page again after it was gone at `now`, `last` the time before (pure): at once,
-/// but once in [`COUNTED_FOR`] at most, so a page that keeps failing costs the computer nothing during a call.
-pub fn bar_again(last: Option<Instant>, now: Instant) -> Instant {
-    match last {
-        Some(last) if now.saturating_duration_since(last) < COUNTED_FOR => now + COUNTED_FOR,
-        _ => now,
+/// How long the small bar waits before its page is loaded again: at once the first time, and longer each time it is gone
+/// again before it stood for [`COUNTED_FOR`]. A load is cheap, but one that is lost every time must cost a call nothing.
+const BAR_WAITS: [Duration; 5] = [Duration::ZERO, Duration::from_secs(10), Duration::from_secs(20), Duration::from_secs(40), Duration::from_secs(60)];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarPage {
+    /// Its window is not built.
+    Unbuilt,
+    /// Loading since then.
+    Loading(Instant),
+    /// Drawn since then.
+    Drawn(Instant),
+    /// Gone: loaded again, or its window built again, from then on.
+    Gone(Instant),
+}
+
+/// The small bar's page. It is loaded again when it is gone and when it does not draw, for as long as a call is recorded:
+/// it is never given up, because nothing else says then that the recording goes on.
+#[derive(Clone, Copy, Debug)]
+pub struct Bar {
+    page: BarPage,
+    /// How often it was gone since it last stood for [`COUNTED_FOR`].
+    falls: usize,
+}
+
+impl Bar {
+    pub const fn unbuilt() -> Self {
+        Self { page: BarPage::Unbuilt, falls: 0 }
+    }
+
+    /// Its window is built: the page starts to load now.
+    pub fn built(&mut self, now: Instant) {
+        self.page = BarPage::Loading(now);
+    }
+
+    /// The page has drawn (`window_ready`).
+    pub fn drawn(&mut self, now: Instant) {
+        self.page = BarPage::Drawn(now);
+    }
+
+    /// Its page is gone, or its window. One that waits already waits no longer for hearing it twice.
+    pub fn gone(&mut self, now: Instant) {
+        match self.page {
+            BarPage::Gone(_) => return,
+            BarPage::Drawn(since) if now.saturating_duration_since(since) >= COUNTED_FOR => self.falls = 0,
+            _ => {}
+        }
+        self.page = BarPage::Gone(now + BAR_WAITS[self.falls.min(BAR_WAITS.len() - 1)]);
+        self.falls += 1;
+    }
+
+    /// Whether its window may be built now: not while it waits.
+    pub fn may_build(&self, now: Instant) -> bool {
+        !matches!(self.page, BarPage::Gone(from) if now < from)
+    }
+
+    /// The look at a bar whose window stands: true when its page is to be loaded now. One that does not draw within
+    /// [`LOAD_WITHIN`] counts as gone.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if matches!(self.page, BarPage::Loading(since) if now.saturating_duration_since(since) >= LOAD_WITHIN) {
+            self.gone(now);
+        }
+        let load = matches!(self.page, BarPage::Gone(from) if now >= from);
+        if load {
+            self.page = BarPage::Loading(now);
+        }
+        load
+    }
+
+    /// Whether there is something to wait for: it loads, or it is gone.
+    pub fn waits(&self) -> bool {
+        matches!(self.page, BarPage::Loading(_) | BarPage::Gone(_))
     }
 }
 
@@ -92,7 +153,9 @@ enum Page {
     Loading(Instant),
     /// Drawn. With the time of the oldest question it has not answered.
     Drawn(Option<Instant>),
-    /// Given up, or its window is gone: not watched.
+    /// Given up: not watched, until the person opens the window again ([`Watch::opened`]).
+    GivenUp,
+    /// Its window is gone: not watched.
     Unwatched,
 }
 
@@ -108,17 +171,19 @@ pub struct Watch {
     untold: bool,
     /// For how long there has been no page, however often it was loaded or died since.
     nothing: Duration,
+    /// The person opened the window after it was given up, and its page has not drawn since.
+    opened: bool,
 }
 
 impl Watch {
     /// A page that starts to load now, with no failure behind it.
     pub fn new(now: Instant) -> Self {
-        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new(), again: false, untold: false, nothing: Duration::ZERO }
+        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new(), again: false, untold: false, nothing: Duration::ZERO, opened: false }
     }
 
     /// Its window is built anew: the page starts to load now, and what failed before still counts.
     pub fn built_again(&mut self, now: Instant) {
-        if self.page == Page::Unwatched {
+        if !self.is_watched() {
             self.nothing = Duration::ZERO;
         }
         (self.page, self.looked) = (Page::Loading(now), now);
@@ -127,10 +192,41 @@ impl Watch {
 
     /// The page has drawn (`window_ready`).
     pub fn drawn(&mut self) {
-        if self.page != Page::Unwatched {
+        self.opened = false;
+        if self.is_watched() {
             self.page = Page::Drawn(None);
             (self.again, self.untold, self.nothing) = (false, false, Duration::ZERO);
         }
+    }
+
+    /// Whether the page is asked and loaded again: not once it was given up.
+    pub fn is_watched(&self) -> bool {
+        !matches!(self.page, Page::GivenUp | Page::Unwatched)
+    }
+
+    pub fn given_up(&self) -> bool {
+        self.page == Page::GivenUp
+    }
+
+    /// For how long the window has had no page.
+    pub fn away(&self) -> Duration {
+        self.nothing
+    }
+
+    /// The window is to show, and its page was given up: it is loaded again in its window, and watched as a new one. When
+    /// the last press did that in vain, loading does not help this one, and its window is built anew. `drawn`: the page came
+    /// after all, once it had been given up. Wait: there is nothing to do, it was not given up.
+    pub fn opened(&mut self, now: Instant, drawn: bool) -> Step {
+        if !self.given_up() {
+            return Step::Wait;
+        }
+        let in_vain = self.opened;
+        *self = Self { opened: !drawn, ..Self::new(now) };
+        if drawn {
+            self.page = Page::Drawn(None);
+            return Step::Wait;
+        }
+        if in_vain { Step::Build } else { Step::Load }
     }
 
     /// The page answered.
@@ -157,19 +253,19 @@ impl Watch {
             // The time without a page is no part of the minute in which it may fail three times.
             self.failures.iter_mut().for_each(|at| *at = (*at + without).min(now));
             if self.nothing >= LOAD_WITHIN + LOAD_AGAIN_WITHIN {
-                self.page = Page::Unwatched;
+                self.page = Page::GivenUp;
                 return Step::GiveUp;
             }
         }
         match self.page {
-            Page::Unwatched => Step::Wait,
+            Page::GivenUp | Page::Unwatched => Step::Wait,
             Page::Loading(since) if slept => {
                 // The computer slept or this task was held up: that time is not the page's.
                 self.page = Page::Loading(since.max(now.checked_sub(HELD_UP).unwrap_or(now)));
                 Step::Wait
             }
             Page::Loading(since) if self.again && now.saturating_duration_since(since) >= LOAD_AGAIN_WITHIN => {
-                self.page = Page::Unwatched;
+                self.page = Page::GivenUp;
                 Step::GiveUp
             }
             Page::Loading(since) if !self.again && now.saturating_duration_since(since) >= LOAD_WITHIN => {
@@ -196,7 +292,7 @@ impl Watch {
     /// The page's process died. `loading`: the system is loading the page again by itself (a Mac).
     pub fn died(&mut self, now: Instant, loading: bool) -> Step {
         match (self.page, self.failed_if_watched(now)) {
-            (Page::Unwatched, _) => Step::Wait,
+            (Page::GivenUp | Page::Unwatched, _) => Step::Wait,
             (_, Step::Load) if loading => Step::Wait,
             (_, step) => step,
         }
@@ -226,14 +322,14 @@ impl Watch {
     }
 
     fn failed_if_watched(&mut self, now: Instant) -> Step {
-        if self.page == Page::Unwatched { Step::Wait } else { self.failed(now) }
+        if self.is_watched() { self.failed(now) } else { Step::Wait }
     }
 
     fn failed(&mut self, now: Instant) -> Step {
         self.failures.retain(|at| now.saturating_duration_since(*at) < COUNTED_FOR);
         self.failures.push_back(now);
         if self.failures.len() >= FAILURES {
-            self.page = Page::Unwatched;
+            self.page = Page::GivenUp;
             return Step::GiveUp;
         }
         (self.page, self.again, self.untold) = (Page::Loading(now), false, false);
@@ -249,20 +345,150 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    /// A small bar whose page is lost `after` it was loaded, again and again for `long`; None: it never draws. When it was loaded.
+    fn bar_loads(after: Option<Duration>, long: Duration) -> Vec<u64> {
+        let (t, mut at, mut loads, mut lost) = (Instant::now(), Duration::ZERO, vec![], after);
+        let mut bar = Bar::unbuilt();
+        bar.built(t);
+        if after.is_some() {
+            bar.drawn(t);
+        }
+        while at < long {
+            at += ASK_EVERY;
+            if lost.is_some_and(|lost| at >= lost) {
+                bar.gone(t + at);
+                lost = None;
+            }
+            if bar.tick(t + at) {
+                loads.push(at.as_secs());
+                if let Some(after) = after {
+                    bar.drawn(t + at);
+                    lost = Some(at + after);
+                }
+            }
+        }
+        loads
+    }
+
     #[test]
     fn a_small_bar_without_a_page_loads_it_again_and_not_over_and_over() {
-        // Alone it hears of the browser process itself; beside the window that one tells, and its word counts once.
-        assert_eq!([true, false].map(|alone| bar_step(Some(Fault::AllGone), alone)), [Step::Build, Step::Wait]);
-        // Its own page: nobody else tells of it. The bar stays and loads it again: to build one holds the whole app until
-        // WebView2 answers, and on a computer that was busy it never did (27 December 2026).
-        assert_eq!([true, false].map(|alone| bar_step(Some(Fault::PageGone), alone)), [Step::Load, Step::Load]);
-        for fault in [Some(Fault::Hangs), None] {
-            assert_eq!([true, false].map(|alone| bar_step(fault, alone)), [Step::Wait, Step::Wait], "{fault:?}");
-        }
+        // Lost the first time: at once. Twice within a minute: after 10 s, and longer each time it goes on like this.
+        assert_eq!(bar_loads(Some(ms(250)), Duration::from_secs(200))[..6], [0, 10, 30, 71, 131, 191], "10, 20, 40, then 60 s");
+        // For three hours of that: about once a minute, so it costs the computer nothing.
+        assert!(bar_loads(Some(ms(250)), Duration::from_secs(3 * 3600)).len() <= 185);
+        // A minute with a page, and it begins at the beginning.
+        let healthy = bar_loads(Some(COUNTED_FOR), Duration::from_secs(600));
+        assert_eq!(healthy, (1..=10).map(|n| n * 60).collect::<Vec<_>>(), "at once each time");
+        // A death that is told twice, or of a page that waits already, moves nothing.
         let t = Instant::now();
-        assert_eq!(bar_again(None, t), t, "at once");
-        assert_eq!(bar_again(Some(t), t + ms(400)), t + ms(400) + COUNTED_FOR, "again at once: it waits");
-        assert_eq!(bar_again(Some(t), t + COUNTED_FOR), t + COUNTED_FOR, "a minute later: at once");
+        let mut bar = Bar::unbuilt();
+        bar.built(t);
+        bar.drawn(t);
+        bar.gone(t);
+        assert!(bar.tick(t) && !bar.tick(t));
+        bar.gone(t + ms(500));
+        bar.gone(t + ms(9_000));
+        assert!(!bar.tick(t + ms(10_250)) && bar.tick(t + ms(10_500)));
+    }
+
+    #[test]
+    fn a_small_bar_that_does_not_draw_is_loaded_again_for_the_whole_call() {
+        let loads = bar_loads(None, Duration::from_secs(3 * 3600));
+        assert_eq!(loads[0], LOAD_WITHIN.as_secs(), "a page that is only slow has its time");
+        assert!(loads.windows(2).all(|two| (45..=106).contains(&(two[1] - two[0]))), "{loads:?}");
+        assert!(loads.last().unwrap() > &(3 * 3600 - 106), "never given up: nothing else says then that the recording goes on");
+        // It drew in the end: left alone.
+        let t = Instant::now();
+        let mut bar = Bar::unbuilt();
+        bar.built(t);
+        bar.drawn(t + ms(44_000));
+        assert!((1..=3 * 3600).all(|s| !bar.tick(t + ms(44_000) + Duration::from_secs(s))));
+    }
+
+    #[test]
+    fn a_small_bar_whose_window_is_gone_is_built_when_it_may_and_never_loaded() {
+        let t = Instant::now();
+        let mut bar = Bar::unbuilt();
+        assert!(bar.may_build(t), "a call starts");
+        bar.built(t);
+        bar.drawn(t);
+        // The browser process ended, and its window with it.
+        bar.gone(t + ms(1_000));
+        assert!(bar.may_build(t + ms(1_000)), "the first time at once");
+        bar.built(t + ms(4_000));
+        bar.gone(t + ms(5_000));
+        assert!(!bar.may_build(t + ms(14_750)) && bar.may_build(t + ms(15_000)));
+        // The next call's bar begins anew.
+        assert!(Bar::unbuilt().may_build(t + ms(5_000)));
+    }
+
+    #[test]
+    fn the_word_of_either_window_that_the_browser_process_ended_is_about_both() {
+        let faults = [None, Some(Fault::Hangs), Some(Fault::PageGone), Some(Fault::AllGone)];
+        for window in faults {
+            for bar in faults {
+                let wanted = window == Some(Fault::AllGone) || bar == Some(Fault::AllGone);
+                assert_eq!(browser_ended(window, bar), wanted, "{window:?} {bar:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_opened_again_loads_its_page_and_one_that_did_so_in_vain_is_built_anew() {
+        let t = Instant::now();
+        let given_up = || {
+            let mut watch = Watch::new(t);
+            for at in 0..3 {
+                watch.drawn();
+                watch.died(t + ms(at), false);
+            }
+            assert!(watch.given_up());
+            watch
+        };
+        let mut watch = given_up();
+        let press = t + Duration::from_secs(5);
+        assert_eq!(watch.opened(press, false), Step::Load);
+        assert!(!watch.given_up());
+        assert_eq!(watch.opened(press + ms(250), false), Step::Wait, "a second press, or the next look: it loads already");
+        // It has its whole minute, and what failed before the press does not count.
+        assert_eq!(look(&mut watch, press + ms(500), ms(44_000), true, false), None);
+        watch.drawn();
+        assert_eq!(watch.died(press + ms(45_000), false), Step::Load, "the first one since the press");
+        // Given up again after it had drawn: its page could be loaded, so it is loaded again.
+        watch.drawn();
+        assert_eq!(watch.died(press + ms(46_000), false), Step::Load);
+        watch.drawn();
+        assert_eq!(watch.died(press + ms(47_000), false), Step::GiveUp);
+        assert_eq!(watch.opened(press + ms(50_000), false), Step::Load);
+        // It never drew after that press: loading does not help this one, so the next press builds its window anew.
+        let later = press + ms(50_000);
+        assert_eq!(look(&mut watch, later + ASK_EVERY, ms(50_000), true, false).unwrap().0, Step::Load);
+        assert_eq!(look(&mut watch, later + LOAD_WITHIN + ASK_EVERY * 2, ms(50_000), true, false).unwrap().0, Step::GiveUp);
+        assert_eq!(watch.opened(later + ms(70_000), false), Step::Build);
+        assert!(!watch.given_up());
+        // A page that was slow and drew after it was given up is there at once, and watched from then on.
+        let mut late = given_up();
+        late.drawn();
+        assert_eq!(late.opened(press, true), Step::Wait);
+        assert_eq!(look(&mut late, press, ms(10_000), true, false), Some((Step::Load, HUNG_AFTER)));
+        // One that was never given up is not touched by a press.
+        let mut healthy = Watch::new(t);
+        healthy.drawn();
+        assert_eq!(healthy.opened(press, true), Step::Wait);
+        assert_eq!(healthy.failures.len(), 0);
+    }
+
+    #[test]
+    fn how_long_the_window_has_been_away_is_known_while_it_loads_and_nothing_once_it_drew() {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(watch.away(), Duration::ZERO);
+        assert_eq!(watch.told(t, Fault::PageGone), Step::Load);
+        assert_eq!(look(&mut watch, t + ASK_EVERY, ms(4_750), true, false), None);
+        assert_eq!(watch.away(), ms(5_000));
+        watch.drawn();
+        assert_eq!(watch.away(), Duration::ZERO);
     }
 
     /// Looks at the page from `from` on for `long`, every [`ASK_EVERY`]; the first step that is not a wait or a question,

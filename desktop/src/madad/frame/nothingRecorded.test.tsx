@@ -30,7 +30,7 @@ afterAll(() => theCall().stop());
 
 describe("a call of which nothing is recorded, because the app may use neither side", () => {
   it("is said by the small bar in place of 'Recording continues', in both of its sentences, and never over a pause", async () => {
-    for (const why of ["closed", "failed"] as const) {
+    for (const why of ["closed", "failed", "away"] as const) {
       render(<SmallBar news={{ paused: false, why }} onOpen={() => {}} />);
       await flushAsync();
       await tell({});

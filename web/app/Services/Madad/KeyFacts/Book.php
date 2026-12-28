@@ -58,6 +58,7 @@ final class Book
         self::$languages = null;
         Lists::forget();
         AsHeard::forget();
+        ShortAnswers::forget();
     }
 
     public static function directory(): string

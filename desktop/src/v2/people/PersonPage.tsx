@@ -7,7 +7,7 @@ import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
 import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
 import { LABEL_WORD } from "./rowLine";
-import { HearIcon } from "./callIcons";
+import { HearIcon, SendIcon } from "./callIcons";
 import { TryIt } from "./TryIt";
 import { ManOrWoman } from "./ManOrWoman";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
@@ -15,6 +15,7 @@ import { dayFull, dayShort, dayYear } from "./when";
 import { fieldDir } from "../../i18n";
 import { timestamp } from "../../lib/format";
 import { langProps } from "../../madad/bidi";
+import { say } from "../../madad/now/words";
 import { word } from "../../madad/words";
 
 export type PersonTab = "facts" | "calls" | "documents" | "rules";
@@ -40,6 +41,8 @@ export interface PersonActions extends WhereActions {
   /** What a proof opens; nothing when this app has no way to it, and then no button stands there. */
   openProof: (proof: Proof) => (() => void) | undefined;
   openCallRow?: (call: CallRow) => void;
+  /** "Send a summary": the page of this call for the other person. */
+  openCallPage?: (call: CallRow) => void;
   openDocument?: (doc: DocumentRow) => void;
   files: FileActions;
   /** "Right": what a program read is so, and its mark goes. */
@@ -117,7 +120,7 @@ function FactRow({ topic, name, actions, lookAt }: { topic: Topic; name: string;
   );
 }
 
-function CallLine({ call, onOpen }: { call: CallRow; onOpen?: () => void }) {
+function CallLine({ call, onOpen, onPage }: { call: CallRow; onOpen?: () => void; onPage?: () => void }) {
   const words = useWords();
   const { w, n, dots } = words;
   const note = call.kind === "voice_note";
@@ -129,6 +132,8 @@ function CallLine({ call, onOpen }: { call: CallRow; onOpen?: () => void }) {
         <span className="el-caption">{dots(note ? w("source.voice_note") : call.app ?? w("source.call"), dayFull(call.at, words.lang), note ? timestamp(call.ms) : n("minutes", Math.max(1, Math.round(call.ms / 60_000))))}</span>
       </div>
       <span className="el-caption">{n("facts", call.facts)}</span>
+      {/* A voice note has no other side to send a page to. */}
+      {onPage && !note && <Button className="el-people-soft" icon={SendIcon} aria-label={say("callPageOf", words.lang, { what: call.title })} onClick={onPage}>{say("callPage", words.lang)}</Button>}
       {onOpen && <Button className="el-people-soft" icon={HearIcon} aria-label={w("hearOf", { what: call.title })} onClick={onOpen}>{w("hear")}</Button>}
     </li>
   );
@@ -316,7 +321,7 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
             ? <ul className="el-people-rows" aria-label={w("knows")}>{topics.map((t) => <FactRow key={t.id} topic={t} name={name} actions={actions} lookAt={lookAt} />)}</ul>
             : <Quiet title={w("knowsNothing")} action={<Button variant="primary" onClick={actions.teach}>{w("teach")}</Button>}>{w("knowsNothingAbout")}</Quiet>)}
           {tab === "calls" && (person.calls.length > 0
-            ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} />)}</ul>
+            ? <ul className="el-people-rows" aria-label={w("calls")}>{person.calls.map((c) => <CallLine key={c.id} call={c} onOpen={actions.openCallRow && (() => actions.openCallRow!(c))} onPage={actions.openCallPage && (() => actions.openCallPage!(c))} />)}</ul>
             : <Quiet title={w("noCalls")}>{w("noCallsAbout", { name })}</Quiet>)}
           {tab === "documents" && (
             <>

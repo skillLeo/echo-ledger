@@ -12,6 +12,11 @@
 //           is busy, and while the clock jumps, and it is watched for a minute whether and when the window is back
 // - stuck   the busy half of "back", five rounds of it, and only when it is asked for: whether the app itself stands still for ever
 //           (27 December 2026: 3 of 14 times). Its recording's files are measured every five seconds, and Windows is asked where it stands
+// - again   only when it is asked for: the window's page is ended until the window is given up, and while every processor is busy
+//           "Open again" is pressed. Five rounds. The app never stands still, the window or its small bar is there within a minute, the
+//           recording is whole, and on Windows no window was built for it and none seen without its page
+// - browser only when it is asked for, on Windows: the browser process under every window of the app is ended while every processor
+//           is busy, five rounds, in every second one while the window is closed and the small bar stands alone. The same has to hold
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
@@ -28,7 +33,7 @@
 //           window every ten minutes say whether it still draws; only the last ones are kept
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
-// in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
+// in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow), and the small bar's (again, browser). Plain Node, no packages.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, release, tmpdir } from "node:os";
@@ -36,7 +41,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { alone, app as appHeld, back, busy, cameBack, clock, changes, grown, killed, long, narrow, OPEN, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { alone, app as appHeld, back, busy, cameBack, clock, changes, DONE, grown, itself, killed, long, narrow, OPEN, shared, smaller, standing, stoodAfter, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -265,7 +270,86 @@ async function forHours(name, more = [], picturesEvery = 0) {
   return { ran, rows, minutes, ...ended, pictures, after };
 }
 
+/** Every processor kept busy by programs beside the app, until `free` is called. */
+function keepBusy() {
+  const burners = Array.from({ length: availableParallelism() * 2 }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
+  return { free: () => burners.forEach((one) => one.kill("SIGKILL")) };
+}
+
+/**
+ * What a person sees of the two windows, in pictures one after the other: WebView2 has a page of its own for a mistake, and nobody
+ * may see it. One that is off the screen has none. The app is heard meanwhile: a picture takes seconds on a busy computer.
+ */
+async function picturesOf(call, name, done) {
+  for (let nth = 1; nth <= 8 && !done(); nth++) {
+    const which = nth % 2 ? "bar" : "window";
+    await laterPowershell("-File", join(here, "screen-windows.ps1"), which === "bar" ? "-Bar" : "-Picture", String(call.pid), "-To", join(out, `${name}-${nth}-${which}.png`))
+      .catch((error) => console.log(`  no picture ${nth} of the ${which}: ${/The [^.\r\n]* is not on the screen/.exec(error.message)?.[0] ?? error.message.split(/\r?\n/)[0]}`));
+    await sleep(1_000);
+  }
+}
+
+/**
+ * The app does something to its own windows on a busy computer (the words of each round say what), and is watched for a little more
+ * than a minute after it. `busyFrom`: the computer is busy only from this line of the app on.
+ */
+async function toItself(how, rounds, { seconds, busyFrom = null }) {
+  const [watched, tries] = [70_000, []];
+  for (const [round, ...more] of rounds) {
+    let busy = busyFrom ? null : keepBusy();
+    let [measuring, call] = [0, null];
+    const sound = [];
+    try {
+      call = smoke(program, ["--stands", String(seconds), "--slow", "4", ...more], 900_000, { quiet: true });
+      measuring = setInterval(() => { const bytes = recorded(call.pid); if (bytes !== null) sound.push({ at: now(), bytes }); }, 5_000);
+      if (busyFrom && (await call.said(busyFrom)) !== null) busy = keepBusy();
+      const at = await call.said(DONE);
+      if (at === null) {
+        const { lines } = await call.ended;
+        tries.push({ how, round, words: lines.findLast(({ text }) => /not done|failed/.test(text))?.text ?? "it was never done" });
+        continue;
+      }
+      let over = false;
+      call.ended.then(() => (over = true));
+      const seen = mac ? null : picturesOf(call, `${how}-${round}`, () => over || now() > at + watched - 10_000);
+      while (!over && now() < at + watched) await sleep(250);
+      await seen;
+      tries.push({ how, round, ...stoodAfter(call.lines, { at, end: Math.min(now(), at + watched) }), sound: grown(sound, at) });
+      // One that stands still is asked where, before anything is made easier for it.
+      if (!over && !mac && tries.at(-1).silent > 30_000) console.log(`  where it stands: ${threads(call.pid, join(out, `threads-${how}-${round}.txt`))}`);
+      busy?.free();
+      const spoke = () => standing(call.lines).at(-1)?.at > now() - 5_000;
+      for (const until = now() + 60_000; !over && !spoke() && now() < until; ) await sleep(250);
+      const ended = over || spoke() ? await call.ended : null;
+      tries.at(-1).recording = ended?.lines.findLast(({ text }) => /recording ran through|call window failed/.test(text))?.text ?? null;
+    } catch (error) {
+      // One round that breaks takes no other one with it.
+      tries.push({ how, round, words: `the test itself broke: ${error.message}` });
+    } finally {
+      clearInterval(measuring);
+      busy?.free();
+      await endAll();
+      console.log(`  ${how} ${round}: ${JSON.stringify(tries.at(-1))}`);
+      writeFileSync(join(out, `${how}-${round}.json`), JSON.stringify(call?.lines ?? []));
+      writeFileSync(join(out, `sound-${how}-${round}.json`), JSON.stringify(sound));
+    }
+    await sleep(2_000);
+  }
+  return tries;
+}
+
 const tests = {
+  async again() {
+    // It is given up while the computer is calm, in a few seconds; the press comes when it is busy.
+    const tries = await toItself("again", [1, 2, 3, 4, 5].map((round) => [round, "--again"]), { seconds: 210, busyFrom: /the window was given up after/ });
+    return itself(tries, { kept: !mac });
+  },
+
+  async browser() {
+    if (mac) return { result: "passed", words: "nothing was tested: on a Mac no process stands under every window" };
+    return itself(await toItself("browser", [1, 2, 3, 4, 5].map((round) => [round, "--browser", ...(round % 2 ? [] : ["--closed"])]), { seconds: 100 }));
+  },
+
   stuck() {
     return tests.back([1, 2, 3, 4, 5].map((round) => ["busy", round]));
   },

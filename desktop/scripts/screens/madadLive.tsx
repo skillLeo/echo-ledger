@@ -1,10 +1,11 @@
 // The real page of the call window (src/main.tsx with the label "call"), with a core that plays a saved call. The call itself
 // lives outside of the page, on the script's own address, as the core does: the page can die and come back.
-//   madadLive.html?core=<address of a pretend call | hand | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//   madadLive.html?core=<address of a pretend call | hand | silent | off>[&lang=en|ur|ar&platform=macos|windows][&shown=0]
 //     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
 //     read=offered,before,refused,opening,live,paused,asks,over: how "Read only" stands (left out: it is not offered)
 //     look=1: Look at screen is offered, with made-up windows and a made-up answer · line=visible: what the privacy sign says
+//     page=transcribe|asked|closing|audio: "What now?" is on, and how the old question about the recording stands
 //     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address, from) the next call on the same channel, or the
 //     same one from this message on · told: the commands of its buttons · does: what it asked of the window · state() what the page
@@ -19,6 +20,8 @@ import { around } from "./madadAround";
 const params = new URLSearchParams(location.search);
 const core = params.get("core") ?? "silent";
 const lang = params.get("lang") === "ur" ? "ur" : "en";
+/** The app itself does not speak Arabic yet, but its call window has every word of it: said by hand, and again whenever the window goes back to its own. */
+const arabic = params.get("lang") === "ar";
 const platform = params.get("platform") ?? "macos";
 document.documentElement.dataset.platform = platform;
 localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: lang === "ur", account: lang }));
@@ -104,7 +107,9 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   call_facts: () => facts,
   privacy_concealed: () => false,
   window_appearance: () => ({ platform, material: "none" }),
-  ui_flags: () => ({ ui_flags: { ca_screen_help: params.get("look") === "1" } }),
+  ui_flags: () => ({ ui_flags: { ca_screen_help: params.get("look") === "1", md_page: params.has("page") } }),
+  madad_what_now: () => params.get("page"),
+  madad_page_open: () => void does.push("madad_page_open"),
   // Everybody was asked before.
   call_yes: () => ({ step: null, given: null }),
   madad_languages: () => languages,
@@ -154,6 +159,17 @@ const look = () => {
 requestAnimationFrame(look);
 
 await import("../../src/main");
+if (arabic) {
+  const { applyLanguage, announceLanguage, language, subscribeLanguage } = await import("../../src/i18n");
+  const speak = () => {
+    if ((language() as string) === "ar") return;
+    applyLanguage("ar" as never, {});
+    Object.assign(document.documentElement, { lang: "ar", dir: "rtl" });
+    announceLanguage();
+  };
+  subscribeLanguage(speak);
+  speak();
+}
 const { theCall } = await import("../../src/madad/live/LiveCall");
 const hands = {
   show: (on: boolean) => emit("call:show", on),

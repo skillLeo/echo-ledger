@@ -447,7 +447,7 @@ row is pruned later.
 |---|---|---|
 | Windows 11 (build ≥ 20348) | WASAPI microphone capture | WASAPI **process loopback** that excludes EchoLedger's own process tree |
 | Windows 10 | WASAPI microphone capture | Endpoint loopback of the default render device. EchoLedger stays silent while recording, so nothing of its own is captured. |
-| macOS 14.4+ | Default input | Core Audio **process tap** that excludes EchoLedger, combined with the input in an aggregate device |
+| macOS 14.4+ | Default input | Core Audio **process tap** that excludes EchoLedger, combined with the input in an aggregate device. An input that is itself an aggregate device (Audio MIDI Setup) is taken apart: macOS takes only its parts into ours |
 
 **Processing:**
 

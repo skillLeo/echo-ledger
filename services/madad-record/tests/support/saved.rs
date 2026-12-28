@@ -188,13 +188,20 @@ pub fn read_moves(text: &str) -> Result<(Begin, Vec<Fed>), String> {
     Ok((begin, moves))
 }
 
-/// The saved calls: those of the player in this repository, or of the folder in `MADAD_CALLS`.
+/// The calls that lie in the player's folder. One more there needs no line here.
+const STORIES: [&str; 3] = ["story-ar", "story-en", "story-ur"];
+
+/// The saved calls: those of the player in this repository, or of the folder in `MADAD_CALLS`. Without them every test about them would be green and
+/// have looked at nothing, so a missing one is an error.
 pub fn all() -> Vec<Saved> {
-    let folder = std::env::var_os("MADAD_CALLS")
-        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/madad-pretend-call/calls"), PathBuf::from);
+    let own = std::env::var_os("MADAD_CALLS").map(PathBuf::from);
+    let folder = own.clone().unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/madad-pretend-call/calls"));
     let mut files: Vec<PathBuf> = std::fs::read_dir(&folder).map_or(Vec::new(), |list| list.flatten().map(|file| file.path()).collect());
     files.retain(|file| file.extension().is_some_and(|end| end == "jsonl"));
     files.sort();
+    let is_there = |name: &&str| files.iter().any(|file| file.file_stem().is_some_and(|stem| stem == *name));
+    let missing: Vec<&str> = STORIES.into_iter().filter(|name| own.is_none() && !is_there(name)).collect();
+    assert!(missing.is_empty() && !files.is_empty(), "saved calls are missing in {}: {missing:?}", folder.display());
     files
         .iter()
         .map(|file| {

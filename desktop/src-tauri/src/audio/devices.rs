@@ -17,6 +17,7 @@ use serde::Serialize;
 use super::missing_sound::{Hole, MissingSound};
 use super::sound_stops::{Counted, Mending};
 use super::types::Channel;
+use crate::call_guard::QuietCount;
 
 /// The first wait before opening again, and the longest one.
 pub const FIRST_RETRY: Duration = Duration::from_millis(250);
@@ -50,6 +51,12 @@ pub const NO_SOUND_AFTER: Duration = Duration::from_secs(5);
 pub const NO_SOUND_MIC: &str = "No sound is coming in. Check the microphone.";
 /// What is said then of a voice note of this computer's sound (no microphone in it).
 pub const NO_SOUND_COMPUTER: &str = "No sound is coming in from this computer.";
+/// What is said of a recording whose microphone alone gives not one packet for [`MIC_SILENT_AFTER`]: the other side is recorded, the
+/// person is not. A quiet or muted microphone sends packets of silence and is never meant.
+pub const MIC_SILENT: &str = "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.";
+/// Its few words.
+pub const MIC_SILENT_SHORT: &str = "Check mic";
+pub const MIC_SILENT_AFTER: Duration = NO_SOUND_AFTER;
 /// What is said while both devices are lost, the microphone, or this computer's sound.
 pub const NO_DEVICES: &str = "No sound devices: nothing is recorded until one returns.";
 pub const NO_MICROPHONE: &str = "No microphone: recording the other side only.";
@@ -269,6 +276,8 @@ pub struct Route {
 pub enum Change {
     Mic,
     Output,
+    /// The microphone is put together from others, and one of them came or went.
+    Parts,
     /// The device's sample rate moved under the stream (a Bluetooth headset switching profile), so its audio would
     /// come out at the wrong speed.
     Rate,
@@ -280,6 +289,7 @@ impl Change {
         match self {
             Change::Mic => "the microphone changed",
             Change::Output => "the sound output changed",
+            Change::Parts => "a part of the microphone came or went",
             Change::Rate => "the sample rate changed",
             Change::Stalled => "no audio arrived",
         }
@@ -297,6 +307,13 @@ pub trait CaptureHost {
     fn packets(&self, stream: &Self::Stream) -> u64;
     /// The device's sample rate is no longer the one the stream opened with.
     fn rate_moved(&self, stream: &Self::Stream) -> bool;
+    /// The stream's microphone is put together from others, and they are not those any more that it opened with.
+    fn parts_moved(&self, _stream: &Self::Stream) -> bool {
+        false
+    }
+    /// Looks whether the stream's microphone can give sound at all, before it is asked for the devices: one that cannot is not wanted
+    /// again. Never waits.
+    fn look_at_mic(&mut self, _stream: &Self::Stream) {}
     /// A device's name for the person (only ever shown on this computer).
     fn device_name(&self, id: &str) -> Option<String>;
     /// What the stream counted, where a stop of the system's sound can break its other side (`sound_stops`); else none.
@@ -433,6 +450,9 @@ impl<S> Supervisor<S> {
         if want.output != self.route.output {
             return Some(Change::Output);
         }
+        if self.wants_mic && host.parts_moved(stream) {
+            return Some(Change::Parts);
+        }
         if host.rate_moved(stream) {
             return Some(Change::Rate);
         }
@@ -456,6 +476,9 @@ impl<S> Supervisor<S> {
     /// returns what the person should be told.
     pub fn tick<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> Vec<DeviceNotice> {
         let mut notices = Vec::new();
+        if let Some(stream) = self.stream.as_ref().filter(|_| self.wants_mic) {
+            host.look_at_mic(stream);
+        }
         let want = host.want();
         if let Some(stream) = &self.stream {
             let packets = host.packets(stream);
@@ -596,9 +619,9 @@ pub struct DeviceNote {
     pub name: Option<String>,
 }
 
-/// Which device a warning line is about (pure): the microphone's two lines are `mic`; every other is `sound`.
+/// Which device a warning line is about (pure): the microphone's three lines are `mic`; every other is `sound`.
 pub fn device_of(line: &str) -> &'static str {
-    if line == NO_MICROPHONE || line == NO_SOUND_MIC { "mic" } else { "sound" }
+    if [NO_MICROPHONE, NO_SOUND_MIC, MIC_SILENT].contains(&line) { "mic" } else { "sound" }
 }
 
 impl DeviceNote {
@@ -617,6 +640,9 @@ pub struct DeviceStatus {
     news: Option<News>,
     /// No audio at all is coming in ([`no_sound_line`]): said before anything else, until sound comes in.
     no_sound: Option<(&'static str, bool)>,
+    /// The microphone alone gives nothing ([`MIC_SILENT`]), and since when it had its last new chance.
+    mic_silent: bool,
+    mic_quiet: QuietCount,
 }
 
 impl DeviceStatus {
@@ -626,12 +652,22 @@ impl DeviceStatus {
         self.no_sound = line;
     }
 
+    /// The same look at the microphone alone: how long it has given nothing, if somebody can tell
+    /// ([`super::CaptureController::mic_silent_for`]). It is counted anew from another microphone and from the computer's wake.
+    pub fn look_at_mic(&mut self, silent_ms: Option<u64>, now: Instant) {
+        self.mic_silent = self.mic_quiet.tick(now, silent_ms, true).is_some_and(|ms| ms >= MIC_SILENT_AFTER.as_millis() as u64);
+    }
+
     /// The recording's microphone is lost (no device to record from).
     pub fn mic_lost(&self) -> bool {
         self.lost[Channel::Mic.index()]
     }
 
     pub fn apply(&mut self, notice: &DeviceNotice, now: Instant) {
+        if matches!(notice, DeviceNotice::Moved { channel: Channel::Mic, .. } | DeviceNotice::Back { channel: Channel::Mic, .. }) {
+            self.mic_quiet.restart(now);
+            self.mic_silent = false;
+        }
         match notice {
             DeviceNotice::Moved { channel, name } => self.tell(*channel, News::moved(*channel, name.as_deref(), now)),
             DeviceNotice::Lost { channel } => {
@@ -675,6 +711,10 @@ impl DeviceStatus {
             (false, true) => Some(NO_COMPUTER_SOUND),
             (false, false) => None,
         };
+        // Before any news: it begins some seconds after the news of another microphone, and the person's own voice is missing.
+        if self.mic_silent && !mic {
+            return Some(DeviceNote::warned(MIC_SILENT, Some(MIC_SILENT_SHORT)));
+        }
         // "No sound" only where it is the truer line: a note of one source; in a call, or with both lost, what is lost is.
         if let Some((text, both_sides)) = self.no_sound
             && (warning.is_none() || !(both_sides || (mic && system)))
@@ -790,6 +830,95 @@ mod tests {
         let mut computer = DeviceStatus::default();
         computer.set_no_sound(Some((NO_SOUND_COMPUTER, false)));
         assert_eq!(computer.note(now).unwrap().text, "No sound is coming in from this computer.");
+    }
+
+    /// The ticker's looks, once a second from `from` to `to` (seconds), at a microphone that gave its last packet at `last`. The seconds
+    /// at which the line stood.
+    fn silent_looks(status: &mut DeviceStatus, t0: Instant, seconds: std::ops::RangeInclusive<u64>, last: u64) -> Vec<u64> {
+        seconds
+            .filter(|&second| {
+                status.look_at_mic(Some((second - last) * 1_000), at(t0, second));
+                status.note(at(t0, second)).is_some_and(|note| note.text == MIC_SILENT)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_microphone_that_gives_nothing_is_said_within_ten_seconds_until_sound_comes() {
+        let t0 = Instant::now();
+        let mut status = DeviceStatus::default();
+        assert_eq!(silent_looks(&mut status, t0, 1..=20, 0), (5..=20).collect::<Vec<u64>>(), "from 5 s on, one line that stays");
+        let note = status.note(at(t0, 20)).unwrap();
+        assert_eq!(note, DeviceNote { text: "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.".into(), short: Some("Check mic".into()), warning: true, device: Some("mic"), followed: false, name: None });
+        // Sound comes: it goes by itself. It stops again: again within ten seconds of the last packet.
+        status.look_at_mic(Some(20), at(t0, 21));
+        assert_eq!(status.note(at(t0, 21)), None);
+        assert_eq!(silent_looks(&mut status, t0, 22..=30, 21), (26..=30).collect::<Vec<u64>>());
+        // Paused, or nobody can tell: no line.
+        status.look_at_mic(None, at(t0, 31));
+        assert_eq!(status.note(at(t0, 31)), None);
+        // A quiet or a muted person sends silence: the last packet is never old.
+        let mut quiet = DeviceStatus::default();
+        assert_eq!((1..=3 * 60 * 60).filter(|&second| { quiet.look_at_mic(Some(10), at(t0, second)); quiet.note(at(t0, second)).is_some() }).count(), 0, "three hours");
+    }
+
+    #[test]
+    fn another_microphone_in_the_middle_begins_the_ten_seconds_anew_and_the_line_comes_once() {
+        let t0 = Instant::now();
+        let mut status = DeviceStatus::default();
+        assert_eq!(silent_looks(&mut status, t0, 1..=9, 0).first(), Some(&5));
+        // Another one, which gives nothing either: its news, and then the line, which no news holds back.
+        status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("USB mic".into()) }, at(t0, 10));
+        assert_eq!(status.note(at(t0, 10)).unwrap().text, "Microphone changed to USB mic. Still recording.");
+        let stood = silent_looks(&mut status, t0, 11..=30, 0);
+        assert_eq!(stood, (15..=30).collect::<Vec<u64>>(), "gone at the change, back once, and it stays");
+        // The speakers change meanwhile: no new chance for the microphone, and the voice is missing still.
+        status.apply(&DeviceNotice::Moved { channel: Channel::System, name: Some("TV".into()) }, at(t0, 31));
+        assert_eq!(silent_looks(&mut status, t0, 31..=35, 0), (31..=35).collect::<Vec<u64>>());
+        // One that works: only its news.
+        status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("Built-in".into()) }, at(t0, 36));
+        for second in 36..=60 {
+            status.look_at_mic(Some(10), at(t0, second));
+            assert_eq!(status.note(at(t0, second)).map(|note| note.warning), (second < 44).then_some(false), "{second}");
+        }
+    }
+
+    #[test]
+    fn a_lost_microphone_and_a_computer_that_slept_get_no_second_and_no_wrong_line() {
+        let t0 = Instant::now();
+        // Lost: its own line, however long it gives nothing. Back: it has its ten seconds.
+        let mut lost = DeviceStatus::default();
+        lost.apply(&DeviceNotice::Lost { channel: Channel::Mic }, at(t0, 3));
+        assert!(silent_looks(&mut lost, t0, 4..=30, 0).is_empty());
+        assert_eq!(lost.note(at(t0, 30)).unwrap().text, NO_MICROPHONE);
+        lost.apply(&DeviceNotice::Back { channel: Channel::Mic, name: None }, at(t0, 31));
+        assert_eq!(silent_looks(&mut lost, t0, 31..=37, 0), [36, 37]);
+        // Slept for an hour: Windows' clock went on, and the first look comes before the first packet.
+        let mut slept = DeviceStatus::default();
+        assert!(silent_looks(&mut slept, t0, 1..=2, 0).is_empty());
+        assert_eq!(silent_looks(&mut slept, t0, 3_602..=3_608, 2), [3_607, 3_608], "counted from the wake");
+        // Windows sends nothing of the other side while nobody speaks there: the line does not become another one.
+        let mut call = DeviceStatus::default();
+        silent_looks(&mut call, t0, 1..=10, 0);
+        call.set_no_sound(Some((NO_SOUND_MIC, true)));
+        assert_eq!(call.note(at(t0, 10)).unwrap().text, MIC_SILENT);
+        // This computer's sound is lost as well: never "recording your voice only".
+        call.apply(&DeviceNotice::Lost { channel: Channel::System }, at(t0, 11));
+        assert_eq!(silent_looks(&mut call, t0, 11..=11, 0), [11]);
+        call.apply(&DeviceNotice::Lost { channel: Channel::Mic }, at(t0, 12));
+        assert_eq!(call.note(at(t0, 12)).unwrap().text, NO_DEVICES);
+    }
+
+    #[test]
+    fn a_silent_microphone_is_said_in_the_window_s_language() {
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        let lines = [MIC_SILENT, MIC_SILENT_SHORT];
+        let ur = crate::words::accept("ur", lines.iter().map(|k| (k.to_string(), catalogue[*k].clone())).collect());
+        for line in lines {
+            assert!(crate::words::KNOWN.contains(&format!("{line:?}")), "{line} in src/i18n/coreWords.json");
+        }
+        assert_eq!(crate::words::tr_in(&ur, MIC_SILENT), "آپ کا مائیکروفون کوئی آواز نہیں دے رہا: آپ کی آواز ریکارڈ نہیں ہو رہی۔ ترتیبات میں اپنا اصل مائیکروفون چنیں۔");
+        assert_eq!(crate::words::tr_in(&ur, MIC_SILENT_SHORT), "مائیک چیک کریں");
     }
 
     #[test]
@@ -1015,6 +1144,10 @@ mod tests {
         /// How long an opening takes, and how many were tried.
         takes: Duration,
         tried: u32,
+        /// The parts of the combined microphone "all": those that are there, those the open stream has, and whether they give nothing.
+        parts: u32,
+        opened_with: u32,
+        gives_nothing: bool,
     }
 
     impl FakeHost {
@@ -1035,6 +1168,9 @@ mod tests {
                 deaf: false,
                 takes: Duration::ZERO,
                 tried: 0,
+                parts: 0,
+                opened_with: 0,
+                gives_nothing: false,
             }
         }
     }
@@ -1050,6 +1186,7 @@ mod tests {
                 return Err("no device".into());
             }
             self.opened.push(route.clone());
+            self.opened_with = self.parts;
             self.quick.push(false);
             self.counted = self.counted.map(|_| Counted::default());
             self.packets = 0;
@@ -1079,6 +1216,14 @@ mod tests {
         }
         fn rate_moved(&self, _stream: &u32) -> bool {
             self.rate_moved
+        }
+        fn parts_moved(&self, _stream: &u32) -> bool {
+            self.parts != self.opened_with
+        }
+        fn look_at_mic(&mut self, _stream: &u32) {
+            if self.gives_nothing && self.want.mic.as_deref() == Some("all") {
+                self.want.mic = Some("usb".into());
+            }
         }
         fn device_name(&self, id: &str) -> Option<String> {
             Some(format!("name of {id}"))
@@ -1155,6 +1300,35 @@ mod tests {
             // The helper counts the milliseconds, and keeps the times.
             looks(s, host, t0, tenth..tenth + 1, tap);
         }
+    }
+
+    #[test]
+    fn a_combined_microphone_that_gives_nothing_makes_room_for_another_one_and_the_person_reads_which() {
+        let (t0, mut host) = (Instant::now(), FakeHost::new(Some("all"), Some("speakers")));
+        let mut s = start(&host, t0);
+        host.gives_nothing = true;
+        let told = looks(&mut s, &mut host, t0, 0..100, Tap::Whole);
+        assert_eq!(told, [DeviceNotice::Moved { channel: Channel::Mic, name: Some("name of usb".into()) }], "once");
+        assert_eq!((host.opened.len(), host.closed, s.is_open()), (1, 1, true), "within a second, and the recording goes on");
+    }
+
+    #[test]
+    fn a_part_that_is_pulled_out_opens_the_stream_once_on_what_is_left_and_nobody_is_told_of_another_microphone() {
+        let (t0, mut host) = (Instant::now(), FakeHost::new(Some("all"), Some("speakers")));
+        (host.parts, host.opened_with) = (2, 2);
+        let mut s = start(&host, t0);
+        assert_eq!(looks(&mut s, &mut host, t0, 0..50, Tap::Whole), []);
+        host.parts = 1;
+        assert_eq!(looks(&mut s, &mut host, t0, 50..200, Tap::Whole), []);
+        assert_eq!((host.opened.len(), host.closed), (1, 1));
+        host.parts = 2;
+        assert_eq!(looks(&mut s, &mut host, t0, 200..300, Tap::Whole), [], "plugged in again");
+        assert_eq!((host.opened.len(), host.closed), (2, 2));
+        // A recording of this computer's sound has no microphone whose parts matter.
+        let mut note = Supervisor::new(0, host.want(), false, true, t0);
+        (host.parts, host.opened) = (5, Vec::new());
+        looks(&mut note, &mut host, t0, 0..50, Tap::Whole);
+        assert_eq!(host.opened.len(), 0);
     }
 
     #[test]

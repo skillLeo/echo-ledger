@@ -21,13 +21,18 @@ use std::cell::OnceCell;
 
 use serde_json::Value;
 
+use madad_core::text::fold;
 use madad_translate::about;
 
+use super::answer::scale;
 use super::ears;
 use super::text::{Text, has_lists};
 use super::value::to_core;
 use super::words::lists;
 use crate::record::{Fact, Reading, State};
+
+/// Words about the number itself: "Shall we keep fifty?".
+const KEEPS: [&str; 7] = ["keep", "نبقي", "نبقيها", "نخلي", "نخليها", "رکھیں", "rakhein"];
 
 /// So many times is about ten times.
 const TEN: std::ops::RangeInclusive<f64> = 8.0..=12.0;
@@ -167,6 +172,77 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
     const ENDS: [&str; 11] = ["", "ه", "ة", "ہ", "ے", "ي", "ی", "ا", "وں", "ون", "ات"];
     let same: usize = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
     !a.is_ascii() && !b.is_ascii() && a[..same].chars().count() >= 2 && ENDS.contains(&&a[same..]) && ENDS.contains(&&b[same..])
+}
+
+// ---------------------------------------------------------------- the answer to another question
+
+/// "15% or 50%?", and then "fifty": a bare number that is one of the readings of an open question says that one, with its kind and its coin. So does
+/// "fifteen or fifty?", which asks for the same two once more. `None`: the line names a thing, and then nobody knows what the number is for.
+pub fn as_answer(line: &SaidLine, k: usize, question: &Fact) -> Option<Fact> {
+    let fact = line.facts.get(k)?;
+    let scale = scale(question);
+    let readings = || question.readings.iter().filter(|one| one.value.as_ref().is_some_and(Value::is_number));
+    let says = |fact: &Fact, reading: &Reading| {
+        let value = reading.value.as_ref().and_then(Value::as_f64);
+        Number::of(fact).filter(Number::is_bare).is_some_and(|new| value == Some(new.value) || value == Some(new.value * scale))
+    };
+    let said: Vec<&Reading> = readings().filter(|one| says(fact, one)).collect();
+    let [reading] = said[..] else { return None };
+    let is_asked_again = readings().count() > 1 && readings().all(|one| line.facts.iter().any(|fact| says(fact, one)));
+    let is_answer = readings().count() > 1 && names_nothing_before(line, fact);
+    (names_nothing_beside(line, fact) && (is_answer || is_asked_again)).then(|| Fact {
+        kind: reading.kind.clone().unwrap_or_else(|| question.kind.clone()),
+        unit: reading.unit.clone(),
+        value: reading.value.clone(),
+        ..fact.clone()
+    })
+}
+
+/// The same for a question that somebody only said. "Shall we keep it at 50%?", and then "yes, fifty": `asked` is the last line of the other side. And
+/// "you said fifty percent first, shall we keep fifty?": there the number stands just before it with its word.
+pub fn as_just_asked(line: &SaidLine, k: usize, asked: Option<&SaidLine>) -> Option<Fact> {
+    let fact = line.facts.get(k)?;
+    let new = Number::of(fact).filter(Number::is_bare)?;
+    if !names_nothing_beside(line, fact) {
+        return None;
+    }
+    let is_the_same = |one: &Fact| Number::of(one).is_some_and(|old| !old.is_bare() && old.is_same(&new));
+    let in_theirs = || asked.and_then(|asked| asked.facts.iter().find(|one| one.state == State::Clear && is_the_same(one) && is_asked(asked, one)));
+    let before = line.facts.iter().filter(|one| one.in_shown[1] <= fact.in_shown[0] && Number::of(one).is_some()).max_by_key(|one| one.in_shown[1]);
+    let in_ours = || before.filter(|one| one.readings.len() < 2 && is_the_same(one) && is_asked(line, fact));
+    let answered = if names_nothing_before(line, fact) { in_theirs() } else { None };
+    let with_word = answered.or_else(in_ours)?;
+    Some(Fact { kind: with_word.kind.clone(), unit: with_word.unit.clone(), ..fact.clone() })
+}
+
+/// Whether the sentence in which a number stands is a question.
+fn is_asked(line: &SaidLine, fact: &Fact) -> bool {
+    let text = Text::new(&line.text, &line.lang);
+    let Some((_, end)) = text.span(fact.in_shown) else { return false };
+    text.chars[end..].iter().map(std::slice::from_ref).find(|sign| Text::stops(sign)).is_some_and(Text::asks)
+}
+
+/// Whether nothing is named in the part of the sentence in which a number stands.
+fn names_nothing_beside(line: &SaidLine, fact: &Fact) -> bool {
+    let text = Text::new(&line.text, &line.lang);
+    let Some((start, end)) = text.span(fact.in_shown).filter(|_| has_lists(&line.lang)) else { return false };
+    let pauses = |sign: &char| Text::pauses(std::slice::from_ref(sign));
+    let from = text.chars[..start].iter().rposition(pauses).map_or(0, |k| k + 1);
+    let to = text.chars[end..].iter().position(pauses).map_or(text.chars.len(), |k| end + k);
+    names_nothing(&text, line, from, to)
+}
+
+/// Whether nothing is named in the line before a number.
+fn names_nothing_before(line: &SaidLine, fact: &Fact) -> bool {
+    let text = Text::new(&line.text, &line.lang);
+    text.span(fact.in_shown).filter(|_| has_lists(&line.lang)).is_some_and(|(start, _)| names_nothing(&text, line, 0, start))
+}
+
+fn names_nothing(text: &Text, line: &SaidLine, from: usize, to: usize) -> bool {
+    let places: Vec<_> = line.facts.iter().filter_map(|fact| text.span(fact.in_shown)).collect();
+    let is_in_a_fact = |start: usize| places.iter().any(|(from, to)| (*from..*to).contains(&start));
+    let is_about_it = |word: &str| KEEPS.iter().any(|keep| fold(keep, "ar") == fold(word, "ar"));
+    !text.words.iter().any(|word| word.start >= from && word.end <= to && !is_in_a_fact(word.start) && !is_about_it(&word.text) && thing(&word.text).is_some())
 }
 
 // ---------------------------------------------------------------- the question

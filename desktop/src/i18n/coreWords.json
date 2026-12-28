@@ -188,6 +188,8 @@
   "No sound is coming in. Check the microphone.",
   "No sound is coming in from this computer.",
   "No sound coming in",
+  "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.",
+  "Check mic",
   "Now using :device for their voice",
   "This month's Call Assistant time is used up.",
   "This month's Live Assist time is used up.",

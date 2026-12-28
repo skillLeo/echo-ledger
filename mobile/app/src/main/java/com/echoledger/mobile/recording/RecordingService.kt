@@ -54,6 +54,7 @@ import com.echoledger.mobile.madad.call.AppCall
 import com.echoledger.mobile.madad.call.AppHost
 import com.echoledger.mobile.madad.call.CallBubble
 import com.echoledger.mobile.madad.call.CallChecks
+import com.echoledger.mobile.madad.call.CallNames
 import com.echoledger.mobile.madad.call.CallOwner
 import com.echoledger.mobile.madad.call.CallPeople
 import com.echoledger.mobile.madad.call.CallUnlock
@@ -323,6 +324,7 @@ class RecordingService : LifecycleService() {
 
     /** Who the call of this recording can be with. It outlives the bubble, so a picked name is known when it opens again. */
     private var callPeople: CallPeople? = null
+    private var callNames: CallNames? = null
 
     // The helper's thread reads it too.
     @Volatile private var capture: Capture? = null
@@ -2308,6 +2310,12 @@ class RecordingService : LifecycleService() {
         session.pickedFile = { calls.pickedFor(session.id) }
         callPeople?.close()
         callPeople = CallPeople(AskedPeople(session, checked::api), graph.scope)
+        callNames = CallNames(
+            runs = { calls.runs(session.id) },
+            with = { calls.pickedFor(session.id) },
+            send = { file, name -> (checked.api() ?: throw NotPairedException()).addName(file, name) },
+            knowsMore = { calls.knowsMore(session.id) }
+        )
     }
 
     /** What the question who the call is with needs: the app lock, and our user's own files. */
@@ -2333,7 +2341,8 @@ class RecordingService : LifecycleService() {
         language = { readIn() },
         tap = ::onPillEvent,
         mark = { capture?.let { mark(it, null) } },
-        people = callPeople
+        people = callPeople,
+        names = callNames
     )
 
     /** The language our user reads: the app's. */

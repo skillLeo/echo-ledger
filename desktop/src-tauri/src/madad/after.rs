@@ -96,7 +96,7 @@ pub fn place(recording: &str, open: Option<String>, waiting: &PendingStore, queu
     }
 }
 
-fn place_of(state: &AppState, recording: &str) -> Place {
+pub(super) fn place_of(state: &AppState, recording: &str) -> Place {
     let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(recording);
     let sent = last_records::here(&state.data_dir).session_of(recording);
     let _queues = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -113,7 +113,7 @@ fn waits_here(state: &AppState, recording: &str) -> bool {
 }
 
 /// The moments between Stop and the queue: the recording is here, and nobody has said yet what becomes of it.
-fn is_on_its_way(state: &AppState, recording: &str) -> bool {
+pub(super) fn is_on_its_way(state: &AppState, recording: &str) -> bool {
     let folder = paths::recordings(&state.data_dir).join(recording);
     state.capture.info().is_some_and(|info| info.client_ref == recording) || folder.is_dir() && !crate::recovery::is_leaving(&folder)
 }
@@ -528,7 +528,7 @@ mod tests {
             assert_eq!(code(may_ask(window, false)), "not_allowed", "{window:?}");
         }
         // Every command asks that first, before it reads or sends anything.
-        for (file, source, count) in [("after.rs", include_str!("after.rs"), 13), ("share_card.rs", include_str!("share_card.rs"), 4)] {
+        for (file, source, count) in [("after.rs", include_str!("after.rs"), 13), ("share_card.rs", include_str!("share_card.rs"), 4), ("what_now.rs", include_str!("what_now.rs"), 2)] {
             let source = source.split("#[cfg(test)]").next().unwrap();
             let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
             assert_eq!(commands.len(), count, "{file}");

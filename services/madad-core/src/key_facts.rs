@@ -18,6 +18,7 @@ use serde_json::Value as J;
 pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another, two_prices};
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
+use crate::short_answers::{self, Short};
 use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
 use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
@@ -180,6 +181,11 @@ impl Fact {
         self.size = Some(size);
         self
     }
+}
+
+/// Whether one of these two is a rate and the other only a word that may be one, by [`Fact::maybe`]. The same word in both ears is no doubt.
+pub fn half_a_rate(one: &Fact, two: &Fact) -> bool {
+    one.kind == "per" && two.kind == "per" && one.maybe != two.maybe
 }
 
 /// Equality of what was said: every field but the notes for the reader (`or_total`, `size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
@@ -2294,6 +2300,8 @@ impl<'a> Reader<'a> {
         self.odd_ranges(&mut out);
         self.lost_and(&mut out);
         self.one_breath(&mut out);
+        self.the_day_or_the_one(&mut out);
+        self.a_price_beside_a_day(&mut out);
         for (start, end) in self.broken_words().into_iter().chain(self.perhaps_two()) {
             // "3hirtwo thousand": the thousand too
             let touches = |f: &Fact| (f.start < end as i64 || (f.bare && f.start <= end as i64 + 1)) && f.end > start as i64;
@@ -2837,20 +2845,31 @@ impl<'a> Reader<'a> {
         self.per_word(i, out).or_else(|| self.per_after_amount(i, out))
     }
 
-    /// ألفين ريال في الشهر, بیس ہزار روپے مہینہ: only right after an amount, and not before "next", "in" or a number.
+    /// ألفين ريال في الشهر, بیس ہزار روپے مہینہ: only right after an amount, and not before "next", "in" or a number. 5000 لليوم 25 is for the 25th, or a
+    /// price a day: it asks.
     fn per_after_amount(&self, i: usize, out: &[Fact]) -> Got {
         let last = out.last()?;
         let near = self.toks[i].start as i64 - last.end <= 2 && strip(&self.toks[i].gap).is_empty();
         if !near || !matches!(last.kind.as_str(), "amount" | "number" | "percent") {
             return None;
         }
-        let (per, n) = self.b.per_after_amount.at(&self.toks, i, false)?;
+        // پانچ ہزار روپے روز, روز کے, روز کا: a price for each day. پیر کے روز, on Monday, does not stand right behind a price; روز بروز is "day by day",
+        // روز مرہ "everyday", روز اول "the first day" and روز جمعہ "on Friday". Without a coin 10 روز are ten days, and 5000 روز may be both: it asks
+        let coin = last.kind != "number";
+        let daily = self.lang.starts_with("ur")
+            && matches!(self.word(i), "روز" | "roz")
+            && !matches!(self.word(i + 1), "بروز" | "مره" | "اول" | "baroz" | "marra" | "awwal" | "awal")
+            && self.b.weekday.at(&self.toks, i + 1, false).is_none()
+            && (coin || last.value.num().is_some_and(|v| v >= 1000.0));
+        let (per, n) = if daily { ("day".to_string(), 1) } else { self.b.per_after_amount.at(&self.toks, i, false).map(|(per, n)| (per.name(), n))? };
         let next = i + n;
-        if next < self.toks.len() && (self.b.per_not_before.contains(self.word(next)) || self.number(next).is_some()) {
+        let not = self.b.per_not_before.contains(self.word(next)) && !(daily && matches!(self.word(next), "كي" | "كا" | "ke" | "ka" | "kay"));
+        let counted = self.number(next).is_some();
+        if not || counted && !(self.word(i) == "لليوم" && self.is_day_of_month(next, out, false)) {
             return None;
         }
-        let mut f = Fact::new("per", per.name(), None);
-        f.maybe = true;
+        let mut f = Fact::new("per", per, None);
+        (f.maybe, f.odd) = (true, counted || daily && !coin);
         Some((Some(f), next))
     }
 
@@ -2864,12 +2883,17 @@ impl<'a> Reader<'a> {
             return Some((Some(Fact::new("per", unit.name(), None)), i + n));
         }
         let before_money = || {
+            // في اليوم خمسة آلاف ريال, في اليوم الواحد خمسة آلاف ريال: the price for each day stands right behind it, or نوصل في اليوم 50 ريال, the
+            // price for what is done within the day. So it asks where no price stands before it
+            if let Some(n) = self.arabic_day_before(i) {
+                return self.number(i + n).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some()).then(|| ("day".to_string(), n));
+            }
             // دن کے پانچ ہزار روپے, ہفتے کے صرف دس ہزار روپے
             let (per, n) = self.b.per_before_money.at(&self.toks, i, false)?;
             let money = |k: usize| self.number(k).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
-            (money(i + n) || (self.look(i + n).is_none() && money(i + n + 1))).then_some((per, n))
+            (money(i + n) || (self.look(i + n).is_none() && money(i + n + 1))).then(|| (per.name(), n))
         };
-        let (per, n) = self.b.per.at(&self.toks, i, false).or_else(before_money)?;
+        let (per, n) = self.b.per.at(&self.toks, i, false).map(|(per, n)| (per.name(), n)).or_else(before_money)?;
         let behind_price = out.last().is_some_and(|l| matches!(l.kind.as_str(), "amount" | "number" | "percent") && self.toks[i].start as i64 - l.end <= 1);
         let money = |k: usize| self.number(k).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
         // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays. Clear only when the other ear says "daily".
@@ -2886,8 +2910,12 @@ impl<'a> Reader<'a> {
         if n > 1 && self.b.per_not[1].contains(self.word(i + n)) && self.lang.starts_with("ur") || behind_wale && !people() {
             return None;
         }
-        let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per.name() }, None);
+        let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per }, None);
         (f.late, f.weak) = (delay || behind_wale, no_price);
+        // المجموع 500 ريال وفي اليوم 50 ريال: the "and" begins a new part, so the price before it is not the one for the day. نوصل 5 في اليوم 50 ريال:
+        // the five are counted, and no price
+        let price = behind_price && out.last().is_some_and(|l| l.kind == "amount" || l.kind == "number" && l.value.num().is_some_and(|v| v >= 1000.0));
+        f.odd = (!price || self.word(i).starts_with('و')) && self.arabic_day_before(i).is_some();
         Some((Some(f), i + n))
     }
 
@@ -3874,15 +3902,15 @@ impl<'a> Reader<'a> {
             && let Some(n) = self.number(i + 1)
             && is_int(n.value)
             && (1.0..=31.0).contains(&n.value)
-            && t[i + 1].word != "واحد"
+            && !self.is_one_alone(i + 1)
             && self.look(i + 1).is_none_or(|k| !k.and) // يوم وثلاث ساعات: a day and three hours
             && b.weekday.at(t, i + 1, false).is_none()
             // يوم twenty seventh of January: the seventh belongs to the twenty
             && self.ordinal(i + 1).is_none_or(|(_, next)| next <= n.next)
         {
-            // يوم خمسة ثلاثة: the 5th of March
+            // يوم خمسة ثلاثة: the 5th of March. يوم 25 الاثنين is Monday the 25th, and not February
             let bare = |j: usize| {
-                let m = self.number(j).filter(|m| is_int(m.value) && (1.0..=12.0).contains(&m.value) && t[j].gap == " " && !self.unit_at(m.next) && !self.thing_after(m.next - 1))?;
+                let m = self.number(j).filter(|m| b.weekday.at(t, j, false).is_none() && is_int(m.value) && (1.0..=12.0).contains(&m.value) && t[j].gap == " " && !self.unit_at(m.next) && !self.thing_after(m.next - 1))?;
                 Some((num_str(m.value), m.next))
             };
             let day_end = if matches!(self.word(n.next), "st" | "nd" | "rd" | "th") { n.next + 1 } else { n.next };
@@ -3890,6 +3918,9 @@ impl<'a> Reader<'a> {
                 Some((month, next)) => self.with_year(n.value, &month, next),
                 None => (Some(Fact::new("date", num_str(n.value), None)), day_end),
             });
+        }
+        if let Some(day) = self.arabic_day_in_words(i, out) {
+            return Some(day);
         }
         if first_is_digit(&t[i].word) {
             let w = t[i].word.as_str();
@@ -4059,8 +4090,12 @@ impl<'a> Reader<'a> {
                 k += 1;
             }
             let hit = if k < t.len() && strip(&t[k].gap) != "/" { self.duration_at(k) } else { None };
-            if let Some((unit, hn)) = hit {
+            // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25, ألف يوم 25 and مدة العقد 1000 يوم 20 may be both, and 5000 يوم واحد is for one
+            // day, so they ask
+            let which = hit.is_some() && self.says_which_day(k, out);
+            if let Some((unit, hn)) = hit.filter(|_| !which || value < 1000.0 || bare && single || self.is_one_alone(k + 1) || self.may_count_days(i, k, out)) {
                 let mut f = Fact::new("duration", value, Some(&unit.name())).with_also(&also);
+                f.odd = which;
                 f.soft = value == 1.0 || couple;
                 let mut nxt = k + hn;
                 if let Some(extra) = self.and_a_part(nxt) {
@@ -4681,6 +4716,8 @@ pub(crate) struct Line {
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
     pub answer: Option<(&'static str, usize, usize)>,
+    /// The words في اليوم, اليوم with a day of the month behind them, and whether "on" stands before them.
+    pub days: Vec<(usize, bool)>,
 }
 
 /// Between two ears each ولا of an Arabic line is a "not" that waits, always: also where the line seems to say "or", which is no "not" for
@@ -4738,6 +4775,7 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word) && !holds_hamza(x)).map(|x| (x.start, x.end))),
         maybe_not,
         answer,
+        days: r.words_before_a_day(&every),
         every,
         toks: r.toks.clone(),
         chars: r.chars,
@@ -4783,7 +4821,8 @@ pub fn said_numbers(text: &str, lang: Option<&str>) -> Vec<f64> {
 }
 
 /// 'yes', 'no' or 'not yet' for a reply. Inshallah and 'let me see' are 'not yet', never 'yes', and so is a yes with a
-/// 'but', an 'if' or a 'not' behind it. "Five thousand is fine" is a yes; a question never answers.
+/// 'but', an 'if' or a 'not' behind it. "Five thousand is fine" is a yes; a question never answers. An answer that nobody can know, "ok نہیں"
+/// or a "why not" ([`short_answers`]), is 'not yet' as well: it never counts as a yes.
 pub fn answer(text: &str, lang: Option<&str>) -> Option<&'static str> {
     answer_at(text, lang).map(|(said, ..)| said)
 }
@@ -4822,9 +4861,35 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
         let to = (i + n..toks.len()).find(|k| r.begins_part(*k) || is_but(*k) || b.but_next.contains(&toks[*k].word)).unwrap_or(toks.len());
         (from..to).all(|k| (i..i + n).contains(&k) || beside.contains(&toks[k].word) || b.answer.at(toks, k, false).is_some()) && !asked()
     };
+    // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer
+    let tail = toks.last().map_or_else(String::new, |t| slice(&r.chars, t.end, r.chars.len()));
+    let one = short_answers::read(toks, &tail, r.lang).filter(|said| said.value != Short::GoesOn);
+    // No "no problem" whose words a comma or a full stop keeps apart: "No. Problem is the price."
+    let together = |list: &Phrases, i: usize, is_yes: bool| -> Option<(Pv, usize)> {
+        let mut end = toks.len();
+        loop {
+            let (hit, n) = list.at(&toks[..end], i, false)?;
+            let is_no = !is_yes && matches!(hit.name().as_str(), "no" | "not yet");
+            if is_no || !short_answers::is_apart(&toks[i..i + n], r.lang) {
+                return Some((hit, n));
+            }
+            end = i + n - 1;
+        }
+    };
     while i < toks.len() {
-        let hit = b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
-        match hit.or_else(|| short.at(toks, i, false).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
+        if let Some(said) = one.as_ref().filter(|said| said.words.contains(&i)) {
+            let value = match said.value {
+                Short::Yes => "yes",
+                Short::No => "no",
+                Short::Ask | Short::WhyNot | Short::GoesOn => "ask",
+            };
+            found.push((value.to_string(), toks[said.words.start].start, toks[said.words.end - 1].end));
+            explained[said.words.clone()].fill(true);
+            i = said.words.end;
+            continue;
+        }
+        let hit = together(&b.answer, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
+        match hit.or_else(|| together(short, i, true).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
             Some((hit, n)) => {
                 found.push((hit, toks[i].start, toks[i + n - 1].end));
                 explained[i..i + n].fill(true);
@@ -4843,6 +4908,9 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));
     let fine = (0..toks.len()).find(|n| accepts(*n)).filter(|_| value || (0..toks.len()).all(accepts)).map(|n| (toks[n].start, toks[n].end));
     let said = |x: &str| found.iter().find(|f| f.0 == x).map(|f| (f.1, f.2));
+    if let Some((start, end)) = said("ask") {
+        return Some(("not yet", start, end));
+    }
     // پر is "on" too: only right behind the yes or where a part of the line begins
     let but = (0..toks.len()).any(|k| is_but(k) || b.but_next.contains(&toks[k].word) && (r.begins_part(k) || k > 0 && explained[k - 1]));
     // جی ہاں پر آج نہیں: the no belongs to the "but" behind the yes

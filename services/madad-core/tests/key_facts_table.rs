@@ -1,6 +1,7 @@
 //! Runs the shared table `data/key_facts.json`, row for row as the Python reference test does.
 
 use madad_core::key_facts::{self as kf, Fact};
+use madad_core::settle::{State, settle};
 use madad_core::value::Value;
 use serde_json::Value as J;
 
@@ -218,4 +219,98 @@ fn any_text_is_safe() {
         }
         kf::wrong_script(text, "ar");
     }
+}
+
+/// All that is clear in a line, with one ear and with two equal ones, or with the ear that heard something else.
+fn is_sure(lang: &str, first: &str, second: &str, sure: &[J], bad: &mut Vec<String>) {
+    if first == second {
+        let got: Vec<Fact> = kf::read(first, Some(lang)).into_iter().filter(|f| !f.odd && !f.late).collect();
+        if !are(&got, sure) {
+            bad.push(format!("{first:?}: one ear is sure of {}", show_facts(&got)));
+        }
+    }
+    let got: Vec<Fact> = settle(first, Some(second), lang, &[], None, None).facts.into_iter().filter(|f| f.state == State::Clear).filter_map(|f| f.ear1.or(f.ear2)).filter(|f| f.kind != "yesno").collect();
+    if !are(&got, sure) {
+        bad.push(format!("{first:?} beside {second:?}: two ears are sure of {}", show_facts(&got)));
+    }
+}
+
+/// "On the 25th" is no sure price a day, and "the one and twenty thousand" no sure 20,000: only what the table calls sure may be clear.
+#[test]
+fn a_day_and_the_one_and_twenty_only_ask() {
+    let t = table();
+    let section = &t["only_a_mark"];
+    let list = |v: &J| v.as_array().unwrap().clone();
+    let word = |v: &J| v.as_str().unwrap().to_string();
+    let (mut bad, mut lines) = (Vec::new(), 0);
+    for day in list(&section["days"]) {
+        for frame in list(&section["day_frames"]) {
+            let text = word(&frame["text"]).replace("{}", &word(&day[0]));
+            let mut sure = list(&frame["sure"]);
+            if !day[2].is_null() {
+                let at = if word(&frame["text"]).starts_with("في") { 0 } else { sure.len() };
+                sure.insert(at, day[2].clone());
+            }
+            is_sure("ar", &text, &text, &sure, &mut bad);
+            lines += 1;
+        }
+    }
+    let days: std::collections::BTreeSet<i64> = list(&section["days"]).iter().filter_map(|d| d[1].as_i64()).collect();
+    assert!(lines >= 550 && days.into_iter().eq(1..=31), "the table lost days: {lines}");
+    for part in [section, &section["alone"]] {
+        for (one, ten) in list(&part["ones"]).iter().flat_map(|one| list(&section["tens"]).into_iter().map(move |ten| (one.clone(), ten))) {
+            for (unit, frame) in list(&part["units"]).iter().flat_map(|unit| list(&section["one_frames"]).into_iter().map(move |frame| (unit.clone(), frame))) {
+                let said = format!("{} {} {}", word(&one), word(&ten), word(&unit));
+                let text = word(&frame["text"]).replace("{}", said.trim());
+                is_sure("ar", &text, &text, &list(&frame["sure"]), &mut bad);
+                lines += 1;
+            }
+        }
+    }
+    assert!(lines >= 4900, "the table lost lines: {lines}");
+    let pairs = list(&section["pairs"]);
+    assert!(pairs.len() >= 74, "the table lost pairs");
+    for pair in pairs {
+        let (first, second) = (word(&pair["first"]), word(&pair["second"]));
+        is_sure("ar", &first, &second, &list(&pair["sure"]), &mut bad);
+        is_sure("ar", &second, &first, &list(&pair["sure"]), &mut bad);
+    }
+    assert!(bad.is_empty(), "{} of {lines} lines and their pairs differ:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
+}
+
+/// "5000 يوم 25" is on the 25th, "5000 في اليوم" a day, "5000 اليوم" today, and the same in Urdu and English: each is clear in its own meaning, and what
+/// can be two of them asks.
+#[test]
+fn a_price_on_a_date_a_day_or_today() {
+    let t = table();
+    let section = &t["three_meanings"];
+    let list = |v: &J| v.as_array().unwrap().clone();
+    let word = |v: &J| v.as_str().unwrap().to_string();
+    let (mut bad, rows) = (Vec::new(), list(&section["rows"]));
+    for row in &rows {
+        let (lang, text) = (word(&row["lang"]), word(&row["text"]));
+        is_sure(&lang, &text, &text, &list(&row["clear"]), &mut bad);
+        let asks: Vec<Fact> = kf::read(&text, Some(&lang)).into_iter().filter(|f| f.odd || f.late).collect();
+        if !are(&asks, &list(&row["asks"])) {
+            bad.push(format!("{text:?} asks about {}", show_facts(&asks)));
+        }
+    }
+    let mut lines = 0;
+    for frame in list(&section["frames"]) {
+        let lang = word(&frame["lang"]);
+        for day in list(&section["days"][&lang]) {
+            let text = word(&frame["text"]).replace("{}", &word(&day[0]));
+            let clear: Vec<J> = list(&frame["clear"]).into_iter().map(|c| if c[1] == "{}" { serde_json::json!(["date", day[1].to_string(), null]) } else { c }).collect();
+            is_sure(&lang, &text, &text, &clear, &mut bad);
+            lines += 1;
+        }
+    }
+    let pairs = list(&section["pairs"]);
+    for pair in &pairs {
+        let (lang, first, second) = (word(&pair["lang"]), word(&pair["first"]), word(&pair["second"]));
+        is_sure(&lang, &first, &second, &list(&pair["clear"]), &mut bad);
+        is_sure(&lang, &second, &first, &list(&pair["clear"]), &mut bad);
+    }
+    assert!(rows.len() >= 120 && lines >= 651 && pairs.len() >= 12, "the table lost lines: {}, {lines}, {}", rows.len(), pairs.len());
+    assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
 }

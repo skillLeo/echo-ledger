@@ -777,6 +777,7 @@ async fn a_price_that_an_ear_wrote_in_two_pieces_is_a_question_and_costs_nothing
         ("en", ["It is 200 and 50 thousand dirhams now.", "It is 200 and 50 thousand now."], ["It is 250,000 dirhams now.", "It is 250,000 now."], ["50", "250,000"]),
         ("ar", ["السعر 200 و50 ألف درهم الآن.", "السعر 200 و50 ألف الآن."], ["السعر 250,000 درهم الآن.", "السعر 250,000 الآن."], ["و50", "250,000"]),
         ("ur", ["قیمت 200 اور 50 ہزار درہم ہے۔", "قیمت 200 اور 50 ہزار ہے۔"], ["قیمت 250,000 درہم ہے۔", "قیمت 250,000 ہے۔"], ["50", "250,000"]),
+        ("ar", ["السعر 8 و40,000 درهم الآن.", "السعر 8 و40,000 الآن."], ["السعر 48,000 درهم الآن.", "السعر 48,000 الآن."], ["و40,000", "48,000"]),
     ] {
         for in_two in pieces {
             for in_one in whole {
@@ -1053,6 +1054,67 @@ async fn of_two_equal_numbers_none_is_clear() {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "8 و40,000" is 48,000 as an engine writes it. The question says 40,000 and 48,000, each as one plain number: whoever reads the two pieces on a button
+/// reads 48,000, and it would store 40,000.
+#[tokio::test(start_paused = true)]
+async fn no_button_shows_two_pieces_and_stores_the_last_one() {
+    for (one, unsure, two) in [
+        ("السعر 8 و40,000 درهم الآن.", "و40,000", "السعر 48 ألف درهم الآن."),
+        ("السعر 48,000 درهم الآن.", "48,000", "السعر 8 و40,000 درهم الآن."),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end("ar", (one, unsure, sound), two, "السعر 8 و40,000 درهم الآن.", late).await;
+            let mut texts = end.texts();
+            texts.sort_unstable();
+            assert_eq!(texts, ["40,000 درهم", "48,000 درهم"], "{one} / {two}, {sound:?}, late {late}: {}", end.line);
+            assert!(!end.was_clear && end.states == ["ask"], "{one} / {two}, {sound:?}, late {late}: {:?}", end.states);
+        }
+    }
+}
+
+/// A third engine writes "OK" for an "Okay" and "إيه" for an "إي": its reading says which answer that is in this line, and never its own words as a
+/// value. The same answer is no question.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_is_heard_again_is_a_yes_a_no_or_not_yet() {
+    for (lang, one, unsure, two, third, is_same) in [
+        (
+            "en",
+            "Okay, 650 dollars. But you deliver the day after tomorrow or we forget it?",
+            "Okay,",
+            "Okay, 650 dollars. But you deliver the day after tomorrow or we forget it?",
+            "OK, 650 dollars. But you deliver the day after tomorrow or we forget it?",
+            true,
+        ),
+        (
+            "en",
+            "Okay. 650 dollars. But you deliver the day after tomorrow or we forget it?",
+            "Okay.",
+            "OK, 650 dollars. But you deliver the day after tomorrow or we forget it?",
+            "Okay, $650. But you deliver the day after tomorrow or we forget it?",
+            false,
+        ),
+        (
+            "ar",
+            "إي سمعتك. الساعة 2 ونص، بس دزلي موقع القاعة.",
+            "إي",
+            "إيه سمحتك. الساعة 2 ونص، بس دزلي موقع القاعة.",
+            "إيه. الساعة 2 ونص، بس دزلي موقع القاعة.",
+            false,
+        ),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (one, unsure, sound), two, third, late).await;
+            let facts = end.line["facts"].as_array().unwrap();
+            for fact in facts.iter().filter(|fact| fact["kind"] == "yesno") {
+                let readings = fact["readings"].as_array().unwrap();
+                let is_answer = |one: &Value| one.get("value").is_none_or(|value| value.is_null() || ["yes", "no", "not yet"].iter().any(|answer| value == answer));
+                let is_right = readings.iter().all(is_answer) && (!is_same || readings.len() == 1 && fact["state"] != "ask");
+                assert!(is_right, "{one} / {two} / {third}, {sound:?}, late {late}: {fact}");
+            }
+        }
+    }
 }
 
 /// "The old price was 5,600, now it is 5000 and 600 dirhams": the number in two pieces is the new price. It is a

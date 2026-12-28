@@ -399,10 +399,13 @@ impl Keeper {
         let by_two = |whole: &Fact| whole.ears.unwrap_or(1) >= 2 && matches!(whole.state, State::Clear | State::Held);
         let Some(mut whole) = whole.filter(|whole| is_question || by_two(whole)) else { return false };
         if is_question {
-            // The words of a settled line stay, so the reading that stands there is the first one.
+            // The words of a settled line stay, so the reading that stands there is the first one. Its button has these words, but never those of
+            // another number: "40,000 ريال", where "8 و40,000 ريال" stands.
             let k = whole.readings.iter().position(|reading| reading.value == stands);
             if let Some((k, words)) = k.zip(at(&line.shown.text, whole.in_shown)) {
-                words.clone_into(&mut whole.readings[k].text);
+                if !self.is_last_piece(i, &whole.readings[k]) {
+                    words.clone_into(&mut whole.readings[k].text);
+                }
                 whole.readings.swap(0, k);
             }
             whole = with_reading(&whole, 0).unwrap_or(whole);
@@ -586,7 +589,7 @@ impl Keeper {
         }
         let mine = reading_of(&fact);
         let is_odd = fact.state == State::Clear
-            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k])) || facts::or_a_thousandth(&fact));
+            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k]) || self.is_last_piece(i, &fact.readings[k])) || facts::or_a_thousandth(&fact));
         if is_odd {
             fact.state = State::Held;
         }
@@ -677,6 +680,13 @@ impl Keeper {
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let lang = self.lang_of(&plain);
         plain.facts.iter().any(|fact| fact.id == fact_id && facts::nobody_says(&plain.shown.text, &lang, fact.in_shown))
+    }
+
+    /// Whether ear 1 wrote this reading only as the last piece of a larger number.
+    fn is_last_piece(&self, i: usize, reading: &Reading) -> bool {
+        let line = &self.lines[i].line;
+        let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
+        reading.value.as_ref().is_some_and(|value| facts::is_last_piece(heard, &self.lang_of(line), value))
     }
 
     /// Which reading of a fact stands in the text of the line now (without its question).

@@ -2609,7 +2609,8 @@ export interface CallFacts {
 /** The small bar's words: the recording goes on or is paused, and why the window is not there. */
 export interface CallBarNews {
   paused: boolean;
-  why: "closed" | "failed";
+  /** "away": the window is asked for and its page is on its way, the first time or after it was lost. */
+  why: "closed" | "failed" | "away";
 }
 
 /** "Read only, keep nothing" (read_only/shown.rs `Facts`). No word of the call and nothing about who it is with. */
@@ -3184,6 +3185,8 @@ export const api = {
     invoke<{ data: MemoryLine }>("client_memory_add", { id, kind, text, happenedOn }),
   updateClientMemory: (id: string, item: string, patch: { text?: string; pinned?: boolean }) => invoke<{ data: MemoryLine }>("client_memory_update", { id, item, patch }),
   deleteClientMemory: (id: string, item: string) => invoke<void>("client_memory_delete", { id, item }),
+  /** "Send a summary" beside one call in People & projects (md_page): its page opens in the browser. Nothing is sent by this. */
+  personCallPage: (call: string, lang: string) => invoke<void>("person_call_page", { call, lang }),
   /** People & projects (md_people): the server's answers as they came (docs/MADAD_API.md); v2/people/answers.ts reads them. */
   peopleList: () => invoke<unknown>("people_list"),
   person: (id: string) => invoke<unknown>("person_get", { id }),
@@ -3664,6 +3667,10 @@ export const api = {
   /** Its one button; `ask` is the id of the question that stood there. False: the person filed it by hand meanwhile, and it stays there. `seen_changed`: other people can see that file than the
    *  page said, so it asks again. */
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
+  /** "What now?" (md_page): how today's question about the recording of this call stands. Nothing is asked beside it. */
+  madadWhatNow: (call: string) => invoke<"closing" | "asked" | "transcribe" | "audio" | "delete" | "gone">("madad_what_now", { call }),
+  /** The page of this call for the other person, in the browser; `copy`: they are asked for no answer. `not_yet`: the server does not have the call yet. Nothing is sent by this. */
+  madadPageOpen: (call: string, lang: string, copy: boolean) => invoke<void>("madad_page_open", { call, lang, copy }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
   /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */

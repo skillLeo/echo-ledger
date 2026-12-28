@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use madad_core::key_facts::Fact as Core;
 use madad_core::names::NameList;
+use madad_core::short_answers::Short;
 use madad_core::value::py_mod;
 use serde_json::Value;
 
@@ -413,7 +414,15 @@ impl Check<'_> {
 
     fn answers(&mut self) {
         let strict = self.said.iter().position(|p| p.kind == "yesno");
-        let there = strict.map(|n| (self.said[n].value.clone(), self.said[n].at));
+        // "Why not" in a translation is a yes, but beside a line that nobody can know either it is the same.
+        let is_why_not = |piece: &Piece| piece.unclear == Some(Short::WhyNot);
+        let both_why_not = || madad_core::short_answers::of(self.line.raw, Some(self.line.lang)) == Some(Short::WhyNot);
+        let is_no = |fact: &Fact| fact.kind == "yesno" && fact.state != State::Ask && fact.value == Some(Value::from("no"));
+        let value = |piece: &Piece| {
+            let same = !is_why_not(piece) || (self.facts.iter().any(is_no) && both_why_not());
+            if same { piece.value.clone() } else { Some(Value::from("yes")) }
+        };
+        let there = strict.map(|n| (value(&self.said[n]), self.said[n].at));
         let fact = (0..self.facts.len()).find(|k| self.facts[*k].kind == "yesno" && self.facts[*k].state != State::Ask);
         let Some(k) = fact.filter(|k| !is_null(self.facts[*k].value.as_ref())) else {
             if let (Some(n), Some((Some(value), at))) = (strict, there)

@@ -135,6 +135,29 @@ Not the same as section 4 with "everyone". Before it, all of this is true:
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).
 - `madad_trial` holds only people of ours, and `/healthz` of the relay lists no `trial`.
+- Who translates the lines is set up as in the part below, or it stays `soniox`.
 
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.
+
+**Who translates the lines of customers** (decided on 28 December 2026): Claude Sonnet every line from Arabic and from Urdu, GPT-6 Luna
+every line from English. Luna also stands in for Sonnet where that one is late. In the settings of the website, with the quotes, because there are spaces in it:
+
+```
+MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna"
+```
+
+**This line alone changes nothing for customers, and it opens nothing.** What we ship stays `soniox`. Before the line does anything:
+
+1. The privacy page names OpenAI and Anthropic for the lines of a call, and `privacy_page` of `gpt-6-luna` (`MX-59` in
+   `web/config/madad.php`) is `true` in the same release.
+2. The relay is a build that translates every line for customers. Today only the build of the owner's trial does
+   (`TRANSLATES_EVERY_LINE` in `services/assist-relay/src/hearing/every_line.rs`), and that one gets no ticket from the live website.
+3. Both companies have their key in Keys for calls, and both models are on in Admin › Engines for calls.
+4. The money of a call is decided, in US cents. `MADAD_TRANSLATES_CENTS` is 20 when it is not set: Sonnet uses that up after about 10 minutes of
+   talk, and an hour of it takes about 110. A call may cost 150 all together, checks and all. When the money is over, a line keeps the
+   translation of Soniox.
+5. When Sonnet's line comes after Luna's and has another number, date or name, or a "not" more or less, the person sees that it
+   changed: they may have said it already.
+6. The time is looked at. `MADAD_TRANSLATES_MS` is 2000 when it is not set, 3000 at the most: 55 of 100 answers of Sonnet came within
+   2000, 94 within 3000. Until then Luna's text stands, and Sonnet's takes its place once, up to 6 s after the last word.

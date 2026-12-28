@@ -2,6 +2,8 @@
 // "پندرہ فیصد". It is only here to compare the words at a place in a saved call with their fact: words it does not know
 // give no number, and then nothing is said against them. It is not the reader of key facts the app uses.
 
+import { readFileSync } from 'node:fs';
+
 /** 'zero one two' → [[zero, 0], [one, 1], [two, 2]]; a|b are two ways to write the same number. */
 const counted = (list, first = 0, step = 1) =>
   list.split(' ').flatMap((names, i) => names.split('|').map((name) => [fold(name), first + i * step]));
@@ -28,6 +30,8 @@ const TIMES = new Map([
   ...['crore', 'کروڑ'].map((word) => [fold(word), 10_000_000]),
   ...['billion', 'مليار', 'مليارات', 'ارب'].map((word) => [fold(word), 1_000_000_000]),
 ]);
+/** Two millions in one word, before what is added to them: مليونين وخمسمئة ألف. */
+const TWO_MILLIONS = new Set(['مليونين', 'مليونان'].map(fold));
 /** Words for a part of a number or for less than it. This reader does not count with them. */
 const PARTS = new Set('half quarter point dozen نصف نص ربع ثلث إلا فاصلة نقطة ڈیڑھ ڈھائی اڑھائی ساڑھے سوا پونے آدھا آدھے چوتھائی اعشاریہ'.split(' ').map(fold));
 
@@ -64,11 +68,13 @@ const DIGITS = String.raw`\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)(?:\.\d+)?|\d{1,3}(?:\
 
 /** One word → { value }, { times }, { part } or nothing; `and` when Arabic writes its "and" in one piece with it: وعشرون, والنصف. */
 function numberWord(word) {
-  if (/^\d/.test(word)) return { value: Number(word.replaceAll(',', '').replace(/\.(?=\d{3}(?:\.|$))/g, '')) };
+  // Behind a comma a dot can only begin the part: 8,000.200 is 8,000.2, and 8.000 is 8,000.
+  if (/^\d/.test(word)) return { value: Number(word.includes(',') ? word.replaceAll(',', '') : word.replace(/\.(?=\d{3}(?:\.|$))/g, '')) };
   const name = fold(word);
   for (const [start, and] of [['', false], ['و', true], ['ال', false], ['وال', true], ['ب', false], ['ل', false]]) {
     const rest = name.startsWith(start) ? name.slice(start.length) : '';
     if (VALUES.has(rest)) return { value: VALUES.get(rest), and, teen: rest === 'عشر' || (rest === 'عشرة' && !and) };
+    if (TWO_MILLIONS.has(rest)) return { sum: 2_000_000 };
     if (TIMES.has(rest)) return { times: TIMES.get(rest) };
     if (PARTS.has(rest)) return { part: true };
   }
@@ -92,10 +98,13 @@ function read(text) {
     // A comma or a dash between two numbers: "2000, and 800" and "6,000 - 7,000" are two of them.
     if (/^\s*[,،؛;–—-]\s/.test(words.slice(to, index))) end();
     to = index + word.length;
-    const { value, times, part, and, teen, link } = numberWord(word);
+    const { value, sum, times, part, and, teen, link } = numberWord(word);
     if (part || (times && group === null && total === 0 && unknown)) return undefined;
-    unknown = value === undefined && !times && !link;
-    if (value !== undefined) {
+    unknown = value === undefined && !sum && !times && !link;
+    if (sum) {
+      end();
+      total = sum;
+    } else if (value !== undefined) {
       // One number: twenty five · one hundred five · خمسة عشر · خمسة وعشرون. Two: nine fifty · one five · خمسة وعشرة.
       const tens = group % 100;
       const fits = group === null || tens === 0 || ((joined || and) && value > 10) || (tens > 19 && value < 10) || (tens < 10 && teen);
@@ -121,10 +130,38 @@ export const numbersIn = (text) => read(text) ?? [];
 /** Minutes after 12: 3:30 → 210. */
 const clock = (hour, minute) => (hour % 12) * 60 + minute;
 
+/** What a part does to a number, in quarters of its largest hundred, thousand, lakh or one. Before it in Urdu: ساڑھے 300 is 350. */
+const PART_BEFORE = { ساڑھے: 2, سوا: 1, پونے: -1 };
+const PART_BEHIND = { نص: 2, نصف: 2, ربع: 1 };
+const FULL = { ڈھائی: 2.5, اڑھائی: 2.5, ڈیڑھ: 1.5 };
+const SIZES = [10_000_000, 1_000_000, 100_000, 1000, 100, 1];
+
+/** The one number of a text that has one part in it: ساڑھے 3 لاکھ is 350,000, "3 ونص" is 3.5, "11 دينار وربع" is 11.25. Nothing in all other texts. */
+function withAPart(text) {
+  const [, front, behind] = westernDigits(text).match(/^(ساڑھے|سوا|پونے|ڈھائی|اڑھائی|ڈیڑھ)\s+(.+)$/u) ?? [];
+  if (FULL[front]) {
+    const size = TIMES.get(fold(behind.split(' ')[0]));
+    return size && read(behind.split(' ').slice(1).join(' '))?.length === 0 ? FULL[front] * size : undefined;
+  }
+  const quarter = PART_BEFORE[front];
+  if (quarter) {
+    const [number, ...more] = read(behind) ?? [];
+    const size = SIZES.find((one) => number >= one && number % one === 0);
+    return number > 0 && more.length === 0 ? number + (quarter * size) / 4 : undefined;
+  }
+  // "3,000 and a half" may be 3,500: only a small number is surely one with a part of one.
+  const [, before, sign, part] = westernDigits(text).match(/^(.+?)\s+(و|إلا\s+)(نص|نصف|ربع)$/u) ?? [];
+  const [number, ...more] = (before && read(before)) || [];
+  return number > 0 && number < 100 && more.length === 0 ? number + ((sign === 'و' ? 1 : -1) * PART_BEHIND[part]) / 4 : undefined;
+}
+
 /** The times of day in the text, in minutes after 12: 'at 3:30' → [210], 'nine fifty' → [590], 'nine' → [540]. */
 function timesIn(text) {
   const written = [...westernDigits(text).matchAll(/(\d{1,2}):(\d{2})/g)].map(([, hour, minute]) => clock(Number(hour), Number(minute)));
   if (written.length > 0) return written;
+  // "3 بجنے میں 15 منٹ" is a quarter to three, and "3 بج کر 15 منٹ" a quarter past.
+  const [, hour, link, minutes] = westernDigits(text).match(/(\d{1,2})\s+(بجنے\s+میں|بج\s*کر)\s+(\d{1,2})\s+منٹ/u) ?? [];
+  if (hour) return [(clock(Number(hour), 0) + (link.startsWith('بجنے') ? 720 - Number(minutes) : Number(minutes))) % 720];
   const [first, second, ...more] = numbersIn(text);
   if (first === undefined || more.length > 0) return [];
   // "15 past 3" is 3:15, and "15 to 8" is 7:45.
@@ -153,11 +190,26 @@ export function saysAnother(fact, words) {
   return said.length > 0 && !said.includes(true);
 }
 
+const unitsIn = (words) => [...words.matchAll(/[\p{L}\p{M}]+|[$£]/gu)].map(([word]) => UNITS.get(fold(word)) ?? (/^[A-Z]{3}$/.test(word) ? word : undefined));
+
+/** English words that are a number only when they stand alone: "the second" may be a part of a minute, too. */
+const ORDINALS = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ');
+
+/** "an hour" is one hour, and "second" is 2 where the reader found a number: nothing else may stand there. */
+function saysItAlone({ kind, value, unit }, words) {
+  const [, one] = words.match(/^an?\s+([a-z]+)$/i) ?? [];
+  if (one) return kind === 'duration' && value === 1 && UNITS.get(fold(one)) === unit;
+  return kind === 'number' && value > 0 && ORDINALS[value - 1] === words.toLowerCase();
+}
+
 /** Whether the words say exactly this value and no other unit: fifteen percent for 15%. */
 export function saysTheSame(fact, words) {
+  if (saysItAlone(fact, words)) return true;
+  const part = isNumber(fact) && typeof fact.value === 'number' ? withAPart(words) : undefined;
+  if (part !== undefined) return part === fact.value && unitsIn(words).every((unit) => sameUnit(unit, fact.unit));
   const said = isNumber(fact) ? compare(fact, words) : [];
   const percent = words.search(PERCENT) >= 0;
-  const units = [...words.matchAll(/[\p{L}\p{M}]+|[$£]/gu)].map(([word]) => UNITS.get(fold(word)) ?? (/^[A-Z]{3}$/.test(word) ? word : undefined));
+  const units = unitsIn(words);
   const fits = fact.kind === 'percent' ? !units.some(Boolean) : !percent && units.every((unit) => fact.kind === 'time' || sameUnit(unit, fact.unit));
   return said.length === 1 && said[0] && fits;
 }
@@ -167,6 +219,32 @@ export function inPieces({ kind, value }, words) {
   const [first, second, ...more] = numbersIn(words);
   if (!['number', 'amount'].includes(kind) || second === undefined || more.length > 0) return false;
   return [first + second, first * 1000 + second, Number(`${first}${second}`)].includes(value);
+}
+
+/**
+ * Whether these words are a small number and a larger one with the Arabic "and" between them, "8 و40,000 ريال", and the larger one is the value.
+ * A person reads 48,000 there, so nobody has said the value for sure.
+ */
+export function isLastPiece(reading, words) {
+  const [, first, last] = westernDigits(words).match(/^(\d{1,3})\s*[،,]?\s*و\s*(\d.*)$/u) ?? [];
+  return first !== undefined && ['number', 'amount'].includes(reading.kind) && Number(first) < reading.value && saysTheSame(reading, last);
+}
+
+const { when } = JSON.parse(readFileSync(new URL('../../services/madad-core/data/number_words.json', import.meta.url), 'utf8'));
+const named = (lists, valueOf = (name) => name) => new Map(Object.entries(lists).flatMap(([name, words]) => words.map((word) => [fold(word), valueOf(name)])));
+/** The month and the weekday of every word that names one. */
+const MONTHS = named(when.month, Number);
+const WEEKDAYS = named(when.weekday);
+
+/** Whether the words, which may hold more than one value, say this time or this date: "10:45 or 11:15?", "16 May or 17 May?", "Monday or Sunday?". */
+export function saysTimeOrDate({ kind, value }, words) {
+  if (kind === 'time') return timesIn(words).includes(value?.min);
+  const names = { month: MONTHS, weekday: WEEKDAYS }[kind];
+  if (names) return [...words.matchAll(/[\p{L}\p{M}]+/gu)].some(([word]) => names.get(fold(word)) === value);
+  if (kind !== 'date' || !value) return false;
+  const all = [...westernDigits(words).matchAll(/\d+|[\p{L}\p{M}]+/gu)].map(([word]) => word).filter((word) => !['of', 'من'].includes(word));
+  const isMonth = (word) => value.month === undefined || MONTHS.get(fold(word ?? '')) === value.month;
+  return all.some((word, i) => Number(word) === value.day && (isMonth(all[i + 1]) || (isMonth(all[i - 1]) && !MONTHS.has(fold(all[i + 1] ?? '')))));
 }
 
 /** The places in the list of the numbers that say this value: one, or two for "nine fifty". Nothing when none does. */

@@ -369,6 +369,58 @@ export function arrival(looks, born) {
   return { late: Math.round(late[late.length >> 1]), latest: Math.round(late.at(-1)), wait: Math.max(...times.slice(1).map((at, i) => at - times[i])) };
 }
 
+/** The app did something to its own windows (src-tauri/src/smoke/stands.rs, `--again` and `--browser`). */
+export const DONE = /"Open again" is pressed now|the browser process under the windows was ended now/;
+/** The window or its small bar is there again within this. */
+const THERE_WITHIN = 60_000;
+/** Longer than the app gives the building of a window (overlay/call/limit.rs) it never says nothing. */
+const SILENT = 30_000;
+
+/**
+ * How the app stood after it did something to its own windows at `at`, from what it says about every second until `end`. In ms after
+ * `at`: `there` when the window or the small bar was there and stayed (null: neither, at the end), `window` when the window itself was,
+ * `silent` the longest time without a word. `bare`: how often a window stood on the screen that waited for its page: on Windows there
+ * is something to see in one.
+ */
+export function stoodAfter(lines, { at, end }) {
+  const rows = standing(lines).filter((one) => one.at > at);
+  const window = (one) => one.shows === "window" && one.drawn && one.visible !== false;
+  const without = rows.findLastIndex((one) => !window(one) && !one.bar);
+  const times = [at, ...rows.map((one) => one.at), Math.max(end, at)];
+  return {
+    there: without + 1 < rows.length ? rows[without + 1].at - at : null,
+    window: rows.filter(window)[0]?.at - at || null,
+    silent: Math.max(...times.slice(1).map((time, i) => time - times[i])),
+    bare: rows.filter((one) => one.shows === "window" && !one.drawn && one.visible).length,
+    built: lines.filter((one) => one.at >= at && /built anew/.test(one.text)).length,
+    late: lines.filter((one) => one.at >= at && /took longer than it may to be built/.test(one.text)).length
+  };
+}
+
+/**
+ * All the rounds: the app never stands still, the window or the small bar is there within a minute and stays, and the recording is
+ * whole. `kept`: the window's page can be loaded again, so nothing may be built and nothing seen of it without its page (Windows).
+ */
+export function itself(tries, { kept = false } = {}) {
+  const measured = tries.filter((one) => "there" in one);
+  if (measured.length < tries.length || !tries.length) return unmeasured(tries.filter((one) => !("there" in one)).map((one) => `${one.how} ${one.round}: ${one.words}`).join(" · ") || "nothing was done to a window");
+  const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const wrong = (one) => [
+    one.silent > SILENT && `THE APP SAID NOTHING for ${s(one.silent)}`,
+    one.there === null ? "neither the window nor the small bar is there" : one.there > THERE_WITHIN && `neither the window nor the small bar for ${s(one.there)}`,
+    !/ok: the recording ran through/.test(one.recording ?? "") && `the recording is not whole (${one.recording ?? "no word of it"})`,
+    kept && one.built > 0 && "a window was built, though its page can be loaded",
+    kept && one.bare > 0 && `the window stood there ${one.bare} times without its page`
+  ].filter(Boolean);
+  const say = (one) => {
+    const what = `${one.there === null ? "nothing there" : `there after ${s(one.there)}`}, the window ${one.window === null ? "not" : `after ${s(one.window)}`}, the longest silence ${s(one.silent)}${one.late ? `, ${one.late} times a window was not built in time` : ""}`;
+    return `${one.how} ${one.round}: ${[...wrong(one), what].join(", ")}`;
+  };
+  const words = measured.map(say).join(" · ");
+  const bad = measured.filter((one) => wrong(one).length).length;
+  return bad ? failed(`${bad} of ${measured.length} rounds: ${words}`) : passed(`all ${measured.length} rounds: ${words}`);
+}
+
 /** What became of all the endings. The limits are the ones of the app's own test, and one time over them is a failure. */
 export function back(tries) {
   const measured = tries.filter((one) => "after" in one);

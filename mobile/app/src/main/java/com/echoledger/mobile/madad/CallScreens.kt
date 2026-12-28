@@ -83,7 +83,9 @@ internal fun CallScreen(
     actions: CallActions,
     modifier: Modifier = Modifier,
     /** The question who the call is with, in place of the captions until it is answered or closed. */
-    picker: CallPicker? = null
+    picker: CallPicker? = null,
+    /** "Add this name" on a word of the captions; null: it is not offered. */
+    names: NameAdds? = null
 ) {
     // "Agreed" stands nowhere, not on its small card either, while one side has said something else since.
     val now = if (call.card?.check == CHECK_BOTH_YES && call.agreed.state != "agreed") call.copy(card = null) else call
@@ -112,7 +114,7 @@ internal fun CallScreen(
                     }
                     Column(Modifier.fillMaxSize()) {
                         val says = remember(actions, around) { LineSays(actions.send, around.elapsedMs) }
-                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth(), says)
+                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth(), says, names)
                         Help(now, around, actions, Modifier.heightIn(max = room))
                     }
                 }

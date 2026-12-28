@@ -9,6 +9,31 @@ namespace App\Services\Madad\KeyFacts;
  */
 trait OneBreath
 {
+    /** The first of the twenties, the thirties and so on that is no number word and no ordinal alone: الإحدى والعشرين, الأولى والعشرين. */
+    private const FIRST_OF_TENS = ['احدي', 'اولي'];
+
+    /** The word "day" in front of the number of a day: "5000 day 25". */
+    private const A_DAY = ['يوم', 'day', 'days', 'دن', 'din'];
+
+    /** A number before the word "day" is a price behind one of these, and a length of time behind the other ones; the last ones only right before the number. */
+    private const PAYS = ['دفع', 'سعر', 'مبلغ', 'قسط', 'عطيك', 'نحول', 'احول', 'تحويل', 'سدد', 'قيمت', 'رقم', 'اداييگي', 'pay', 'paid', 'price', 'cost', 'transfer', 'instal'];
+
+    private const LASTS = ['ايام', 'تنفيذ', 'مده', 'فتره', 'مهله', 'ضمان', 'ضمانت', 'مدت', 'وارنٹي', 'گارنٹي', 'period', 'duration', 'warranty', 'guarantee'];
+
+    private const LASTS_BESIDE = ['عن', 'علي', 'في', 'كل', 'خلال', 'بعد', 'قبل', 'باقي', 'for', 'in', 'after', 'within', 'every', 'each'];
+
+    /** Small words between في اليوم and its number: حوالي 80. */
+    private const ABOUT = ['حوالي', 'تقريبا', 'بحدود', 'حدود', 'نحو', 'قرابه', 'من', 'ب', 'بس'];
+
+    /** The coins that people write in front of a price. */
+    private const CODES = ['sar', 'aed', 'usd', 'eur', 'gbp', 'pkr', 'qar', 'kwd', 'bhd', 'omr', 'inr', 'rs'];
+
+    /** "Of them" behind the small number: 1000 يوم 20 منها إجازة. */
+    private const OF_THEM = ['منها', 'منهم', 'منه', 'of'];
+
+    /** Words in front of a price that say nothing about it. */
+    private const WELL = ['طيب', 'تمام', 'نعم', 'ايوه', 'اوكي', 'خلاص', 'يعني', 'و', 'هان', 'جي', 'اچها', 'ok', 'okay', 'yes', 'so', 'and'];
+
     /** Two numbers side by side that people say for "from ... to": 5 10, 10 15, 7 8, 10 12. */
     private static function isUsualRange(int|float $a, int|float $b): bool
     {
@@ -982,6 +1007,442 @@ trait OneBreath
         }
 
         return $odd;
+    }
+
+    /**
+     * "On the 25th" and "the one and twenty thousand", في اليوم الخامس والعشرين and الواحد والعشرين ألف, in Arabic: the reader finds "per day" or "today" in the
+     * first and 20,000 in the second, and nobody can hear what was meant. This rule only takes certainty away: no fact is made, changed or left out here.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function theDayOrTheOne(array $facts): void
+    {
+        if ($this->lang !== 'ar') {
+            return;
+        }
+        $odd = array_filter($facts, fn (Fact $f): bool => $this->isOnADay($f, $facts));
+        for ($n = 0; $n < $this->n; $n++) {
+            $both = $this->oneAndTen($n, $facts);
+            if ($both === null) {
+                continue;
+            }
+            [$at, $day] = $both;
+            [$from, $to] = [$this->toks[$n]->start, $this->toks[$at]->end];
+            $k = $this->joined($at + 1) ? $this->look($at + 1) : null;
+            $bare = $k !== null && ! $k[2] && $k[0] === 'scale';
+            $counted = $bare || ($this->joined($at + 1) && $this->isAny(['currency', 'percent'], $at + 1));
+            foreach ($facts as $f) {
+                // read as one: الساعة الواحدة والعشرين دقيقة is twenty past one, الخامس والعشرين من مارس the 25th
+                $whole = $f->start < $this->toks[$n]->end && $f->end >= $to
+                    && ($f->kind === 'time' ? ! $counted : $f->kind === 'date' && explode('-', (string) $f->value)[0] === (string) $day);
+                // الخامس والعشرين ألف: the reader takes the thousand behind such a day for a number of its own
+                if (! $whole && (($f->start < $to && $f->end > $from) || ($bare && $this->tokenAt($f->start) === $at + 1))) {
+                    $odd[] = $f;
+                }
+            }
+        }
+        foreach ($odd as $f) {
+            $f->odd = true;
+        }
+    }
+
+    /**
+     * A price beside a day, in every language. "On the 25th", "a day" and "today" are three prices, and where a line can mean two of them it asks. As
+     * above, this only takes certainty away.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function aPriceBesideADay(array $facts): void
+    {
+        foreach ($facts as $m => $f) {
+            [$first, $last] = [$this->tokenAt($f->start), $this->tokenAt($f->end - 1)];
+            $v = Text::number($f->value);
+            if ($first === null || $last === null) {
+                continue;
+            }
+            $next = $this->joined($last + 1) ? $this->word($last + 1) : '';
+            $asks = match (true) { // also where the number asks already: the day behind it may have to ask too
+                // في اليوم الواحد 5000 ريال: a price for each day, and never sure "today"
+                $f->kind === 'day' => $this->lang === 'ar' && $f->value === 'today' && $this->dayWord($last) === true && ($this->hasPriceBeside($last, $facts) || $this->isBareNumber($last + 1)),
+                // "every day Friday", "per day the 25th", فی دن 15 تاریخ
+                $f->kind === 'per' => $this->lang !== 'ar' && $f->value === 'day' && isset($facts[$m + 1]) && $this->isThatDay($last, $facts[$m + 1]),
+                $v === null || ! Text::isWhole($v) => false,
+                // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
+                $f->kind === 'amount' && $v <= 31 => $first > 0 && $this->joined($first) && (in_array($this->word($first - 1), self::A_DAY, true) || ($this->lang === 'ar' && $this->dayWord($first - 1) !== null)) && $this->hasNoOwnCoin($first, $last),
+                // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
+                $f->kind === 'duration' => $f->unit === 'day' && ($this->mayBeADay($f, $last) || $this->borrowsItsDays($last, $facts[$m + 1] ?? null)),
+                $f->kind === 'number' && $v > 31 => $this->hidesADay($v, $first, $last, $next, $facts[$m + 1] ?? null),
+                default => false,
+            };
+            $f->odd = $f->odd || $asks;
+        }
+    }
+
+    /** A number stands right behind في اليوم and counts nothing that the line names: العامل في اليوم 80 may be the price a day. */
+    private function isBareNumber(int $n): bool
+    {
+        $n += $this->word($n) === 'الواحد' ? 1 : 0;
+        for (; $this->joined($n) && in_array($this->word($n), self::ABOUT, true); $n++); // حوالي 80, من 80 إلى 90, بـ 80
+        $next = $this->joined($n) ? $this->number($n)['next'] ?? null : null;
+
+        return $next !== null && $this->partOfDay($next) === null
+            && ! ($this->joined($next) && ($this->unitAt($next) || $this->isSize($next) || $this->thingAfter($next - 1)));
+    }
+
+    /** The date or the weekday [$day] stands right behind "a day", whose last word is [$last], and begins no "Monday to Friday". */
+    private function isThatDay(int $last, Fact $day): bool
+    {
+        $at = $last + ($this->word($last + 1) === 'the' ? 2 : 1);
+        [$from, $to] = [$this->tokenAt($day->start), $this->tokenAt($day->end - 1)];
+        if ($from === null || $to === null || ! in_array($day->kind, ['date', 'weekday'], true) || ! in_array($from, [$last + 1, $at], true)) {
+            return false;
+        }
+        $isOn = $this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'se', 'tak'], true);
+
+        return array_all(range($last + 1, $at), $this->joined(...)) && ! $isOn;
+    }
+
+    /** پانچ ہزار دن کے: 5,000 a day, or 5,000 days, with the last word of them at [$last]. */
+    private function mayBeADay(Fact $days, int $last): bool
+    {
+        return (Text::number($days->value) ?? 0) >= 1000 && $this->joined($last + 1) && in_array($this->word($last + 1), ['كي', 'كا', 'ke', 'ka', 'kay'], true);
+    }
+
+    /** 5000 أو 6000 يوم 25, 5000 یا 6000 دن کے: the first number, up to word [$last], has its "days" from the second, so it asks as that one does. */
+    private function borrowsItsDays(int $last, ?Fact $behind): bool
+    {
+        return ! in_array($this->word($last), self::A_DAY, true) && $behind !== null && $behind->kind === 'duration' && $behind->unit === 'day'
+            && ($behind->odd || $this->mayBeADay($behind, $this->tokenAt($behind->end - 1) ?? $this->n));
+    }
+
+    /**
+     * The price at the words [$first] to [$last] has no coin of its own: "day 25 5000 dollars", "day 25 $5000", "day 25 SAR 5000". Its own are $25, SAR 25,
+     * 25 دولار أمريكي and the one of "25 dollars 8 hours".
+     */
+    private function hasNoOwnCoin(int $first, int $last): bool
+    {
+        $coin = fn (int $k): bool => $this->at('currency', $k) !== null;
+        if (! array_any(range($first, $last + 1), $coin)) {
+            return true;
+        }
+        $price = ! $coin($first) && $coin($last) && $this->joined($last + 1) ? $this->number($last + 1) : null;
+        if ($price === null || $this->toks[$last + 1]->gap === '') {
+            return $price !== null;
+        }
+        $n = $price['next'];
+
+        return $price['value'] >= 1000 && in_array($this->word($last), self::CODES, true) && ! ($this->joined($n) && ($this->unitAt($n) || $this->isSize($n) || $this->thingAfter($n - 1)));
+    }
+
+    /**
+     * The number [$v] has swallowed the day behind a price: پانچ ہزار پچیس تاریخ کو is 5,000 on the 25th and no 5,025, and "five thousand twenty fifth" no 5,020
+     * on the 5th.
+     */
+    private function hidesADay(int|float $v, int $first, int $last, string $next, ?Fact $behind): bool
+    {
+        $rest = Text::mod($v, 100);
+        if (str_starts_with($this->lang, 'ur') && $rest >= 1 && $rest <= 31) {
+            $day = $this->b->has('date_word', $next) && $this->number($last + 2) === null;
+
+            // دو ہزار پچیس کو is the year
+            return $day || ($last > $first && in_array($next, ['كو', 'ko'], true) && ($v < 1900 || $v >= 2100));
+        }
+        $isDay = $this->lang === 'en' && $v >= 1000 && ($rest == 20 || $rest == 30) && ! Text::startsWithDigit($this->word($last)) && ($this->b->en->ordinal[$next] ?? 10) < 10;
+        if ($isDay && $behind !== null && $behind->start === $this->toks[$last + 1]->start) {
+            $behind->odd = true;
+        }
+
+        return $isDay;
+    }
+
+    /**
+     * A price stands in the sentence of word [$n].
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function hasPriceBeside(int $n, array $facts): bool
+    {
+        return array_any($facts, function (Fact $f) use ($n): bool {
+            $at = $this->tokenAt($f->start);
+            $isPrice = $f->kind === 'amount' || ($f->kind === 'number' && (Text::number($f->value) ?? 0) >= 1000);
+
+            return $isPrice && $at !== null && ! array_any(range(min($at, $n) + 1, max($at, $n)), $this->endsASentence(...));
+        });
+    }
+
+    /** يوم واحد is one day, and يوم واحد وعشرين the 21st; in يوم واحد وعشرين بالمية nobody knows what the one belongs to. */
+    private function isOneAlone(int $n): bool
+    {
+        if ($this->word($n) !== 'واحد') {
+            return false;
+        }
+        ['value' => $value, 'next' => $next] = $this->number($n) ?? ['value' => 1, 'next' => $n + 1];
+
+        return $value == 1 || ($this->joined($next) && ($this->unitAt($next) || $this->isSize($next) || $this->thingAfter($next - 1)));
+    }
+
+    /**
+     * "5000 day 25", 5000 يوم 25, 5000 دن 25: a day of the month stands right behind the word "day" at [$k], which then says which day it is and not how many.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function saysWhichDay(int $k, array $facts): bool
+    {
+        return in_array($this->word($k), self::A_DAY, true) && $this->joined($k + 1) && $this->isDayOfMonth($k + 1, $facts, true);
+    }
+
+    /**
+     * The number at word [$i], the word "day" at [$k] and a day of the month: 1000 يوم 20 may be 1,000 days and 20 of them, and no price on the 20th. It is
+     * only surely a price behind "pay" or "the price", or where nothing else stands around it, 5000 يوم 25.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function mayCountDays(int $i, int $k, array $facts): bool
+    {
+        [$next, $isDate] = $this->behindTheDay($k + 1, $facts);
+        if ($this->word($k) === 'days' || ($this->joined($next) && in_array($this->word($next), self::OF_THEM, true))) {
+            return true;
+        }
+        if ($this->unitBefore($i) !== null || ($this->lang === 'ar' && str_starts_with($this->word($i), 'ب'))) {
+            return false;
+        }
+        // إن شاء الله, و3000 يوم 30
+        $and = $this->isAnd($next) || ($this->look($next)[2] ?? false) || preg_match('/^و\d/u', $this->word($next)) === 1;
+        $isEnd = ! $this->joined($next) || ($this->lang === 'ar' && in_array($this->word($next), ['ان', 'انشا', 'انشالله'], true)) || $and;
+        $isOpen = ! ($isDate || $isEnd || $this->partOfDay($next) !== null || $this->at('weekday', $next) !== null);
+        $other = $numbers = false; // a word that says nothing about the number, and another number
+        for ($m = $i - 1; $m >= 0 && ! $this->endsASentence($m + 1); $m--) {
+            $word = $this->word($m);
+            $beside = $m + 1 === $i && in_array((string) preg_replace('/^و/u', '', $word), self::LASTS_BESIDE, true);
+            if ($beside || in_array((string) preg_replace('/^[وفلب]*(?:ال)?/u', '', $word), self::LASTS, true)) {
+                return true;
+            }
+            if (array_any(self::PAYS, static fn (string $p): bool => str_contains($word, $p))) {
+                // السعر مليون والتنفيذ 1000 يوم 20: the price has its number already. أحول لك 5000 يوم 25 والباقي: a new part begins
+                return $other && ($numbers || ($isOpen && ! ($this->lang === 'ar' && str_starts_with($this->word($next), 'و'))));
+            }
+            $isNumber = $this->look($m) !== null || Text::startsWithDigit($word);
+            $numbers = $numbers || $isNumber;
+            $other = $other || (! $isNumber && ! in_array($word, [...self::A_DAY, ...self::WELL], true));
+        }
+
+        return ($other || $isOpen) && ! str_starts_with($this->word($k + 1), 'ال'); // يوم الخامس والعشرين is one name, and nobody counts days with it
+    }
+
+    /**
+     * The word behind the day of the month at word [$n], and whether it can only be a date: الخامس, 25/3, 25 مارس, رقم 25, 25 تاریخ, 25 کو.
+     *
+     * @param  list<Fact>  $facts
+     * @return array{0: int, 1: bool}
+     */
+    private function behindTheDay(int $n, array $facts): array
+    {
+        for ($at = $n; $at < $n + 3 && $this->isNamedDay($this->word($at)); $at++);
+        $date = $this->digitDate($at);
+        $both = $date === null ? $this->oneAndTen($at, $facts) : null;
+        if ($date !== null || $both !== null) {
+            return [$date[1] ?? $both[0] + 1, true];
+        }
+        $weekday = $this->at('weekday', $at);
+        if ($weekday !== null) {
+            return $this->behindTheDay($at + $weekday[1], $facts);
+        }
+        $ordinal = str_starts_with($this->word($at), 'ال') ? $this->ordinal($at) : null;
+        if ($ordinal !== null) {
+            return [$ordinal[1], true];
+        }
+        $next = $this->number($at)['next'] ?? $at + 1;
+        $isDate = $this->joined($next) && ($this->b->has('date_word', $this->word($next)) || (str_starts_with($this->lang, 'ur') && in_array($this->word($next), ['كو', 'ko'], true)) || $this->at('of_month', $next) !== null);
+
+        return [$next, $at > $n || $isDate || $this->monthBehind($next) !== null];
+    }
+
+    /** رقم, الموافق, بتاريخ: a word in front of the number of a day. */
+    private function isNamedDay(string $w): bool
+    {
+        return in_array($w, ['رقم', 'الموافق', 'المصادف', 'ال'], true) || $this->b->has('date_word', (string) preg_replace('/^ب?(?:ال)?(?=.)/u', '', $w)) || $this->b->has('date_word', (string) preg_replace('/^ب(?=.)/u', '', $w));
+    }
+
+    /**
+     * The words of [$f] are في اليوم, باليوم or لليوم, read as "per day" or as "today", and a day of the month stands behind them.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isOnADay(Fact $f, array $facts): bool
+    {
+        $per = $f->kind === 'per' && $f->value === 'day';
+        $last = $per || ($f->kind === 'day' && $f->value === 'today') ? $this->tokenAt($f->end - 1) : null;
+        $on = $last === null ? null : $this->dayWord($last);
+
+        return $on !== null && ($per || $on) && ($this->isDayOfMonth($last + 1, $facts) || $this->isWeekday($last + 1));
+    }
+
+    /** A weekday right behind the word "day", كل يوم جمعة: every Friday, and no price a day. Without its ال the reader leaves some of them out. */
+    private function isWeekday(int $n): bool
+    {
+        return $this->joined($n) && ($this->at('weekday', $n) !== null || in_array($this->word($n), ['احد', 'اثنين', 'ثلاثا', 'اربعا', 'خميس', 'جمعه', 'سبت'], true));
+    }
+
+    /** Word [$n] is باليوم, لليوم, اليوم or the يوم of كل يوم, and whether "on" or "each" stands in it or before it: في اليوم. */
+    private function dayWord(int $n): ?bool
+    {
+        return match (preg_replace('/^[وف]/u', '', $this->word($n))) {
+            'باليوم', 'لليوم' => true,
+            'اليوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['في', 'وفي'], true),
+            'يوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['كل', 'وكل', 'لكل', 'ولكل'], true) ? true : null, // كل يوم 25: each 25th
+            default => null,
+        };
+    }
+
+    /**
+     * The words of dayWord() that have a day of the month behind them, for the comparison with another text.
+     *
+     * @param  list<Fact>  $facts
+     * @return array<int, bool>
+     */
+    private function wordsBeforeADay(array $facts): array
+    {
+        $out = [];
+        for ($n = 0; $this->lang === 'ar' && $n < $this->n; $n++) {
+            $on = $this->dayWord($n);
+            if ($on !== null && ($this->isDayOfMonth($n + 1, $facts) || $this->isWeekday($n + 1))) {
+                $out[$n] = $on;
+            }
+        }
+
+        return $out;
+    }
+
+    /** A sentence ends before word [$n]. A comma ends none. */
+    private function endsASentence(int $n): bool
+    {
+        return isset($this->toks[$n]) && preg_match('/[.!?؟;؛۔…\n]/u', $this->toks[$n]->gap) === 1;
+    }
+
+    /**
+     * A day of the month stands at word [$n], the first to the thirty first: الخامس, الواحد والعشرين, 25, 25/3, رقم خمسة وعشرين, الموافق 25. Not what is counted,
+     * and no weekday. Behind باليوم a small number and a part of the day are an hour, باليوم 5 الصبح; behind "day" alone ([$noHour]) they are not.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isDayOfMonth(int $n, array $facts, bool $noHour = false): bool
+    {
+        for ($at = $n; $at < $n + 3 && $this->isNamedDay($this->word($at)); $at++);
+        if (! isset($this->toks[$at]) || array_any(range($n, $at), $this->endsASentence(...))) {
+            return false;
+        }
+        if ($this->digitDate($at) !== null || $this->oneAndTen($at, $facts) !== null) {
+            return true;
+        }
+        // في اليوم الاثنين is Monday, في اليوم الاثنين والعشرين the 22nd, and في اليوم الأحد 25/3 the 25th
+        $weekday = $this->at('weekday', $at);
+        if ($weekday !== null) {
+            return $this->tenBehind($at) !== null || $this->isDayOfMonth($at + $weekday[1], $facts);
+        }
+        $day = str_starts_with($this->word($at), 'ال') ? $this->ordinal($at)[0] ?? 0 : 0;
+        if ($day >= 1 && $day <= 31) {
+            return true;
+        }
+        // في اليوم 25 ألف, باليوم 21 عامل, في اليوم 5 مساء
+        $day = $this->number($at);
+        if ($day === null || ! Text::isWhole($day['value']) || $day['value'] < 1 || $day['value'] > 31 || ($this->look($at)[2] ?? false)) {
+            return false;
+        }
+        $next = $day['next'];
+        // باليوم 25 الصبح, باليوم رقم 5 الصبح, باليوم الـ5 الصبح are days: only a bare 1 to 12 can be an hour
+        $isHour = fn (): bool => ! $noHour && $at === $n && $day['value'] <= 12 && ! str_starts_with($this->word($at), 'ال');
+        $part = $this->partOfDay($next) !== null;
+
+        return $this->monthBehind($next) !== null
+            || ! ($this->joined($next) && ($part ? $isHour() : $this->unitAt($next) || $this->isSize($next) || $this->thingAfter($next - 1)));
+    }
+
+    /**
+     * والعشرين, و العشرين, وال عشرين, وتسعين, و20, وال20 behind word [$n]: where the ten stands, the ten, and whether it has its ال. With it, a comma or
+     * a stop of the engine may stand before it.
+     *
+     * @return array{0: int, 1: int|float, 2: bool}|null
+     */
+    private function tenBehind(int $n): ?array
+    {
+        $and = $the = false;
+        for ($at = $n + 1; in_array($this->word($at), ['و', 'وال', 'ال'], true); $at++) {
+            $and = $and || str_starts_with($this->word($at), 'و');
+            $the = $the || str_ends_with($this->word($at), 'ال');
+        }
+        $own = $this->word($at);
+        if ($at > $n + 3 || ! isset($this->toks[$at]) || (! $and && ! str_starts_with($own, 'و'))) {
+            return null;
+        }
+        $own = $and ? $own : substr($own, strlen('و'));
+        $the = $the || str_starts_with($own, 'ال');
+        if ((! $the && ! $this->joined($n + 1)) || ($at > $n + 1 && ! array_all(range($n + 2, $at), $this->joined(...)))) {
+            return null;
+        }
+        $digits = (string) preg_replace('/^ال/u', '', $own);
+        $v = $this->oneNumber($at) ?? (Text::startsWithDigit($digits) ? self::readDigits($digits)[0] ?? null : null);
+
+        return $v !== null && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0 ? [$at, $v, $the] : null;
+    }
+
+    /**
+     * الواحد والعشرين, الحادي والثلاثين, الخامس والعشرين, also with ب, ل or و in front: "the one" or "the fifth" at word [$n], and a ten behind its "and".
+     * Where the ten stands, and the number of the two together. Not where the ten is a second price.
+     *
+     * @param  list<Fact>  $facts
+     * @return array{0: int, 1: int|float}|null
+     */
+    private function oneAndTen(int $n, array $facts): ?array
+    {
+        $word = $this->word($n);
+        if ((! str_contains($word, 'ال') && ! str_contains($word, 'لل')) || $this->at('weekday', $n) !== null) {
+            return null;
+        }
+        $list = $this->b->words;
+        foreach (Text::arabicPrefixes($word) as [$front, $w]) {
+            if (! str_ends_with($front, 'ال') && ! str_ends_with($front, 'لل')) {
+                continue;
+            }
+            $each = Text::same($list->value[$w] ?? null, 1);
+            $one = $each || in_array($w, self::FIRST_OF_TENS, true) ? 1 : $list->ordinal[$w] ?? $list->ordinal[(string) preg_replace('/ه$/u', '', $w)] ?? 10;
+            if ($one < 10) {
+                $ten = $this->tenBehind($n);
+
+                return $ten === null || ($each && ! $ten[2] && $this->isPriceForEach($n, $ten[0], $facts)) ? null : [$ten[0], $one + $ten[1]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not
+     * before a thousand, and not over the end of a sentence.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isPriceForEach(int $n, int $at, array $facts): bool
+    {
+        $isSecond = $this->joined($at + 1) && ($this->at('currency', $at + 1) !== null || str_starts_with($this->word($at + 1), 'لل'));
+        if (! $isSecond) {
+            return false;
+        }
+        $price = null;
+        foreach ($facts as $f) {
+            if ($f->kind === 'amount' && $f->end <= $this->toks[$n]->start) {
+                $price = max($price ?? 0, $this->tokenAt($f->end - 1) ?? 0);
+            }
+        }
+        if ($price === null || array_any(range($price + 1, $n), $this->endsASentence(...))) {
+            return false;
+        }
+        $isPer = fn (int $k): bool => array_any($facts, fn (Fact $f): bool => $f->kind === 'per' && $f->start <= $this->toks[$k]->start && $f->end >= $this->toks[$k]->end);
+        $isNoun = fn (int $k, string $front): bool => preg_match("/^(?:{$front})(.*)$/u", $this->word($k), $w) === 1 && ! $this->b->has('date_word', $w[1]);
+        $between = $n - $price - 1;
+
+        return $between === 0 || ($between === 1 && $isNoun($n - 1, 'لل|بال'))
+            || ($between === 2 && in_array($this->word($n - 2), ['في', 'على', 'عن'], true) && $isNoun($n - 1, 'ال'))
+            || array_all(range($price + 1, $n - 1), $isPer);
     }
 
     /** What a second price is for stands at word [$n]: خمسة آلاف ريال وخمسمية توصيل. In ألف درهم وخمسمية زيادة it is one price. */
