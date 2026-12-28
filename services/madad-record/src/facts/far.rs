@@ -164,6 +164,9 @@ pub struct TenTimes<'a> {
 impl<'a> TenTimes<'a> {
     /// `None`: it is no number that can be ten times too large.
     pub fn new(line: SaidLine<'a>, k: usize) -> Option<Self> {
+        if NOFAR.with(std::cell::Cell::get) {
+            return None;
+        }
         let fact = line.facts.get(k)?;
         Some(TenTimes { line, fact, new: Number::of(fact)?, things: OnceCell::new(), is_count: OnceCell::new() })
     }
@@ -205,7 +208,7 @@ impl<'a> TenTimes<'a> {
             }
             let times = number.times(&self.new);
             let has_same_digits = is_power_of_ten(times);
-            (has_same_digits || TEN.contains(&times)) && !self.is_count_beside_a_price(old_line, old, number) && (has_same_digits || !self.is_for_another(old_line, old))
+            (has_same_digits || TEN.contains(&times)) && !self.is_count_beside_a_price(old_line, old, number) && ((has_same_digits && !STRICT.with(std::cell::Cell::get)) || !self.is_for_another(old_line, old))
         })
     }
 
@@ -331,3 +334,5 @@ mod tests {
         }
     }
 }
+
+thread_local! { pub static NOFAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; pub static STRICT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
