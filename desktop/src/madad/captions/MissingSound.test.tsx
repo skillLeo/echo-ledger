@@ -8,7 +8,7 @@ import { LineStoreProvider } from "../store/hooks";
 import { PAGE_LINES } from "../store/lineList";
 import { createLineStore } from "../store/lineStore";
 import { CALL, callState } from "../store/testCall";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { CaptionBox, type CaptionBoxProps } from "./CaptionBox";
 import { missingWords } from "./MissingSound";
 
@@ -173,5 +173,77 @@ describe("a place where the sound was missing", () => {
 
   it("has the digits our user picked", () => {
     expect([missingWords(gap(0, 12), "ar", true), missingWords(gap(0, 12), "ur", true), missingWords(gap(0, 12), "en", true)].map((text) => text.match(/[\d٠-٩۰-۹]+/)![0])).toEqual(["١٢", "۱۲", "12"]);
+  });
+});
+
+describe("the place from which a simpler translator goes on", () => {
+  /** A call whose translator is used up at this second, or not. */
+  function talk(ids: string[], from?: number, props: Partial<CaptionBoxProps> = {}) {
+    const store = createLineStore();
+    let seq = 0;
+    const send = (type: CallEvent["type"], data: unknown, call: string) => act(() => {
+      store.push({ v: 1, seq: ++seq, type, call, at_ms: seq, data } as CallEvent);
+      vi.advanceTimersByTime(200);
+    });
+    const is = (from?: number, missing?: MissingSound[], call = CALL) => send("call.state", { ...callState, missing, ...(from !== undefined && { translator_used_up_ms: from * 1000 }) }, call);
+    const says = (...ids: string[]) => ids.forEach((id) => send("line.settled", { line: line(id), changed: false }, CALL));
+    is(from);
+    says(...ids);
+    const { container } = render(<LineStoreProvider value={store}><CaptionBox layout="column" uiLang="en" {...props} /></LineStoreProvider>);
+    return {
+      container, is, says,
+      next: () => { seq = 0; is(undefined, undefined, "c_next"); },
+      wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+      seen: (within = "") => [...container.querySelectorAll(`${within} :is(.mdw-big, .mdb-missing)`)].map((el) => (el.matches(".mdb-simpler") ? "simpler" : el.matches(".mdb-missing") ? "sound" : el.textContent)),
+      told: () => [...container.querySelectorAll("[role=log] p")].map((p) => p.textContent),
+    };
+  }
+
+  it("stands once between the lines and goes up with them, in the column that has translations", () => {
+    const it = talk(["me-1", "them-2"]);
+    expect(it.seen()).toEqual(["me-1", "them-2"]);
+    it.is(5);
+    expect(it.seen()).toEqual(["me-1", "them-2", "simpler"]);
+    it.is(5, [gap(4.5, 2)]);
+    it.says("me-5", "them-9");
+    expect(it.seen(), "beside a place without sound, each where it was").toEqual(["me-1", "them-2", "sound", "simpler", "me-5", "them-9"]);
+    const split = talk(["me-1", "them-2", "me-5"], 5, { layout: "split" });
+    expect([split.seen("[data-list=me]"), split.seen("[data-list=them]")]).toEqual([["me-1", "me-5"], ["them-2", "simpler"]]);
+  });
+
+  it("is said once to people who listen to the screen, and not to who opens the window later", () => {
+    const it = talk(["them-1"]);
+    it.is(5);
+    it.is(5);
+    it.is(5, [gap(9, 8)]);
+    expect(it.told()).toEqual([word("line.simpler", "en"), "The computer’s sound was missing for 8 seconds"]);
+    expect(talk(["them-1"], 5).told()).toEqual([]);
+    it.next();
+    expect(it.seen(), "the next call has its own translator").toEqual([]);
+  });
+
+  it("is seen beside the only line for ten seconds, and never in the place of sound that is missing", () => {
+    const it = talk(["them-1", "them-7"], undefined, { layout: "focus" });
+    it.is(13);
+    it.says("them-9");
+    expect(it.seen()).toEqual(["them-9", "simpler"]);
+    it.wait(10_000);
+    expect(it.seen()).toEqual(["them-9"]);
+    const both = talk(["them-1"], undefined, { layout: "focus" });
+    both.is(5, [gap(3, 2)]);
+    expect(both.seen()).toEqual(["them-1", "sound"]);
+  });
+
+  it("says nothing of a translator to who reads only what was said, and nothing in a call that has the best one to its end", () => {
+    expect(talk(["them-1"], 5, { translation: false }).seen()).toEqual(["them-1"]);
+    const it = talk(["them-1", "them-9"]);
+    expect([it.seen(), it.told()]).toEqual([["them-1", "them-9"], []]);
+  });
+
+  it.each<WindowLang>(["en", "ar", "ur"])("is one sentence without a number, a price or an offer (%s)", (uiLang) => {
+    const row = talk(["them-1"], 5, { uiLang }).container.querySelector(".mdb-simpler")!;
+    expect([row.textContent, row.getAttribute("dir")]).toEqual([word("line.simpler", uiLang), uiLang === "en" ? "ltr" : "rtl"]);
+    expect(row.textContent).not.toMatch(/[\d$%.۔]/);
+    expect(row.querySelector("a, button")).toBeNull();
   });
 });

@@ -141,7 +141,9 @@ Only the server of the trial has `MADAD_ALL_ON=true` in its own settings, never 
 
 `md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
 own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
-today's way within a minute.
+today's way within a minute. `md_every_line` (a model translates every finished line) stays off too, and does nothing while
+`MADAD_TRANSLATES` names no model. On the owner's trial server, where it names some, the switch has to be on for his account: since
+this release the translated captions alone no longer give it.
 
 **Then look with a second account that is in no list:** nothing of Madad is in its menu, its call is recorded with today's
 captions, and `/api/madad/projects` answers 404. If it sees anything of Madad, do step 9 backwards at once.
@@ -183,7 +185,8 @@ spoken there. The same holds for a call that is set to English while its caption
 or somebody switched them off: it could go on in Urdu unnoticed, so it has no checks until translated captions hear it again. The
 window then says that there is no translation and there are no checks in this call yet. Nothing closed is ever given.
 
-Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
+Then the same seven switches, and `md_every_line` as the eighth when a model translates the lines (below): first a list of a few accounts
+for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.
 
 **Who translates the lines of customers** (decided on 28 December 2026): Claude Sonnet every line from Arabic and from Urdu, GPT-6 Luna
@@ -197,13 +200,19 @@ MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-lu
 
 1. The privacy page names OpenAI and Anthropic for the lines of a call, and `privacy_page` of `gpt-6-luna` (`MX-59` in
    `web/config/madad.php`) is `true` in the same release.
-2. The relay is a build that translates every line for customers. Today only the build of the owner's trial does
-   (`TRANSLATES_EVERY_LINE` in `services/assist-relay/src/hearing/every_line.rs`), and that one gets no ticket from the live website.
+2. The switch `md_every_line` (Admin › Interface flags) is on for these people. It is off for everybody by itself and goes by the person. The
+   relay has no switch of its own for it: every build translates the lines of a call whose ticket has the right `every_line`. So turn it on last,
+   when all the rest here is true. **No phone gets that right, also not the phone of somebody who has the switch:** its app cannot say yet that a
+   translation has changed, nor that a simpler translator goes on. Its calls keep the translation of Soniox until the phone has both
+   (`EveryLine::isShownOn` in `web/app/Services/Madad`).
 3. Both companies have their key in Keys for calls, and both models are on in Admin › Engines for calls.
-4. The money of a call is decided, in US cents. `MADAD_TRANSLATES_CENTS` is 20 when it is not set: Sonnet uses that up after about 10 minutes of
-   talk, and an hour of it takes about 110. A call may cost 150 all together, checks and all. When the money is over, a line keeps the
-   translation of Soniox.
-5. When Sonnet's line comes after Luna's and has another number, date or name, or a "not" more or less, the person sees that it
-   changed: they may have said it already.
+4. The money of the translator is its own, beside the 150 US cents of the call (decided on 28 December 2026): `MADAD_TRANSLATES_CENTS` is 60 when it
+   is not set, for a whole call, and `MADAD_TRANSLATES_CENTS_AR_UR` is 120, for a call between Arabic and Urdu, where both sides go to Sonnet. An
+   hour of talk that all goes to Sonnet takes about 110. The limit of the person's month stays, and both count in it. When the money is over, Luna goes
+   on alone, and the window says it in one calm sentence. That can come up to about 4 cents too early, when the relay is not sure of the last minute.
+   After the website was away the sentence can come up to 10 minutes after Luna is alone. More than the sum is never spent. The relay goes live before the website: an older relay pays every translation from
+   the money of the call.
+5. When Sonnet's line comes after Luna's and says anything else, the person sees that it changed: they may have said it already. Only more
+   spaces, capital letters and the signs at the end of a line change quietly, and a question mark never does.
 6. The time is looked at. `MADAD_TRANSLATES_MS` is 2000 when it is not set, 3000 at the most: 55 of 100 answers of Sonnet came within
    2000, 94 within 3000. Until then Luna's text stands, and Sonnet's takes its place once, up to 6 s after the last word.

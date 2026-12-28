@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\DevicePlatform;
 use App\Enums\SessionStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\MadadCall;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
 use App\Models\Workspace;
@@ -15,6 +17,7 @@ use App\Services\Entitlements\Features;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallsThatMustStop;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Engines;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -44,17 +47,18 @@ beforeEach(function (): void {
 });
 
 /**
- * A person of a team, in a call with a ticket that gives everything.
+ * A person of a team, in a call with a ticket that gives everything. [$of]: more about the device.
  *
+ * @param  array<string, mixed>  $of
  * @return array{Device, CaptureSession}
  */
-function callInATeam(): array
+function callInATeam(array $of = []): array
 {
     $team = Workspace::query()->findOrFail(Fx::user()->current_workspace_id);
     $person = Fx::user();
     app(Workspaces::class)->addMember($team, $person);
     app(Workspaces::class)->switchTo($person, $team);
-    $device = Fx::device($person->refresh(), ['workspace_id' => $team->id]);
+    $device = Fx::device($person->refresh(), ['workspace_id' => $team->id, ...$of]);
     Fx::token($device);
     callChecksFor($device);
     $call = Fx::session($person, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $team->id, 'title' => 'SECRET-TITLE', 'created_at' => now()]);
@@ -134,6 +138,20 @@ it('takes the hearing of all our user\'s lines back in the middle of a call, and
 
     madadFlag('md_ear2_me', false);
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'ear2_me']]]);
+    app(CallTicket::class)->for($device, $call->id);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+});
+
+it('takes the model for every line back in the middle of a call, and the call goes on with its captions', function (): void {
+    madadFlag(['gt_captions', 'md_every_line'], true);
+    config(['madad.MX-59.translates' => 'claude-sonnet-5-6']);
+    app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
+    [$device, $call] = callInATeam(['platform' => DevicePlatform::MacOs]);
+    expect(MadadCall::acrossPeople()->findOrFail($call->id)->rights)->toContain('translate', 'every_line');
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+
+    madadFlag('md_every_line', false);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'every_line']]]);
     app(CallTicket::class)->for($device, $call->id);
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
 });

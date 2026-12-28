@@ -19,6 +19,7 @@ is agreed", and the translation says that everything is agreed. So nothing a mod
 | `says(text, lang)` | Which words of `data/words.json` a text surely holds: a yes, an agreement, a cancelling, a "not", an "if". For a sentence that may only be shown together with its whole line. |
 | `may_say(text, lang)` | The same, and also what the text only may say: "okay", "except", "postponed". For a sentence that may stand alone only when it surely says nothing of the kind. |
 | `fault`, `suspicion` | The same two, with the name of what was found: a group of `data/words.json`, or `wish`, `question`, `money`, `contract`, `empty`, `language`, `letters`, `length`, `name`, `live`. Never a word of the call. |
+| `changed(before, now)` | Whether a translation has other words than the one of the same line that stood there before. Our user may have said the first one already, so the line then shows "Corrected" and the old words. Nothing is compared for what it means: only more spaces, capital letters and the signs at the end of the line are no change, and a question mark that comes or goes is one. |
 
 `live` is the speech engine's own live translation of the line, when there is one. `names` is the names list of the
 call. Languages: Arabic (standard and Gulf), Urdu, Roman Urdu and English.

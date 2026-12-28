@@ -1051,7 +1051,15 @@ pub(super) enum Reply<'a> {
         call: Option<&'a str>,
         state: &'static str,
     },
-    /// The same for the file: `reading`, `ready`, or `none` when the server cannot give it. A word about the file before can
+    /// `used_up`: the first model for the lines has no money any more in this call, and the one that stands in for it goes on alone.
+    /// Each connection hears it once. A message of its own, because an app that does not know it leaves it out.
+    Translator {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+        message: &'static str,
+    },
+    /// The same as `Looks` for the file: `reading`, `ready`, or `none` when the server cannot give it. A word about the file before can
     /// be on its way when our user picks another one, so each says which file it is about.
     Pack {
         #[serde(skip_serializing_if = "Option::is_none")]

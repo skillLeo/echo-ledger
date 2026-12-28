@@ -14,7 +14,8 @@
 //! that company is down, the doubtful lines do not wait for it, and the other way round.
 //!
 //! **The money.** Before a line leaves, the server's switch (`translation` in `asks`, docs/MADAD_API.md), the room at the
-//! company and the money of the call have to say yes. The highest price is set aside, and what it did not cost comes back.
+//! company and the money have to say yes: that of the call, or the translator's own when the ticket names some ([`super::money`]). The
+//! highest price is set aside, and what it did not cost comes back.
 //! Every line that left writes one [`CostLine`], however it ended, and the call pays exactly what stands in it.
 //!
 //! **What is no translation:** an answer that is late, refused, cut off or empty. A line that is only "yes" or "okay" has
@@ -46,9 +47,9 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
-use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Team, Way, is};
+use super::every_line::{self, EVERY_LINE, Named, Team, Way, is};
 use super::lines::MAX_LINES_BYTES;
-use super::money::{Held, Money};
+use super::money::{Held, Money, Payer};
 use super::numbers::{Job, Row as CountsIn, row_of};
 use super::room::{Pass, Rooms, Rows};
 use crate::checks::look::{FAULTS_IN_A_ROW, PAUSE};
@@ -324,8 +325,6 @@ pub struct Translator {
 /// The same for the models of every line.
 #[derive(Debug)]
 struct EveryLine {
-    /// Whether this build asks it at all.
-    is_built: bool,
     /// OpenAI's address and key, for a model of theirs.
     base: String,
     key: Shared<Option<Secret>>,
@@ -357,7 +356,6 @@ impl Translator {
             costs,
             http: http::client(),
             every_line: EveryLine {
-                is_built: TRANSLATES_EVERY_LINE,
                 base: OPENAI_BASE_URL.to_owned(),
                 key: Shared::new(None),
                 team: Shared::new(Team::default()),
@@ -367,16 +365,10 @@ impl Translator {
         }
     }
 
-    /// The same with the model of every line, whatever this build is for, and with its company at another address.
+    /// The same with the company of the models for every line (OpenAI) at another address.
     pub fn with_every_line(mut self, base: &str) -> Self {
         base.trim_end_matches('/').clone_into(&mut self.every_line.base);
-        self.every_line.is_built = true;
         self
-    }
-
-    /// Whether this relay can translate every line at all. If not, no app hears of the right to it.
-    pub(super) fn has_every_line(&self) -> bool {
-        self.every_line.is_built
     }
 
     /// The key as the server has it now. `None`: it gives none.
@@ -417,7 +409,7 @@ impl Translator {
     }
 
     fn team(&self) -> Arc<Team> {
-        if self.every_line.is_built { self.every_line.team.get() } else { Arc::default() }
+        self.every_line.team.get()
     }
 
     /// Opens the connections to the companies of the models for every line, when a call begins that may use them: the first question on
@@ -548,7 +540,7 @@ impl Translator {
         };
         let Some(held) = asker
             .used
-            .hold(question.to, &row, price, || asker.money.hold(counts_in, price))
+            .hold(question.to, &row, price, || asker.money.hold_translation(counts_in, price, question.payer))
         else {
             pass.unused();
             return Err(WhyNot::NoMoney);
@@ -607,10 +599,15 @@ impl Used {
         let mut all = self.all(to);
         let (lines, micros) = *all;
         let after = micros.saturating_add(price);
-        if lines >= row.most_asks || after > row.most_cents.saturating_mul(CENT) {
+        if lines >= row.most_asks || row.most_cents == 0 {
             return None;
         }
+        // The money first: when the translator has its own and it is over, that is what our user is told.
         let held = money()?;
+        if after > row.most_cents.saturating_mul(CENT) {
+            held.unused();
+            return None;
+        }
         *all = (lines + 1, after);
         Some(held)
     }
@@ -642,6 +639,8 @@ struct Question {
     most: Usage,
     /// What it pays when nobody sees how it ends.
     guess: Usage,
+    /// Whether another model stands in when this one has no money.
+    payer: Payer,
     until: Instant,
 }
 
@@ -923,7 +922,8 @@ impl Translations {
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
-        self.leave((To::Doubtful, Way::Anthropic), model, from, body, output_tokens, in_time)
+        let payer = self.payer(model);
+        self.leave((To::Doubtful, Way::Anthropic, payer), model, from, body, output_tokens, in_time)
     }
 
     fn start_every_line(
@@ -939,10 +939,14 @@ impl Translations {
         if named.is_empty() {
             return vec![(To::EveryLine, Err(WhyNot::Off))];
         }
-        named.iter().map(|named| (named.to(), self.start_named(named, job, named.asks(job, from, side, before, names), from))).collect()
+        if let Some(side) = side {
+            self.asker.money.heard_speak(side, from);
+        }
+        let has_second = named.len() > 1;
+        named.iter().map(|named| (named.to(), self.start_named(named, has_second, job, named.asks(job, from, side, before, names), from))).collect()
     }
 
-    fn start_named(&mut self, named: &Named, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
+    fn start_named(&mut self, named: &Named, has_second: bool, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
         let Named { way, model, .. } = *named;
         let (body, output_tokens) = match way {
             Way::Anthropic => {
@@ -954,13 +958,30 @@ impl Translations {
                 (every_line::body(model, &question, output_tokens), output_tokens)
             }
         };
-        self.leave((named.to(), way), model, from, body, output_tokens, u64::MAX)
+        let payer = match named.to() {
+            To::EveryLine if has_second => Payer::First,
+            To::EveryLine => self.payer(model),
+            _ => Payer::Second,
+        };
+        self.leave((named.to(), way, payer), model, from, body, output_tokens, u64::MAX)
+    }
+
+    /// The dear model leaves something for a cheaper one in every direction, also where it is named alone. When the server names no other
+    /// model there is nobody to leave it for.
+    fn payer(&self, model: &str) -> Payer {
+        let a_line = Usage { input_tokens: 1_000, output_tokens: 50, ..Usage::default() };
+        let price = |model: &str| self.translator.books.price(model, &a_line);
+        match self.translator.team().all().filter(|named| named.model != model).map(|named| price(named.model)).min() {
+            None => Payer::Alone,
+            Some(other) if other < price(model) => Payer::First,
+            Some(_) => Payer::Second,
+        }
     }
 
     /// Puts a question in the row of those that go to this model.
     fn leave(
         &mut self,
-        (to, way): (To, Way),
+        (to, way, payer): (To, Way, Payer),
         model: &'static str,
         from: &str,
         body: String,
@@ -994,6 +1015,7 @@ impl Translations {
                 _ => used(upper_tokens(&body)),
             },
             guess: used(estimate_tokens(&body)),
+            payer,
             body: body.into(),
             until,
         };

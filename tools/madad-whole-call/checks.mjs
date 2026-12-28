@@ -315,25 +315,27 @@ export function withoutPieces(clips, pieces, lines) {
   });
 }
 
-/** What anybody could read of a line as finished: `{ at_ms, text, is_marked }`, each time that its text or its mark was another one. */
+/** What anybody could read of a line as finished: `{ at_ms, text, is_marked, was }`, each time that its text or its mark was another one. */
 export const finishedOf = (messages, id) => messages.filter(({ data }) => data.line?.id === id && data.line.translation?.state === 'settled')
-  .map(({ at_ms, data: { line: { translation } } }) => ({ at_ms, text: translation.text, is_marked: Boolean(translation.doubt?.length) }))
+  .map(({ at_ms, data: { line: { translation } } }) => ({ at_ms, text: translation.text, is_marked: Boolean(translation.doubt?.length), was: translation.was }))
   .filter((one, i, all) => one.text !== all[i - 1]?.text || one.is_marked !== all[i - 1].is_marked);
 
 /**
  * What is wrong when the first of two models is late. `reads` are the texts that a line has to have as finished ones, letter by letter and
  * in this order, none of them with a mark and no other one: first the text of the model that stands in, in the time the server gives, and
- * where there are two, then that of the first model, at most 6 s after the last word.
+ * where there are two, then that of the first model, at most 6 s after the last word. `tells` is what the line then has to say of the text
+ * before it, because that said something else, which into Arabic and Urdu is every other word; without it the line says nothing of it.
  */
 export function readsOf({ lines, messages, within_ms }) {
-  return lines.flatMap(({ line: { n }, row, reads }) => {
+  return lines.flatMap(({ line: { n }, row, reads, tells }) => {
     const finished = finishedOf(messages, row?.id);
     const [stood_in_ms, back_ms] = finished.map(({ at_ms }) => at_ms - row.line.end_ms);
     return [
       finished.length !== reads.length && `line ${n} had ${finished.length} finished translations, and not ${reads.length}`,
-      ...finished.slice(0, reads.length).flatMap(({ text, is_marked }, i) => [
+      ...finished.slice(0, reads.length).flatMap(({ text, is_marked, was }, i) => [
         text !== reads[i] && `line ${n} says as number ${i + 1} ${JSON.stringify(text)}`,
         is_marked && `line ${n} has a mark on number ${i + 1}`,
+        was !== (i === 1 ? tells : undefined) && `line ${n} tells on number ${i + 1} that ${JSON.stringify(was)} stood there before`,
       ]),
       !(stood_in_ms <= within_ms + BUSY_MS) && `line ${n}: its translation came after ${seconds(stood_in_ms)} s`,
       reads.length > 1 && !(back_ms <= TAKEN_BACK_WITHIN_MS) && `line ${n} was taken back ${seconds(back_ms)} s after its last word`,
@@ -341,9 +343,22 @@ export function readsOf({ lines, messages, within_ms }) {
   });
 }
 
+/** What is wrong with what a call says of its translator's money: `is_told` once, from one moment on until its end, or never. */
+export function usedUpOf(messages, is_told) {
+  const states = messages.filter(({ type }) => type === 'call.state').map(({ at_ms, data }) => ({ at_ms, from: data.translator_used_up_ms }));
+  const [first, all] = [states.findIndex(({ from }) => from !== undefined), new Set(states.map(({ from }) => from).filter((from) => from !== undefined))];
+  if (!is_told) return first < 0 ? [] : [`it is used up at ${seconds(states[first].from)} s`];
+  if (first < 0) return ['nobody is told'];
+  return [
+    all.size > 1 && `it is used up ${all.size} times: ${[...all].join()}`,
+    states.slice(first).some(({ from }) => from === undefined) && 'it is taken back',
+    states[first].from > states[first].at_ms && 'it is used up later than it is told',
+  ].filter(Boolean);
+}
+
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep, stands = ({ translated }) => translated, ends_so, stood_in = () => false, reads } = fault;
+  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep, stands = ({ translated }) => translated, ends_so, stood_in = () => false, reads, tells = () => undefined, used_up } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
   const [by_one, may_be_late, were_open] = [fault.one_ear, fault.late, fault.open].map(linesOf);
   const times = timesOf(call, bytes);
@@ -401,16 +416,18 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     const read = theirs.map(({ line, row }) => ({ n: line.n, texts: [...new Set(times.messages.map(({ data }) => data.line).filter((one) => one?.id === row?.id && one.translation?.state === 'settled').map((one) => one.translation.text))] }));
     add('a model translates every line', [
       ...Object.entries(count).filter(([end, lines]) => every?.[end] !== lines).map(([end, lines]) => `${every?.[end]} ${end}, and not ${lines}`),
-      ...models.filter((model) => asked_of[model]?.length !== count.asked).map((model) => `${asked_of[model]?.length ?? 0} questions to ${model} for ${count.asked} lines`),
+      ...models.filter((model) => (asked_of[model]?.length ?? 0) !== (model === used_up ? 0 : count.asked)).map((model) => `${asked_of[model]?.length ?? 0} questions to ${model} for ${count.asked} lines`),
       Object.keys(asked_of).some((model) => !models.includes(model)) && `another model than ${call.by} was asked`,
       ...waits.filter((ms) => !(ms <= (call.within_ms ?? TRANSLATED_WITHIN_MS) + BUSY_MS)).map((ms) => `a translation came after ${seconds(ms)} s`),
       ...(reads
-        ? readsOf({ lines: theirs.map(({ line, row }) => ({ line, row, reads: reads(line) })), messages: times.messages, within_ms: call.within_ms ?? TRANSLATED_WITHIN_MS })
+        ? readsOf({ lines: theirs.map(({ line, row }) => ({ line, row, reads: reads(line), tells: tells(line) })), messages: times.messages, within_ms: call.within_ms ?? TRANSLATED_WITHIN_MS })
         : read.filter(({ texts }) => texts.length !== 1).map(({ n, texts }) => `line ${n} had ${texts.length} finished translations`)),
     ].filter(Boolean), `${count.asked} asked, ${count.taken} taken, ${count.marked} with a mark, ${count.stood_in} by the second model, ${reads ? `${count.after} taken back by the first, ` : ''}${count.late} late, ${count.refused} refused, ${count.nobody} without an answer${waits.length ? `, there ${seconds(Math.max(...waits))} s after the line at the latest` : ''}`);
   } else {
     add('nobody translates every line', [to_it.length && `${to_it.length} questions`, every?.asked && `${every.asked} lines were to be asked for`].filter(Boolean), 'the model for it was never asked');
   }
+
+  add('a simpler translator goes on only when it is told, and it is told once', usedUpOf(times.messages, Boolean(used_up)), used_up ? 'told once, and it stays so' : 'never in this call');
 
   const doubts = said.filter(({ line }) => line.ends);
   if (doubts.length) add('every doubt ends in its own way', doubts.flatMap(endOf), doubts.map(({ line, row }) => {
@@ -500,12 +517,15 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   }
   add('it is the same as with all switched off', report.recording_differs, 'both sides and the upload, byte for byte');
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
-  const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
+  // The translator has money of its own in a call whose every line is translated, and a name of its own in the books.
+  const booked = sumOf([...ledger('call_checks'), ...ledger('call_translator')], 'cost_usd') * 1_000_000;
   const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
+  const [own, translated] = [sumOf(ledger('call_translator'), 'cost_usd') * 1_000_000, call.every_line ? sumOf(server.madad_numbers.filter(({ job }) => job === 'translation'), 'cost_micro_usd') : 0];
   const price = clips.reduce((sum, clip) => sum + priceOf(clip), sumOf(byModel, 'cost_micro_usd'));
   add('the money of the checks', [
     !ledger('call_checks').length && 'no row',
     Math.abs(booked - counted) > 1 && `the ledger says ${Math.round(booked)} millionths of a dollar, and the table of the week ${counted}`,
+    Math.abs(own - translated) > 1 && `the translator's own money says ${Math.round(own)} millionths of a dollar, and its lines cost ${translated}`,
     // Of an engine that failed nobody knows whether it takes its price, so then the highest one stays.
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
     call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',

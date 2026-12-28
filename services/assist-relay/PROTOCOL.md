@@ -1116,7 +1116,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
-| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`). When a new ticket leaves it out, such lines that wait or that an engine has already end at once, each with `no_ear`. `every_line` stands for something only beside `translate`, and only in a relay that is built for our own trial (MADAD_ALL_ON): any other one names it to no app ("Every line", below) |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`). When a new ticket leaves it out, such lines that wait or that an engine has already end at once, each with `no_ear`. `every_line` stands for something only beside `translate` ("Every line", below) |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 | `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 | `quiet` | the checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1): the call shows no card of them and no sentence for one. Missing: none. What is no number of a card is ignored |
@@ -1309,7 +1309,7 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   call (`off_style`), never the word. Such an answer goes to the app like any other.
 - Each answer has `every_line: true` in `data`. A `not_here` for such a job has it too, with the `text` of the job: by then the app may
   have asked for other words of the same line.
-- Without the right, without the row of the server or in a relay that is not built for it, such a job is `not_here`, and every other
+- Without the right or without the row of the server, such a job is `not_here`, and every other
   message and question is as it was.
 
 **Whose words they are.** Two ears are two companies. `ear1` is `soniox`, `assemblyai` or `elevenlabs` (or a longer name that begins
@@ -1527,6 +1527,11 @@ it passes on.
   used up: "Listening again is used up for this call. Captions and checks continue." `on` with `no_more_answers`,
   once in a call, when the money for the questions to a model is used up, or their number: "Suggested answers are used up for
   this call. Captions and checks continue." The rules go on without a model.
+- `translator` `{"state": "used_up", "message"}`: the money of its own that the translator has in this call (`translator` in the ticket) is used up
+  for the first model of a line. The one that stands in for it goes on alone, until the call ends: every line after it still comes, with
+  `stands_in`. When the server names no other model, nobody here translates the lines after it, and the app goes on with the translation
+  that the captions bring. Each connection hears it once. An app that does not know this message leaves it out. A relay whose ticket names no such money
+  never says it.
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.
 - `viewers` `{"count", "whole"}`: so many web pages follow this call ("A web page that follows a call"). While `count` is

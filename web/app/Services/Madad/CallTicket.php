@@ -49,6 +49,9 @@ final class CallTicket
     /** The usage ledger's name for what the checks during calls cost. */
     public const USE_CASE = 'call_checks';
 
+    /** The same for its translator, when that has money of its own. */
+    public const TRANSLATOR = 'call_translator';
+
     /** An open recording older than this is not a call any more, as for the live captions' own key. */
     public const MAX_CALL_HOURS = 4;
 
@@ -92,22 +95,24 @@ final class CallTicket
         $file = $this->file($asked, $user, $workspaceId);
         $this->workspaces->assertMay($user, $workspaceId, 'record');
         $spoken = ['me' => $asked['langs']['me'] ?? null, 'them' => $asked['langs']['them'] ?? null];
-        $rights = $this->rights($user, $workspaceId, $spoken);
+        $rights = array_values(array_diff($this->rights($user, $workspaceId, $spoken), EveryLine::isShownOn($device) ? [] : [EveryLine::ID]));
         $url = $this->address();
 
         // Under a lock on the person, so that tickets asked for at the same time never hold more than is left.
-        [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $spoken, $came_ms): array {
+        [$row, $now, $translator] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $spoken, $came_ms): array {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             // Locked, so that no move on the website comes between what is read here and what is saved.
             $row = MadadCall::query()->lockForUpdate()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
-            $cents = $this->mayStillSpend($user, $call->id);
+            // Who has a model for every line has money for it beside that of the call. A call that began so stays so.
+            $has_purse = in_array('translate', $rights, true) && (in_array('every_line', $rights, true) || $row->translator_cents !== null);
+            [$cents, $translator] = $this->mayStillSpend($user, $call->id, $has_purse);
             if (array_key_exists('file_id', $asked) && $row->client_id !== $file && self::isNewest($asked, $row, $file, $came_ms)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
-            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'langs' => $spoken, 'held_cents' => $cents, 'live_cents' => max((int) $row->live_cents, $this->spending->ofChecks($user, $call->id) + $cents), 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
+            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'langs' => $spoken, 'held_cents' => $cents, 'translator_cents' => $has_purse ? $translator['ar_ur'] : ($row->translator_cents === null ? null : 0), 'live_cents' => max((int) $row->live_cents, $this->spending->ofChecks($user, $call->id) + $cents), 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
 
-            return [$row, $now];
+            return [$row, $now, $has_purse ? $translator : null];
         });
 
         $claims = [...$this->claims(self::AUDIENCE, $call, $now), 'n' => $row->tickets, 'rights' => $rights];
@@ -124,7 +129,7 @@ final class CallTicket
         $claims += $this->switches->told($user, $workspaceId);
 
         // Which choice counts now, also when that is no file: the app says this number with its next pick.
-        return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights, 'file_id' => $row->client_id, 'file_v' => (int) $row->file_version];
+        return $this->answer($url, [...$claims, 'cents' => $row->held_cents, ...($translator === null ? [] : ['translator' => $translator])], $now) + ['rights' => $rights, 'file_id' => $row->client_id, 'file_v' => (int) $row->file_version];
     }
 
     /**
@@ -180,14 +185,21 @@ final class CallTicket
         return $status === SessionStatus::Recording && $since->gt(now()->subHours(self::MAX_CALL_HOURS));
     }
 
-    /** US cents the call [$callId] of [$user] may spend from now on, at least 1; with nothing left, the reason. */
-    private function mayStillSpend(User $user, string $callId): int
+    /**
+     * US cents the call [$callId] of [$user] may spend from now on, and its translator beside it; with nothing left for either, the
+     * reason. When the month gets short, the money of the call comes first.
+     *
+     * @return array{0: int, 1: array{cents: int, ar_ur: int}}
+     */
+    private function mayStillSpend(User $user, string $callId, bool $hasPurse): array
     {
         $workspaceId = self::workspaceOf($user, $callId);
         $ofCall = $this->spending->ofCall($user, $callId);
         $ofMonth = $this->spending->ofMonth($user, $workspaceId, $callId);
-        if (min($ofCall, $ofMonth) > 0) {
-            return min($ofCall, $ofMonth);
+        $cents = max(0, min($ofCall, $ofMonth));
+        $translator = $hasPurse ? $this->spending->ofTranslator($user, $callId, $ofMonth - $cents) : ['cents' => 0, 'ar_ur' => 0];
+        if ($cents + $translator['ar_ur'] > 0) {
+            return [$cents, $translator];
         }
         [$reason, $message] = match (true) {
             $ofCall < 1 => ['call', 'This call has used up its checks. Captions keep working.'],

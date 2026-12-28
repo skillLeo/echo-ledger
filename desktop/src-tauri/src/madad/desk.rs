@@ -468,6 +468,8 @@ impl Desk {
                 (state.level, state.file_id) = (before.level, before.file_id);
                 // The relay says only once that this call has had all its suggested answers.
                 (state.sentences, state.sentences_why) = (before.sentences, before.sentences_why);
+                // And our user is told once that a simpler translator goes on.
+                state.translator_used_up_ms = before.translator_used_up_ms;
             }
             // Of a call that keeps nothing no word goes to the relay, whatever joins it later.
             let links = if call.recorded.keeps_nothing {

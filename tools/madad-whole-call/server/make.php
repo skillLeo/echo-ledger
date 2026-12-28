@@ -63,6 +63,8 @@ $flags = app(InterfaceFlags::class);
 foreach (['gt_captions', 'md_window', 'md_ear2', 'gt_doubt', 'md_check', 'md_agreed', ...(getenv('MADAD_STANDS') === '1' ? ['md_people'] : []),
     // A call that says `all_of_me`: the second ear hears every line of our user, as when the switch of the console is on.
     ...(getenv('MADAD_ALL_OF_ME') === '1' ? ['md_ear2_me'] : []),
+    // MADAD_TRANSLATES names a model for every line: a person has it only with its own switch.
+    ...(EveryLine::models() !== [] ? ['md_every_line'] : []),
     ...($asked['trial'] ? [InterfaceFlags::MADAD_TRIAL] : [])] as $flag) {
     $flags->set($flag, false, 0, [], [$user->id]);
 }

@@ -3527,6 +3527,30 @@
       "ar": "الأسماء الموجودة في قائمة {name} وحدها معروفة ويظهر تحتها خط منقّط رفيع؛ اضغط على أي اسم آخر في النص لإضافته.",
       "ur": "صرف {name} کی فہرست کے نام معلوم ہیں اور ان کے نیچے باریک نقطوں کی لکیر ہوتی ہے؛ کوئی اور نام شامل کرنے کے لیے تحریر میں اس پر ٹیپ کریں۔",
       "note": "New text. One calm sentence before a call: every other name may be heard wrong"
+    },
+    "line.changed": {
+      "en": "Corrected",
+      "ar": "تم التصحيح",
+      "ur": "تصحیح ہو گئی",
+      "note": "New text, not in the design: a better translation took the place of the first one, and a number, a date, a name or a 'not' is another one now. It is no doubt: the new words count. ar and ur need a native reader"
+    },
+    "line.before": {
+      "en": "Before:",
+      "ar": "قبل ذلك:",
+      "ur": "پہلے:",
+      "note": "New text, not in the design: behind line.changed. After it stands the whole old translation"
+    },
+    "line.changedSeen": {
+      "en": "OK",
+      "ar": "حسنًا",
+      "ur": "ٹھیک ہے",
+      "note": "New text, not in the design: the button that puts line.changed away. Until it is pressed the mark stays"
+    },
+    "line.simpler": {
+      "en": "From here on, a simpler translator takes over",
+      "ar": "من هنا يتولى الترجمة مترجم أبسط",
+      "ur": "یہاں سے آگے ایک سادہ مترجم ترجمہ کرے گا",
+      "note": "New text, not in the design: between two captions, once in a call, when the money for the best translator is used up. Captions, checks and the recording go on, so it is calm and has no offer beside it"
     }
   }
 }

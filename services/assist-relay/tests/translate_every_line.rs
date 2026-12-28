@@ -16,14 +16,14 @@ use assist_relay::checks::used::{CostLine, Costs, WhyNot};
 use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::money::Money;
-use assist_relay::hearing::ticket::CallClaims;
+use assist_relay::hearing::ticket::{CallClaims, TranslatorCents};
 use assist_relay::hearing::translate::{AT_ONCE, Done, LATE, Translations, Translator, Used};
 use assist_relay::provider::Usage;
 use axum::extract::{Path, State as Of};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use hearing::{App, Engine, Relay, signer, ticket, until, with_rights};
+use hearing::{App, Engine, Relay, signed, signer, ticket, until, with_rights};
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use madad_sound::Side;
@@ -189,7 +189,7 @@ impl Companies {
         self.inside.doubtful.lock().unwrap().len()
     }
 
-    /// A relay that is built for it, with both keys and the server's switches.
+    /// A relay with both keys and the server's switches.
     fn translator(&self, config: Arc<Shared<RelayConfig>>, bills: Arc<Bills>) -> Translator {
         let translator = Translator::at(&self.base, config, bills).with_every_line(&self.base);
         translator.take_key(Some(Secret::new(OTHER_KEY)));
@@ -799,6 +799,99 @@ async fn the_cheap_one_goes_on_when_the_money_for_the_dear_one_is_over() {
     assert_eq!((companies.times(), companies.doubtful()), (1, 0));
 }
 
+/// A ticket with money for the translator beside that of the call, in US cents.
+fn with_purse(claims: &CallClaims, n: u64, cents: u64, ar_ur: u64) -> CallClaims {
+    CallClaims { n, translator: Some(TranslatorCents { cents, ar_ur }), ..claims.clone() }
+}
+
+/// Asks for one line after the other until the dear one has no money, and says how many of them it had.
+async fn until_the_dear_one_is_over(call: &mut Call, from: u32) -> u32 {
+    for n in from..from + 400 {
+        call.ask(every(n, &format!("{LINE} {n}")));
+        let ended = [call.next().await, call.next().await];
+        let luna = ended.iter().find(|done| done.by == Some(MODEL)).expect("no line is lost");
+        assert!(luna.answer.is_ok(), "line {n}");
+        if ended.iter().any(|done| done.answer == Err(WhyNot::NoMoney)) {
+            return n - from;
+        }
+    }
+    panic!("it is never over");
+}
+
+/// The translator has money of its own: the call pays nothing for a line, whatever is left of it, and the other way round. When it is
+/// over in the middle of the call, the cheap one has every line that comes after.
+#[tokio::test]
+async fn the_translator_pays_with_its_own_money_and_the_cheap_one_goes_on_alone() {
+    let companies = Companies::start().await;
+    // The call itself has no cent.
+    let money = Money::of(0);
+    money.translator_ticket(Some(TranslatorCents { cents: 10, ar_ur: 20 }), 0);
+    let mut call = Call::with(&companies, money);
+    call.switch(two);
+    let had = until_the_dear_one_is_over(&mut call, 1).await;
+    assert!(had > 3, "{had}");
+    let seen = companies.doubtful();
+    for n in 500..520 {
+        call.ask(every(n, &format!("{LINE} {n}")));
+        assert_eq!([call.next().await, call.next().await].each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+    }
+    assert_eq!(companies.doubtful(), seen, "the dear one does not come back for a line that is shorter");
+    let paid: u64 = call.bills.all().iter().map(|bill| bill.micro_usd).sum();
+    assert_eq!((call.money.used(), call.money.used_by_translator()), (0, Some(paid)));
+    assert!(paid <= 100_000, "never more than its 10 cents: {paid}");
+    // A doubtful line is a translation too.
+    assert_eq!(call.answer(doubtful(900, LINE)).await, Err(WhyNot::NoMoney));
+
+    // The other way round: the translator has none, and the money of the call is not touched for it.
+    let money = Money::of(150);
+    money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 0 }), 0);
+    let mut call = Call::with(&companies, money);
+    assert_eq!(call.answer(every(1, LINE)).await, Err(WhyNot::NoMoney));
+    assert_eq!(call.money.used(), 0);
+}
+
+/// Who said the lines of a call, and in which languages, in their order.
+type Said<'a> = &'a [(Side, &'a str)];
+
+/// Both sides speak Arabic and Urdu with each other: then the translator has the larger sum, also when they began in English, and it stays
+/// so. One line that was heard as Urdu by mistake makes no such call.
+#[tokio::test]
+async fn the_languages_of_the_two_sides_say_how_much_the_translator_has() {
+    let companies = Companies::start().await;
+    let (me, them) = (Side::Me, Side::Them);
+    let rows: [(&str, Said, bool); 9] = [
+        ("Arabic and Urdu", &[(me, "ar"), (them, "ur"), (me, "ar"), (them, "ur")], true),
+        ("the other way round, and by country", &[(me, "ur-PK"), (me, "ur-Latn"), (them, "ar-AE"), (them, "ar")], true),
+        ("it began in English", &[(me, "en"), (me, "en"), (them, "ur"), (them, "ur"), (me, "ar"), (me, "ar")], true),
+        ("and went on in English", &[(me, "ar"), (me, "ar"), (them, "ur"), (them, "ur"), (me, "en"), (me, "en"), (them, "en"), (them, "en")], true),
+        ("English on one side", &[(me, "en"), (me, "en"), (them, "ar"), (them, "ar"), (them, "ar")], false),
+        ("one line of our user was heard as Urdu", &[(me, "en"), (me, "en"), (me, "ur"), (them, "ar"), (them, "ar"), (them, "ar"), (me, "en"), (me, "ur"), (them, "ar")], false),
+        ("both speak Arabic", &[(me, "ar"), (me, "ar"), (them, "ar"), (them, "ar")], false),
+        ("only one side has spoken", &[(them, "ur"), (them, "ur"), (them, "ar"), (them, "ar")], false),
+        ("another language", &[(me, "hi"), (me, "hi"), (them, "ar"), (them, "ar")], false),
+    ];
+    for (what, said, is_larger) in rows {
+        let money = Money::of(150);
+        money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 100 }), 0);
+        let mut call = Call::with(&companies, money);
+        for (n, (side, from)) in (1..).zip(said) {
+            let to = if from.starts_with("ar") { "ur" } else { "ar" };
+            call.lines.ask_every_line(in_direction(n, from, to), Some(*side), &[], &[]);
+            call.next().await;
+        }
+        call.ask(in_direction(90, "ar", "ur"));
+        assert_eq!(call.next().await.answer.is_ok(), is_larger, "{what}");
+    }
+    // Nobody knows who said the lines: the smaller sum.
+    let money = Money::of(150);
+    money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 100 }), 0);
+    let mut call = Call::with(&companies, money);
+    for (n, from) in (1..).zip(["ar", "ur", "ar", "ur", "ar"]) {
+        call.lines.ask_every_line(in_direction(n, from, if from == "ar" { "ur" } else { "ar" }), None, &[], &[]);
+        assert_eq!(call.next().await.answer, Err(WhyNot::NoMoney));
+    }
+}
+
 #[tokio::test]
 async fn nobody_is_asked_without_the_row_the_key_the_room_the_money_or_a_way_to_the_company() {
     let companies = Companies::start().await;
@@ -833,18 +926,18 @@ async fn nobody_is_asked_without_the_row_the_key_the_room_the_money_or_a_way_to_
     assert_eq!(poor.answer(every(1, LINE)).await, Err(WhyNot::NoMoney));
     assert_eq!(companies.times(), 1);
 
-    // A relay that is not built for it asks nobody, whatever the server says.
-    if option_env!("MADAD_ALL_ON").is_none_or(str::is_empty) {
-        let config = Arc::new(Shared::new(RelayConfig::built_in()));
-        let plain = Arc::new(Translator::at(&companies.base, config, Arc::new(Bills::default())));
-        plain.take_key_of_openai(Some(Secret::new(KEY)));
-        plain.take_rows(&serde_json::from_value(switches()).expect("rows"));
-        let mut lines = Translations::new(plain, "c-1", Instant::now(), Money::of(1_000), Used::default());
-        lines.open_every_line();
-        lines.ask_every_line(every(1, LINE), None, &[], &[]);
-        assert_eq!(lines.next().await.answer, Err(WhyNot::Off));
-        assert_eq!((companies.times(), companies.inside.opened.lock().unwrap().len()), (1, 0));
-    }
+    // Nobody is asked while the server names no model for every line, also with every key there.
+    let mut rows = switches();
+    rows["asks"].as_object_mut().unwrap().remove("every_line");
+    let config = Arc::new(Shared::new(RelayConfig::built_in()));
+    let plain = Arc::new(Translator::at(&companies.base, config, Arc::new(Bills::default())).with_every_line(&companies.base));
+    plain.take_key_of_openai(Some(Secret::new(KEY)));
+    plain.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let mut lines = Translations::new(plain, "c-1", Instant::now(), Money::of(1_000), Used::default());
+    lines.open_every_line();
+    lines.ask_every_line(every(1, LINE), None, &[], &[]);
+    assert_eq!(lines.next().await.answer, Err(WhyNot::Off));
+    assert_eq!((companies.times(), companies.inside.opened.lock().unwrap().len()), (1, 0));
 }
 
 #[tokio::test]
@@ -1045,25 +1138,332 @@ async fn the_app_hears_which_of_two_models_answered() {
     assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
 }
 
-/// Without the right, and in a relay that is not built for it, a call is as it was: no word of the right, and a doubtful line goes the
-/// way it always went.
+/// The purse of the translator is over in the middle of a call. The app hears it once on each connection, in a message that an older one
+/// leaves out, and every line goes on with the cheap one: also after the app was away, and with a newer ticket that brings a few cents back.
 #[tokio::test]
-async fn without_the_right_or_the_build_nothing_of_it_is_there() {
-    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL});
-    let wanted = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told});
-    let plain = |companies: &Companies, config: Arc<Shared<RelayConfig>>, bills: Arc<Bills>| {
+async fn the_app_hears_that_the_first_translator_is_used_up_and_no_line_is_lost() {
+    let world = World::new().await;
+    let mut rows = switches();
+    two(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    // Slower than the other one, so that the order of the answers is always the same.
+    world.companies.inside.takes_ms.store(60, Ordering::SeqCst);
+    let mine = with_rights(Some(RIGHTS));
+    let (mut app, _) = world.call(&with_purse(&mine, 1, 10, 20)).await;
+    let (mut told, mut by) = (Vec::new(), Vec::new());
+    let line = async |app: &mut App<DuplexStream>, n: u64, told: &mut Vec<Value>, by: &mut Vec<String>| {
+        let text = format!("{LINE} {n}");
+        app.say("line.final", finished("them", n, &text)).await;
+        app.job("translate", asked_for(&format!("them-{n}"), &text)).await;
+        loop {
+            let said = app.next().await;
+            match said["type"].as_str() {
+                Some("translator") => told.push(said),
+                Some("result") => {
+                    by.push(said["data"]["by"].as_str().unwrap().to_owned());
+                    if said["data"].get("more").is_none() {
+                        break;
+                    }
+                }
+                other => panic!("line {n}: {other:?}"),
+            }
+        }
+    };
+    let mut n = 0;
+    while told.is_empty() {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    let message = "The best translator is used up for this call. Translation goes on with a simpler one.";
+    assert_eq!(told, [json!({"type": "translator", "call": "c_1", "state": "used_up", "message": message})]);
+    assert_eq!(by.iter().filter(|by| *by == MODEL).count() as u64, n, "every line has a translation");
+
+    // A newer ticket brings a cent more: neither the dear one nor the sentence comes again.
+    let seen = world.companies.doubtful();
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 2, 11, 21))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    for n in n + 1..n + 6 {
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    assert_eq!((told.len(), world.companies.doubtful()), (1, seen));
+    // The app was away: the word may have been lost with the old connection, so it comes again, and the dear one does not.
+    drop(app);
+    let (mut app, _) = world.call(&with_purse(&mine, 3, 11, 21)).await;
+    for n in n + 6..n + 12 {
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    assert_eq!((told.len(), world.companies.doubtful()), (2, seen));
+}
+
+/// A line of a call, asked for in its direction. What came until the last answer: how often the app was told that the translator is used up,
+/// and who translated the line.
+async fn line_between(app: &mut App<DuplexStream>, side: &str, n: u64, [from, to]: [&str; 2]) -> (usize, Vec<String>) {
+    let text = format!("{LINE} {n}");
+    let mut line = finished(side, n, &text);
+    line["line"]["lang"] = json!(from);
+    app.say("line.final", line).await;
+    let mut job = asked_for(&format!("{side}-{n}"), &text);
+    (job["from"], job["to"]) = (json!(from), json!(to));
+    app.job("translate", job).await;
+    let (mut told, mut by) = (0, Vec::new());
+    loop {
+        let said = app.next().await;
+        match said["type"].as_str() {
+            Some("translator") => told += 1,
+            Some("result") => {
+                by.push(said["data"]["by"].as_str().unwrap().to_owned());
+                if said["data"].get("more").is_none() {
+                    return (told, by);
+                }
+            }
+            Some("not_here") => return (told, by),
+            other => panic!("line {n}: {other:?}"),
+        }
+    }
+}
+
+/// Each line from Arabic and from Urdu goes to the dear model, and the cheap one stands in for it: the setting for customers.
+fn for_customers(rows: &mut Value) {
+    let both = json!([DOUBTFUL, MODEL]);
+    rows["asks"]["every_line"]["by_direction"] = json!({"ar-en": both, "ar-ur": both, "ur-ar": both, "ur-en": both});
+}
+
+/// 70 of the 120 cents of a call between Arabic and Urdu are spent, and the relay starts again. It does not know the languages yet, and the
+/// 60 cents of a call with English are over: nothing is said, and the dear one goes on. At 120 the app hears it once.
+#[tokio::test]
+async fn a_relay_that_starts_again_says_nothing_before_the_money_of_this_call_is_used_up() {
+    let mut rows = switches();
+    for_customers(&mut rows);
+    let ways = [("me", ["ur", "ar"]), ("them", ["ar", "ur"])];
+    let world = World::new().await;
+    world.translator.take_rows(&serde_json::from_value(rows.clone()).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 7, 0, 50)).await;
+    let (mut n, mut told) = (0, 0);
+    while told == 0 {
+        n += 1;
+        assert!(n < 900, "it is never over");
+        let (side, way) = ways[usize::try_from(n % 2).unwrap()];
+        let (now, by) = line_between(&mut app, side, n, way).await;
+        assert!(now == 0 || n > 100, "line {n}: told too early");
+        // Two lines of each side, and then everybody knows.
+        assert!(n < 4 || by.iter().any(|by| by == MODEL), "line {n} has no translation");
+        assert!(n < 4 || now > 0 || by.iter().any(|by| by == DOUBTFUL), "line {n}: the dear one is not there");
+        told += now;
+    }
+    let paid: u64 = world.bills.all().iter().map(|bill| bill.micro_usd).sum();
+    assert!((360_000..=500_000).contains(&paid), "{paid}");
+    for n in n + 1..n + 9 {
+        let (side, way) = ways[usize::try_from(n % 2).unwrap()];
+        assert_eq!(line_between(&mut app, side, n, way).await, (0, vec![MODEL.to_owned()]), "line {n}");
+    }
+
+    // The relay starts again when all 120 are spent.
+    let world = World::new().await;
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 8, 0, 0)).await;
+    let mut all = 0;
+    for n in 1..=6 {
+        let (side, way) = ways[usize::try_from(n % 2).unwrap()];
+        all += line_between(&mut app, side, n, way).await.0;
+    }
+    assert_eq!(all, 1);
+}
+
+/// The app asks for one more ticket whenever the languages of a call change: here from Arabic with English to Arabic with Urdu, and back. What
+/// was spent before counts in both sums, and the app hears once that a simpler one goes on.
+#[tokio::test]
+async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twice() {
+    let world = World::new().await;
+    let mut rows = switches();
+    for_customers(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let english = [("me", ["en", "ar"]), ("them", ["ar", "en"])];
+    let urdu = [("me", ["ur", "ar"]), ("them", ["ar", "ur"])];
+    let paid = || world.bills.all().iter().map(|bill| bill.micro_usd).sum::<u64>();
+    let mine = with_rights(Some(RIGHTS));
+    let (mut app, _) = world.call(&with_purse(&mine, 1, 10, 20)).await;
+    let (mut n, mut told) = (0, 0);
+    while told == 0 {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        let (side, way) = english[usize::try_from(n % 2).unwrap()];
+        told += line_between(&mut app, side, n, way).await.0;
+    }
+    assert!(paid() <= 100_000, "{}", paid());
+
+    // The larger sum holds now, for the whole call.
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 2, 10, 20))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    let changed_at = n;
+    let mut is_dear = true;
+    while is_dear {
+        n += 1;
+        assert!(n < changed_at + 300, "it is never over");
+        let (side, way) = urdu[usize::try_from(n % 2).unwrap()];
+        let (now, by) = line_between(&mut app, side, n, way).await;
+        told += now;
+        // Two lines of each side, and then everybody knows.
+        is_dear = n <= changed_at + 4 || by.iter().any(|by| by == DOUBTFUL);
+    }
+    assert!(n > changed_at + 6, "the dear one never came back");
+    assert!((100_001..=200_000).contains(&paid()), "{}", paid());
+
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 3, 10, 20))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    for n in n + 1..n + 9 {
+        let (side, way) = english[usize::try_from(n % 2).unwrap()];
+        assert_eq!(line_between(&mut app, side, n, way).await, (0, vec![MODEL.to_owned()]), "line {n}");
+    }
+    assert_eq!(told, 1);
+    assert!(paid() <= 200_000, "{}", paid());
+}
+
+/// In the setting for customers the cheap one steps in wherever the dear one is late, silent or down, and has the lines from English alone.
+#[tokio::test]
+async fn in_the_setting_for_customers_every_direction_has_somebody_who_steps_in() {
+    let companies = Companies::start().await;
+    for (what, takes_ms, fails) in [("late", 700, 0), ("silent", 60_000, 0), ("down", 300, 500)] {
+        companies.inside.other_takes_ms.store(takes_ms, Ordering::SeqCst);
+        companies.inside.other_fails.store(fails, Ordering::SeqCst);
+        for (n, (from, to)) in (1..).zip([("ar", "en"), ("ar", "ur"), ("ur", "ar"), ("ur", "en")]) {
+            let mut call = Call::new(&companies);
+            call.switch(for_customers);
+            call.ask(in_direction(n, from, to));
+            let done = call.next().await;
+            assert!(done.answer.is_ok(), "{what} {from}-{to}");
+            assert_eq!(told(&done), (Some(MODEL), true, true), "{what} {from}-{to}");
+            if what == "late" {
+                assert_eq!(told(&call.next().await), (Some(DOUBTFUL), false, false), "{from}-{to}");
+            }
+        }
+        for (n, to) in [(8, "ar"), (9, "ur")] {
+            let mut call = Call::new(&companies);
+            call.switch(for_customers);
+            call.ask(in_direction(n, "en", to));
+            assert_eq!(told(&call.next().await), (Some(MODEL), false, false), "{what} en-{to}");
+        }
+    }
+}
+
+/// Where the dear one has its directions alone, nobody steps in. But it leaves the cheap one its cents there too, and its end is told.
+#[tokio::test]
+async fn the_dear_one_never_takes_the_cents_of_the_cheap_one() {
+    let world = World::new().await;
+    let mut rows = switches();
+    rows["asks"]["every_line"]["by_direction"] = json!({"ar-en": [DOUBTFUL], "ar-ur": [DOUBTFUL], "ur-ar": [DOUBTFUL], "ur-en": [DOUBTFUL]});
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 1, 20, 20)).await;
+    let (mut n, mut told, mut is_over) = (0, 0, false);
+    while !is_over {
+        n += 1;
+        assert!(n < 400, "it is never over");
+        let (now, by) = line_between(&mut app, "them", n, ["ar", "en"]).await;
+        told += now;
+        is_over = by.is_empty();
+    }
+    // A fifth of the 20 cents is for the cheap one.
+    let paid: u64 = world.bills.all().iter().map(|bill| bill.micro_usd).sum();
+    assert!((120_000..=160_000).contains(&paid), "{paid}");
+    for n in n + 1..n + 9 {
+        let (now, by) = line_between(&mut app, "me", n, ["en", "ar"]).await;
+        told += now;
+        assert_eq!(by, [MODEL], "line {n}");
+    }
+    assert_eq!(told, 1);
+}
+
+/// The server's row gives no more than the ticket does. Its limit and the end of the purse come with the same line, and the app hears of it.
+#[tokio::test]
+async fn a_purse_that_is_too_small_for_one_line_is_told_with_the_first_one() {
+    let world = World::new().await;
+    let mut rows = switches();
+    two(&mut rows);
+    rows["asks"]["every_line"]["most_cents"] = json!(1);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 1, 1, 1)).await;
+    app.say("line.final", finished("them", 1, LINE)).await;
+    app.job("translate", asked_for("them-1", LINE)).await;
+    let (first, second) = (app.next().await, app.next().await);
+    let mut kinds = [first["type"].as_str().unwrap(), second["type"].as_str().unwrap()];
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["result", "translator"]);
+    let result = if first["type"] == "result" { first } else { second };
+    assert_eq!((&result["data"]["by"], &result["data"]["text"]), (&json!(MODEL), &json!(TEXT)));
+    assert_eq!(world.companies.doubtful(), 0);
+}
+
+/// The server alone says who has it, person by person: the relay of every customer translates each line for a ticket with the right, and
+/// for one without it a call beside it is as it always was. Sonnet alone, as long as our privacy page does not name OpenAI: then the
+/// server names no model of theirs, and nothing goes there, however late Sonnet is.
+#[tokio::test]
+async fn in_the_relay_of_every_customer_the_ticket_alone_opens_it() {
+    let world = World::of(|companies, config, bills| {
+        // As main.rs makes it, but for the address of the company. It has no key of OpenAI.
         let translator = Translator::at(&companies.base, config, bills);
         translator.take_key(Some(Secret::new(OTHER_KEY)));
-        translator.take_key_of_openai(Some(Secret::new(KEY)));
-        translator.take_rows(&serde_json::from_value(switches()).expect("rows"));
+        let mut rows = switches();
+        rows["asks"]["every_line"]["models"] = json!([]);
+        rows["asks"]["every_line"]["by_direction"] = json!({"ur-en": [DOUBTFUL]});
+        translator.take_rows(&serde_json::from_value(rows).expect("rows"));
         translator
-    };
-    let is_built = option_env!("MADAD_ALL_ON").is_some_and(|on| !on.is_empty());
-    let mut worlds = vec![(World::new().await, &["translate"] as &[&str]), (World::new().await, &["every_line", "checks"])];
-    if !is_built {
-        worlds.push((World::of(plain).await, RIGHTS));
+    })
+    .await;
+    let (mut with, ready) = world.call(&with_rights(Some(RIGHTS))).await;
+    assert_eq!((&ready["rights"], &ready["every_line_ms"]), (&json!(RIGHTS), &json!(2_000)));
+    with.job("translate", asked_for("them-1", LINE)).await;
+    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL, "every_line": true});
+    assert_eq!(with.next().await, json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told}));
+    assert_eq!((world.companies.doubtful(), world.companies.times()), (1, 0));
+
+    let without = CallClaims { sub: "user-2".into(), sid: "c-2".into(), rights: with_rights(Some(&["translate"])).rights, ..ticket("user-2", "ws-1", "c-2") };
+    let (mut other, ready) = world.call(&without).await;
+    assert_eq!((&ready["rights"], ready.get("every_line_ms")), (&json!(["translate"]), None));
+    other.job("translate", asked_for("them-1", LINE)).await;
+    assert_eq!(other.next().await["type"], "not_here");
+    assert_eq!((world.companies.doubtful(), world.companies.times()), (1, 0));
+}
+
+/// Sonnet alone, and its money ends in the middle of the call: the app hears that a simpler one goes on, which is the translation of the
+/// captions then. It hears so once, it is true from there on, and all of the money was for Sonnet, because nobody else needs some.
+#[tokio::test]
+async fn a_translator_that_is_named_alone_says_too_when_its_money_is_over() {
+    let world = World::new().await;
+    let mut rows = switches();
+    rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 1, 10, 20)).await;
+    let (mut told, mut here, mut n) = (0, 0, 0);
+    let mut after = 0;
+    while after < 5 {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        let text = format!("{LINE} {n}");
+        app.say("line.final", finished("them", n, &text)).await;
+        app.job("translate", asked_for(&format!("them-{n}"), &text)).await;
+        let is_here = loop {
+            let said = app.next().await;
+            match said["type"].as_str() {
+                Some("translator") => told += 1,
+                Some("result") => break true,
+                Some("not_here") => break false,
+                other => panic!("line {n}: {other:?}"),
+            }
+        };
+        assert!(!is_here || after == 0, "line {n}: it is over, and comes back");
+        here += u64::from(is_here);
+        after += u64::from(!is_here);
     }
-    for (world, rights) in worlds {
+    assert_eq!((told, here), (1, n - 5));
+    assert_eq!(world.companies.doubtful() as u64, here, "nobody is asked after the end");
+}
+
+/// Without the right a call is as it was: no word of the right, and a doubtful line goes the way it always went.
+#[tokio::test]
+async fn without_the_right_nothing_of_it_is_there() {
+    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL});
+    let wanted = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told});
+    for (world, rights) in [(World::new().await, &["translate"] as &[&str]), (World::new().await, &["every_line", "checks"])] {
         let (mut app, ready) = world.call(&with_rights(Some(rights))).await;
         let without: Vec<&str> = rights.iter().copied().filter(|right| *right != "every_line").collect();
         assert_eq!(ready["rights"], json!(without));

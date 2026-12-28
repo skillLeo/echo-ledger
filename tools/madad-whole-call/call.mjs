@@ -51,14 +51,14 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
  * translates every finished line, and that is what it writes of one; `by` is its name, or two names with a comma, and a line waits
  * `within_ms` for it. A `customer` is not on the list of our trial.
  */
-export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms, customer = false } = {}) {
+export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms, translator_cents, customer = false } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
   if (grant_s !== undefined) call.grant_s = grant_s;
   if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
-  Object.assign(call, { every_line, by, within_ms, customer });
+  Object.assign(call, { every_line, by, within_ms, translator_cents, customer });
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
   const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);

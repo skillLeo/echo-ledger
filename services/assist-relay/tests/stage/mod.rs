@@ -437,6 +437,7 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         file_id: Some(FILE.into()),
         file_v: Some(1),
         pack_v: None,
+        translator: None,
         quiet: None,
         trial: None,
     }

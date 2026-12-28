@@ -54,6 +54,8 @@ use crate::time::unix_now;
 pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
 /// The same when the money for them is gone.
 const NO_MONEY: &str = "The checks for this call are used up. Captions continue.";
+/// The same when the first translator's money is gone, and the second one goes on alone, or the translation of the captions.
+const SECOND_TRANSLATOR: &str = "The best translator is used up for this call. Translation goes on with a simpler one.";
 /// And what they read when a call has listened again as often as it may.
 const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
@@ -361,6 +363,8 @@ pub(super) struct Call {
     last_error: Option<Instant>,
     /// The app sent sound that its ticket does not allow, and heard so.
     told_not_allowed: bool,
+    /// This connection knows that the first translator is used up.
+    told_translator: bool,
     viewers: Viewers,
     counts: Counts,
 }
@@ -443,6 +447,7 @@ impl Call {
             last_heard: now,
             last_error: None,
             told_not_allowed: false,
+            told_translator: false,
             viewers: Viewers::new(now),
             counts: Counts::default(),
             config,
@@ -610,6 +615,7 @@ impl Call {
         let now = Instant::now();
         self.named = 0;
         self.names_told = None;
+        self.told_translator = false;
         self.left = None;
         self.place.waits(None);
         self.last_heard = now;
@@ -859,6 +865,13 @@ impl Call {
                 message,
             };
             self.send(reply.text()).await;
+        }
+        // Each connection hears it, because the word before may have been lost with the old one.
+        if self.wire.is_some() && !self.told_translator && self.translates_every_line() && self.place.money.translator_is_over() {
+            self.told_translator = true;
+            let (call, state) = (self.record.as_deref(), "used_up");
+            tracing::info!(target: "assist_relay::telemetry", event = "call_translator_used_up", call = %self.place.id);
+            self.send(Reply::Translator { call, state, message: SECOND_TRANSLATOR }.text()).await;
         }
         if self.wire.is_some()
             && let Some(can_write) = self.checks.sentences_changed()
@@ -1711,11 +1724,9 @@ impl Call {
         self.translating.ask_every_line(job, side, &before, &names);
     }
 
-    /// Whether this ticket lets a model translate every line, and this relay can.
+    /// Whether this ticket lets a model translate every line.
     fn translates_every_line(&self) -> bool {
-        self.claims.allows(Right::Translate)
-            && self.claims.allows(Right::EveryLine)
-            && self.place.calls.translator.has_every_line()
+        self.claims.allows(Right::Translate) && self.claims.allows(Right::EveryLine)
     }
 
     /// How long a line may wait for that model, in ms.

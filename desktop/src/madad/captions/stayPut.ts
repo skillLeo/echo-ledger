@@ -222,13 +222,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line, and
-   *  "Right: 15%" has its name only from what is drawn in it, so a line with one of them stays as it is. */
+  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line, "Corrected"
+   *  has a row of its own, and "Right: 15%" has its name only from what is drawn in it, so a line with one of them stays as it is. */
   function markFar() {
     const upTo = shown.ids.indexOf(places[places.length - 1]?.id);
     for (let i = 0; i < upTo; i++) {
       const line = lines.get(shown.ids[i])?.el;
-      if (!line || far.has(line) || line.querySelector(".mdw-note, .mdg-right")) continue;
+      if (!line || far.has(line) || line.querySelector(".mdw-note, .mdw-was, .mdg-right")) continue;
       far.add(line);
       line.setAttribute("data-far", "");
     }

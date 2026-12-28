@@ -11,6 +11,9 @@
 //! late, down, or not right. Each gets the question that was measured with it.
 //!
 //! It may also name others for one direction ("ar-en"), and then those translate it in the place of the ones for every line.
+//!
+//! Who has it says the server alone, person by person: the ticket of the call has the right [`super::ticket::Right::EveryLine`]. And it
+//! names a company here only while our privacy page does.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -33,10 +36,6 @@ use crate::provider::Usage;
 pub const EVERY_LINE: &str = "every_line";
 /// The server's name for OpenAI, in its keys and rooms.
 pub const OPENAI: &str = "openai";
-/// Nobody translates every line for customers yet: it needs the owner's yes, and our privacy page has to name the company first.
-/// Everything behind it stays and is tested ([`super::translate::Translator::with_every_line`]). Only a build with MADAD_ALL_ON
-/// has it: the owner's own trial.
-pub(super) const TRANSLATES_EVERY_LINE: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 
 /// One for every line, and one that stands in for it.
 pub(super) const MOST_MODELS: usize = 2;

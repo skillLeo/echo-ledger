@@ -20,6 +20,7 @@
 //   every_line a model translates every finished line, and that is what it writes of one
 //   by        its name for the server; without it that of OpenAI. Or two names with a comma: the second model stands in for the first
 //   within_ms so long the server lets a line wait for it; without it the usual 2 s
+//   translator_cents so much the translator may spend in the call, and used_up the model for which that is too little from its first line on
 //   stands    what stands under a line at the end then; without it what the live engine wrote
 //   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
 //   stood_in  the lines for which it is the text of the second model
@@ -71,11 +72,16 @@ const FIRST_IS_LATE = (ms, reads, first = ({ by_first }) => by_first) => ({
   ...TWO_MODELS(first),
   happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms })]],
   reads,
+  // Whoever read the first text may have said it already, so the line keeps it in `was` (docs/MADAD_CONTRACT.md, 1.16.0): other words for
+  // the same are told as well.
+  tells: (line) => (reads(line).length > 1 ? reads(line)[0] : undefined),
   stands: (line) => reads(line).at(-1),
   stood_in: () => true,
 });
 const TAKEN_BACK = ({ by_openai, by_first }) => [by_openai, by_first];
 const STAYS = ({ by_openai }) => [by_openai];
+/** The second model names somebody whom nobody named: "This is fine for Khalid" instead of "for us", in one line. */
+const NAMES_ANOTHER = ({ by_openai }) => by_openai.replace(' لنا.', ' لخالد.');
 
 /** From the line `ears_away_from` on no company hears a line of the call again. */
 export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
@@ -133,9 +139,24 @@ export const FAULTS = {
     says: 'two models translate every line, and the text of the first one stands',
     by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
   },
+  'every-line-two-used-up': {
+    // One cent is less than the highest price of one line of the dear model, so the other one has them all.
+    ...TWO_MODELS(),
+    says: 'the translator has one cent of its own, so the second of two models translates every line alone, and the window is told once',
+    by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
+    translator_cents: 1,
+    every_line: (line, model) => (model === EVERY_LINE_MODEL ? line.by_openai : line.by_first),
+    stood_in: () => true,
+    used_up: 'claude-sonnet-5-6',
+  },
   'every-line-two-late': {
     ...FIRST_IS_LATE(4_000, TAKEN_BACK),
-    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and then the first one takes its line back, once',
+    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and then the first one takes its line back, once, and the line tells what stood there',
+  },
+  'every-line-two-corrects': {
+    ...FIRST_IS_LATE(4_000, (line) => [NAMES_ANOTHER(line), line.by_first]),
+    every_line: (line, model) => (model === EVERY_LINE_MODEL ? line.by_first : NAMES_ANOTHER(line)),
+    says: 'the second of two models stands in with another name in one line, and the first one puts it right after 4 s: each line tells what stood there before',
   },
   'every-line-two-late-wrong': {
     // A text that our check calls right never gives way to one that it does not like (services/madad-record, `late_answer`).

@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "seq": 7204,
+  "type": "call.state",
+  "call": "c_7f3k",
+  "at_ms": 1806400,
+  "data": {
+    "contract": "1.16.0",
+    "state": "live",
+    "captions": "on",
+    "checks": "on",
+    "translator_used_up_ms": 1806400,
+    "wall": "2026-12-25T11:32:16.400+03:00",
+    "level": "needed",
+    "sides": {
+      "me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA", "city": "riyadh"},
+      "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB", "city": "london"}
+    },
+    "file_id": "p_james",
+    "recording_id": "r_25dec",
+    "pack": {"state": "ready", "read": 7, "of": 7},
+    "app": "Zoom",
+    "device": "Headset"
+  }
+}
