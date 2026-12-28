@@ -47,6 +47,8 @@ pub struct Checks {
     counts: Counts,
     /// The checks that are switched off, by the numbers of their cards.
     off: Vec<u8>,
+    /// A test or a count wants the cards of [`SHOWS_EXTRA_WORK`], whatever that says.
+    wants_extra_work: bool,
 }
 
 /// What a line needs next.
@@ -151,16 +153,27 @@ const CLOSED_BEFORE: &str = "closed_before";
 const BEFORE_THE_PACK_MS: u64 = 120_000;
 const MOST_ASKED_AGAIN: usize = 10;
 
+/// Whether check 3 shows its cards. In 168 talks that were never seen before, three of six wrong cards were its own (27 December 2026). It
+/// is still looked for, and what they said about the parts of a price still counts. [`Checks::with_extra_work`] has the cards whatever
+/// this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
+const SHOWS_EXTRA_WORK: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
+
 impl Checks {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The same with the cards of check 4, also while nobody else sees them: for its tests and its counts.
+    /// The same with the cards that nobody else sees today, those of check 4 and of check 3: for their tests and their counts.
     pub fn with_days_off() -> Self {
         let mut checks = Self::default();
         checks.days.shows_days_off = true;
-        checks
+        checks.with_extra_work()
+    }
+
+    /// The same with the cards of check 3 alone.
+    pub fn with_extra_work(mut self) -> Self {
+        self.wants_extra_work = true;
+        self
     }
 
     /// Only these checks are switched off from now on, by the numbers of their cards. They give no card, and what they have shown
@@ -458,7 +471,10 @@ impl Checks {
             let seen = &mut self.known.lines[at];
             let is_late = matches!(seen.look, Looked::Slow);
             seen.look = match fitting {
-                Some(fitting) => Looked::Fits(fitting),
+                Some(fitting) => {
+                    seen.bytes += fitting.bytes();
+                    Looked::Fits(Box::new(fitting))
+                }
                 // What the line said without a model does not hang on the answer.
                 None if is_late => Looked::Late,
                 None => Looked::Lies,
@@ -618,6 +634,7 @@ impl Checks {
             }
             no_day = self.soft_yes.check(&case, &mut kept_quiet);
         }
+        findings.retain(|finding| SHOWS_EXTRA_WORK || self.wants_extra_work || !matches!(finding.what, What::Extra { .. }));
         // Right, but nobody has said it.
         findings.retain(|finding| {
             let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));
@@ -671,7 +688,8 @@ impl Checks {
         let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        let is_newer = later.any(is_newer);
+        // Our yes names the same number once more, and that is no newer one.
+        let is_newer = later.any(|later| (is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding)) || quiet::goes_back(later));
         let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)

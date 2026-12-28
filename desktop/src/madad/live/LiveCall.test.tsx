@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CallMessage } from "../../lib/ipc";
+import { api, type CallMessage } from "../../lib/ipc";
 import { NORMAL, type CallChoices } from "../adjust/choices";
 import type { CallEvent, CallState, CheckCard, LineRecord } from "../store/events";
 import { cardOf, fastCall, snapshotParts } from "../store/testCall";
@@ -240,6 +240,19 @@ describe("a call that is not complete yet", () => {
     give(says(3, { state: "after", captions: "reconnecting" }));
     expect(live.catchingUp).toBe(false);
   });
+});
+
+it("a tap on \"right\" under a line that was cut goes to the core as the pick of its one reading, and nothing is painted for it", () => {
+  const command = vi.spyOn(api, "madadCommand").mockResolvedValue(undefined);
+  render(page());
+  const heard = "We can pay 15% first and";
+  const fact = { id: "them-1/f1", kind: "percent", value: 15, state: "not_checked", ears: 2, tries: 0, in_heard: [11, 14], in_shown: [11, 14], sound: [0, 1], readings: [{ value: 15, text: "15%", ears: 2 }] };
+  const line = { id: "them-1", side: "them", n: 1, rev: 3, start_ms: 0, end_ms: 900, lang: "en", ears: 2, state: "not_checked", cut: true, heard: { text: heard }, shown: { text: heard, from: "ear1" }, facts: [fact] };
+  give(says(1), { ...first, seq: 2, type: "line.settled", data: { line, changed: false } });
+  fireEvent.click(document.querySelector(".mdg-right")!);
+  expect(command.mock.calls).toEqual([[expect.objectContaining({ command: "fact.pick", call: first.call, data: { line_id: "them-1", fact_id: "them-1/f1", reading: 0 } })]]);
+  expect(document.querySelector("[data-look=not_checked]")).toHaveTextContent("15%");
+  command.mockRestore();
 });
 
 describe("what never gets out", () => {

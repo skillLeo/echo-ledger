@@ -91,8 +91,8 @@ async fn model(body: String) -> String {
     } else {
         "t-website"
     };
-    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}],
-                      "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
+    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}],
+                      "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
            "stop_reason": "end_turn", "usage": usage})

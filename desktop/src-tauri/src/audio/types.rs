@@ -40,4 +40,10 @@ pub enum CaptureError {
     Unsupported,
     #[error("permission denied for {0}")]
     Permission(String),
+    /// The computer has not come back from the opening in time (`in_time`): no "no", and its reason is not known.
+    #[error("this computer has not opened its sound yet")]
+    NoAnswer,
 }
+
+/// What [`CaptureError::NoAnswer`] says: the reason of a system side that may still come ([`super::health::SystemProblem::NotYet`]).
+pub const NOT_YET: &str = "this computer has not opened its sound yet";

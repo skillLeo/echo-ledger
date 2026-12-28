@@ -139,11 +139,11 @@ A newer qpdf later: steps 2 to 4 with its version. `ASSIST_QPDF_BINARY` stays as
 
 ## Live Assist monitoring (plan B4)
 - **Migration `2026_12_22_000001`:** the new table `assist_relay_checks` (one row every 5 minutes while a relay address
-  is set, and one for each "Check the relay now": host, time, scheduled or manual, ok, milliseconds, version, the
+  is set, one when its answer changes, and one for each "Check the relay now": host, time, scheduled or manual, ok, milliseconds, version, the
   check's own sentence; 7 days kept), and two indexes on `assist_sessions` (`status, ended_at` and `started_at`) for the
   page's counts. Nothing existing changes. Rollback (`migrate:rollback --step=1`) drops the table, the uptime history
   with it, and the two indexes.
-- **Scheduler:** `assist:relay-check` every 5 minutes (in the same `schedule:run` cron as the rest). Each run asks
+- **Scheduler:** `assist:relay-check` every minute (in the same `schedule:run` cron as the rest). Each run asks
   `https://<relay host>/healthz` once (3 s at most, no retry, public addresses only), so the server must be able to
   reach the relay over HTTPS, as Live Assist itself already needs.
 - **Check after:** Admin → Usage → Call Assistant stats shows "Relay" with a state, and within 5 minutes a first check; "Check the
@@ -181,23 +181,26 @@ The scheduler (`routes/console.php`) runs:
   else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md). Once a night (02:40) it also
   looks for calls that still wait
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
-- since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
-  (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Call Assistant stats; nothing when no relay is
-  set
+- since B4, `assist:relay-check`, now every minute (`withoutOverlapping(5)`): one health check of the Live Assist relay
+  (3 s, no retry, public addresses only); one in 5 minutes and each change is kept 7 days for Admin → Usage → Call
+  Assistant stats. 3 misses in a row are a problem for the alarms, 3 answers in a row end it; nothing when no relay is set
+- `echoledger:alarms` every minute (`withoutOverlapping(5)`): sends the alarms' mails that wait, says what is over, and by
+  hand lists the open problems with their technical words (docs/runbooks/MONITORING.md). The open problems are in
+  `storage/framework/alerts`: `optimize:clear` leaves them, so leave `ERROR_ALERT_CACHE_STORE` out of the `.env`
 - since W-INC-1124, `echoledger:health --report` every 5 minutes (`withoutOverlapping(5)`): the PHP extensions above
   and a round trip through the recordings cipher. A failure writes one critical line to the log, puts a banner on the
-  admin dashboard for super admins (which also checks the web PHP on each visit) until a check passes, and emails
-  the super admins at most once an hour. Since W-INC-1125 it runs as `echoledger:health --report --web`: it also asks
+  admin dashboard for super admins (which also checks the web PHP on each visit) until a check passes, and is one
+  problem for the alarms: one mail, and one when it is over. Since W-INC-1125 it runs as `echoledger:health --report --web`: it also asks
   the web PHP at `<APP_URL>/health/php` (so APP_URL must reach this server from itself; when it cannot, a warning is
-  logged and nothing is mailed), the email names what each PHP lacks and the `selectorctl ... --enable-user-extensions=`
-  line that turns it back on, and the first passing check after a mailed failure emails "fixed". This only works while
+  logged and nothing is mailed), the Activity item and `echoledger:alarms` name what each PHP lacks and the
+  `selectorctl ... --enable-user-extensions=` line that turns it back on. This only works while
   the `schedule:run` cron runs: `php artisan schedule:list` must show it. Meanwhile an upload that cannot be assembled keeps its parts, and
   `recordings:recover` finishes it once PHP is fixed, with no new upload: for up to 48 hours after `complete` or 8
   recovery rounds (15 minutes apart at first, doubling up to 8 hours), after which the device is asked for the file.
 - since launch (2.3, QA-H10), `echoledger:preflight --report` hourly at :45 (`withoutOverlapping(10)`): the deploy
-  preflight (below), run as the workers run. A check that still fails a minute later goes to the error alerts
-  (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`; nothing is sent while neither is set): at once when what fails
-  changes, once a day while the same checks fail, and "passes again" once they all pass. The log gets the failing
+  preflight (below), run as the workers run. A check that still fails a minute later goes to the alarms
+  (`ERROR_ALERT_EMAIL`, `ERROR_ALERT_WEBHOOK_URL`): one mail for the checks that fail together, one more when another
+  fails later, and one when they pass again. The log gets the failing
   checks' names only.
 - since launch (2.3), `echoledger:send-deletions` every minute, only when something was deleted since the last run
   (`withoutOverlapping(10)`): sends the list of deletions to the backup bucket ("The list of deletions" below). A run

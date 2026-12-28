@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { checkCall } from '../madad-pretend-call/check.mjs';
 import { readCall as readMessages } from '../madad-pretend-call/state.mjs';
 import { keptOf, noYesOf } from './agreed.mjs';
-import { lineOf, MODEL } from './call.mjs';
+import { EVERY_LINE, isEveryLine, lineOf, MODEL, translatorsOf } from './call.mjs';
 
 /** The contract's 1.5 s from a line's end to `line.settled`, and what a busy machine may add to a timer. */
 const SETTLED_WITHIN_MS = 1500 + 150;
@@ -20,6 +20,9 @@ const MOST_AROUND_A_DOUBT_MS = 3700;
 
 /** From the moment a number is clear until its card: the 1.2 s in which the checking model has to answer, and a busy machine. */
 const CARD_WITHIN_MS = 1_200 + 300;
+/** From the end of a line until the text of the model for every line stands there, when the server says nothing else, and a busy machine. */
+const TRANSLATED_WITHIN_MS = 2_000;
+const BUSY_MS = 100;
 /** The number of the green card. */
 const BOTH_SAID_YES = 9;
 
@@ -109,6 +112,12 @@ export function wayOf(log) {
   return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard, untranslated };
 }
 
+/** What the app's record says of the model that translates every line, when the call is over: `{ asked, taken, marked, late, refused, stood_in, after, nobody }`. */
+export function everyLineOf(log) {
+  const said = log.match(/every_line: EveryLine \{ ([^}]*) \}/)?.[1];
+  return said && Object.fromEntries(said.split(', ').map((one) => one.split(': ')).map(([name, count]) => [name, Number(count)]));
+}
+
 /**
  * The cards of the call: those its lines ask for and no other one, each in time, with the proof from the person's file, and
  * gone when the other side says the agreed value again. `file` has the ids of the person and of the earlier call.
@@ -142,6 +151,12 @@ function cardsOf({ call, times: { messages, said }, file }) {
 /** So many live streams a call needs when nothing goes wrong: the app asks for the next one 880 s after one has opened (`stt/handover.rs`). */
 export const startsOf = (duration_ms) => 1 + Math.floor(duration_ms / 880_000);
 
+/** When a busy computer held the app up, `[from ms of the call, for ms]` each: it explains late lines, and excuses none. */
+export function stoodStill(times) {
+  if (!times) return 'this program does not say whether it stood still';
+  return times.length ? `the app stood still ${times.map(([at_ms, ms]) => `for ${seconds(ms)} s at second ${seconds(at_ms)}`).join(', ')}` : 'the app never stood still';
+}
+
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
 export function everywhere({ call, bytes, report, server, folder, secrets, starts = startsOf(call.duration_ms), asleep, heard = [], own = [] }) {
   const checks = [];
@@ -149,6 +164,7 @@ export function everywhere({ call, bytes, report, server, folder, secrets, start
   const { errors, messages } = checkCall(bytes, { asleep });
   add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
+  checks.push({ name: 'the computer', state: 'info', says: stoodStill(report.stood_still) });
 
   const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
   const captions = ledger('live_captions');
@@ -277,7 +293,7 @@ export function withoutPieces(clips, pieces, lines) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep } = fault;
+  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep, stands = ({ translated }) => translated, ends_so, stood_in = () => false } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
   const [by_one, may_be_late, were_open] = [fault.one_ear, fault.late, fault.open].map(linesOf);
   const times = timesOf(call, bytes);
@@ -321,8 +337,28 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
 
   // The words of a line whose number may change are another check.
   const theirs = said.filter(({ line, row }) => line.translated && !line.red && !line.ends && !(ends_as[line.n] && line.needs_two));
-  add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== line.translated || row.line.translation.state !== 'settled')
+  add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== stands(line) || row.line.translation.state !== 'settled' || (ends_so && Boolean(row.line.translation.doubt?.length) !== (ends_so(line) === 'marked')))
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
+
+  // Without the server's word nobody asks that model for anything.
+  const [every, to_it] = [everyLineOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8')), requests.filter(isEveryLine)];
+  if (ends_so) {
+    const wanted = theirs.map(({ line }) => ends_so(line));
+    const count = { asked: wanted.length, ...Object.fromEntries(['taken', 'marked', 'late', 'refused', 'nobody'].map((end) => [end, wanted.filter((one) => one === end).length])), stood_in: theirs.filter(({ line }) => stood_in(line)).length };
+    const [models, asked_of] = [translatorsOf(call), Object.groupBy(to_it, ({ body }) => JSON.parse(body.toString('utf8')).model)];
+    const waits = theirs.filter(({ line }) => ['taken', 'marked'].includes(ends_so(line))).map(({ row }) => row.translated_at - row.line.end_ms);
+    // What anybody read as finished: one text, and it never changed again.
+    const read = theirs.map(({ line, row }) => ({ n: line.n, texts: [...new Set(times.messages.map(({ data }) => data.line).filter((one) => one?.id === row?.id && one.translation?.state === 'settled').map((one) => one.translation.text))] }));
+    add('a model translates every line', [
+      ...Object.entries(count).filter(([end, lines]) => every?.[end] !== lines).map(([end, lines]) => `${every?.[end]} ${end}, and not ${lines}`),
+      ...models.filter((model) => asked_of[model]?.length !== count.asked).map((model) => `${asked_of[model]?.length ?? 0} questions to ${model} for ${count.asked} lines`),
+      Object.keys(asked_of).some((model) => !models.includes(model)) && `another model than ${call.by} was asked`,
+      ...waits.filter((ms) => !(ms <= (call.within_ms ?? TRANSLATED_WITHIN_MS) + BUSY_MS)).map((ms) => `a translation came after ${seconds(ms)} s`),
+      ...read.filter(({ texts }) => texts.length !== 1).map(({ n, texts }) => `line ${n} had ${texts.length} finished translations`),
+    ].filter(Boolean), `${count.asked} asked, ${count.taken} taken, ${count.marked} with a mark, ${count.stood_in} by the second model, ${count.late} late, ${count.refused} refused, ${count.nobody} without an answer${waits.length ? `, there ${seconds(Math.max(...waits))} s after the line at the latest` : ''}`);
+  } else {
+    add('nobody translates every line', [to_it.length && `${to_it.length} questions`, every?.asked && `${every.asked} lines were to be asked for`].filter(Boolean), 'the model for it was never asked');
+  }
 
   const doubts = said.filter(({ line }) => line.ends);
   if (doubts.length) add('every doubt ends in its own way', doubts.flatMap(endOf), doubts.map(({ line, row }) => {
@@ -388,7 +424,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
   const odd = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line));
   const strange = withoutPieces(odd, times.pieces, call.lines).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
-  const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
+  const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-') || engine === EVERY_LINE);
   const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
   const busy = requests.filter(({ engine, status }) => call.ears.includes(engine) && status === 429).length;
   const held = asked ? sumOf(server.madad_numbers, 'no_rate_limited') - busy : 0;
@@ -417,7 +453,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
     call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
   ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips${call.file ? ` and ${sumOf(byModel, 'tries')} questions` : ''}`);
-  const questions = requests.filter(({ engine, body }) => engine === MODEL && JSON.parse(body.toString('utf8')).max_tokens > 0).length;
+  const questions = requests.filter((one) => isEveryLine(one) || (one.engine === MODEL && one.method === 'POST' && JSON.parse(one.body.toString('utf8')).max_tokens > 0)).length;
   add('the numbers of the engines', [
     !server.madad_numbers.length && 'none',
     ...(wait ? wait.numbers : [tries !== clips.length && `${tries} tries for ${clips.length} clips`]),

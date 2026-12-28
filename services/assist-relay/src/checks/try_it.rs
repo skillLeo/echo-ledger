@@ -41,8 +41,8 @@ pub const READ_AT_ONCE: usize = 32;
 const MOST_CENTS: u64 = 3;
 /// In a call there is no time for a second question. Here nobody is talking.
 const ASKS: usize = 2;
-/// Every question ends by its own clock long before this.
-const LONGEST: Duration = Duration::from_secs(5);
+/// Shorter than in a call: the server waits 6 seconds for both, so asking again is worth more than waiting longer for the first.
+const LONGEST: Duration = Duration::from_millis(3_500);
 /// What stands in place of a call's id on the line about the money. No call has it.
 const NO_CALL: &str = "try";
 const CONTRACT: &str = "1.3.0";
@@ -127,7 +127,7 @@ struct Once {
 
 /// A call of one line.
 async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Once {
-    let money = Money::of(MOST_CENTS);
+    let money = Money::of_one_question(MOST_CENTS);
     let whose = Whose { call: NO_CALL.into(), person: String::new(), workspace: String::new() };
     let mut checks = CallChecks::new(kit.clone(), whose, money.clone(), Kinds::default());
     let file_id = pack.file_id().to_owned();

@@ -48,7 +48,19 @@ final class AssemblyAiDriver implements SttProvider
 {
     public const WEBHOOK_HEADER = 'X-EchoLedger-Webhook-Token';
 
-    private const STREAM_HOST = 'streaming.assemblyai.com';
+    /** The value of the setting `assemblyai.region` with which all sound goes to the European servers. */
+    public const EUROPE = 'eu';
+
+    /**
+     * What a job number begins with here when the European server has the recording (`eu_{their id}`); one without it is
+     * at the server in the United States, as every job was before. So the result, the callback and the deletion go to the
+     * server that took the recording, whatever the setting says by then, also from the queue of copies to delete.
+     */
+    private const EUROPE_JOB = 'eu_';
+
+    private const API = ['us' => 'https://api.assemblyai.com', self::EUROPE => 'https://api.eu.assemblyai.com'];
+
+    private const STREAM_HOSTS = ['us' => 'streaming.assemblyai.com', self::EUROPE => 'streaming.eu.assemblyai.com'];
 
     /**
      * A streaming token is redeemed within this many seconds of the grant (since 2.0.0-by 15, was 60: AssemblyAI's token
@@ -122,24 +134,51 @@ final class AssemblyAiDriver implements SttProvider
         return new ProviderCapabilities(CompletionMode::AsyncWebhook, 'cloud', true, false, [], 100, 50, 6, 100, 50);
     }
 
-    private function restBase(): string
+    /** Where new sound goes: live and finished follow the one setting. */
+    public static function region(SettingsRepository $settings): string
     {
-        return $this->settings->get('assemblyai.region') === 'eu' ? 'https://api.eu.assemblyai.com' : 'https://api.assemblyai.com';
+        return $settings->get('assemblyai.region') === self::EUROPE ? self::EUROPE : 'us';
     }
 
-    private function http(): PendingRequest
+    public static function api(string $region): string
+    {
+        return self::API[$region];
+    }
+
+    /** @return array{0: string, 1: string} the server that has the job [$jobId], and the job's number there */
+    private static function placeOf(string $jobId): array
+    {
+        return str_starts_with($jobId, self::EUROPE_JOB) ? [self::EUROPE, substr($jobId, strlen(self::EUROPE_JOB))] : ['us', $jobId];
+    }
+
+    /** The job number as it is kept here. */
+    private static function jobAt(string $region, string $id): string
+    {
+        return $region === self::EUROPE && $id !== '' ? self::EUROPE_JOB.$id : $id;
+    }
+
+    /** A request with the key. Europe's answers are never followed to another address: sound for Europe stays there. */
+    private function to(string $region): PendingRequest
     {
         // Raw key, no "Bearer" prefix.
-        return Http::withHeaders(['Authorization' => $this->vault->require('assemblyai', 'api_key')])
-            ->acceptJson()->connectTimeout(10)->timeout(30);
+        $http = Http::withHeaders(['Authorization' => $this->vault->require('assemblyai', 'api_key')]);
+
+        return $region === self::EUROPE ? $http->withoutRedirecting() : $http;
+    }
+
+    private function http(string $region): PendingRequest
+    {
+        return $this->to($region)->acceptJson()->connectTimeout(10)->timeout(30);
     }
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
         // Since launch (2.3): a session lasts at most what the person has left (SttGrants), AssemblyAI's minimum 60 s.
         $longest = max(60, min(self::MAX_SESSION_SECONDS, $request->maxSessionSeconds ?? self::MAX_SESSION_SECONDS));
-        $response = $this->http()->timeout(10)
-            ->get('https://'.self::STREAM_HOST.'/v3/token', [
+        $region = self::region($this->settings);
+        // In Europe the next engine takes over when no token comes (SttTokenController), so nobody waits long for it.
+        $response = $this->http($region)->connectTimeout($region === self::EUROPE ? 5 : 10)->timeout($region === self::EUROPE ? 6 : 10)
+            ->get('https://'.self::STREAM_HOSTS[$region].'/v3/token', [
                 'expires_in_seconds' => self::REDEEM_SECONDS,
                 'max_session_duration_seconds' => $longest,
             ]);
@@ -173,7 +212,7 @@ final class AssemblyAiDriver implements SttProvider
             ...$this->turnSettings($model, $request->assist),
             'token' => $token,
         ], '', '&', PHP_QUERY_RFC3986);
-        $wsUrl = 'wss://'.self::STREAM_HOST.'/v3/ws?'.$query;
+        $wsUrl = 'wss://'.self::STREAM_HOSTS[$region].'/v3/ws?'.$query;
         // Universal-3.6 Pro is steered to the chosen languages with language_codes in UpdateConfiguration (an array;
         // language_code is ignored by streaming). Automatic leaves it out: native code switching.
         $update = [];
@@ -266,15 +305,15 @@ final class AssemblyAiDriver implements SttProvider
 
     public function submitFinal(FinalJobRequest $request): SubmitResult
     {
-        $base = $this->restBase();
-        $apiKey = $this->vault->require('assemblyai', 'api_key');
+        $region = self::region($this->settings); // once: the upload and the start go to the same server
+        $base = self::api($region);
 
         $stream = fopen($request->primaryPath, 'rb');
         if ($stream === false) {
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $uploadUrl = (string) Http::withHeaders(['Authorization' => $apiKey])->connectTimeout(15)->timeout(900)
+            $uploadUrl = (string) $this->to($region)->connectTimeout(15)->timeout(900)
                 ->withBody(Utils::streamFor($stream), 'application/octet-stream')
                 ->post($base.'/v2/upload')->throw()->json('upload_url');
         } finally {
@@ -331,12 +370,13 @@ final class AssemblyAiDriver implements SttProvider
         }
         $secret = $this->vault->get('assemblyai', 'webhook_secret');
         if ($request->webhookUrl !== null && $secret !== null) {
-            $body['webhook_url'] = $request->webhookUrl;
+            // Their callback names the job only: the address says which server calls (verifyWebhook).
+            $body['webhook_url'] = $request->webhookUrl.($region === self::EUROPE ? '&region='.self::EUROPE : '');
             $body['webhook_auth_header_name'] = self::WEBHOOK_HEADER;
             $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->transcript->id);
         }
 
-        $start = fn (array $body): Response => Http::withHeaders(['Authorization' => $apiKey])->acceptJson()->connectTimeout(15)->timeout(60)
+        $start = fn (array $body): Response => $this->to($region)->acceptJson()->connectTimeout(15)->timeout(60)
             ->post($base.'/v2/transcript', $body);
         $response = $start($body);
         // Their reference names `disfluencies` for AssemblyAI-STT-3.7 and Universal-2 only, and does not say what another
@@ -359,7 +399,7 @@ final class AssemblyAiDriver implements SttProvider
             throw new RuntimeException('AssemblyAI returned no transcript id.');
         }
 
-        return SubmitResult::submitted($id);
+        return SubmitResult::submitted(self::jobAt($region, $id));
     }
 
     /**
@@ -451,6 +491,10 @@ final class AssemblyAiDriver implements SttProvider
         $payload = json_decode($request->getContent(), true);
         $payload = is_array($payload) ? $payload : [];
         $jobId = is_scalar($payload['transcript_id'] ?? null) ? (string) $payload['transcript_id'] : '';
+        // The number as our start stored it, in the stored body too: what is deleted later is read from there.
+        if ($jobId !== '' && $request->query('region') === self::EUROPE) {
+            $payload['transcript_id'] = $jobId = self::jobAt(self::EUROPE, $jobId);
+        }
         $status = is_scalar($payload['status'] ?? null) ? (string) $payload['status'] : '';
         if ($jobId === '') {
             throw new InvalidWebhookSignature('Webhook body has no transcript_id.');
@@ -465,9 +509,10 @@ final class AssemblyAiDriver implements SttProvider
         if ($jobId === '') {
             return null;
         }
+        [$region, $id] = self::placeOf($jobId);
         // A finished job whose answer has no words is read again; one that is not finished is looked at later.
         $data = (array) EngineAnswer::read('AssemblyAI',
-            fn (): array => (array) $this->http()->get($this->restBase().'/v2/transcript/'.rawurlencode($jobId))->throw()->json(),
+            fn (): array => (array) $this->http($region)->get(self::api($region).'/v2/transcript/'.rawurlencode($id))->throw()->json(),
             fn (array $a): bool => ($a['status'] ?? '') !== 'completed' || self::holdsWords($a));
         $status = (string) ($data['status'] ?? '');
         if ($status === 'error') {
@@ -551,9 +596,13 @@ final class AssemblyAiDriver implements SttProvider
         }
         // DELETE also removes the uploaded audio (no standalone upload delete exists). It may run inside a device's
         // DELETE /api/sessions request, so it gets at most 10 seconds; a failure is retried by stt:reconcile.
-        $response = $this->http()->connectTimeout(5)->timeout(10)->delete($this->restBase().'/v2/transcript/'.rawurlencode($transcript->provider_job_id));
+        [$region, $id] = self::placeOf($transcript->provider_job_id);
+        $response = $this->http($region)->connectTimeout(5)->timeout(10)->delete(self::api($region).'/v2/transcript/'.rawurlencode($id));
         if ($response->failed() && $response->status() !== 404) {
             $response->throw();
+        }
+        if ($response->redirect()) {
+            throw new RuntimeException('AssemblyAI sent the deletion to another address; it is tried again.');
         }
     }
 }

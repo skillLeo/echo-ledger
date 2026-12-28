@@ -19,6 +19,8 @@ pub struct Call {
     pub sent: Vec<Value>,
     pub ear2: Option<SecondEar>,
     pub asked: Vec<Translate>,
+    /// The words of the line, as ear 1 ended it.
+    said: String,
 }
 
 impl Call {
@@ -30,7 +32,7 @@ impl Call {
         let row = |(n, forms): (usize, &Vec<&str>)| (format!("n{n}"), forms.iter().map(ToString::to_string).collect::<Vec<_>>());
         let rows: Vec<_> = names.iter().enumerate().map(row).collect();
         let list: Vec<NameIn> = rows.iter().map(|(id, forms)| NameIn { id: id.clone(), kind: Some("person".into()), forms: forms.clone() }).collect();
-        let mut call = Call { keeper, names: NameList::new(&list), sent: Vec::new(), ear2: None, asked: Vec::new() };
+        let mut call = Call { keeper, names: NameList::new(&list), sent: Vec::new(), ear2: None, asked: Vec::new(), said: String::new() };
         call.give(first);
         call.put(0, "names", json!(rows.iter().map(|(id, forms)| json!({"id": id, "kind": "person", "forms": forms})).collect::<Vec<_>>()));
         call
@@ -83,6 +85,7 @@ impl Call {
     /// With ear 1's own translation of all of it, when that is there already.
     pub fn end_with(&mut self, line: &str, from: &str, own: Option<&str>) {
         let end = json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "lang": from, "translation": own});
+        self.said = line.to_string();
         self.put(2_100, "end", end);
     }
 
@@ -90,13 +93,15 @@ impl Call {
     pub fn end_sure(&mut self, line: &str, from: &str) {
         let words: Vec<&str> = line.split_whitespace().collect();
         let time = |n: usize| 1_000 + 1_000 * n as u64 / words.len() as u64;
+        self.said = line.to_string();
         let words: Vec<Value> = words.iter().enumerate().map(|(n, word)| json!({"text": word, "start_ms": time(n), "end_ms": time(n + 1), "conf": 0.99})).collect();
         self.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "lang": from, "words": words}));
     }
 
     /// Ear 1's own translation of all of it, when it comes later.
     pub fn own(&mut self, at: u64, text: &str) {
-        self.put(at, "own_translation", json!({"side": "them", "ear_line": 1, "text": text}));
+        let own = json!({"side": "them", "ear_line": 1, "made_from": self.said, "text": text});
+        self.put(at, "own_translation", own);
     }
 
     /// Ear 2 heard these words.
@@ -179,6 +184,19 @@ impl Case {
 
 /// madad-core says of these three itself that it cannot see the mistake: two amounts in different money have changed places.
 const NOBODY_SEES: [&str; 3] = ["T226", "T227", "T228"];
+
+/// Those three, each with a right translation of the same line.
+pub fn unseen(json: &str) -> Vec<(Case, String)> {
+    let right = [
+        "ڈیزائن کے لیے 5,000 ریال اور پرنٹنگ کے لیے 3,000 ڈالر",
+        "The design is 5,000 riyals and the printing is 3,000 dollars",
+        "2,000 dirhams in advance and the remaining 900 dollars",
+    ];
+    let rows = table(json, "cases").into_iter().filter(|row| NOBODY_SEES.contains(&text(row, "id")));
+    let all: Vec<_> = rows.map(|row| Case { row, other: None }).zip(right.map(str::to_string)).collect();
+    assert_eq!(all.len(), NOBODY_SEES.len());
+    all
+}
 
 /// Every row of a table of translations whose mistake can be seen.
 pub fn cases(json: &str) -> Vec<Case> {

@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
+require_once __DIR__.'/../../Support/alarm_mails.php';
+
 /*
  * The deploy's check before it turns flags on (`php artisan echoledger:preflight`): one plain line per check, OK or what
  * is missing, exit 1 when anything is, and never a key. Every outside tool is a fake here.
@@ -649,43 +651,44 @@ describe('every hour, with --report (QA-H10)', function () {
         Log::shouldHaveReceived('warning')->with('Deploy preflight: checks failing', ['checks' => ['PDF reader (qpdf)']])->once();
     });
 
-    it('tells the same failure once a day, a change at once, and that it passes again once', function () {
+    it('tells the same failure one time, a new one at once, and one time that it passes again', function () {
         preflightQpdf(null);
         $this->artisan('echoledger:preflight --report');
-        $this->travel(2)->hours();
-        preflightBeats();
-        $this->artisan('echoledger:preflight --report');
+        foreach ([2, 24, 24] as $hours) {
+            $this->travel($hours)->hours();
+            preflightBeats();
+            $this->artisan('echoledger:preflight --report');
+        }
         expect(preflightAlerts())->toHaveCount(1);
 
-        // Another check fails too: told at once, with both lines.
+        // Another check fails too: a problem of its own, told at once, without the one that is known.
         app(SettingsRepository::class)->set(StreamingStarts::SETTING, 20);
         $this->artisan('echoledger:preflight --report');
         expect(preflightAlerts())->toHaveCount(2)
-            ->and(preflightAlerts()[1][0])->toBe('Preflight: 2 checks failed on echoledger.test')
-            ->and(preflightAlerts()[1][1][0])->toStartWith('PDF reader (qpdf): not found.')
-            ->and(preflightAlerts()[1][1][1])->toBe('AssemblyAI new live sessions per minute: 20 stored, the AssemblyAI plan allows 5: set it in Admin › Settings › New live sessions per minute.');
+            ->and(preflightAlerts()[1][0])->toBe('Preflight: 1 check failed on echoledger.test')
+            ->and(preflightAlerts()[1][1][0])->toBe('AssemblyAI new live sessions per minute: 20 stored, the AssemblyAI plan allows 5: set it in Admin › Settings › New live sessions per minute.');
 
-        // The same two still fail: told again a day after the last alert, as a reminder.
-        $this->travel(23)->hours();
-        preflightBeats();
-        $this->artisan('echoledger:preflight --report');
-        expect(preflightAlerts())->toHaveCount(2);
-        $this->travel(1)->hours();
-        preflightBeats();
-        $this->artisan('echoledger:preflight --report');
-        expect(preflightAlerts())->toHaveCount(3);
-
-        // Fixed: "passes again" once, then nothing.
+        // The first is fixed, the second goes on: only the first is over.
         preflightQpdf('qpdf version 12.4.3');
+        $this->artisan('echoledger:preflight --report')->assertExitCode(1);
+        expect(preflightAlerts())->toHaveCount(3)->and(preflightAlerts()[2][0])->toBe('Over: Preflight: 1 check failed on echoledger.test');
+
+        // Fixed: said once, then nothing.
         app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
         $this->artisan('echoledger:preflight --report')->assertExitCode(0);
         $this->travel(1)->hours();
         preflightBeats();
         $this->artisan('echoledger:preflight --report')->assertExitCode(0);
-        expect(preflightAlerts())->toHaveCount(4)
-            ->and(preflightAlerts()[3])->toBe(['Preflight passes again on echoledger.test', [
-                'Every check passed: nothing to do.', 'Time: '.now()->subHour()->utc()->format('Y-m-d H:i:s').' UTC',
-            ]]);
+        expect(preflightAlerts())->toHaveCount(4)->and(preflightAlerts()[3][0])->toBe('Over: Preflight: 1 check failed on echoledger.test');
+    });
+
+    it('is one mail in three lines when several checks fail together, for they often have one cause', function () {
+        config(['echoledger.alerts.webhook_url' => null, 'echoledger.alerts.email' => 'owner@example.test']);
+        preflightQpdf(null);
+        app(SettingsRepository::class)->set(StreamingStarts::SETTING, 20);
+        $this->artisan('echoledger:preflight --report');
+        expect(alarmMails())->toHaveCount(1);
+        expectThreeLines(alarmMails()[0]);
     });
 
     it('tells nothing without --report or with no alert address, and tells the failure once an address is set', function () {

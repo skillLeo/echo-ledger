@@ -11,6 +11,7 @@ use App\Models\ClientAgreementLink;
 use App\Models\User;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
+use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Signing\SignSwitch;
@@ -56,7 +57,7 @@ final class AgreementNotices
     public function broken(array $pages): void
     {
         foreach ($pages as $page) {
-            ErrorAlerts::problem('page-not-whole:'.$page, 'A page after a call was changed past the app', ["Page {$page} is not the one that was saved. It may still be open and take answers."]);
+            ErrorAlerts::problem('page-not-whole:'.$page, 'A page after a call was changed past the app', ["Page {$page} is not the one that was saved. It may still be open and take answers."], AlarmKind::PageChanged);
             foreach (User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get() as $admin) {
                 $this->feed->once($admin, ActivityFeed::SERVER_PROBLEM, 'page-not-whole:'.$page, 'A page after a call was changed past the app',
                     "Page {$page} is not the one that was saved: a version or an answer was changed, added or taken out in the database. It may still be open and take answers. Look at who wrote to the database, then restore it from a backup.",

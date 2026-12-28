@@ -139,7 +139,8 @@ test.describe('sign-up', () => {
         const name = page.locator('input[id="form.name"]');
         await step(page, name, submit);
         await name.fill('زارا نئی');
-        await page.locator('input[type=checkbox]').last().check();
+        await page.locator('input[id="form.accept_terms"]').check();
+        await page.locator('input[id="form.adult"]').check();
         await step(page, page.locator('.fi-main').first(), submit);
         await expect(page).toHaveURL(/\/app\/get-the-apps/, { timeout: 30_000 });
         await expect(page.locator('html')).toHaveAttribute('lang', 'ur');
@@ -179,7 +180,8 @@ test.describe('sign-up tries', () => {
         await name.fill('Tariq Tries');
         await submit();
         await expect(error).toContainText('Terms');
-        await page.locator('input[type=checkbox]').last().check();
+        await page.locator('input[id="form.accept_terms"]').check();
+        await page.locator('input[id="form.adult"]').check();
         await submit();
         await expect(page).toHaveURL(/\/app\/get-the-apps/, { timeout: 15_000 });
     });

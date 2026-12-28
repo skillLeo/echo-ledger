@@ -15,7 +15,7 @@ fn the_example_of_the_page_gives_the_card_of_the_page() {
     let mut examples = PAGE.split("```json\n").skip(1).filter_map(|part| part.split("```").next()).map(|example| serde_json::from_str::<Value>(example).expect("the example is valid JSON"));
     let pack = examples.next().expect("a pack");
     let look = examples.find(|example| example.get("act").is_some()).expect("an answer of the first look");
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(pack["file_id"].as_str()), 0);
     give_pack(&mut checks, &pack);
     let (step, _) = checks.line(&line("them-5", 250_000, "So it’s four thousand for everything, the website and the app, right?"));

@@ -5,22 +5,26 @@
 //! letters, and which engine wrote the words live. No language model is asked: it would "improve" words that nobody said.
 
 use std::future::ready;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
-use madad_core::key_facts::{said_numbers, wrong_script};
+use madad_core::key_facts::{self, guess_lang, said_numbers, wrong_script};
+use madad_core::listen_again::or_a_quarter_more;
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::language::Language;
 use madad_engines::{Heard, registry};
-use madad_record::facts::{Ear2Words, with_ear2};
+use madad_record::facts::{Ear2Words, with_ear2, with_late_ear2};
 use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
-use madad_record::record::Side;
-use serde_json::Value;
+use madad_record::record::{Fact, Reading, Side, State};
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::again::Wrote;
+use super::again::{Wrote, a_quarter_more, place_in, stands_at};
+use super::pause::EDGE_MS;
 use super::row::{Question, Row};
 
 /// Builds the tables of words, numbers and names, for all three languages. Each is built when it is first needed, and that was
@@ -57,13 +61,14 @@ pub fn get_ready() {
 }
 
 /// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
-/// to say; dropping it stops them. `own`: what ear 1 wrote there, empty while nobody knows it yet.
+/// to say; dropping it stops them. `own`: what ear 1 wrote there, empty while nobody knows it yet. `no_more`: [`Row::hear_until`].
 pub fn heard(
     row: &Row,
     question: Question,
     clip_from_ms: u64,
     at_ms: (u64, u64),
     own: &str,
+    no_more: Arc<AtomicBool>,
 ) -> impl Stream<Item = (Instant, Heard)> + Send + use<> {
     let language = Language::new(&question.language, false).code;
     // One whose words all belong to the lines beside this one has not heard it either.
@@ -72,7 +77,7 @@ pub fn heard(
         let (text, _) = of_the_line(heard, clip_from_ms, at_ms, (&own, &language));
         is_heard(&text, &language)
     };
-    row.hear(question, is_answer)
+    row.hear_until(question, is_answer, no_more)
         .map(|heard| (Instant::now(), heard))
 }
 
@@ -161,6 +166,61 @@ fn answer(
     fields.remove("line_id");
     fields.remove("made_from");
     Some((settled, wrote))
+}
+
+/// Only the beginning of the line of `job` was heard by a second engine, up to `until_ms`, and nobody hears all of it: the numbers there that it
+/// heard in another way, each with both readings. Everything else stays as ear 1 wrote it and was heard by nobody else, so nothing is surer
+/// than before. `None`: it heard no other number.
+pub fn of_the_part(job: &SecondEar, heard: &Heard, clip_from_ms: u64, until_ms: u64, names: &NameList) -> Option<Value> {
+    let is_in = |word: &&HeardWord| word.end_ms.is_some_and(|end| end <= until_ms.saturating_add(EDGE_MS));
+    let words: Vec<HeardWord> = job.words.iter().take_while(is_in).cloned().collect();
+    // The last word of each ear may be cut in two, and the last number may go on: "four hundred", and then "and fifty".
+    let mut to = 0;
+    for word in &words {
+        to += job.heard[to..].find(word.text.trim())? + word.text.trim().len();
+    }
+    let last = words.last()?.text.trim().len();
+    let sure = job.heard[..to - last].trim_end().chars().count();
+    let is_sure = |fact: &&Fact| is_a_number(&fact.kind) && fact.in_heard.is_some_and(|[_, end]| end <= sure);
+    let facts: Vec<Fact> = job.facts.iter().filter(is_sure).cloned().collect();
+    let part = SecondEar { end_ms: until_ms, heard: job.heard[..to].to_owned(), words, facts, ..job.clone() };
+    let own = (part.heard.as_str(), job.lang.as_deref().unwrap_or_default());
+    let (text, words) = of_the_line(heard, clip_from_ms, (job.start_ms, until_ms), own);
+    let is_last = |reading: &Reading| text.trim_end_matches(|c: char| !c.is_alphanumeric()).ends_with(reading.text.trim());
+    let ear2 = Ear2Words { text: text.clone(), lang: None, words, ms: 0 };
+    let settled = with_late_ear2(&part, &ear2, names);
+    let differs = |own: &Fact| {
+        let found = settled.facts.iter().find(|fact| fact.id == own.id)?;
+        let is_heard = found.readings.len() > 1 && found.readings.iter().all(|reading| reading.value.as_ref().is_some_and(|value| !value.is_null()));
+        (is_heard && found.state == State::Checking && !found.readings[1..].iter().any(is_last)).then(|| found.readings.clone())
+    };
+    // "Subah" directly before the same number may be a "sawa".
+    let lang = job.lang.as_deref().unwrap_or_else(|| guess_lang(&job.heard));
+    let mornings = or_a_quarter_more(&text, lang);
+    let behind_a_morning = |own: &Fact| {
+        // The same number may stand there once more, without that word.
+        let place = place_in(own, &part.heard, &text, lang);
+        let is_same = |there: &key_facts::Fact| there.value.num().is_some() && there.value.num() == own.value.as_ref().and_then(Value::as_f64);
+        let is_it = |(there, _): &&(key_facts::Fact, f64)| is_same(there) && place.is_none_or(|at| stands_at(there, at));
+        let (there, more) = mornings.iter().find(is_it)?;
+        Some(vec![own.readings.first()?.clone(), a_quarter_more(own, there, *more, lang)])
+    };
+    let mut is_any = false;
+    let mut facts = job.facts.clone();
+    for fact in &mut facts {
+        fact.state = State::Held;
+        let own = part.facts.iter().find(|own| own.id == fact.id);
+        if let Some(readings) = own.and_then(|own| differs(own).or_else(|| behind_a_morning(own))) {
+            is_any = true;
+            (fact.state, fact.readings) = (State::Checking, readings);
+        }
+    }
+    let shown = json!({"text": job.heard, "from": "ear1"});
+    is_any.then(|| json!({"shown": shown, "ears": 1, "facts": facts}))
+}
+
+fn is_a_number(kind: &str) -> bool {
+    matches!(kind, "amount" | "number" | "percent" | "duration" | "measure" | "time" | "date" | "code")
 }
 
 /// The words that belong to the line. The clip has up to 300 ms of what stands beside it: without this, the last price of the
@@ -609,6 +669,7 @@ mod tests {
             20_100,
             (job.start_ms, job.end_ms),
             &job.heard,
+            Arc::default(),
         );
         compared(heard, job, 20_100, NameList::new(&[]))
             .collect()

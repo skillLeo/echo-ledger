@@ -3,6 +3,7 @@
 
 pub mod cleanup;
 pub mod rules;
+pub mod waiting;
 
 use std::future::Future;
 use std::sync::Mutex;
@@ -170,7 +171,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     // A press while a start is still opening, or while one runs, does nothing. Held until this start is done; a cancel
     // from the box's × or Esc after this point stops it.
-    let Some(begun) = state.dictation_cancels.begin(|| is_active(app)) else {
+    let Some(begun) = state.dictation_cancels.begin(|| is_active(app) || state.dictation_live.words_to_come()) else {
         return Ok(());
     };
     // Dictating without the microphone would silently type nothing (Phase 1B). The box says so where the person is
@@ -196,7 +197,9 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
         &begun,
         &state.dictation,
         state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language),
-        || state.dictation_live.stop(),
+        || {
+            state.dictation_live.cancel();
+        },
         |senders| senders.into_iter().next().map(|(_, sink)| crate::audio::mic_only::open(sink, Some(level.clone()))).transpose(),
         |mic| mic.stop(),
     )
@@ -264,11 +267,11 @@ pub fn cancel(app: &AppHandle) {
     if let Some(mic) = mic {
         mic.stop();
     }
-    state.dictation_live.stop();
+    let words_to_come = state.dictation_live.cancel();
     state.dictation_text.lock().unwrap_or_else(|p| p.into_inner()).clear();
     state.dictation_stop_requested.store(false, Ordering::SeqCst);
     set_overlay_visible(app, DICTATION, false);
-    if was_active {
+    if was_active || words_to_come {
         emit_state(app, false);
     }
 }
@@ -281,19 +284,34 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     if let Some(mic) = mic {
         mic.stop();
     }
-    state.dictation_live.stop();
+    let finished = std::time::Instant::now();
+    let ends = state.dictation_live.finish();
     tokio::time::sleep(Duration::from_millis(900)).await; // let the provider flush the last turn
+    // It had to wait for an engine with room: its words are still on their way, and the box says so.
+    let heard = !state.dictation_text.lock().unwrap().is_empty();
+    let held_its_place = ends.held_its_place();
+    let says_why = state.dictation_live.late_words(ends, heard).await;
+    if held_its_place && state.dictation_cancels.since(seen) {
+        return Ok(String::new()); // its × or Esc meanwhile: the box is gone, and may be another dictation's by now
+    }
+    let typed_there = waiting::typed_there(finished.elapsed());
     let turns = state.dictation_text.lock().unwrap().clone();
     let settings = state.settings();
     let text = to_insert(&state.dictation_cancels, seen, &turns, &settings);
-    set_overlay_visible(app, DICTATION, false);
+    if (typed_there && !text.is_empty()) || (!says_why && text.is_empty()) {
+        set_overlay_visible(app, DICTATION, false);
+    } else if !text.is_empty() {
+        let line = crate::stt::one_stream::DICTATION_COPIED.to_string();
+        app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
+    }
+    // A box that still stands says why nothing was typed, and goes by itself (DictationApp).
     emit_state(app, false);
     if text.is_empty() {
         return Ok(text);
     }
     remember(app, &text);
 
-    let copy_only = settings.dictation_output == "clipboard";
+    let copy_only = settings.dictation_output == "clipboard" || !typed_there;
     let typed = if copy_only { false } else { type_text(&text).is_ok() };
     if !typed {
         // UIPI (elevated targets) or "clipboard" mode: copy, then paste unless copy-only was chosen. A paste puts

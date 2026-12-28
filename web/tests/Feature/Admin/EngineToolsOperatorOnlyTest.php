@@ -34,6 +34,7 @@ beforeEach(function () {
     foreach (['assemblyai', 'elevenlabs', 'soniox'] as $provider) {
         app(CredentialVault::class)->put($provider, 'api_key', $provider.'_key_1234567890');
     }
+    elevenLabsHearsCustomers();
 });
 
 afterEach(fn () => Fx::cleanupDisks());

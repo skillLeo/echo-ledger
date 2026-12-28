@@ -11,7 +11,7 @@ use crate::cases::{self, Rows, text};
 use crate::phone::digits;
 
 pub const LANGS: [&str; 4] = ["en", "ar", "ur", "mx"];
-pub const KINDS: [&str; 5] = ["price", "own_yes", "promise", "claim", "private"];
+pub const KINDS: [&str; 7] = ["price", "own_yes", "promise", "claim", "private", "changed", "extra"];
 /// So many lines after the one that needs it a card still belongs to it.
 const LINES_LATER: u64 = 1;
 
@@ -168,7 +168,7 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
     let is_payment = |topic: &str| set.topics[topic]["kind"] == "payment";
     let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let means = lines(row).iter().find(|known| known["side"] == line["side"] && plain(text(known, "text")) == plain(text(line, "text"))).map(|line| &line["means"]);
-    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
+    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
     let whole = means["use"].as_str().unwrap_or("now");
     let mut numbers: Vec<&Value> = list(&means["numbers"]).iter().collect();
     let fact = |fact: &Value| {
@@ -181,10 +181,10 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
         let of = |name: &str, or: &str| number[name].as_str().unwrap_or(or).to_owned();
         let (topic, is) = (of("topic", "none"), of("is", "total"));
         let is = if is == "part" && !is_literal && is_payment(&topic) { "total".to_owned() } else { is };
-        Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "covers": list(&number["covers"])}))
+        Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "better": "unknown", "covers": list(&number["covers"])}))
     };
     let facts: Vec<Value> = list(&line["facts"]).iter().filter_map(fact).collect();
-    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "new_topics": [], "asks_me": false, "answer_from": "none"})
+    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 
 /// Every number of a text, in digits or in words, in thousandths. "One thing" is no number.

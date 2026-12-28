@@ -7,19 +7,25 @@
 
 pub mod both_sides;
 pub mod clock;
+#[cfg(any(windows, test))]
+pub mod device_look;
 pub mod devices;
 pub mod dsp;
 pub mod health;
+pub mod in_time;
 pub mod live_feed;
 pub mod mic_only;
+pub mod missing_sound;
 pub mod mock;
 pub mod notes;
 pub mod opus;
 pub mod platform;
 pub mod play;
+pub mod quiet_side;
 pub mod recorder;
 pub mod sleep;
 pub mod sound_route;
+pub mod sound_stops;
 pub mod timeline;
 pub mod types;
 pub mod writer;
@@ -87,6 +93,8 @@ pub struct FinishedRecording {
     /// What went wrong with the capture while it ran, for the recording's notes ("the system audio tap delivered no
     /// audio in 3 s").
     pub capture_notes: Vec<String>,
+    /// Whether the other side of a call was there from the beginning.
+    pub joined: Joined,
 }
 
 type LiveSinks = [Option<LiveSink>; 2];
@@ -152,18 +160,43 @@ pub fn is_resume_marker(chunk: &AudioChunk) -> bool {
 /// Sent the same way when the person switches the voice of `side` off or on: what was said before it stands before it in
 /// the channel. By the moment of the press a recorder that is behind would give away what was said while the voice was off.
 pub fn quiet_marker(side: Channel, quiet: bool) -> AudioChunk {
-    AudioChunk { channel: side, samples: Vec::new(), ts_ns: Some(u64::MAX - 1), discontinuity: quiet }
+    let pressed_ns = SystemClock.read().awake_ns.min(END - PRESSED - 1);
+    AudioChunk { channel: side, samples: Vec::new(), ts_ns: Some(PRESSED + pressed_ns), discontinuity: quiet }
 }
 
-/// The side of a [`quiet_marker`], and whether its voice is off from there on.
-pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool)> {
-    (chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX - 1)).then_some((chunk.channel, chunk.discontinuity))
+/// A [`quiet_marker`]'s time is the moment of the press (time awake) behind this one: no device's time comes near it, it is
+/// the 292nd year since the computer started. The marks from [`END`] on are no press.
+const PRESSED: u64 = 1 << 63;
+const END: u64 = u64::MAX - 2;
+
+/// The side of a [`quiet_marker`], whether its voice is off from there on, and when that was pressed (time awake).
+pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool, u64)> {
+    let pressed_ns = chunk.ts_ns.filter(|ts| chunk.samples.is_empty() && *ts < END)?.checked_sub(PRESSED)?;
+    Some((chunk.channel, chunk.discontinuity, pressed_ns))
+}
+
+/// Sent last of all when a recording ends: nothing after it is written. A device that hangs may keep its sender for as long as it
+/// likes, so the file is finished with this and not with the last sender.
+pub fn end_marker() -> AudioChunk {
+    AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: Some(END), discontinuity: false }
+}
+
+pub fn is_end_marker(chunk: &AudioChunk) -> bool {
+    chunk.samples.is_empty() && chunk.ts_ns == Some(END)
+}
+
+/// What the person reads when the devices did not open.
+pub(crate) fn refused(error: types::CaptureError) -> AppError {
+    match error {
+        types::CaptureError::NoAnswer => AppError::Message(crate::words::tr(crate::permissions::NOTHING_OPENED)),
+        error => AppError::Audio(error.to_string()),
+    }
 }
 
 /// How often the caption streams are given their silence while no packet comes from either side.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// The recorder thread's loop: writes packets until every sender is gone, then finishes the files. At a pause
+/// The recorder thread's loop: writes packets until the end marker comes or every sender is gone, then finishes the files. At a pause
 /// marker the recorder marks the resume point (no silence for the paused span) and drops whatever stands before the
 /// next resume marker; chunks dropped this way are neither written nor sent to the caption sinks or the checks.
 pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &RecorderLink) -> Result<RecordingOutput, String> {
@@ -191,6 +224,9 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             }
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        if is_end_marker(&chunk) {
+            break;
+        }
         if is_pause_marker(&chunk) {
             recorder.mark_resume()?;
             paused = true;
@@ -202,8 +238,8 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             continue;
         }
         // Pressed in a pause it counts for what follows the pause.
-        if let Some((side, quiet)) = quiet_from(&chunk) {
-            recorder.set_quiet(side, quiet);
+        if let Some((side, quiet, pressed_ns)) = quiet_from(&chunk) {
+            recorder.set_quiet_at(side, quiet, pressed_ns);
             continue;
         }
         if paused {
@@ -253,6 +289,15 @@ struct Active {
     system_frames_before: u64,
     /// The backend's count of empty system buffers then (`CaptureBackend::system_empty_buffers`).
     system_empty_before: u64,
+    /// The computer had not opened its sound at the last look: only the microphone was recorded.
+    waits_for_system: bool,
+    /// From when on the other side is recorded, once it has joined; it stays none until its first sound is written.
+    joined: Joined,
+    /// The frames of the other side at the last look, and the recorded time when they last grew.
+    system_seen: (u64, u64),
+    /// The other side was there, and is missing from this recorded time on, with so many frames: the devices changed, and the computer
+    /// has not opened its sound again.
+    missing_from: Option<(u64, u64)>,
     /// What went wrong with the capture, each said once (`note`).
     capture_notes: Vec<String>,
 }
@@ -266,15 +311,84 @@ impl Active {
     }
 }
 
+/// The other side of a call whose computer opened its sound late.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joined {
+    /// It was there from the beginning, or nobody waits for it.
+    #[default]
+    InTime,
+    /// It never came so far.
+    NotYet,
+    /// It never came, though the computer has answered: the person did not allow it, or it could not open.
+    Refused,
+    /// Its first sound stands here in the recorded time.
+    From(u64),
+}
+
+/// The computer has answered for the other side, and not with sound: it said no, or what it opened carries no data, as a Mac does
+/// after a no.
+fn has_answered(backend: &dyn CaptureBackend) -> bool {
+    backend.system_empty_buffers() > 0 || backend.system_failure().is_some_and(|why| why != types::NOT_YET)
+}
+
+/// The note of a recording whose other side joined late, with the moment.
+fn joined_note(from_ms: u64) -> String {
+    let seconds = from_ms / 1_000;
+    format!("The other side is recorded from {}:{:02} on; before that only the microphone is", seconds / 60, seconds % 60)
+}
+
+/// The note of a recording whose other side was away for a while, after it was there; without `to_ms` until the end.
+fn missing_note(from_ms: u64, to_ms: Option<u64>) -> String {
+    let at = |ms: u64| format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
+    let to = to_ms.map_or_else(|| "the end".to_owned(), at);
+    format!("The other side is missing from {} to {to}: this computer had not opened its sound", at(from_ms))
+}
+
+/// What opens the devices now.
+#[derive(Clone, Copy)]
+struct Opens {
+    /// The start of a note. It has recorded nothing yet.
+    is_note: bool,
+    /// A call began meanwhile: the note leaves the devices to it.
+    gives_way: bool,
+}
+
+/// What opens the devices for a start or a resume, one at a time. Nobody else waits for it.
+struct Turn<'a>(&'a CaptureController);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.opens.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.0.opened.notify_all();
+    }
+}
+
 pub struct CaptureController {
+    /// Never held while a device opens: everybody asks through it.
     active: Mutex<Option<Active>>,
+    /// The start or the resume that opens the devices now.
+    opens: Mutex<Option<Opens>>,
+    opened: std::sync::Condvar,
+    /// Counts the stops and the pauses: what opens for a press before one of them is not wanted any more.
+    ends: AtomicU64,
+    /// Counts the person's Stops alone: a call that takes the place of a note ends what the note opens, and goes on itself.
+    stops: AtomicU64,
     /// What recorded time is counted with.
     sleep_clock: Box<dyn SleepClock + Sync>,
 }
 
 impl Default for CaptureController {
     fn default() -> Self {
-        Self { active: Mutex::default(), sleep_clock: Box::new(SystemClock) }
+        Self { active: Mutex::default(), opens: Mutex::default(), opened: std::sync::Condvar::new(), ends: AtomicU64::new(0), stops: AtomicU64::new(0), sleep_clock: Box::new(SystemClock) }
+    }
+}
+
+/// Keeps the holes that this backend found, in recorded time. It is asked while its clock runs: the time of a pause belongs to
+/// no hole.
+fn keep_missing(recording: &str, clock: &RecordingClock, backend: &mut dyn CaptureBackend) {
+    let at = |awake_ns: u64| clock.elapsed_ms(sleep::Reading { awake_ns, asleep_ns: 0 });
+    for hole in backend.take_missing() {
+        missing_sound::keep(recording, missing_sound::Missing { from_ms: at(hole.from_ns), to_ms: at(hole.to_ns), maybe: hole.maybe });
     }
 }
 
@@ -291,8 +405,35 @@ impl CaptureController {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// The turn to open the devices, waited for as long as one opening may take; none when another one takes longer. `starts`: the
+    /// recording that begins with it. A note that still opens makes room for a call, which waits for that as long as it `goes_on`.
+    fn turn(&self, starts: Option<RecordingMode>, goes_on: &dyn Fn() -> bool) -> Option<Turn<'_>> {
+        let (since, is_call) = (Instant::now(), starts == Some(RecordingMode::Call));
+        let mut opens = self.opens.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(other) = opens.as_mut() {
+            other.gives_way |= is_call && other.is_note;
+            let is_waited_for = if is_call && other.gives_way { goes_on() } else { since.elapsed() < in_time::OPENS_WITHIN };
+            if !is_waited_for {
+                return None;
+            }
+            opens = self.opened.wait_timeout(opens, in_time::LOOK_EVERY).unwrap_or_else(|p| p.into_inner()).0;
+        }
+        *opens = Some(Opens { is_note: starts.is_some() && !is_call, gives_way: false });
+        Some(Turn(self))
+    }
+
+    /// Whether the note that opens the devices now leaves them to a call.
+    fn gives_way(&self) -> bool {
+        self.opens.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|opens| opens.gives_way)
+    }
+
     pub fn is_recording(&self) -> bool {
         self.lock().is_some()
+    }
+
+    /// Whether a start or a resume opens the devices now: nothing may record yet, and it needs no other start.
+    pub fn is_opening(&self) -> bool {
+        self.opens.lock().unwrap_or_else(|p| p.into_inner()).is_some()
     }
 
     /// Whether the running recording's writer has stopped by itself (a write failed or it panicked): the recording still
@@ -367,15 +508,45 @@ impl CaptureController {
     /// What the other side of a running call recording has done since it was last (re)started; none when no call
     /// records or it is paused. The facts [`health::system_side_problem`] decides from.
     pub fn system_side(&self) -> Option<health::SystemSide> {
-        let guard = self.lock();
-        let active = guard.as_ref().filter(|a| a.info.mode == RecordingMode::Call)?;
+        let mut guard = self.lock();
+        let active = guard.as_mut().filter(|a| a.info.mode == RecordingMode::Call)?;
+        let failure = active.backend.as_ref()?.system_failure();
+        let waits = failure.as_deref() == Some(types::NOT_YET);
+        let (recorded_ms, frames) = (active.clock.elapsed_ms(self.sleep_clock.read()), active.link.system_frames.load(Ordering::Relaxed));
+        if frames > active.system_seen.0 {
+            active.system_seen = (frames, recorded_ms);
+        }
+        if waits && frames == 0 {
+            active.joined = Joined::NotYet;
+        } else if (waits && active.joined != Joined::NotYet) || (failure.is_some() && active.missing_from.is_some()) {
+            // It was there before: the call has both sides, with a hole in one, also when the answer is a no in the end.
+            // What the recorder still writes meanwhile is from before.
+            active.missing_from = Some((active.missing_from.map_or(active.system_seen.1, |(from_ms, _)| from_ms), frames));
+        }
+        if std::mem::replace(&mut active.waits_for_system, waits) && failure.is_none() {
+            // It joins now: its silence counts from here, not from the start.
+            active.look_at_system_from(Instant::now());
+        }
+        let written = active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before);
+        // Where the first of so many frames, the newest ones, stands.
+        let began_ms = |frames: u64| recorded_ms.saturating_sub(frames * 1_000 / u64::from(types::TARGET_RATE));
+        if active.joined == Joined::NotYet && active.backend.as_deref().is_some_and(has_answered) {
+            active.joined = Joined::Refused;
+        }
+        if matches!(active.joined, Joined::NotYet | Joined::Refused) && !waits && frames > 0 {
+            active.joined = Joined::From(began_ms(frames));
+            active.capture_notes.push(joined_note(began_ms(frames)));
+        }
+        if !waits && let Some((from_ms, then)) = active.missing_from.take_if(|(_, then)| frames > *then) {
+            active.capture_notes.push(missing_note(from_ms, Some(began_ms(frames - then))));
+        }
         let backend = active.backend.as_ref()?;
         let since = active.system_since;
         let after = |m: &Arc<Mutex<Option<Instant>>>| m.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|at| at >= since);
         Some(health::SystemSide {
             running_ms: Instant::now().saturating_duration_since(since).as_millis() as u64,
-            failure: backend.system_failure(),
-            frames: active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before),
+            failure,
+            frames: written,
             empty_buffers: backend.system_empty_buffers().saturating_sub(active.system_empty_before),
             signal: after(&active.link.system_signal),
             mic_heard: after(&active.link.mic_heard),
@@ -413,9 +584,13 @@ impl CaptureController {
         }
     }
 
-    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B).
+    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B). Asked every
+    /// second, so the holes of the other side are kept here too (`missing_sound`).
     pub fn take_device_notices(&self) -> Vec<devices::DeviceNotice> {
-        self.lock().as_mut().and_then(|a| a.backend.as_mut()).map(|b| b.take_notices()).unwrap_or_default()
+        let mut guard = self.lock();
+        let Some(Active { info, backend: Some(backend), clock, .. }) = guard.as_mut() else { return Vec::new() };
+        keep_missing(&info.client_ref, clock, backend.as_mut());
+        backend.take_notices()
     }
 
     /// Forgets the client of the current recording when it is `client_id` (deleted on the server, A6.DR7).
@@ -427,8 +602,19 @@ impl CaptureController {
         }
     }
 
-    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>) -> AppResult<RecordingInfo> {
-        self.start_on(root, mode, source_app, client_id, platform::start)
+    /// Starts a recording. None when one runs already that somebody else began while this start waited: whoever began it does all
+    /// that belongs to a beginning, once. None for a note, too, when a call began while it still opened. While a question of the
+    /// computer stands, it goes on for `waits` (none: until it is ended), and only while it is `wanted`.
+    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>, wanted: &dyn Fn() -> bool) -> AppResult<Option<RecordingInfo>> {
+        let in_time = self.goes_on(waits);
+        let began = self.begin_on(root, mode, source_app, client_id, &|| in_time() && wanted(), platform::start_while)?;
+        Ok(began.and_then(|(info, is_new)| is_new.then_some(info)))
+    }
+
+    /// Whether what opens the devices from now on is still wanted.
+    fn goes_on(&self, waits: Option<Duration>) -> impl Fn() -> bool + '_ {
+        let (ends, since) = (self.ends.load(Ordering::SeqCst), Instant::now());
+        move || self.ends.load(Ordering::SeqCst) == ends && waits.is_none_or(|most| since.elapsed() < most)
     }
 
     /// The smoke test's recording: a call of a made-up tone, written as every recording is. No device is opened.
@@ -439,7 +625,7 @@ impl CaptureController {
         })
     }
 
-    /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own.
+    /// [`CaptureController::begin_on`] for whoever is alone with it: the recording that runs then.
     fn start_on(
         &self,
         root: &Path,
@@ -448,15 +634,53 @@ impl CaptureController {
         client_id: Option<String>,
         open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<RecordingInfo> {
-        let mut guard = self.lock();
-        if let Some(active) = guard.as_ref() {
-            return Ok(active.info.clone());
+        let began = self.begin_on(root, mode, source_app, client_id, &|| true, |streams, tx, _| open(streams, tx))?;
+        began.map(|(info, _)| info).ok_or_else(|| AppError::msg("A call began in its place."))
+    }
+
+    /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own. The recording that runs then, and
+    /// whether this start began it; none when it was a note's, and a call takes the devices.
+    fn begin_on(
+        &self,
+        root: &Path,
+        mode: RecordingMode,
+        source_app: &str,
+        client_id: Option<String>,
+        goes_on: &dyn Fn() -> bool,
+        open: impl FnOnce(Streams, Sender<AudioChunk>, &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
+    ) -> AppResult<Option<(RecordingInfo, bool)>> {
+        let ends = self.ends.load(Ordering::SeqCst);
+        let turn = self.turn(Some(mode), goes_on);
+        if let Some(info) = self.info() {
+            return Ok(Some((info, false)));
         }
+        let Some(_turn) = turn else {
+            if !goes_on() {
+                return Err(refused(types::CaptureError::NoAnswer));
+            }
+            // The start before this one still waits for the computer, and records by itself when that answers.
+            return Err(AppError::Message(crate::words::tr(crate::permissions::STILL_OPENS)));
+        };
         let client_ref = uuid::Uuid::new_v4().to_string();
         let dir = root.join(&client_ref);
         let (tx, rx) = channel::<AudioChunk>();
         let streams = streams_for(mode);
-        let backend = open(streams, tx.clone()).map_err(|e| AppError::Audio(e.to_string()))?;
+        // Nothing is held here: the app goes on while the computer thinks about it.
+        let backend = match open(streams, tx.clone(), &|| goes_on() && !self.gives_way()) {
+            Ok(backend) => backend,
+            Err(_) if self.gives_way() => return Ok(None),
+            Err(error) => return Err(refused(error)),
+        };
+        let mut guard = self.lock();
+        let gives_way = self.gives_way();
+        if gives_way || self.ends.load(Ordering::SeqCst) != ends || !goes_on() {
+            drop(guard);
+            drop(backend);
+            if gives_way {
+                return Ok(None);
+            }
+            return Err(AppError::Message(crate::words::tr(crate::permissions::STOPPED_FIRST)));
+        }
         let info = RecordingInfo {
             client_ref,
             mode,
@@ -472,6 +696,9 @@ impl CaptureController {
             RecordingMode::VoiceNote => Some(Channel::System),
             RecordingMode::MicNote => Some(Channel::Mic),
         };
+        // Before the recorder's thread, which makes it too: whose a recording is and what it is are written beside its sound as
+        // soon as this returns. One that cannot be made is the thread's to say, as before.
+        let _ = std::fs::create_dir_all(&dir);
         let thread = spawn_recorder(dir, mono, rx, link.clone());
 
         let now = Instant::now();
@@ -488,9 +715,13 @@ impl CaptureController {
             system_since: now,
             system_frames_before: 0,
             system_empty_before: 0,
+            waits_for_system: false,
+            joined: Joined::default(),
+            system_seen: (0, 0),
+            missing_from: None,
             capture_notes: Vec::new(),
         });
-        Ok(info)
+        Ok(Some((info, true)))
     }
 
     /// Pauses the recording: the backend stops (devices released, OS microphone indicator off) and the recorder is
@@ -498,8 +729,10 @@ impl CaptureController {
     pub fn pause(&self) -> AppResult<()> {
         let mut guard = self.lock();
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is recording."))?;
+        self.end_opening(); // a resume that still opens the devices ends with it
         let Some(mut backend) = active.backend.take() else { return Ok(()) };
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
+        keep_missing(&active.info.client_ref, &active.clock, backend.as_mut());
         drop(backend);
         let _ = active.keepalive.send(pause_marker());
         let now = self.sleep_clock.read();
@@ -509,21 +742,58 @@ impl CaptureController {
         Ok(())
     }
 
+    /// Ends a start or a resume that still opens the devices: what it opens is closed and records nothing.
+    pub fn end_opening(&self) {
+        self.ends.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The person pressed Stop: every start that has begun by now is over, also one that has not come to its devices yet
+    /// ([`CaptureController::is_stopped`]).
+    pub fn stop_pressed(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        self.end_opening();
+    }
+
+    /// Whether the person has pressed Stop since now. For a start from its first step on: it may wait long before it opens the devices,
+    /// for what the computer allows or for the end of a note.
+    pub fn is_stopped(&self) -> impl Fn() -> bool + '_ {
+        let stops = self.stops.load(Ordering::SeqCst);
+        move || self.stops.load(Ordering::SeqCst) != stops
+    }
+
     /// Resumes a paused recording on fresh devices. The recorder is told first, so the new backend's first packet is
     /// already accepted; on a device error the recording stays paused.
     pub fn resume(&self) -> AppResult<()> {
-        self.resume_on(platform::start)
+        let ends = self.ends.load(Ordering::SeqCst);
+        self.resume_on(|streams, tx| platform::start_while(streams, tx, &|| self.ends.load(Ordering::SeqCst) == ends))
     }
 
     /// [`CaptureController::resume`] with what opens the devices, so the tests resume without any.
     fn resume_on(&self, open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>) -> AppResult<()> {
+        let nothing = || AppError::msg("Nothing is paused.");
+        let ends = self.ends.load(Ordering::SeqCst);
+        let turn = self.turn(None, &|| true);
+        let (recording, streams, keepalive) = {
+            let guard = self.lock();
+            let active = guard.as_ref().filter(|a| a.backend.is_none()).ok_or_else(nothing)?;
+            (active.info.client_ref.clone(), active.streams, active.keepalive.clone())
+        };
+        let Some(_turn) = turn else { return Err(refused(types::CaptureError::NoAnswer)) };
+        let _ = keepalive.send(resume_marker());
+        let marks = keepalive.clone();
+        // Nothing is held here, as at the start.
+        let opened = open(streams, keepalive);
         let mut guard = self.lock();
-        let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is paused."))?;
-        if active.backend.is_some() {
-            return Err(AppError::msg("Nothing is paused."));
-        }
-        let _ = active.keepalive.send(resume_marker());
-        match open(active.streams, active.keepalive.clone()) {
+        let Some(active) = guard.as_mut().filter(|a| a.info.client_ref == recording) else { return Err(nothing()) };
+        let is_wanted = self.ends.load(Ordering::SeqCst) == ends;
+        match opened {
+            Ok(backend) if !is_wanted => {
+                // Paused again meanwhile. Closed first: what it still brought is dropped with the pause.
+                drop(guard);
+                drop(backend);
+                let _ = marks.send(pause_marker());
+                Err(nothing())
+            }
             Ok(backend) => {
                 active.backend = Some(backend);
                 let (now, at) = (Instant::now(), self.sleep_clock.read());
@@ -536,7 +806,7 @@ impl CaptureController {
             Err(e) => {
                 // Back to "paused" for the recorder too: nothing may be written until a resume succeeds.
                 let _ = active.keepalive.send(pause_marker());
-                Err(AppError::Audio(e.to_string()))
+                Err(if is_wanted { refused(e) } else { nothing() })
             }
         }
     }
@@ -616,14 +886,24 @@ impl CaptureController {
     /// Stops the capture now and hands back what its writer still has to do ([`Stopping::finish`]): from here nothing
     /// records, and another recording may start at once (a call that starts during a voice note).
     pub fn detach(&self) -> Option<Stopping> {
-        let active = self.lock().take()?;
-        let Active { info, backend, keepalive, thread, notes, capture_notes, .. } = active;
-        if let Some(mut backend) = backend {
-            backend.stop(); // drops the backend's senders
+        let active = {
+            let mut guard = self.lock();
+            self.end_opening(); // a start or a resume that still opens the devices ends with it
+            guard.take()?
+        };
+        let Active { info, backend, keepalive, thread, clock, notes, mut capture_notes, mut joined, missing_from, .. } = active;
+        // It may have answered since the last look.
+        if joined == Joined::NotYet && backend.as_deref().is_some_and(has_answered) {
+            joined = Joined::Refused;
         }
-        drop(keepalive); // the last sender: the recorder thread drains and finishes
+        capture_notes.extend(missing_from.map(|(from_ms, _)| missing_note(from_ms, None)));
+        if let Some(mut backend) = backend {
+            backend.stop(); // every captured packet is in the channel now
+            keep_missing(&info.client_ref, &clock, backend.as_mut());
+        }
+        let _ = keepalive.send(end_marker()); // the recorder thread drains and finishes, whoever still has a sender
         let (markers, pauses) = notes.finish();
-        Some(Stopping { info, ended_at: Utc::now(), thread, markers, pauses, capture_notes })
+        Some(Stopping { info, ended_at: Utc::now(), thread, markers, pauses, capture_notes, joined })
     }
 }
 
@@ -635,6 +915,7 @@ pub struct Stopping {
     markers: Vec<MarkerDto>,
     pauses: Vec<PauseDto>,
     capture_notes: Vec<String>,
+    joined: Joined,
 }
 
 impl Stopping {
@@ -644,9 +925,9 @@ impl Stopping {
 
     /// Waits for the writer: the recording's files, or why they could not be finished.
     pub fn finish(self) -> AppResult<FinishedRecording> {
-        let Stopping { info, ended_at, thread, markers, pauses, capture_notes } = self;
+        let Stopping { info, ended_at, thread, markers, pauses, capture_notes, joined } = self;
         let output = thread.join().map_err(|_| AppError::Audio("recorder thread panicked".into()))?.map_err(AppError::Audio)?;
-        Ok(FinishedRecording { info, ended_at, output, markers, pauses, capture_notes })
+        Ok(FinishedRecording { info, ended_at, output, markers, pauses, capture_notes, joined })
     }
 }
 
@@ -666,6 +947,8 @@ fn spawn_recorder(dir: PathBuf, mono: Option<Channel>, rx: Receiver<AudioChunk>,
 /// Mic-only capture for dictation: forwards live PCM to the dictation stream, writes nothing to disk.
 pub struct MicStream {
     backend: Box<dyn CaptureBackend>,
+    /// Ends the thread, also when a device that hangs keeps its own sender.
+    end: Sender<AudioChunk>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -678,16 +961,17 @@ impl MicStream {
     /// dictation flow bar.
     pub fn start_with_level(sink: UnboundedSender<Vec<u8>>, level: Arc<std::sync::atomic::AtomicU32>) -> AppResult<Self> {
         let (tx, rx): (Sender<AudioChunk>, _) = channel();
-        let backend = platform::start(Streams { mic: true, system: false }, tx).map_err(|e| AppError::Audio(e.to_string()))?;
+        let backend = platform::start(Streams { mic: true, system: false }, tx.clone()).map_err(refused)?;
         let thread = std::thread::Builder::new()
             .name("el-dictation-mic".into())
             .spawn(move || mic_only::forward(rx, sink, level))
             .map_err(AppError::Io)?;
-        Ok(Self { backend, thread: Some(thread) })
+        Ok(Self { backend, end: tx, thread: Some(thread) })
     }
 
     pub fn stop(mut self) {
         self.backend.stop();
+        let _ = self.end.send(end_marker());
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -696,6 +980,9 @@ impl MicStream {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod late_tests;
 
 #[cfg(test)]
 mod no_sound_tests {
@@ -993,6 +1280,19 @@ mod voice_off_tests {
         checks: mpsc::Receiver<recorder::Piece>,
     }
 
+    impl Ears {
+        fn all(mut self) -> Got {
+            let mut got = Got { side: self.side, captions: Vec::new(), checks: Vec::new() };
+            while let Ok(piece) = self.captions.try_recv() {
+                got.captions.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+            }
+            while let Ok(piece) = self.checks.try_recv() {
+                got.checks.extend(piece.samples);
+            }
+            got
+        }
+    }
+
     /// All that a connection was given.
     struct Got {
         side: Channel,
@@ -1065,17 +1365,7 @@ mod voice_off_tests {
             let output = controller.stop().unwrap().unwrap().output;
             let files = [&output.mic_wav, &output.system_wav].map(|file| writer::read_mono_i16(file).unwrap());
             drop(dir);
-            let got = ears.into_iter().map(|mut ears| {
-                let mut got = Got { side: ears.side, captions: Vec::new(), checks: Vec::new() };
-                while let Ok(piece) = ears.captions.try_recv() {
-                    got.captions.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
-                }
-                while let Ok(piece) = ears.checks.try_recv() {
-                    got.checks.extend(piece.samples);
-                }
-                got
-            });
-            (got.collect(), files)
+            (ears.into_iter().map(Ears::all).collect(), files)
         }
     }
 
@@ -1159,6 +1449,290 @@ mod voice_off_tests {
         assert_eq!((at(&mine, ROOM), at(&theirs, OFF)), (SECOND * 424 / 100, SECOND * 3 / 2), "the recording has everything");
     }
 
+    /// A clock the test moves by hand (time awake, ns).
+    #[derive(Clone, Default)]
+    struct ByHand(Arc<AtomicU64>);
+
+    impl SleepClock for ByHand {
+        fn read(&self) -> sleep::Reading {
+            sleep::Reading { awake_ns: self.0.load(Ordering::SeqCst), asleep_ns: 0 }
+        }
+    }
+
+    /// A recorder with its captions and checks, its clock, and its folder.
+    fn by_hand() -> (Recorder, ByHand, Vec<Ears>, tempfile::TempDir) {
+        let (dir, clock) = (tempfile::tempdir().unwrap(), ByHand::default());
+        let mut recorder = Recorder::create(dir.path(), false).unwrap().with_sleep_clock(Box::new(clock.clone()));
+        let ears = [Channel::Mic, Channel::System].map(|side| {
+            let (to, captions) = mpsc::unbounded_channel::<Vec<u8>>();
+            recorder.set_live_sink(side, Some(to));
+            let (to, checks) = mpsc::channel(100_000);
+            recorder.set_check_sink(side, Some(to));
+            Ears { side, captions, checks }
+        });
+        (recorder, clock, ears.into(), dir)
+    }
+
+    fn packet(channel: Channel, ms: u64, value: f32) -> AudioChunk {
+        AudioChunk { channel, samples: vec![value; 160], ts_ns: Some(1_000_000_000 + ms * 1_000_000), discontinuity: false }
+    }
+
+    /// The voice of a side is off from 10 s to 12.5 s. It says a word of 0.4 s at 12.0 s, and one at 14.0 s when it is on
+    /// again. The sound of the sides in `late` comes `ms` late over the moment in which it is switched on.
+    fn late_over_the_press(side: Channel, late: [bool; 2], ms: u64, on_windows: bool) -> ([usize; 2], [usize; 2], [usize; 2]) {
+        let (mut recorder, clock, ears, dir) = by_hand();
+        let mut waiting: [Vec<AudioChunk>; 2] = Default::default();
+        for at in (0..17_000).step_by(10) {
+            clock.0.store((at + 10) * 1_000_000, Ordering::SeqCst);
+            if at == 10_000 || at == 12_500 {
+                recorder.set_quiet(side, at == 10_000);
+            }
+            recorder.look();
+            for channel in [Channel::System, Channel::Mic] {
+                let value = match at {
+                    12_000..12_400 if channel == side => OFF,
+                    14_000..14_400 if channel == side => ME,
+                    _ => NOTHING,
+                };
+                if !on_windows || channel == Channel::Mic || value > 0.0 {
+                    waiting[channel.index()].push(packet(channel, at, value));
+                }
+                if !(late[channel.index()] && (11_900..11_900 + ms).contains(&at)) {
+                    waiting[channel.index()].drain(..).for_each(|chunk| recorder.push(chunk).unwrap());
+                }
+            }
+        }
+        drop(recorder); // the files are whole; the upload file is not needed here
+        let file = writer::read_mono_i16(&dir.path().join(["mic.wav", "system.wav"][side.index()])).unwrap();
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        (got(&ears, side, OFF), got(&ears, side, ME), [at(&file, OFF), at(&file, ME)])
+    }
+
+    #[test]
+    fn what_was_said_while_the_voice_was_off_goes_to_nobody_however_late_the_device_gives_it() {
+        const WORD: usize = SECOND * 4 / 10;
+        for side in [Channel::Mic, Channel::System] {
+            let alone = [side == Channel::Mic, side == Channel::System];
+            for (late, ms, on_windows) in [alone, [true, true]].into_iter().flat_map(|late| [700, 1_000, 2_000].map(|ms| (late, ms))).flat_map(|(late, ms)| [false, true].map(|w| (late, ms, w))) {
+                let what = format!("{side:?}, late {late:?} by {ms} ms, on Windows: {on_windows}");
+                let (off, on, file) = late_over_the_press(side, late, ms, on_windows);
+                assert_eq!(off, [0, 0], "said while it was off, {what}");
+                assert_eq!(on, [WORD; 2], "said when it was on again, {what}");
+                assert_eq!(file, [WORD; 2], "the recording has both, {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn sound_that_comes_late_in_small_bits_gives_nothing_away_either() {
+        // Off from 10 s to 12.5 s, a word at 12.0 s and, on again, one at 14.0 s. Both sides are late, and it does not come at once:
+        // one packet of each comes at `bit`, or both become late little by little and stay so.
+        let word = |ms: u64| match ms {
+            12_000..12_400 => OFF,
+            14_000..14_400 => ME,
+            _ => NOTHING,
+        };
+        #[derive(Clone, Copy, Debug)]
+        enum Late {
+            LittleByLittle(u64),
+            OneBitAt(u64),
+        }
+        let comes = |late: Late, ms: u64| match late {
+            Late::LittleByLittle(most) => ms + (ms.saturating_sub(11_000) / 2).min(most),
+            Late::OneBitAt(bit) if ms == 11_500 => bit,
+            Late::OneBitAt(_) if (11_500..12_900).contains(&ms) => 12_900,
+            Late::OneBitAt(_) => ms,
+        };
+        let ways = [Late::LittleByLittle(200), Late::LittleByLittle(300), Late::LittleByLittle(500), Late::LittleByLittle(750), Late::OneBitAt(12_300), Late::OneBitAt(12_450)];
+        for side in [Channel::Mic, Channel::System] {
+            for late in ways {
+                let (mut recorder, clock, ears, _dir) = by_hand();
+                let mut next = 0;
+                for now in (0..17_000).step_by(10) {
+                    clock.0.store((now + 10) * 1_000_000, Ordering::SeqCst);
+                    if now == 10_000 || now == 12_500 {
+                        recorder.set_quiet(side, now == 10_000);
+                    }
+                    recorder.look();
+                    while next <= now && comes(late, next) <= now {
+                        for channel in [Channel::Mic, Channel::System] {
+                            recorder.push(packet(channel, next, if channel == side { word(next) } else { NOTHING })).unwrap();
+                        }
+                        next += 10;
+                    }
+                }
+                drop(recorder);
+                let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+                assert_eq!((got(&ears, side, OFF), got(&ears, side, ME)), ([0; 2], [SECOND * 4 / 10; 2]), "{side:?}, {late:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pause_after_the_press_silences_nothing_that_is_said_when_it_goes_on() {
+        // Windows, no microphone: their voice is off from 1 s, they are quiet from 2 s, it is on again at 20 s, and there is a
+        // pause at 21 s. The file goes on where their last sound ended.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..25_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            match ms {
+                1_000 | 20_000 => recorder.set_quiet(Channel::System, ms == 1_000),
+                21_000 => recorder.mark_resume().unwrap(),
+                _ => {}
+            }
+            recorder.look();
+            if !(2_000..22_000).contains(&ms) {
+                recorder.push(packet(Channel::System, ms, if ms < 2_000 { OFF } else { THEM })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::System, THEM), [3 * SECOND; 2]);
+    }
+
+    #[test]
+    fn one_packet_with_a_wrong_time_does_not_move_the_presses_that_follow() {
+        // One packet of the other side says that it is 0.9 s younger than it is. Five seconds later our voice is switched on.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..12_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 8_000 || ms == 10_000 {
+                recorder.set_quiet(Channel::Mic, ms == 8_000);
+            }
+            recorder.push(packet(Channel::Mic, ms, if ms >= 10_000 { ME } else { NOTHING })).unwrap();
+            recorder.push(packet(Channel::System, if ms == 5_000 { 5_900 } else { ms }, NOTHING)).unwrap();
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2]);
+    }
+
+    #[test]
+    fn their_late_words_do_not_come_in_through_our_microphone_either() {
+        // Their voice is off until 5 s, and they speak from 4 s to 4.5 s. The room has it 30 ms later. All of it comes a second
+        // late, when their voice is on again.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        let mut waiting = [Vec::new(), Vec::new()];
+        recorder.set_quiet(Channel::System, true);
+        for ms in (0..8_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 5_000 {
+                recorder.set_quiet(Channel::System, false);
+            }
+            recorder.look();
+            waiting[0].push(packet(Channel::System, ms, if (4_000..4_500).contains(&ms) { OFF } else { NOTHING }));
+            waiting[1].push(packet(Channel::Mic, ms, if (4_030..4_600).contains(&ms) { ROOM } else if ms >= 6_000 { ME } else { NOTHING }));
+            if !(3_900..5_100).contains(&ms) {
+                waiting.iter_mut().flat_map(|side| side.drain(..)).for_each(|chunk| recorder.push(chunk).unwrap());
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::System, OFF), got(&ears, Channel::Mic, ROOM)), ([0; 2], [0; 2]));
+        assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2], "ours goes");
+    }
+
+    #[test]
+    fn a_recorder_that_is_behind_keeps_the_place_of_the_press() {
+        // The recorder stands still from 4 s to 6 s. The voice, off until then, is switched on at 5 s: a packet of 4.99 s is
+        // before the press in the line, one of 5 s behind it.
+        for on_windows in [false, true] {
+            let (mut recorder, clock, ears, _dir) = by_hand();
+            let gives = |recorder: &mut Recorder, from: u64, to: u64, value: f32| {
+                for ms in (from..to).step_by(10) {
+                    recorder.push(packet(Channel::Mic, ms, value)).unwrap();
+                    if !on_windows {
+                        recorder.push(packet(Channel::System, ms, NOTHING)).unwrap();
+                    }
+                }
+            };
+            recorder.set_quiet(Channel::Mic, true);
+            for ms in (0..4_000).step_by(10) {
+                clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+                gives(&mut recorder, ms, ms + 10, OFF);
+            }
+            clock.0.store(6_000 * 1_000_000, Ordering::SeqCst);
+            gives(&mut recorder, 4_000, 5_000, OFF);
+            recorder.set_quiet_at(Channel::Mic, false, 5_000 * 1_000_000);
+            gives(&mut recorder, 5_000, 6_000, ME);
+            drop(recorder);
+            let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+            assert_eq!((got(&ears, Channel::Mic, OFF), got(&ears, Channel::Mic, ME)), ([0; 2], [SECOND; 2]), "on Windows: {on_windows}");
+        }
+    }
+
+    #[test]
+    fn what_is_said_after_the_press_goes_also_when_the_recorder_reads_of_the_press_later() {
+        // Windows, no microphone: the computer sent a second of sound and is quiet since 1 s. The recorder stands still until
+        // 6 s; their voice is switched on at 4.5 s, and they speak from 5 s on.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        recorder.set_quiet(Channel::System, true);
+        for ms in (0..1_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            recorder.push(packet(Channel::System, ms, OFF)).unwrap();
+        }
+        clock.0.store(6_000 * 1_000_000, Ordering::SeqCst);
+        recorder.set_quiet_at(Channel::System, false, 4_500 * 1_000_000);
+        for ms in (5_000..6_000).step_by(10) {
+            recorder.push(packet(Channel::System, ms, THEM)).unwrap();
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::System, OFF), got(&ears, Channel::System, THEM)), ([0; 2], [SECOND; 2]));
+    }
+
+    #[test]
+    fn a_press_is_never_later_than_the_recorder_s_own_time() {
+        // Whoever gives the press a time of another clock, days ahead: it counts as now, and the voice does not stay off for ever.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..4_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 1_000 || ms == 2_000 {
+                recorder.set_quiet_at(Channel::Mic, ms == 1_000, 400_000 * 1_000_000_000);
+            }
+            for channel in [Channel::Mic, Channel::System] {
+                recorder.push(packet(channel, ms, if channel == Channel::System { NOTHING } else if ms < 2_000 { OFF } else { ME })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::Mic, OFF), got(&ears, Channel::Mic, ME)), ([SECOND; 2], [2 * SECOND; 2]));
+    }
+
+    #[test]
+    fn a_device_that_never_says_the_time_is_heard_again_from_the_press() {
+        // Its place in the recording is where its last sound ended, which can be long ago: it says nothing of when it was said.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..12_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 8_000 || ms == 9_000 {
+                recorder.set_quiet(Channel::System, ms == 8_000);
+            }
+            recorder.push(packet(Channel::Mic, ms, NOTHING)).unwrap();
+            if (1_000..2_000).contains(&ms) || ms >= 10_000 {
+                recorder.push(AudioChunk { ts_ns: None, ..packet(Channel::System, ms, THEM) }).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::System, THEM), [3 * SECOND; 2]);
+    }
+
+    #[test]
+    fn the_switch_carries_the_moment_of_the_press() {
+        let before = SystemClock.read().awake_ns;
+        for (side, quiet) in [(Channel::Mic, true), (Channel::System, false)] {
+            let marker = quiet_marker(side, quiet);
+            assert!(!is_pause_marker(&marker) && !is_resume_marker(&marker));
+            let (channel, off, pressed_ns) = quiet_from(&marker).unwrap();
+            assert_eq!((channel, off), (side, quiet));
+            assert!((before..=SystemClock.read().awake_ns).contains(&pressed_ns), "{pressed_ns}");
+        }
+        for other in [pause_marker(), resume_marker(), packet(Channel::Mic, 5, ME), AudioChunk { samples: Vec::new(), ..packet(Channel::Mic, 5, ME) }] {
+            assert!(quiet_from(&other).is_none());
+        }
+    }
+
     #[test]
     fn a_voice_is_off_only_in_the_call_it_was_switched_off_in() {
         let mut call = Call::new();
@@ -1222,6 +1796,50 @@ mod sleep_tests {
         let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
         controller.start_on(root, RecordingMode::Call, "test", None, devices).unwrap();
         (controller, hand)
+    }
+
+    /// Devices that find these holes of the other side: a second asked, or when they stop.
+    struct Loses {
+        _tx: Sender<AudioChunk>,
+        found: Vec<missing_sound::Hole>,
+        at_the_end: Vec<missing_sound::Hole>,
+    }
+
+    impl CaptureBackend for Loses {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {
+            self.found.append(&mut self.at_the_end);
+        }
+        fn take_missing(&mut self) -> Vec<missing_sound::Hole> {
+            std::mem::take(&mut self.found)
+        }
+    }
+
+    #[test]
+    fn a_hole_stands_in_recorded_time_also_one_that_a_pause_or_the_stop_ends() {
+        // Seconds since the computer started; it began at 100.
+        let hole = |from: u64, to: u64| missing_sound::Hole { from_ns: from * 1_000_000_000, to_ns: to * 1_000_000_000, in_pieces: false, maybe: from == 118 };
+        let loses = |found: Vec<_>, at_the_end: Vec<_>| move |_: Streams, tx: Sender<AudioChunk>| Ok(Box::new(Loses { _tx: tx, found, at_the_end }) as Box<dyn CaptureBackend>);
+        let dir = tempfile::tempdir().unwrap();
+        let hand = Hand(Arc::new(Mutex::new(Reading { awake_ns: 100_000_000_000, asleep_ns: 7_000_000_000 })));
+        let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
+        let recording = controller.start_on(dir.path(), RecordingMode::Call, "test", None, loses(vec![hole(103, 111)], vec![hole(118, 120)])).unwrap().client_ref;
+        let so_far = || missing_sound::of(&recording).iter().map(|hole| (hole.from_ms, hole.to_ms)).collect::<Vec<_>>();
+        hand.awake(12);
+        hand.sleep(3_600);
+        assert_eq!((controller.take_device_notices().len(), so_far()), (0, vec![(3_000, 11_000)]));
+        hand.awake(8);
+        controller.pause().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000)], "the pause ends it");
+        // A minute of pause.
+        hand.awake(60);
+        assert_eq!((controller.take_device_notices().len(), so_far().len()), (0, 2));
+        controller.resume_on(loses(vec![], vec![hole(184, 189)])).unwrap();
+        hand.awake(9);
+        controller.detach().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000), (24_000, 29_000)], "and so does the stop");
     }
 
     #[test]

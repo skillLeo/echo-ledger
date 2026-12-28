@@ -202,7 +202,7 @@ final class EngineRuns
         (new Transcript)->forceFill([
             ...self::carried($kept),
             'kind' => TranscriptKind::Final,
-            'search_text' => $kept->text === null ? null : UrduText::fold($kept->text),
+            'search_text' => $kept->text === null ? null : UrduText::fold($kept->searchable()),
         ])->saveQuietly();
         $kept->delete();
     }

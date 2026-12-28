@@ -41,7 +41,7 @@ fn a_soft_yes_without_a_day_asks_for_one_in_every_country() {
             for country in ["SA", "PK", "GB", ""] {
                 let mut call = call(Some("p_test"));
                 call["sides"]["me"] = if country.is_empty() { json!({"lang": "en"}) } else { json!({"lang": "en", "country": country}) };
-                let mut checks = Checks::new();
+                let mut checks = Checks::new().with_extra_work();
                 state(&mut checks, &call, 0);
                 give_pack(&mut checks, &pack());
                 let before = row["before"].as_array().expect("the lines before");
@@ -104,7 +104,7 @@ fn what_was_asked_for_another_file_is_forgotten() {
 fn the_card_with_the_meaning_and_the_question_come_together() {
     let mut call = call(Some("p_test"));
     call["sides"]["me"] = json!({"lang": "en", "tz": "Europe/London", "country": "GB"});
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call, 0);
     give_pack(&mut checks, &pack());
     hear(&mut checks, &line("me-1", 0, "Can you send the first payment?"));

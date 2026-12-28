@@ -14,6 +14,7 @@ use App\Services\DoubleCheck;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\ShortNoteCheck;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\FlagScope;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -169,7 +170,7 @@ final class ComparedAfterCall
                 return $kept;
             }
             $isCounted = $kept['counted'] ?? false;
-            if ($lines !== [] && ! $isCounted) {
+            if ($lines !== [] && ! $isCounted && ! TestWorkspaces::has($recording->workspace_id)) {
                 CallNumbers::count($rows, $screen, $recording->started_at);
             }
 

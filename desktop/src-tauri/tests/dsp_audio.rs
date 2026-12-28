@@ -387,3 +387,8 @@ fn the_resampler_recovers_after_a_non_finite_sample() {
         "output is still non-finite 9600 samples after the glitch"
     );
 }
+
+#[test]
+fn a_device_rate_of_0_ends_and_takes_the_sound_as_it_is() {
+    assert_eq!(Resampler::new(0, 16_000).process(&[0.1, 0.2]), [0.1, 0.2]);
+}

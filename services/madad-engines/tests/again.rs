@@ -1230,6 +1230,51 @@ fn a_number_that_nobody_can_read_is_never_clear() {
     assert_eq!((done.news.state, done.news.why), (State::NotChecked, Some(Why::Unreadable)));
 }
 
+/// "With 150" and سات سو پچاس, 750, are one sound, and "ten minutes" and "ten months" are one word in Urdu letters. However many engines write
+/// the same, nobody has heard which it is. One that writes it plainly settles it.
+#[test]
+fn a_number_that_sounds_like_another_one_needs_somebody_who_writes_it_plainly() {
+    for (line, plain, value) in [
+        ("ٹرے کے ساتھ 150 روپے لوں گا", "ٹرے کے ساتھ ایک سو پچاس روپے لوں گا", 150.0),
+        ("مستری 10 منٹس لیٹ آیا", "مستری 10 منٹ لیٹ آیا", 10.0),
+    ] {
+        // The check that nobody sees, and "listen again" of our user.
+        for (quiet, round) in [(true, 1), (false, 2)] {
+            let heard = |third: &str| {
+                let bench = Bench::new().engine("gpt-transcribe", [(400, words(third))]).engine("scribe-v3", [(500, words(third))]);
+                bench.listen(&Place { quiet, round, ..place("ur", line, line) }).0
+            };
+            let same = heard(line);
+            assert_eq!((same.news.state, same.news.fact), (State::NotChecked, None), "{line}, round {round}");
+            let plainly = heard(plain);
+            assert_eq!((plainly.news.state, number(&plainly)), (State::Clear, Some(value)), "{line}, round {round}");
+        }
+    }
+    // One ear wrote the number in two pieces: put together it is still the doubtful word.
+    for (pieces, line, plain, value) in [
+        ("ٹرے کے ساتھ 1,000 200 روپے لوں گا", "ٹرے کے ساتھ 1,200 روپے لوں گا", "ٹرے کے ساتھ ایک ہزار دو سو روپے لوں گا", 1200.0),
+        ("ٹرے کے ساتھ 100 50 روپے لوں گا", "ٹرے کے ساتھ 150 روپے لوں گا", "ٹرے کے ساتھ ایک سو پچاس روپے لوں گا", 150.0),
+    ] {
+        for (ear1, ear2) in [(pieces, line), (line, pieces)] {
+            let heard = |third: &str| {
+                let bench = Bench::new().engine("gpt-transcribe", [(400, words(third))]).engine("scribe-v3", [(500, words(third))]);
+                bench.listen(&Place { quiet: true, ..place("ur", ear1, ear2) }).0
+            };
+            assert_eq!(heard(line).news.state, State::NotChecked, "{ear1} | {ear2}");
+            let plainly = heard(plain);
+            assert_eq!((plainly.news.state, number(&plainly)), (State::Clear, Some(value)), "{ear1} | {ear2}");
+        }
+    }
+    // A 70 sounds like 77 in Urdu, and nobody can write it more plainly: three who heard it are enough, as for every other number.
+    for line in ["قیمت 70 روپے ہے", "قیمت ستر روپے ہے", "قیمت 70,000 روپے ہے", "قیمت 270 روپے ہے"] {
+        for (quiet, round) in [(true, 1), (false, 2)] {
+            let bench = Bench::new().engine("gpt-transcribe", [(400, words(line))]).engine("scribe-v3", [(500, words(line))]);
+            let done = bench.listen(&Place { quiet, round, ..place("ur", line, line) }).0;
+            assert_eq!(done.news.state, State::Clear, "{line}, round {round}");
+        }
+    }
+}
+
 #[test]
 fn other_is_counted_and_never_a_vote() {
     let bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(900, words("8,000"))]);

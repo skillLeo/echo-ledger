@@ -74,6 +74,8 @@ pub enum Shown {
     Connecting,
     /// The provider's limit on new sessions held the first start back (CA-A9): it keeps trying, never a failure.
     Starting,
+    /// No engine has room now: it comes back by itself, and the recording has every word.
+    NoRoom,
     Live,
     Reconnecting,
     Unavailable,
@@ -82,6 +84,7 @@ pub enum Shown {
 pub const CONNECTING: &str = "Connecting…";
 pub const STARTING: &str = "Starting…";
 pub const RECONNECTING: &str = "Captions paused · reconnecting";
+pub const NO_ROOM: &str = "Captions come back as soon as there is room. Your recording goes on and will have every word.";
 pub const UNAVAILABLE: &str = "Captions aren't available right now. Your recording is safe.";
 
 /// The line a caption window shows for `shown` (pure); none while live or off.
@@ -89,6 +92,7 @@ pub fn message(shown: Shown) -> Option<&'static str> {
     match shown {
         Shown::Connecting => Some(CONNECTING),
         Shown::Starting => Some(STARTING),
+        Shown::NoRoom => Some(NO_ROOM),
         Shown::Reconnecting => Some(RECONNECTING),
         Shown::Unavailable => Some(UNAVAILABLE),
         Shown::Live | Shown::Off => None,
@@ -112,6 +116,10 @@ pub const FALLBACK_AFTER: u32 = 3;
 /// …as long as the start it last refused was this recent (the server gives Soniox only within 2 minutes of an
 /// AssemblyAI start).
 pub const FALLBACK_WITHIN: Duration = Duration::from_secs(120);
+
+/// After a refusal the server's other engine is asked at once ([`StreamPlan::ended_on`]), at most this often in any
+/// [`START_WINDOW`]: engines that all refuse are waited for, never hopped between.
+pub const CHANGES_PER_WINDOW: usize = 2;
 
 /// From this many failures in a row on, the window says captions aren't available (a last try may still follow).
 pub const UNAVAILABLE_AFTER: u32 = 3;
@@ -257,11 +265,18 @@ pub struct StreamPlan {
     /// When the stream reconnected within the last [`RECONNECT_WINDOW`], and whether the next open is a reconnect.
     reconnects: VecDeque<Instant>,
     reconnect_next: bool,
+    /// The server said with this run's token that another engine can take its place, and the engine that refused the
+    /// last run, which the next token names. When the engine was changed within the last [`START_WINDOW`].
+    other_engine: Option<bool>,
+    refused_by: Option<String>,
+    changes: VecDeque<Instant>,
+    /// The server has no engine with room, until a stream starts or ends another way.
+    no_room: bool,
 }
 
 impl Default for StreamPlan {
     fn default() -> Self {
-        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None, reconnects: VecDeque::new(), reconnect_next: false }
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None, reconnects: VecDeque::new(), reconnect_next: false, other_engine: None, refused_by: None, changes: VecDeque::new(), no_room: false }
     }
 }
 
@@ -287,7 +302,8 @@ impl StreamPlan {
     /// as busy and its two retries too, in a row, the last of them started within [`FALLBACK_WITHIN`] (the server
     /// ignores the hint later).
     pub fn fallback(&self, now: Instant) -> bool {
-        self.busy >= FALLBACK_AFTER && self.refused_start.is_some_and(|at| now.saturating_duration_since(at) <= FALLBACK_WITHIN)
+        // One that was named is changed by the server, which knows who has room.
+        self.refused_by.is_none() && self.busy >= FALLBACK_AFTER && self.refused_start.is_some_and(|at| now.saturating_duration_since(at) <= FALLBACK_WITHIN)
     }
 
     pub fn wants(&self, feature: Feature) -> bool {
@@ -329,6 +345,7 @@ impl StreamPlan {
         match self.phase {
             Phase::Open | Phase::Lingering { .. } => Shown::Live,
             Phase::GaveUp => Shown::Unavailable,
+            Phase::Opening { .. } | Phase::Waiting { .. } | Phase::Idle if self.no_room => Shown::NoRoom,
             Phase::Opening { .. } | Phase::Waiting { .. } | Phase::Idle if self.capacity.is_some() => Shown::Starting,
             Phase::Opening { .. } | Phase::Waiting { .. } | Phase::Idle => match self.failures {
                 0 => Shown::Connecting,
@@ -344,7 +361,7 @@ impl StreamPlan {
             (Shown::Live, _) => Reads::Live,
             (Shown::Off, _) | (_, Phase::GaveUp) => Reads::Gone,
             (Shown::Unavailable, _) => Reads::Failing,
-            (Shown::Connecting | Shown::Starting | Shown::Reconnecting, _) => Reads::Coming,
+            (Shown::Connecting | Shown::Starting | Shown::NoRoom | Shown::Reconnecting, _) => Reads::Coming,
         }
     }
 
@@ -427,12 +444,58 @@ impl StreamPlan {
         }
         self.went_live = true;
         self.capacity = None;
+        self.no_room = false;
         if self.wanted.is_empty() {
             self.phase = Phase::Lingering { until: now + LINGER };
         } else {
             self.phase = Phase::Open;
         }
         Vec::new()
+    }
+
+    /// The token of the run being opened came: whether another engine can take its place should its own refuse it. None:
+    /// the server never changes engines.
+    pub fn other_engine(&mut self, can_take_over: Option<bool>) {
+        self.other_engine = can_take_over;
+        self.refused_by = None;
+    }
+
+    /// The engine that refused the last run as busy, for the next token to name: the server gives another one.
+    pub fn refused_by(&self) -> Option<&str> {
+        self.refused_by.as_deref()
+    }
+
+    /// [`StreamPlan::ended`] of a run on `engine`. Refused as busy while the server has another engine: that one is asked
+    /// for at once, so the words of the wait are few. At most [`CHANGES_PER_WINDOW`] a minute; then the waits as always. A
+    /// server that changes engines is told in any case who refused: it knows then that this one is full.
+    pub fn ended_on(&mut self, how: Ended, engine: Option<&str>, now: Instant) -> Vec<Step> {
+        let other = std::mem::take(&mut self.other_engine);
+        let mut steps = self.ended(how, now);
+        while self.changes.front().is_some_and(|at| now.saturating_duration_since(*at) >= START_WINDOW) {
+            self.changes.pop_front();
+        }
+        if let (Ended::TooManySessions, Phase::Waiting { .. }, Some(other), Some(engine)) = (how, self.phase, other, engine)
+            && !steps.is_empty()
+        {
+            self.refused_by = Some(engine.to_string());
+            if other && self.changes.len() < CHANGES_PER_WINDOW {
+                self.changes.push_back(now);
+                steps.extend(self.open(now));
+            }
+        }
+        steps
+    }
+
+    /// The next run waits for an engine with room, which may take long: its sound is kept for longer too.
+    pub fn waits_for_room(&self) -> bool {
+        self.no_room || self.refused_by.is_some()
+    }
+
+    /// The server has no engine with room (`429 engines_full`): asked again after `wait`, for as long as it is wanted.
+    pub fn no_room(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
+        let steps = self.held(now, wait);
+        self.no_room = matches!(self.phase, Phase::Waiting { .. });
+        steps
     }
 
     /// The session that runs ended without being asked to (an end of one the plan already ended is ignored).
@@ -444,6 +507,10 @@ impl StreamPlan {
             self.phase = Phase::Idle;
             self.forget();
             return vec![Step::Terminate];
+        }
+        // Lost, or refused for good: that captions come back with the next free engine is not known any more.
+        if how != Ended::TooManySessions {
+            self.no_room = false;
         }
         match how {
             Ended::Refused => {
@@ -498,6 +565,8 @@ impl StreamPlan {
         if !self.running() {
             return Vec::new();
         }
+        // The server answered, so it was told who refused: said once, or that engine would be out of the question for ever.
+        self.refused_by = None;
         if self.wanted.is_empty() {
             self.phase = Phase::Idle;
             self.forget();
@@ -632,6 +701,9 @@ impl StreamPlan {
         self.busy = 0;
         self.last_open = None;
         self.refused_start = None;
+        self.other_engine = None;
+        self.refused_by = None;
+        self.no_room = false;
     }
 
     /// Where the provider's limit on new sessions leaves a first start (CA-A9): waiting [`CAPACITY_WAITS`], the last
@@ -726,6 +798,10 @@ pub fn refusal_kind(error: &str) -> Option<&'static str> {
 pub const DICTATION_BUSY: &str = "Dictation is busy right now. Try again in a minute.";
 pub const DICTATION_UNAVAILABLE: &str = "Dictation isn't available right now.";
 pub const DICTATION_DROPPED: &str = "Dictation lost its connection. Try again.";
+/// No engine has room for it at the moment (`dictation::waiting`).
+pub const DICTATION_WAITS: &str = "Your words are kept and typed as soon as there is room.";
+/// They came so late that another window may be in front.
+pub const DICTATION_COPIED: &str = "Your words are copied. Paste them where you want them.";
 
 /// The sentence a window shows when a session outside the one stream (dictation) ends on `error` (pure): never the
 /// provider's words.

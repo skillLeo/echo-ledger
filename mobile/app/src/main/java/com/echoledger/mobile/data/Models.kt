@@ -370,7 +370,9 @@ data class Grant(
     val audio: AudioSpec? = null,
     @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
     /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
-    @SerialName("api_key") val apiKey: String? = null
+    @SerialName("api_key") val apiKey: String? = null,
+    /** The server changes engines when one is full: the sound of the wait is kept for this stream (never on the wire). */
+    @kotlinx.serialization.Transient val longWait: Boolean = false
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }
@@ -388,6 +390,8 @@ data class SttTokenResponse(
      * an older server, or for an engine the server does not pay for.
      */
     @SerialName("grant_id") val grantId: String? = null,
+    /** The server has another engine should this one refuse the stream as full; null from one that never changes engines. */
+    @SerialName("other_engine") val otherEngine: Boolean? = null,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
 ) {

@@ -126,7 +126,7 @@ describe('error alerts', function () {
         expect(sentRawMails())->toBe([]);
     });
 
-    it('posts an error to the webhook once per hour, without the person\'s data', function () {
+    it('posts an error to the webhook one time, without the person\'s data', function () {
         Http::fake(['ntfy.example/*' => Http::response('{}')]);
         config(['echoledger.alerts.webhook_url' => 'https://ntfy.example/echoledger-alerts']);
 
@@ -169,7 +169,7 @@ describe('error alerts', function () {
         Http::fake();
         foreach (['https://discord.com/api/webhooks/1/x', 'https://hooks.slack.com/services/T/B/x', 'https://alerts.example/hook'] as $url) {
             config(['echoledger.alerts.webhook_url' => $url]);
-            app(ErrorAlerts::class)->send('test:'.$url, 'Backup failed on echoledger.test', ['The disk is full.']);
+            ErrorAlerts::problem('test:'.$url, 'Backup failed', ['The disk is full.']);
         }
 
         Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'discord.com') && str_starts_with($r['content'], 'Backup failed on echoledger.test'));
@@ -177,8 +177,9 @@ describe('error alerts', function () {
         Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'alerts.example') && $r['title'] === 'Backup failed on echoledger.test' && $r['lines'][0] === 'The disk is full.');
     });
 
-    it('sends at most the hour\'s count and says how many were held back', function () {
+    it('sends at most the hour\'s count, and what was held back when the hour is over', function () {
         Http::fake();
+        $this->travelTo(now()->startOfHour());
         config(['echoledger.alerts.webhook_url' => 'https://alerts.example/hook', 'echoledger.alerts.per_hour' => 2]);
         foreach (['one', 'two', 'three'] as $name) {
             ErrorAlerts::problem($name, "Problem {$name}");
@@ -186,10 +187,9 @@ describe('error alerts', function () {
         Http::assertSentCount(2);
 
         $this->travel(1)->hours();
-        ErrorAlerts::problem('four', 'Problem four');
+        $this->artisan('echoledger:alarms')->assertSuccessful();
         Http::assertSentCount(3);
-        Http::assertSent(fn (Request $r): bool => $r['title'] === 'Problem four on echoledger.test'
-            && in_array('1 more alert was held back in the last hour (see the log).', $r['lines'], true));
+        Http::assertSent(fn (Request $r): bool => $r['title'] === 'Problem three on echoledger.test');
     });
 
     it('tells of a job that failed for good, by email too', function () {
@@ -202,9 +202,11 @@ describe('error alerts', function () {
         $mails = sentRawMails();
         expect($mails)->toHaveCount(1);
         $message = $mails[0]->getOriginalMessage();
-        expect($message->getSubject())->toBe('[EchoLedger] A queued job failed on echoledger.test')
+        expect($message->getSubject())->toContain('a recording could not be turned into text')
             ->and($message->getTo()[0]->getAddress())->toBe('owner@example.test')
-            ->and($message->getTextBody())->toContain('Job: TranscribeFinalJob')->toContain('RuntimeException: The engine timed out');
+            ->and($message->getTextBody())->toStartWith('What is broken: A recording could not be turned into text.')->not->toContain('TranscribeFinalJob')->not->toContain('RuntimeException');
+        // The technical words are in the list of open problems, for whoever repairs it.
+        $this->artisan('echoledger:alarms')->expectsOutputToContain('Job: TranscribeFinalJob')->expectsOutputToContain('RuntimeException: The engine timed out')->assertSuccessful();
     });
 
     it('never breaks the request when the webhook is down', function () {

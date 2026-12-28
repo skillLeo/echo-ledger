@@ -470,6 +470,7 @@ it('leaves out what was uploaded or sent, because nobody knows its day, and what
 
 it('waits for the second engine that still hears an unsure word, a quarter of an hour at most', function () {
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'test-1234567890');
+    elevenLabsHearsCustomers(lists: false);
     $w = readJobFile();
     $call = readJobCall($w);
     $unsure = readJobLines(READ_CALL_JOB);

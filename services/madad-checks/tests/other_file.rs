@@ -11,7 +11,7 @@ use talk::{answer, asked, call, give_pack, line, pack, state};
 /// The user goes from file to file while five questions about the last lines are still on their way. Each file has its own deal.
 #[test]
 fn two_hundred_changes_of_the_file() {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     let mut waiting: Vec<(LookId, Value)> = Vec::new();
     let mut cards = HashSet::new();
     for turn in 0..200_u32 {

@@ -49,7 +49,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved name that AssemblyAI closed is read as the one that answers for it, `App\Stt\EngineNames`), `disfluencies: false`, `keyterms_prompt`. On Auto, a recording that is expected to be in Urdu goes to `universal-2` alone, because `assemblyai-stt-3-7` writes Urdu it was not told about in Hindi letters and the recording would be run, and paid for, twice. Its live captions decide, without them most of the last five recordings of its project, else of its person (`App\Stt\UrduExpected`); the language stays Auto. |
 | Completion | Webhook with a per-transcript HMAC token header; `stt:reconcile` polls if a webhook is missed. |
 | Keyterms | Final: up to 100 terms (≤ 50 characters, ≤ 6 words each). Live: up to 100 terms (≤ 50 characters), sent right after the session starts. |
-| Region | `assemblyai.region`: `us` or `eu`. The EU endpoint is excluded from model training by AssemblyAI's policy. |
+| Region | `assemblyai.region`: `us` or `eu`, for live and finished sound alike. A job that the European server took is stored as `eu_<their id>`, so its result, callback and deletion go there whatever the setting says later; an id without it is in the United States. When Europe gives no answer the next engine takes over, never the US server. AssemblyAI does not train on files sent to its European servers; its page does not say the same of live sound. |
 | Provider-side data | The server deletes each transcript after storing it (`DELETE /v2/transcript/{id}`), which also deletes the uploaded audio immediately. Without deletion: uploads expire after 24–48 h, transcripts after 30 days. Streaming has zero data retention when you opt out of model training (paid plans). |
 
 ### ElevenLabs Scribe
@@ -117,20 +117,24 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
 Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
 the language, or one the person's plan leaves out is skipped (ElevenLabs and Gemini need premium engines; for Arabic
-every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default); the
+every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default).
+**ElevenLabs hears no customer until it is switched on** (Settings → ElevenLabs → **ElevenLabs may hear customers**,
+`elevenlabs.hears_customers`, off by default and never in a settings file): while it is off, no recording and no clip goes
+to it, also with its key saved and its name on a stored list, and the next engine takes its place. What it already holds is
+still read and deleted. A plan speaks of premium engines only while one of them is on; the
 transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
 the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
-console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest
-first, Arabic on the engine that is best on Gulf Arabic); a test keeps this table equal to the code. A list saved in
+console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (cheapest first; ElevenLabs is in
+none of them); a test keeps this table equal to the code. A list saved in
 Settings wins over its default, language by language, so the server's own order is the one that setting shows.
 
-| Language | 1st | 2nd | 3rd | 4th |
-|---|---|---|---|---|
-| English | Groq Whisper large-v3 | Soniox | AssemblyAI (Universal-3.5 Pro) | ElevenLabs Scribe v2 |
-| Urdu | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI (Universal-2) |
-| Arabic | ElevenLabs Scribe v2 | Groq Whisper large-v3 | Soniox | AssemblyAI |
-| Other | Groq Whisper large-v3 | Soniox | ElevenLabs Scribe v2 | AssemblyAI |
-| Auto | Groq Whisper large-v3 | Soniox | AssemblyAI | ElevenLabs Scribe v2 |
+| Language | 1st | 2nd | 3rd |
+|---|---|---|---|
+| English | Groq Whisper large-v3 | Soniox | AssemblyAI (Universal-3.5 Pro) |
+| Urdu | Groq Whisper large-v3 | Soniox | AssemblyAI (Universal-2) |
+| Arabic | Groq Whisper large-v3 | Soniox | AssemblyAI |
+| Other | Groq Whisper large-v3 | Soniox | AssemblyAI |
+| Auto | Groq Whisper large-v3 | Soniox | AssemblyAI |
 
 Auto has its own list: Whisper finds each side's language over the whole side (`App\Stt\ChannelLanguage`), and a
 language whose own list starts with another engine is then run there. Azure MAI and Parakeet are offered for English
@@ -200,11 +204,10 @@ one is kept as the second version.
 **Settings → Engine per language → Double-check unsure lines with a second engine.** After a final transcript is
 done, up to 12 lines the engine was unsure of (a word below 0.5 confidence, or a line Whisper or Azure marked unsure)
 are cut from that speaker's audio (the line plus 0.3 s each side, at most 30 s) and sent one by one to a second
-engine: Whisper on Groq, or ElevenLabs Scribe when Whisper wrote the transcript. When the two disagree (fewer than 80 %
+engine: Whisper on Groq, or Soniox when Whisper wrote the transcript. When the two disagree (fewer than 80 %
 of the words match, after folding case, punctuation and Urdu spelling), the second engine's words are stored on the
 line (`check`) and every app shows them under it. Nothing is merged. The clips are one usage row (`check/…`, model
-`double-check`); Groq bills at least 10 s per clip. ElevenLabs keeps a copy of each clip's transcript, which is
-deleted right after (stt:reconcile retries). Nothing is sent once the monthly limit is reached, and without ffmpeg on
+`double-check`); Groq bills at least 10 s per clip. Nothing is sent once the monthly limit is reached, and without ffmpeg on
 the server or a key for the second engine the check is skipped (`meta.double_check.skipped`).
 
 ## Show as: Roman Urdu and English views (since v1.2)

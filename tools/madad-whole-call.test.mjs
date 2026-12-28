@@ -5,5 +5,6 @@
 import './madad-whole-call/clips.test.mjs';
 import './madad-whole-call/measure.test.mjs';
 import './madad-whole-call/stand.test.mjs';
+import './madad-whole-call/stood-still.test.mjs';
 import './madad-whole-call/wait.test.mjs';
 import './madad-whole-call/way-out.test.mjs';

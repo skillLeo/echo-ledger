@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.9. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.10. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -60,8 +60,9 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 
 ## 3. Which number counts
 
-1. Only a fact the first look calls `total` and `now`.
-2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used.
+1. Only a fact the first look calls `total` or `limit`, and `now`. `unit` counts where the file has a price for one piece, and for a thing without any price in the file. When the agreed price stands in the line as
+   the price of one, the other number is what several cost ("two trips are 3,800, 1,900 a trip"), and it is not compared.
+2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used. That word counts only when the number could be a value of its topic: a length of time is no price, and "Fifty. Can it be live on the 15th?" has a day of its own for "live".
 3. **"Not".** Arabic and English: "not", "مو", "ليس" take away the number after them when no other word stands between. "No", "لا" take away the number before them, never the one after: "No, four thousand" is a clear
    four thousand. But "لا" with another word and no comma between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
    between.
@@ -70,6 +71,8 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
    Only a "no" right before the last number takes the one before it back: "nine, no, ten thousand" is ten thousand; "nine, no more than ten thousand" stays quiet.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
    1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
+   A word for a part counts anywhere in the line; "less" and "send" only in the same part of the sentence as the number: "I'll send it. And do the website for 4,000" sends no money.
+   **Said short:** "four for the website" stands for 4,000 when the deal has its thousands (or its lakhs), nothing else in the sentence is a number, and the full number is near enough to be compared.
    **Too far away:** a value of less than a tenth of the deal or more than ten times as much is about something else. Zero is meant as it is said.
    **Another time:** the deal is a price a month and the line names a length of time or a word for a year, a week or a day without a "per" at its number ("350 riyals every two weeks"): nobody can compare the two.
    **Somebody else's price:** a line of the other side with a word of the list `elsewhere` ("another agency", "for example") gives no card of check 1, unless it tells what was agreed ("you told me").
@@ -106,13 +109,15 @@ The card: `agreed`, `now`; `agreed_for` and `now_for` only when they differ; `di
 
 Their side says another value for a topic without a deal than earlier in this call, the same `speaker` when both are known. Quiet when it is
 
-- **bargaining:** our side named a value for this topic in between, not counting a question ("fifteen or fifty?"); or `kind` is not known and they offer, ask or set a condition;
-- **a correction:** the same person says it again within two lines and our side said nothing about it in between;
+- **bargaining:** our side named a value for this topic in between, not counting a question ("fifteen or fifty?"); or `kind` is not known and they offer, ask or set a condition about money. A day, a number of people or a length of time is not bargained like a price;
+- **a correction:** the same person says it again within two lines, and our side said nothing in between or a word like "sorry" stands beside the new number;
 - **good for our user.**
 
 The card: `before`, `now`. Proof: the earlier line (`this_call`).
 
 ## 6. Check 3 · Extra work
+
+Nobody sees its cards today (`SHOWS_EXTRA_WORK` in `checks.rs`, on only in a build with MADAD_ALL_ON). In 168 talks that were never seen before, 11 of 12 such problems were found, but lines that change nothing had a card too. This holds for "the app is included, you said" as well, because it is the same card. What they say about the parts of a price still counts for the other checks.
 
 Their side puts a topic inside a price, and that topic is `apart` or has a deal of its own. The first look must say so (`includes`, or an equal price that `covers` it) with `use: now`. The word "included" alone
 only asks the question, it never makes a card. Quiet when our side gave it away in this call, and when check 1 shows for the same line.
@@ -130,7 +135,7 @@ is the other way round, as with a yes (section 9): one word more, and nothing is
 taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
 the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
-**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 3.5 seconds from the start (`no_look`). An answer in between is checked like any other,
+**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 5 seconds from the start (`no_look`). An answer in between is checked like any other,
 in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
 - A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
 - No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
@@ -162,6 +167,7 @@ in the order of speech, and the lines behind it are checked once more. What it s
    - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?"). A question that began with a question word does not hang on ("what do I get for 4,000, only the website?");
    - at once when it is no question at all, although the first look calls it one: a sentence with a full stop that tells what was said or written ("you wrote 4,000 for the website", list `tells`) and has no asking word. A full stop alone proves nothing, because the ear loses question marks;
    - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
+     what only the first look calls a yes is none here: it says yes to something, and nobody knows to what;
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
 
    What was said must be said, of this number and to us. "What if you gave us the website for 4,000?" and "I wish you offered it" only suppose it, and in "you said the website is nice, but could it be 4,000?" something new is asked behind it. "We never agreed on 4,000" says the opposite, "did we not agree on 4,000?" says it.
@@ -232,6 +238,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. An answer of the first look counts until 5 seconds, no longer 3.5: that brought 23 more of 140 cards (section 7) · the first look is not told any more to say nothing when it is not sure, the checks decide what counts · a late answer brings no card behind "forget it" or "leave it as we agreed" · the agreed price said again hides no extra work · the cards of check 3 are switched off (section 6) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
 | 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
 | 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |

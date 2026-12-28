@@ -185,6 +185,7 @@ describe('a valid request', function () {
     ]);
 
     it('pins the final provider at creation so a later settings change cannot move an upload in flight', function () {
+        elevenLabsHearsCustomers(lists: false);
         app(SettingsRepository::class)->set('provider.final_transcript', 'elevenlabs');
         $this->createSession($this->bytes, ['client_ref' => 'before'])->assertCreated();
 
@@ -197,6 +198,7 @@ describe('a valid request', function () {
     });
 
     it('selects the voice note provider for voice notes', function () {
+        elevenLabsHearsCustomers(lists: false);
         app(SettingsRepository::class)->setMany(['provider.final_transcript' => 'elevenlabs', 'provider.voice_note' => 'parakeet_local']);
 
         $this->createSession($this->bytes, ['source_app' => 'voice_note'])->assertCreated();

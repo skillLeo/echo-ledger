@@ -13,9 +13,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { answersOf, looksOf, tapeOf } from './call.mjs';
+import { answersOf, EVERY_LINE, looksOf, tapeOf } from './call.mjs';
 import { keepDay, readDay } from './groq-day.mjs';
-import { SECOND_EARS, WayOut } from './way-out.mjs';
+import { OF_A_STAND, SECOND_EARS, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const ROOT = join(HERE, '../..');
@@ -177,6 +177,14 @@ export const keepsHeard = (folder, stands) => {
   return invented ? (one) => appendFileSync(join(folder, 'ear2.jsonl'), `${JSON.stringify(one)}\n`) : undefined;
 };
 
+/** So long a line waits for the models that somebody named for a run with real companies, and the money of the owner's own trial. */
+const REAL_WITHIN_MS = 2_500;
+const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
+/** A machine that stays: in each call the look for problems has 6 dollars of its own, and everything else has 10 (web/config/madad.php). */
+const STANDS_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '1000', MADAD_LOOK_CENTS: '600' };
+/** What whoever starts such a machine may say otherwise, in the settings of the start. */
+const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', ...Object.keys(STANDS_MONEY)];
+
 export class Machine {
   #programs = new Map();
   #cables = [];
@@ -242,6 +250,13 @@ export class Machine {
 
   async start() {
     const { call } = this;
+    // Let through, OpenAI translates every line, or the models that somebody named. In a practice they write what the call says of it, or
+    // else the live engine's own text.
+    if (this.real?.translates || this.real?.keys.openai) {
+      call.every_line ??= ({ by_openai, translated }) => by_openai ?? translated;
+      call.by = this.real.translates ?? EVERY_LINE;
+      if (this.real.translates) call.within_ms = REAL_WITHIN_MS;
+    }
     // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
     const answers = call.tapes ? [] : answersOf(call);
     // Beside real companies the checking model pretends too when it is none of them, and knows what each line of the script is about.
@@ -287,7 +302,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    return WayOut.start({ keys, most_usd, heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), ...(this.stands && { look_part: OF_A_STAND.look_part, models_part: OF_A_STAND.models_part }), heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {
@@ -299,12 +314,17 @@ export class Machine {
       MADAD_RUN: folder, RELAY_PORT: ports.relay, PRETEND_COMPANIES: ports.companies,
       APP_ENV: 'production', APP_DEBUG: 'false', APP_URL: `http://127.0.0.1:${ports.server}`, APP_KEY: `base64:${randomBytes(32).toString('base64')}`,
       ...Object.fromEntries(['CONFIG', 'ROUTES', 'EVENTS', 'SERVICES', 'PACKAGES'].map((name) => [`APP_${name}_CACHE`, join(storage, `${name.toLowerCase()}.php`)])),
+      // The readers of finished calls and papers ask by the company's own SDK, past start.php: they go the same way out, and nowhere else.
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }) }), ...(this.real?.translates && TRIAL_MONEY), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
+      // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
+      // And who translates every line, and what a call may cost there.
+      ...(this.stands && { ...STANDS_MONEY, ...Object.fromEntries(FROM_THE_START.filter((name) => process.env[name]).map((name) => [name, process.env[name]])) }),
     };
     const names = call.names.map(({ forms }) => forms[0]);
     this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
@@ -313,6 +333,8 @@ export class Machine {
     // The real database lets them wait, which web/tests on MariaDB prove.
     await this.#start('server', 'php', ['-S', `127.0.0.1:${ports.server}`, '-t', join(ROOT, 'web/public'), join(HERE, 'server/serve.php')], { env: this.#serverEnv, cwd: folder });
     await until('the server', 60_000, async () => this.#runs('server') && (await fetch(`http://127.0.0.1:${ports.server}/up`).catch(() => undefined))?.ok);
+    // The owner's own trial reads finished calls and papers too (server/worker.php).
+    if (this.stands && process.env.MADAD_ALL_ON) await this.#start('worker', 'php', [join(HERE, 'server/worker.php')], { env: this.#serverEnv, cwd: folder });
   }
 
   /** The engines that hear a line again in a run with real companies, the first one first. */
@@ -353,6 +375,7 @@ export class Machine {
       },
     });
     await until('the relay', 30_000, async () => this.#runs('relay') && (await json(`http://127.0.0.1:${ports.relay}/healthz`))?.features?.includes('call'));
+    if (this.stands && process.env.MADAD_EARS_AS_TODAY === '1') return; // no engine will come
     await until('the engines of the relay', 30_000, () => /"ears_changed".*"engines":[1-9]/.test(readFileSync(this.log('relay'), 'utf8')));
   }
 

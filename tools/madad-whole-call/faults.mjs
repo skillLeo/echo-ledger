@@ -17,10 +17,18 @@
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
 //   grant_s   how long a grant of it lasts; null for as long as the server gives it
 //   ends_ms   how long it goes on after its last line
+//   every_line a model translates every finished line, and that is what it writes of one
+//   by        its name for the server; without it that of OpenAI. Or two names with a comma: the second model stands in for the first
+//   within_ms so long the server lets a line wait for it; without it the usual 2 s
+//   stands    what stands under a line at the end then; without it what the live engine wrote
+//   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
+//   stood_in  the lines for which it is the text of the second model
 //   alone     it is played when all others are over: it would disturb them
 //   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
 //
 // Where a list of lines depends on the call, it is a function of it.
+
+import { EVERY_LINE as EVERY_LINE_MODEL } from './call.mjs';
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
@@ -41,12 +49,86 @@ const everyLine = ({ lines }) => lines.map(({ n }) => n);
 const TWO_CHANGES = { of: 'changes', rounds: 3, ends_ms: 14_000, starts: 3 };
 const LIVE_ENGINE = 'soniox-live';
 
+/** The call with a price that is wrong: four lines of the other side get a translation, two of them with a number. */
+const EVERY_LINE_TOO = { of: 'wrong-price', every_line: ({ by_openai }) => by_openai };
+const HAS_NUMBER = /\d/;
+const ANOTHER_PRICE = ({ by_openai }) => by_openai.replace(/\d+/, '9000');
+/**
+ * Two models, the first one of OpenAI: the other company is asked for the cards too, and has to be well for them. The second one
+ * writes `by_openai`, and the first one the words of the live engine, or what `first` says.
+ */
+const TWO_MODELS = (first = ({ translated }) => translated) => ({
+  of: 'wrong-price', by: `${EVERY_LINE_MODEL},claude-sonnet-5-6`, every_line: (line, model) => (model === EVERY_LINE_MODEL ? first(line) : line.by_openai), stands: ({ by_openai }) => by_openai, ends_so: () => 'taken',
+});
+
 /** From the line `ears_away_from` on no company hears a line of the call again. */
 export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
   ? [[lines[ears_away_from - 1].start_ms - pause_ms / 2, ({ companies }) => ears.forEach((engine) => companies.fail(engine, 'down'))]] : []);
 
 export const FAULTS = {
   none: { says: 'nothing goes wrong' },
+  'every-line': {
+    ...EVERY_LINE_TOO,
+    says: 'nothing goes wrong, and a model of OpenAI translates every line',
+    stands: ({ by_openai }) => by_openai,
+    ends_so: () => 'taken',
+  },
+  'every-line-claude': {
+    ...EVERY_LINE_TOO,
+    says: 'nothing goes wrong, and a model of Anthropic translates every line',
+    by: 'claude-sonnet-5-6',
+    stands: ({ by_openai }) => by_openai,
+    ends_so: () => 'taken',
+  },
+  'every-line-slow': {
+    ...EVERY_LINE_TOO,
+    says: 'the model that translates every line answers after 1.5 s, too late for 2 s from the last word, and the server gives it 3 s',
+    within_ms: 3_000,
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 1_500 })]],
+    stands: ({ by_openai }) => by_openai,
+    ends_so: () => 'taken',
+  },
+  'every-line-late': {
+    ...EVERY_LINE_TOO,
+    says: 'the model that translates every line answers after 4 s',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 4_000 })]],
+    ends_so: () => 'late',
+  },
+  'every-line-down': {
+    ...EVERY_LINE_TOO,
+    says: 'the model that translates every line says 503',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'down')]],
+    ends_so: () => 'nobody',
+  },
+  'every-line-wrong': {
+    of: 'wrong-price',
+    says: 'the model that translates every line writes another price, and it stands there with a mark',
+    every_line: ANOTHER_PRICE,
+    stands: ANOTHER_PRICE,
+    ends_so: ({ by_openai }) => (HAS_NUMBER.test(by_openai) ? 'marked' : 'taken'),
+  },
+  'every-line-two': {
+    ...TWO_MODELS(),
+    says: 'two models translate every line, and the text of the first one stands',
+    by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
+  },
+  'every-line-two-late': {
+    ...TWO_MODELS(),
+    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and stays',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms: 4_000 })]],
+    stood_in: () => true,
+  },
+  'every-line-two-down': {
+    ...TWO_MODELS(),
+    says: 'the first of two models says 503, and the second one stands in for it',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'down')]],
+    stood_in: () => true,
+  },
+  'every-line-two-wrong': {
+    ...TWO_MODELS(ANOTHER_PRICE),
+    says: 'the first of two models writes another price, and the second one stands in for it',
+    stood_in: ({ by_openai }) => HAS_NUMBER.test(by_openai),
+  },
   'ear2-slow': {
     says: 'the second ear answers after 3 s, all through the call',
     happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'slow', { ms: 3_000 })]],

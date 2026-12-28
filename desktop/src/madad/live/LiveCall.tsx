@@ -104,7 +104,11 @@ function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsN
   // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
   const again = useMemo((): Again | null => {
     const from = performance.now();
-    return send && { ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }), now: () => time.ms + (time.running ? performance.now() - from : 0) };
+    return send && {
+      ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }),
+      right: (line_id, fact_id) => void send("fact.pick", { line_id, fact_id, reading: 0 }),
+      now: () => time.ms + (time.running ? performance.now() - from : 0),
+    };
   }, [send, time]);
   return <AgainProvider value={again}>{children({
     moment, time, call, fact, whose, send, ...strip,
@@ -151,9 +155,9 @@ function useCatchingUp(store: LineStore, call: CallView): boolean {
 
 /** The middle of the window during and after a call. It is drawn again for a choice of its own, not for all that changes
  *  around it. */
-export const CallLines = memo(function CallLines(props: LinesProps) {
+export const CallLines = memo(function CallLines(props: LinesProps & { /** Left out: the recording goes on. */ isRecorded?: boolean }) {
   const lines = useMemo(() => <Lines {...props} />, [props]);
-  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
+  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word(props.isRecorded === false ? "window.openForCaptions" : "window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
 });
 
 /** A mistake in one part of the call takes only that part away; the bars stay, and with them the way to close the window.

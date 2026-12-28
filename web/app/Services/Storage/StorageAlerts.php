@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Storage;
 
-use App\Filament\Admin\Pages\StorageReports;
 use App\Filament\Auth\EditProfile;
 use App\Mail\StorageAlertMail;
-use App\Mail\StorageDiskAlertMail;
 use App\Models\User;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Support\Formats;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -34,6 +34,11 @@ final class StorageAlerts
 {
     /** Levels in order: a higher index is a fuller account. */
     private const RANK = ['notice' => 1, 'warning' => 2, 'urgent' => 3, 'full' => 4];
+
+    /** The problem of a disk that is filling up, and how far under its limit it is over. */
+    public const DISK_PROBLEM = 'disk-filling';
+
+    private const DISK_CLEAR_POINTS = 5;
 
     public function __construct(
         private readonly StorageAccount $account,
@@ -96,7 +101,7 @@ final class StorageAlerts
                     }
                 }
             });
-        $this->checkDisk($now);
+        $this->checkDisk();
 
         return $sent;
     }
@@ -287,28 +292,30 @@ final class StorageAlerts
     }
 
     /**
-     * The admin's alert (§6 Reports): the server's own disk at the admin's percent (80 % by default) emails the super
-     * admins, at most once a day. A bucket the server cannot measure says nothing.
+     * The admin's alert (§6 Reports): the server's own disk at the admin's percent (80 % by default) is a problem the super
+     * admins get one mail about, and one when it is 5 points under it again, so a disk at the limit does not go to and fro.
+     * A bucket the server cannot measure says nothing. Returns whether somebody has been told.
+     *
+     * @param  array{accounts_bytes: int, disk_total: int|null, disk_used: int|null, percent: float|null}|null  $report  the disk as StorageReport::disk() sees it (null: look now)
      */
-    public function checkDisk(CarbonInterface $now): bool
+    public function checkDisk(?array $report = null): bool
     {
-        $report = app(StorageReport::class)->disk();
-        if ($report['percent'] === null || $report['percent'] < $this->settings->diskPercent()) {
+        $report ??= app(StorageReport::class)->disk();
+        if ($report['percent'] === null) {
             return false;
         }
-        if (! Cache::add('storage-disk-alert:'.$now->toDateString(), true, now()->addDays(2))) {
-            return false;
-        }
-        $sent = false;
-        User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($report, &$sent): void {
-            try {
-                Mail::to($admin->email)->queue(new StorageDiskAlertMail((float) $report['percent'], (int) $report['disk_used'], (int) $report['disk_total'], (int) $report['accounts_bytes'], StorageReports::getUrl(panel: 'admin')));
-                $sent = true;
-            } catch (Throwable $e) {
-                report($e);
+        $limit = $this->settings->diskPercent();
+        if ($report['percent'] < $limit) {
+            if ($report['percent'] < $limit - self::DISK_CLEAR_POINTS || $report['percent'] <= 0.0) {
+                ErrorAlerts::over(self::DISK_PROBLEM);
             }
-        });
 
-        return $sent;
+            return false;
+        }
+        $percent = (int) floor((float) $report['percent']);
+
+        return ErrorAlerts::problem(self::DISK_PROBLEM, "The disk is {$percent}% full", [
+            Formats::size((int) $report['disk_used']).' of '.Formats::size((int) $report['disk_total']).' used, '.Formats::size((int) $report['accounts_bytes']).' of it by people\'s accounts.',
+        ], AlarmKind::DiskFilling, ['percent' => $percent]);
     }
 }

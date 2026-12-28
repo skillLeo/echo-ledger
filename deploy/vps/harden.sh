@@ -180,9 +180,9 @@ SystemMaxUse=1G
 MaxRetentionSec=14day
 EOF
 
-say "Ops checks: relay watchdog (1 min), resources (5 min), settings backup (daily)"
+say "Ops checks: relay watchdog (1 min), the watch on the website (1 min), resources (5 min), settings backup (daily)"
 run install -d -m 0755 /usr/local/lib/echoledger-ops
-for f in alert.sh resource-check.sh relay-watchdog.sh config-backup.sh; do
+for f in alert.sh resource-check.sh relay-watchdog.sh website-watch.sh config-backup.sh; do
   put "/usr/local/lib/echoledger-ops/$f" 0755 <"$here/ops/$f" || true
 done
 run install -d -m 0755 /etc/echoledger-ops
@@ -196,6 +196,8 @@ DISK_PCT=80
 DISK_PATHS="/"
 FAILS_BEFORE_RESTART=3
 BACKUP_KEEP=14
+# The website that this server watches; without it the address in the relay's own settings (RELAY_SERVER_URL).
+# WEBSITE_URL=https://<the website>
 EOF
 fi
 if [ ! -f /etc/echoledger-ops/alert.env ]; then
@@ -203,6 +205,12 @@ if [ ! -f /etc/echoledger-ops/alert.env ]; then
   put /etc/echoledger-ops/alert.env 0600 <<'EOF' || true
 ALERT_URL=
 ALERT_KIND=ntfy
+# The mails about the website (website-watch.sh). Each value in single quotes: a password may hold any sign.
+ALERT_MAIL_URL=''
+ALERT_MAIL_USER=''
+ALERT_MAIL_PASSWORD=''
+ALERT_MAIL_FROM=''
+ALERT_MAIL_TO=''
 EOF
 fi
 # Root's only, whoever edited it since.
@@ -235,10 +243,11 @@ WantedBy=timers.target
 EOF
 }
 unit echoledger-relay-watchdog "EchoLedger: restart the relay when it stops answering" relay-watchdog.sh "*-*-* *:*:00" 0 1s
+unit echoledger-website-watch "EchoLedger: tell the owner when the website stops answering" website-watch.sh "*-*-* *:*:30" 0 1s
 unit echoledger-resources "EchoLedger: CPU, memory, disk, reboot and restart alerts" resource-check.sh "*-*-* *:00/5:00"
 unit echoledger-backup "EchoLedger: daily relay settings backup" config-backup.sh "*-*-* 03:30:00" 15m
 run systemctl daemon-reload
-for t in echoledger-relay-watchdog echoledger-resources echoledger-backup; do
+for t in echoledger-relay-watchdog echoledger-website-watch echoledger-resources echoledger-backup; do
   run systemctl enable --now "$t.timer" >/dev/null 2>&1
 done
 

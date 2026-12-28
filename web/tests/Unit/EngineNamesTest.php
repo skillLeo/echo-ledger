@@ -32,7 +32,8 @@ it('finds no closed name in the code, the tests, the docs or the apps', function
         'services/madad-engines/src/registry.rs', 'services/madad-engines/tests/cli.rs',
         // The bench hears the same sound with the old engine and with the new one, and its tests play both.
         'tools/madad-bench/assemblyai_check.py', 'tools/madad-bench/test_assemblyai_check.py', 'tools/madad-bench/recordings.py', 'tools/madad-bench/test_recordings.py',
-        'tools/madad-bench/match/engines.json'];
+        'tools/madad-bench/match/engines.json', 'tools/madad-bench/hearing/README.md', 'tools/madad-bench/hearing/finished.py',
+        'tools/madad-bench/hearing/test_finished.py'];
     // One name in a file whose other names count: the pretend engine has to refuse it.
     $mayOne = ["tools/madad-pretend-engines.test.mjs: whisper-1'"];
     $places = array_values(array_filter(['web/app', 'web/config', 'web/tests', 'docs', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/tests', 'desktop/scripts', 'mobile/app/src', 'services', 'tools'],

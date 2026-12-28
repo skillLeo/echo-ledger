@@ -266,6 +266,19 @@ describe("recording pill", () => {
     expect(callsOf("pill_expanded")).toHaveLength(2);
   });
 
+  it("while the computer has not opened its sound, says what is recorded with nothing to press, for as long as it is so", async () => {
+    const notYet = [{ kind: "system_audio" as const, sentence: "Only your microphone is recorded. The other person is not recorded yet.", otherSide: "not_yet" as const }];
+    await renderPill(makeRecordingState({ missing: notYet }));
+    for (let second = 0; second < 3; second++) await emitEvent("recording:state", makeRecordingState({ missing: notYet }));
+    const warning = screen.getByTestId("missing-permission");
+    expect(warning).toHaveTextContent(notYet[0].sentence);
+    expect(within(warning).queryByRole("button")).toBeNull();
+    expect(callsOf("pill_expanded").at(-1)).toMatchObject({ warning: true });
+    await emitEvent("recording:state", makeRecordingState({ missing: [] }));
+    await flushAsync();
+    expect(screen.queryByTestId("missing-permission")).toBeNull();
+  });
+
   it("with the other side not recorded, the warning stays above the open menu and the window grows for both", async () => {
     const notRecorded = [{ kind: "system_audio" as const, sentence: "The other side isn't being recorded. Allow System Audio Recording for EchoLedger.", otherSide: "permission" as const }];
     await renderPill(makeRecordingState({ missing: notRecorded }));

@@ -115,9 +115,14 @@ wait_secs = 120
 # Once the recording is paused or over, the last sound is kept this long: its last line ends within 2 s and is listened
 # to for at most 6 s more. When the call has ended or the checks are switched off, the sound goes at once.
 last_lines_secs = 8
-# Seconds of clips one call may have heard again in all, whatever jobs its app gives; after that its lines are "busy". It
-# is also at most 1.5 s of clips a second, and 90 s at once. A second engine is paid by the second.
-clip_secs_per_call = 10800
+# Seconds of clips one call may have heard again in all, whatever jobs its app gives. With a fifth left nothing starts early any
+# more, with a tenth only lines with a fact are heard; after that every line is "busy", and the app hears once that the
+# checks of this call are used up. It is also at most 1.5 s of clips a second, and 90 s at once: 21690 s in four hours, so no call
+# of four hours comes to the first of these. A real call that was never quiet had 89 s a minute cut (27 December 2026): 50 for
+# its lines, the rest for early starts and listening again. A second engine is paid by the second; that call cost 0.40 US
+# dollars an hour at AssemblyAI. What a call may cost say the cents of its ticket, and they end first: 150 cents after 225
+# minutes of such a call, and earlier when models are asked too.
+clip_secs_per_call = 28800
 # Cutting a clip decodes sound (a few ms): this many at the same time, for all calls together.
 cuts_at_once = 2
 
@@ -197,9 +202,10 @@ usd_per_day = 20.0
 # A model translates a line of a captioned call when the app asks for it: the live engine has no translation of it, a wrong
 # one, or one of other words. It also needs the right `translate` in the ticket, and `translation` in what the server says a
 # model may be asked. `first`: who does it. `again`: who does it when the app's own check of the numbers, the names, "not" and
-# "yes" says that the first one is not right. thinking = false: the model answers at once, which Claude Sonnet 5.6 cannot.
+# "yes" says that the first one is not right. Both may be the same model: then its two answers are one opinion for the app.
+# Claude Haiku 5.5 was the weakest on hard lines (27 December 2026), so it translates nothing any more and cannot be named here.
 [translate]
-first = { model = "claude-haiku-5-5", effort = "low", thinking = false }
+first = { model = "claude-sonnet-5-6", effort = "low" }
 again = { model = "claude-sonnet-5-6", effort = "low" }
 # The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
 in_time_ms = 3000

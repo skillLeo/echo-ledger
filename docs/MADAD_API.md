@@ -208,7 +208,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word. `every_line`, never without `translate`: a model translates every finished line, not only a doubtful one (below, "Every line"). It is in no ticket unless the server names that model |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
@@ -391,6 +391,11 @@ while the old one still runs. Report each `grant_id` with `POST /api/usage` as s
 with 0 ms: until then they keep their places. No report while one of them still runs, as the first one frees both. After a
 lost connection send the report of the dead streams first, then ask for new ones.
 
+While Admin counts the open live streams (off by default, [API.md](API.md), "since 2.0.0-da"), the answer also has
+`other_engine`: whether another engine has room for the call's captions now. Should this one refuse a stream as full, ask
+`POST /api/stt/token` at once with `changes_engine: true` and its name in `refused`: the captions go on there without a
+translation. For 60 seconds this device then gets `503 translation_unavailable` here.
+
 When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
 
 | Answer | When (in this order) |
@@ -410,14 +415,14 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
 | `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
 | `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
-| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
+| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, the engine has just refused this device, or it gave no key. Also when the plan does not have this engine: then the wait is an hour |
 
 After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
 `retry_after_ms`) says when to ask here again. A call never waits for its translation.
 
-One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 25. At most 4 streams are
-open at the same time, which is 2 calls (`open_streams` in `config/madad.php`): under half of the 10 the engine gives us, as
-Live Translate and the captions of a busy minute need theirs from the same 10. A person has one translated call at a time.
+One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 100. At most 48 streams are
+open at the same time, which is 24 calls (`open_streams` in `config/madad.php`): under half of the 100 the engine gives us, as
+Live Translate and the captions of a busy minute need theirs from the same 100. A person has one translated call at a time.
 In that call each side may have one new stream beside its old one, also when all places are taken. The old one counts until
 it is reported or its time is over, and until then a third one gets the `503`. One person starts at most 16 streams in 15
 minutes, whatever was reported about them; then `Retry-After` says when the oldest one is over for certain.
@@ -488,7 +493,7 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
     "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
   },
   "models": {"claude-sonnet-5-6": {"timeout_ms": 5000}},
-  "asks": {"first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320}},
+  "asks": {"first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 5000, "most_asks": 1000, "most_cents": 320}},
   "companies": {
     "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
     "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
@@ -504,7 +509,7 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
 - `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company
   allows our account, all relays together, because the customers' transcripts run in the same accounts. `null`: we have no such
   number for its clips (`limits` in `config/madad.php`). `streams` are live connections; a call with translation takes two.
-  The relay opens none: the apps do, and the server counts them for everybody together (at Soniox 4, as in MA-06a).
+  The relay opens none: the apps do, and the server counts them for everybody together (at Soniox 48, as in MA-06a).
 - `wait_seconds` above 0: the company told the server itself "too many". The relay sends nothing there until the seconds are
   over, and goes on without it.
 - Nothing open is `{"engines":{},"models":{},"asks":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps
@@ -1249,7 +1254,7 @@ while Madad in calls is switched off (MM-14d).
 
 ```json
 "asks": {
-  "first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320},
+  "first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 5000, "most_asks": 1000, "most_cents": 320},
   "sentence": {"models": ["claude-opus-5-5"], "timeout_ms": 1500, "most_asks": 75, "most_cents": 130}
 }
 ```
@@ -1266,6 +1271,53 @@ while Madad in calls is switched off (MM-14d).
   `most_cents`. Reached: the kind is quiet for the rest of the call; the captions and the checks by code go on.
 - `fast`: only ever in `sentence`, and only as `true`. Then Claude Opus 5.5 is asked with `speed: "fast"`: sooner, for twice the
   price. **Missing means no**: the question goes without `speed`, at the usual price. It is off until somebody switches it on.
+
+### Every line
+
+`MADAD_TRANSLATES` says who translates each finished line of a call (`config/madad.php`, `MX-59`). `soniox`, also when it is
+not set: the engine that hears, and a model only for a line in which the app finds a doubt. Or the name of a model, for our own
+trial only. Then, while the row of that model is open on Admin › Engines for calls, a ticket with `translate` also has the right
+`every_line`, and `asks` has one more kind:
+
+```json
+"every_line": {"models": ["gpt-6-luna"], "timeout_ms": 2000, "most_asks": 3000, "most_cents": 20}
+```
+
+- It is no kind of Admin › AI in calls and has no row there. Without the setting it is nowhere: no row, no right, no kind.
+- One model, the one that is named: `gpt-6-luna` or `claude-sonnet-5-6`. Or two with a comma, `claude-sonnet-5-6,gpt-6-luna`: then
+  `models` has both. They get each line at the same moment, and the second one stands in where the first one is late, down or not right.
+  When only one of the two is open, that one is asked alone. For a model of a third company the relay needs a way first, and
+  then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
+  price in `config/assist.php`.
+- `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
+  the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
+  that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000. An answer
+  that comes later, until 6 s after that word, takes the place of a line with a mark. With two models the line is the first one's: when
+  the second one stood in because the first was late, the first one's text takes its place as soon as it comes. A good text gives way
+  only to one that our check calls right, and a line changes once. When our user has decided about something in the line, a good text
+  stays, and one with a mark gives way only to a right one.
+- `most_asks` counts the questions of each model: two models have twice as many, 5000 at the most.
+- `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
+  about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
+- What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
+  that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
+- `MADAD_LOOK_CENTS` (1 to 1000) is for the same server alone. The look for problems (`first_look`) then has money of its own in each
+  call, on top of `MADAD_CALL_CENTS`: it is the `most_cents` its row begins with, the ticket has both together, and the row says as
+  `keeps_cents` how much of the call is for everything else. The look never takes a cent of that, also when a ticket has less than both
+  together, and a share of the call ("the last fifth is for lines with a fact") is a share of that. Without the setting there is no
+  `keeps_cents`, and all is paid from one purse. When the money of the look is over the relay says `looks: "off"` once; the checks
+  by code, the second ear, the translation and the captions go on.
+- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
+  anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
+  languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
+  what `<line>` is. It may also have `text_into_english` (another text for a translation into English), `to_whom: true` (it also wants to
+  know who is spoken to) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it, and `last`, which
+  stands behind all of it.
+  All together have 6,000 letters at the most. The relay's own two have the same shape
+  (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is
+  none shuts the models.
+- `gpt-6-luna` is shut for customers twice: OpenAI is in `engines_not_allowed`, and our privacy page does not name it.
+- A relay that is not built for the trial (MADAD_ALL_ON) passes the right to nobody.
 
 ### What the server asks itself
 

@@ -24,6 +24,8 @@ final class Translation
 
             return;
         }
+        self::totalSaid($a, $b, $to);
+        self::totalSaid($b, $a, $from);
         self::prayerSaid($a, $b, $to);
         self::prayerSaid($b, $a, $from);
         $hours = self::plainHours($a, $from) + self::plainHours($b, $to);
@@ -49,6 +51,15 @@ final class Translation
             $this->doubts[] = $limit;
         }
         $this->turnedRound($a, Book::for($from), $b, Book::for($to));
+    }
+
+    /** کل کتنے جوڑے چاہییں is "tomorrow" or "in total": when the other text says "in total", the day needs no partner. */
+    private static function totalSaid(Line $own, Line $other, string $to): void
+    {
+        $says = static fn (string $words): bool => Book::for($to)->has('total_said', $words);
+        foreach ($own->of(['day']) as $day) {
+            $day->soft = $day->soft || ($day->orTotal && array_any($other->toks, static fn (Token $t, int $i): bool => $says($t->word) || $says($t->word.' '.($other->toks[$i + 1]->word ?? ''))));
+        }
     }
 
     /** بعد الظهر is "in the afternoon" and "after noon" as well: then neither the prayer nor the noon needs a partner. */

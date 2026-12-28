@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, AROUND_MS, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Cleared, Known, Of, Open, Wrote};
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -70,6 +70,8 @@ pub(super) enum Heard {
     Gone(String),
     /// The line, and the facts in it that are open.
     Open(Line, Vec<Open>),
+    /// The line, and a number of it that has become clear.
+    Clear(Line, Box<Cleared>),
     /// The names of this call.
     Names(Names),
     /// Hear this line again.
@@ -96,6 +98,7 @@ impl std::fmt::Debug for Heard {
             Heard::Line(_) => "Line",
             Heard::Gone(_) => "Gone",
             Heard::Open(..) => "Open",
+            Heard::Clear(..) => "Clear",
             Heard::Names(names) => return std::fmt::Debug::fmt(names, f),
             Heard::SecondEar(_) => "SecondEar",
             Heard::Translate(_) => "Translate",
@@ -230,6 +233,9 @@ pub(super) struct NotHere {
     pub line_id: String,
     pub fact_id: Option<String>,
     pub round: Option<u32>,
+    /// The words of a line that the model for every line was asked for: by now the app may have asked for others. `None`: any other job.
+    #[serde(skip)]
+    pub every_line: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -375,6 +381,14 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
                     .collect()
             })
         })?,
+        "fact.clear" => {
+            let heard = sent_line(message)?;
+            let sent = parse::<With<DoubtData>>(message).ok().map(|sent| sent.data);
+            match (heard, sent.and_then(|sent| again::clear_now(sent.line, &sent.fact_id, sent.by))) {
+                (Heard::Line(line), Some(cleared)) => Heard::Clear(line, Box::new(cleared)),
+                (heard, _) => heard,
+            }
+        }
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
@@ -748,9 +762,21 @@ impl Lines {
             .map(|kept| (&kept.line, &kept.known))
     }
 
+    /// Who said this line. `None`: this relay does not know it.
+    pub(super) fn side(&self, id: &str) -> Option<Side> {
+        let this = self.0.iter().find(|kept| kept.line.id == id)?;
+        Some(this.line.side)
+    }
+
     /// The words of the last lines before this one, of both sides, the oldest first: none when this relay does not know
     /// the line. `None`: it was taken back.
     pub(super) fn before(&self, id: &str, most: usize) -> Option<Vec<&str>> {
+        let lines = self.said_before(id, most)?;
+        Some(lines.into_iter().map(|(_, text)| text).collect())
+    }
+
+    /// The same, each with who said it.
+    pub(super) fn said_before(&self, id: &str, most: usize) -> Option<Vec<(Side, &str)>> {
         let Some(this) = self.0.iter().find(|kept| kept.line.id == id) else {
             return Some(Vec::new());
         };
@@ -768,7 +794,7 @@ impl Lines {
             .collect();
         lines.sort_by_key(|line| line.start_ms);
         let last = lines.split_off(lines.len().saturating_sub(most));
-        Some(last.into_iter().map(|line| line.heard.as_str()).collect())
+        Some(last.into_iter().map(|line| (line.side, line.heard.as_str())).collect())
     }
 
     /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
@@ -807,8 +833,9 @@ impl Lines {
         self.fit();
     }
 
-    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
-    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    /// The app settled this line. When there is an answer of a second engine that the app may not have had yet, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet. And the numbers that only the second one wrote a
+    /// "subah" before.
     pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
         let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
@@ -827,13 +854,30 @@ impl Lines {
                     .take(),
             )
         };
-        let open = results
-            .iter()
-            .filter_map(data)
-            .flat_map(|data| self.both_heard(&id, &data))
-            .collect();
+        let mut open = self.mornings_of_ear2(&id);
+        open.extend(results.iter().filter_map(data).flat_map(|data| self.both_heard(&id, &data)));
         self.fit();
         open
+    }
+
+    /// A number of this line is clear now ([`again::clear_now`]). An engine may have written a "subah" before it while the app was saying so.
+    pub(super) fn is_clear(&mut self, cleared: Cleared) -> Vec<Open> {
+        let id = cleared.line.id.clone();
+        let Some(kept) = self.find(&id).filter(|kept| kept.work != Work::Gone) else {
+            return Vec::new();
+        };
+        kept.early = Some(Box::new(cleared.after(kept.early.as_deref())));
+        let open = self.mornings_of_ear2(&id);
+        self.fit();
+        open
+    }
+
+    /// First of all: behind a "subah" both numbers are asked, however surely both ears heard the one ([`again::mornings_of_ear2`]).
+    pub(super) fn mornings_of_ear2(&mut self, id: &str) -> Vec<Open> {
+        let Some(Kept { line, known, early: Some(early), .. }) = self.find(id) else {
+            return Vec::new();
+        };
+        again::mornings_of_ear2(early, &Of::new(line, known))
     }
 
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
@@ -940,6 +984,9 @@ pub(super) enum Reply<'a> {
         call: Option<&'a str>,
         resumed: bool,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
         /// The app may hand over an older line for a job to listen again.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1010,6 +1057,9 @@ pub(super) enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
     },
     /// The checks of this call pause or go on.
@@ -1039,6 +1089,11 @@ pub(super) enum Reply<'a> {
         fact_id: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         round: Option<u32>,
+        /// The `every_line` of a job to translate, and then also its text.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        every_line: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<&'a str>,
     },
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1382,7 +1437,8 @@ mod tests {
                     job: name,
                     line_id: "them-2".into(),
                     fact_id: Some("them-2/f1".into()),
-                    round: (name != "stop_listening").then_some(2)
+                    round: (name != "stop_listening").then_some(2),
+                    every_line: None
                 }
             );
             assert!(matches!(

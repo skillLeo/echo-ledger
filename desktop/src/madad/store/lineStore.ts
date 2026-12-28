@@ -41,6 +41,9 @@ export interface StoredLine {
   readonly record: LineRecord;
   /** Taken back. It keeps its place until the next new line of its list, so nothing moves twice. */
   readonly gone?: boolean;
+  /** Ear 1 never finished it. The first tap takes `cut` out of the record, but every other value in it still needs its own
+   *  (docs/MADAD_CONTRACT.md, section 5), so it is remembered here. A window that opens later knows only what the record says. */
+  readonly wasCut?: true;
   /** By fact: the colour of the open card or of the deal. */
   readonly marks?: Readonly<Record<string, Mark>>;
   readonly moments?: readonly Moment[];
@@ -199,7 +202,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     // A moment goes on in the next record, but a place belongs to one exact text.
     const still = mine?.moments?.filter((moment) => moment.kind !== "soft" || shown.text === mine.record.shown.text) ?? [];
     const now = [...still, ...moments];
-    put(id, { record, marks: marked.get(id), moments: now.length ? now : undefined });
+    const wasCut = mine?.wasCut ?? ("cut" in record ? record.cut : undefined);
+    put(id, { record, wasCut, marks: marked.get(id), moments: now.length ? now : undefined });
     if (!mine) starts.set(id, record.start_ms);
     return !mine;
   }

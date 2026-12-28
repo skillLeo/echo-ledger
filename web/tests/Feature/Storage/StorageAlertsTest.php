@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Mail\StorageAlertMail;
-use App\Mail\StorageDiskAlertMail;
 use App\Models\User;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
@@ -11,12 +10,15 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageAlertSettings;
 use Filament\Facades\Filament;
+use Illuminate\Mail\MailManager;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
+
+require_once __DIR__.'/../../Support/alarm_mails.php';
 
 /*
 | STO-B (docs/PLAN_STORAGE.md §3): each level is told by push (the Activity item the apps turn into a notification) and
@@ -209,14 +211,21 @@ it('shows the storage item in Activity with its level and the storage page to op
     expect($item)->not->toBeNull()->and($item['level'])->toBe('full')->and($item['title'])->toBe('Storage full')->and($item['read'])->toBeFalse();
 });
 
-it('emails the super admins once a day when the server disk passes the alert', function () {
+it('sends the super admins one mail when the server disk passes the alert, and one when there is room again', function () {
+    Mail::swap(new MailManager(app()));
     $admin = Fx::superAdmin();
-    app(SettingsRepository::class)->set(StorageAlertSettings::KEY_DISK_PERCENT, 1);
+    app(SettingsRepository::class)->set(StorageAlertSettings::KEY_DISK_PERCENT, 80);
+    $run = function (float $percent): int {
+        app(StorageAlerts::class)->checkDisk(['percent' => $percent, 'disk_used' => (int) ($percent * 1e9), 'disk_total' => 100_000_000_000, 'accounts_bytes' => 40_000_000_000]);
+        $this->travel(1)->days();
 
-    stoRunHourly('2026-12-15 09:00', 3);
-    Mail::assertQueued(StorageDiskAlertMail::class, 1);
-    Mail::assertQueued(StorageDiskAlertMail::class, fn (StorageDiskAlertMail $m): bool => $m->hasTo($admin->email));
+        return count(alarmMails());
+    };
 
-    stoRunHourly('2026-12-16 09:00', 1);
-    Mail::assertQueued(StorageDiskAlertMail::class, 2);
+    expect($run(79.6))->toBe(0)->and($run(81.4))->toBe(1)->and($run(90.0))->toBe(1)
+        // At the limit it does not go to and fro: it is over 5 points under it.
+        ->and($run(79.0))->toBe(1)->and($run(81.0))->toBe(1)->and($run(74.9))->toBe(2)->and($run(70.0))->toBe(2);
+    expectThreeLines(alarmMails()[0]);
+    expectThreeLines(alarmMails()[1]);
+    expect(alarmMails()[0]['to'])->toBe($admin->email)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: The disk of the server is 81% full.');
 });

@@ -92,7 +92,7 @@ it('starts the trial from the console sign-up too', function () {
         return true;
     });
     $page->fillForm(['code' => $code])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true])->call('authenticate')->assertHasNoFormErrors();
+        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true, 'adult' => true])->call('authenticate')->assertHasNoFormErrors();
 
     $user = User::query()->where('email', 'zara@example.test')->firstOrFail();
     expect(Trials::endsAt(trialWorkspace($user)))->not->toBeNull()

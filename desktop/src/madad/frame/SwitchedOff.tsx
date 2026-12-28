@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { word, type WindowLang, type WordKey } from "../words";
 import type { FrameAction } from "./FrameView";
+import type { OnlyYou } from "./onlyYou";
 import { FrameIcon, type FrameIconName } from "./icons";
 
 /** The voices that are recorded, and neither written nor checked. */
@@ -22,10 +23,12 @@ export interface SwitchedOffProps {
   captionsOff: boolean;
   /** The recording goes on meanwhile: not in a pause, and not in a call of which nothing is kept. */
   recorded: boolean;
+  /** Only our user's microphone is recorded: nobody switched that off, so there is no button. */
+  onlyYou?: OnlyYou;
   onTurnOn: (what: FrameAction) => void;
 }
 
-export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTurnOn }: SwitchedOffProps) {
+export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onlyYou = null, onTurnOn }: SwitchedOffProps) {
   const noCaptions = useStaysSo(captionsOff);
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const box = useRef<HTMLDivElement>(null);
@@ -36,7 +39,8 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTu
     pressed.current = null;
     if (document.activeElement === document.body) box.current?.closest(".mdf")?.querySelector<HTMLElement>(".mdf-middle")?.focus({ preventScroll: true });
   });
-  const goesOn = recorded ? ` ${w("voice.recorded")}` : "";
+  // Only of a voice that is recorded.
+  const goesOn = (isMissing: boolean) => (recorded && !isMissing ? ` ${w("voice.recorded")}` : "");
   const line = (what: FrameAction, icon: FrameIconName, text: string, turnOn: string, of?: string) => (
     <div key={what} className="mdf-off">
       <FrameIcon name={icon} />
@@ -46,11 +50,12 @@ export function SwitchedOff({ lang, them, voicesOff, captionsOff, recorded, onTu
   );
   return (
     <div ref={box} className="mdf-offs" role="status">
+      {recorded && onlyYou && <div className="mdf-off mdf-off--missing"><FrameIcon name="warn" /><p>{w(onlyYou)}</p></div>}
       {/* Without captions no voice is written: which of the two is off makes no difference then. */}
       {noCaptions ? line("captions", "captions", w("window.captionsOff"), w("window.captionsOn")) : (
         <>
-          {voicesOff?.me && line("your_voice", "micOff", w("voice.offMe") + goesOn, w("voice.turnOn"), w("bar.0"))}
-          {voicesOff?.them && line("their_voice", "speakerOff", w("voice.offThem", { name: them }) + goesOn, w("voice.turnOn"), w("bar.1", { name: them }))}
+          {voicesOff?.me && line("your_voice", "micOff", w("voice.offMe") + goesOn(onlyYou === "voice.nothing"), w("voice.turnOn"), w("bar.0"))}
+          {voicesOff?.them && line("their_voice", "speakerOff", w("voice.offThem", { name: them }) + goesOn(onlyYou !== null), w("voice.turnOn"), w("bar.1", { name: them }))}
         </>
       )}
     </div>

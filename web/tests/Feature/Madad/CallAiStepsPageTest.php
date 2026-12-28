@@ -55,14 +55,14 @@ it('shows every kind with what stops when it is off, and no switch that can be u
     foreach (app(AiSteps::class)->ids() as $id) {
         expect($text)->toContain(app(AiSteps::class)->row($id)['name']);
     }
-    expect($text)->toContain('First switch on claude-haiku-5-5 or claude-sonnet-5-6 under Engines for calls.')->toContain('It is not built yet.')
+    expect($text)->toContain('First switch on claude-sonnet-5-6 under Engines for calls.')->toContain('First switch on claude-haiku-5-5 under Engines for calls.')->toContain('It is not built yet.')
         ->toContain('The captions, the live translation and the checks by code go on without any of it.')->not->toContain('Changed by');
     foreach (array_keys(config('madad.MM-14b.asks')) as $id) {
         $page->assertFormFieldDisabled("asks.{$id}.on")->assertFormFieldEnabled("asks.{$id}.seconds");
         expect(substr_count($text, app(AiSteps::class)->row($id)['name']))->toBeGreaterThan(0);
     }
     $page->assertFormFieldDoesNotExist('asks.second_look.on')->assertFormFieldDoesNotExist('asks.judge.on')
-        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 3.5, 'asks' => 1000, 'cents' => 110]);
+        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 5.0, 'asks' => 1000, 'cents' => 110]);
 });
 
 it('has words of its own for each kind', function () {
@@ -84,7 +84,7 @@ it('switches a kind on and off with its limits, and says who did it and when', f
     ($this->openPage)()->fillForm(['asks' => ['first_look' => ['on' => false]]])->call('save')->assertHasNoFormErrors();
     expect(($this->row)('first_look'))->toMatchArray(['on' => false, 'timeout_ms' => 1500, 'most_asks' => 800, 'most_cents' => 12])
         ->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->toBe([
-            'AI in calls: First look off → on, 3.5 → 1.5 s, 1000 → 800 questions, 110 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
+            'AI in calls: First look off → on, 5 → 1.5 s, 1000 → 800 questions, 110 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
         ]);
 });
 
@@ -232,6 +232,9 @@ it('refuses a kind whose model somebody switches off in the very moment of savin
 it('names only the models that are open, and says of keeping the file ready that each is asked', function () {
     openEngines();
     $this->signInAsAdmin();
+    expect(($this->text)(($this->openPage)()))->toContain('Asks claude-sonnet-5-6.')->not->toContain('Asks claude-haiku-5-5, then claude-sonnet-5-6.');
+    // No kind has a second model today. One that gets it says so.
+    config(['madad.MM-14b.asks.translation.models' => ['claude-haiku-5-5', 'claude-sonnet-5-6']]);
     expect(($this->text)(($this->openPage)()))->toContain('Asks claude-haiku-5-5, then claude-sonnet-5-6.')
         ->toContain('Keeps the file ready at claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-6, each only while a kind that asks it is on.')->not->toContain('Asks claude-haiku-5-5, then claude-opus-5-5');
 

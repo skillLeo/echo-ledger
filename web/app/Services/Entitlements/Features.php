@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Entitlements;
 
+use App\Enums\SttProviderKey;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Stt\LanguageRouter;
 use App\Support\Brand;
 
 /**
@@ -103,8 +105,8 @@ final class Features
     public const OWN_ENGINES = ['own_groq', 'on_device'];
 
     /**
-     * The registry as people read it: ALL with the product's name in the names and descriptions that have it, less the
-     * features whose flag is off (FLAGGED): for [$person] when given, else for everyone.
+     * The registry as people read it: ALL with the product's name in the names and descriptions that have it, less those
+     * hidden() now (a flag that is off, premium engines while none is on): for [$person] when given, else for everyone.
      *
      * @return array<string, array{name: string, description: string, cost: string}>
      */
@@ -136,10 +138,58 @@ final class Features
     public static function hidden(?User $person = null, ?int $workspaceId = null): array
     {
         $flags = app(InterfaceFlags::class);
-
-        return array_keys(array_filter(self::FLAGGED, fn (string $flag): bool => $person !== null
+        $hidden = array_keys(array_filter(self::FLAGGED, fn (string $flag): bool => $person !== null
             ? ! $flags->active($flag, $person, $workspaceId)
             : ! $flags->forEveryone($flag)));
+
+        return app(LanguageRouter::class)->premiumOn() === [] ? [...$hidden, 'premium_engines'] : $hidden;
+    }
+
+    /**
+     * [$engines] as the apps may show them: without a premium engine that is off here.
+     *
+     * @param  list<string>  $engines
+     * @return list<string>
+     */
+    public static function enginesOn(array $engines): array
+    {
+        $on = array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn());
+
+        return array_values(array_diff($engines, array_diff(self::PREMIUM_ENGINES, $on)));
+    }
+
+    /**
+     * A plan's own sentence (Admin › Plans) as people may read it: it speaks of premium engines only while one is on, and
+     * names only those that are on. While none is, the words go with their bracket ("…, premium engines (…), Live Translate"
+     * loses that part); a sentence that still speaks of them, or of an engine that is off, stays away: null.
+     */
+    public static function sentence(?string $text): ?string
+    {
+        if (blank($text)) {
+            return null;
+        }
+        $on = app(LanguageRouter::class)->premiumOn();
+        // Their companies' names, as staff write them: an engine's own key, in any capitals.
+        $off = array_values(array_diff(self::PREMIUM_ENGINES, array_map(fn (SttProviderKey $e): string => $e->value, $on)));
+        $words = 'premium engines?(?:\s*\([^)]*\))?';
+        if ($on === []) {
+            $text = (string) preg_replace([
+                "/,\s*{$words}(?=\s*,|\s+and\b)/iu",          // "roles, premium engines, notes" and "roles, premium engines and notes"
+                "/(?:,\s*and|\s+and|,)\s+{$words}(?=\s*(?:[.;]|$))/iu", // "… and premium engines."
+                "/(?<=^|\.\s){$words}(?:\s*,\s*|\s+and\s+)/iu",   // "Premium engines, a team …"
+            ], '', (string) $text);
+            $text = mb_strtoupper(mb_substr($text, 0, 1)).mb_substr($text, 1);
+        } else {
+            $text = (string) preg_replace_callback('/(premium engines?)\s*\(([^)]*)\)/iu', function (array $m) use ($off): string {
+                $names = array_filter(array_map('trim', preg_split('/,|&|\band\b/iu', $m[2]) ?: []),
+                    fn (string $name): bool => $name !== '' && array_filter($off, fn (string $gone): bool => mb_stripos($name, $gone) !== false) === []);
+
+                return $names === [] ? $m[1] : $m[1].' ('.implode(', ', $names).')';
+            }, (string) $text);
+        }
+        $never = [...$off, ...($on === [] ? ['premium engine', 'پریمیم انجن'] : [])];
+
+        return array_filter($never, fn (string $word): bool => mb_stripos($text, $word) !== false) === [] ? $text : null;
     }
 
     public static function isFree(string $feature): bool

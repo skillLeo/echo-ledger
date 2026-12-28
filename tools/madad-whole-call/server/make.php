@@ -33,6 +33,7 @@ use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\EngineKeys;
 use App\Services\Madad\Engines;
+use App\Services\Madad\EveryLine;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Contracts\Console\Kernel;
@@ -97,13 +98,24 @@ if ($file !== null || ($asked['model'] ?? false)) {
     // while the web is off in the relay, but without it the window hides "Say it another way" and "What did I miss?".
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
     $steps = app(AiSteps::class);
-    $kinds = ['first_look', 'translation', 'answer', 'missed', 'keep_warm'];
+    // MADAD_ALL_ON: the owner's own trial, with everything that is not good enough for customers too.
+    $kinds = ['first_look', 'translation', 'answer', 'missed', 'keep_warm', ...(getenv('MADAD_ALL_ON') === '1' ? ['sentence', 'short_reply', 'after_call'] : [])];
     foreach ($kinds as $kind) {
         ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
         foreach ($steps->row($kind)['models'] as $model) {
-            $engines->set($model, true, $time, $user->id);
+            $engines->set($model, true, min($time, 6_000), $user->id); // the row of a model has a shorter end than a reading after a call
         }
         $steps->set($kind, true, $time, $asks, $cents, $user->id, in_array($kind, AiSteps::FAST, true));
+    }
+    if (($every = EveryLine::models()) !== []) {
+        $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+        foreach ($every as $model) {
+            $engines->set($model, true, 4_000, $user->id);
+        }
+        if (count($steps->everyLine()[EveryLine::ID]['models'] ?? []) !== count($every)) {
+            fwrite(STDERR, 'a model for every line cannot be asked: '.json_encode(array_map($engines->missing(...), $every)));
+            exit(1);
+        }
     }
     $missing = array_filter(array_combine($kinds, array_map($steps->missing(...), $kinds)));
     $slow = array_filter(array_intersect(AiSteps::FAST, $kinds), static fn (string $kind): bool => ! $steps->row($kind)['fast']);

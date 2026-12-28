@@ -15,8 +15,8 @@ import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
 import { keepsHeard } from './machine.mjs';
 import { seenOf, seenTable } from './seen.mjs';
-import { keysIn, modelsIn, read, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf } from './way-out.mjs';
+import { keysIn, modelsIn, read, start, stop, warnings, whoSpeaks } from './stand.mjs';
+import { companiesOf, OF_A_STAND } from './way-out.mjs';
 
 const folders = [];
 const helpers = [];
@@ -28,7 +28,8 @@ after(async () => {
 
 const KEYS = { soniox: 'test-soniox-that-nobody-may-see', groq: 'test-groq-that-nobody-may-see', anthropic: 'test-anthropic-that-nobody-may-see' };
 const COMPANIES = ['soniox', 'groq', 'anthropic'];
-const typed = (text = Object.entries(KEYS).map((pair) => pair.join('=')).join('\n')) => Readable.from([Buffer.from(text)]);
+const typedLines = () => Object.entries(KEYS).map((pair) => pair.join('=')).join('\n');
+const typed = (text = typedLines()) => Readable.from([Buffer.from(text)]);
 
 const listen = (port = 0) => new Promise((ready, failed) => {
   const server = createServer((socket) => socket.end());
@@ -66,7 +67,7 @@ else if (process.argv[2] !== '-S') {
   const parts = [];
   process.stdin.on('data', (part) => parts.push(part)).on('end', () => {
     const { ears, password } = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null }));
+    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null, money: ['MADAD_LOOK_CENTS', 'MADAD_CALL_CENTS', 'MADAD_TRANSLATES_CENTS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS'].map((name) => process.env[name] ?? null) }));
     console.log(${JSON.stringify(paired)});
   });
 }
@@ -122,6 +123,42 @@ test('it starts once and stops, twice in a row, and each time nothing is left', 
     for (const pid of pids) assert.ok(await gone(pid), `${pid} still runs`);
     assert.deepEqual((await stop({ folder })).rows, [['ok', 'nothing stood here']]);
   }
+});
+
+test('the server of a machine that stays knows what a call may cost there, and who translates', async () => {
+  const [folder, env] = [newFolder(), pretendPrograms()];
+  const got = async (more) => {
+    const { code, says } = await command({ folder, ports: await freePorts() }, { ...env, ...more });
+    assert.equal(code, 0, says);
+    const { place } = read(folder);
+    const { money } = JSON.parse(readFileSync(join(place, 'php-got.json'), 'utf8'));
+    assert.deepEqual((await stop({ folder })).left, []);
+    return money;
+  };
+  // The look for problems has 6 dollars of its own in each call, and nobody has to say so.
+  assert.deepEqual(await got({}), ['600', '1000', '400', null, null]);
+  const said = { MADAD_LOOK_CENTS: '100', MADAD_CALL_CENTS: '300', MADAD_TRANSLATES_CENTS: '150', MADAD_TRANSLATES: 'claude-sonnet-5-6,gpt-6-luna', MADAD_TRANSLATES_MS: '2500' };
+  assert.deepEqual(await got(said), Object.values(said));
+});
+
+test('a model that would only pretend to translate begins no trial with real companies', async () => {
+  const [folder, ports] = [newFolder(), await freePorts()];
+  const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, { ...pretendPrograms(), MADAD_TRANSLATES: 'claude-sonnet-5-6,gpt-6-luna' }, typedLines());
+  assert.deepEqual([code, existsSync(join(folder, 'stand.json'))], [1, false]);
+  assert.match(says, /MADAD_TRANSLATES is one or two of the models of the companies that --real names, and not gpt-6-luna/);
+});
+
+test('the person hears it before the money of a trial ends anything, and each thing once', () => {
+  const { most_usd, look_part, models_part, warn } = OF_A_STAND;
+  assert.ok(warn[0] < look_part && look_part < warn[1] && warn[1] < models_part && models_part < 1);
+  const told = [];
+  const heard = [];
+  for (let cents = 0; cents <= 100 * most_usd; cents += 5) for (const [part, words] of warnings({ usd: cents / 100, most_usd }, told)) { told.push(part); heard.push([cents, words]); }
+  assert.deepEqual(heard.map(([cents]) => cents), [840, 1080]);
+  assert.match(heard[0][1], /^US\$8\.40 of US\$12\.00 are used\. At US\$9\.60 the look for problems ends\. Captions, the second ear and the translation go on\.$/);
+  assert.match(heard[1][1], /At US\$11\.40 the translation ends, and at US\$12\.00 the captions too\. The recording goes on\.$/);
+  // One answer may pass both.
+  assert.equal(warnings({ usd: 11.9, most_usd }).length, 2);
 });
 
 test('of two starts in the same second one stands', async () => {
@@ -272,8 +309,8 @@ test('keys come in as one line for each company, and nothing of them is said whe
 });
 
 test('a real call has the live ear and one more, or AssemblyAI and behind it Groq, and nobody else', () => {
-  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic', 'soniox,assemblyai,groq', 'soniox,assemblyai,groq,anthropic']) assert.deepEqual(companiesOf(right), right.split(','));
-  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', 'soniox,assemblyai,assemblyai', 'soniox,groq,groq', 'soniox,assemblyai,groq,anthropic,groq', 'soniox,assemblyai,groq,openai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
+  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic', 'soniox,assemblyai,groq', 'soniox,assemblyai,groq,anthropic', 'soniox,groq,anthropic,openai', 'soniox,assemblyai,groq,anthropic,openai']) assert.deepEqual(companiesOf(right), right.split(','));
+  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', 'soniox,assemblyai,assemblyai', 'soniox,groq,groq', 'soniox,assemblyai,groq,anthropic,groq', 'soniox,assemblyai,groq,openai', 'soniox,groq,openai,anthropic', 'soniox,groq,anthropic,openai,openai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
 });
 
 test('AssemblyAI is not for a machine that an app comes to', async () => {

@@ -43,6 +43,8 @@ const ACCOUNT_ROUTES = [
     'auth.google.callback' => ['throttle:google', null],
     'auth.google.confirm' => ['throttle:google', null],
     'auth.google.confirm.store' => ['throttle:google', null],
+    'auth.google.adult' => ['throttle:google', null],
+    'auth.google.adult.store' => ['throttle:google', null],
     'account.delete' => ['throttle:account', null],
     'account.delete.store' => ['throttle:account', 'auth:web'],
     'account.export.download' => ['throttle:account', 'signed'],
@@ -98,6 +100,8 @@ it('answers 429 with Retry-After from every account route\'s limiter', function 
     'GET /auth/google/callback' => ['google', 'GET', fn () => ['/auth/google/callback', null]],
     'GET /auth/google/confirm' => ['google', 'GET', fn () => ['/auth/google/confirm', null]],
     'POST /auth/google/confirm' => ['google', 'POST', fn () => ['/auth/google/confirm', null]],
+    'GET /auth/google/adult' => ['google', 'GET', fn () => ['/auth/google/adult', null]],
+    'POST /auth/google/adult' => ['google', 'POST', fn () => ['/auth/google/adult', null]],
 ]);
 
 it('keeps the account API to a token: 401 without one', function (string $method, string $uri) {

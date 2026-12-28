@@ -41,7 +41,8 @@ use Throwable;
 
 /**
  * ElevenLabs Scribe v2 for recordings (multichannel + keyterms + signed webhooks). Never live: it keeps live sessions and
- * has no call that deletes them. Wire details: docs/research/stt-elevenlabs.md R3–R8.
+ * has no call that deletes them. No sound goes to it while it may not hear customers (assertMayHear); what it already has
+ * is still read and deleted. Wire details: docs/research/stt-elevenlabs.md R3–R8.
  */
 final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 {
@@ -85,8 +86,17 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         throw new UnsupportedFeature('ElevenLabs keeps live sessions and has no call to delete them: recordings only.');
     }
 
+    /** The last door: whoever chose this engine, no sound passes while its switch is off. The next engine takes it then. */
+    private function assertMayHear(): void
+    {
+        if (! $this->settings->mayHear($this->key())) {
+            throw new ProviderNotConfigured('ElevenLabs may not hear customers: Admin → Settings → ElevenLabs.');
+        }
+    }
+
     public function submitFinal(FinalJobRequest $request): SubmitResult
     {
+        $this->assertMayHear();
         $webhookId = $this->vault->get('elevenlabs', 'webhook_id');
         $useWebhook = $webhookId !== null && $request->webhookUrl !== null;
 
@@ -162,6 +172,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
      */
     public function transcribeClip(string $path, float $seconds, ?string $language): array
     {
+        $this->assertMayHear();
         $parts = [
             ['name' => 'model_id', 'contents' => (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
             ['name' => 'diarize', 'contents' => 'false'],

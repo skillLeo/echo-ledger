@@ -9,6 +9,7 @@ import azureMai from './engines/azure-mai.mjs';
 import claude from './engines/claude-messages.mjs';
 import gemini from './engines/gemini-3.8-flash.mjs';
 import gptAstra from './engines/gpt-6.3-astra.mjs';
+import gptLuna from './engines/gpt-6-luna.mjs';
 import gptTranscribe from './engines/gpt-transcribe.mjs';
 import groqWhisper from './engines/groq-whisper.mjs';
 import munsit from './engines/munsit.mjs';
@@ -22,8 +23,8 @@ import { clipOf, clipsIn, jsonOf, partsOf, saidIn, textsIn, textsOf } from './re
 import { wordsOf } from './said.mjs';
 import { openSocket } from './socket.mjs';
 
-const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptAstra, claude, sonioxLive];
-/** Every address of every engine. `{name}` stands for one piece of a path. */
+const ENGINES = [azureMai, assemblyaiSync, scribe, gptTranscribe, sada, munsit, soniox, groqWhisper, gemini, gptLuna, gptAstra, claude, sonioxLive];
+/** Every address of every engine. `{name}` stands for one piece of a path. Two may have the same one: then the first that `takes` the request has it. */
 const ROUTES = ENGINES.flatMap((engine) => Object.entries({ ...engine.open, ...engine.routes }).map(([route, answer]) => ({
   engine,
   route,
@@ -356,7 +357,7 @@ export class PretendEngines {
 
   async #play(incoming, path, body, at_ms, response) {
     const { method } = incoming;
-    const found = ROUTES.find((one) => one.fits.test(`${method} ${path}`));
+    const found = ROUTES.find((one) => one.fits.test(`${method} ${path}`) && (one.engine.takes?.(body) ?? true));
     const kept = { n: (this.#requests.at(-1)?.n ?? 0) + 1, engine: found?.engine.id ?? null, method, path, headers: {}, body: Buffer.from(UNREADABLE), parts: null, clips: [], clip: null, at_ms, ended_ms: null, status: null, fault: null, hung_up: false };
     this.#requests.push(kept);
     response.once('close', () => { kept.ended_ms = Math.round(performance.now() - this.#started); });

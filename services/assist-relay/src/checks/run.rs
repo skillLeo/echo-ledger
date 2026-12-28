@@ -57,8 +57,8 @@ use crate::provider::anthropic;
 /// Whether an empty `say.ask`, the button "Help me answer", brings any good answer to their newest line. Of 15 real ones 1 reached the
 /// screen (27 December 2026), and after the other presses nothing happened. `false`: nobody is asked and nothing is paid. The window has
 /// the same switch (HELP_ME, desktop/src/madad/strip/actions.tsx). The sentences at cards and what our user asks in words do not go by
-/// it. Everything behind it stays and is tested ([`Kit::with_help_me`]).
-const HELP_ME: bool = false;
+/// it. Everything behind it stays and is tested ([`Kit::with_help_me`]). Only a build with MADAD_ALL_ON has it: the owner's own trial.
+const HELP_ME: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
 /// A command that comes a second time counts once, while it is among the newest.
@@ -1276,7 +1276,7 @@ mod tests {
         let (step, out) = checks.checks.line(&serde_json::from_value(price(n, riyals)).expect("a line"));
         checks.take(out);
         let Step::Look(id) = step else { panic!("a price is asked about") };
-        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}], "includes": [],
+        let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [],
                           "new_topics": [], "asks_me": false, "answer_from": "none"});
         let out = checks.checks.look(&id, madad_checks::Look::new(look));
         checks.take(out);

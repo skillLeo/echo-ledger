@@ -211,6 +211,8 @@ describe('vocabulary', function () {
 });
 
 describe('re-transcribe and compare', function () {
+    beforeEach(fn () => elevenLabsHearsCustomers());
+
     function finishedSession(object $test): CaptureSession
     {
         $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['status' => SessionStatus::Completed, 'final_provider' => 'assemblyai']);

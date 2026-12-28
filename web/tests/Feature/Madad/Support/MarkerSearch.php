@@ -217,7 +217,9 @@ final class MarkerSearch
             foreach ($entries as $key => $entry) {
                 // A key that is a hash (the limits count under one) tells nobody a word, but holds any four digits by chance.
                 $says = preg_replace('/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})(?=:|$)/', 'a hash', (string) $key);
-                $found = [...$found, ...self::at("cache {$key}", [$says, $entry], $markers, $rawOnly, $except)];
+                // The stamp of a person's library is 16 random hex digits (LibraryFacets), and holds any four digits by chance too.
+                $holds = str_starts_with((string) $key, 'library-facets:stamp:') && is_string($entry['value'] ?? null) && preg_match('/^[0-9a-f]{16}$/D', $entry['value']) === 1 ? 'a stamp' : $entry;
+                $found = [...$found, ...self::at("cache {$key}", [$says, $holds], $markers, $rawOnly, $except)];
             }
         }
 

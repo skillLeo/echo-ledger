@@ -26,7 +26,8 @@ final class ClaudePageWriter implements PageWriter
         - Write each line in every language of LANGUAGES. All of them say exactly the same. Do not translate word by word: write how people there write.
         - "program_writes" names what a program prints beside your line: a price, a percent, a day. Never write that value, no part of it, in no language and not in words, and no word for how sure it is. "Website, 8 pages" is a line for "the website with eight pages is 5,000 riyals".
         - Another number or hour of the quotes may stand in the line, in digits, exactly as it was said. None that was not said.
-        - Never write a weekday, a month, a date, "tomorrow" or "next week", in no line: the owner sets the day. When the line says something else without it ("before Thursday"), give it an empty label.
+        - Never write a date, "today", "tomorrow" or "next week", in no line, and no word that can also mean one of them. Where "program_writes" has a day, write no weekday and no month either: the owner sets the day. When the line says something else without it ("before Thursday"), give it an empty label. Where it has none, a weekday or a month of the quotes belongs to a rule and stands in the line as it was said: "Not on Tuesdays", "Until March".
+        - Never write an amount of money, a percent, "half" or another part of a price, also when the program prints none: "Paid in two parts, the second one after six months".
         - Never add a reason, a condition, a promise or a polite word that is not in the quotes. When a quote says "maybe" and the program writes nothing, the line says maybe.
         - Keep every "not", "only", "if", "at least" and "until" of the quotes when it is about this line. Add none.
         - No name of a person: the page prints who does it. Use forms that fit a man and a woman.

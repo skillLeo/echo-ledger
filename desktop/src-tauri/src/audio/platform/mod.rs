@@ -202,6 +202,11 @@ pub trait CaptureBackend: Send {
     fn take_notices(&mut self) -> Vec<crate::audio::devices::DeviceNotice> {
         Vec::new()
     }
+    /// Where the other side was missing although it was there, since this was last asked and with [`CaptureBackend::stop`]
+    /// (`audio::missing_sound`). Only a Mac whose taps can break knows any.
+    fn take_missing(&mut self) -> Vec<crate::audio::missing_sound::Hole> {
+        Vec::new()
+    }
     /// Why the system side could not open while the microphone records on; none while it is open (or not wanted).
     fn system_failure(&self) -> Option<String> {
         None
@@ -231,17 +236,35 @@ pub fn others_playing() -> bool {
 }
 
 pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, CaptureError> {
+    start_while(streams, tx, &|| true)
+}
+
+/// Whether the computer may be asking the person right now whether EchoLedger may record `streams`: they have not answered yet.
+#[cfg(target_os = "macos")]
+fn asks_for(streams: Streams) -> bool {
+    use crate::permissions::{Access, can_tell_not_asked, read};
+    if !can_tell_not_asked() {
+        return false;
+    }
+    let now = read();
+    (streams.mic && now.microphone == Access::Unknown) || (streams.system && now.system_audio == Access::Unknown)
+}
+
+/// [`start`], given up as soon as nobody wants it any more. A Mac's opening is waited for only so long (`in_time`); Windows opens in
+/// threads of its own and comes back at once.
+pub fn start_while(streams: Streams, tx: Sender<AudioChunk>, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
     #[cfg(windows)]
     {
+        let _ = goes_on;
         windows::WindowsBackend::start(streams, tx).map(|b| Box::new(b) as Box<dyn CaptureBackend>)
     }
     #[cfg(target_os = "macos")]
     {
-        macos::MacBackend::start(streams, tx).map(|b| Box::new(b) as Box<dyn CaptureBackend>)
+        macos::MacBackend::start(streams, tx, goes_on).map(|b| Box::new(b) as Box<dyn CaptureBackend>)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        let _ = (streams, tx);
+        let _ = (streams, tx, goes_on);
         Err(CaptureError::Unsupported)
     }
 }

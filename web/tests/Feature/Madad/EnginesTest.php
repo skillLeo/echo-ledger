@@ -362,7 +362,13 @@ describe('the real rows', function (): void {
     });
 
     it('leave the live streams of translated calls under half of what the company allows, with one number for both', function (): void {
-        expect(app(CompanyRoom::class)->of('soniox')['streams'] * CompanyRoom::relays())->toBe(config('madad.MA-06a.open_streams'))->toBe(4);
+        // 100 since 28 December 2026: 49 are under half, so 24 calls with two streams each.
+        $half = app(CompanyRoom::class)->of('soniox')['streams'] * CompanyRoom::relays();
+        expect($half)->toBe(49)->and(config('madad.MA-06a.open_streams'))->toBe(2 * intdiv($half, 2))->toBe(48);
+    });
+
+    it('leave the finished recordings of the customers more than half of the 25 that Soniox takes at the same time', function (): void {
+        expect(app(CompanyRoom::class)->of('soniox'))->toMatchArray(['at_once' => 12, 'streams' => 49, 'a_minute' => 499]);
     });
 
     // A report of the relay with an id that is not there is refused whole, and its cost is booked nowhere.
@@ -374,3 +380,17 @@ describe('the real rows', function (): void {
         expect(config('madad.MA-13a.engines')['mai-2.5']['name'])->toBe($this->engines->row('mai-2.5')['model'])->toBe('MAI-Transcribe-2');
     });
 });
+
+it('gives AssemblyAI its European address while our sound goes to Europe there, and none otherwise', function (string $region, ?string $given): void {
+    // Its row is closed for customers today; here it is open, with the rest of its own print.
+    config(['madad.MA-14a.engines' => resource_path('madad/engines.jsonl'), 'madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
+    app()->forgetInstance(Engines::class);
+    app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);
+    app(SettingsRepository::class)->set('assemblyai.region', $region);
+    $engines = app(Engines::class);
+    $engines->setTrainingOff('assemblyai', today()->toDateString(), 0);
+    $engines->set('assemblyai-sync', true, 4000, 0);
+
+    expect($engines->give()['engines'])->toHaveKey('assemblyai-sync')
+        ->and($engines->give()['engines']['assemblyai-sync']['region'] ?? null)->toBe($given);
+})->with([['eu', 'eu'], ['us', null]]);

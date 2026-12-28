@@ -159,6 +159,17 @@ it('answers a Google sign-in in Urdu: cancelled, and the step that links it', fu
     expect(expectAllUrdu($this->post(route('auth.google.confirm.store'), ['password' => 'wrong'], ['Accept-Language' => 'ur'])->assertOk()))->toContain('یہ پاس ورڈ غلط ہے۔');
 });
 
+it('asks a new Google address in Urdu whether the person is 18 or older', function () {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    fakeGoogle(id: 'google-sub-10', email: 'new.person@example.test');
+    $this->get('/auth/google/callback', ['Accept-Language' => 'ur'])->assertRedirect(route('auth.google.adult'));
+
+    expect(expectAllUrdu($this->get(route('auth.google.adult'), ['Accept-Language' => 'ur'])->assertOk()))
+        ->toContain('اپنا اکاؤنٹ بنائیں')->toContain('new.person@example.test کے لیے نیا اکاؤنٹ')->toContain('میری عمر 18 سال یا اس سے زیادہ ہے');
+    expect(expectAllUrdu($this->post(route('auth.google.adult.store'), [], ['Accept-Language' => 'ur'])->assertStatus(422)))
+        ->toContain('اکاؤنٹ بنانے کے لیے آپ کی عمر 18 سال یا اس سے زیادہ ہونی چاہیے۔');
+});
+
 it('signs in a device in Urdu: the question, a wrong password, an account that cannot, and a broken link', function () {
     $user = accountPagesReader('ur', ['email' => 'reader@example.test', 'password' => 'right-password-1']);
     Workspace::query()->whereKey($user->current_workspace_id)->update(['name' => 'Acme']);

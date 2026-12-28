@@ -19,6 +19,18 @@ const PRESSED_AFTER_MS = 2_000;
 
 /** The checking model at tools/madad-pretend-engines. */
 export const MODEL = 'claude-messages';
+/** And the one that translates every line, when the server names no other one (MADAD_TRANSLATES). */
+export const EVERY_LINE = 'gpt-6-luna';
+/** How the question about any finished line begins, to tell it from the others that go to the same company (services/madad-translate). */
+const ASKS_EVERY_LINE = 'Translate one line of a live business phone call';
+/** The models that the server names for every line, the first one first. */
+export const translatorsOf = ({ by }) => by.split(',');
+/** Whether a pretend company was asked for a finished line. */
+export const isEveryLine = ({ method, body }) => method === 'POST' && body.includes(ASKS_EVERY_LINE);
+/** How the question of the look for problems begins (services/assist-relay/src/checks/look.rs). */
+export const ASKS_LOOK = 'You help a program that follows a business call between ME (our user) and THEM (the other side).';
+/** Whether a company was asked what a line of the call is about. */
+export const isLook = ({ method, body }) => method === 'POST' && body.includes(ASKS_LOOK);
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
@@ -35,15 +47,18 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
 
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
- * round after the other: they sound the same each time, and their place tells them apart.
+ * round after the other: they sound the same each time, and their place tells them apart. With `every_line` a model
+ * translates every finished line, and that is what it writes of one; `by` is its name, or two names with a comma, and a line waits
+ * `within_ms` for it.
  */
-export function readCall(name, { rounds, grant_s, ends_ms } = {}) {
+export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
   if (grant_s !== undefined) call.grant_s = grant_s;
   if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
+  Object.assign(call, { every_line, by, within_ms });
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
   const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);
@@ -93,8 +108,8 @@ function waysToWrite(text) {
  */
 export function looksOf(call, { voices = false } = {}) {
   const answer = ({ topic, new_topic, ...look } = {}, language) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
-    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', better: 'unknown', covers: [] }] : [],
+    includes: [], open: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
     engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look, call.sides[line.side].speaks),
@@ -120,7 +135,12 @@ export function answersOf(call) {
     });
     return Array.from({ length: most - least + 1 }, (_, i) => [...own, { text: other ?? text }].map((row) => ({ ...row, clip: least + i }))).flat();
   });
-  return [...live, ...again, ...looksOf(call)];
+  // Said of nobody else's question: a doubtful line has no speaker in it.
+  const every = call.every_line ? translatorsOf(call).flatMap((model) => tones.filter((line) => line.translated).map((line) => ({
+    ...(model === EVERY_LINE ? { engine: EVERY_LINE, asks: `</speaker>\n<line>\n${line.text}\n</line>` } : { engine: MODEL, asks: `</to>\n<line>\n${line.text}\n</line>` }),
+    writes: call.every_line(line, model),
+  }))) : [];
+  return [...live, ...again, ...every, ...looksOf(call)];
 }
 
 /** The line a clip of an engine is, by its loudness; undefined when it is none of them. */

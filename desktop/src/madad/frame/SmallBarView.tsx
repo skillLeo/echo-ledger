@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { ShareLineKind } from "../../lib/ipc";
 import { word, type WindowLang, type WordKey } from "../words";
 import { menuProps } from "./menuText";
+import type { OnlyYou } from "./onlyYou";
 import { PRIVACY } from "./privacy";
 
 export interface SmallBarViewProps {
@@ -11,6 +12,8 @@ export interface SmallBarViewProps {
   /** "crashed": the big window stopped three times in a minute; the recording goes on. */
   state: "recording" | "paused" | "crashed";
   privacy: ShareLineKind;
+  /** Said in place of "Recording continues", which would not be the whole truth. */
+  onlyYou?: OnlyYou;
   onOpen: () => void;
   /** The last line and the open card, under the bar. */
   children?: ReactNode;
@@ -18,12 +21,12 @@ export interface SmallBarViewProps {
 
 const SAYS: Record<SmallBarViewProps["state"], WordKey> = { recording: "L.closedT", paused: "window.closedPaused", crashed: "window.crashedOften" };
 
-export function SmallBarView({ lang, state, privacy, onOpen, children }: SmallBarViewProps) {
+export function SmallBarView({ lang, state, privacy, onlyYou = null, onOpen, children }: SmallBarViewProps) {
   return (
     <main className="mdw mdf-small" {...menuProps(lang)} data-moment={state === "paused" ? "paused" : "live"} data-edge={PRIVACY[privacy].tone}>
       <div className="mdf-small-bar">
         <span className="mdf-dot" aria-hidden="true" />
-        <span className="mdf-small-words" role="status">{word(SAYS[state], lang)}</span>
+        <span className="mdf-small-words" role="status">{word((state !== "paused" && onlyYou) || SAYS[state], lang)}</span>
         <button type="button" className="mdf-small-open" onClick={onOpen}>{word("L.openAgain", lang)}</button>
       </div>
       {children}

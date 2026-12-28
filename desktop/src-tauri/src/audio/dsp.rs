@@ -58,7 +58,8 @@ pub struct Resampler {
 
 impl Resampler {
     pub fn new(input_rate: u32, output_rate: u32) -> Self {
-        let ratio = input_rate as f64 / output_rate as f64;
+        // A device that is going away may answer with a rate of 0, and steps of nothing would never end: taken as it is.
+        let ratio = if input_rate == 0 { 1.0 } else { input_rate as f64 / output_rate as f64 };
         // Cutoff ≈ 0.45 × output Nyquist when downsampling; pass-through otherwise.
         let lp_alpha = if ratio > 1.0 {
             let cutoff = 0.45 * output_rate as f64;

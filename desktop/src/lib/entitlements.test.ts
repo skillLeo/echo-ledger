@@ -108,16 +108,16 @@ describe("All features (v1.6.2)", () => {
     features: Record<string, { name: string; description: string; lowest_plan: string | null }>;
   };
 
-  it("the fixtures' registry is the real sample's: the same fifteen features, names, words and order", () => {
+  it("the fixtures' registry is the real sample's: the same fourteen features, names, words and order", () => {
     expect(FEATURE_REGISTRY.map(([key, name, description, lowest]) => [key, name, description, lowest]))
       .toEqual(Object.entries(real.features).map(([key, f]) => [key, f.name, f.description, f.lowest_plan]));
   });
 
   it("keeps the server's order and counts what the plan has", () => {
     expect(allFeatures(sampleEntitlements("free")).keys).toEqual(Object.keys(real.features));
-    expect(featuresSummary(sampleEntitlements("free"))).toBe("Your plan has 6 of 15 features");
-    expect(featuresSummary(sampleEntitlements("pro"))).toBe("Your plan has 11 of 15 features");
-    expect(featuresSummary(sampleEntitlements("business"))).toBe("Your plan has 15 of 15 features");
+    expect(featuresSummary(sampleEntitlements("free"))).toBe("Your plan has 6 of 14 features");
+    expect(featuresSummary(sampleEntitlements("pro"))).toBe("Your plan has 11 of 14 features");
+    expect(featuresSummary(sampleEntitlements("business"))).toBe("Your plan has 14 of 14 features");
     expect(featuresSummary(makeEntitlements({ features: { record: { enabled: true, name: null, description: null, cost: "free", lowest_plan: null } } })))
       .toBe("Your plan has 1 of 1 feature");
   });

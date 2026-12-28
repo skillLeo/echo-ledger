@@ -24,8 +24,10 @@ use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Sending\FirstName;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
+use App\Services\Titles\GenericTitles;
 use Closure;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
@@ -203,9 +205,10 @@ final class PageMaker
             return $this->save($draft, $world, $state, [...$made, 'not_said' => [], 'now' => $this->whatNow($points, $world), 'changed' => [], 'voice' => $world['voice']]);
         };
         if ($points->points === []) {
-            $save([], 'ready');
+            // There is nothing to write. The reading can have missed it all, so a call with a price or a day in it is still looked at once.
+            $save([], PageLines::isWorthALook($world['lines']) ? 'written' : 'ready');
 
-            return null;
+            return $draft->refresh()->state === 'written' ? 0 : null;
         }
 
         return $this->ask($draft, 'page_write', $world, fn (Closure $pay): array => $this->writer->write(PageLines::sent($points->points, $world['call']), $languages, $pay), static fn (array $written): bool => $save($written, 'written'),
@@ -217,14 +220,16 @@ final class PageMaker
     private function check(ClientPageDraft $draft, array $world): ?int
     {
         $body = $draft->body ?? throw new NotRead('shape');
+        $languages = self::languages($draft);
 
-        return $this->ask($draft, 'page_check', $world, fn (Closure $pay): array => $this->second->check(PageLines::shown($body['lines']), $world['lines'], OftenForgotten::asked(), $pay), function (array $verdict) use ($draft, $world, $body): bool {
-            $made = PageLines::named(PageLines::checked($body, $verdict, $world['lines'], $world['call']));
+        return $this->ask($draft, 'page_check', $world, fn (Closure $pay): array => $this->second->check(PageLines::shown($body['lines']), $world['lines'], OftenForgotten::asked(), $languages[0], $pay), function (array $verdict) use ($draft, $world, $body, $languages): bool {
+            $points = $this->points($world);
+            $made = PageLines::named(PageLines::checked($body, $verdict, $world['lines'], $world['call'], $points, $languages));
 
-            return $this->save($draft, $world, 'ready', [...$body, ...$made, 'not_said' => OftenForgotten::of($verdict['work'], $verdict['talked'])]);
-        }, function () use ($draft, $world, $body): bool {
+            return $this->save($draft, $world, 'ready', [...$body, ...$made, 'now' => $this->whatNow($points, $world, $made['lines']), 'not_said' => OftenForgotten::of($verdict['work'], $verdict['talked'])]);
+        }, function () use ($draft, $world, $body, $languages): bool {
             // Nobody looked at these words a second time, so only those that code can write stay.
-            $made = PageLines::named(PageLines::written($this->points($world), $world['call'], [], self::languages($draft)));
+            $made = PageLines::named(PageLines::written($this->points($world), $world['call'], [], $languages));
 
             return $this->save($draft, $world, 'failed', [...$body, ...$made]);
         });
@@ -352,9 +357,25 @@ final class PageMaker
             'countries' => [$country === '??' ? null : $country, Where::of($file)['country'] ?? null],
             'private' => self::private($door->privateRules()),
             'topics' => array_column($door->topics(), 'names', 'id'),
+            'people' => self::people($session, $owner),
         ];
 
         return ['session' => $session, 'file' => $file, 'owner' => $owner, 'door' => $door, 'lines' => $lines, 'about' => $about, 'call' => Points::call($lines, $about), 'hash' => CallReader::hash($transcript->segments ?? []), 'voice' => PageDrafts::voice($session, $file, $owner)];
+    }
+
+    /**
+     * The two of the page as far as their names are known, so that a line names them in both of its languages. What stands in a window or a
+     * calendar can be a meeting or an app. A line calls somebody by their first name as well, so both ways to say it are one person.
+     *
+     * @return list<array<string, string>> the ways to call each of them
+     */
+    private static function people(CaptureSession $session, User $owner): array
+    {
+        $caller = in_array($session->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $session->caller_name) ? '' : trim((string) $session->caller_name);
+
+        $names = array_values(array_filter([trim((string) $owner->name), $caller]));
+
+        return array_map(static fn (string $name): array => ['whole' => $name, 'first' => FirstName::of($name) ?? $name], $names);
     }
 
     /** @param  World  $world */
@@ -392,19 +413,21 @@ final class PageMaker
 
     /**
      * @param  World  $world
+     * @param  list<Draft>  $lines  what stands on the draft: the second reader can have found more than the points hold
      * @return array{0: string, 1: string}
      */
-    private function whatNow(Points $points, array $world): array
+    private function whatNow(Points $points, array $world, array $lines = []): array
     {
-        $prices = array_values(array_filter(array_map(static fn (Point $point): ?array => isset($point->value['money'], $point->value['unit']) ? [$point->value['money'], $point->value['unit']] : null, $points->points)));
+        $all = [...array_map(static fn (Point $point): array => ['group' => $point->group, 'value' => $point->value, 'options' => $point->options], $points->points), ...$lines];
+        $prices = array_values(array_filter(array_map(static fn (array $one): ?array => isset($one['value']['money'], $one['value']['unit']) ? [$one['value']['money'], $one['value']['unit']] : null, $all)));
         usort($prices, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
-        $has = static fn (Closure $is): bool => array_any($points->points, $is);
 
         return WhatNow::for([
             'lines' => array_values(array_map(static fn (array $line): array => ['side' => $line['side'], 'lang' => $line['lang'], 'text' => $line['text']], $world['call']['lines'])),
             'price' => $prices[0] ?? null,
-            'date' => $has(static fn (Point $point): bool => isset($point->value['date']) || array_column($point->options, 'date') !== []),
-            'task' => $has(static fn (Point $point): bool => $point->group === 'tasks'),
+            // What only the second reader found has no amount yet, and is a price or a day all the same.
+            'date' => array_any($all, static fn (array $one): bool => array_column([$one['value'], ...$one['options']], 'date') !== []) || array_any($lines, static fn (array $line): bool => $line['fact'] === null && $line['group'] === 'price_dates'),
+            'task' => in_array('tasks', array_column($all, 'group'), true),
             'country' => $world['about']['countries'][0],
         ]);
     }

@@ -172,13 +172,14 @@ impl CaptionBuffer {
         self.turns.push_for("", turn);
     }
 
-    /// Plain-text transcript of turns finalized in the last `window_ms`, oldest first ("Me: …" / "Client: …").
-    pub fn text_since(&self, now_ms: u64, window_ms: u64) -> String {
+    /// Plain-text transcript of the turns of the recording `recording` finalized in the last `window_ms`, oldest first ("Me: …" /
+    /// "Client: …"). Of that one alone: it may be pasted to somebody, and another call's turns can still stand beside it.
+    pub fn text_since(&self, recording: &str, now_ms: u64, window_ms: u64) -> String {
         let cutoff = now_ms.saturating_sub(window_ms);
         self.turns
             .iter()
+            .filter(|(r, t)| *r == recording && t.wall_ms >= cutoff)
             .map(|(_, t)| t)
-            .filter(|t| t.wall_ms >= cutoff)
             .map(|t| format!("{}: {}", t.channel.speaker(), t.text))
             .collect::<Vec<_>>()
             .join("\n")

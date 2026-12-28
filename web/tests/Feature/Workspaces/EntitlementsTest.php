@@ -208,6 +208,7 @@ describe('every paid route asks', function () {
     it('routes a recording past ElevenLabs and Gemini when the plan has no premium engines', function () {
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key');
         app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai-test-key');
+        elevenLabsHearsCustomers(lists: false);
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['elevenlabs', 'assemblyai']]);
         $person = Fx::user();
         putOnPlan($person, offerPlan('pro_test', 10, ['platform_transcription']));
@@ -223,6 +224,7 @@ describe('every paid route asks', function () {
         foreach (['elevenlabs' => 'el-test-key', 'gemini' => 'gemini-test-key', 'assemblyai' => 'aai-test-key'] as $engine => $key) {
             app(CredentialVault::class)->put($engine, 'api_key', $key);
         }
+        elevenLabsHearsCustomers(lists: false);
         // Opened for Arabic: ElevenLabs for Arabic only; Urdu and English, and Gemini for any language, are not.
         app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['gemini', 'assemblyai'], 'ur' => ['elevenlabs', 'gemini', 'assemblyai'],
@@ -249,7 +251,7 @@ describe('every paid route asks', function () {
         foreach (['elevenlabs' => 'el-test-key', 'groq' => 'gsk_test_key_1234567890', 'assemblyai' => 'aai-test-key', 'soniox' => 'soniox-test-key'] as $engine => $key) {
             app(CredentialVault::class)->put($engine, 'api_key', $key);
         }
-        app(SettingsRepository::class)->set('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES);
+        elevenLabsHearsCustomers();
         app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
         // A paid plan without premium engines (a plan that costs nothing, like Free, is not opened).
         $person = Fx::user();

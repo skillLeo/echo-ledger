@@ -41,6 +41,8 @@ fn by_person(by: StartedBy, auto: bool) -> bool {
         StartedBy::Auto | StartedBy::Backup => false,
         // `auto` alone does not say it: Record on the chip starts as the app's own starts do.
         StartedBy::Unnamed => !auto,
+        // Nobody pressed it, but the call recorded with everybody's yes a moment ago: the question comes back at once.
+        StartedBy::CalledOff => true,
         StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::Chip | StartedBy::LiveAssist => true,
     }
 }
@@ -61,7 +63,11 @@ pub fn before_start(app: &AppHandle, source_app: &str, auto: bool, captions: boo
         let opens = {
             let mut held = held();
             held.finds_calls(finds_calls);
-            held.ask(source_app, Kind::Recording, by_person(crate::start_log::current(), auto), auto, Wants { captions, project })
+            let opens = held.ask(source_app, Kind::Recording, by_person(crate::start_log::current(), auto), auto, Wants { captions, project });
+            if crate::start_log::current() == StartedBy::CalledOff {
+                crate::app_life::goes_on::waits(held.round());
+            }
+            opens
         };
         if opens {
             crate::overlay::call::ask_for_it();
@@ -71,17 +77,28 @@ pub fn before_start(app: &AppHandle, source_app: &str, auto: bool, captions: boo
     Err(AppError::WaitsForYes)
 }
 
+/// Whether the start that runs here may still take sound. Not once somebody said no, or the call is over or another one. Asked again
+/// and again while the computer opens its sound, as that may take minutes, and right before anything is written. With the call window
+/// off there is no yes that could go.
+pub fn still_agreed() -> bool {
+    agreed().is_none_or(|yes| held().still(&yes))
+}
+
 /// The capture of `recording` runs. False when its yes no longer counts (somebody said no while it started, or the call is
 /// over): the caller stops and deletes it.
 pub fn began(app: &AppHandle, recording: &str) -> bool {
-    let Some(yes) = agreed() else { return true };
+    let Some(yes) = agreed() else {
+        crate::app_life::goes_on::began(app, recording, None);
+        return true;
+    };
     if !held().began(recording, &yes) {
         return false;
     }
+    crate::app_life::goes_on::began(app, recording, Some(yes.round()));
     let state = app.state::<crate::AppState>();
     // The person asked for this one, as with Record on the chip: no call rule deletes it, and it still ends with its call.
     crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(recording));
-    *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(recording.to_owned());
+    state.chip_recording.set(recording, ());
     // What was pressed and when, at 0:00. It never says that anybody agreed.
     if let Err(e) = state.capture.mark(Some(in_language(&MARK, &crate::words::language())), Some(&pressed(yes.to_keep()))) {
         eprintln!("[echoledger] marking the yes a recording began with: {e}");
@@ -300,11 +317,29 @@ pub async fn call_yes(window: WebviewWindow, press: Option<Press>) -> AppResult<
     Ok(Shown::of(&mut held()))
 }
 
+/// For the tests of a recording: `does` runs as the start of a call that everybody said yes to.
+#[cfg(test)]
+pub fn with_a_yes<T>(does: impl FnOnce() -> T) -> T {
+    let start = {
+        let mut held = held();
+        held.forget();
+        held.ask("zoom", Kind::Recording, true, false, Wants { captions: false, project: None });
+        held.yes(Question::RecordAndTranslate, 1).unwrap()
+    };
+    AGREED.sync_scope(Arc::new(start.yes), does)
+}
+
+/// "Someone said no", pressed in the call window.
+#[cfg(test)]
+pub fn says_no() {
+    held().no();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const EVERY_START: [StartedBy; 9] = [
+    const EVERY_START: [StartedBy; 10] = [
         StartedBy::Press,
         StartedBy::Menu,
         StartedBy::Shortcut,
@@ -313,6 +348,7 @@ mod tests {
         StartedBy::Auto,
         StartedBy::Backup,
         StartedBy::LiveAssist,
+        StartedBy::CalledOff,
         StartedBy::Unnamed,
     ];
     const NO_WANTS: Wants = Wants { captions: true, project: None };
@@ -323,7 +359,7 @@ mod tests {
             // A start that is added later needs its answer here too: who opens the window, and how often.
             let auto = match by {
                 StartedBy::Auto | StartedBy::Backup | StartedBy::Chip => true,
-                StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::LiveAssist | StartedBy::Unnamed => false,
+                StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::LiveAssist | StartedBy::CalledOff | StartedBy::Unnamed => false,
             };
             let mut held = Held::default();
             assert!(!held.may_start(true, Kind::Recording, None), "{by:?}");

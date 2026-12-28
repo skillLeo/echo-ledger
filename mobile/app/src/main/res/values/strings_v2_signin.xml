@@ -30,6 +30,7 @@
     <string name="v2_in_send_again">Send again</string>
     <string name="v2_in_name">Your name</string>
     <string name="v2_in_accept">I accept the Terms and the Privacy policy</string>
+    <string name="v2_in_adult">I am 18 or older</string>
     <string name="v2_in_terms">Terms</string>
     <string name="v2_in_privacy">Privacy</string>
     <string name="v2_in_create">Create account</string>

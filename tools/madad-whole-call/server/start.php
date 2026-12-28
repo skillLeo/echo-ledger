@@ -10,6 +10,7 @@ declare(strict_types=1);
 */
 
 use App\Services\Assist\RelayHealth;
+use App\Services\Madad\EveryLine;
 use App\Services\Usage\SttGrants;
 use App\Stt\SonioxFallback;
 use Illuminate\Foundation\Application;
@@ -38,7 +39,10 @@ return (static function (): Application {
     $app->booted(static function (): void {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
-        config(['madad.MA-14a.to_do' => []]);
+        // With MADAD_EARS_AS_TODAY it stays as it is: no company may hear a line again, like on the website before one is open.
+        if (getenv('MADAD_EARS_AS_TODAY') !== '1') {
+            config(['madad.MA-14a.to_do' => []]);
+        }
         // One person may start so many streams in the time of one grant. The app of a call with short grants starts them more often by
         // as much as its grants are shorter, and the server knows nothing of that: it gives its usual time.
         $grant = (int) getenv('MADAD_GRANT_S');
@@ -48,6 +52,10 @@ return (static function (): Application {
         $real = array_filter(explode(',', (string) getenv('MADAD_REAL')));
         if (! in_array('groq', $real, true)) {
             config(['madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
+        } elseif (preg_match('/^([1-9]),([1-9]\d?)$/D', (string) getenv('MADAD_GROQ_ROOM'), $room) === 1) {
+            // One person tries it on one machine, and no customer's transcript waits at this account: calls may take so many
+            // lines a minute and a day, still less than Groq's real 10 and 100. CompanyRoom gives half of what stands here.
+            config(['madad.MA-14a.limits.groq' => ['a_minute' => 2 * (int) $room[1] + 1, 'a_day' => 2 * (int) $room[2] + 1]]);
         } // else its real limits hold: past them it says no to everybody who has this account
         if (in_array('assemblyai', $real, true) && (getenv('MADAD_STANDS') !== '1' || getenv('MADAD_ASSEMBLYAI_MAY_HEAR') === '1')) {
             // No customer's sound goes to AssemblyAI, and none does here: the voices of such a run are a computer's, the
@@ -71,6 +79,11 @@ return (static function (): Application {
             }
             config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
         }
+        // The models that translate every finished line (MADAD_TRANSLATES): as if our privacy page named OpenAI, only in this copy.
+        if (EveryLine::models() !== []) {
+            $rows = array_map(static fn (array $row): array => ['privacy_page' => true] + $row, (array) config('madad.MX-59.models'));
+            config(['madad.MX-59.models' => $rows, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
+        }
         RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
         Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {
             $uri = $request->getUri();
@@ -79,6 +92,8 @@ return (static function (): Application {
             return $request->withUri($uri->withScheme('http')->withHost('127.0.0.1')->withPort($port));
         });
         if (getenv('MADAD_STANDS') === '1') {
+            // The made-up person of this machine has no end of a month: what a trial may cost in all, the way out counts (way-out.mjs).
+            config(['madad.MA-04d.month_cents_all.pro' => 100_000]);
             // The app opens its live words where the server says. Its key is a made-up one, so only the way out can use it.
             Event::listen(static function (RequestHandled $handled): void {
                 $body = $handled->response->getContent();

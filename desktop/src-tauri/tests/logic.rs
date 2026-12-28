@@ -224,8 +224,8 @@ fn caption_buffer_windows_by_wall_clock_and_sorts_segments() {
     buf.push(FinalTurn { wall_ms: 60_000, channel: Channel::System, text: "late".into(), start_ms: 59_000, end_ms: 59_500 });
 
     // "Copy last 2 minutes" at t=120s keeps both; at t=130s the first falls out of a 120s window.
-    assert_eq!(buf.text_since(120_000, 120_000), "Me: early\nClient: late");
-    assert_eq!(buf.text_since(130_000, 120_000), "Client: late");
+    assert_eq!(buf.text_since("", 120_000, 120_000), "Me: early\nClient: late");
+    assert_eq!(buf.text_since("", 130_000, 120_000), "Client: late");
 
     let segments = buf.segments();
     assert_eq!(segments.len(), 2);

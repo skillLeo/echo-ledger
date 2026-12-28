@@ -339,6 +339,9 @@ jobs:
           # A test build has these switches on by itself, whatever the server says (ui_flags.rs), and says so in its first
           # line. Only the branches ci/madad-… build one; every other build is given an empty list.
           ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}
+          # The owner's own trial has everything of Madad, also what is not good enough for customers. Every other build: empty, so off.
+          MADAD_ALL_ON: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && '1' || '' }}
+          VITE_MADAD_ALL_ON: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && '1' || '' }}
           # A PDB beside the exe, so a stall report's thread stacks can be read with function names and lines: line
           # tables only (the code is optimised the same), and not stripped, which on Windows would leave no PDB. The PDB
           # stays out of the installer (checked below) and is kept as an artifact of its own.

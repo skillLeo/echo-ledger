@@ -522,7 +522,11 @@ fn while_proofs_are_off_nothing_plays_and_a_recording_opens_as_it_always_did() {
     assert_eq!(mac.matches("warm_up(WARM_UP_WAIT)").count(), 1);
     assert!(body(mac, "fn before_tap(", "").contains("warm_up(WARM_UP_WAIT)"));
     assert_eq!(mac.matches("before_tap(").count(), 2, "its definition and the one place that opens streams");
-    assert!(body(mac, "    fn open_on(", "    ").contains("let _warm = before_tap(wanted);"));
+    // Every stream of a recording comes through its door, the first one and each later one, and the door asks before it opens.
+    let door = body(mac, "fn door(", "");
+    assert!(door.find("let _warm = before_tap(asked.streams);").unwrap() < door.find("open_stream(").unwrap());
+    assert_eq!(mac.matches("open_stream(").count(), 3, "its definition, the door, and the second tap that listens, which records nothing");
+    assert!(body(mac, "    fn open_on(", "    ").contains("self.door.open(route, self.wanted(), quickly,"));
     // The ways around the switch and the gate are the measuring test's alone.
     for (name, code) in [("platform/macos.rs", mac), ("mod.rs", include_str!("../src/audio/mod.rs")), ("commands.rs", include_str!("../src/commands.rs"))] {
         assert!(!code.contains("Vouched") && !code.contains("play_even_off"), "{name}");

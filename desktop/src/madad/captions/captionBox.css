@@ -44,6 +44,14 @@
    step of the lines behind it. */
 .mdb-column::before { content: ""; position: absolute; z-index: 1; inset-block-start: 0; inset-inline: 0; block-size: var(--el-call-box-fade); background: linear-gradient(var(--mdb-ground), transparent); pointer-events: none; }
 
+/* The computer lost the other side's sound here (MissingSound.tsx): a quiet row between two lines, that nobody takes for a line.
+   Above it is room for the small words of the line it stands under. */
+.mdb-missing { display: flex; align-items: center; justify-content: center; gap: var(--el-space-8); margin: 0; padding-block-start: calc(var(--el-call-caption-note-room) - var(--el-call-caption-gap-me)); color: var(--el-role-warning-default); font-size: var(--el-call-caption-note); line-height: var(--el-call-caption-note-line); font-weight: 500; text-align: center; }
+.mdb-missing[data-face="ur"] { line-height: var(--el-call-caption-note-line-urdu); }
+.mdb-missing::before, .mdb-missing::after { content: ""; flex: 1 0 var(--el-space-12); border-block-start: 1px solid var(--el-role-border-default); }
+.mdb-missing > span { min-inline-size: 0; }
+.mdb-missing > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
 /* Back to the newest words, only after the reader scrolled up. */
 .mdb-newest { position: absolute; z-index: 2; inset-block-end: var(--el-space-12); inset-inline: 0; display: flex; align-items: center; gap: var(--el-space-8); inline-size: max-content; min-block-size: var(--el-space-40); margin-inline: auto; padding-inline: var(--el-space-16); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); font-size: var(--el-text-body-size); font-weight: 500; cursor: pointer; }
 .mdb-newest:hover { background: linear-gradient(var(--el-role-state-hover), var(--el-role-state-hover)), var(--el-role-bg-overlay); }
@@ -86,6 +94,8 @@
 .mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) var(--el-call-caption-note-room); }
 .mdb-last > .mdw-line { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
 .mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }
+/* Under the only line it stands at the bottom, in the room that is always free there. */
+.mdb-column > .mdb-missing { position: absolute; z-index: 1; inset-inline: var(--el-space-24); inset-block-end: var(--el-space-8); padding: 0; }
 /* It hangs before the first word and takes no room, so no word stands elsewhere because of it. Its place is where that word
    begins, on whichever side the row is lined up. */
 .mdw-cut { position: absolute; padding-inline-end: 0.15em; transform: translateX(-100%); color: var(--el-role-text-secondary); font-weight: 500; }

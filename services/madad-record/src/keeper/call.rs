@@ -67,6 +67,9 @@ impl Keeper {
         if next.state == Moment::Ended {
             self.end_all();
         }
+        if next.sides != before.sides {
+            self.spoke.push((self.at_ms, before.sides));
+        }
         self.state = next;
         self.wall_at = self.now.steady_ms;
         let state = self.state.clone();
@@ -146,8 +149,10 @@ impl Keeper {
         self.relay = if relay.is_away() { Relay::Away } else { Relay::On };
         if relay.is_away() {
             for i in self.open.clone() {
+                self.leave_every(i);
                 if self.lines[i].phase == Phase::Final {
                     self.settle_alone(i);
+                    self.leave_every(i);
                 }
             }
         }

@@ -699,9 +699,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
         };
         if let Some(why) = data.get("no_clip") {
             self.no_clip.push(why.as_str().unwrap().to_owned());
-            // News of a fact is news all the same: it stays open.
+            // News of a fact is news all the same: it stays open. Of a line it is the end of the wait, and the keeper hears so, as in the apps
+            // (`madad_record::way`).
             if name == "settled" {
-                return;
+                let ended = json!({"line_id": result["line_id"], "why": data["no_clip"]});
+                return self.put("not_heard_again", ended).await;
             }
         }
         if name == "say" {

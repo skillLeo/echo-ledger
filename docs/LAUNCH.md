@@ -284,7 +284,7 @@ the other, as the one video for media projection):
    EchoLedger to display over other apps. Tap Record → open the notification and tap **Captions** → in the app,
    **Assistant** → **Get help on this call** → on the card, ⋯ → **Screen help** → **Turn on** → open a page with sample
    content → **Look at screen** → accept Android's screen-capture prompt → **Send anyway** → show the answer and "Looked
-   at the screen · … · Not kept" → stop the recording. A practice can't show it: Look at screen needs a recording.
+   at the screen · … · Not saved" → stop the recording. A practice can't show it: Look at screen needs a recording.
 
 Google's page sets no hosting rule; use a link the reviewer can open without signing in (an unlisted YouTube video is
 the usual choice).

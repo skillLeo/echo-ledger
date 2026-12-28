@@ -2974,6 +2974,114 @@
    "source": "We cannot deliver on Sunday",
    "translation": "ہم اتوار کو نہیں پہنچا سکتے",
    "doubts": []
+  },
+  {
+   "id": "T254",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "How many sets do you need in total?",
+   "doubts": []
+  },
+  {
+   "id": "T255",
+   "lang": "ur",
+   "to": "en",
+   "source": "کل ساٹھ لاکھ روپے بنتے ہیں",
+   "translation": "It comes to 6 million rupees in total",
+   "doubts": []
+  },
+  {
+   "id": "T256",
+   "lang": "ur",
+   "to": "ar",
+   "source": "تو کل چوبیس بنتے ہیں",
+   "translation": "يعني المجموع 24",
+   "doubts": []
+  },
+  {
+   "id": "T257",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "How many sets do you need tomorrow?",
+   "doubts": []
+  },
+  {
+   "id": "T258",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "How many sets do you need?",
+   "doubts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T259",
+   "lang": "ur",
+   "to": "ar",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "كم طقما تحتاجون بالمجموع؟",
+   "doubts": []
+  },
+  {
+   "id": "T260",
+   "lang": "ur",
+   "to": "ar",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "كم طقما تحتاجون بكرة؟",
+   "doubts": []
+  },
+  {
+   "id": "T261",
+   "lang": "en",
+   "to": "ur",
+   "source": "How many sets do you need tomorrow?",
+   "translation": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "doubts": []
+  },
+  {
+   "id": "T262",
+   "lang": "en",
+   "to": "ur",
+   "source": "How many sets do you need in total?",
+   "translation": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "doubts": []
+  },
+  {
+   "id": "T263",
+   "lang": "en",
+   "to": "ur",
+   "source": "How many sets do you need?",
+   "translation": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "doubts": [
+    [
+     "day",
+     null,
+     "tomorrow"
+    ]
+   ]
+  },
+  {
+   "id": "T264",
+   "lang": "ur",
+   "to": "en",
+   "source": "کل خرچہ کتنا آئے گا؟",
+   "translation": "How much will it cost in all?",
+   "doubts": []
+  },
+  {
+   "id": "T265",
+   "lang": "ur",
+   "to": "en",
+   "source": "کل خرچہ کتنا آئے گا؟",
+   "translation": "How much will it cost tomorrow?",
+   "doubts": []
   }
  ]
 }

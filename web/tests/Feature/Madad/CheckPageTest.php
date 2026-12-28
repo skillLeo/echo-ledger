@@ -8,6 +8,7 @@ use App\Models\ClientAgreement;
 use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Agreed\Page;
@@ -26,6 +27,7 @@ use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 require_once __DIR__.'/Support/check_world.php';
+require_once __DIR__.'/Support/other_words.php';
 
 /*
 | "What now?" and "Check" of a page after a call (AG-05): from the recording to "Send", one question at a time, everything saved with
@@ -39,6 +41,7 @@ beforeEach(function () {
     app()->instance(FactModel::class, new ReadCallJobModel);
     app()->instance(PageWriter::class, new PretendPageWriter);
     app()->instance(SecondReader::class, new PretendSecondReader);
+    app()->instance(OtherWords::class, new PretendOtherWords);
     Queue::fake();
     $this->travelTo('2027-01-05 10:00:00');
 });
@@ -400,11 +403,11 @@ it('refuses what no page may say, and changes nothing then', function (array $ty
     'a word without an end' => [['label' => ['en' => str_repeat('a', 600)]]],
 ]);
 
-it('keeps only the language that was written when a line gets other words', function () {
+it('keeps only the language that was written when nobody can write the other one', function () {
     $w = checkWorld([checkTask('l1', ['text' => ['en' => 'Sends the photos', 'ar' => 'إرسال الصور']])], row: ['languages' => 'en,ar']);
-    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends the logo', 'ar' => 'إرسال الصور']])->assertStatus(303);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends the logo in two sizes', 'ar' => 'إرسال الصور']])->assertStatus(303);
     checkNext($w);
-    expect(checkMade($w)['points'][0]['text'])->toBe(['en' => 'Sends the logo']);
+    expect(checkMade($w)['points'][0]['text'])->toBe(['en' => 'Sends the logo in two sizes']);
 });
 
 it('puts "Added after the call" on everything that the owner adds', function () {

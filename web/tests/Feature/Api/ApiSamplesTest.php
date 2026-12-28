@@ -16,6 +16,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Passkeys;
 use App\Services\RecordingIngestor;
 use App\Services\SettingsRepository;
+use App\Services\Usage\EngineRoom;
 use App\Services\Views\TranscriptConverter;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Http\UploadedFile;
@@ -335,7 +336,12 @@ it('keeps the shape of every answer the apps read', function () {
     $open = $record('session_open', $api()->postJson('/api/sessions', [
         'client_ref' => (string) Str::uuid(), 'source_app' => 'whatsapp', 'status' => 'recording', 'started_at' => '2026-10-24T09:00:00Z',
     ]));
-    $record('stt_token', $api()->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $open['session']['id'], 'channels' => ['me', 'client']]));
+    // From a server that counts its engines' open streams (since 2.0.0-da): the answer then has every field it can have.
+    app(SettingsRepository::class)->set(EngineRoom::SETTING, true);
+    $record('stt_token', $api()->postJson('/api/stt/token', [
+        'use_case' => 'live_captions', 'session_id' => $open['session']['id'], 'channels' => ['me', 'client'], 'changes_engine' => true,
+    ]));
+    app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
     $record('live_translate_token', $api()->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'language_hints' => ['ar']]));
     $plain = Fixtures::audio(2048);
     $finished = $record('session_finish', $api()->postJson('/api/sessions/'.$open['session']['id'].'/finish', [

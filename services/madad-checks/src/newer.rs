@@ -1,6 +1,8 @@
 //! The newest number wins: while the same side has said a later one that may be about the same thing, no card about the older one
 //! comes, is sent again or stays. No card is better than one with an old price.
 
+use std::cell::LazyCell;
+
 use std::ops::Range;
 
 use madad_record::record::{Fact, State, Worth};
@@ -68,11 +70,11 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
         let is_for_the_checks = || finding.what.before().is_some_and(|before| value::same(&known.in_code(before), &value)) && said.range.is_none();
         // "Is it a lot? No." says something behind its question.
         let is_the_end = || later.sentence_of(later.places[fact].start).is_some_and(|sentence| sentence.words.end == later.words.len());
-        let asks_behind = later.asks_behind(&later.places[fact]);
-        let is_asked = || later.is_asked(&later.places[fact], is_question) && !asks_behind && (!is_in_doubt || is_the_end());
+        let asks_behind = LazyCell::new(|| later.asks_behind(&later.places[fact]));
+        let is_asked = || later.is_asked(&later.places[fact], is_question) && !*asks_behind && (!is_in_doubt || is_the_end());
         // "Okay, 5,000, when can you start?": the checks see a question and answer no card with it, and "5,000, half now and half later" they
         // only know when it is read. "5,000, can you do 4,000?" is about 4,000.
-        let is_for_a_question = || asks_behind && later.is_asked(&later.places[fact], is_question);
+        let is_for_a_question = || later.is_asked(&later.places[fact], is_question) && *asks_behind;
         let says_it_again = || later.numbers().any(|(at, other)| at > fact && value::same(now, &as_like(known, other, now)));
         let is_left_to_them = || !(is_for_a_question() || later.is_paid_in_parts(fact)) || says_it_again();
         let is_out = match card {

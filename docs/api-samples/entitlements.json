@@ -96,13 +96,6 @@
             "cost": "paid",
             "lowest_plan": "business"
         },
-        "premium_engines": {
-            "enabled": true,
-            "name": "Premium engines",
-            "description": "Extra transcription engines for the hardest calls and languages.",
-            "cost": "paid",
-            "lowest_plan": "business"
-        },
         "live_translate": {
             "enabled": true,
             "name": "Live Translate",
@@ -297,7 +290,6 @@
                 "screen_moments",
                 "connector",
                 "team",
-                "premium_engines",
                 "live_translate",
                 "ai_notes"
             ],

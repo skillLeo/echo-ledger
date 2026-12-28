@@ -3117,6 +3117,30 @@ it('adds what the owner did with a page in preparation, empty for each one there
     expect($schema->hasColumn('client_page_drafts', 'work'))->toBeFalse()->and($db->table('client_page_drafts')->value('body'))->toBe('x');
 });
 
+/** How a page speaks to the person of a project: nobody was asked before. */
+const CYCLE_SPOKEN_TO = '2027_03_23_000002_a_person_is_spoken_to_in_their_form';
+
+it('adds how a person is spoken to, empty for each project there is, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SPOKEN_TO)]);
+    expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $db->table('clients')->insert(['id' => (string) Str::ulid(), 'name' => 'Ahmed', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('clients')->value('spoken_to_as'))->toBeNull();
+    $db->table('clients')->update(['spoken_to_as' => json_encode(['sara' => 'her'])]);
+    expect(json_decode((string) $db->table('clients')->value('spoken_to_as'), true))->toBe(['sara' => 'her']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SPOKEN_TO)]);
+    expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
@@ -3301,4 +3325,50 @@ it('has no counts of tried sentences before, and one row for a week and a check 
     $row = ['week' => '2027-03-15', 'check' => 0];
     expect($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(1)->and($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(0)
         ->and((array) $db->table('madad_try_numbers')->sole(['good', 'wrong']))->toEqual(['good' => 0, 'wrong' => 0]);
+});
+
+/** Whether a workspace is our own test account's. */
+const CYCLE_TEST_WORKSPACE = '2027_03_23_000001_a_workspace_can_be_a_test';
+
+it('says of no workspace that is there that it is a test, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    $everything = $schema->getColumnListing('workspaces');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TEST_WORKSPACE)]);
+    expect(array_values(array_diff($everything, $schema->getColumnListing('workspaces'))))->toBe(['is_test']);
+
+    $id = $db->table('workspaces')->insertGetId(['name' => 'Old one', 'plan_id' => $db->table('plans')->value('id'), 'created_at' => now(), 'updated_at' => now()]);
+    $row = (array) $db->table('workspaces')->find($id);
+    cycleArtisan('migrate');
+    $now = (array) $db->table('workspaces')->find($id);
+    expect((bool) $now['is_test'])->toBeFalse()->and(array_diff_key($now, ['is_test' => 1]))->toBe($row);
+
+    $db->table('workspaces')->where('id', $id)->update(['is_test' => true]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TEST_WORKSPACE)]);
+    expect((array) $db->table('workspaces')->find($id))->toBe($row);
+    cycleArtisan('migrate');
+});
+
+/** When a person said at sign-up that they are 18 or older. */
+const CYCLE_ADULT = '2027_03_24_000001_an_account_says_its_owner_is_an_adult';
+
+it('leaves the time of "I am 18 or older" empty for every account that is there, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    $everything = $schema->getColumnListing('users');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADULT)]);
+    expect(array_values(array_diff($everything, $schema->getColumnListing('users'))))->toBe(['adult_confirmed_at']);
+
+    $id = $db->table('users')->insertGetId(['name' => 'Old one', 'email' => 'old.one@example.test', 'password' => 'x', 'terms_accepted_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+    $row = (array) $db->table('users')->find($id);
+    cycleArtisan('migrate');
+    $now = (array) $db->table('users')->find($id);
+    expect($now['adult_confirmed_at'])->toBeNull()->and(array_diff_key($now, ['adult_confirmed_at' => 1]))->toBe($row);
+
+    $db->table('users')->where('id', $id)->update(['adult_confirmed_at' => now()]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADULT)]);
+    expect((array) $db->table('users')->find($id))->toBe($row);
+    cycleArtisan('migrate');
 });

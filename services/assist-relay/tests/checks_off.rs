@@ -51,7 +51,8 @@ async fn the_same_call_has_every_card_but_those_that_are_switched_off() {
 #[tokio::test]
 async fn extra_work_that_is_switched_off_has_no_card() {
     for (quiet, checks) in [(None, vec![3]), (Some(json!([3])), vec![]), (Some(json!([1, 2])), vec![3])] {
-        let world = World::with(|_| {
+        // Nobody has this card today, so the test asks for it.
+        let world = World::with_days_off(|_| {
             let mut look = total_of("t-website");
             look["includes"] = json!(["t-app"]);
             look

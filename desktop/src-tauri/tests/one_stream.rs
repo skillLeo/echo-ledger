@@ -317,6 +317,160 @@ fn a_refusal_and_its_two_retries_then_ask_for_soniox_within_two_minutes_of_that_
 }
 
 #[test]
+fn an_engine_that_refuses_is_left_at_once_when_the_server_has_another_one() {
+    // The token was good, the engine refused the socket: no wait of 2, 4 and 8 s, the next token is asked for in the
+    // same moment and names the engine that refused.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
+    plan.other_engine(Some(true));
+    assert_eq!(plan.refused_by(), None);
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(1)), vec![Step::Terminate, Step::Open]);
+    assert_eq!(plan.refused_by(), Some("assemblyai"));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
+    // The next token came, from an engine nobody can take over from: it waits as always, and names nobody.
+    plan.other_engine(None);
+    assert_eq!(plan.refused_by(), None);
+    assert_eq!(plan.ended_on(Ended::TooManySessions, Some("soniox"), t0 + secs(2)), vec![Step::Terminate]);
+    assert!(matches!(plan.phase(), Phase::Waiting { until } if until > t0 + secs(2)));
+    assert_eq!(plan.refused_by(), None);
+}
+
+#[test]
+fn a_server_without_another_engine_right_now_hears_once_who_refused() {
+    // It would send the app to the same full engine again and again, for it only counts what it knows of.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(Some(false));
+    assert_eq!(plan.ended_on(Ended::TooManySessions, Some("soniox"), t0 + secs(1)), vec![Step::Terminate], "nobody to go to at once");
+    assert_eq!(plan.refused_by(), Some("soniox"));
+    assert!(plan.waits_for_room());
+    plan.tick(t0 + secs(30));
+    // It was told: asked again and again, naming it each time would keep that engine out for ever.
+    plan.no_room(t0 + secs(31), secs(5));
+    assert_eq!(plan.refused_by(), None);
+    assert!(plan.waits_for_room(), "still nobody has room");
+    plan.tick(t0 + secs(40));
+    plan.started(t0 + secs(41));
+    assert!(!plan.waits_for_room());
+}
+
+#[test]
+fn an_engine_that_refused_is_named_again_when_the_first_question_found_no_network() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(Some(true));
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(1)), vec![Step::Terminate, Step::Open]);
+    // Nobody answered the question that named it.
+    assert_eq!(plan.ended(Ended::Dropped, t0 + secs(2)), vec![Step::Terminate]);
+    assert_eq!(plan.refused_by(), Some("assemblyai"));
+    // A token came: it was heard.
+    plan.tick(t0 + secs(30));
+    plan.other_engine(Some(true));
+    assert_eq!(plan.refused_by(), None);
+}
+
+#[test]
+fn a_dictation_s_box_hears_of_its_start_before_its_stream_runs_and_says_from_the_first_moment_that_it_waits() {
+    // Its stream says by itself that no engine has room, or that one hears now: the start's own line, said after that,
+    // took it away again, and the box said "Listening" while nobody heard.
+    let stt = include_str!("../src/stt/mod.rs").replace("\r\n", "\n");
+    let start = stt.split("    pub async fn start(\n").nth(1).unwrap().split("\n    }\n").next().unwrap();
+    let at = |what: &str| start.find(what).unwrap_or_else(|| panic!("{what} is not in {start}"));
+    assert!(at("let line = waits.then(|| one_stream::DICTATION_WAITS.to_string());") < at("CaptionEvent::Status { live: !waits,"));
+    assert!(at("CaptionEvent::Status { live: !waits,") < at("spec.open_first(granted,"));
+    assert_eq!(start.matches("CaptionEvent::").count(), 1, "nothing after it");
+}
+
+#[test]
+fn captions_that_were_live_go_to_the_other_engine_at_once_too_and_say_reconnecting() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(Some(true));
+    plan.started(t0 + secs(1));
+    // Its next stream (a longer call, a new language) is refused.
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(900)), vec![Step::Terminate, Step::Open]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+}
+
+#[test]
+fn two_engines_that_both_refuse_never_make_the_app_jump_between_them() {
+    // A server that always promises another engine, and engines that always refuse: two changes a minute, no more.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    let (mut now, mut opens) = (t0, 0);
+    while now < t0 + secs(60) {
+        plan.other_engine(Some(true));
+        let steps = if plan.running() { plan.ended_on(Ended::TooManySessions, AAI, now) } else { plan.tick(now) };
+        opens += steps.iter().filter(|step| **step == Step::Open).count();
+        now += Duration::from_millis(100);
+    }
+    assert!((3..=8).contains(&opens), "{opens} starts in a minute");
+}
+
+#[test]
+fn a_lost_connection_or_a_refused_key_is_no_full_engine() {
+    for how in [Ended::Dropped, Ended::Refused] {
+        let t0 = Instant::now();
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.other_engine(Some(true));
+        assert_eq!(plan.ended_on(how, AAI, t0 + secs(1)), vec![Step::Terminate], "{how:?}");
+        assert_eq!(plan.refused_by(), None);
+    }
+}
+
+#[test]
+fn with_no_engine_free_the_person_reads_that_captions_come_back_and_the_recording_goes_on() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    assert_eq!(plan.no_room(t0 + secs(1), secs(20)), vec![Step::Terminate]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    assert_eq!(message(Shown::NoRoom), Some("Captions come back as soon as there is room. Your recording goes on and will have every word."));
+    // It tries again by itself, without an end, and the sentence stays until words come.
+    assert_eq!(plan.tick(t0 + secs(21)), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    plan.started(t0 + secs(22));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+    // The same in the middle of a call; a break of another kind later says what it always said.
+    plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(30));
+    plan.tick(t0 + secs(90));
+    plan.no_room(t0 + secs(91), secs(5));
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    plan.tick(t0 + secs(97));
+    plan.started(t0 + secs(98));
+    plan.ended_on(Ended::Dropped, AAI, t0 + secs(99));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+}
+
+#[test]
+fn a_wait_for_room_that_loses_the_network_says_that_it_reconnects() {
+    for lost in [|plan: &mut StreamPlan, now| plan.ended(Ended::Dropped, now), |plan: &mut StreamPlan, now| plan.throttled(now, secs(1))] {
+        let t0 = Instant::now();
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.started(t0 + secs(1));
+        plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(2));
+        plan.tick(t0 + secs(70));
+        plan.no_room(t0 + secs(71), secs(5));
+        assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+        // Asked again, and the question itself finds no server: that room will come is not known any more.
+        assert_eq!(plan.tick(t0 + secs(77)), vec![Step::Open]);
+        lost(&mut plan, t0 + secs(78));
+        assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+        // The server answers again, and still has none.
+        assert_eq!(plan.tick(t0 + secs(140)), vec![Step::Open]);
+        plan.no_room(t0 + secs(141), secs(5));
+        assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    }
+}
+
+#[test]
 fn a_session_that_starts_after_busy_refusals_is_live_and_a_later_busy_spell_reconnects_and_never_gives_up() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
@@ -645,6 +799,7 @@ fn a_failed_open_waits_in_the_servers_queue_backs_off_or_says_the_servers_words(
     let server = |status: u16, code: &str, retry_after_secs: Option<u64>| AppError::Server { status, message: "server words".into(), code: Some(code.into()), retry_after_secs };
     assert_eq!(open_failure(&server(429, "streaming_busy", Some(20))), OpenFailure::Queued(secs(20)));
     assert_eq!(open_failure(&server(429, "streaming_busy", None)), OpenFailure::Queued(secs(15)));
+    assert_eq!(open_failure(&server(429, "engines_full", Some(20))), OpenFailure::Full(secs(20)));
     // The server's limit on asking (its throttle): reconnecting, with a back-off of at least its Retry-After.
     assert_eq!(open_failure(&server(429, "rate_limited", Some(20))), OpenFailure::Throttled(secs(20)));
     assert_eq!(open_failure(&server(429, "rate_limited", Some(600))), OpenFailure::Throttled(secs(60)), "never held back past a minute");
@@ -822,7 +977,7 @@ struct Recorder {
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
-    /// What the recording was told about the sound between two runs: "keep", "forget".
+    /// What the recording was told about the sound between two runs: "keep", "room", "forget".
     sound: Mutex<Vec<&'static str>>,
 }
 
@@ -873,6 +1028,10 @@ impl Carrier for Recorder {
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         self.sound.lock().unwrap().push("keep");
         self.terminate(end);
+    }
+
+    fn wait_for_room(&self) {
+        self.sound.lock().unwrap().push("room");
     }
 
     fn forget_sound(&self) {
@@ -978,6 +1137,52 @@ fn a_run_that_ends_before_it_starts_leaves_the_sound_to_the_next() {
         stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
         assert!(stream.resumes(), "the other side never started: {ended:?}");
     }
+}
+
+fn no_engine_has_room() -> desktop_lib::error::AppError {
+    desktop_lib::error::AppError::Server { status: 429, message: "server words".into(), code: Some("engines_full".into()), retry_after_secs: Some(5) }
+}
+
+#[test]
+fn the_first_start_keeps_what_is_said_while_no_engine_has_room() {
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    let start = Instant::now();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), no_engine_has_room());
+    assert!(stream.resumes(), "the next run begins with the sound of the wait");
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "room"]);
+    assert_eq!(app.shown.lock().unwrap().last(), Some(&Shown::NoRoom));
+    stream.tick(&app, start + Duration::from_secs(90), false);
+    assert_eq!(app.opens(), 2);
+    stream.started(&app, app.last_open());
+    assert!(!stream.resumes());
+
+    // Captions off while they wait: nobody needs the sound any more.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), no_engine_has_room());
+    stream.release(&app, Feature::Captions);
+    assert_eq!(app.sound.lock().unwrap().last(), Some(&"forget"));
+}
+
+#[test]
+fn a_first_start_its_engine_refuses_gives_its_sound_to_the_engine_that_takes_over() {
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.other_engine(Some(true));
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(app.opens(), 2, "at once");
+    assert!(stream.resumes());
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "room"]);
+
+    // A server that never changes engines: as it always was.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.other_engine(None);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(app.opens(), 1);
+    assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -2068,7 +2273,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     let spec = &stt[stt.find("    fn spec(").unwrap()..];
     let spec = &spec[..spec.find("\n    }\n").unwrap()];
     assert!(spec.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));"));
-    assert!(stt.contains("grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
+    assert!(stt.contains("grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback, refused).await"));
     // Only the recording that runs as a call has a person whose names are heard: a practice is none.
     let person = &stt[stt.find("    fn person(&self)").unwrap()..];
     assert!(person[..person.find("\n    }\n").unwrap()].contains("crate::madad::after::person_of(&self.app, recording)"));
@@ -2083,15 +2288,15 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     // own start never goes through them.
     assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
     let shared = include_str!("../src/stt/shared.rs");
-    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback })"));
+    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback, refused_by })"));
     assert_eq!(shared.matches("usage: Some(").count(), 1, "only practice's run is asked for and reported as another use case");
     let open = &shared[shared.find("async fn open_run(").unwrap()..];
     let open = &open[..open.find("\n}\n").unwrap()];
     assert!(open.contains("start_shared(app, \"live_captions\", &channels, TARGETS, base_offset_ms, session_id, language, hooks,"));
     let single = &stt[stt.find("pub async fn start(").unwrap()..];
     let single = &single[..single.find("\n    }\n").unwrap()];
-    assert!(single.contains("let spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);"), "no hooks: its own use case");
-    assert!(single.contains("let granted = spec.grants(false).await"), "dictation's own token, never the fallback");
+    assert!(single.contains("let mut spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);"), "no hooks: its own use case");
+    assert!(single.contains("let granted = match spec.grants(false).await {"), "dictation's own token, never the fallback");
 }
 
 #[test]

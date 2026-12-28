@@ -17,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
 use crate::line::Seen;
-use crate::look::{Act, Use};
+use crate::look::{Act, Is, Use};
 use crate::pack::{self, Topic, TopicKind, text, topic_kind};
 use crate::promises;
 use crate::said::{self, Counted};
@@ -153,6 +153,8 @@ impl Rule {
         let bound = Bound::of(case.seen, number.fact);
         match (self.op, order) {
             (_, _) if bound == Bound::Denied => None,
+            // "5,850 is the lowest I can go": now they know it.
+            (_, Ordering::Equal) | ("at_least", Ordering::Less) | ("at_most", Ordering::Greater) if tells_his_limit(case, number.fact) => Some(true),
             // Less than the least price for one of two things is too little for both, with or without a tax in it.
             ("at_least", Ordering::Less) => (bound != Bound::AtLeast).then_some(true),
             // Whether more for two things is too much for one of them, nobody knows. The same with a tax in it.
@@ -190,6 +192,12 @@ impl Rule {
     }
 }
 
+/// Our user says how low or how high he can go.
+fn tells_his_limit(case: &Case, fact: usize) -> bool {
+    let is_it = |pointed: &crate::look::Pointed| pointed.fact == fact && pointed.is == Is::Limit;
+    case.seen.line.side == Side::Me && case.seen.answer().is_some_and(|answer| answer.facts.iter().any(is_it))
+}
+
 /// Whatever they say, or what our user offers or takes himself. When he only asks ("four thousand?"), explains or refuses, it is
 /// not on its way to break.
 fn is_offered(case: &Case, fact: Option<usize>) -> bool {
@@ -199,7 +207,7 @@ fn is_offered(case: &Case, fact: Option<usize>) -> bool {
     match seen.line.side {
         // "We don't need 35 pages" is no offer. "No, we can't pay more than 3,000" is one.
         Side::Them => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
-        _ => matches!(answer.act, Act::Offer | Act::Accept | Act::Promise | Act::Condition) && !asks(),
+        _ => (matches!(answer.act, Act::Offer | Act::Accept | Act::Promise | Act::Condition) || (answer.act != Act::SmallTalk && fact.is_some_and(|fact| tells_his_limit(case, fact)))) && !asks(),
     }
 }
 

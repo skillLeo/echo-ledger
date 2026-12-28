@@ -102,6 +102,7 @@ internal class Story(name: String = "story-ur") {
     private fun ownTranslation(line: JsonObject, number: Long) = input("own_translation") {
         put("side", line.text("side"))
         put("ear_line", number)
+        put("made_from", line.text("heard", "text"))
         put("text", line.text("translation", "text"))
     }
 

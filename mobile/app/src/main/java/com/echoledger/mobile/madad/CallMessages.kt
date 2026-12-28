@@ -90,7 +90,8 @@ data class Fact(
     val missing: List<String> = emptyList(),
     val sound: List<Long>? = null,
     val readings: List<Reading> = emptyList(),
-    val question: Question? = null
+    val question: Question? = null,
+    val range: Range? = null
 ) {
     val look: FactState get() = FactState.of(state)
     val neverSaid: Boolean get() = value === JsonNull
@@ -98,6 +99,10 @@ data class Fact(
     /** Every value that was heard, in the order it came. A tap on one sends its place in the list. */
     @Serializable
     data class Reading(val value: JsonElement = UNREADABLE, val unit: String? = null, val kind: String? = null, val text: String)
+
+    /** "4 to 5 thousand" is one range, not two prices: the fact [with] is its other end, and this one is its [end], "low" or "high". */
+    @Serializable
+    data class Range(val with: String, val end: String)
 
     /** The short question our user can ask, and what it means in their own language. */
     @Serializable

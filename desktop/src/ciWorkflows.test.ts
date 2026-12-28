@@ -76,11 +76,11 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "madad-golden.yml", "madad-golden.yml", "madad-night.yml", "madad-whole-call.yml", "madad-whole-call.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows-parts.yml", "desktop-windows-parts.yml", "desktop-windows-parts.yml", "desktop-windows.yml", "madad-crates.yml", "madad-golden.yml", "madad-golden.yml", "madad-night.yml", "madad-whole-call.yml", "madad-whole-call.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
-    expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
+    for (const step of pinned.filter((one) => one.name.startsWith("desktop-windows"))) expect(step.toolchain, step.name).toMatch(/-\$\{\{ matrix\.target \}\}$/);
   });
 
   it("the Linux run is as strict in the core's form as the Mac and Windows builds, which stop on it only after all their tests", () => {
@@ -340,7 +340,7 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     for (const name of workflows) {
       const workflow = read(`workflows/${name}`);
       const named = workflow.split("\n").filter((line) => line.includes("ECHOLEDGER_TEST_FLAGS"));
-      const builds = name === "desktop-mac.yml" || name === "desktop-windows.yml";
+      const builds = ["desktop-mac.yml", "desktop-windows.yml", "desktop-windows-parts.yml"].includes(name);
       expect(named.map((line) => line.trim()), name).toEqual(builds ? [only] : []);
       if (!builds) continue;
       const step = steps(workflow).find((s) => s.text.includes(only))!;
@@ -363,6 +363,16 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     for (const path of ["desktop/package.json", "desktop/src-tauri/tauri.test.conf.json", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
       expect(readFileSync(join(root, path), "utf8"), path).not.toContain("ECHOLEDGER_TEST_FLAGS");
     }
+  });
+
+  it("the app that is built beside the Windows tests in parts is desktop-windows.yml's, line by line, without the signing", () => {
+    const build = (name: string) => steps(read(`workflows/${name}`)).find((step) => step.text.includes("tauri-apps/tauri-action@"))!.text.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+    const signed = build("desktop-windows.yml").filter((line) => !line.startsWith("TAURI_SIGNING_PRIVATE_KEY"));
+    expect(build("desktop-windows-parts.yml")).toEqual(signed.map((line) => line.replace("${{ env.SIGNING_CONFIG }} ${{ env.UPDATER_CONFIG }} ", "")));
+    const own = (name: string) => read(`workflows/${name}`).split("\n").filter((line) => /^ {6}TEST_(APP|CONFIG): /.test(line));
+    expect(own("desktop-windows-parts.yml")).toEqual(own("desktop-windows.yml"));
+    expect(own("desktop-windows-parts.yml")).toHaveLength(2);
+    expect(read("workflows/desktop-windows-parts.yml")).not.toMatch(/SIGNING|UPDATER_CONFIG|CERTIFICATE/);
   });
 
   it("a build of a branch ci/madad-… is EchoLedger Test, an app of its own; every other build is EchoLedger by its own names", () => {
@@ -780,7 +790,21 @@ describe("a test that never ends gives its machine back after minutes and is nam
   it("the core's tests have a limit of their own, without the compiling, and so have the two builds", () => {
     const names = steps(read("workflows/desktop-tests.yml")).map((one) => one.name);
     expect(names.indexOf("Compile its tests")).toBe(names.findIndex((name) => name.startsWith("Its tests")) - 1);
-    expect(minutes(step("desktop-tests.yml", "Its tests").text)).toBeLessThanOrEqual(15);
+    // Two passes, each with its limit; the second runs and is counted also when the first is red or was cut.
+    const passes = steps(read("workflows/desktop-tests.yml")).filter((one) => one.name.startsWith("Its tests"));
+    expect(passes.map((one) => minutes(one.text))).toEqual([15, 15]);
+    expect(passes[0].text).toContain('run: cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"');
+    expect(passes[0].text).toContain("\n        id: core-tests\n");
+    expect(passes[1].guard).toBe("${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}");
+    expect(passes[1].text).toContain("ECHOLEDGER_TEST_CA_FLAGS_ON: 1\n");
+    expect(passes[1].text).toContain('run: cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log"');
+    // The job's own limit leaves room for the build before them and for the step that names the tests after them.
+    const job = minutes(read("workflows/desktop-tests.yml").split("\n  core:\n")[1].split("\n    steps:\n")[0]);
+    expect(job - passes.reduce((all, one) => all + minutes(one.text), 0)).toBeGreaterThanOrEqual(30);
+    expect(job).toBeLessThanOrEqual(60);
+    for (const pass of passes) {
+      expect(pass.text, "a fault before the pipe counts").toContain("\n        shell: bash\n");
+    }
     for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
       expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
       const limit = (job: string) => minutes(read(`workflows/${name}`).split(`\n  ${job}:\n`)[1].split("\n    steps:\n")[0]);
@@ -798,6 +822,11 @@ describe("a test that never ends gives its machine back after minutes and is nam
     const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.trim().split("\n")).toEqual(["RUST red::one", "RUST hangs::one"]);
+    // Cut in the first pass, and done in the second: still named, once, and one that was only slow is not.
+    const second = ["running 2 tests", "test hangs::one ... ok", "test slow::one ... ok"];
+    writeFileSync(join(dir, "core.log"), `${["running 2 tests", ...log.slice(0, 4), ...second].join("\n")}\n`);
+    const both = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir } });
+    expect(both.stdout.trim().split("\n"), both.stderr).toEqual(["RUST hangs::one"]);
   });
 });
 
@@ -836,6 +865,26 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   it("the desktop's tests on Linux start from a push to a ci/desk- branch or by hand, never from a working branch, v1.1 or a pull request", () => {
     const trigger = on(read("workflows/desktop-tests.yml")).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
     expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
+  });
+
+  it("the Windows tests in parts start from a push to a ci/parts- branch or by hand, take no secret, and give each machine back", () => {
+    const workflow = read("workflows/desktop-windows-parts.yml");
+    const trigger = on(workflow).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger.slice(0, 5)).toEqual(["on:", "  push:", "    branches: ['ci/parts-*']", "  workflow_dispatch:", "    inputs:"]);
+    expect(workflow).not.toMatch(/secrets\.|contents: write/);
+    // Only the download of the code may fail once: the same step comes again right behind it, and that one must not.
+    const all = steps(workflow);
+    const again = all.filter((step) => step.text.includes("continue-on-error"));
+    expect(workflow.match(/continue-on-error/g)).toHaveLength(6);
+    expect(again).toHaveLength(6);
+    for (const step of again) {
+      expect(step.name).toMatch(/^actions\/checkout@/);
+      const next = all[all.indexOf(step) + 1];
+      expect([next.name, next.guard]).toEqual([step.name, "steps.code.outcome != 'success'"]);
+    }
+    const jobs = workflow.slice(workflow.indexOf("\njobs:\n")).split(/\n {2}[\w-]+:\n/).slice(1);
+    expect(jobs).toHaveLength(7);
+    for (const job of jobs) expect(Number(job.match(/(?:^|\n) {4}timeout-minutes: (\d+)\n/)?.[1] ?? Infinity), job.slice(0, 60)).toBeLessThanOrEqual(job.includes("tauri-apps/tauri-action@") ? 90 : 45);
   });
 
   it("the web's suite on MariaDB starts from a push to a ci/maria- branch, by hand or once a week, and is not named like the Web runs", () => {

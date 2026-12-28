@@ -277,6 +277,7 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
         ->toContain(".pr-compare-plans thead tr {\n        position: absolute;\n        width: var(--el-border-hairline);\n        height: var(--el-border-hairline);\n        overflow: hidden;\n        clip-path: inset(50%);")
         ->not->toMatch('/\.pr-compare-plans thead(?: tr)?\s*\{\s*display:\s*none/');
 
+    premiumEngineOn();
     // The table's 23 rows, and Call Assistant's counts once ca_tiers is on for everyone (launch, and the flags-on run):
     // Get ready, Go deeper and Best model, with Screen help and the project folder while their own flags are on for
     // everyone too (SitePricing::callAssistantRows).
