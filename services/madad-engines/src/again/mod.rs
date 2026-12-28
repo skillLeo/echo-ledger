@@ -386,7 +386,7 @@ impl<'a> Round<'a> {
                 (engine.info().id, ask_engine(Arc::clone(engine), self.place, self.call, longer, Arc::clone(&price)))
             }),
             Some(values) => {
-                let fact = |at: usize| values.get(at).and_then(|value| self.ballot.group(value)).and_then(|group| group.fact(self.ballot.sameness()));
+                let fact = |at: usize| values.get(at).and_then(|value| self.ballot.group(value)).and_then(|group| self.ballot.fact(&group));
                 readings = [fact(0), fact(1)];
                 let choices = if values.len() == 2 { place::choices(self.place, readings[0].as_ref(), readings[1].as_ref()) } else { None };
                 self.judge().zip(choices).map(|(judge, choices)| {
@@ -514,7 +514,9 @@ impl<'a> Round<'a> {
         let mut value = None;
         match vote {
             Ok((vote, is_only_a_no)) => {
-                self.ballot.put(voter, vote);
+                if !self.ballot.put(voter, vote) {
+                    return ("fits_both", None);
+                }
                 // One engine, one vote: what it said before counts no more.
                 self.only_no.retain(|name| name != voter);
                 if is_only_a_no {
@@ -554,7 +556,8 @@ impl<'a> Round<'a> {
         let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
         let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
         let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
-        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.is_guess() && !group.fact(self.ballot.sameness()).as_ref().is_some_and(is_unreadable))
+        let is_open = |fact: &Fact| is_unreadable(fact) || self.ballot.is_month_open(fact, self.place.facts().map(|(_, fact)| fact));
+        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.is_guess() && !self.ballot.fact(&group).as_ref().is_some_and(is_open))
     }
 
     /// The loop is over: what is true now, in the words of the record.
@@ -564,9 +567,8 @@ impl<'a> Round<'a> {
             return self.not_checked(Why::Money);
         }
         let groups = self.ballot.groups();
-        let sameness = self.ballot.sameness();
         let clear = self.winner();
-        let fact = clear.as_ref().and_then(|group| group.fact(sameness));
+        let fact = clear.as_ref().and_then(|group| self.ballot.fact(group));
         let state = match &clear {
             Some(_) if self.is_clear() => State::Clear,
             _ if groups.len() > 1 && self.place.is_ordinary() => State::Unsure,
@@ -576,7 +578,7 @@ impl<'a> Round<'a> {
         };
         let mut news = self.news(state);
         if state == State::Ask {
-            let mut asked = self.doubt.readings().into_iter().map(|value| self.ballot.group(&value).and_then(|group| group.fact(sameness)));
+            let mut asked = self.doubt.readings().into_iter().map(|value| self.ballot.group(&value).and_then(|group| self.ballot.fact(&group)));
             let (one, two) = (asked.next().flatten(), asked.next().flatten());
             let text = place::question(self.place, one.as_ref(), two.as_ref());
             news.question = Some(Question { language: self.place.language.clone(), text });

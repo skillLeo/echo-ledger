@@ -1004,6 +1004,164 @@ fn riyals_and_dollars_are_two_readings_and_a_bare_number_is_a_vote_for_neither()
     assert_eq!((done.news.state, number(&done), done.news.fact.unwrap().unit), (State::Clear, Some(9_000.0), None), "one ear is not enough for riyals");
 }
 
+/// Language, the day alone, the same day with its month, with a word that no list has for it, and with another month.
+const ONE_MONTH: [(&str, [&str; 4], &str); 6] = [
+    ("en", ["The tenant leaves on the 14th for good.", "The tenant leaves on the 14th of August for good.", "The tenant leaves on the 14th of Ogust for good.", "The tenant leaves on the 14th of April for good."], "14-8"),
+    ("en", ["You owe me the rent by the 5th of it.", "You owe me the rent by the 5th of May of it.", "You owe me the rent by the 5th of me of it.", "You owe me the rent by the 5th of March of it."], "5-5"),
+    ("ar", ["العقد يخلص يوم 12 إن شاء الله.", "العقد يخلص يوم 12 سبتمبر إن شاء الله.", "العقد يخلص يوم 12 سبتمبل إن شاء الله.", "العقد يخلص يوم 12 ديسمبر إن شاء الله."], "12-9"),
+    ("ar", ["الـ handover يوم 18 في الـ office.", "الـ handover يوم 18 August في الـ office.", "الـ handover يوم 18 Ogust في الـ office.", "الـ handover يوم 18 April في الـ office."], "18-8"),
+    ("ur", ["شادی 25 تاریخ کو ہے اور ہم آئیں گے۔", "شادی 25 دسمبر کو ہے اور ہم آئیں گے۔", "شادی 25 تاریخ ڈیسمبل کو ہے اور ہم آئیں گے۔", "شادی 25 ستمبر کو ہے اور ہم آئیں گے۔"], "25-12"),
+    ("ur-Latn", ["Shaadi 25 tareekh ko hai aur hum aayenge.", "Shaadi 25 December ko hai aur hum aayenge.", "Shaadi 25 tareekh Disambal ko hai aur hum aayenge.", "Shaadi 25 September ko hai aur hum aayenge."], "25-12"),
+];
+
+/// What came out of it: the state, the date that is clear, and the dates that were heard.
+fn date_of(done: &Done) -> (State, Option<String>, Vec<String>) {
+    let is_clear = done.news.state == State::Clear;
+    let heard = done.news.readings.iter().filter_map(|reading| reading.fact.as_ref()).map(|fact| fact.value.py_str()).collect();
+    (done.news.state, done.news.fact.as_ref().filter(|_| is_clear).map(|fact| fact.value.py_str()), heard)
+}
+
+/// "The 14th" and "14 August" can be one day, and still only one ear has heard the month. It is clear when a second engine writes the same month,
+/// and never because others leave it out: nobody knows whether they heard none, or did not hear it well. A word that only sounds like the month
+/// says neither.
+#[test]
+fn a_month_of_one_ear_needs_a_second_engine_that_writes_it() {
+    let mut wrong = Vec::new();
+    for (lang, [alone, month, strange, other], date) in ONE_MONTH {
+        for (one, two) in [(alone, month), (month, alone)] {
+            let place = place(lang, one, two);
+            let run = |again: Option<&str>, third: Option<&str>| {
+                let said = |text: Option<&str>| text.map_or(Says::Fails(EngineError::Network), words);
+                Bench::new().engine("mai-2.5", [(400, said(again))]).engine("gpt-transcribe", [(500, said(third))]).listen(&place).0
+            };
+            for again in [None, Some(two)] {
+                let done = run(again, Some(month));
+                let words = done.news.words.is_some();
+                if date_of(&done).1.as_deref() != Some(date) || words != (one == alone) {
+                    wrong.push(format!("{one} / {two}, then the month: {:?} {words}", date_of(&done)));
+                }
+                for (name, third) in [("without it", Some(alone)), ("a word like it", Some(strange)), ("another month", Some(other)), ("nothing", None)] {
+                    let done = run(again, third);
+                    let (state, _, heard) = date_of(&done);
+                    // Nobody could be asked: the record keeps its two readings and its question.
+                    let is_open = state == State::Ask && heard.iter().any(|heard| *heard == date) && heard.len() > 1;
+                    if !is_open {
+                        wrong.push(format!("{one} / {two}, then {name}: {:?}", date_of(&done)));
+                    }
+                }
+            }
+            // The second ear hears it once more and leaves the month out: it was heard all the same.
+            for third in [Some(alone), Some(strange), None] {
+                let done = run(Some(alone), third);
+                if done.news.state == State::Clear {
+                    wrong.push(format!("{one} / {two}, then twice without it: {:?}", date_of(&done)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A judge chooses between two readings and hears no month by itself: one engine that wrote it stays one.
+#[test]
+fn a_judge_alone_does_not_make_a_month_clear() {
+    for (lang, [alone, month, ..], date) in ONE_MONTH {
+        for (one, two) in [(alone, month), (month, alone)] {
+            let name = month.split_whitespace().filter(|word| !alone.contains(word)).max_by_key(|word| word.len()).unwrap();
+            for choice in [name.to_owned(), format!("!{name}")] {
+                let bench = Bench::new()
+                    .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                    .engine("gpt-transcribe", [(500, Says::Fails(EngineError::Network))])
+                    .judge("gemini-3.8-flash", [(600, words(&choice))]);
+                let done = bench.listen(&place(lang, one, two)).0;
+                let (state, _, heard) = date_of(&done);
+                assert!(answers(&done).contains(&("gemini-3.8-flash", "vote")) || answers(&done).contains(&("gemini-3.8-flash", "fits_both")), "{one} / {two}: {:?}", answers(&done));
+                assert!(state == State::Ask && heard.contains(&date.to_owned()), "{one} / {two}, {choice}: {state:?} {heard:?}");
+            }
+        }
+    }
+}
+
+/// Both ears wrote the same, and ear 1 was not sure of it.
+#[test]
+fn a_quiet_check_finds_a_month_that_both_ears_left_out_and_loses_none_that_both_wrote() {
+    for (lang, [alone, month, ..], date) in ONE_MONTH {
+        let run = |line: &str, third: &str| {
+            let place = Place { quiet: true, ..place(lang, line, line) };
+            date_of(&Bench::new().engine("gpt-transcribe", [(500, words(third))]).listen(&place).0)
+        };
+        assert_eq!(run(month, alone).1.as_deref(), Some(date), "{month}: two ears wrote the month");
+        assert_ne!(run(alone, month).0, State::Clear, "{alone}: a month that both ears left out");
+        assert_eq!(run(alone, alone).0, State::Clear, "{alone}");
+    }
+}
+
+/// The second ear never came. Then two other engines decide, by the same rule.
+#[test]
+fn without_a_second_ear_a_month_needs_two_engines_too() {
+    for (lang, [alone, month, ..], date) in ONE_MONTH {
+        let run = |line: &str, others: [&str; 2]| {
+            let place = Place { ear2: None, quiet: true, ..place(lang, line, line) };
+            let [first, second] = others.map(words);
+            date_of(&Bench::new().engine("mai-2.5", [(400, first)]).engine("gpt-transcribe", [(500, second)]).listen(&place).0)
+        };
+        assert_ne!(run(alone, [month, alone]).0, State::Clear, "{alone}: one engine has the month");
+        // Two of two have the day alone. Nobody has heard a month, and nobody waits for a third one.
+        assert_eq!(run(alone, [alone, month]).0, State::Clear, "{alone}");
+        for others in [[month, alone], [alone, month]] {
+            assert_eq!(run(month, others).1.as_deref(), Some(date), "{month} / {others:?}");
+        }
+        assert_ne!(run(month, [alone, alone]).0, State::Clear, "{month}: one engine has the month");
+        assert_eq!(run(alone, [month, month]).1.as_deref(), Some(date), "{alone}: two engines have the month");
+    }
+}
+
+/// The doubt is about the day, and the month is heard by two: "the 15th" is a vote for "15 January". When only one of them has the month, nobody
+/// has confirmed it, and it must not get lost either.
+#[test]
+fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
+    let run = |one: &str, two: &str, third: &str| {
+        let line = |day: &str| format!("The tenant leaves on {day} for good.");
+        let [first, second, last] = [one, two, third].map(line);
+        let failed = Says::Fails(EngineError::Network);
+        date_of(&Bench::new().engine("mai-2.5", [(400, failed)]).engine("gpt-transcribe", [(500, words(&last))]).listen(&place("en", &first, &second)).0)
+    };
+    for (one, two, third, clear) in [
+        ("15 January", "16 January", "the 15th", Some("15-1")),
+        ("15 January", "16 January", "the 16th", Some("16-1")),
+        ("15 January", "16 January", "16 January", Some("16-1")),
+        ("15 January", "the 16th", "the 15th", None),
+        ("15 January", "the 16th", "the 16th", None),
+        ("the 15th", "16 January", "the 15th", None),
+        ("the 15th", "16 January", "the 16th", None),
+        ("the 15th", "the 16th", "16 January", None),
+        ("15 January", "the 16th", "15 January", Some("15-1")),
+        ("the 15th", "16 January", "16 January", Some("16-1")),
+        // As before: nobody left a month out, or nobody has one.
+        ("14 August", "14 September", "14 August", Some("14-8")),
+        ("the 15th", "the 16th", "the 16th", Some("16")),
+    ] {
+        let (state, date, heard) = run(one, two, third);
+        assert_eq!(date.as_deref(), clear, "{one} / {two} / {third}: {state:?} {heard:?}");
+    }
+}
+
+/// Who leaves the year out says nothing about it, and no vote for the year that stands on the screen.
+#[test]
+fn an_answer_without_a_year_is_no_vote_for_one_of_two_years() {
+    let line = |year: &str| format!("The tenant leaves on 14 August{year} for good.");
+    let [first, second, none] = ["2026", "2027", ""].map(|year| line(&format!(" {year}").trim_end().replace("  ", " ")));
+    for (one, two) in [(&first, &second), (&second, &first)] {
+        for again in [&none, two] {
+            let run = |third: &str| Bench::new().engine("mai-2.5", [(400, words(again))]).engine("gpt-transcribe", [(500, words(third))]).listen(&place("en", one, two)).0;
+            let done = run(&none);
+            assert_eq!(done.news.state, State::Ask, "{one} / {two} / {again}: {:?}", done.news.fact.map(|fact| (fact.text, fact.unit)));
+            let done = run(two);
+            assert_eq!((done.news.state, done.news.fact.and_then(|fact| fact.unit)), (State::Clear, two.split(' ').nth(6).map(str::to_owned)), "{one} / {two} / {again}");
+        }
+    }
+}
+
 #[test]
 fn the_words_of_the_neighbours_never_change_the_place() {
     let place = place("en", "I can give you fifteen percent", "I can give you fifty percent");

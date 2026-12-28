@@ -123,6 +123,26 @@ pub fn same(a: &Fact, b: &Fact) -> bool {
     units_fit(a, b) || same_money(a, b)
 }
 
+/// The day and the month of a date, as the reader wrote them: "14-8", "20-ramadan", or the day alone.
+fn day_and_month(f: &Fact) -> Option<(String, Option<String>)> {
+    let value = (f.kind == "date").then(|| f.value.py_str())?;
+    Some(match value.split_once('-') {
+        Some((day, month)) => (day.to_string(), Some(month.to_string())),
+        None => (value, None),
+    })
+}
+
+/// The month of a date, when its words say one.
+pub fn month_of(f: &Fact) -> Option<String> {
+    day_and_month(f)?.1
+}
+
+/// "14 August" and "the 14th" can be one day ([`same`]), and still only one of the two says the month. For two ears that are two readings: nobody
+/// else has heard it. Only what the reader took for a month counts, never a word that sounds like one: from sounds "8 agents" becomes 8 August.
+pub fn is_month_in_one(a: &Fact, b: &Fact) -> bool {
+    matches!((day_and_month(a), day_and_month(b)), (Some((day, month)), Some((other, others))) if day == other && month.is_some() != others.is_some())
+}
+
 // ---------------------------------------------------------------- the words side by side
 
 /// A run of words: the same in both texts, or not.
@@ -760,6 +780,10 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out
         let (x, y) = (fa[i].with_one.filter(|_| alone(lb, &rb[j])), fb[j].with_one.filter(|_| alone(la, &ra[i])));
         if x.is_some() || y.is_some() {
             out.doubts.push(Doubt::new(&fa[i].kind, Some(joined(la, fa[i], &ra[i], x)), Some(joined(lb, fb[j], &rb[j], y))));
+            continue;
+        }
+        if is_month_in_one(fa[i], fb[j]) {
+            out.doubts.push(Doubt::new(&fa[i].kind, Some(fa[i].clone()), Some(fb[j].clone())));
             continue;
         }
         out.pairs.push((fa[i].uid, fb[j].uid));

@@ -149,7 +149,8 @@ pub(super) fn alike(a: &str, b: &str) -> bool {
     a == b || simple(a) == simple(b)
 }
 
-/// Whether two readings, each with the kind it is of, say the same: 9,000 and SAR 9,000 do, 9,000 riyals and 9,000 dollars do not.
+/// Whether two readings, each with the kind it is of, say the same: 9,000 and SAR 9,000 do, 9,000 riyals and 9,000 dollars do not. "The 14th" and
+/// "14 August" do not either: only one of them says the month.
 pub(super) fn same_reading(kind: &str, a: &Reading, b: &Reading) -> bool {
     let (a_kind, b_kind) = (a.kind.as_deref().unwrap_or(kind), b.kind.as_deref().unwrap_or(kind));
     let (Some(x), Some(y)) = (&a.value, &b.value) else {
@@ -157,8 +158,18 @@ pub(super) fn same_reading(kind: &str, a: &Reading, b: &Reading) -> bool {
     };
     same_value(a_kind, x, b_kind, y, || {
         let (a, b) = (to_core(a_kind, x, a.unit.as_deref()), to_core(b_kind, y, b.unit.as_deref()));
-        matches!((a, b), (Some(a), Some(b)) if ears::same(&a, &b))
+        matches!((a, b), (Some(a), Some(b)) if ears::same(&a, &b) && !ears::is_month_in_one(&a, &b))
     })
+}
+
+pub(super) fn has_month(date: &Reading) -> bool {
+    date.value.as_ref().is_some_and(|value| value.get("month").is_some())
+}
+
+/// Whether one of the two is the day of the other one without its month.
+pub(super) fn is_month_in_one(kind: &str, a: &Reading, b: &Reading) -> bool {
+    let core = |one: &Reading| to_core(one.kind.as_deref().unwrap_or(kind), one.value.as_ref()?, one.unit.as_deref());
+    matches!((core(a), core(b)), (Some(a), Some(b)) if ears::is_month_in_one(&a, &b))
 }
 
 fn same_value(a_kind: &str, a: &Value, b_kind: &str, b: &Value, core: impl Fn() -> bool) -> bool {
@@ -179,7 +190,7 @@ pub(super) fn same(a: &Fact, b: &Fact) -> bool {
     }
     match (&a.value, &b.value) {
         (Some(x), Some(y)) => {
-            same_value(&a.kind, x, &b.kind, y, || matches!((whole(a), whole(b)), (Some(a), Some(b)) if ears::same(&a, &b)))
+            same_value(&a.kind, x, &b.kind, y, || matches!((whole(a), whole(b)), (Some(a), Some(b)) if ears::same(&a, &b) && !ears::is_month_in_one(&a, &b)))
         }
         (None, None) => {
             let words = |f: &Fact| f.readings.first().map(|r| r.text.clone()).unwrap_or_default();

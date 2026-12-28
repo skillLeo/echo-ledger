@@ -1,0 +1,185 @@
+//! A month that only one ear heard, the whole way: the app's record, the relay and its loop. "The 14th" and "the 14th of August" can be one day,
+//! and still nobody else has heard the month: it is asked with both, or a second engine writes the same month. And a word that only sounds like a
+//! month never makes a date: "8 agents" are eight, however the engines write them. All lines are invented.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "a test may end here")]
+
+mod stage;
+
+use madad_engines::EngineError;
+use serde_json::Value;
+use stage::{AGAIN, App, Does, fails, relay, says};
+
+/// The line at its end: every fact with its state, its value and what was heard for it.
+struct End {
+    text: String,
+    facts: Vec<(String, String, Value, Vec<Value>)>,
+}
+
+impl End {
+    fn told(&self) -> String {
+        let one = |(kind, state, value, heard): &(String, String, Value, Vec<Value>)| {
+            let heard: Vec<String> = heard.iter().map(Value::to_string).collect();
+            format!("{kind} {state} {value} [{}]", heard.join(" / "))
+        };
+        format!("{} => {}", self.text, self.facts.iter().map(one).collect::<Vec<_>>().join("; "))
+    }
+
+    /// The days that are clear with this month, or with any.
+    fn clear_months(&self) -> Vec<&Value> {
+        self.facts.iter().filter(|(_, state, value, _)| state == "clear" && value["month"] != Value::Null).map(|(_, _, value, _)| value).collect()
+    }
+}
+
+/// `third`: what everybody writes who listens again. `None`: nobody answers any more.
+async fn play(lang: &str, one: &str, two: &'static str, third: Option<&'static str>, ear2_ms: u64) -> End {
+    let relay = relay();
+    let again = |ms: u64| -> Does { third.map_or_else(|| fails(ms, EngineError::Network), |third| says(ms, third)) };
+    relay.stage.does_first("mai-2.5", &[says(ear2_ms, two), again(700)]);
+    for engine in ["groq-whisper", "gpt-transcribe", "scribe-v3"] {
+        relay.stage.does(engine, again(900));
+    }
+    let mut app = App::new(&relay, AGAIN).await;
+    app.line(one, lang, "").await;
+    app.pass(14_000).await;
+    let line = app.now_shown();
+    let fact = |fact: &Value| {
+        let word = |of: &str| fact[of].as_str().unwrap().to_owned();
+        let heard = fact["readings"].as_array().unwrap().iter().map(|reading| reading["value"].clone()).collect();
+        (word("kind"), word("state"), fact["value"].clone(), heard)
+    };
+    End { text: line["shown"]["text"].as_str().unwrap().to_owned(), facts: line["facts"].as_array().unwrap().iter().map(fact).collect() }
+}
+
+/// In time, and after the line has settled without it.
+const EAR2_MS: [u64; 2] = [600, 2_200];
+
+/// Language, the day alone, with its month, with a word that no list has, with another month, and the day and the month.
+const ONE_MONTH: [(&str, [&str; 4], u64, u64); 7] = [
+    ("en", ["The tenant leaves on the 14th.", "The tenant leaves on the 14th of August.", "The tenant leaves on the 14th of Ogust.", "The tenant leaves on the 14th of April."], 14, 8),
+    ("en", ["You owe me by the 5th.", "You owe me by the 5th of May.", "You owe me by the 5th of me.", "You owe me by the 5th of March."], 5, 5),
+    ("en", ["On the 9th accounts close.", "On the 9th of August accounts close.", "On the 9th of accounts close.", "On the 9th of April accounts close."], 9, 8),
+    ("ar", ["السعر يوم 9 ثابت.", "السعر يوم 9 سبتمبر ثابت.", "السعر يوم 9 سبتمبل ثابت.", "السعر يوم 9 ديسمبر ثابت."], 9, 9),
+    ("ar", ["الـ launch يوم 3.", "الـ launch يوم 3 نوفمبر.", "الـ launch يوم 3 نوفمبل.", "الـ launch يوم 3 يناير."], 3, 11),
+    ("ur", ["شادی 25 تاریخ کو ہے۔", "شادی 25 دسمبر کو ہے۔", "شادی 25 تاریخ ڈیسمبل کو ہے۔", "شادی 25 ستمبر کو ہے۔"], 25, 12),
+    ("ur", ["میری rent 5 تاریخ کو ہے۔", "میری rent 5 مئی کو ہے۔", "میری rent 5 تاریخ مے کو ہے۔", "میری rent 5 جون کو ہے۔"], 5, 5),
+];
+
+#[tokio::test(start_paused = true)]
+async fn a_month_of_one_ear_is_asked_until_a_second_engine_writes_it() {
+    let mut wrong = Vec::new();
+    for (lang, [alone, month, strange, other], day, wanted) in ONE_MONTH {
+        for (one, two) in [(alone, month), (month, alone)] {
+            for ear2_ms in EAR2_MS {
+                let end = play(lang, one, two, Some(month), ear2_ms).await;
+                if end.clear_months().iter().filter(|date| date["day"] == day && date["month"] == wanted).count() != 1 {
+                    wrong.push(format!("@{ear2_ms} {one} | {two} | {month}: {}", end.told()));
+                }
+                for third in [Some(alone), Some(strange), Some(other), None] {
+                    let end = play(lang, one, two, third, ear2_ms).await;
+                    let has = |heard: &[Value], month: Option<u64>| heard.iter().any(|date| date["day"] == day && date["month"].as_u64() == month);
+                    let is_asked = end.facts.iter().any(|(_, state, _, heard)| state != "clear" && state != "held" && has(heard, Some(wanted)) && has(heard, None));
+                    if !is_asked {
+                        wrong.push(format!("@{ear2_ms} {one} | {two} | {}: {}", third.unwrap_or("-"), end.told()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No line here has a month. Each engine writes the plain word beside the number in its own way, and some of these words have the sounds of one.
+const NO_MONTH: [(&str, [&str; 3]); 30] = [
+    ("en", ["We have 9 accounts.", "We have 9 account.", "We have 9 accounts."]),
+    ("en", ["We need 8 agents.", "We need 8 agent.", "We need 8 agents."]),
+    ("en", ["We need 8 agents there.", "We need 8 agencies there.", "We need 8 agents there."]),
+    ("en", ["We send 5 agents tomorrow.", "We send 5 Asians tomorrow.", "We send 5 agents tomorrow."]),
+    ("en", ["We got 12 requests today.", "We got 12 request today.", "We got 12 requests today."]),
+    ("en", ["There are 4 opposites.", "There are 4 offices.", "There are 4 opposites."]),
+    ("en", ["Open 3 accounts for me.", "Open 3 account for me.", "Open 3 accounts for me."]),
+    ("en", ["It is unit 9 east.", "It is unit 9 is.", "It is unit 9 east."]),
+    ("en", ["Come to gate 9 east side.", "Come to gate 9 each side.", "Come to gate 9 east side."]),
+    ("en", ["We have 2 juniors and 3 junior staff.", "We have 2 juniors and 3 general staff.", "We have 2 juniors and 3 junior staff."]),
+    ("en", ["Take the 9th spot.", "Take the 9th sport.", "Take the 9th spot."]),
+    ("en", ["We need 7 spot checks.", "We need 7 sport checks.", "We need 7 spot checks."]),
+    ("en", ["There are 9 assets.", "There are 9 asset.", "There are 9 asset."]),
+    ("en", ["I want 9 exact copies.", "I want 9 extra copies.", "I want 9 exact copies."]),
+    ("en", ["On the 9th accounts close.", "On the 9th the count closes.", "On the 9th accounts close."]),
+    ("en", ["On the 9th agents come.", "On the 9th engines come.", "On the 9th agents come."]),
+    ("ar", ["يوم 9 أستطيع الحضور.", "يوم 9 نستطيع الحضور.", "يوم 9 أستطيع الحضور."]),
+    ("ar", ["يوم 9 أستطيع الحضور.", "يوم 9 أقدر الحضور.", "يوم 9 أستطيع الحضور."]),
+    ("ar", ["يوم 9 استطعت الحضور.", "يوم 9 استطاعت الحضور.", "يوم 9 استطعت الحضور."]),
+    ("ar", ["عندنا 9 أقساط.", "عندنا 9 قسط.", "عندنا 9 أقساط."]),
+    ("ar", ["ندفع على 9 أقساط.", "ندفع على 9 أقسام.", "ندفع على 9 أقساط."]),
+    ("ar", ["ندفع يوم 9 أقساط.", "ندفع يوم 9 أقسام.", "ندفع يوم 9 أقساط."]),
+    ("ar", ["السعر 9 ثابت.", "السعر 9 ثابتة.", "السعر 9 ثابت."]),
+    ("ar", ["السعر 9 ثابت.", "السعر 9 تابع.", "السعر 9 ثابت."]),
+    ("ar", ["عندنا 5 أوقات.", "عندنا 5 وقت.", "عندنا 5 أوقات."]),
+    ("ar", ["الموعد يوم 9 ثابت.", "الموعد يوم 9 تابت.", "الموعد يوم 9 ثابت."]),
+    ("ar", ["رقم 5 اكتبها.", "رقم 5 كتبها.", "رقم 5 اكتبها."]),
+    ("ur", ["ہمارے 9 اکاؤنٹس ہیں۔", "ہمارے 9 اکاؤنٹ ہیں۔", "ہمارے 9 اکاؤنٹس ہیں۔"]),
+    ("ur", ["9 تاریخ ثابت ہے۔", "9 تاریخ ثبوت ہے۔", "9 تاریخ ثابت ہے۔"]),
+    ("ur", ["9 اپروول باقی ہیں۔", "9 اپرول باقی ہیں۔", "9 اپروول باقی ہیں۔"]),
+];
+
+#[tokio::test(start_paused = true)]
+async fn no_plain_word_beside_a_number_becomes_a_month() {
+    let mut wrong = Vec::new();
+    for (lang, [one, two, third]) in NO_MONTH {
+        for ear2_ms in EAR2_MS {
+            let end = play(lang, one, two, Some(third), ear2_ms).await;
+            let has_month = end.facts.iter().any(|(kind, _, value, heard)| kind == "month" || value["month"] != Value::Null || heard.iter().any(|value| value["month"] != Value::Null));
+            // A day is asked for no other reason here either.
+            let is_asked = end.facts.iter().any(|(kind, state, ..)| kind == "date" && state == "ask");
+            if has_month || is_asked {
+                wrong.push(format!("@{ear2_ms} {one} | {two} | {third}: {}", end.told()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Two days in one line, and the month stands beside another one of them in each text.
+#[tokio::test(start_paused = true)]
+async fn a_month_that_moved_from_one_day_to_the_other_leaves_no_day_clear() {
+    let mut wrong = Vec::new();
+    for (lang, a, b) in [
+        ("en", "Pay on the 9th of August, 12th.", "Pay on the 9th, 12th of August."),
+        ("en", "Pay on the 9th of August or the 12th.", "Pay on the 9th or the 12th of August."),
+        ("ar", "نبدأ يوم 9 أغسطس ونخلص يوم 12.", "نبدأ يوم 9 ونخلص يوم 12 أغسطس."),
+        ("ur", "9 اگست کو شروع، 12 تاریخ کو ختم۔", "9 تاریخ کو شروع، 12 اگست کو ختم۔"),
+    ] {
+        for (one, two) in [(a, b), (b, a)] {
+            for ear2_ms in EAR2_MS {
+                let end = play(lang, one, two, None, ear2_ms).await;
+                let days: Vec<&String> = end.facts.iter().filter(|(kind, ..)| kind == "date").map(|(_, state, ..)| state).collect();
+                if days.len() != 2 || days.iter().any(|state| *state == "clear" || *state == "held") {
+                    wrong.push(format!("@{ear2_ms} {one} | {two}: {}", end.told()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Who leaves the year out says nothing about it.
+#[tokio::test(start_paused = true)]
+async fn an_answer_without_a_year_does_not_choose_between_two_years() {
+    let mut wrong = Vec::new();
+    for (lang, [first, second, none]) in [
+        ("en", ["Pay on the 14th of August 2026.", "Pay on the 14th of August 2027.", "Pay on the 14th of August."]),
+        ("ar", ["ندفع يوم 14 أغسطس 2026.", "ندفع يوم 14 أغسطس 2027.", "ندفع يوم 14 أغسطس."]),
+        ("ur", ["14 اگست 2026 کو دیں۔", "14 اگست 2027 کو دیں۔", "14 اگست کو دیں۔"]),
+    ] {
+        for (one, two) in [(first, second), (second, first)] {
+            for ear2_ms in EAR2_MS {
+                let end = play(lang, one, two, Some(none), ear2_ms).await;
+                if !end.clear_months().is_empty() {
+                    wrong.push(format!("@{ear2_ms} {one} | {two} | {none}: {}", end.told()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}

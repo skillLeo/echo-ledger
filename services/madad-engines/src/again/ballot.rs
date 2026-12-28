@@ -3,7 +3,12 @@
 //! and 9,000 dollars are two.
 //!
 //! A bare "9,000" between these two fits both of them, so it is a vote for neither.
+//!
+//! "The 14th" and "14 August" are two as long as only one engine has heard the month. Who leaves the month out has heard the day and says nothing
+//! about the month, so any number of them is one voice for the day alone, and it never wins. Once two engines wrote the month, "the 14th" is a vote
+//! for it. The same goes for an engine that listens once more and leaves out the month or the year that it wrote before: that takes nothing back.
 
+use madad_core::compare::{is_month_in_one, month_of};
 use madad_core::key_facts::Fact;
 use madad_core::value::Value;
 
@@ -69,6 +74,11 @@ fn details(fact: &Fact) -> usize {
     usize::from(fact.unit.is_some()) + days(fact) + usize::from(fact.two_meanings.is_empty()) + usize::from(fact.also.is_empty())
 }
 
+/// Whether `now` is the date `before` and leaves out its month or its year.
+fn leaves_out(now: &Fact, before: &Fact) -> bool {
+    now.kind == "date" && before.kind == "date" && days(now) <= days(before) && (is_month_in_one(now, before) || (now.value == before.value && now.unit.is_none() && before.unit.is_some()))
+}
+
 /// Whether `heard` says everything that `fact` says, when the two are the same.
 fn says_all(heard: &Fact, fact: &Fact) -> bool {
     (fact.unit.is_none() || heard.unit.is_some())
@@ -81,12 +91,14 @@ impl<'a> Ballot<'a> {
         Ballot { votes: Vec::new(), sameness }
     }
 
-    /// One vote for each voter: a new one takes the place of the old one.
-    pub(super) fn put(&mut self, voter: &str, vote: Vote) {
+    /// One vote for each voter: a new one takes the place of the old one. False when it stays the old one: see [`leaves_out`].
+    pub(super) fn put(&mut self, voter: &str, vote: Vote) -> bool {
         match self.votes.iter_mut().find(|(name, _)| name == voter) {
+            Some((_, Some(before))) if vote.as_ref().is_some_and(|now| leaves_out(now, before)) => return false,
             Some(slot) => slot.1 = vote,
             None => self.votes.push((voter.to_owned(), vote)),
         }
+        true
     }
 
     /// Whether this voter has said something about the place.
@@ -102,15 +114,41 @@ impl<'a> Ballot<'a> {
         }
     }
 
+    /// How many engines wrote this month, beside whatever day. The judge has only chosen between readings that others wrote.
+    fn wrote_month(&self, month: &str) -> usize {
+        self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().and_then(month_of).as_deref() == Some(month)).count()
+    }
+
+    /// Whether the votes at these places are for one reading. Ear 1's own day without a month never becomes the date with it: the words on the
+    /// screen have to change then.
+    fn is_one(&self, i: usize, j: usize) -> bool {
+        let (Some((_, one)), Some((_, two))) = (self.votes.get(i), self.votes.get(j)) else { return false };
+        let is_apart = || {
+            let (Some(one), Some(two)) = (one, two) else { return false };
+            let (alone, month) = if let Some(month) = month_of(one) { (j, month) } else { (i, month_of(two).unwrap_or_default()) };
+            is_month_in_one(one, two) && (alone == 0 || self.wrote_month(&month) < 2)
+        };
+        self.same(one, two) && !is_apart()
+    }
+
+    /// Whether this is one more voice that has the day, while only one engine has its month.
+    fn is_one_more_day(&self, at: usize) -> bool {
+        let day = |at: usize| self.votes.get(at).and_then(|(_, vote)| vote.as_ref());
+        let Some(own) = day(at).filter(|own| own.kind == "date" && month_of(own).is_none()) else { return false };
+        let all = 0..self.votes.len();
+        let has_month = all.clone().any(|k| day(k).is_some_and(|other| is_month_in_one(own, other)) && !self.is_one(at, k));
+        has_month && all.take(at).any(|k| day(k).is_some_and(|other| other.kind == "date" && other.value == own.value))
+    }
+
     /// The readings in the order they came. A vote that fits two readings which are not the same is in none.
     pub(super) fn groups(&self) -> Vec<Group<'_>> {
         let mut out: Vec<Group<'_>> = Vec::new();
         for (at, (voter, vote)) in self.votes.iter().enumerate() {
-            let fits: Vec<&Vote> = self.votes.iter().map(|(_, other)| other).filter(|other| self.same(vote, other)).collect();
-            if fits.iter().enumerate().any(|(i, one)| fits.iter().skip(i + 1).any(|two| !self.same(one, two))) {
+            let fits: Vec<usize> = (0..self.votes.len()).filter(|other| self.is_one(at, *other)).collect();
+            if fits.iter().enumerate().any(|(i, one)| fits.iter().skip(i + 1).any(|two| !self.is_one(*one, *two))) || self.is_one_more_day(at) {
                 continue;
             }
-            match out.iter_mut().find(|group| self.votes.get(group.first).is_some_and(|(_, first)| self.same(first, vote))) {
+            match out.iter_mut().find(|group| self.is_one(group.first, at)) {
                 Some(group) => {
                     group.voters.push(voter);
                     group.facts.extend(vote);
@@ -130,8 +168,11 @@ impl<'a> Ballot<'a> {
 
     /// The value of the words on the screen.
     pub(super) fn value_of(&self, shown: &Vote) -> Option<Value> {
-        let fits: Vec<Option<Value>> =
-            self.groups().iter().filter(|group| self.same(&group.facts.first().map(|fact| (*fact).clone()), shown)).map(Group::value).collect();
+        let is_it = |group: &&Group<'_>| {
+            let first = group.facts.first().map(|fact| (*fact).clone());
+            self.same(&first, shown) && !first.as_ref().zip(shown.as_ref()).is_some_and(|(first, shown)| is_month_in_one(first, shown))
+        };
+        let fits: Vec<Option<Value>> = self.groups().iter().filter(is_it).map(Group::value).collect();
         match fits.as_slice() {
             [value] => value.clone(),
             _ => shown.as_ref().map(|_| Value::Num(NOBODY)),
@@ -143,8 +184,25 @@ impl<'a> Ballot<'a> {
         self.groups().into_iter().find(|group| group.value() == *value)
     }
 
-    pub(super) fn sameness(&self) -> Sameness<'a> {
-        self.sameness
+    /// The reading as its voters heard it ([`Group::fact`]), with the month when two engines wrote that, also beside another day.
+    pub(super) fn fact(&self, group: &Group<'_>) -> Vote {
+        let fact = group.fact(self.sameness)?;
+        let has_month = |own: &&&Fact| is_month_in_one(own, &fact) && month_of(own).is_some_and(|month| self.wrote_month(&month) > 1);
+        let with_month = group.facts.iter().find(has_month).map(|own| Fact { unit: None, ..(**own).clone() });
+        with_month.or(Some(fact))
+    }
+
+    /// Whether the month of this date is still a question: only one engine wrote it, and somebody has a day without one. `ears`: what the two ears
+    /// have at the place, also when one of them has listened again since.
+    pub(super) fn is_month_open<'f>(&'f self, date: &Fact, ears: impl Iterator<Item = &'f Fact>) -> bool {
+        if date.kind != "date" {
+            return false;
+        }
+        let dates: Vec<&Fact> = ears.chain(self.votes.iter().filter_map(|(_, vote)| vote.as_ref())).filter(|fact| fact.kind == "date").collect();
+        match month_of(date) {
+            None => dates.iter().any(|fact| month_of(fact).is_some()),
+            Some(month) => dates.iter().any(|fact| month_of(fact).is_none()) && self.wrote_month(&month) < 2,
+        }
     }
 }
 
