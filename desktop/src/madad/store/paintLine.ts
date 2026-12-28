@@ -75,7 +75,7 @@ const langOf = (record: LineRecord, call?: CallState) => record.lang ?? record.s
 /** Empty and settled: the line is in the reader's own language. */
 const isOwnLang = ({ translation }: LineRecord) => translation?.state === "settled" && translation.text === "";
 /** Theirs is read in the translation, yours in your own words. */
-const readsSpoken = (record: LineRecord, rows?: Rows) => columnOf(record) === "me" || !record.translation || isOwnLang(record) || rows === "spoken";
+export const readsSpoken = (record: LineRecord, rows?: Rows) => columnOf(record) === "me" || !record.translation || isOwnLang(record) || rows === "spoken";
 
 /** The words of the big row and their language, for whoever hears them. */
 export function bigWords(record: LineRecord, { call, rows }: Pick<LineView, "call" | "rows">): { lang: string; text: string } {
@@ -180,6 +180,8 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     small: hasSmall ? (isSpoken ? translated : spoken) : undefined,
     big: isSpoken ? spoken : translated!,
     note: old ? undefined : noteOf(),
+    // On older lines too: whoever has said the old words needs to know it, also when the talk went on.
+    was: line.was !== undefined && translation && seesTranslation ? { lang: translation.lang, segments: [{ text: line.was }] } : undefined,
     hearsName,
     smallFirst,
     localDigits,

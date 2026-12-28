@@ -101,6 +101,11 @@
 .mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }
 /* Under the only line it stands at the bottom, in the room that is always free there. */
 .mdb-column > .mdb-missing { position: absolute; z-index: 1; inset-inline: var(--el-space-24); inset-block-end: var(--el-space-8); padding: 0; }
+/* A line that is not seen here any more got a better translation. It takes its room from the last line, which gets smaller letters then: no
+   word lies over another one. */
+.mdb-column:has(> .mdb-earlier) { display: flex; flex-direction: column; }
+.mdb-column:has(> .mdb-earlier) > .mdb-box--last { container-type: size; position: relative; inset: auto; flex: 1 1 0; min-block-size: 0; }
+.mdb-earlier { flex: none; max-block-size: 45%; overflow: hidden auto; padding: var(--el-space-12) var(--el-space-24); border-block-start: 1px solid var(--el-role-border-default); }
 /* It hangs before the first word and takes no room, so no word stands elsewhere because of it. Its place is where that word
    begins, on whichever side the row is lined up. */
 .mdw-cut { position: absolute; padding-inline-end: 0.15em; transform: translateX(-100%); color: var(--el-role-text-secondary); font-weight: 500; }

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { langProps } from "../bidi";
 import { useLineStore } from "../store/hooks";
 import { columnOf, type LineStore, type Moment, type StoredLine } from "../store/lineStore";
-import { bigWords } from "../store/paintLine";
+import { bigWords, readsSpoken } from "../store/paintLine";
 import { word } from "../words";
 import type { BoxView } from "./Column";
 import { missingWords } from "./MissingSound";
@@ -16,10 +16,13 @@ const TOLD = 4;
 
 const isMoving = ({ record }: StoredLine) => record.state === "moving" || record.translation?.state === "moving";
 
+/** What was corrected after the line was told: what was heard, or only the translation. */
+export type Corrected = boolean | "translation";
+
 /** Calls `tell` for each line that is finished, and again for one that was corrected after that. Whoever opens the window
  *  late does not hear the whole call again: a line that was finished by then is only told when it is corrected.
  *  `forget`: this line was taken back, or without an id: another call began. Nothing of it may be read any more. */
-export function followLines(store: LineStore, tell: (line: StoredLine, isCorrected: boolean) => void, forget: (id?: string) => void): () => void {
+export function followLines(store: LineStore, tell: (line: StoredLine, isCorrected: Corrected) => void, forget: (id?: string) => void): () => void {
   const newest = () => {
     const ids = store.lists.all.ids();
     return ids.length ? store.line(ids[ids.length - 1])!.record.start_ms : undefined;
@@ -28,23 +31,30 @@ export function followLines(store: LineStore, tell: (line: StoredLine, isCorrect
   /** Finished before the window opened: what began until then. */
   let opened = newest();
   /** Not told yet. Says whether it was told before with other words. */
-  const waits = new Map<string, boolean>();
+  const waits = new Map<string, Corrected>();
+  /** What stood in a translation before, as far as it is known here. */
+  const wases = new Map<string, string | undefined>();
   const seen = new WeakSet<Moment>();
   const look = (id: string) => {
     const line = store.line(id);
     if (!line || line.gone) {
       waits.delete(id);
-      if (!line) known.delete(id);
+      if (!line) {
+        known.delete(id);
+        wases.delete(id);
+      }
       forget(id);
       return;
     }
     if (!known.has(id) && (isMoving(line) || line.record.start_ms > opened!)) waits.set(id, false);
+    // Not told yet: then it is told once, with the right words.
+    if (known.has(id) && line.record.translation?.was !== wases.get(id) && !waits.has(id)) waits.set(id, "translation");
     known.add(id);
+    wases.set(id, line.record.translation?.was);
     for (const moment of line.moments ?? []) {
       if (moment.kind !== "corrected" || seen.has(moment)) continue;
       seen.add(moment);
-      // Not told yet: then it is told once, with the right words.
-      if (!waits.has(id)) waits.set(id, true);
+      if (waits.get(id) !== false) waits.set(id, true);
     }
     const isCorrected = waits.get(id);
     if (isCorrected === undefined || isMoving(line)) return;
@@ -59,6 +69,7 @@ export function followLines(store: LineStore, tell: (line: StoredLine, isCorrect
       call = store.callId();
       opened = undefined;
       known.clear();
+      wases.clear();
       waits.clear();
       forget();
     }
@@ -92,6 +103,8 @@ export function Told({ view }: { view: BoxView }) {
   }, [store, isKnown, missing]);
   useEffect(() => followLines(store, ({ record }, isCorrected) => {
     const { uiLang, call, myName } = now.current;
+    // They read the words that were said, and those have not changed.
+    if (isCorrected === "translation" && readsSpoken(record, now.current.rows)) return;
     const p = document.createElement("p");
     p.dataset.of = record.id;
     // A translation that kept the old number is not read out: then it is what was said.

@@ -1,7 +1,7 @@
 // Only the last line: one sentence, big, in a box that never scrolls (CaptionBox.tsx). A line that has no room gets smaller
 // letters, and then only its end is seen (fitLine.ts). Once it has settled, a click on it or the Up key opens all of it in
 // the normal view.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { AskAgain } from "../again";
 import { CaptionLine, type PaintedLine } from "../CaptionLine";
@@ -85,6 +85,7 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
           </div>
         </div>
       </div>
+      <EarlierChange view={view} shown={shown} />
       {missing && <MissingRow at={missing} uiLang={view.uiLang} local={view.localDigits} />}
     </div>
   );
@@ -137,6 +138,25 @@ function LatestLine({ id, isShown, view, stay, drawn, hasWords, onOpen }: Latest
   return isShown && painted ? <BigLine id={id} line={painted} {...{ who, under, stay, drawn, open }} {...pointing} /> : null;
 }
 
+/** A better translation came for a line that is not seen here any more. It stands under the last line until our user has seen it. While
+ *  the last line has one itself, that one comes first: both together leave too little room for the words. */
+function EarlierChange({ view, shown }: { view: BoxView; shown?: string }) {
+  const store = useLineStore();
+  const newest = () => {
+    const ids = store.unseen();
+    return shown && ids.includes(shown) ? "" : (ids[ids.length - 1] ?? "");
+  };
+  const id = useSyncExternalStore(store.subscribeLines, newest);
+  return id ? <EarlierLine key={id} id={id} view={view} /> : null;
+}
+
+function EarlierLine({ id, view }: { id: string; view: BoxView }) {
+  const { line, painted, onSeen } = usePainted(id, view, true);
+  const { name } = nameOf(line?.record, view.call, view.uiLang, view.myName);
+  const who = useMemo(() => name && <span className="mdb-name"><bdi>{name}</bdi></span>, [name]);
+  return painted?.was ? <div className="mdb-earlier"><CaptionLine line={painted} who={who} onSeen={onSeen} /></div> : null;
+}
+
 interface BigLineProps extends Pick<LatestLineProps, "id" | "stay" | "drawn"> {
   line: PaintedLine;
   who: ReactNode;
@@ -144,6 +164,7 @@ interface BigLineProps extends Pick<LatestLineProps, "id" | "stay" | "drawn"> {
   open?: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
+  onSeen: () => void;
 }
 
 /** The line that is seen, as much of it as has room. The next line is a new one of these, and has its full size again. */

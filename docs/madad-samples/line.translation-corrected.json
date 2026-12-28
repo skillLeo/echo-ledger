@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "seq": 512,
+  "type": "line.translation",
+  "call": "c_7f3k",
+  "at_ms": 111600,
+  "data": {
+    "line": {
+      "id": "them-59",
+      "side": "them",
+      "n": 59,
+      "rev": 5,
+      "state": "clear",
+      "start_ms": 106200,
+      "end_ms": 107900,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "عمر پیر کو آئے گا۔"},
+      "shown": {"text": "عمر پیر کو آئے گا۔", "from": "ear1"},
+      "translation": {"lang": "en", "text": "Omar will come on Monday.", "state": "settled", "was": "Amir will come on Monday."},
+      "facts": [
+        {
+          "id": "them-59/f1",
+          "kind": "weekday",
+          "value": "monday",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [4, 7],
+          "in_shown": [4, 7],
+          "in_translation": [18, 24],
+          "sound": [106700, 107100],
+          "readings": [{"value": "monday", "text": "پیر", "ears": 2}]
+        }
+      ]
+    }
+  }
+}

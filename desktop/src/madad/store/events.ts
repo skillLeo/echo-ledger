@@ -113,6 +113,8 @@ export interface Translation extends Words {
   stable?: number;
   /** Places where it still says something else than the line. Without a fact, nobody said it at all. */
   doubt?: { at: TextRange; fact_id?: string }[];
+  /** What stood here before another model said a number, a date, a name or a "not" otherwise. Our user may have said it already. */
+  was?: string;
 }
 
 interface AnyLine {

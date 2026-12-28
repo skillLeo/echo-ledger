@@ -802,6 +802,24 @@
       "ur": "تصحیح، {name}:",
       "note": "The same for a sentence of the other side: {name} said it"
     },
+    "line.changed": {
+      "en": "Corrected",
+      "ar": "تم التصحيح",
+      "ur": "تصحیح ہو گئی",
+      "note": "New text, not in the design: a better translation took the place of the first one, and a number, a date, a name or a 'not' is another one now. It is no doubt: the new words count. ar and ur need a native reader"
+    },
+    "line.before": {
+      "en": "Before:",
+      "ar": "قبل ذلك:",
+      "ur": "پہلے:",
+      "note": "New text, not in the design: behind line.changed. After it stands the whole old translation"
+    },
+    "line.changedSeen": {
+      "en": "OK",
+      "ar": "حسنًا",
+      "ur": "ٹھیک ہے",
+      "note": "New text, not in the design: the button that puts line.changed away. Until it is pressed the mark stays"
+    },
     "line.clear": {
       "en": "Clear",
       "ar": "واضح",

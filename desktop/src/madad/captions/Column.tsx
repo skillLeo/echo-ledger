@@ -21,10 +21,11 @@ export interface BoxView extends Omit<LineView, "old" | "pointed"> {
 
 /** A line as it is painted now, and the handlers that go with it. */
 export function usePainted(id: string, view: BoxView, old: boolean) {
+  const store = useLineStore();
   const line = useLine(id);
   const [pointed, setPointed] = useState(false);
   const painted = line && paintLine(line, { ...view, old, pointed });
-  return { line, painted, onPointerEnter: useCallback(() => setPointed(true), []), onPointerLeave: useCallback(() => setPointed(false), []) };
+  return { line, painted, onPointerEnter: useCallback(() => setPointed(true), []), onPointerLeave: useCallback(() => setPointed(false), []), onSeen: useCallback(() => store.seen(id), [store, id]) };
 }
 
 /** Says when React is about to change the page because of `what`. Only a class is told before, and that is the last moment
