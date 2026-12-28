@@ -599,6 +599,61 @@ fn a_line_that_our_user_has_decided_is_not_changed_behind_them() {
     }
 }
 
+/// The same where the text has a mark: what our user has tapped is not given another doubtful text. Only a right one takes its place, as
+/// it does for every line with a mark, and when the first model has none, a third one is asked.
+#[test]
+fn a_mark_that_our_user_has_seen_gives_way_only_to_a_right_text() {
+    let doubted = "السعر 7000 ريال، والتسليم يوم الأحد.";
+    for (text, third) in [(BETTER, false), (ALSO_WRONG, true)] {
+        let mut call = call();
+        call.live(LINE, Some(WRONG));
+        call.end_with(LINE, "en", Some(WRONG));
+        call.heard(2_900, "The price is 4000 riyals and we deliver on Sunday.");
+        stand_in(&mut call, 3_000, doubted, true);
+        call.until(OVER + 10);
+        assert_eq!((stands(&call), is_marked(call.now())), ((doubted, true), true));
+        let id = call.now()["facts"].as_array().unwrap().iter().find(|fact| fact["state"] != "clear").expect("a question")["id"].clone();
+        call.put(4_300, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": id, "reading": 0}}));
+        first(&mut call, 4_800, text, false);
+        assert_eq!(stands(&call), (if third { doubted } else { BETTER }, true));
+        assert_eq!(call.asked.iter().filter(|job| !job.every_line).count(), usize::from(third));
+    }
+}
+
+/// The relay goes away while the first model is still at work on a line with the mark of the other one. Its answer may be lost with the
+/// connection, so a third one is asked as soon as the relay is back, and whoever is right first takes the place of the mark, once.
+#[test]
+fn a_break_does_not_leave_the_mark_of_the_one_that_stood_in() {
+    for (breaks, answer) in [(1, "third"), (2, "third"), (1, "first"), (1, "both"), (1, "nobody")] {
+        let mut call = call_with(WRONG);
+        stand_in(&mut call, 3_000, ALSO_WRONG, true);
+        call.until(4_190);
+        assert_eq!((stands(&call), is_marked(call.now()), call.asked.len()), ((ALSO_WRONG, true), true, 1));
+        for n in 0..breaks {
+            call.put(4_200 + 10 * n, "relay", json!("away"));
+        }
+        assert_eq!(call.asked.len(), 1, "nobody is there to ask");
+        call.put(4_500, "relay", json!("on"));
+        assert_eq!((call.asked.len(), call.asked[1].every_line), (2, false));
+        if ["first", "both"].contains(&answer) {
+            first(&mut call, 5_000, BETTER, false);
+        }
+        if ["third", "both"].contains(&answer) {
+            call.answer(5_300, LINE, if answer == "both" { OTHER } else { BETTER });
+        }
+        call.until(20_000);
+        let (stood, lines) = if answer == "nobody" { (ALSO_WRONG, 1) } else { (BETTER, 2) };
+        assert_eq!((stands(&call), is_marked(call.now()), read(&call).len(), call.asked.len()), ((stood, true), answer == "nobody", lines, 2), "{breaks} {answer}");
+        assert_eq!(call.keeper.next_ms(), None, "nothing is waited for");
+    }
+    // The call ends while the relay is away: nothing stays open.
+    let mut call = call_with(WRONG);
+    stand_in(&mut call, 3_000, ALSO_WRONG, true);
+    call.put(4_200, "relay", json!("away"));
+    call.put(4_300, "call", json!({"state": "ended"}));
+    assert_eq!((call.keeper.next_ms(), call.asked.len(), stands(&call)), (None, 1, (ALSO_WRONG, true)));
+}
+
 /// The two say the opposite about who pays. Nobody knows which one is right, so nothing changes places and the mark says it.
 #[test]
 fn two_models_that_say_the_opposite_get_the_mark() {

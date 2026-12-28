@@ -147,7 +147,8 @@ when nobody can be asked, ear 1's translation goes on as without the model, with
 asked at the same moment (`stands_in`, `more`). The line is the first one's: when the time is over and only the other one has answered, that text
 stands there, and until 6 s after the last word the first one still takes its place: a text without a mark only with a right one, a text
 with a mark with whatever it has. When the two say the opposite about who pays, the text stays and gets the mark. A line changes like this
-once, and not when our user has decided about something in it. Only when the first one never comes a third model is asked about a mark. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+once. When our user has decided about something in it, a text without a mark stays, and a mark gives way only to a right text. A third model
+is asked about a mark only when nothing comes of the first one, or when the relay was away meanwhile and is back. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
 for older words is dropped.
 
 ```json

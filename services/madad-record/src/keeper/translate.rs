@@ -672,8 +672,11 @@ impl Keeper {
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
     pub(super) fn ask_model_again(&mut self, i: usize) {
         let asked = self.lines[i].work.as_ref().and_then(|work| work.translating.asked.as_ref());
-        let Some((job, _)) = asked.cloned() else { return };
-        self.hand_out(Job::Translate(job));
+        match asked.cloned() {
+            Some((job, _)) => self.hand_out(Job::Translate(job)),
+            None if self.owes_another(i) => self.ask_another(i),
+            None => {}
+        }
     }
 
     /// The translation inside `line.settled`. `changed`: ear 2's words were taken, so the old one is about other words.
@@ -1157,6 +1160,12 @@ impl Keeper {
         }
     }
 
+    /// The text of the one that stood in has a mark, and nobody was asked about it yet, because the first model may still answer.
+    fn owes_another(&self, i: usize) -> bool {
+        let is_waiting = self.lines[i].work.as_ref().is_some_and(|work| work.translating.late.is_some() && work.translating.asked.is_none());
+        is_waiting && self.lines[i].trust == Trust::Model && self.stood_in(i).is_some()
+    }
+
     /// The text of the model that stood in, when it stands there and the first one, whose line it is, has not answered yet.
     fn stood_in(&self, i: usize) -> Option<&str> {
         let entry = &self.lines[i];
@@ -1168,15 +1177,15 @@ impl Keeper {
 
     /// An answer after the time of its line. A right one takes the place of one that has a mark or is not whole. The first model also takes its
     /// line back from the one that stood in for it: from a good text only with one that is right as well, and from one with a mark with
-    /// whatever it has, as if both had been in time. What our user has decided about the line stays as they saw it. All of that once: after
-    /// it nobody is waited for. `false`: nobody can use it.
+    /// whatever it has, as if both had been in time. When our user has decided about something in the line, only a right one still takes the
+    /// place of a mark. All of that once: after it nobody is waited for. `false`: nobody can use it.
     fn late_answer(&mut self, said: &Translated, text: &str, made_from: &str) -> bool {
         let Some(i) = self.by_id.get(&said.line_id).copied() else { return false };
         let entry = &self.lines[i];
         let is_asked = entry.work.as_ref().and_then(|work| work.translating.late.as_ref()).is_some_and(|(words, until)| words == made_from && self.now.steady_ms <= *until);
         let is_good = matches!(entry.trust, Trust::Right | Trust::Kept);
-        let stood_in = self.stood_in(i).filter(|_| !said.stands_in).map(str::to_string);
-        let is_open = entry.phase == Phase::Settled && (!is_good || (stood_in.is_some() && entry.picked.is_empty()));
+        let stood_in = self.stood_in(i).filter(|_| !said.stands_in && entry.picked.is_empty()).map(str::to_string);
+        let is_open = entry.phase == Phase::Settled && (!is_good || stood_in.is_some());
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let Some(to) = entry.line.translation.as_ref().map(|translation| translation.lang.clone()) else { return false };
         if !is_asked || !is_open || plain.shown.text != made_from || !self.is_translation(i, made_from, text) {
@@ -1235,7 +1244,13 @@ impl Keeper {
 
     /// Nobody waits for it any more: the relay is away, or the call is over. An answer that is there counts as at the end of its time.
     pub(super) fn leave_every(&mut self, i: usize) {
+        let is_owed = self.owes_another(i);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
+        if is_owed {
+            // Its answer may be lost with the connection. A third one is asked when the relay is back.
+            translating.answers.more = false;
+            return;
+        }
         translating.late = None;
         if !translating.is_held() {
             return;
@@ -1413,6 +1428,9 @@ impl Keeper {
 
     /// Settles a translation that is still moving, with what is there. `for_good`: the call is over.
     pub(super) fn settle_translation(&mut self, i: usize, for_good: bool) {
+        if let Some(work) = self.lines[i].work.as_mut().filter(|_| for_good) {
+            work.translating.late = None;
+        }
         let entry = &self.lines[i];
         let Some(translation) = entry.line.translation.as_ref().filter(|translation| translation.state == TranslationState::Moving) else { return };
         let Some(work) = entry.work.as_deref().filter(|_| entry.phase == Phase::Settled) else { return };

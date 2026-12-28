@@ -1294,7 +1294,8 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000. An answer
   that comes later, until 6 s after that word, takes the place of a line with a mark. With two models the line is the first one's: when
   the second one stood in because the first was late, the first one's text takes its place as soon as it comes. A good text gives way
-  only to one that our check calls right, a line changes once, and what our user has decided stays.
+  only to one that our check calls right, and a line changes once. When our user has decided about something in the line, a good text
+  stays, and one with a mark gives way only to a right one.
 - `most_asks` counts the questions of each model: two models have twice as many, 5000 at the most.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
   about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
