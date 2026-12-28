@@ -92,7 +92,7 @@ final class EngineFallbackJob implements ShouldQueue
         if ($next === null && $wait->goBack($transcript, [...$route, 'tried' => $tried])) {
             return;
         }
-        $next ??= EngineWait::onceMore($router, $transcript, $session, $tried, $route['back_until'] ?? null);
+        $next ??= EngineWait::onceMore($router, $transcript, $session, $tried);
         if ($next === null) {
             $names = implode(', ', array_map(fn (string $e): string => SttProviderKey::tryFrom($e)?->getLabel() ?? $e, $done));
             $error = (string) $transcript->error;

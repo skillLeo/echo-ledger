@@ -284,7 +284,6 @@ final class EngineWait
         $at = $at->isPast() ? now() : $at;
         $first = ($route['wanted'] ?? null) === $engine->value;
         unset($route['room']);
-        $route['back_until'] = $at->copy()->utc()->toAtomString();
         if ($first) {
             unset($route['backup'], $route['backup_reason']);
         }
@@ -294,22 +293,18 @@ final class EngineWait
     }
 
     /**
-     * Nobody is left for a recording that came back to wait ([goBack]). An engine that failed before that wait for a reason
-     * that passes by itself (it hung, say) may work by now: the first one of the list is asked once more before the recording
-     * fails. Null when there is none, or each has had this chance.
+     * Nobody is left for a recording that waited for room after every engine had it ([askAgain]). An engine that failed before
+     * that wait for a reason that passes by itself (it hung, say) may work by now: the first one of the list is asked once more
+     * before the recording fails. Null when there is none. An engine with a second try in the list has had this chance, whatever
+     * the time is, so the recording never goes round.
      *
      * @param  list<array<string, mixed>>  $tried
      */
-    public static function onceMore(LanguageRouter $router, Transcript $transcript, CaptureSession $session, array $tried, mixed $backUntil): ?SttProviderKey
+    public static function onceMore(LanguageRouter $router, Transcript $transcript, CaptureSession $session, array $tried): ?SttProviderKey
     {
-        $until = self::parse($backUntil);
-        if ($until === null) {
-            return null;
-        }
-        $last = array_column($tried, null, 'engine');
         foreach (self::listed($router, $transcript, $session) as $engine) {
-            $try = $last[$engine->value] ?? null;
-            if (isset($try['transient']) && self::parse($try['at'] ?? null)?->lt($until) === true) {
+            $tries = array_values(array_filter($tried, fn (array $t): bool => ($t['engine'] ?? null) === $engine->value));
+            if (count($tries) === 1 && isset($tries[0]['transient'], $tries[0]['before_wait'])) {
                 return $engine;
             }
         }
@@ -339,7 +334,8 @@ final class EngineWait
     /**
      * Every engine has had the recording, and it waits for room until [$at]. Those that answered that they are busy, or could
      * not be reached, may be free before: they count as not asked, and the wait is no longer than the next one of
-     * BACKOFF_MINUTES. One that refused it, hung, or took it and did not finish is not asked again.
+     * BACKOFF_MINUTES. One that refused it, hung, or took it and did not finish is not asked again now; its try is marked as
+     * one from before the wait ([onceMore]).
      *
      * @param  array<string, mixed>  $route
      * @return array{CarbonInterface, array<string, mixed>}
@@ -349,8 +345,10 @@ final class EngineWait
         $tried = self::tried($route);
         $over = array_values(array_filter($tried, fn (array $t): bool => ($t['transient'] ?? null) === null || isset($t['hung'])
             || ! in_array($t['code'] ?? null, [TranscriptErrorCode::ProviderRejected->value, TranscriptErrorCode::ProviderUnreachable->value], true)));
-        if (count($over) === count($tried)) {
-            return [$at, $route];
+        $asked = count($tried) > count($over);
+        $over = array_map(fn (array $t): array => [...$t, 'before_wait' => true], $over);
+        if (! $asked) {
+            return [$at, $over === [] ? $route : [...$route, 'tried' => $over]];
         }
         $rounds = (int) ($route['rounds'] ?? 0);
 
@@ -435,7 +433,7 @@ final class EngineWait
     {
         unset($route['retry_at'], $route['retry_reason'], $route['waits'], $route['transient'], $route['hung'], $route['paced_seconds']);
         if (! $keepSince) {
-            unset($route['wait_started_at'], $route['most_minutes'], $route['room'], $route['rounds'], $route['back_until']);
+            unset($route['wait_started_at'], $route['most_minutes'], $route['room'], $route['rounds']);
         }
 
         return $route;

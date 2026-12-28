@@ -13,6 +13,7 @@ use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\ActivityFeed;
 use App\Services\CredentialVault;
+use App\Services\EngineWait;
 use App\Services\Health\AlarmKind;
 use App\Services\Health\Alarms;
 use App\Services\Health\ErrorAlerts;
@@ -443,6 +444,51 @@ describe('no other engine is free', function () {
         expectOneText($transcript, 'soniox');
         expect($this->asked['soniox'])->toHaveCount(2);
     })->with(['English' => 'en', 'Arabic' => 'ar']);
+
+    it('somebody waits for the page of the call: the last chance comes at once and only once', function (?string $language, string $error, bool $works) {
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
+        ($this->groqFull)(72_000);
+        $this->soniox = $error;
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+        ($this->work)(4);
+        $asked = count($this->asked['soniox']);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
+
+        $this->soniox = $works ? 200 : $error;
+        expect(app(EngineWait::class)->hurry($transcript, 3))->toBeTrue();
+        ($this->work)(12);
+
+        expect($this->asked['soniox'])->toHaveCount($asked + 1)->and($this->asked['assemblyai'])->toBe(1);
+        if ($works) {
+            expectOneText($transcript, 'soniox');
+        } else {
+            expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)
+                ->and(count($transcript->meta['route']['tried']))->toBeLessThan(6)
+                ->and($transcript->captureSession->user->notifications()->get()->filter(fn ($n): bool => ActivityFeed::kindOf($n) === 'transcript_failed'))->toHaveCount(1);
+        }
+    })->with(['Urdu' => ['ur'], 'Auto' => [null]])->with([
+        'it hung' => 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received',
+        'no connection in time' => 'cURL error 28: Connection timed out after 15001 milliseconds',
+    ])->with(['and works again' => true, 'and still does' => false]);
+
+    it('one that hung is asked once more also when it stands before Groq on the list', function (?string $language, array $list, bool $works) {
+        ($this->lists)($list);
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
+        ($this->groqFull)(72_000);
+        $this->soniox = $error = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
+        $transcript = noRoomRecording($this, $language, $list[0]);
+
+        ($this->work)(350);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq')->and($this->asked['soniox'])->toHaveCount(1);
+        $this->soniox = $works ? 200 : $error;
+        ($this->work)(1_500);
+
+        expect($this->asked['soniox'])->toHaveCount(2);
+        $works ? expectOneText($transcript, 'soniox') : expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed);
+    })->with(['Urdu' => ['ur'], 'Auto' => [null]])->with([
+        'Soniox first' => [['soniox', 'groq']],
+        'Soniox second' => [['assemblyai', 'soniox', 'groq']],
+    ])->with(['and works again' => true, 'and still hangs' => false]);
 
     it('all of them hang or refuse to the end: it fails once, and the person can try again', function (?string $language) {
         app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
