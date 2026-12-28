@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  *
  * Since v1.5 an Urdu or Auto recording gets here only when its engine refused it or stayed unavailable for the whole
  * wait (App\Services\EngineWait), and the next engine is marked a backup (`meta.route.backup`, `backup_reason`).
+ *
+ * A recording that left an engine only because it has no room for long (`meta.route.room`) goes to the engines of its
+ * language's own list and to no other, and when none of them writes it, back to that one, where it waits.
  */
 final class EngineFallbackJob implements ShouldQueue
 {
@@ -75,14 +78,19 @@ final class EngineFallbackJob implements ShouldQueue
         $route = EngineWait::cleared($route, keepSince: true);
         $done = array_values(array_unique(array_column($tried, 'engine')));
 
-        $next = null;
-        foreach ($router->candidates($router->languageFor($session, $transcript->language), $session) as $engine) {
+        $wait = app(EngineWait::class);
+        $noRoom = isset($route['room']);
+        $next = $noRoom ? $wait->next($transcript, [...$route, 'tried' => $tried]) : null;
+        foreach ($noRoom ? [] : $router->candidates($router->languageFor($session, $transcript->language), $session) as $engine) {
             if (! in_array($engine->value, $done, true)) {
                 $next = $engine;
                 break;
             }
         }
 
+        if ($next === null && $wait->goBack($transcript, [...$route, 'tried' => $tried])) {
+            return;
+        }
         if ($next === null) {
             $names = implode(', ', array_map(fn (string $e): string => SttProviderKey::tryFrom($e)?->getLabel() ?? $e, $done));
             $error = (string) $transcript->error;
@@ -120,7 +128,9 @@ final class EngineFallbackJob implements ShouldQueue
             ]);
             $session->update(['status' => SessionStatus::Processing, 'final_provider' => $next->value]);
         });
-        app(PartCache::class)->forget($transcript->id); // what the last engine answered so far is not used again
+        if (! $noRoom) {
+            app(PartCache::class)->forget($transcript->id); // what the last engine answered so far is not used again
+        }
         TranscribeFinalJob::dispatch($transcript->id);
     }
 }

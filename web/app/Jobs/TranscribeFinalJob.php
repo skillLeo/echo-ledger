@@ -339,9 +339,9 @@ final class TranscribeFinalJob implements ShouldQueue
             throw $error;
         } catch (ProviderBusy $e) {
             // The engine's limits have no room now (since v1.5, Groq): not a failure, the same engine goes on later where
-            // it stopped. An Urdu or Auto recording whose wait is over goes to the next engine, as after a rate limit.
+            // it stopped. One that would wait too long goes to the next engine, as after a rate limit.
             if (! app(EngineWait::class)->pace($transcript, $e->retryAfterSeconds)) {
-                $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
+                $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected, mayWait: false);
             }
         } catch (RunIsFull $e) {
             if (! $this->goesOn($transcript, $e->ranSeconds)) {
