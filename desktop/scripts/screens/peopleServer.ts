@@ -91,6 +91,7 @@ export function peopleCommands(what: string | null): Record<string, (args: { id?
     people_list: what === "failed" ? failed : mine ? mine.list : () => (what === "none" ? { ...LIST, projects: [], suggestion: null } : LIST),
     person_get: what === "failed" ? failed : ({ id }) => (mine ? mine.page : page)(id ?? ""),
     person_where: () => PLACE,
+    person_speak: () => ({ me: null, people: [] }),
     person_rules: ({ id }) => (id === "c-north" ? RULES : { data: [] }),
     person_try: () => ({ answer: "quiet", card: null }),
     old_calls: ({ id }) => (id === "c-north" ? old : { ...OLD, price: { calls: 0, minutes: 0, usd: 0 }, offer: null, left_out: 0, questions: [] }),

@@ -50,7 +50,7 @@ soft-delete rows act as sync tombstones.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `users` | Console accounts: `is_super_admin`, `current_workspace_id`, TOTP secret and recovery codes (encrypted). | A user needs a workspace membership or `is_super_admin` to open the console. |
+| `users` | Console accounts: `is_super_admin`, `current_workspace_id`, TOTP secret and recovery codes (encrypted). `spoken_to_as` is how Arabic and Urdu speak of the person (`her`, `him`; null: not said), as they said it themselves. | A user needs a workspace membership or `is_super_admin` to open the console. |
 | `plans` | Limits: `monthly_minutes`, `storage_bytes`, `max_devices` (null = no limit). | Default plan "Personal". |
 | `workspaces` | The unit that owns data: name, `plan_id`. | Every root table below has a `workspace_id`. |
 | `workspace_user` | Membership with a `role` (`owner` or `member`). | Unique `(workspace, user)`; a workspace always keeps one owner. |
@@ -64,7 +64,7 @@ soft-delete rows act as sync tombstones.
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call speaks to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). | Unique per user in the database; names are also unique per workspace by validation. |
+| `clients` | People or companies: name, colour, avatar, pinned, language, retention days, speaker names, text replacements. `spoken_to_as` is how a page after a call and the translation of a call speak to each person of it, by name (`her`, `him`, `both`; not there: not asked yet), as our user said it (`App\Services\Madad\SpeakTo`). | Unique per user in the database; names are also unique per workspace by validation. |
 | `client_keyterms` | Vocabulary hints per client. | Unique `(client_id, term)`, max 100 characters. |
 | `capture_sessions` | One conversation: source labels, client, title, timing, `pauses`, status, final provider, `pinned`, `keep_forever`, `speaker_names`, `media_erased_at`. | Unique `(device_id, client_ref)` makes creation idempotent. Soft deletes are the tombstones and the undo bin. |
 | `session_markers` | Bookmarks: `at_ms`, tag, note, source (`device` or `web`). | Indexed by session and time. |

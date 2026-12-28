@@ -194,6 +194,8 @@ final class SettingsRegistry
                 'ru' => ['rang'], 'ur' => ['رنگ']]),
             $e('profile.language', 'Language', 'profile', 'segmented', ['requires' => ['v2_shell' => true], 'keywords' => ['language', 'urdu', 'english', 'app language'],
                 'ru' => ['zuban', 'zaban', 'urdu', 'angrezi'], 'ur' => ['زبان', 'اردو', 'انگریزی']]),
+            $e('profile.spoken_to_as', 'Man or woman', 'profile', 'segmented', ['requires' => ['madad' => true], 'keywords' => ['gender', 'arabic', 'urdu', 'translation'],
+                'ru' => ['mard', 'aurat'], 'ur' => ['مرد', 'خاتون']]),
             $e('profile.workspace', 'Workspace', 'profile', 'info', ['keywords' => ['team', 'role'], 'ru' => ['team'], 'ur' => ['ٹیم'], 'requires' => ['team_member' => true]]),
 
             $e('plan', 'Plan & usage', 'plan', 'page', ['section' => 'Account', 'keywords' => ['plan', 'package', 'subscription', 'billing', 'usage', 'limits', 'minutes'],

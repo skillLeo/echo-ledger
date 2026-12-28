@@ -446,7 +446,8 @@ fun V2SettingsScreen(
                 everywhere = { SignOutEverywhere(data, lit = r.highlight == "account.everywhere") },
                 signInLit = r.highlight == "account.signin",
                 devices = { page("devices", r.highlight, up) },
-                planState = settings.plan
+                planState = settings.plan,
+                forms = settings.uiFlags[UiFlags.CALL_WINDOW] == true
             )
 
             else -> SettingsGroupPage(

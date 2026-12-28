@@ -1010,6 +1010,30 @@ with `where`, `where_guess` and `where_ask`.
 The place goes with the file when it is deleted, and stands in the account's own export (`projects[].where` in
 `manifest.json`). Nobody else sees it, also not a teammate the file is shared with.
 
+### `GET /api/madad/projects/{project}/speak`
+
+Whether the people of a file, and our user, are men or women. Arabic and Urdu have other words for each ("I will do it", "you
+said"), so a line of a call that is translated into them is asked for in the right form. Only our user says it; nobody guesses it,
+and no program fills it in. The apps ask when a call gets its person. The same flags, right and `404` as `where`.
+
+```json
+{"me": "him", "people": [{"name": "Sara", "spoken_to_as": "her"}, {"name": "Omar", "spoken_to_as": null}]}
+```
+
+| Field | Rule |
+|---|---|
+| `me` | our user, as they say it in their profile (`spoken_to_as` of `GET /api/account`): `her`, `him`, or null, which is "not said" |
+| `people` | the contacts of the file, at most 20. Without contacts it is the person the file is named after; a file of the kinds `project` and `team` without contacts has nobody |
+| `spoken_to_as` | `her`, `him`, or null: not said. Then a translation takes the polite form that fits both |
+
+### `PUT /api/madad/projects/{project}/speak`
+
+`{"name": "Omar", "spoken_to_as": "him"}`, or `null` to take it back. The answer is the one of `GET`. The same rights as
+`PUT …/where`. `422 validation_failed` with `error_codes` for another word, or for a name that is not in the file.
+
+It is the same answer that a page after a call asks for ("How should the page speak to Sara?"). It goes with the file when it is
+deleted, stands in the account's own export, and is seen by nobody else.
+
 ## MM-06c
 
 No address yet.

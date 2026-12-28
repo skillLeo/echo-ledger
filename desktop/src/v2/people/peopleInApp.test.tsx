@@ -40,6 +40,7 @@ function app(flags: Record<string, boolean>) {
       documents: [{ id: "f1", name: "Offer.pdf", pages: 2, status: "ready", added_at: "2026-12-02T09:00:00Z", facts: 1 }],
     },
     person_where: { where: null, where_guess: null, where_ask: false, choices: { cities: [], countries: [] } }, person_rules: { data: [] },
+    person_speak: { me: null, people: [{ name: "James", spoken_to_as: null }] },
   };
   for (const [command, answer] of Object.entries(answers)) respond(command, answer);
 }

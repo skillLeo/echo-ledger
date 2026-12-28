@@ -163,6 +163,13 @@ internal class PlayedCall(
         lastLines += snapshot
     }
 
+    /** What was asked about how the two are spoken to, and where the answer goes. */
+    val spokenTo = CopyOnWriteArrayList<Pair<String?, (String) -> Unit>>()
+
+    override fun spokenTo(file: String?, take: (String) -> Unit) {
+        spokenTo += file to take
+    }
+
     override fun withoutWords() {
         log += "news: without words"
     }

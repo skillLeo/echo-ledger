@@ -87,6 +87,7 @@ final class SettingsContext
             'can_cancel_change' => $role !== null && $role->manages() && $this->waitingChange() !== null,
             'seats' => $seats === null || $seats > 1,
             'team_member' => $team,
+            'madad' => PeoplePages::open(),
             'two_step' => $user->hasTwoFactor(),
             'full_console' => ConsoleAccess::full(),
             'google' => app(GoogleSignIn::class)->configured() || $user->google_id !== null,
