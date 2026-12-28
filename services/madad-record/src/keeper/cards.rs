@@ -845,6 +845,7 @@ impl Keeper {
 pub(super) mod tests {
     use serde_json::{Value, json};
 
+    use crate::keeper::places::units;
     use crate::keeper::testing::Call;
     use crate::output::Job;
 
@@ -1505,8 +1506,8 @@ pub(super) mod tests {
 
     /// A fact that both ears heard in the same way, or with `other` as what one of them heard.
     pub(in crate::keeper) fn fact(line: u64, k: u64, [kind, unit]: [&str; 2], value: Value, text: &str, words: &str, other: Option<Value>) -> Value {
-        let from = text.find(words).expect("the words");
-        let (place, ears) = (json!([from, from + words.len()]), if other.is_some() { 1 } else { 2 });
+        let from = units(&text[..text.find(words).expect("the words")]);
+        let (place, ears) = (json!([from, from + units(words)]), if other.is_some() { 1 } else { 2 });
         let mut reading = json!({"value": value, "text": words, "ears": ears});
         let mut fact = json!({"id": format!("them-{line}/f{k}"), "kind": kind, "value": value, "state": if other.is_some() { "checking" } else { "clear" }, "ears": ears,
             "tries": 0, "in_heard": place, "in_shown": place, "sound": [5_000, 5_900]});
@@ -1699,6 +1700,37 @@ pub(super) mod tests {
             "why": {"line_id": "them-4", "fact_id": "them-4/f1"}});
         call.put(8_000, "card", json!({"made_from": [], "item": card}));
         assert_eq!(came(&call, "check.card", "card-1"), 1);
+    }
+
+    /// "The launch is on the 28th.": the check has worked out which month and which year that is, and the card says them. It is the same day. Another
+    /// day or another month is not what the line says.
+    #[test]
+    fn a_card_about_a_day_has_the_month_and_the_year_that_nobody_said() {
+        let (day, date) = (json!({"day": 28}), json!({"day": 28, "month": 1}));
+        let [whole, other_day, other_month] = [json!({"day": 28, "month": 1, "year": 2027}), json!({"day": 29, "month": 1, "year": 2027}), json!({"day": 28, "month": 2, "year": 2027})];
+        let rows = [
+            ("en", "The launch is on the 28th.", "28th", &day, &whole, true),
+            ("ar", "الإطلاق يوم 28.", "28", &day, &whole, true),
+            ("ur", "لانچ 28 تاریخ کو ہے۔", "28 تاریخ", &day, &whole, true),
+            ("en", "The launch is on 28 January.", "28 January", &date, &whole, true),
+            ("ar", "الإطلاق يوم 28 يناير.", "28 يناير", &date, &whole, true),
+            ("ur", "لانچ 28 جنوری کو ہے۔", "28 جنوری", &date, &whole, true),
+            ("en", "The launch is on the 28th.", "28th", &day, &other_day, false),
+            ("en", "The launch is on 28 January.", "28 January", &date, &other_month, false),
+        ];
+        let mut wrong = Vec::new();
+        for (lang, text, words, heard, now, comes) in rows {
+            let mut call = call();
+            call.line_in(lang, 5_000, text, json!([fact(3, 1, ["date", ""], heard.clone(), text, words, None)]));
+            let vars = json!({"agreed": {"kind": "date", "value": {"day": 14, "month": 1}}, "now": {"kind": "date", "value": now}});
+            let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.deal_changed", "vars": vars,
+                "proof": [quote(1, 1_000, "It is 5,000 riyals.")], "why": {"line_id": "them-3", "fact_id": "them-3/f1"}});
+            call.put(8_000, "card", json!({"made_from": [], "item": card}));
+            if (came(&call, "check.card", "card-1") == 1) != comes {
+                wrong.push(format!("{text} {now}: must come {comes}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]
