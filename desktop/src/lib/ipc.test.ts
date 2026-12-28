@@ -63,6 +63,7 @@ describe("api wrappers", () => {
     ["madadVoice", () => api.madadVoice("them", true), "madad_voice", { voice: "them", off: true }],
     ["madadCaptions", () => api.madadCaptions(false), "madad_captions", { on: false }],
     ["madadPeople", () => api.madadPeople(), "madad_people", undefined],
+    ["madadNameAdd", () => api.madadNameAdd("c_1", "p_1", "Zentrix"), "madad_name_add", { call: "c_1", file: "p_1", name: "Zentrix" }],
     ["madadPersonNew", () => api.madadPersonNew("Sara"), "madad_person_new", { name: "Sara" }],
     ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],
     ["micUsers", () => api.micUsers(), "mic_users", undefined],

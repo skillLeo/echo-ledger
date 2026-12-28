@@ -46,6 +46,8 @@ function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], s
     correctedAs: (seq: number, record: FinishedLine) => paint(() => store.push({ v: 1, seq, type: "fact.clear", call: CALL, at_ms: 1e7, data: { line: record, fact_id: record.facts[0].id, changed: true, by: "listen_again" } } as CallEvent)),
     messages: (events: CallEvent[]) => paint(() => events.forEach(store.push)),
     now: (more: Partial<CaptionBoxProps>) => rerender(box(more)),
+    /** The page after the call: the captions are gone, the rest of the window is there. */
+    after: () => rerender(<LineStoreProvider value={store}><AgainProvider value={again}><p>After</p></AgainProvider></LineStoreProvider>),
     /** The big words of every line that is drawn, with a star for the ones in big letters. */
     big: (within = "") => [...container.querySelectorAll(`${within} .mdw-line`)].map((el) => `${el.querySelector(".mdw-big")!.textContent}${el.classList.contains("mdw-line--old") ? "" : " *"}`),
     told: () => [...container.querySelectorAll("[role=log] p")].map((p) => p.textContent),
@@ -425,5 +427,32 @@ describe("who and when", () => {
   it("the time says how far into the recording, with hours only after the first one", () => {
     expect([0, 65_900, 256_000, 3_856_000].map((ms) => clockTime(ms, { uiLang: "en" }))).toEqual(["0:00", "1:05", "4:16", "1:04:16"]);
     expect([clockTime(256_000, { uiLang: "ar", localDigits: true }), clockTime(256_000, { uiLang: "ur", localDigits: true })]).toEqual(["٤:١٦", "۴:۱۶"]);
+  });
+});
+
+describe("a name that is being written (MX-44)", () => {
+  const live: CallState = { ...call, state: "live", checks: "on" };
+  const field = () => document.querySelector<HTMLInputElement>(".mdg-card input");
+  const write = (text: string) => fireEvent.change(field()!, { target: { value: text } });
+  it.each(["focus", "column", "split"] as const)("keeps its card and every letter while the next lines come, and the captions go on: %s", async (layout) => {
+    const name = vi.fn((said: string) => Promise.resolve({ name: said, in_call: true }));
+    const it = open({ layout, onWholeLine: vi.fn() }, [talk[1]], live, { ask: vi.fn(), right: vi.fn(), now: () => 5000, add: { to: "p_1", name } });
+    fireEvent.click(it.container.querySelector(".mdg-name")!);
+    write("Zentr");
+    it.lines(finished("them-4", "See you.", "أراك."), finished("them-5", "And one more.", "وواحد آخر."), finished("them-6", "And the last.", "والأخير."), finished("them-7", "Really.", "حقا."));
+    expect(it.big().at(-1)).toBe("حقا. *");
+    expect(field()?.value).toBe("Zentr");
+    write("Zentrix");
+    await act(async () => void fireEvent.submit(field()!.form!));
+    expect(name.mock.calls).toEqual([["Zentrix"]]);
+    expect(document.querySelector(".mdg-card [data-known]")?.textContent).toContain("Zentrix");
+  });
+
+  it("goes with the captions: the page after the call has its first Escape for itself", () => {
+    const it = open({ layout: "column" }, [talk[1]], live, { ask: vi.fn(), right: vi.fn(), now: () => 5000, add: { to: "p_1", name: vi.fn() } });
+    fireEvent.click(it.container.querySelector(".mdg-name")!);
+    expect(field()).not.toBeNull();
+    it.after();
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
   });
 });

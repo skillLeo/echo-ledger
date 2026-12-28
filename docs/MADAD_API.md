@@ -1971,3 +1971,19 @@ for somebody else's page and for a page with nothing to sign every address answe
 - **Standard sentences** stand in one table, `resources/madad/sign/standard_sentences.json`: country, language, version, `checked_by_lawyer`, on or off. New words are a new row with the next version. While a
   sentence is not checked, the owner reads "Ask a lawyer to check these sentences once". Nothing here says what a page or a signature is worth before the law.
 - **For two people**: a page with more people can only be confirmed.
+
+## MX-44
+
+`POST /api/madad/projects/{project}/names`: "Add this name" on a word of the captions. Flag `md_window`, right `sessions:write`, 30 a minute.
+
+- Body: `{"name": "Zentrix"}`, as the person wrote it. It begins with the word as it was heard, so a wrong hearing is written right here.
+- Answer: `201 {"name": "Zentrix", "in_call": true}`, the name as the list has it. `in_call`: a call that runs with this project has a ticket with the right `checks`, so the relay reads its names. Only then the app says that the name is known from the next line on; else it says that it is on the list. The same name again gives the one that is there and brings it forward.
+- The name goes among the own words of this project (`client_keyterms`), never among the words of the workspace. Only the owner of the project can do it; anybody else's project is `404`.
+- Refusals: `422 validation_failed` (no letter, more than five words, too long, an address), `422 name_is_number` (a number, a day or a time: the call pack leaves those out, so nobody is told that it is known), `409 names_full`.
+- The call pack has the name at once (kind `product`), and its version goes up. An engine takes only the first names, some of them ten: so the five names that were added last in a call stand behind the first five of the project, in this call and in later ones (`client_keyterms.added_in_call_at`, empty for every other word). In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
+- No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
+- **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
+
+So far only the window offers it; the captions on the phone are as they were. The command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
+
+A name counts as known only from the list: a fact of the kind `name` with a `ref`, in the state `clear`. The captions draw a fine dotted line under it. Every other word stays plain.

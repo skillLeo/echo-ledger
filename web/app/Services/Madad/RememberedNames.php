@@ -7,6 +7,7 @@ namespace App\Services\Madad;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Api\VocabularyController;
 use App\Models\Client;
+use App\Models\ClientKeyterm;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\TextReplacements;
@@ -134,21 +135,32 @@ final class RememberedNames
         if (! self::mayBeName($words)) {
             return null;
         }
-        $name = KeytermPolicy::sanitize([$words])[0];
 
-        return DB::transaction(function () use ($person, $name): string {
-            // Two answers at the same moment follow each other: no word twice, and never one more than fit.
+        return $this->add($person, KeytermPolicy::sanitize([$words])[0]) === null ? self::FULL : self::LISTED;
+    }
+
+    /**
+     * Puts [$name] among the own words of [$person], once. Gives the name as it stands there now, and null when no other word fits.
+     * Two at the same moment follow each other: no word twice, and never one more than fit. [$inCall]: our user added it in a call,
+     * so it stands near the front of what the engines are told, also when it was on the list already.
+     */
+    public function add(Client $person, string $name, bool $inCall = false): ?string
+    {
+        return DB::transaction(function () use ($person, $name, $inCall): ?string {
             Client::query()->whereKey($person->getKey())->lockForUpdate()->first();
-            $known = $person->keytermList();
-            if (in_array(mb_strtolower($name), array_map(mb_strtolower(...), $known), true)) {
-                return self::LISTED;
-            }
-            if (count($known) >= VocabularyController::MAX_CLIENT_KEYTERMS) {
-                return self::FULL;
-            }
-            $person->keyterms()->create(['term' => $name]);
+            $known = $person->keyterms()->orderBy('id')->get();
+            $mark = $inCall ? ['added_in_call_at' => now()] : [];
+            $one = $known->first(static fn (ClientKeyterm $word): bool => mb_strtolower($word->term) === mb_strtolower($name));
+            if ($one !== null) {
+                $mark === [] || $one->setRelation('client', $person)->update($mark);
 
-            return self::LISTED;
+                return $one->term;
+            }
+            if ($known->count() >= VocabularyController::MAX_CLIENT_KEYTERMS) {
+                return null;
+            }
+
+            return $person->keyterms()->create(['term' => $name, ...$mark])->term;
         });
     }
 }

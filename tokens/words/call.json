@@ -3413,6 +3413,84 @@
       "ar": "صحيح: {value}",
       "ur": "درست: {value}",
       "note": "New text, from the design's 'Right' (L.right). The person says that a grey number, name or 'not' of a line that was cut off was heard right. With a colon it fits every kind of value, and no word has to agree with it"
+    },
+    "names.offer": {
+      "en": "Add this name: {name}",
+      "ar": "أضف هذا الاسم: {name}",
+      "ur": "یہ نام شامل کریں: {name}",
+      "note": "New text. Offered for a word of the captions that was pressed. The name goes to the list of the person or project the call is with"
+    },
+    "names.empty": {
+      "en": "Add a name",
+      "ar": "أضف اسمًا",
+      "ur": "نام شامل کریں",
+      "note": "New text. The same for the keyboard, where no word was pressed"
+    },
+    "names.write": {
+      "en": "Write the name correctly",
+      "ar": "اكتب الاسم بشكل صحيح",
+      "ur": "نام درست لکھیں",
+      "note": "New text. The name of the field. It begins with the word as it was heard"
+    },
+    "names.add": {
+      "en": "Add",
+      "ar": "أضف",
+      "ur": "شامل کریں",
+      "note": "New text"
+    },
+    "names.known": {
+      "en": "{name} is on the list. It is known from the next line on.",
+      "ar": "أُضيف الاسم {name} إلى القائمة، وسيُعرف من السطر التالي.",
+      "ur": "{name} فہرست میں ہے۔ یہ نام اگلی سطر سے پہچانا جائے گا۔",
+      "note": "New text. The lines before stay as they were heard"
+    },
+    "names.listed": {
+      "en": "{name} is on the list.",
+      "ar": "أُضيف الاسم {name} إلى القائمة.",
+      "ur": "{name} فہرست میں ہے۔",
+      "note": "New text. While nothing is checked nobody can say that it is known from the next line on"
+    },
+    "names.person": {
+      "en": "Choose who this call is with first. The name then goes to that list.",
+      "ar": "اختر أولًا مع من هذه المكالمة، ثم يُضاف الاسم إلى تلك القائمة.",
+      "ur": "پہلے چنیں کہ یہ کال کس کے ساتھ ہے۔ پھر نام اسی فہرست میں جائے گا۔",
+      "note": "New text"
+    },
+    "names.number": {
+      "en": "A number, a day or a time cannot be a name.",
+      "ar": "لا يمكن أن يكون الرقم أو اليوم أو الوقت اسمًا.",
+      "ur": "نمبر، دن یا وقت نام نہیں ہو سکتا۔",
+      "note": "New text"
+    },
+    "names.short": {
+      "en": "Write only the name, in five words at most.",
+      "ar": "اكتب الاسم فقط، في خمس كلمات على الأكثر.",
+      "ur": "صرف نام لکھیں، زیادہ سے زیادہ پانچ لفظوں میں۔",
+      "note": "New text"
+    },
+    "names.full": {
+      "en": "The list is full. Remove a name in the project first.",
+      "ar": "القائمة ممتلئة. احذف اسمًا من المشروع أولًا.",
+      "ur": "فہرست بھر چکی ہے۔ پہلے پروجیکٹ سے کوئی نام ہٹائیں۔",
+      "note": "New text"
+    },
+    "names.failed": {
+      "en": "Not added. Check the internet and try again.",
+      "ar": "لم يُضف. تحقق من الإنترنت وحاول مرة أخرى.",
+      "ur": "شامل نہیں ہوا۔ انٹرنیٹ دیکھیں اور دوبارہ کوشش کریں۔",
+      "note": "New text"
+    },
+    "names.over": {
+      "en": "This call is over. Add the name in the project.",
+      "ar": "انتهت هذه المكالمة. أضف الاسم في المشروع.",
+      "ur": "یہ کال ختم ہو چکی ہے۔ نام پروجیکٹ میں شامل کریں۔",
+      "note": "New text"
+    },
+    "before.names": {
+      "en": "Only names on the list of {name} are known and get a fine dotted line; tap any other name in the captions to add it.",
+      "ar": "الأسماء الموجودة في قائمة {name} وحدها معروفة ويظهر تحتها خط منقّط رفيع؛ اضغط على أي اسم آخر في النص لإضافته.",
+      "ur": "صرف {name} کی فہرست کے نام معلوم ہیں اور ان کے نیچے باریک نقطوں کی لکیر ہوتی ہے؛ کوئی اور نام شامل کرنے کے لیے تحریر میں اس پر ٹیپ کریں۔",
+      "note": "New text. One calm sentence before a call: every other name may be heard wrong"
     }
   }
 }

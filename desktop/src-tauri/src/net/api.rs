@@ -1271,6 +1271,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `POST /api/madad/projects/{project}/names` (MX-44): a name for the words of this project.
+    pub async fn add_name(&self, file: &str, name: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/projects/{file}/names"))))?.json(&serde_json::json!({ "name": name })).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `GET /api/madad/calls/{session}/agreement` (docs/MADAD_API.md): which saved agreement is the one of this call. None
     /// while there is none.
     pub async fn agreement_of_call(&self, session: &str) -> AppResult<Option<Saved>> {

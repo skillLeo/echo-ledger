@@ -3680,6 +3680,8 @@ export const api = {
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */
   madadPersonNew: (name: string) => invoke<{ id: string; name: string; kind: string | null }>("madad_person_new", { name }),
+  /** "Add this name": it goes among the words of the project the call is with. Gives the name as the list has it. */
+  madadNameAdd: (call: string, file: string, name: string) => invoke<AddedName>("madad_name_add", { call, file, name }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
@@ -3817,6 +3819,11 @@ export type CardWent = { kind: "shared" | "open" | "text" | "cancelled" } | { ki
  *  a headset. `later`: it may come when it is asked again. */
 export type HearCannot = "off" | "headphones" | "ask" | "computer" | "no_sound" | "later";
 
+/** A name that was added in a call, as the list has it. `in_call`: the call that runs reads that list, so it is known from the next line on. */
+export interface AddedName {
+  name: string;
+  in_call: boolean;
+}
 export interface HearReady {
   cannot: HearCannot | null;
   /** How loud each part of it is, from 0 to 1. */

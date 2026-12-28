@@ -1,6 +1,7 @@
 // The call in the window: the core's messages go into the store of lines, and what the frame shows of the call comes out of
 // it. The window decides nothing: what is missing is asked for again (web/follow.ts), and what nobody said is not shown.
 import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api } from "../../lib/ipc";
 import { AgainProvider, type Again } from "../again";
 import type { CallTime } from "../frame/clock";
 import type { FrameViewProps, Moment } from "../frame/FrameView";
@@ -101,6 +102,8 @@ function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsN
   const send = useMemo(() => (mute ? null : sender(id)), [id, mute]);
   const said = useSyncExternalStore(store.subscribeLines, store.said);
   const strip = useMemo(() => ({ actions: stripActions(state, send, said), onLevel: levelOf(state, send) }), [state, send, said]);
+  // "Add this name" goes to the list of the person the call is with now, and to nobody else's: the app looks once more.
+  const file = state?.file_id ?? null;
   // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
   const again = useMemo((): Again | null => {
     const from = performance.now();
@@ -108,8 +111,9 @@ function Live({ time: ofCall, reads, children }: { time: CallTime; reads: ReadsN
       ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }),
       right: (line_id, fact_id) => void send("fact.pick", { line_id, fact_id, reading: 0 }),
       now: () => time.ms + (time.running ? performance.now() - from : 0),
+      add: { to: file, name: (name) => (id !== undefined && file !== null ? api.madadNameAdd(id, file, name) : Promise.reject(new Error("no list"))) },
     };
-  }, [send, time]);
+  }, [send, time, id, file]);
   return <AgainProvider value={again}>{children({
     moment, time, call, fact, whose, send, ...strip,
     spoken: fact && about?.lang,

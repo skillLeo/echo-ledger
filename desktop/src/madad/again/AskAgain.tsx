@@ -1,7 +1,8 @@
 // "Listen again" by hand: a quiet button in the place of the small note, on the line a person points at or reaches with the
 // keyboard. Beside it, in a line that was cut, "Right: 15%": a press on the grey number names it, one tap on the button says it.
-// Both send a wish and nothing else. Without <AgainProvider> (the web page, which only reads) there is none.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+// Both send a wish and nothing else. A press on a word that is no value offers "Add this name" beside "Listen again" (AddName.tsx): one
+// menu for all that a person can do with a word. Without <AgainProvider> (the web page, which only reads) there is none.
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import type { PaintedLine, Row } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { CaptionIcon } from "../captions/icons";
@@ -12,9 +13,10 @@ import { useCallState, useLineStore } from "../store/hooks";
 import type { Fact, TextRange } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
 import { word } from "../words";
+import { AddName, type Adds } from "./AddName";
 import { placeAt } from "./pressed";
 import { rightsOf, type Right } from "./right";
-import { canAskAgain, isListening, STILL_HEARD_MS, standsBeside, wordsOf } from "./rule";
+import { canAddName, canAskAgain, isListening, isName, STILL_HEARD_MS, standsBeside, wordsOf } from "./rule";
 import "./again.css";
 
 export interface Again {
@@ -26,9 +28,31 @@ export interface Again {
   now: () => number;
   /** Older lines too: the relay can hear them out of this app's own recording (`useHearsOlder` in older.ts). */
   older?: boolean;
+  /** "Add this name". Without it no word offers it, and a press on a word asks for that word at once. */
+  add?: Adds;
 }
 const AgainContext = createContext<Again | null>(null);
-export const AgainProvider = AgainContext.Provider;
+
+/** Opens the card in which a name is written. */
+type Card = ComponentProps<typeof AddName>;
+const CardContext = createContext<(card?: Card) => void>(() => {});
+
+/** The card stands here and not in its line: where only the last line is seen, that one goes while the person still writes. */
+export function AgainProvider({ value, children }: { value: Again | null; children?: ReactNode }) {
+  const [card, open] = useState<Card>();
+  return (
+    <AgainContext.Provider value={value}>
+      <CardContext.Provider value={open}>{children}</CardContext.Provider>
+      {card && <AddName {...card} onClose={(added) => { open(undefined); card.onClose(added); }} />}
+    </AgainContext.Provider>
+  );
+}
+
+/** For the captions: the card goes with them, and not with one of their lines. */
+export function useCardGoesToo() {
+  const open = useContext(CardContext);
+  useEffect(() => () => open(undefined), [open]);
+}
 
 /** Sound inside an arrow that goes back. */
 const EAR = "M4 12a8 8 0 1 0 2.600-5.900M4 4.500v4h4M9.500 11v2M12 9.500v5M14.500 11v2";
@@ -45,8 +69,8 @@ const textOf = (row: Row | undefined) => sameSpaces(row?.segments.map(({ text })
 /** Of all buttons of a column only the newest is a stop of the Tab key; the arrow keys go on from there. It is one that asks
  *  again, if there is any: that makes nothing clear. */
 function oneStop(box: Element | null | undefined) {
-  const all = [...(box?.querySelectorAll<HTMLElement>(".mdg-again") ?? [])];
-  const asks = all.filter((button) => !button.classList.contains("mdg-right"));
+  const all = [...(box?.querySelectorAll<HTMLElement>(".mdg-again, .mdg-name") ?? [])];
+  const asks = all.filter((button) => !button.matches(".mdg-right, .mdg-name"));
   const here = all.find((button) => button === document.activeElement) ?? asks[asks.length - 1] ?? all[all.length - 1];
   for (const button of all) button.tabIndex = button === here ? 0 : -1;
   return all;
@@ -72,6 +96,11 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   /** The value of which our user has just said that it is right. */
   const [saying, setSaying] = useState<string>();
   const [, setTooOld] = useState(false);
+  /** The word that was pressed and is no value: as it stands there, and its place in what was said. */
+  const [named, setNamed] = useState<{ text: string; at?: TextRange }>();
+  const [writes, setWrites] = useState(false);
+  const openCard = useContext(CardContext);
+  const nameButton = useRef<HTMLSpanElement>(null);
   const { record } = line;
   const { id, start_ms } = record;
   const { uiLang, note } = painted;
@@ -80,8 +109,9 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const beside = standsBeside(note, rights.length > 0);
   const offered = note && !beside ? NONE : rights;
   const can = canAskAgain(line, note, call, again.now(), again.older, rights.length > 0);
+  const adds = again.add && canAddName(line, call) ? again.add : undefined;
   const pressed = offered.find(({ id }) => id === chosen);
-  const seen = pressed ?? offered[0];
+  const seen = named ? undefined : pressed ?? offered[0];
 
   // The wish has arrived, or nothing has answered.
   useEffect(() => {
@@ -100,9 +130,15 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
 
   // The offer stays where the number was pressed until the person goes on somewhere else.
   useEffect(() => {
-    if (!chosen) return;
+    // While the name is written, its card says when it goes.
+    if ((!chosen && !named) || writes) return;
     const leave = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !place.current?.closest(".mdw-line")?.contains(event.target as Node)) choose(undefined);
+      // The card with the field belongs to the word, though it stands outside of the line. It takes the keyboard before this ends.
+      if ((event.target as Element).closest?.(".mdg-over")) return;
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !place.current?.closest(".mdw-line")?.contains(event.target as Node)) {
+        choose(undefined);
+        setNamed(undefined);
+      }
     };
     // "focusin": the keyboard has gone on to something else.
     const ways = ["pointerdown", "keydown", "focusin"];
@@ -110,7 +146,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     return () => {
       for (const way of ways) document.removeEventListener(way, leave);
     };
-  }, [chosen]);
+  }, [chosen, named, writes]);
 
   // The button goes when the line is too old, also when no message comes.
   useEffect(() => {
@@ -123,7 +159,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     const box = place.current?.closest(".mdb-box");
     oneStop(box);
     return () => void oneStop(box);
-  }, [can, offered]);
+  }, [can, offered, adds === undefined]);
 
   const ask = (at?: TextRange) => {
     // Asked at the moment of the press: the sound may have gone since the line was drawn.
@@ -144,10 +180,17 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
 
   // A press on a word means that word. The words belong to the caption line, so it is listened to from here.
   useEffect(() => {
-    const here = can || offered.length ? place.current?.closest<HTMLElement>(".mdw-line") : null;
+    const here = can || offered.length || adds ? place.current?.closest<HTMLElement>(".mdw-line") : null;
     if (!here) return;
     const spokenIsBig = textOf(painted.big) === sameSpaces(record.shown.text);
     const facts = record.facts as Fact[];
+    /** A word that can be a name is offered as one. */
+    const offers = (text: string, at?: TextRange) => {
+      if (!adds || !isName(text)) return false;
+      choose(undefined);
+      setNamed({ text, at });
+      return true;
+    };
     const onClick = ({ target, clientX: x, clientY: y }: MouseEvent) => {
       const row = (target as Element).closest(".mdw-big, .mdw-small");
       // Words that were marked to be copied were not pressed, and where a press opens the whole line it does only that.
@@ -159,29 +202,47 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
       };
       // It is not heard again at once: the person first says what they want.
       const right = offered.find(({ covers }) => covers.some(isPressed));
-      if (right) return choose(right.id);
-      if (!can) return;
+      if (right) {
+        setNamed(undefined);
+        return choose(right.id);
+      }
       if (isSpoken) {
-        const places = [...facts.flatMap(({ in_shown }) => (in_shown ? [in_shown] : [])), ...wordsOf(record.shown.text)];
-        const at = placeAt(row, places, x, y);
-        if (at) press.current(at);
+        const values = facts.flatMap(({ in_shown }) => (in_shown ? [in_shown] : []));
+        const at = placeAt(row, [...values, ...wordsOf(record.shown.text)], x, y);
+        if (at && (values.includes(at) || !offers(record.shown.text.slice(...at), at)) && can) press.current(at);
         return;
       }
       // A translated word has no place in what was said, a value has.
       const fact = facts.find(({ in_shown, in_translation: at }) => in_shown && at && placeAt(row, [at], x, y));
-      if (fact) press.current(fact.in_shown);
+      if (fact) return can ? press.current(fact.in_shown) : undefined;
+      const { text } = record.translation ?? { text: "" };
+      const at = placeAt(row, wordsOf(text), x, y);
+      if (at) offers(text.slice(...at));
     };
     here.addEventListener("click", onClick);
     if (can) here.dataset.again = spokenIsBig ? "big" : "small";
     if (offered.length) here.dataset.rights = "";
+    if (adds) here.dataset.names = "";
     return () => {
       here.removeEventListener("click", onClick);
       delete here.dataset.again;
       delete here.dataset.rights;
+      delete here.dataset.names;
     };
-  }, [can, offered, painted, record]);
+  }, [can, offered, painted, record, adds === undefined]);
 
-  if (!can && !seen) return null;
+  const write = (to: Adds) => {
+    setWrites(true);
+    openCard({
+      lang: uiLang, said: named?.text ?? "", adds: to, localDigits: painted.localDigits, from: nameButton,
+      onClose: (added) => {
+        setWrites(false);
+        if (added) setNamed(undefined);
+      },
+    });
+  };
+
+  if (!can && !seen && !adds) return null;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     if (!step) return;
@@ -195,9 +256,9 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   };
   // A value that was pressed is what is heard again, and what the button is named with.
   const places = record.facts.flatMap(({ id, in_shown }) => (pressed?.covers.includes(id) ? [in_shown] : []));
-  const at: TextRange | undefined = places.length ? [Math.min(...places.map(([from]) => from)), Math.max(...places.map(([, to]) => to))] : undefined;
+  const at: TextRange | undefined = named ? named.at : places.length ? [Math.min(...places.map(([from]) => from)), Math.max(...places.map(([, to]) => to))] : undefined;
   return (
-    <span ref={place} className="mdg-place" data-beside={beside || undefined} data-rights={seen && ""} data-pinned={pressed && ""} {...menuProps(uiLang)}>
+    <span ref={place} className="mdg-place" data-beside={beside || undefined} data-rights={seen && ""} data-pinned={pressed || named ? "" : undefined} data-over={named && note && !beside ? "" : undefined} {...menuProps(uiLang)}>
       {/* As wide as the note, in its letters: the button begins where the note ends. */}
       {beside && <span className="mdg-note-room" {...langProps(uiLang)} data-words={word(note!.kind === "notChecked" ? "line.notChecked" : "line.notHeard", uiLang)} />}
       {can && (
@@ -207,11 +268,19 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
         </button>
       )}
       {offered.map(({ id: fact_id, text }) => (
-        <button key={fact_id} type="button" className="mdg-again mdg-right" data-seen={fact_id === seen?.id ? "" : undefined} aria-busy={saying === fact_id || undefined} onKeyDown={onKeyDown} onFocus={() => choose(fact_id)} onClick={() => say(fact_id)}>
+        <button key={fact_id} type="button" className="mdg-again mdg-right" data-seen={fact_id === seen?.id ? "" : undefined} aria-busy={saying === fact_id || undefined} onKeyDown={onKeyDown} onFocus={() => { setNamed(undefined); choose(fact_id); }} onClick={() => say(fact_id)}>
           <CaptionIcon name="check" />
           <Said text={word("again.right", uiLang, { value: text })} lang={uiLang} digits={painted.localDigits ? "local" : "latin"} own />
         </button>
       ))}
+      {adds && (
+        <span ref={nameButton} className="mdg-name-of">
+          <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} onKeyDown={onKeyDown} onClick={() => write(adds)}>
+            <CaptionIcon name="person" />
+            {named ? <Said text={word("names.offer", uiLang, { name: named.text })} lang={uiLang} digits={painted.localDigits ? "local" : "latin"} own /> : <span>{word("names.empty", uiLang)}</span>}
+          </button>
+        </span>
+      )}
     </span>
   );
 }

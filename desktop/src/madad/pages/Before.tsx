@@ -114,6 +114,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCo
             : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
             : where?.state === "ask" && onWhere && <Fresh key={them.id}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
           {nothing && <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p>}
+          {!keepsNothing && <p className="mdp-quiet"><Words lang={lang}>{w("before.names", { name })}</Words></p>}
           {!nothing && <div className="mdp-two">
             {(all || lasts.length > 0) && <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={lasts} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />}
             {(all || opens.length > 0) && <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={opens} onAnswer={onConfirm} heading={head} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />}

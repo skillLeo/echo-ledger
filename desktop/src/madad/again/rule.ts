@@ -24,6 +24,14 @@ export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined
   return older || now_ms - record.start_ms <= STILL_HEARD_MS;
 }
 
+/** A name can be added from every finished line while the call goes on: it is for the lines that come, so the age of this one does not
+ *  matter, and neither does what stands under it. */
+export const canAddName = ({ record, gone }: StoredLine, call: CallState | undefined): boolean =>
+  !gone && record.state !== "moving" && (call?.state === "live" || call?.state === "paused");
+
+/** A word with letters and without a digit. What is no name after all, the server says. */
+export const isName = (text: string) => /\p{L}/u.test(text) && !/\p{N}/u.test(text);
+
 const WORD = /\S+/gu;
 const EDGE = /^[^\p{L}\p{M}\p{N}%$€£]+|[^\p{L}\p{M}\p{N}%$€£]+$/gu;
 
