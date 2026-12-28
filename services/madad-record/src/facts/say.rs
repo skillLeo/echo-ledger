@@ -166,11 +166,17 @@ impl Speech {
 
 // ---------------------------------------------------------------- "15% or 50%?"
 
-/// The two readings to choose from: the first one, and of the others the one that most ears heard.
+/// The two readings to choose from: the first one, and of the others the one that most ears heard. Two whole dates go before a day without its month:
+/// "15 or 16 January?", when somebody else has only heard "the 15th".
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
-    let (first, others) = readings.split_first()?;
+    let whole: Vec<&Reading> = readings.iter().filter(|reading| value::has_month(reading)).collect();
+    first_and_most(kind, &whole).or_else(|| first_and_most(kind, &readings.iter().collect::<Vec<_>>()))
+}
+
+fn first_and_most<'a>(kind: &str, readings: &[&'a Reading]) -> Option<Pair<'a>> {
+    let (&first, others) = readings.split_first()?;
     let mut best: Option<&Reading> = None;
-    for other in others.iter().filter(|r| !value::same_reading(kind, first, r)) {
+    for other in others.iter().copied().filter(|r| !value::same_reading(kind, first, r)) {
         if best.is_none_or(|b| other.ears > b.ears) {
             best = Some(other);
         }

@@ -265,21 +265,21 @@ async fn a_judge_does_not_choose_between_the_month_of_one_ear_and_that_of_a_stan
 async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
     let (mut wrong, mut with_both) = (Vec::new(), 0);
     for (lang, judge, [own, bare, other], days) in [
-        ("en", "21", ["The offer stands until 21 August.", "The offer stands until 22.", "The offer stands until 22 August."], ["21", "22"]),
-        ("en", "14th", ["We leave on the 14th of August.", "We leave on the 15th.", "We leave on the 15th of August."], ["14", "15"]),
-        ("ar", "21", ["العرض لين 21 أغسطس ثابت.", "العرض لين 22 ثابت.", "العرض لين 22 أغسطس ثابت."], ["21", "22"]),
-        ("ur", "21", ["21 اگست تک دے دیں۔", "22 تک دے دیں۔", "22 اگست تک دے دیں۔"], ["21", "22"]),
+        ("en", "21", ["The offer stands until 21 August.", "The offer stands until 22.", "The offer stands until 22 August."], [21, 22]),
+        ("en", "14th", ["We leave on the 14th of August.", "We leave on the 15th.", "We leave on the 15th of August."], [14, 15]),
+        ("ar", "21", ["العرض لين 21 أغسطس ثابت.", "العرض لين 22 ثابت.", "العرض لين 22 أغسطس ثابت."], [21, 22]),
+        ("ur", "21", ["21 اگست تک دے دیں۔", "22 تک دے دیں۔", "22 اگست تک دے دیں۔"], [21, 22]),
     ] {
         for (one, two) in [(own, bare), (bare, own)] {
             for ear2_ms in EAR2_MS {
                 for (once_more, who) in [two, FAILS].into_iter().flat_map(|once_more| OTHERS.map(|who| (once_more, who))) {
                     let end = play_all(lang, one, [two, once_more], Some(other), &[who], ear2_ms, Some(judge)).await;
-                    let is_asked = |day: &str| {
-                        let is_it = |value: &Value| value["month"] == 8 && value["day"].to_string() == day;
+                    let is_asked = |day: u64| {
+                        let is_it = |value: &Value| value["month"] == 8 && value["day"] == day;
                         end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(is_it))
                     };
                     let [first, second] = days;
-                    let names_both = end.questions.iter().any(|text| text.contains(first) && text.contains(second));
+                    let names_both = end.questions.iter().any(|text| [first, second].iter().all(|day| text.contains(&day.to_string())));
                     with_both += usize::from(is_asked(second));
                     if !end.clear_months().is_empty() || !is_asked(first) || (is_asked(second) && !names_both) {
                         wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {who} {other}: {} {:?}", end.told(), end.questions));

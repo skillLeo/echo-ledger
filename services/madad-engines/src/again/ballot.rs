@@ -6,7 +6,8 @@
 //!
 //! "The 14th" and "14 August" are two as long as only one engine has heard the month. Who leaves the month out has heard the day and says nothing
 //! about the month, so any number of them is one voice for the day alone, and it never wins. Once two engines wrote the month, "the 14th" is a vote
-//! for it. The same goes for an engine that listens once more and leaves out the month or the year that it wrote before: that takes nothing back.
+//! for it, and still the date is sure only when two of them wrote the whole of it ([`Ballot::is_open`]). An engine that listens once more and leaves
+//! out the month or the year that it wrote before takes nothing back.
 
 use madad_core::compare::{is_month_in_one, month_of};
 use madad_core::key_facts::Fact;
@@ -197,32 +198,26 @@ impl<'a> Ballot<'a> {
         with_month.or(Some(fact))
     }
 
-    /// Whether the month or the year of this date is still a question. A month is one until two engines wrote it, and the judge is none of them: who
-    /// chooses between two readings has not heard a third one. A year is one when a single engine wrote it and somebody has the day without it.
-    /// `ears`: what the two ears have at the place, also when one of them has listened again since; an engine can stand in for the second one. A year
-    /// that only a later engine wrote is not on the screen.
+    /// Whether this date is still a question. Once somebody wrote a month at the place, a day is sure only when two engines wrote the whole of it, the
+    /// same day with the same month. Who stands in for the second ear is one engine like any other, and the judge is none: who chooses between two
+    /// readings has not heard a third one. "Until 9" is a number for the reader, and here it is a day without its month.
+    ///
+    /// A year is a question when a single engine wrote it and somebody has the day without it. `ears`: what the two ears have at the place, also when
+    /// one of them has listened again since. A year that only a later engine wrote is not on the screen.
     pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
-        let Some(date) = self.fact(group) else { return false };
-        // "Until 9" is a number for the reader, and one ear wrote "until 9 August".
-        if date.kind == "number" && date.unit.is_none() {
-            return ears.iter().any(|ear| month_of(ear).is_some() && ear.value.py_str().split('-').next() == Some(&date.value.py_str()));
-        }
-        if date.kind != "date" {
+        let Some(day) = self.fact(group) else { return false };
+        let is_number = day.kind == "number" && day.unit.is_none() && day.value.is_int() && day.value.num().is_some_and(|day| (1.0..=31.0).contains(&day));
+        if day.kind != "date" && !is_number {
             return false;
         }
+        let has_month = |fact: &Fact| month_of(fact).is_some();
+        let is_whole = has_month(&day) && self.wrote_date(&day) > 1;
         let votes = self.votes.iter().filter_map(|(_, vote)| vote.as_ref());
-        let dates: Vec<&Fact> = ears.iter().copied().chain(votes).filter(|fact| fact.kind == "date").collect();
-        let is_month_open = match month_of(&date) {
-            None => dates.iter().any(|fact| month_of(fact).is_some()),
-            // At most one ear has a month here, whatever the other one wrote: "the 1st", "until 1", an hour, nothing. Then two engines have to write
-            // this whole date.
-            Some(_) if ears.iter().filter(|ear| month_of(ear).is_some()).count() < 2 => self.wrote_date(&date) < 2,
-            Some(month) => self.wrote_month(&month) < 2,
-        };
+        let wrote_a_month = ears.iter().copied().chain(votes).any(has_month);
         let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
         let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
-        let is_year_open = group.facts.iter().any(|fact| fact.unit.is_none()) && ears.iter().any(is_one_year);
-        is_month_open || is_year_open
+        let is_year_open = day.kind == "date" && group.facts.iter().any(|fact| fact.unit.is_none()) && ears.iter().any(is_one_year);
+        (wrote_a_month && !is_whole) || is_year_open
     }
 }
 
