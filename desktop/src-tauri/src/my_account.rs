@@ -155,6 +155,9 @@ pub struct AccountReply {
     /// What a `403 turned_off` or `feature_not_in_plan` names, for the app itself.
     #[serde(skip)]
     pub feature: Option<String>,
+    /// Why, beside a `403 turned_off` that is not for everybody (`language`), for the app itself.
+    #[serde(skip)]
+    pub reason: Option<String>,
     /// Two-step sign-in's QR code, drawn from `otpauth_uri`: each row of dark (`1`) and light (`0`) modules.
     pub qr: Option<Vec<String>>,
 }
@@ -188,6 +191,7 @@ impl AccountReply {
             retry_after,
             until: body.get("until").and_then(serde_json::Value::as_str).map(str::to_string),
             feature: body.get("feature").and_then(serde_json::Value::as_str).map(str::to_string),
+            reason: body.get("reason").and_then(serde_json::Value::as_str).map(str::to_string),
             qr: None,
         }
     }

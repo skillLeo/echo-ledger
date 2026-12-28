@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.12.0
+# Madad contract · one line, one record · version 1.14.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.12.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.14.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -516,6 +516,8 @@ the other times and says in a note when a call misses them, all but the first ro
   message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
 - `checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may. Captions go on. It ends when `checks` is `on`
   again. Without it the pause is for a moment, and a window promises nothing else. A window says `used_up` once and calmly, without red and without an offer.
+  `language` means that the server has no translation and no checks for the language of this call yet: it is said in the same way and ends in the same way,
+  mostly because the call goes on in another language. A reader that does not know a reason takes the pause as one without it.
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
@@ -644,6 +646,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.14.0 | 2026-12-28 | `language` in `checks_why`: a call in a language that is not open for customers has no translation and no checks, and a window said that they are off right now |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |

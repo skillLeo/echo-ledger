@@ -875,6 +875,64 @@ async fn a_server_that_gives_no_ticket_leaves_the_call_as_it_was() {
     }
 }
 
+/// The language of the call is not open for this person: nothing leaves the computer, the window says why, and nobody asks again
+/// and again. In an open language the call has its checks, and in the next closed one it loses them at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_has_checks_only_in_an_open_language_and_the_window_says_why_not() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    let stage = Stage::new(&app, quick());
+    let speaks = |elapsed_ms: u64, lang: &str| stage.records(elapsed_ms, |recorded| recorded.speaks = Some(lang.into()));
+    let says = || (stage.window.state()["checks"].clone(), stage.window.state().get("checks_why").cloned());
+    let not_open = (json!("paused"), Some(json!("language")));
+    speaks(0, "ur");
+    app.records(0, 2_000).await;
+    until("the reason", || says() == not_open).await;
+    a_moment().await;
+    assert_eq!((lock(&app.asked).len(), relay.connections(), relay.refused.load(Ordering::SeqCst)), (1, 0, 0), "nothing leaves this computer");
+    assert_eq!(stage.window.state()["captions"], "on");
+
+    // Our user picks an open one.
+    *lock(&app.server) = gives.clone();
+    speaks(2_000, "en");
+    until("the checks", || says() == (json!("on"), None) && relay.line().takes).await;
+    assert_eq!((lock(&app.asked).len(), relay.connections()), (2, 1));
+
+    // The call goes on in a closed one: the connection ends, though its ticket is good for a quarter of an hour.
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    speaks(4_000, "ur");
+    until("the reason again", || says() == not_open).await;
+    until("the end of the connection", || !relay.line().takes).await;
+    let (before, sound) = (relay.connections(), relay.line().sound_to(Side::Them));
+    app.records(4_000, 6_000).await;
+    a_moment().await;
+    assert_eq!((relay.connections(), relay.line().sound_to(Side::Them), lock(&app.asked).len()), (before, sound, 3));
+
+    // Another name of theirs is no other language.
+    stage.records(6_000, |recorded| (recorded.speaks, recorded.with) = (Some("ur".into()), Some("James".into())));
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 3);
+
+    *lock(&app.server) = gives;
+    speaks(8_000, "en");
+    until("the checks once more", || says() == (json!("on"), None) && relay.line().takes).await;
+}
+
+/// The owner opens the language while the call runs: nobody has to press anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_is_opened_meanwhile_brings_the_checks() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(200), ..quick() });
+    stage.records(0, |_| {});
+    until("a second question", || lock(&app.asked).len() >= 2).await;
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_ticket_is_asked_for_before_the_server_knows_the_call() {
     let relay = Relay::start().await;

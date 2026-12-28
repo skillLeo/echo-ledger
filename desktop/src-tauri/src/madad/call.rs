@@ -270,7 +270,7 @@ impl Calls {
             let _within = self.runtime.enter();
             // What it tells is of the connection alone, and the record hears that from the way.
             let on_event = Arc::new(move |_| drop(held.clone()));
-            sender::spawn(self.tickets(recording.clone(), picked.clone()), way.clone(), self.policy.clone(), on_event)
+            sender::spawn(self.tickets(recording.clone(), picked.clone(), way.clone()), way.clone(), self.policy.clone(), on_event)
         };
         let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
@@ -284,16 +284,18 @@ impl Calls {
         Box::new(Line { calls: self.clone(), run, sides: None })
     }
 
-    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>) -> Tickets {
+    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>, way: Arc<Way>) -> Tickets {
         let here = self.here.clone();
         Arc::new(move || {
             let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
             let person = lock(&picked).ask();
-            let (answer, picked) = (here.ticket(session, person.clone()), picked.clone());
+            let (answer, picked, way) = (here.ticket(session, person.clone()), picked.clone(), way.clone());
             Box::pin(async move {
                 let answer = answer.await;
-                if answer.is_ok() {
-                    lock(&picked).told(&person);
+                match answer {
+                    Ok(_) => lock(&picked).told(&person),
+                    Err(NoTicket::NotOpen) => way.not_open(),
+                    Err(_) => {}
                 }
                 answer
             })
@@ -369,6 +371,10 @@ impl Link for Line {
         if let Some(sides) = Way::sides(out) {
             if self.sides.as_ref().is_some_and(|before| *before != sides) {
                 self.calls.speaks_anew(&self.run);
+            }
+            // Whether the call has checks is decided by its languages, so the server hears of the new ones at once.
+            if self.sides.as_ref().is_some_and(|before| (&before.me.lang, &before.them.lang) != (&sides.me.lang, &sides.them.lang)) {
+                self.run.sender.wants_another();
             }
             self.sides = Some(sides);
             if self.run.way.is_over() {

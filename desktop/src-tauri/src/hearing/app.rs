@@ -44,6 +44,9 @@ impl Here for App {
         let pins = crate::assist::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
         let api = state.api();
         let choice = self.1.clone();
+        // As they are now: with the ticket after a change of language the server hears of it.
+        let pair = self.recording().and_then(|recording| self.pair(&recording));
+        choice.lock().unwrap_or_else(PoisonError::into_inner).speak(pair.as_ref());
         Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, &choice, pins).await })
     }
 
@@ -141,9 +144,13 @@ const INTO: [&str; 3] = ["ar", "ur", "en"];
 fn translated(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Languages> {
     let into = |language: &str| INTO.contains(&language).then(|| language.to_string());
     let side = |language: Option<&str>, into: String| EarSide { language: language.map(str::to_string), chosen: is_picked && language.is_some(), into };
-    // Our user may speak his own language and have it translated, so the language of the call says nothing about him.
-    let ours = speaks.filter(|speaks| *speaks == reads);
-    Some(Languages { me: side(ours, into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
+    Some(Languages { me: side(ours(reads, speaks), into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
+}
+
+/// What our user speaks, when that is known (pure): he may speak his own language and have it translated, so the language of
+/// the call says nothing about him unless it is the one he reads.
+fn ours<'a>(reads: &str, speaks: Option<&'a str>) -> Option<&'a str> {
+    speaks.filter(|speaks| *speaks == reads)
 }
 
 /// The same for a call that is read only: its record has both sides exactly so (`madad::read_now`), and nobody picks a
@@ -165,6 +172,8 @@ pub struct Choice {
     lost: Vec<Option<String>>,
     /// The pick that the server has to hear of.
     pick: Option<Pick>,
+    /// `langs`: what each side speaks, `null` when nobody has said it. The server gives a ticket only for languages that are open.
+    langs: Option<Value>,
 }
 
 struct Pick {
@@ -182,10 +191,23 @@ struct Chosen {
 }
 
 impl Choice {
+    /// The two languages of the call as they are now.
+    pub fn speak(&mut self, pair: Option<&Pair>) {
+        self.langs = pair.map(|pair| json!({"me": ours(&pair.reads, pair.speaks.as_deref()), "them": pair.speaks}));
+    }
+
+    /// `body` with the languages, when they are known at all.
+    fn with_langs(&self, mut body: Value) -> Value {
+        if let Some(langs) = &self.langs {
+            body["langs"] = langs.clone();
+        }
+        body
+    }
+
     /// What the server is asked with for this person.
     fn asks(&mut self, session: &str, person: &Person, now: Reading) -> Value {
         if self.session != session {
-            *self = Self { session: session.into(), number: Some(0), ..Self::default() };
+            *self = Self { session: session.into(), number: Some(0), langs: self.langs.take(), ..Self::default() };
         }
         let Some(file) = file_of(person) else { return json!({}) };
         match &mut self.pick {
@@ -250,14 +272,18 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
     let mut person = person.clone();
     let mut body = choice().asks(session, &person, SystemClock.read());
     loop {
-        let answer = api.account_request("POST", &path, &body).await;
+        let asks = choice().with_langs(body);
+        let asked_at = Instant::now();
+        let answer = api.account_request("POST", &path, &asks).await;
         if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
             person = Person::Nobody;
             body = choice().nobody(SystemClock.read());
             continue;
         }
-        if answer.as_ref().is_ok_and(is_turned_off) {
-            ears().turned_off(Instant::now());
+        match &answer {
+            Ok(reply) if is_not_open(reply) => ears().not_open(asked_at),
+            Ok(reply) if is_turned_off(reply) => ears().turned_off(Instant::now()),
+            _ => {}
         }
         let now = answer.as_ref().ok().and_then(|reply| Chosen::deserialize(&reply.data).ok());
         let given = read(answer, pins.clone());
@@ -272,10 +298,15 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
     }
 }
 
-/// Whether Madad in calls is switched off for everybody (pure). A part that is off for this person or not in the plan ends
-/// no stream that runs.
+/// Whether Madad in calls is switched off (pure): for everybody, or for the language of this call. A part that is off for this
+/// person or not in the plan ends no stream that runs.
 fn is_turned_off(reply: &AccountReply) -> bool {
     (reply.status, reply.code.as_deref(), reply.feature.as_deref()) == (403, Some("turned_off"), Some("madad"))
+}
+
+/// Whether it is the language of this call that has no Madad yet (pure).
+fn is_not_open(reply: &AccountReply) -> bool {
+    is_turned_off(reply) && reply.reason.as_deref() == Some("language")
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a
@@ -292,6 +323,7 @@ fn read(answer: AppResult<AccountReply>, pins: Vec<String>) -> Result<RelayGrant
             let Ticket { url, token, expires_at } = serde_json::from_value(reply.data).map_err(|_| NoTicket::Later)?;
             Ok(RelayGrant { url, token, expires_at, pins })
         }
+        Ok(reply) if is_not_open(&reply) => Err(NoTicket::NotOpen),
         Ok(reply) if matches!(reply.status, 402 | 403 | 404 | 409 | 422) => Err(NoTicket::Never),
         // Signed out in the middle of the call.
         Err(AppError::NotPaired) => Err(NoTicket::Never),

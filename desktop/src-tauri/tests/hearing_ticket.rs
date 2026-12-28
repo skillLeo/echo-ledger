@@ -10,6 +10,7 @@ use common::{MockServer, Recorded, Reply, Router};
 use desktop_lib::hearing::app::{Choice, ticket};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::Person;
+use desktop_lib::madad::languages::Pair;
 use desktop_lib::net::api::ApiClient;
 use serde_json::{Value, json};
 
@@ -40,6 +41,34 @@ async fn the_ticket_names_the_picked_person_and_nobody_picked_is_the_body_it_alw
         (Person::Is("01JF3QPERSON".into()), json!({"file_id": "01JF3QPERSON"})),
     ] {
         assert_eq!(ask(person, |_| given()).await, (vec![body], Ok("t1".into())));
+    }
+}
+
+/// What each side speaks stands in every question, `null` for the one nobody has said, and a no for them is not one for good.
+#[tokio::test]
+async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_open() {
+    common::init_tls();
+    let server = MockServer::start(Router::new().route("POST", PATH, |request: &Recorded, _| {
+        let is_open = request.json()["langs"] == json!({"me": "en", "them": "en"});
+        let refusal = json!({"code": "turned_off", "feature": "madad", "reason": "language", "message": "Not ready."});
+        if is_open { given() } else { Reply::json(403, refusal) }.into()
+    }));
+    let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
+    let choice = Mutex::<Choice>::default();
+    let pair = |reads: &str, speaks: Option<&str>| Pair { reads: reads.into(), speaks: speaks.map(str::to_string) };
+    let rows = [
+        (pair("en", Some("en")), json!({"me": "en", "them": "en"}), true),
+        // Our user reads Urdu in an English call: nobody knows what they speak themselves.
+        (pair("ur", Some("en")), json!({"me": null, "them": "en"}), false),
+        (pair("ur", Some("ur")), json!({"me": "ur", "them": "ur"}), false),
+        (pair("ur", None), json!({"me": null, "them": null}), false),
+        (pair("en", Some("en")), json!({"me": "en", "them": "en"}), true),
+    ];
+    for (pair, langs, is_open) in rows {
+        choice.lock().unwrap().speak(Some(&pair));
+        let answer = ticket(&api, "s-1", &Person::AsBefore, &choice, vec![]).await.map(|grant| grant.token);
+        assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(NoTicket::NotOpen) }, "{pair:?}");
+        assert_eq!(server.requests_to("POST", PATH).last().unwrap().json(), json!({"langs": langs}), "{pair:?}");
     }
 }
 

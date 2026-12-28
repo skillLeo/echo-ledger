@@ -3024,6 +3024,18 @@
       "ur": "اس کال کی تنبیہات ختم ہو گئی ہیں۔",
       "note": "New text, not in the design: this call has had as many checks as it may. No offer beside it"
     },
+    "strip.language": {
+      "en": "Translation and checks aren't ready for this language yet.",
+      "ar": "الترجمة والتنبيهات غير جاهزة لهذه اللغة بعد.",
+      "ur": "ترجمہ اور تنبیہات ابھی اس زبان کے لیے تیار نہیں ہیں۔",
+      "note": "New text, not in the design: the language of this call is not open for customers yet. No offer beside it"
+    },
+    "strip.restGoesOn": {
+      "en": "Everything else goes on.",
+      "ar": "كل شيء آخر مستمر.",
+      "ur": "باقی سب کچھ جاری ہے۔",
+      "note": "New text, not in the design: behind strip.language, while the call runs"
+    },
     "strip.captionsGoOn": {
       "en": "The captions go on.",
       "ar": "الترجمة مستمرة.",

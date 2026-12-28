@@ -61,6 +61,7 @@ impl Rig {
             Says::Is(There::Away) => json!("away"),
             Says::Is(There::New) => json!("new"),
             Says::Is(There::UsedUp) => json!("used_up"),
+            Says::Is(There::Language) => json!("language"),
             Says::Result(text) => serde_json::from_str(&text).unwrap(),
             Says::Whole => json!("whole"),
         });
@@ -917,6 +918,28 @@ fn checks_that_are_used_up_say_so_until_a_ticket_brings_more() {
     // The ticket ended it: what stops for a moment after it is only that.
     call.checks_are("paused", "too_much_sound");
     assert_eq!(call.checks(), PAUSED);
+}
+
+#[test]
+fn a_language_that_is_not_open_is_said_until_the_relay_takes_the_call_again() {
+    const NOT_OPEN: (Option<&str>, Option<&str>) = (Some("paused"), Some("language"));
+    let mut call = Joined::new();
+    let before = call.states.len();
+    call.hand_on(Says::Is(There::Language));
+    assert_eq!((call.checks(), call.states.len()), (NOT_OPEN, before + 1));
+    // The connection ends after it, and the server says it again: it is said once, and the captions go on.
+    let lost = call.way.lost();
+    call.hand_on(lost);
+    call.hand_on(Says::Is(There::Language));
+    assert_eq!((call.checks(), call.states.len()), (NOT_OPEN, before + 1));
+    assert_eq!(call.states.last().unwrap()["captions"], "on");
+    // The call is in an open language now.
+    call.ready(READY);
+    assert_eq!(call.checks(), (Some("on"), None));
+    // The newest reason counts.
+    call.checks_are("paused", "no_money");
+    call.hand_on(Says::Is(There::Language));
+    assert_eq!(call.checks(), NOT_OPEN);
 }
 
 #[test]

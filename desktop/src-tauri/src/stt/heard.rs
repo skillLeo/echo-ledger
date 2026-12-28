@@ -84,6 +84,8 @@ struct State {
     languages: Option<Languages>,
     /// The translated streams are not asked for before this.
     ask_after: Option<Instant>,
+    /// When [`Ears::translate`] last said what the call speaks.
+    since: Option<Instant>,
     reader: Option<UnboundedSender<Told>>,
     /// A timer sends the translations that are due.
     watched: bool,
@@ -142,7 +144,7 @@ impl Ears {
     /// open stay as they are; the next ones are asked for with it.
     pub fn translate(&self, languages: Option<Languages>) {
         let mut state = self.lock();
-        (state.languages, state.ask_after) = (languages, None);
+        (state.languages, state.ask_after, state.since) = (languages, None, Some(Instant::now()));
     }
 
     /// Madad in calls was switched off for everybody, as a call hears it with its next ticket (docs/MADAD_API.md, MM-14d).
@@ -151,6 +153,16 @@ impl Ears {
     pub fn turned_off(&self, now: Instant) {
         self.lock().ask_after = Some(now + ASK_AGAIN);
         self.turned_off.send_replace(Some(now));
+    }
+
+    /// The server has no translation for the language of the call yet, as it answered to a question of `asked_at`: the same as
+    /// [`Self::turned_off`] for the streams that were asked for until then. When the call has got other languages since, the
+    /// answer is not about them.
+    pub fn not_open(&self, asked_at: Instant) {
+        if self.lock().since.is_some_and(|since| since > asked_at) {
+            return;
+        }
+        self.turned_off(asked_at);
     }
 
     /// One step of the ears at `now`. What they tell goes to the reader under the same lock, so in the order decided.
@@ -338,5 +350,36 @@ impl Ear {
     pub fn ended(&self, lost: bool) {
         let hears = self.hears();
         self.of.ears.step(Instant::now(), |ears, _| hears.ended(ears, lost));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The server's no is about the languages it was asked for. One that comes late, when our user has already picked an open
+    /// one, ends no stream of that and keeps nobody from asking for the next.
+    #[tokio::test]
+    async fn a_late_no_for_the_language_before_ends_nothing_of_the_one_after_it() {
+        let ears = Arc::<Ears>::default();
+        let of = ears.start("r-1", false);
+        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into() };
+        let speaks = |language: &str| ears.translate(Some(Languages { me: side(language), them: side(language) }));
+        let is_asked = || of.translated(&[Channel::System], Instant::now()).is_some();
+
+        speaks("ur");
+        let asked = Instant::now();
+        let streams = of.until_turned_off(asked);
+        ears.not_open(asked);
+        tokio::time::timeout(Duration::from_secs(5), streams).await.expect("the streams in a closed language end");
+        assert!(!is_asked());
+
+        let late = Instant::now();
+        std::thread::sleep(Duration::from_millis(5));
+        speaks("en");
+        let streams = of.until_turned_off(Instant::now());
+        ears.not_open(late);
+        assert!(is_asked());
+        assert!(tokio::time::timeout(Duration::from_millis(100), streams).await.is_err(), "the streams in the open one go on");
     }
 }

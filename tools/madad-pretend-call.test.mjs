@@ -1212,12 +1212,19 @@ describe('what one half of a sentence in the text says', () => {
     for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
   });
 
+  test('when the language of a call is not open yet, its state says so until the checks are on', () => {
+    says('`language` means that the server has no translation and no checks for the language of this call yet');
+    const { data } = sample('call.state-language-not-open');
+    assert.deepEqual([data.checks, data.checks_why, data.captions], ['paused', 'language', 'on']);
+    for (const checks of ['on', 'off']) assert.deepEqual(good('call.state', { ...data, checks }), ['checks_why is not allowed here'], checks);
+  });
+
   test('when the checks of a call are used up, its state says so until they are on again', () => {
     says('`checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may.', 'It ends when `checks` is `on` again.',
       'A window says `used_up` once and calmly, without red and without an offer.');
     const { data } = sample('call.state-checks-used-up');
     assert.deepEqual([data.checks, data.checks_why, data.captions, data.sentences], ['paused', 'used_up', 'on', undefined]);
-    assert.deepEqual(good('call.state', { ...data, checks_why: 'later' }), ['checks_why is not one of used_up']);
+    assert.deepEqual(good('call.state', { ...data, checks_why: 'later' }), ['checks_why is not one of used_up, language']);
     for (const checks of ['on', 'off']) assert.deepEqual(good('call.state', { ...data, checks }), ['checks_why is not allowed here'], checks);
     const both = { ...data, sentences: 'off', sentences_why: 'used_up' };
     assert.deepEqual(good('call.state', both), [], 'both may be used up');

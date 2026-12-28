@@ -51,6 +51,9 @@ export const isOver = (state: CallState | undefined) => state?.state === "after"
 /** This call has had as many checks as it may, and it still runs. */
 export const checksUsedUp = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "used_up" && !isOver(state);
 
+/** There is no translation and there are no checks for the language of this call yet, and it still runs. */
+export const notReady = (state: CallState | undefined) => state?.checks === "paused" && state.checks_why === "language" && !isOver(state);
+
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
 
@@ -59,6 +62,7 @@ export function whyNoAsk(state: CallState | undefined): WordKey {
   if (!state || isOver(state)) return "L.needCall";
   if (state.state === "paused") return "window.pausedStrip";
   if (checksUsedUp(state)) return "strip.checksUsedUp";
+  if (notReady(state)) return "strip.language";
   if (usedUp(state)) return "strip.usedUp";
   if (state.checks !== "on") return "strip.noChecks";
   return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
@@ -70,7 +74,10 @@ export const usedUpWords = (state: CallState, lang: WindowLang) =>
 
 /** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
 const noChecksWords = (state: CallState, lang: WindowLang) =>
-  checksUsedUp(state)
+  notReady(state)
+    // Not "the captions go on": in Arabic and Urdu that is the word for the translation, and there is none.
+    ? [word("strip.language", lang), ...(state.state === "live" ? [word("strip.restGoesOn", lang)] : [])].join(" ")
+    : checksUsedUp(state)
     ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
     : word("strip.noChecks", lang);
 
