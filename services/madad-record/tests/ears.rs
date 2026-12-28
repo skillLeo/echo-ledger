@@ -677,6 +677,32 @@ fn sounded(line: &str, sound: Option<&str>) -> Call {
     call
 }
 
+/// Nobody could hear the line a second time, so its price is not checked. When the relay knows that it may be another one all the same, our user gets the red
+/// line and then the question, as for a clear price: in the same time, one time, and only for a doubt. Nothing else opens it.
+#[test]
+fn a_price_that_nobody_checked_is_a_question_when_it_may_be_another_one() {
+    for (at, state, is_opened) in [(2_600, "checking", true), (7_000, "checking", true), (9_000, "checking", false), (2_600, "clear", false), (2_600, "ask", false), (2_600, "held", false)] {
+        let mut call = sounded("We can pay 470,000 riyals first", None);
+        call.put(2_500, "not_heard_again", json!({"line_id": "them-1", "why": "busy"}));
+        let fact_id = id(&call, "amount");
+        assert_eq!(seen(&call, "amount").1, "not_checked");
+        let mut news = fact(&call, "amount").clone();
+        let own = news["readings"][0].clone();
+        news["state"] = json!(state);
+        news["readings"] = json!([own, {"value": 74_000, "unit": own["unit"], "text": "74,000 riyals", "ears": 1}]);
+        // Two times, as after a break of the connection.
+        for more in [0, 50] {
+            call.put(at + more, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "ears", "fact": news}));
+        }
+        call.until(30_000);
+        let states: Vec<String> = story(&call, &fact_id).into_iter().map(|(state, _)| state).collect();
+        let wanted: &[&str] = if is_opened { &["held", "not_checked", "checking", "ask"] } else { &["held", "not_checked"] };
+        assert_eq!(states, wanted, "{at}, {state}");
+        assert_eq!(fact(&call, "amount")["readings"].as_array().unwrap().len(), if is_opened { 2 } else { 1 }, "{at}, {state}");
+        assert_eq!(seen(&call, "amount").0, json!(470_000), "{at}, {state}: the value never changes by itself");
+    }
+}
+
 /// The quiet check heard the same.
 fn heard_the_same(call: &mut Call, at: u64, kind: &str) {
     let mut now = fact(call, kind).clone();
