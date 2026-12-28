@@ -1181,6 +1181,8 @@ describe("a build never makes, publishes or changes a public page (28 December 2
       expect(step(4)).toContain(`   ${PUBLIC}\n`);
       for (const file of [...SHORT, "releases/latest/download/$file"]) expect(step(5), file).toContain(file);
       expect(step(6)).toContain('   gh release edit "v$old" --latest\n   gh release edit "v$v" --draft\n');
+      // The jobs bring back only their own three; the other five would stay the old ones, under names that are all there.
+      expect(step(6)).toContain('`gh release upload "v$v" <files> --clobber`');
     });
 
     it("a page is made public in one place only, a beta's as a pre-release and never as the latest", () => {

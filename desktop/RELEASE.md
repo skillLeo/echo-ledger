@@ -122,7 +122,8 @@ pre-release. When GitHub gives no answer they stop too: that is no reason to mak
    gh release edit "v$v" --draft
    ```
    The first line brings the four links back, the second hides the new page. Look at the links again (step 5). The page is
-   hidden now, so the files can be repaired and the jobs can attach again.
+   hidden now, so the files can be repaired and the jobs can attach again. They replace only their own three, and step 3
+   compares names, not contents: put the other five there again as well, `gh release upload "v$v" <files> --clobber`.
 
 ## Releasing the Mac build (since v1.8.1)
 Decided for v1.8.1 (docs/SIGNING.md): CI builds the self-signed `.dmg` and `EchoLedger.app.tar.gz`, the release shell
