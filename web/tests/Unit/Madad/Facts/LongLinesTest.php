@@ -2,12 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\Refusal;
 use App\Services\Madad\Facts\ScopeGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Value;
+
+require_once __DIR__.'/Support/gate_world.php';
 
 /*
 | One worker reads the papers and calls of everybody, so a paper that says one word a thousand times must not keep it busy.
@@ -69,3 +74,38 @@ it('reads a line that goes on with small words up to its end, and still hears th
     'in Arabic' => ['التوصيل مجاني. ', 'يعني. ', 'مو مجاني.', 'التوصيل', 'ar'],
     'in English' => ['The delivery is free. ', 'um. ', "it's not.", 'delivery', 'en'],
 ]);
+
+it('hears a "not" of a very long line behind a gift, and does not take long for it', function (string $gift, string $said, string $name, string $lang) {
+    $long = 'them: '.str_repeat($said, intdiv(7800, mb_strlen($said)));
+    $claim = static fn (string $ref): array => [new Claim($ref, $gift, 'scope', 'offered', topic: 'T1', topicWords: [$name])];
+    $processor = static fn (): float => ($used = getrusage())['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6;
+    $start = $processor();
+    $behind = Gates::run('call', Lines::ofCall(gateSegments(["them: {$gift}", $long], $lang)), $claim('L1'));
+
+    // The first one took 23 seconds when each "not" of a line was read with the whole line again.
+    expect($processor() - $start)->toBeLessThan(10.0)->and($behind->facts)->toBe([]);
+})->with([
+    'in English' => ['the delivery is free', 'that is not included, and the shop, ', 'delivery', 'en'],
+    'in Arabic' => ['التوصيل مجاني', 'مو مجاني. ', 'التوصيل', 'ar'],
+    'in Urdu' => ['ڈلیوری مفت ہے', 'مفت نہیں ہے۔ ', 'ڈلیوری', 'ur'],
+    'hundreds of gifts and a "no", in English' => ['the delivery is free', 'free but no ', 'delivery', 'en'],
+    'hundreds of gifts and a "no", in Arabic' => ['التوصيل مجاني', 'مجاني لا ', 'التوصيل', 'ar'],
+]);
+
+it('looks for a "not" in a long call with many gifts once for each line', function () {
+    $lines = $claims = [];
+    foreach (range(1, 40) as $n) {
+        $lines[] = "them: the chair{$n} is free";
+        $claims[] = new Claim("L{$n}", "the chair{$n} is free", 'scope', 'offered', topic: "T{$n}", topicWords: ["chair{$n}"]);
+    }
+    foreach (range(1, 400) as $n) {
+        $lines[] = 'them: '.($n % 5 === 0 ? "the fitting number {$n} is not free" : "we come on day {$n} with the van");
+    }
+    $lines[] = 'them: the chair7 is not free, sorry';
+    $processor = static fn (): float => ($used = getrusage())['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6;
+    $start = $processor();
+    $passed = Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), $claims);
+
+    // "Sorry" can take back any of them: all are asked.
+    expect($processor() - $start)->toBeLessThan(10.0)->and($passed->facts)->toBe([]);
+});
