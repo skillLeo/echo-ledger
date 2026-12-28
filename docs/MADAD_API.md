@@ -16,6 +16,8 @@ the setting first.
 |---|---|---|---|
 | `<card>.api.php` | `/api/madad/…` | `api.madad.…` | A signed-in app, with today's app locks (sign-in, suspension, app version, platform, 240 calls a minute) |
 | `<card>.web.php` | `/madad/…` | `madad.…` | A signed-in person in the browser, with the console's locks and 600 calls a minute |
+| `<card>.door.php` | `/madad/window` | `madad.door.…` | Whoever has a one-time address: the way into a window of the app ([AG-17](#ag-17)) |
+| `<card>.window.php` | `/madad/window/…` | `madad.window.…` | Whoever came through that door, for the one call they came for, with the locks of the web door in place of its sign-in |
 | `<card>.relay.php` | `/api/internal/madad/…` | `api.internal.madad.…` | The relay, by its signature ([API_ASSIST.md](API_ASSIST.md), "Internal") |
 | `<card>.public.php` | `/m/{token}…` | `public.madad.…` | Whoever has the link, without sign-in ("Pages opened by a link") |
 
@@ -50,7 +52,7 @@ A new public file is a decision: its name goes into `MADAD_PUBLIC_FILES` in `Mad
 
 A card changes only its own files and its own lines, so two cards never meet:
 
-1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`): paths and names without the prefix, as the
+1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`, `.door.php`, `.window.php`): paths and names without the prefix, as the
    door adds it. One method for each address. Every app address names its right: `abilities:library:read` for one that only
    reads. One that is no GET needs a right to write, and answers a viewer of the workspace with 403, because they open
    things there and change nothing: `abilities:sessions:write` with `EnsureCanRecord::class.':ownContent'` for what belongs
@@ -1741,6 +1743,29 @@ fifth of the words are in a language that the table cannot read, a line with the
 code beside its digits. The server reads the finished words whenever the page is opened (`Agreed/Draft/PrivateSubject.php`), so a
 corrected call is judged anew, and while they are written down again no way is marked; the window reads the live lines with the same rules (`desktop/src/madad/now/private.ts`). One of the two is
 enough. A mistake becomes a row in `private_calls.json` first, which both read as their test.
+
+### Check and Send in a window of the app
+
+Behind `md_page`. The call window opens "Check" and "Send" of one call in a window of its own, so nobody has to sign in on the web
+first. When anything of it fails, the browser opens as before.
+
+**`POST /api/madad/calls/{session}/page-address`** (`sessions:write`, 20 a minute). The app makes a random proof, keeps it, and sends
+its SHA-256: `{"proof": "<64 hex digits>"}`. The answer: `{"page": "/madad/window#<secret>", "seconds": 60}`. 404: not their call, no
+file, another workspace, or the flag is off.
+
+1. The window opens that address at the person's own server. What stands behind "#" is sent to no server, so it is in no log.
+2. `GET /madad/window` is an empty page. Its script takes the secret out of the address, and `proof` and `how` from
+   `window.madadWindow`, which the app puts there, and sends them with `POST /madad/window`.
+3. The secret works once, for 60 seconds, and only with the proof. Any try uses it up. Only its hash is kept (`PagePass`). What
+   does not open says never why.
+4. The window gets one cookie, `echoledger_page`: only for `/madad/window`, gone with the window, and after 4 hours in any case. The person is
+   signed in nowhere: not on the web, and not for any other call.
+5. Behind it are Check, Send, the two files and the sound of this one call (`AG-17.window.php`), by the controllers of the web. Each
+   request asks again whether the app that asked is still signed in, in this workspace, with this person in it (`InWindow`).
+
+No link leads out. The window is told to go by two addresses that have no page; the app acts when it is led there:
+`/madad/window/closed` (the person is done) and `/madad/window/over` (signed out, deleted, switched off, too late, or an error: the
+browser opens). `X-Frame-Options: DENY` stays on every page, as the window loads the page itself and never frames it.
 
 ## AG-02
 

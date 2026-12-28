@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Http\Middleware\InWindow;
 use App\Http\Middleware\MadadPublicPage;
 use App\Models\Device;
 use App\Models\Workspace;
@@ -63,7 +64,7 @@ function madadCaseFiles(string $folder): array
     return array_map(static fn (string $file): array => require $file, glob($folder.'/*.php') ?: []);
 }
 
-/** The kind of door an address came through (api, web, relay, public), by its name. */
+/** The kind of door an address came through (api, door, window, web, relay, public), by its name. */
 function madadKind(string $name): ?string
 {
     foreach (MadadServiceProvider::DOORS as $kind => $door) {
@@ -178,7 +179,11 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
             $faults[] = 'its case\'s answer is no success, so it proves nothing';
         }
         $flags = (array) ($case['flag'] ?? []);
-        if ($case['nobodys'] ?? false) {
+        if ($case['anybodys'] ?? false) {
+            if ($kind !== 'door' || $route->methods() !== ['GET', 'HEAD'] || $route->parameterNames() !== []) {
+                $faults[] = 'only the door itself, before anybody comes in, may be anybody\'s';
+            }
+        } elseif ($case['nobodys'] ?? false) {
             if ($kind !== 'relay' || $route->parameterNames() !== []) {
                 $faults[] = 'only an address of the relay that names nothing may be nobody\'s';
             }
@@ -296,11 +301,52 @@ function madadAnswerFaults(TestCase $test, array $cases): array
         $found = match (madadKind($name)) {
             'relay' => madadRelayFaults($test, $api, $case, $people),
             'public' => madadLinkFaults($test, $api, $name, $case, $people['owner']),
+            'door' => madadDoorFaults($test, $api, $case, $people['owner']),
             default => madadPersonFaults($test, $api, madadKind($name) === 'api', $name, $case, $people),
         };
         madadFlag($case['flag'] ?? [], false);
         $faults = [...$faults, ...array_map(static fn (string $fault): string => "{$name}: {$fault}", $found)];
     }
+
+    return $faults;
+}
+
+/**
+ * The way into a window of the app: whoever has nothing gets nothing, what opens it opens it once, and never while the flag is off.
+ *
+ * @param  array<string, mixed>  $case
+ * @return list<string>
+ */
+function madadDoorFaults(TestCase $test, Closure $api, array $case, Device $owner): array
+{
+    $faults = [];
+    $as = static function (array $body) use ($test, $api, $case, &$thing): TestResponse {
+        $api();
+        app('session')->flush();
+
+        return $test->json($case['method'], $thing['uri'], $body);
+    };
+    $check = static function (string $who, TestResponse $answer, int $expected) use (&$faults): void {
+        if ($answer->getStatusCode() !== $expected) {
+            $faults[] = "{$who} gets {$answer->getStatusCode()}, not {$expected}";
+        }
+    };
+    $thing = $case['make']($owner);
+    if ($case['anybodys'] ?? false) {
+        $answer = $as([]);
+        $check('anybody', $answer, $case['answer']);
+
+        return str_contains((string) $answer->getContent(), (string) $owner->user_id.'"') || ($thing['body'] ?? []) !== [] ? [...$faults, 'says something about somebody'] : $faults;
+    }
+    $check('nobody', $as([]), 404);
+    foreach (array_keys($thing['body']) as $one) {
+        $check("whoever has it without its {$one}", $as(array_diff_key($thing['body'], [$one => 0])), 404);
+        $thing = $case['make']($owner);
+    }
+    $faults = [...$faults, ...madadOffFaults('the owner', $case, static fn (): TestResponse => $as($thing['body']))];
+    $thing = $case['make']($owner);
+    $check('the owner', $as($thing['body']), $case['answer']);
+    $check('the owner a second time', $as($thing['body']), 404);
 
     return $faults;
 }
@@ -316,13 +362,19 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
 {
     ['owner' => $owner, 'elsewhere' => $elsewhere, 'mate' => $mate, 'stranger' => $stranger] = $people;
     $home = $owner->workspace_id;
+    $isWindow = madadKind($name) === 'window';
+    $isWindow ? app('session')->flush() : null;
     // Whoever the case before this one signed in is gone: a door of the facts opens for the person of this case.
     Auth::forgetGuards();
     $thing = $case['make']($owner);
     $faults = [];
-    $as = static function (Device $who, ?array $other = null) use ($test, $api, $isApp, $case, $thing): TestResponse {
+    $as = static function (Device $who, ?array $other = null) use ($test, $api, $isApp, $isWindow, $case, $thing): TestResponse {
         $api($isApp ? Fx::token($who) : null);
-        if (! $isApp) {
+        if ($isWindow) {
+            // As if the door had let them in for this very call: what is behind it asks once more whose it is.
+            Fx::token($who);
+            $test->withSession([InWindow::PASS => ['user' => $who->user_id, 'workspace' => $who->workspace_id, 'call' => $thing['call'], 'token' => $who->tokens()->max('id'), 'until' => now()->addHour()->getTimestamp()]]);
+        } elseif (! $isApp) {
             $user = $who->user()->firstOrFail();
             $user->forceFill(['current_workspace_id' => $who->workspace_id])->save();
             $test->actingAs($user->refresh(), 'web');

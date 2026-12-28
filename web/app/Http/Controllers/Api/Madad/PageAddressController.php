@@ -11,7 +11,6 @@ use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Window\PagePass;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -25,10 +24,9 @@ final class PageAddressController extends Controller
         /** @var Device $device */
         $device = $request->user();
         $proof = $request->validate(['proof' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/D']])['proof'];
-        $token = $device->currentAccessToken();
         CheckPage::of($session, $device->user, (int) $device->workspace_id) ?? throw new NotFoundHttpException;
 
-        return response()->json(['page' => OwnWindow::PATH.'#'.PagePass::give($device, $token instanceof PersonalAccessToken ? (int) $token->getKey() : 0, $session, $proof), 'seconds' => PagePass::SECONDS])
+        return response()->json(['page' => OwnWindow::PATH.'#'.PagePass::give($device, (int) $device->currentAccessToken()->getKey(), $session, $proof), 'seconds' => PagePass::SECONDS])
             ->header('Cache-Control', 'no-store, private');
     }
 }

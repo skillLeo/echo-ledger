@@ -3,10 +3,14 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\EnsureMadadOpen;
+use App\Http\Middleware\InWindow;
 use App\Http\Middleware\MadadPublicPage;
+use App\Http\Middleware\OwnWindow;
 use App\Models\CaptureSession;
 use App\Providers\MadadServiceProvider;
 use App\Services\ShareLinks;
+use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -243,6 +247,14 @@ it('has the locks of today\'s addresses at each door', function (string $kind, s
 
     expect(array_values(array_diff(madadDoorLocks($kind), [EnsureMadadOpen::class])))->toEqualCanonicalizing(array_values($locks));
 })->with([['api', 'api.config'], ['web', 'admin.screens.media'], ['relay', 'api.internal.assist.facts']]);
+
+it('has every lock of the web\'s door at a window of the app, with its own in place of the sign-in', function (): void {
+    [$web, $window] = [madadDoorLocks('web'), madadDoorLocks('window')];
+
+    expect(array_values(array_diff($web, $window)))->toEqualCanonicalizing([Authenticate::class.':web', AuthenticateSession::class])
+        ->and(array_values(array_diff($window, $web)))->toEqualCanonicalizing([OwnWindow::class, InWindow::class])
+        ->and(array_values(array_diff($window, madadDoorLocks('door'))))->toContain(InWindow::class);
+});
 
 it('gives every address of every card its locks and its case, and the right answers', function (): void {
     $routes = madadOpen(base_path('routes/madad'));

@@ -68,13 +68,13 @@ final readonly class PagePass
     }
 
     /**
-     * The person, in the workspace of the call; null once the app is signed out or somewhere else, or the person is out. Whoever has
+     * The person, in the workspace of the call; null once the app is signed out (its token is gone then) or somewhere else, or the person is out. Whoever has
      * something to do on the web first (confirm an address, read a notice) does it there.
      */
     public function person(): ?User
     {
         $device = PersonalAccessToken::query()->find($this->token)?->tokenable;
-        if (! $device instanceof Device || $device->signed_out_at !== null || (int) $device->user_id !== $this->user || (int) $device->workspace_id !== $this->workspace) {
+        if (! $device instanceof Device || (int) $device->user_id !== $this->user || (int) $device->workspace_id !== $this->workspace) {
             return null;
         }
         $user = User::query()->find($this->user);

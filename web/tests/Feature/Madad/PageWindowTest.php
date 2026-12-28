@@ -8,6 +8,7 @@ use App\Models\ClientPageDraft;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\PageSwitch;
+use App\Services\Madad\Window\PagePass;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
@@ -139,6 +140,14 @@ it('leaves the person in the workspace they chose on the web', function () {
     $jar = windowOpens($w);
     windowSends($jar, 'GET', windowAt($w['session'], '/check'))->assertOk();
     windowSends($jar, 'POST', windowAt($w['session'], '/change'), ['do' => 'out', 'id' => 'l1'])->assertStatus(303);
+    expect($w['user']->refresh()->current_workspace_id)->toBe($second->id);
+
+    // Whatever else saves the person during a request, it does not save that one with it.
+    $device = windowApp($w);
+    Fx::token($device);
+    $person = PagePass::read(['user' => $w['user']->id, 'workspace' => $w['client']->workspace_id, 'call' => $w['session']->id, 'token' => $device->tokens()->max('id'), 'until' => now()->addHour()->getTimestamp()])->person();
+    expect($person->current_workspace_id)->toBe((int) $w['client']->workspace_id);
+    $person->touch();
     expect($w['user']->refresh()->current_workspace_id)->toBe($second->id);
 });
 
