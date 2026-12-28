@@ -14,11 +14,13 @@ use App\Services\AuditLog;
 use App\Services\Screens\ScreenUsage;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
+use App\Services\Usage\CompanyBalances;
 use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsageBreakdown;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -126,6 +128,26 @@ class ServerUsage extends Page
                     app(SettingsRepository::class)->set(CostAlerts::SETTING, $usd);
                     app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, $usd === null ? 'Budget alert turned off' : 'Budget alert set to $'.number_format($usd, 2).' a month');
                     Notification::make()->title($usd === null ? 'No budget alert' : 'Alert at $'.number_format($usd, 2).' a month')->success()->send();
+                }),
+            Action::make('moneyLeft')->label('Money left')->icon(Heroicon::OutlinedBanknotes)->color('gray')
+                ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
+                ->modalDescription(fn (): string => 'These companies are paid in advance. Write down the balance that you read on the company\'s billing page, also after you added money. What customers use is taken off here, and one email goes out when it gets low. '
+                    .implode(' ', array_map(app(CompanyBalances::class)->sentence(...), array_keys(CompanyBalances::companies()))))
+                ->fillForm(fn (): array => ['company' => null, 'usd' => null, 'at' => now()])
+                ->schema(fn (): array => [
+                    Select::make('company')->label('Company')->options(CompanyBalances::companies())->required(),
+                    TextInput::make('usd')->label('Balance (US$)')->numeric()->minValue(0)->maxValue(1000000)->required(),
+                    DateTimePicker::make('at')->label('When you read it')->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())->maxDate(fn () => now()->addMinute())->required(),
+                    ConfirmItsYou::field(),
+                ])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    $balances = app(CompanyBalances::class);
+                    $company = (string) $data['company'];
+                    $balances->write($company, (float) $data['usd'], Carbon::parse($data['at'])->min(now()));
+                    $balances->check(now: false);
+                    app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Balance of '.CompanyBalances::companies()[$company].' written down: $'.number_format((float) $data['usd'], 2));
+                    Notification::make()->title('Balance saved')->body($balances->sentence($company))->success()->send();
                 }),
             Action::make('prices')->label('Prices')
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))->icon(Heroicon::OutlinedCurrencyDollar)->color('gray')

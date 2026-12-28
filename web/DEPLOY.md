@@ -187,6 +187,9 @@ The scheduler (`routes/console.php`) runs:
 - `echoledger:alarms` every minute (`withoutOverlapping(5)`): sends the alarms' mails that wait, says what is over, and by
   hand lists the open problems with their technical words (docs/runbooks/MONITORING.md). The open problems are in
   `storage/framework/alerts`: `optimize:clear` leaves them, so leave `ERROR_ALERT_CACHE_STORE` out of the `.env`
+- `usage:balances` every hour at :35 (`withoutOverlapping(30)`): one mail when the prepaid money at AssemblyAI or Soniox
+  gets low. It counts from the last balance that was written down, so after the first deploy with it do that one time for
+  each: `usage:balances assemblyai --is=<US$> --at="<when it was read, in the site's time zone>"`, and the same for soniox
 - since W-INC-1124, `echoledger:health --report` every 5 minutes (`withoutOverlapping(5)`): the PHP extensions above
   and a round trip through the recordings cipher. A failure writes one critical line to the log, puts a banner on the
   admin dashboard for super admins (which also checks the web PHP on each visit) until a check passes, and is one

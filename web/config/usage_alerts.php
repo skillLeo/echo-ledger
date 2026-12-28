@@ -15,4 +15,10 @@ return [
     'min_usd' => (float) env('SPEND_ALERT_MIN_USD', 5),
     // The server's US$ a day. Empty: the monthly budget alert (or the monthly US$ limit) divided by the month's days.
     'daily_usd' => env('SPEND_ALERT_DAILY_USD'),
+    // One mail when so many US$ or fewer are left of the prepaid money at a company (App\Services\Usage\CompanyBalances,
+    // `usage:balances`).
+    'balances' => [
+        'assemblyai' => (float) env('BALANCE_WARN_ASSEMBLYAI_USD', 20),
+        'soniox' => (float) env('BALANCE_WARN_SONIOX_USD', 8),
+    ],
 ];
