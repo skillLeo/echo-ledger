@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\Madad\Agreed\AgreedDays;
 use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Pack\CallPack;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Notifications\DatabaseNotification;
@@ -82,6 +83,16 @@ it('says nothing when the switch is off, when its owner leaves, when the task is
     }],
     'project deleted' => [fn () => $this->file->delete()],
 ]);
+
+it('still rings when a program heard that it was done or called off, and nobody has looked at that', function (array $heard) {
+    agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');
+    $fact = packSaid(packCall($this->file, '2027-01-07 10:00'), $this->design, 60_000, 'I showed you the first design.', ['said_by' => 'me', ...$heard]);
+    expect(array_column(CallPack::of($this->file->fresh())['due'] ?? [], 'due'))->toBe(['2027-01-10'])->and(($this->ring)('2027-01-10 09:25'))->toBe(1);
+
+    // The person said Right: then it is over.
+    $fact->update(['verdict' => 'right', 'confirmed_at' => now()]);
+    expect(CallPack::of($this->file->fresh())['due'] ?? [])->toBe([]);
+})->with(['done' => [['outcome' => 'kept']], 'called off' => [['value' => ['kind' => 'scope', 'value' => 'cancelled']]]]);
 
 it('rings once for a day that stands on the summary and on the agreement, and goes on when one page cannot be read', function () {
     agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');

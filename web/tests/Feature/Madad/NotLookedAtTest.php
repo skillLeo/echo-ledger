@@ -341,6 +341,8 @@ it('gives facts to nobody but the parts that are looked at here', function () {
     // A new one? It leaves out what nobody has looked at, or says beside it that it is not checked. Then it gets its line here.
     expect($uses)->toBe([
         'Services/Madad/AfterCall.php', // Says it, and takes the answer.
+        'Services/Madad/Agreed/AgreedDays.php', // Only the days of pages both sides said yes to; a "done" nobody looked at silences none (AgreedDaysTest).
+        'Services/Madad/Agreed/OnlyThisChange.php', // Leaves it out: no page from words nobody looked at (OnlyThisChangeTest).
         'Services/Madad/Checking/CheckPage.php', // Says it beside the words of the older call (CheckPageTest).
         'Services/Madad/Checking/HeardSoFar.php', // Says it: while a page is made, and in the notes to copy (PagesAMonthTest).
         'Services/Madad/Pack/BeforeCall.php', // Says it.
@@ -350,5 +352,6 @@ it('gives facts to nobody but the parts that are looked at here', function () {
         'Services/Madad/Pack/Sentences.php', // Leaves it out (SentencePoint).
         'Services/Madad/People.php', // Says it.
         'Services/Madad/Rules.php', // Leaves it out.
+        'Services/Madad/Shown/PeopleView.php', // The tab Agreed: says "not looked at yet", without the value (AgreedTabTest).
     ]);
 });
