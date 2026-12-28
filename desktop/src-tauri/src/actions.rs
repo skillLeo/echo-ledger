@@ -2606,7 +2606,10 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
     let Some(info) = state.capture.info() else {
         return Err(AppError::msg("No recording is running."));
     };
-    speaks_from(&state, &info.client_ref, crate::settings::language_or_none(language.as_deref()), state.capture.elapsed_ms());
+    let speaks = crate::settings::language_or_none(language.as_deref());
+    speaks_from(&state, &info.client_ref, speaks.clone(), state.capture.elapsed_ms());
+    let reads = crate::madad::languages::reads(&info.client_ref);
+    crate::madad::languages::picked_now(&info.client_ref, &crate::madad::languages::Pair { reads, speaks });
     // Before the stream is asked for: the state of the call may show nothing new.
     crate::madad::language_picked();
     // The stream reopens in the new language once the chip has rested (a few clicks through the languages reopen it

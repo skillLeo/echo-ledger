@@ -115,7 +115,8 @@ impl Around for App {
             let state = self.0.state::<AppState>();
             let is_new = state.call_language(&recording) != pair.speaks;
             let is_picked = by == By::Person && pair.speaks.is_some() && (is_new || is_picked(&state, &recording));
-            let ours = languages::heard_of_us(&recording).filter(|_| !takes_back(by, &pair));
+            // As [`languages::picked_now`] has it once the new ear hears.
+            let ours = languages::heard_of_us(&recording).filter(|_| pair.ours().is_none());
             let languages = translated(&pair.reads, pair.speaks.as_deref(), is_picked).map(|languages| also_heard(languages, ours));
             let changed = state.live.speaks(&recording, pair.speaks, languages).await?;
             Ok(changed.map_or_else(Since::default, |changed| Since { at_ms: changed.at_ms.filter(|_| changed.hears()), waits: Some(Box::new(changed)) }))
@@ -132,13 +133,22 @@ impl Around for App {
         crate::madad::languages_known();
     }
 
+    fn heard_of_us(&self, recording: &str) -> Option<String> {
+        languages::heard_of_us(recording)
+    }
+
+    fn picks_again(&self, recording: &str, pair: &Pair) {
+        if languages::picked_now(recording, pair) {
+            self.translate(Some(recording));
+            crate::madad::languages_known();
+        }
+    }
+
     fn keeps(&self, recording: &str, pair: &Pair, by: By, at_ms: Option<u64>) {
         let state = self.0.state::<AppState>();
         let before = self.pair(recording);
         languages::reads_now(recording, &pair.reads);
-        if takes_back(by, pair) {
-            languages::heard_of_us_now(recording, None);
-        }
+        languages::picked_now(recording, pair);
         // The made-up call has its own news, once a second.
         if made_up_recording().is_some() {
             return crate::smoke::stands::speaks_now(pair.speaks.clone());
@@ -174,29 +184,19 @@ const INTO: [&str; 3] = ["ar", "ur", "en"];
 fn translated(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Languages> {
     let into = |language: &str| INTO.contains(&language).then(|| language.to_string());
     let side = |language: Option<&str>, into: String| EarSide { language: language.map(str::to_string), chosen: is_picked && language.is_some(), into, speaks: None };
-    Some(Languages { me: side(ours(reads, speaks), into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
-}
-
-/// What our user speaks, when that is known (pure): he may speak his own language and have it translated, so the language of
-/// the call says nothing about him unless it is the one he reads.
-fn ours<'a>(reads: &str, speaks: Option<&'a str>) -> Option<&'a str> {
-    speaks.filter(|speaks| *speaks == reads)
+    let pair = Pair { reads: reads.to_string(), speaks: speaks.map(str::to_string) };
+    Some(Languages { me: side(pair.ours(), into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
 }
 
 /// What a ticket says about the two languages (pure): what our user was `heard` to speak, else what is known of him.
 pub fn spoken(pair: &Pair, heard: Option<String>) -> Spoken {
-    Spoken { me: heard.or_else(|| ours(&pair.reads, pair.speaks.as_deref()).map(str::to_string)), them: pair.speaks.clone() }
+    Spoken { me: heard.or_else(|| pair.ours().map(str::to_string)), them: pair.speaks.clone() }
 }
 
 /// `languages` with what our user was `heard` to speak, for the server's switch alone (pure).
 fn also_heard(mut languages: Languages, heard: Option<String>) -> Languages {
     languages.me.speaks = heard;
     languages
-}
-
-/// He picked the language he reads for the call, so he is known to speak it: what was heard before counts no more (pure).
-fn takes_back(by: By, pair: &Pair) -> bool {
-    by == By::Person && ours(&pair.reads, pair.speaks.as_deref()).is_some()
 }
 
 /// The same for a call that is read only: its record has both sides exactly so (`madad::read_now`), and nobody picks a
