@@ -800,6 +800,10 @@ fn a_failed_open_waits_in_the_servers_queue_backs_off_or_says_the_servers_words(
     assert_eq!(open_failure(&server(429, "streaming_busy", Some(20))), OpenFailure::Queued(secs(20)));
     assert_eq!(open_failure(&server(429, "streaming_busy", None)), OpenFailure::Queued(secs(15)));
     assert_eq!(open_failure(&server(429, "engines_full", Some(20))), OpenFailure::Full(secs(20)));
+    // Only then does what was said since the ask wait for the next one.
+    use desktop_lib::stt::shared::waits_with_its_sound;
+    assert!(waits_with_its_sound(&server(429, "engines_full", None)));
+    assert!(!waits_with_its_sound(&server(429, "streaming_busy", None)) && !waits_with_its_sound(&server(502, "provider_error", None)));
     // The server's limit on asking (its throttle): reconnecting, with a back-off of at least its Retry-After.
     assert_eq!(open_failure(&server(429, "rate_limited", Some(20))), OpenFailure::Throttled(secs(20)));
     assert_eq!(open_failure(&server(429, "rate_limited", Some(600))), OpenFailure::Throttled(secs(60)), "never held back past a minute");
