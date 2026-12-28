@@ -67,7 +67,7 @@ struct Call {
 }
 
 fn languages() -> Languages {
-    let side = |into: &str| EarSide { language: None, chosen: false, into: into.into() };
+    let side = |into: &str| EarSide { language: None, chosen: false, into: into.into(), speaks: None };
     Languages { me: side("en"), them: side("ur") }
 }
 

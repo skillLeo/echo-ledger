@@ -1184,7 +1184,7 @@ async fn the_app_forgets_a_line_by_itself() {
 /// "Read only" has no relay, and the call before it may end after it began: that one says "none any more" for its own streams.
 #[test]
 fn a_call_with_languages_of_its_own_keeps_them_whatever_the_call_before_or_after_it_says() {
-    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: false, into: into.into() };
+    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: false, into: into.into(), speaks: None };
     let (ears, now, both) = (Arc::new(Ears::default()), Instant::now(), [Channel::Mic, Channel::System]);
     let recorded = ears.start("rec", false);
     ears.translate(Some(Languages { me: side(None, "ur"), them: side(Some("ur"), "ar") }));
@@ -1210,7 +1210,7 @@ fn a_call_with_languages_of_its_own_keeps_them_whatever_the_call_before_or_after
 
 #[test]
 fn the_translated_streams_are_asked_for_with_each_side_s_languages_and_not_before_the_server_said() {
-    let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };
+    let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into(), speaks: None };
     let (ears, now) = (Arc::new(Ears::default()), Instant::now());
     let both = [Channel::Mic, Channel::System];
     let call = ears.start("rec", false);

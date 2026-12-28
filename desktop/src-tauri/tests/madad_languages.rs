@@ -826,7 +826,7 @@ async fn a_change_that_waits_for_an_old_ear_ends_with_the_call() {
 
 #[test]
 fn the_new_ear_is_asked_for_in_the_new_languages_before_the_call_itself_says_so() {
-    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: language.is_some(), into: into.into() };
+    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: language.is_some(), into: into.into(), speaks: None };
     let ears = Arc::new(Ears::default());
     let call = ears.start(CALL, false);
     ears.translate(Some(Languages { me: side(Some("en"), "en"), them: side(Some("en"), "en") }));

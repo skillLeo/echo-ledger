@@ -221,6 +221,18 @@ fn a_side_nobody_named_is_shown_in_the_language_our_user_reads() {
     assert_ne!(pair("en", None).shown(), pair("en", Some("ar")).shown());
 }
 
+/// What our user was heard to speak belongs to one call. A language he picks takes it back.
+#[test]
+fn what_was_heard_of_us_is_of_one_call_alone() {
+    assert_eq!(heard_of_us("c_of_us"), None);
+    heard_of_us_now("c_of_us", Some("ur"));
+    assert_eq!((heard_of_us("c_of_us").as_deref(), heard_of_us("c_next")), (Some("ur"), None));
+    heard_of_us_now("c_next", None);
+    assert_eq!(heard_of_us("c_of_us").as_deref(), Some("ur"), "another call takes nothing back");
+    heard_of_us_now("c_of_us", None);
+    assert_eq!(heard_of_us("c_of_us"), None);
+}
+
 /// Whoever asks for the languages of a call has to get those of the call. One that still asked for the app's would turn the
 /// translation back with the next word.
 #[test]

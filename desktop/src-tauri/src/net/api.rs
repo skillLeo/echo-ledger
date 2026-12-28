@@ -2849,6 +2849,9 @@ pub struct EarSide {
     pub chosen: bool,
     /// What it is translated into: `ar`, `ur` or `en`.
     pub into: String,
+    /// What this side was heard to speak, when that is not in `language`. Only the server's switch for one language looks at it
+    /// (docs/MADAD_API.md, MX-42); the engine is never asked with it.
+    pub speaks: Option<String>,
 }
 
 /// An answer that stands under `data`.

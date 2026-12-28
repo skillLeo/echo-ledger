@@ -598,7 +598,7 @@ impl Here for App {
     }
 
     fn translate(&self, recording: Option<&str>) {
-        let side = |into: &str| EarSide { language: None, chosen: false, into: into.into() };
+        let side = |into: &str| EarSide { language: None, chosen: false, into: into.into(), speaks: None };
         self.ears.translate(recording.map(|_| Languages { me: side("ar"), them: side("en") }));
     }
 
