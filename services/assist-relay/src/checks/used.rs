@@ -212,11 +212,24 @@ struct Used {
     aside: u64,
     /// The last question found no money for this price, although everything that is set aside would come back.
     short_of: Option<u64>,
+    /// A look with money of its own ([`Row::keeps_cents`]) found none when nearly all of it was spent: it is over for this call. The next
+    /// ticket may bring back a few cents that the server had booked just before the last one, and they do not begin it again. Kept
+    /// is its limit in cents, for only another one does.
+    over_with: Option<u64>,
 }
 
 impl Used {
     fn fits(&self, row: &Row, price: u64) -> bool {
         self.asks < row.most_asks && self.micros.saturating_add(price) <= row.most_cents.saturating_mul(CENT)
+    }
+
+    /// Nearly all of the money of its own is spent: nine tenths.
+    fn has_spent_its_own(&self, row: &Row) -> bool {
+        self.micros.saturating_sub(self.aside).saturating_mul(10) >= row.most_cents.saturating_mul(CENT).saturating_mul(9)
+    }
+
+    fn is_over(&self, row: &Row) -> bool {
+        self.over_with == Some(row.most_cents)
     }
 
     /// The same when every answer had come and cost nothing.
@@ -281,6 +294,7 @@ impl Door {
 
     fn fits_at_last(&self, kind: Kind, row: &Row, price: u64, used: &Used) -> bool {
         used.could_fit(row, price)
+            && !(row.keeps(kind).is_some() && used.is_over(row))
             && match row.keeps(kind) {
                 Some(keeps) => self.money.could_pay_of_its_own(price, used.micros.saturating_sub(used.aside), keeps),
                 None => self.money.could_pay_and_keep(price, kind.leaves()),
@@ -354,6 +368,7 @@ impl Door {
         };
         let Some(held) = used.fits(&row, price).then(hold).flatten() else {
             used.short_of = (!self.fits_at_last(kind, &row, price, used)).then_some(price);
+            used.over_with = (keeps.is_some() && used.short_of.is_some() && used.has_spent_its_own(&row)).then_some(row.most_cents);
             pass.unused();
             return Err(WhyNot::NoMoney);
         };
@@ -818,6 +833,41 @@ mod tests {
         asks.set(serde_json::from_value(row(8)).expect("a row"));
         assert_eq!(door.closed(Kind::FirstLook, MODEL), None);
         open(&door, 2 * CENT).expect("5 of 8 are gone").settle(CENT, None);
+    }
+
+    /// Every ten minutes a new ticket comes. What the server has booked just before it counts as not booked, so for one ticket the look
+    /// has a few cents less, and with the next one it has them again.
+    #[test]
+    fn a_look_that_has_spent_its_own_money_does_not_begin_again_with_a_new_ticket() {
+        let row = |cents: u64| serde_json::from_value(json!({"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 999, "most_cents": cents, "keeps_cents": 1_000}})).expect("a row");
+        let spends = |door: &Door, cents: u64| (0..cents / 5).for_each(|_| open(door, 5 * CENT).expect("it has money").settle(5 * CENT, None));
+        let state = |door: &Door| door.closed(Kind::FirstLook, MODEL);
+        let World { asks, money, door, .. } = world(1_600, 999, 600);
+        asks.set(row(600));
+        spends(&door, 595);
+        money.ticket(Some(1_590), 600);
+        assert_eq!((open(&door, 2 * CENT).err(), state(&door)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)), "595 of 590 are gone");
+        for (cents, at) in [(1_600, 1_200), (1_591, 1_800), (1_600, 2_400)] {
+            money.ticket(Some(cents), at);
+            assert_eq!((state(&door), open(&door, CENT).err()), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)), "it is over, once: {cents}");
+        }
+        assert_eq!(money.used(), 595 * CENT);
+        assert!(money.could_pay(1_000 * CENT), "everything else has all of its own");
+        // Another limit from the server is news.
+        asks.set(row(700));
+        money.ticket(Some(1_700), 3_000);
+        assert_eq!(state(&door), None);
+        open(&door, 2 * CENT).expect("105 more").settle(CENT, None);
+
+        // A ticket with very little, while most of its money is not spent, is no end: with the next one it goes on.
+        let World { asks, money, door, .. } = world(1_600, 999, 600);
+        asks.set(row(600));
+        spends(&door, 100);
+        money.ticket(Some(1_050), 600);
+        assert_eq!((open(&door, 2 * CENT).err(), state(&door)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)));
+        money.ticket(Some(1_600), 1_200);
+        assert_eq!(state(&door), None);
+        open(&door, 2 * CENT).expect("500 are left").settle(CENT, None);
     }
 
     #[test]
