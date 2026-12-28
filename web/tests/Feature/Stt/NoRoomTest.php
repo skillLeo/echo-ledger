@@ -23,6 +23,7 @@ use App\Stt\GroqPacer;
 use App\Stt\LanguageRouter;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
@@ -84,15 +85,18 @@ beforeEach(function () {
             return Http::response([], $host === 'api.soniox.com' ? 204 : 200);
         }
         if ($host === 'api.soniox.com') {
-            if ($path === '/v1/files') {
+            if ($path === '/v1/files' && $request->method() === 'POST') { // the check of lost files only reads the list
                 $this->asked['soniox'][] = now()->toDateTimeString();
+                if (is_string($this->soniox)) {
+                    throw new ConnectionException($this->soniox);
+                }
                 if ($this->soniox !== 200) {
                     return Http::response(['message' => $this->soniox === 429 ? 'Too many requests' : 'This file cannot be read'], $this->soniox);
                 }
             }
 
             return match (true) {
-                $path === '/v1/files' => Http::response(['id' => 'file_1'], 201),
+                $path === '/v1/files' => $request->method() === 'POST' ? Http::response(['id' => 'file_1'], 201) : Http::response(['files' => []]),
                 $request->method() === 'POST' => Http::response(['id' => 'job_s'], 201),
                 str_ends_with($path, '/transcript') => Http::response(['text' => 'Soniox wrote it.', 'tokens' => [['text' => 'Soniox wrote it.', 'start_ms' => 0, 'end_ms' => 900]]]),
                 default => Http::response($this->sonioxJob ?? ['id' => 'job_s', 'status' => 'completed']),
@@ -375,6 +379,46 @@ describe('no other engine is free', function () {
         expect($this->asked['assemblyai'])->toBe(1)->and($this->asked['groq'])->toBe([]);
     })->with('every language');
 
+    it('one that could not be reached for a moment is asked again too', function (string $language) {
+        ($this->groqFull)(72_000);
+        $this->soniox = 'cURL error 7: Failed to connect to api.soniox.com port 443';
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+
+        ($this->work)(1);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($this->asked['soniox'])->toHaveCount(1);
+        $this->soniox = 200;
+        ($this->work)(14);
+
+        expectOneText($transcript, 'soniox');
+        expect($this->asked['soniox'])->toHaveCount(2);
+    })->with(['English' => 'en', 'Arabic' => 'ar']);
+
+    it('one that hung is not asked again: it would hold the worker, and may have taken the sound', function () {
+        ($this->groqFull)(7_200);
+        $this->soniox = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
+        $transcript = noRoomRecording($this, 'en', 'assemblyai');
+
+        ($this->work)(121);
+
+        expectOneText($transcript, 'groq');
+        expect($this->asked['soniox'])->toHaveCount(1);
+    });
+
+    it('none that the list does not name is asked when Groq said it to this very recording', function (?string $language) {
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 0);
+        app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
+        app(CredentialVault::class)->put('gemini', 'api_key', 'gemini_test_key_1234567890');
+        $this->groqFullUntil = now()->addHours(20); // nobody asked Groq before
+        $this->soniox = 429;
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+
+        ($this->work)(15);
+
+        expect($this->elsewhere)->toBe([])
+            ->and($transcript->refresh()->status)->toBe(TranscriptStatus::Failed) // as before: the person can try again
+            ->and($transcript->error)->toContain('(Tried: ');
+    })->with(['English' => ['en'], 'Arabic' => ['ar'], 'Urdu' => ['ur'], 'Auto' => [null]]);
+
     it('for 20 hours: it ends with the text of Groq, and asks the busy one no more than each half hour', function () {
         ($this->groqFull)(72_000);
         $this->soniox = 429;
@@ -421,6 +465,25 @@ describe('a long recording', function () {
         expectOneText($transcript, 'groq');
         expect($this->asked['groq'])->toHaveCount(10)->and(array_unique($this->asked['groq']))->toHaveCount(10)
             ->and($transcript->text)->toContain('part 1.')->toContain('part 10.');
+    });
+
+    it('written slowly at Groq is not given up there for the hours that it waited for room', function () {
+        noRoomPrep(18_000); // thirty pieces, each takes Groq 100 seconds: seven or eight in one run
+        $this->groqSlow = function (int $n): void {
+            Carbon::setTestNow(now()->addSeconds(100));
+            if ($n === 12) {
+                app(GroqPacer::class)->observe(GroqPacer::keyId(NO_ROOM_KEY), new Response(new PsrResponse(429, ['retry-after' => '72000'])));
+            }
+        };
+        $this->soniox = 429;
+        $transcript = noRoomRecording($this, 'en');
+        $transcript->captureSession->update(['duration_ms' => 18_000_000]);
+        $transcript->captureSession->recordings()->update(['duration_ms' => 18_000_000]);
+
+        ($this->work)(1500);
+
+        expectOneText($transcript, 'groq');
+        expect($this->asked['groq'])->toHaveCount(30)->and(array_unique($this->asked['groq']))->toHaveCount(30);
     });
 });
 

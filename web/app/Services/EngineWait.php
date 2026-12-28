@@ -10,6 +10,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
+use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
@@ -222,8 +223,8 @@ final class EngineWait
     }
 
     /**
-     * The first engine that is free for this recording: on its language's own list (never one that the list does not name),
-     * with a key, allowed by the plan and by what is left of the month, and not asked yet (`meta.route.tried`).
+     * The first engine that is free for this recording: on its language's list ([listed]), allowed by what is left of the
+     * month, and not asked yet (`meta.route.tried`).
      *
      * @param  array<string, mixed>  $route
      */
@@ -233,18 +234,28 @@ final class EngineWait
         if ($session === null) {
             return null;
         }
-        $router = app(LanguageRouter::class);
-        $language = $router->languageFor($session, $transcript->language);
-        $list = $router->routes('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES)[LanguageRouter::routeKey($language)] ?? [];
         $asked = [$transcript->provider, ...array_column(self::tried($route), 'engine')];
-        foreach ($router->candidates($language, $session) as $engine) {
-            if (in_array($engine->value, $list, true) && ! in_array($engine->value, $asked, true)
-                && app(PlanLimits::class)->refusesFinal($transcript, $session, $engine) === null) {
+        foreach (self::listed(app(LanguageRouter::class), $transcript, $session) as $engine) {
+            if (! in_array($engine->value, $asked, true) && app(PlanLimits::class)->refusesFinal($transcript, $session, $engine) === null) {
                 return $engine;
             }
         }
 
         return null;
+    }
+
+    /**
+     * The engines that may write this recording after the first one, in their order: the console's list for its language,
+     * each with a key and allowed by the plan. A recording is never sent to an engine that the list does not name.
+     *
+     * @return list<SttProviderKey>
+     */
+    public static function listed(LanguageRouter $router, Transcript $transcript, CaptureSession $session): array
+    {
+        $language = $router->languageFor($session, $transcript->language);
+        $list = $router->routes('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES)[LanguageRouter::routeKey($language)] ?? [];
+
+        return array_values(array_filter($router->candidates($language, $session), fn (SttProviderKey $e): bool => in_array($e->value, $list, true)));
     }
 
     /**
@@ -275,7 +286,7 @@ final class EngineWait
         if ($first) {
             unset($route['backup'], $route['backup_reason']);
         }
-        $this->schedule($transcript, $at->isPast() ? now() : $at, self::RATE_LIMITED, [...$route, 'used' => $engine->value, 'fallback' => ! $first], $engine);
+        $this->schedule($transcript, $at->isPast() ? now() : $at, self::RATE_LIMITED, [...$route, 'used' => $engine->value, 'fallback' => ! $first], $engine, self::parse($room['left_at'] ?? null));
 
         return true;
     }
@@ -293,16 +304,16 @@ final class EngineWait
         if (self::ownKey($transcript) || (! isset(($transcript->meta ?? [])['first_result']) && $this->next($transcript, $route) === null)) {
             return false;
         }
-        $route['room'] = ['engine' => $transcript->provider, 'at' => $at->copy()->utc()->toAtomString()];
+        $route['room'] = ['engine' => $transcript->provider, 'at' => $at->copy()->utc()->toAtomString(), 'left_at' => now()->utc()->toAtomString()];
         $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'route' => $route]]);
 
         return true;
     }
 
     /**
-     * Every engine has had the recording, and it waits for room until [$at]. Those that answered that they are busy, and took
-     * nothing, may be free before: they count as not asked, and the wait is no longer than the next one of BACKOFF_MINUTES.
-     * One that refused it or hung is not asked again.
+     * Every engine has had the recording, and it waits for room until [$at]. Those that answered that they are busy, or could
+     * not be reached, may be free before: they count as not asked, and the wait is no longer than the next one of
+     * BACKOFF_MINUTES. One that refused it, hung, or took it and did not finish is not asked again.
      *
      * @param  array<string, mixed>  $route
      * @return array{CarbonInterface, array<string, mixed>}
@@ -310,7 +321,8 @@ final class EngineWait
     private static function askAgain(CarbonInterface $at, array $route): array
     {
         $tried = self::tried($route);
-        $over = array_values(array_filter($tried, fn (array $t): bool => ($t['transient'] ?? null) === null || ($t['code'] ?? null) !== TranscriptErrorCode::ProviderRejected->value));
+        $over = array_values(array_filter($tried, fn (array $t): bool => ($t['transient'] ?? null) === null || isset($t['hung'])
+            || ! in_array($t['code'] ?? null, [TranscriptErrorCode::ProviderRejected->value, TranscriptErrorCode::ProviderUnreachable->value], true)));
         if (count($over) === count($tried)) {
             return [$at, $route];
         }
@@ -395,7 +407,7 @@ final class EngineWait
      */
     public static function cleared(array $route, bool $keepSince = false): array
     {
-        unset($route['retry_at'], $route['retry_reason'], $route['waits'], $route['transient'], $route['paced_seconds']);
+        unset($route['retry_at'], $route['retry_reason'], $route['waits'], $route['transient'], $route['hung'], $route['paced_seconds']);
         if (! $keepSince) {
             unset($route['wait_started_at'], $route['most_minutes'], $route['room'], $route['rounds']);
         }
@@ -427,21 +439,28 @@ final class EngineWait
      * Puts the transcript back to pending until [$at] and queues the run for that time. The copy an async engine kept
      * of the failed attempt is queued for deletion (ProviderCopyEraser), whatever provider_deleted_at still says about
      * an earlier attempt (deleting a copy twice is harmless); the next run starts a new job. Nothing changes when somebody
-     * else went on with the run since it was read (its result came after all). [$engine]: the one it goes back to ([goBack]).
+     * else went on with the run since it was read (its result came after all). [$engine]: the one it goes back to ([goBack]),
+     * which it left at [$left]. The time it waits is not the engine's: a long recording has as much left for its runs after it
+     * (TranscribeFinalJob::goesOn).
      *
      * @param  array<string, mixed>  $route
      */
-    private function schedule(Transcript $transcript, CarbonInterface $at, string $reason, array $route, ?SttProviderKey $engine = null): void
+    private function schedule(Transcript $transcript, CarbonInterface $at, string $reason, array $route, ?SttProviderKey $engine = null, ?CarbonInterface $left = null): void
     {
         $provider = $transcript->providerKey();
         if ($provider !== null && $transcript->provider_job_id !== null && $transcript->provider_job_id !== '') {
             app(ProviderCopyEraser::class)->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
         }
         $token = $at->copy()->utc()->toAtomString();
-        $waits = DB::transaction(function () use ($transcript, $route, $token, $reason, $engine): bool {
+        $waited = (int) ceil(($left ?? now())->diffInSeconds($at));
+        $waits = DB::transaction(function () use ($transcript, $route, $token, $reason, $engine, $waited): bool {
             $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
             if ($now === null || $transcript->wentOn($now) || ($engine !== null && $now->status !== TranscriptStatus::Failed)) {
                 return false;
+            }
+            $meta = ($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? [];
+            if (is_array($meta['long_run'] ?? null) && ($began = self::parse($meta['long_run']['since'] ?? null)) !== null) {
+                $meta['long_run']['since'] = $began->copy()->addSeconds(max(0, $waited))->toAtomString();
             }
             $transcript->update([
                 'provider' => $engine !== null ? $engine->value : $transcript->provider,
@@ -452,7 +471,7 @@ final class EngineWait
                 'submitted_at' => null,
                 'error' => null,
                 'error_code' => null,
-                'meta' => [...(($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? []), 'route' => [...$route, 'retry_at' => $token, 'retry_reason' => $reason]],
+                'meta' => [...$meta, 'route' => [...$route, 'retry_at' => $token, 'retry_reason' => $reason]],
             ]);
             if ($transcript->kind === TranscriptKind::Final) {
                 // Touched as well: library sync and the console's live status see the new retry time, however long it waits.

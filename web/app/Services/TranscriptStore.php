@@ -495,7 +495,8 @@ final class TranscriptStore
         if ($this->restoreFirst($transcript, $code)) {
             return;
         }
-        $failed = DB::transaction(function () use ($transcript, $error, $code, $final, $transient): bool {
+        $hung = ! $mayWait && $code !== TranscriptErrorCode::ProviderRejected; // and not an engine without room, which answered
+        $failed = DB::transaction(function () use ($transcript, $error, $code, $final, $transient, $hung): bool {
             $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
             if ($now === null || ($transcript->kind !== TranscriptKind::Live && $transcript->wentOn($now))) {
                 return false; // Finished, or running again: a late error does not take its words away.
@@ -510,7 +511,7 @@ final class TranscriptStore
             if ($final && ($stored !== null || $transient !== null)) {
                 // Not waiting any more. EngineFallbackJob reads whether the engine stayed unavailable or refused it.
                 $route = EngineWait::cleared($stored ?? [], keepSince: true);
-                $attributes['meta'] = [...$meta, 'route' => $transient !== null ? [...$route, 'transient' => $transient] : $route];
+                $attributes['meta'] = [...$meta, 'route' => $transient !== null ? [...$route, 'transient' => $transient, ...($hung ? ['hung' => true] : [])] : $route];
             }
             $transcript->update($attributes);
             if ($final) {
