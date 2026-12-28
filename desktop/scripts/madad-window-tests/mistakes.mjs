@@ -77,8 +77,8 @@ export const MISTAKES = [
     test: 13,
     what: "the two rows of a line above stand closer together than when it is seen",
     file: "src/madad/captions/captionBox.css",
-    from: ":not(:first-child) { margin-block-start: var(--mdw-rows); }",
-    to: ":not(:first-child) { }",
+    from: ".mdw-line[data-far] > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--el-call-caption-rows-them); }",
+    to: "",
   },
   {
     test: 13,
@@ -129,6 +129,14 @@ export const MISTAKES = [
     what: "on a Mac the list has a picture of its own",
     file: "src/madad/captions/captionBox.css",
     from: "[data-platform=\"macos\"] .mdb-page > .mdw-lines { will-change: auto; }",
+    to: "",
+  },
+  {
+    test: 16,
+    engine: "webkit",
+    what: "a row hands its line height down to its words",
+    file: "src/madad/captions.css",
+    from: "@property --mdw-row { syntax: \"*\"; inherits: false; }",
     to: "",
   },
   {
