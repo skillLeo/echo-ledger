@@ -293,8 +293,10 @@ fact:  held ─► clear
   it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **Ten times too large or too small:** both ears can hear 500 where 5,000 was said. So a price, a percent, a time that something takes or a count is a
-  question when an earlier one of the call has the same digits but for its zeros or its point, or is 8 to 12 times as large or as small. It is asked
+  question when an earlier one of the call has the same digits but for its zeros or its point, or is 8 to 12 times as large or as small, whatever it
+  was for. Not a small number of things that are counted, "5 pages", beside a price. It is asked
   alone, "Did you say 500 riyals?": its second reading is `null`, as if an ear had heard nothing there, and no text says the other number.
+  An ordinary question of the same side stays open too, for our user to tap, when such a number stands in its line, in the answer or between them.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.

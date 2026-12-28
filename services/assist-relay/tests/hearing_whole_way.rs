@@ -134,8 +134,10 @@ struct Line {
     lang: &'static str,
     said: String,
     value: u64,
-    /// What the number is for: the words around it. `None`: it is the last word, and nobody says for what it is.
-    about: Option<usize>,
+    /// The word behind the number when it is a coin.
+    coin: Option<&'static str>,
+    /// What ear 1 heard for it when that is wrong.
+    misheard: Option<u64>,
     /// First and last sound of its words.
     from_ms: u64,
     to_ms: u64,
@@ -272,7 +274,7 @@ impl Call {
             let side = if n == 3 { Side::Me } else { Side::Them };
             let (before, after) = speech.around[(n + number) % 3];
             let k = (2 * n + number) % 5;
-            let ((words, value), (wrong, _)) = (speech.numbers[k], speech.numbers[(k + 2) % 5]);
+            let ((words, value), (wrong, misheard)) = (speech.numbers[k], speech.numbers[(k + 2) % 5]);
             let line = |number: &str| match made {
                 Made::NumberLast => format!("{before} {number}"),
                 _ => format!("{before} {number} {after}"),
@@ -308,7 +310,8 @@ impl Call {
                 side,
                 lang: speech.lang,
                 value,
-                about: (made != Made::NumberLast).then_some((n + number) % 3),
+                coin: after.split(' ').next().filter(|word| made != Made::NumberLast && ["riyals", "dollars", "ريال", "روپے"].contains(word)),
+                misheard: (ear1 == Ear1::Wrong).then_some(misheard),
                 from_ms,
                 to_ms,
                 ear1,
@@ -350,12 +353,11 @@ impl Call {
     /// Clear, and not only because the second ear is late: its answer may still open a doubt. The relay waits a second for more
     /// sound of a side that sends no quiet, so there the second ear may come after the app has stopped waiting.
     ///
-    /// A number that is ten times away from an earlier one is a question: "Did you say 35,000 riyals?". It offers what was heard in this line, never the
-    /// earlier one.
-    fn is_clear(&self, line: &Line, shown: &Value) -> bool {
+    /// `is_far`: [`is_ten_times_away`]. Then it is a question, "Did you say 35,000 riyals?". It offers what was heard in this line, never the earlier number.
+    fn is_clear(&self, line: &Line, shown: &Value, is_far: bool) -> bool {
         let is_heard = shown["ears"] == 2 || self.is_quiet_unsent && line.side == Side::Them && line.ear1 == Ear1::Sure;
         let facts = shown["facts"].as_array().unwrap();
-        if !self.is_ten_times_away(line) {
+        if !is_far {
             return is_heard && facts.iter().all(|fact| fact["state"] == "clear");
         }
         let readings: Vec<&Value> = facts.iter().flat_map(|fact| fact["readings"].as_array().unwrap()).map(|reading| &reading["value"]).collect();
@@ -363,13 +365,6 @@ impl Call {
         // Two numbers that were heard here are two ears, and none of them agrees with the other.
         let is_as_heard = if line.ear1 == Ear1::Wrong { heard.len() == 2 } else { heard.len() == 1 && is_heard };
         is_as_heard && heard.contains(&&json!(line.value)) && facts.iter().all(|fact| fact["state"] == "ask")
-    }
-
-    /// Whether a number was said before it, for the same thing or for nothing that is named, that is 8 to 12 times as large or as small: 4,000, and
-    /// then 35,000.
-    fn is_ten_times_away(&self, line: &Line) -> bool {
-        let before = self.lines.iter().take_while(|other| other.said != line.said).filter(|other| other.about.zip(line.about).is_none_or(|(a, b)| a == b));
-        before.map(|other| (other.value.max(line.value), other.value.min(line.value))).any(|(large, small)| (8 * small..=12 * small).contains(&large))
     }
 
     /// Whether a piece that got lost can have sound of this line, by what ear 1 says about its edges.
@@ -825,11 +820,32 @@ async fn runs(relay: &Router, call: &Call) -> App {
     let lost = call.lines.iter().filter(|line| call.is_lost(line)).count();
     for _ in 0..16 {
         app.pass(500).await;
-        if app.no_clip.len() >= lost && call.lines.iter().all(|line| shown(&app, line).is_some_and(|shown| call.is_lost(line) || call.is_clear(line, shown))) {
+        if app.no_clip.len() >= lost && call.lines.iter().all(|line| shown(&app, line).is_some_and(|shown| call.is_lost(line) || is_right(call, &app, line, shown))) {
             break;
         }
     }
     app
+}
+
+/// Whether a number stands before it in the record that is 8 to 12 times as large or as small and may be the same money: 4,000 riyals, and then 35,000
+/// pieces. When both sides speak at the same time, the line that came first into the record is the earlier one.
+/// `value`: which number of the earlier line.
+fn is_ten_times_away<S>(call: &Call, app: &App<S>, line: &Line, value: impl Fn(&Line) -> Option<u64>) -> bool {
+    let place = |line: &Line| {
+        let id = shown(app, line)?["id"].as_str()?;
+        app.seen.iter().position(|(_, message)| message.pointer("/data/line/id").is_some_and(|other| other == id))
+    };
+    let is_before = |other: &&Line| place(other).zip(place(line)).is_some_and(|(other, line)| other < line);
+    let is_one_money = |other: &&Line| other.coin.zip(line.coin).is_none_or(|(a, b)| a == b);
+    let mut before = call.lines.iter().filter(is_before).filter(is_one_money).filter_map(value).map(|other| (other.max(line.value), other.min(line.value)));
+    before.any(|(large, small)| (8 * small..=12 * small).contains(&large))
+}
+
+/// Whether the line ends as it should: clear, or a question when its number is ten times away from an earlier one. While the earlier one is checked,
+/// what was misheard for it counts too, and whether that is over in time is no matter of this test.
+fn is_right<S>(call: &Call, app: &App<S>, line: &Line, shown: &Value) -> bool {
+    let is_far = is_ten_times_away(call, app, line, |other| Some(other.value));
+    call.is_clear(line, shown, is_far) || (is_ten_times_away(call, app, line, |other| other.misheard) && call.is_clear(line, shown, true))
 }
 
 /// The live engine ends this line.
@@ -1241,8 +1257,8 @@ fn looks_at<S>(call: &Call, app: &App<S>, left: &[Left], known: &mut [bool], wro
         }
         let facts = &end["facts"];
         // Between two numbers that were heard here only our user chooses, when the right one is ten times away from an earlier one.
-        let is_open = line.ear1 == Ear1::Wrong && call.is_ten_times_away(line);
-        if !call.is_clear(line, end) || (facts[0]["value"] != line.value && !is_open) || !facts[1].is_null() {
+        let is_open = line.ear1 == Ear1::Wrong && end["facts"][0]["state"] == "ask";
+        if !is_right(call, app, line, end) || (facts[0]["value"] != line.value && !is_open) || !facts[1].is_null() {
             missing.push(format!("{what}: said {}, at the end {facts}", line.said));
         }
         whole += usize::from(short > 0);

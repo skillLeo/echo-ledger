@@ -6,7 +6,7 @@
 //! | | Example |
 //! |---|---|
 //! | has the same digits but for the zeros or the place of the point, whatever it was for | 5,000 and 500, 5% and 50%, 1.5 and 15 |
-//! | or is 8 to 12 times as large or as small, in another line, for the same thing or with no thing named beside one of them | 5,000 and "okay, 450" |
+//! | or is 8 to 12 times as large or as small, in another line, whatever it was for | 5,000 and "okay, 450" |
 //!
 //! The kinds are a price, a percent, a time that something takes, and a count. A bare number may be any of them that lost its word, so it is compared with
 //! all: "500 riyals" or "5 percent", and then "okay, fifty". But not a small one with its thing right behind it, "5 pages", and not "fifty" after "fifty
@@ -19,7 +19,6 @@ use std::cell::OnceCell;
 
 use serde_json::Value;
 
-use madad_core::text::fold;
 use madad_translate::about;
 
 use super::ears;
@@ -136,20 +135,14 @@ fn things_beside(line: &SaidLine, fact: &Fact) -> Vec<String> {
     text.words.iter().filter(|word| is_ours(word.start, word.end) && !word.word.contains(|c: char| c.is_ascii_digit())).filter_map(|word| thing(&word.text)).collect()
 }
 
-/// Right behind a number they say that it is fine, and nothing is counted: "okay, fifty works".
-const IS_FINE: [&str; 20] = [
-    "works", "fine", "good", "enough", "ok", "okay", "perfect", "sounds", "يكفي", "تكفي", "يكفيني", "كافي", "مناسب", "مناسبة", "ممتاز", "زين", "چلے", "کافی", "ٹھیک",
-    "منظور",
-];
-
-/// "5 pages": a small number without a coin, and right behind it the thing that is counted.
+/// "5 pages": a small number without a coin, and right behind it something that we know is counted. "Sixteen cash" and "fifty, brother" count nothing.
 fn is_count(line: &SaidLine, fact: &Fact) -> bool {
     let is_small = fact.kind == "number" && fact.unit.is_none() && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|value| value < SMALL);
     is_small && has_lists(&line.lang) && {
         let text = Text::new(&line.text, &line.lang);
         let end = text.span(fact.in_shown).map(|at| at.1);
         let next = end.and_then(|end| text.words.iter().find(|word| word.start >= end).filter(|word| text.chars[end..word.start].iter().all(|c| c.is_whitespace())));
-        next.is_some_and(|word| thing(&word.text).is_some() && !IS_FINE.iter().any(|fine| fold(fine, &line.lang) == word.word))
+        next.is_some_and(|word| lists().is_counted(&word.word) && thing(&word.text).is_some())
     }
 }
 
@@ -259,7 +252,7 @@ impl<'a> TenTimes<'a> {
             let is_far = if self.has_lost_its_word(number) {
                 has_same_digits && is_near_ten
             } else {
-                has_same_digits || (is_near_ten && !only_digits && !self.is_for_another(old_line, old))
+                has_same_digits || (is_near_ten && !only_digits)
             };
             is_far && !self.is_count_beside_a_price(old_line, old, number)
         })
@@ -273,12 +266,6 @@ impl<'a> TenTimes<'a> {
     /// One of them counts things, and the other one is a price, a percent or a time.
     fn is_count_beside_a_price(&self, old_line: &SaidLine, old: &Fact, number: &Number) -> bool {
         number.kind != self.new.kind && (*self.is_count.get_or_init(|| is_count(self.line, self.fact)) || is_count(old_line, old))
-    }
-
-    /// Both name a thing, in one language, and it is not the same one. Two languages have two words for one thing.
-    fn is_for_another(&self, old_line: &SaidLine, old: &Fact) -> bool {
-        let theirs = if self.things().is_empty() || old_line.lang != self.line.lang { Vec::new() } else { things_beside(old_line, old) };
-        !theirs.is_empty() && !self.has_one_of(&theirs)
     }
 
     /// Both name the same thing, or none.
@@ -362,6 +349,45 @@ mod tests {
             ("ar", &["يحتاج 3 أيام.", "ثلاثين؟"], &[30.0]),
             ("ur", &["رعایت 5 فیصد ہے۔", "ٹھیک ہے، پچاس۔"], &[50.0]),
             ("ur", &["اس میں 3 دن لگیں گے۔", "تیس؟"], &[30.0]),
+            ("en", &["The website is 16,000 riyals.", "Okay, sixteen cash."], &[16.0]),
+            ("en", &["The website is 16,000 riyals.", "Sixteen in total, sir."], &[16.0]),
+            ("en", &["The delivery is 500 riyals.", "Okay, fifty sir."], &[50.0]),
+            ("en", &["The discount is 5 percent.", "Okay, fifty maximum."], &[50.0]),
+            ("en", &["Fifty today.", "So 500 riyals."], &[500.0]),
+            ("ar", &["الموقع بـ 16,000 ريال.", "تمام، ستة عشر كاش."], &[16.0]),
+            ("ar", &["التوصيل بـ 500 ريال.", "تمام، خمسين حبيبي."], &[50.0]),
+            ("ur", &["ویب سائٹ 50 ہزار روپے کی ہے۔", "ٹھیک ہے، پچاس بھائی۔"], &[50.0]),
+            ("ur", &["ڈیلیوری 500 ریال کی ہے۔", "ٹھیک ہے، پچاس ابھی۔"], &[50.0]),
+            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 صناديق."], &[4.0]),
+            ("ur", &["رعایت 40 فیصد ہے۔", "ہمیں چار ڈبے چاہئیں۔"], &[4.0]),
+            // Nobody can tell the name of another thing from any other word, so 8 to 12 times is asked whatever stands there.
+            ("en", &["The website is 5,000 riyals.", "The logo costs 450 riyals."], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "You said 450 riyals."], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "My last price is 450 riyals."], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "Can you make it 450 riyals?"], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "The site is 450 riyals."], &[450.0]),
+            ("ar", &["الموقع بـ 5,000 ريال.", "آخر كلام 450 ريال."], &[450.0]),
+            ("ar", &["الموقع بـ 5,000 ريال.", "أحول لك 450 ريال."], &[450.0]),
+            ("ur", &["ویب سائٹ 5,000 روپے کی ہے۔", "میری آخری قیمت 450 روپے ہے۔"], &[450.0]),
+            ("ur", &["ویب سائٹ 5,000 روپے کی ہے۔", "آپ نے 450 روپے کہا تھا۔"], &[450.0]),
+            ("en", &["The website is 16,000 riyals.", "Okay, sixteen cash."], &[16.0]),
+            ("en", &["The website is 16,000 riyals.", "Sixteen in total, sir."], &[16.0]),
+            ("en", &["The delivery is 500 riyals.", "Okay, fifty sir."], &[50.0]),
+            ("en", &["The discount is 5 percent.", "Okay, fifty maximum."], &[50.0]),
+            ("en", &["Fifty today.", "So 500 riyals."], &[500.0]),
+            ("ar", &["الموقع بـ 16,000 ريال.", "تمام، ستة عشر كاش."], &[16.0]),
+            ("ar", &["التوصيل بـ 500 ريال.", "تمام، خمسين حبيبي."], &[50.0]),
+            ("ur", &["ویب سائٹ 50 ہزار روپے کی ہے۔", "ٹھیک ہے، پچاس بھائی۔"], &[50.0]),
+            ("ur", &["ڈیلیوری 500 ریال کی ہے۔", "ٹھیک ہے، پچاس ابھی۔"], &[50.0]),
+            // Whoever names no thing may speak of the same one, whatever other words stand there.
+            ("en", &["The website is 5,000 riyals.", "You said 450 riyals."], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "My last price is 450 riyals."], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "Can you make it 450 riyals?"], &[450.0]),
+            ("en", &["The website is 5,000 riyals.", "The site is 450 riyals."], &[450.0]),
+            ("ar", &["الموقع بـ 5,000 ريال.", "آخر كلام 450 ريال."], &[450.0]),
+            ("ar", &["الموقع بـ 5,000 ريال.", "أحول لك 450 ريال."], &[450.0]),
+            ("ur", &["ویب سائٹ 5,000 روپے کی ہے۔", "میری آخری قیمت 450 روپے ہے۔"], &[450.0]),
+            ("ur", &["ویب سائٹ 5,000 روپے کی ہے۔", "آپ نے 450 روپے کہا تھا۔"], &[450.0]),
             // It is a percent only until the price is said once more, and one without a percent before it may be a price.
             ("en", &["How much is the delivery?", "Fifty.", "Okay, 500 riyals."], &[500.0]),
             ("en", &["Fifty?", "You pay fifty percent first.", "The delivery is 500 riyals."], &[500.0]),
@@ -391,11 +417,10 @@ mod tests {
             ("en", &["The tax is 15 percent.", "So fifteen hundred."], &[]),
             ("en", &["It takes 5 days.", "Okay, 5,000."], &[]),
             ("en", &["The discount is 40 percent.", "We need four boxes."], &[]),
-            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 صناديق."], &[]),
-            ("ur", &["رعایت 40 فیصد ہے۔", "ہمیں چار ڈبے چاہئیں۔"], &[]),
+            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 غرف."], &[]),
+            ("ur", &["رعایت 40 فیصد ہے۔", "ہمیں چار کمرے چاہئیں۔"], &[]),
             ("en", &["The discount is 5 percent.", "Okay, 55."], &[]),
             ("en", &["The website is 5,000 riyals.", "The website is 500 US dollars."], &[]),
-            ("en", &["The website is 5,000 riyals.", "The logo costs 450 riyals."], &[]),
             ("en", &["The website is 50 to 500 riyals."], &[]),
             ("en", &["We need 37 boxes, and we pay 400 riyals."], &[]),
             ("en", &["We pay 400 riyals for 37."], &[]),

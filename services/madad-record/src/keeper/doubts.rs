@@ -250,6 +250,7 @@ impl Keeper {
         self.look_again_after(i);
         self.ask_after_settled(i, changed);
         self.answered(i);
+        self.look_again_at(i);
     }
 
     /// Ear 2 has answered for a finished line.
@@ -1207,29 +1208,38 @@ impl Keeper {
 
     /// A line of this side is settled, or something in it is clear: does it answer an open question?
     fn answered(&mut self, i: usize) {
+        for (k, id) in self.open_before(i, &self.lines[i].line) {
+            let answer = &self.lines[i].line;
+            let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear).cloned().collect();
+            if let Some(reading) = self.answer_to(k, &id, i, answer, clear) {
+                self.pick(k, &id, reading, By::Answer);
+            }
+        }
+    }
+
+    /// The open questions that line `i` may answer, and their lines. `answer`: the line as it is, or as it will settle.
+    fn open_before(&self, i: usize, answer: &Line) -> Vec<(usize, String)> {
         let now = self.now.steady_ms;
-        let answer = &self.lines[i].line;
         // "Fifty" may be "not fifty" as long as something may turn the line.
         if answer.echo || !is_used(answer) || answer.ears < 2 || self.may_be_turned(i) {
-            return;
+            return Vec::new();
         }
         let (side, n) = (answer.side, answer.n);
         let first = self.lines[..i].iter().rposition(|entry| entry.line.side == side && entry.line.n + ANSWER_LINES < n).map_or(0, |i| i + 1);
         // What was cut off is not said again by one of its words.
-        let open: Vec<(usize, String)> = (first..i)
+        (first..i)
             .filter(|k| self.lines[*k].line.side == side && !self.lines[*k].was_cut)
             .flat_map(|k| self.lines[k].asked.iter().filter(|question| question.until > now).map(move |question| (k, question.id.clone())))
-            .collect();
-        for (k, id) in open {
-            let answer = &self.lines[i].line;
-            let Some(fact) = self.lines[k].fact(&id).filter(|fact| fact.state == State::Ask) else { continue };
-            let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
-            let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names) else { continue };
-            let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
-            if fact.readings.get(reading).is_some_and(says) && !self.is_no_answer(k, i) {
-                self.pick(k, &id, reading, By::Answer);
-            }
-        }
+            .collect()
+    }
+
+    /// Which reading of question `id` in line `k` line `i` says again. `clear`: its clear facts.
+    fn answer_to(&self, k: usize, id: &str, i: usize, answer: &Line, mut clear: Vec<Fact>) -> Option<usize> {
+        let fact = self.lines[k].fact(id).filter(|fact| fact.state == State::Ask)?;
+        clear.retain(|fact| is_said(fact) && fact.ears.unwrap_or(1) >= 2);
+        let reading = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names)?;
+        let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
+        (fact.readings.get(reading).is_some_and(says) && !self.is_no_answer(k, i)).then_some(reading)
     }
 
     /// One of the readings is the right one: our user tapped it, or the one who said it said it again.

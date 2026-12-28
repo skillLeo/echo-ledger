@@ -97,6 +97,30 @@ pub(super) struct Words {
     /// "At least", "more than", and "before", "after": all that a translation can turn round, of every language.
     pub limits: Phrases<()>,
     pub deadlines: Phrases<()>,
+    counted: Counted,
+}
+
+/// What people count: some words of a language, and the ends of its plurals.
+#[derive(Default)]
+pub(super) struct Counted {
+    words: HashSet<String>,
+    ends: Vec<String>,
+    /// So many letters a word has at least when only its end says it.
+    min: usize,
+    not: HashSet<String>,
+}
+
+impl Counted {
+    fn new(list: &Value, lang: &str) -> Self {
+        let folded = |name: &str| strings(&list[name]).iter().map(|word| fold(word, lang)).collect();
+        let min = list["min"].as_u64().and_then(|min| usize::try_from(min).ok()).unwrap_or(0);
+        Counted { words: folded("words"), ends: strings(&list["ends"]).iter().map(|end| fold(end, lang)).collect(), min, not: folded("not") }
+    }
+
+    fn contains(&self, word: &str) -> bool {
+        let has_end = || word.chars().count() >= self.min && self.ends.iter().any(|end| word.ends_with(end.as_str()));
+        self.words.contains(word) || (has_end() && !self.not.contains(word))
+    }
 }
 
 pub(super) struct Lists {
@@ -128,6 +152,11 @@ impl Lists {
             let is_one = |word: &str| self.small.contains(word);
             is_one(&word) || word.strip_suffix("'s").is_some_and(is_one) || arabic_prefixes(&word).iter().any(|(_, rest)| is_one(rest))
         })
+    }
+
+    /// Whether a word is something that people count, "pages" and کرسیاں, by the list of the shared reader.
+    pub fn is_counted(&self, word: &str) -> bool {
+        !["works", "sounds", "thanks", "boss"].contains(&word) && self.by_lang.values().any(|words| words.counted.contains(word))
     }
 
     /// Whether a word is "and", or begins with it as Arabic writes it.
@@ -204,6 +233,7 @@ fn words(own: &Value, lang: &'static str) -> Words {
     let limits = meaning["limits"]["groups"].as_array().into_iter().flatten().flat_map(|group| strings(&group["words"]));
     let deadlines = meaning["turned"]["pairs"].as_array().into_iter().flatten().filter_map(Value::as_array).flatten().flat_map(strings);
     Words {
+        counted: Counted::new(&shared["numbers"][lang]["counted"], lang),
         limits: phrases(limits.collect()),
         deadlines: phrases(deadlines.collect()),
         soft_before: of("soft_before"),

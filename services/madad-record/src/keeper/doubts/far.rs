@@ -21,9 +21,28 @@ fn with_nothing_else(mut readings: Vec<Reading>) -> Vec<Reading> {
 impl Keeper {
     /// Whether number `k` of this line is ten times away from another one that was said before in this call. The lines as they are in the record now,
     /// so it does not matter which of two lines settles first.
-    fn is_far(&self, i: usize, line: &Line, k: usize) -> bool {
+    /// `answers`: the questions that this line closes as soon as it is settled, with the number that they get.
+    fn is_far(&self, i: usize, line: &Line, k: usize, answers: &[(usize, Fact)]) -> bool {
         let line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into(), chosen: &[] };
-        facts::is_ten_times_away(&line, k, i, &|at| self.said_line(at))
+        let older = |at: usize| {
+            let mut old = self.said_line(at)?;
+            for (_, answer) in answers.iter().filter(|(k, _)| *k == at) {
+                old.facts.to_mut().iter_mut().filter(|fact| fact.id == answer.id).for_each(|fact| *fact = answer.clone());
+            }
+            Some(old)
+        };
+        facts::is_ten_times_away(&line, k, i, &older)
+    }
+
+    /// "500 or 5,000?", and the same person says "5,000 riyals": that is the answer and no number beside an earlier 500.
+    fn answers_of(&self, i: usize, line: &Line, own: &[State]) -> Vec<(usize, Fact)> {
+        let clear: Vec<Fact> = line.facts.iter().zip(own).filter(|(_, own)| **own == State::Clear).map(|(fact, _)| Fact { state: State::Clear, ..fact.clone() }).collect();
+        let answer = |(k, id): (usize, String)| {
+            let reading = self.answer_to(k, &id, i, line, clear.clone())?;
+            let place = self.lines[k].fact(&id)?.in_shown;
+            Some((k, Fact { state: State::Clear, in_shown: place, ..with_reading(self.lines[k].fact(&id)?, reading)? }))
+        };
+        self.open_before(i, line).into_iter().filter_map(answer).collect()
     }
 
     /// An older line without the words of any question. `None`: nobody said a number there that counts.
@@ -48,7 +67,8 @@ impl Keeper {
         if !is_used(line) || line.echo {
             return Vec::new();
         }
-        let is_far = |k: &usize| own[*k] == State::Clear && is_a_number(&line.facts[*k]) && self.is_far(i, line, *k);
+        let answers = self.answers_of(i, line, own);
+        let is_far = |k: &usize| own[*k] == State::Clear && is_a_number(&line.facts[*k]) && self.is_far(i, line, *k, &answers);
         let far: Vec<usize> = (0..line.facts.len()).filter(is_far).collect();
         let ids: Vec<String> = far.iter().map(|k| line.facts[*k].id.clone()).collect();
         for k in far {
@@ -109,7 +129,7 @@ impl Keeper {
         }
         let plain = Entry::plain_line(line, asked);
         let k = plain.facts.iter().position(|fact| fact.id == *id)?;
-        if !self.is_far(i, &plain, k) {
+        if !self.is_far(i, &plain, k, &[]) {
             return None;
         }
         let readings = with_nothing_else(change.fact.readings.clone());
@@ -177,18 +197,23 @@ impl Keeper {
     /// was like the 500 that one ear heard first, and is ten times away from the 5,000 of the other ear.
     pub(super) fn look_again_after(&mut self, i: usize) {
         for j in i + 1..self.lines.len() {
-            if self.lines[j].phase != Phase::Settled || self.is_over(j) {
-                continue;
-            }
-            let is_clear = |fact: &&Fact| fact.state == State::Clear && is_a_number(fact);
-            let ids: Vec<String> = self.lines[j].line.facts.iter().filter(is_clear).map(|fact| fact.id.clone()).collect();
-            for id in ids {
-                // The one before it in this line may have changed something here.
-                let (line, asked) = (self.lines[j].line.clone(), self.lines[j].asked.clone());
-                let Some(fact) = line.facts.iter().filter(is_clear).find(|fact| fact.id == id) else { continue };
-                if let Some(far) = self.far_now(j, &line, &asked, &Change::new(fact.clone(), State::Clear, By::Ears)) {
-                    self.ask_later(j, far, By::Ears, None);
-                }
+            self.look_again_at(j);
+        }
+    }
+
+    /// The numbers of line `j` that are clear now, as the lines before it are now.
+    pub(super) fn look_again_at(&mut self, j: usize) {
+        if self.lines[j].phase != Phase::Settled || self.is_over(j) {
+            return;
+        }
+        let is_clear = |fact: &&Fact| fact.state == State::Clear && is_a_number(fact);
+        let ids: Vec<String> = self.lines[j].line.facts.iter().filter(is_clear).map(|fact| fact.id.clone()).collect();
+        for id in ids {
+            // The one before it in this line may have changed something here.
+            let (line, asked) = (self.lines[j].line.clone(), self.lines[j].asked.clone());
+            let Some(fact) = line.facts.iter().filter(is_clear).find(|fact| fact.id == id) else { continue };
+            if let Some(far) = self.far_now(j, &line, &asked, &Change::new(fact.clone(), State::Clear, By::Ears)) {
+                self.ask_later(j, far, By::Ears, None);
             }
         }
     }
@@ -670,6 +695,32 @@ mod tests {
             call.until(40_000);
             let fact = facts_of(&call, &two).remove(0);
             assert_eq!((fact["value"].as_f64(), &fact["state"], &fact["ears"]), (Some(900.0), &json!("ask"), &json!(2)), "{then}: {fact}");
+        }
+    }
+
+    /// "500 or 5,000?", and the same person says 5,000 again: that is the answer, and nothing else is asked. Not when an older line has the 500 too.
+    #[test]
+    fn who_says_one_of_the_two_again_has_answered() {
+        for (lang, small, large, again) in [
+            ("en", "The website is 500 riyals.", "The website is 5,000 riyals.", "5,000 riyals."),
+            ("ar", "الموقع بـ 500 ريال.", "الموقع بـ 5,000 ريال.", "5,000 ريال."),
+            ("ur", "ویب سائٹ 500 روپے کی ہے۔", "ویب سائٹ 5,000 روپے کی ہے۔", "5,000 روپے۔"),
+        ] {
+            for has_older in [false, true] {
+                let mut call = Call::new();
+                if has_older {
+                    both(&mut call, 2_000, "me", lang, small);
+                }
+                let asked = two_ways(&mut call, 10_000, "them", lang, small, large);
+                call.until(18_000);
+                assert_eq!(state_of(&call, &asked), "ask", "{small}");
+                let answer = both(&mut call, 19_000, "them", lang, again);
+                call.until(40_000);
+                let now = [&asked, &answer].map(|id| numbers(&call, id).pop().map(|(value, state, _)| (value, state)).unwrap());
+                let wanted = if has_older { "ask" } else { "clear" };
+                assert_eq!(now[1], (5_000.0, wanted.into()), "{again}, an older one {has_older}");
+                assert!(has_older || now[0] == (5_000.0, "clear".into()), "{again}: {now:?}");
+            }
         }
     }
 
