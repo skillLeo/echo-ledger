@@ -54,7 +54,10 @@ final class RunBackup extends Command
         }
         if ($report['ok']) {
             $this->info('Backup finished.');
-            ErrorAlerts::over('backup');
+            // A run of the database alone says nothing about the recordings, which may be what could not be copied.
+            if (! $this->option('database-only')) {
+                ErrorAlerts::over('backup');
+            }
 
             return self::SUCCESS;
         }

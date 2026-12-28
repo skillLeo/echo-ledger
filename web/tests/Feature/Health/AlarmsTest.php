@@ -548,6 +548,14 @@ describe('the test mail', function (): void {
         $this->artisan('echoledger:alarms', ['--test-mail' => true])->assertFailed();
     })->with([['log', 'owner@example.test'], ['smtp', '']]);
 
+    it('knows whether the mails to customers have an account of their own, or would go through the alarms\' one', function (array $admin, bool $own): void {
+        app(SettingsRepository::class)->setMany($admin);
+        $run = $this->artisan('echoledger:alarms', ['--own-account' => true]);
+        $own ? $run->assertSuccessful() : $run->expectsOutputToContain('Admin, Settings, Email')->assertFailed();
+        $run->run();
+        expect($this->sent)->toBe([]);
+    })->with([[[], true], [['mail.host' => ''], false], [['mail.from_address' => null], false]]);
+
     it('fails without the password in the answer when the mail server says no', function (): void {
         ($this->env)('smtp');
         Event::listen(MessageSending::class, fn () => throw new TransportException('Failed to authenticate with "Pa55-word" 535'));

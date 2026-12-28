@@ -21,6 +21,12 @@ cat >"$T/bin/ssh" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"$T/ssh.log"
 for last; do :; done
+if [ -e "$T/lives-on" ]; then
+  # A real server does not notice that ssh was ended here: its command goes on, and nobody reads what it says.
+  input=$(cat)
+  printf '%s\n' "$input" | python3 -c 'import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid(); os.execvp("sh", ["sh", "-c", sys.argv[1]])' "$last; touch $T/far-done" 2>&1 | cat
+  exit 255
+fi
 ( for _ in 1 2 3 4 5 6; do ps -axww -o args; sleep 0.05; done ) 2>/dev/null | grep -v smtp-sink.py >>"$T/ps.log" &
 sh -c "$last"; code=$?
 wait; exit $code
@@ -30,9 +36,11 @@ printf '#!/bin/sh\nshift\nexec "$@"\n' >"$T/bin/sudo"
 cat >"$T/bin/php" <<'SH'
 #!/bin/sh
 case "$*" in
-  "artisan echoledger:alarms --help") [ -e "$T/old-version" ] || echo "  --test-mail" ;;
+  "artisan echoledger:alarms --help") [ -e "$T/old-version" ] || echo "  --own-account  --test-mail" ;;
+  "artisan echoledger:alarms --own-account") [ ! -e "$T/no-own-account" ] || { echo "The mails to customers have no account of their own."; exit 1; } ;;
   "artisan config:cache") echo cached >>"$T/cached.log" ;;
   "artisan echoledger:alarms --test-mail")
+    [ ! -e "$T/lives-on" ] || sleep 1.5
     [ ! -e "$T/web-refuses" ] || { echo "The mail server said no."; exit 1; }
     "$REAL_PHP" -r 'require $argv[1]."/web/vendor/autoload.php"; echo json_encode(Dotenv\Dotenv::parse(file_get_contents(".env")));' "$ROOT" >"$T/read.json"
     # As the real command: without a recipient it sends nothing.
@@ -61,7 +69,9 @@ fill
 # what the screen shows.
 types() {
   FIRST=$1 SECOND=$2 BOX_=${3-alarms@example.test} OWN_=${4-owner@example.test} PATH="$T/bin:$PATH" python3 - "$T/command.sh" >"$T/screen" 2>&1 <<'PY'
-import os, pty, sys
+import os, pty, signal, sys, time
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, and its children would too: no real terminal does
+stop_at = os.environb.pop(b'STOP_AT', b'')
 take = lambda name: os.environb.pop(name)
 answers = [(b'mailbox for the alarms: ', take(b'BOX_')), (b'where the alarms go: ', take(b'OWN_')),
            (b'password of the mailbox: ', take(b'FIRST')), (b'same password again: ', take(b'SECOND'))]
@@ -77,6 +87,8 @@ while True:
     if not part:
         break
     seen += part
+    if stop_at and stop_at in seen:
+        time.sleep(0.7); os.write(tty, b'\x03'); stop_at = b''
     if answers and answers[0][0] in seen:
         os.write(tty, answers.pop(0)[1] + b'\n')
 sys.stdout.buffer.write(seen)
@@ -104,11 +116,35 @@ ok "the watch reads the same password from alert.env" '[ "$(read_alert ALERT_MAI
 ok "the other lines of alert.env stay, and nobody else reads it" '[ "$(read_alert ALERT_URL)" = https://ntfy.example/topic ] && [ "$(ls -l "$T/etc/alert.env" | cut -c1-10)" = "-rw-------" ]'
 ok "the server in Malaysia sent one mail, to the owner, from the mailbox" '[ "$(ls "$T/sink" | grep -c mail-)" = 1 ] && grep -q "To: <owner@example.test>" "$T/sink/mail-1" && grep -q "From: EchoLedger <alarms@example.test>" "$T/sink/mail-1"'
 ok "the password is not on the screen, in no command and in no process list" 'nowhere && [ "$(grep -c . "$T/ps.log")" -gt 20 ]'
+ok "nor are the two addresses: a server writes down what sudo is given" '! grep -q "example.test" "$T/ssh.log"'
 ok "nothing is left beside the files" no_rest
 
 echo "== a second time"
 cp "$T/app/.env" "$T/env.once"; cp "$T/etc/alert.env" "$T/alert.once"; types "$PASSWORD" "$PASSWORD"
 ok "the files are the same as after the first time" 'cmp -s "$T/app/.env" "$T/env.once" && cmp -s "$T/etc/alert.env" "$T/alert.once"'
+
+echo "== the .env is a link, as with a folder for each version"
+fresh; mkdir -p "$T/shared"; mv "$T/app/.env" "$T/shared/.env"; ln -s "$T/shared/.env" "$T/app/.env"; types "$PASSWORD" "$PASSWORD"; code=$?
+ok "the link stays, and the file behind it is the new one" '[ $code = 0 ] && [ -L "$T/app/.env" ] && grep -q "^MAIL_MAILER=smtp" "$T/shared/.env" && [ "$(find "$T/shared" -type f | grep -c .)" = 1 ]'
+fresh; cp "$T/env.was" "$T/shared/.env"; rm "$T/app/.env"; ln -s "$T/shared/.env" "$T/app/.env"; touch "$T/web-refuses"; types "$PASSWORD" "$PASSWORD"; code=$?; rm "$T/web-refuses"
+ok "also when the mail server says no: the old file is back behind it" '[ $code = 1 ] && [ -L "$T/app/.env" ] && cmp -s "$T/shared/.env" "$T/env.was" && [ "$(find "$T/shared" -type f | grep -c .)" = 1 ]'
+rm "$T/app/.env"
+
+echo "== the mails to customers would go through the alarms' mailbox"
+fresh; touch "$T/no-own-account"; types "$PASSWORD" "$PASSWORD"; code=$?; rm "$T/no-own-account"
+ok "the web server is not touched, and it says why" '[ $code = 1 ] && cmp -s "$T/app/.env" "$T/env.was" && [ ! -e "$T/cached.log" ] && grep -q "no account of their own" "$T/screen"'
+
+echo "== Ctrl-C while a server tries the test mail, and the server goes on alone"
+far_done() { for _ in $(seq 60); do [ -e "$T/far-done" ] && return; sleep 0.1; done; echo "the far side never ended"; }
+fresh; touch "$T/lives-on" "$T/web-refuses"; STOP_AT="The web server:" types wrong-one wrong-one; code=$?; far_done; rm -f "$T/web-refuses" "$T/far-done"
+ok "the web server puts its old file back, and nothing is left" '[ $code = 1 ] && untouched && no_rest'
+ok "it says what may have changed" 'grep -q "Stopped. Start the command again" "$T/screen"'
+fresh; cp "$T/lib/website-watch.sh" "$T/watch.real"; printf '#!/bin/sh\nsleep 1.5\nexec bash "%s/deploy/vps/ops/website-watch.sh" "$@"\n' "$root" >"$T/lib/website-watch.sh"
+sed "s#^there \"\$WEB_SSH\".*#:#" "$T/command.sh" >"$T/command.new"; cp "$T/command.sh" "$T/command.all"; mv "$T/command.new" "$T/command.sh"
+STOP_AT="The server in Malaysia:" types wrong-one wrong-one; far_done; mv "$T/command.all" "$T/command.sh"; cp "$T/watch.real" "$T/lib/website-watch.sh"; rm -f "$T/lives-on" "$T/far-done"
+ok "the server in Malaysia does the same" 'untouched && no_rest'
+fresh; STOP_AT="password of the mailbox: " types "" ""
+ok "Ctrl-C before that: nothing was changed, and it says so" 'untouched && [ ! -e "$T/ssh.log" ] && grep -q "Stopped. Nothing was changed" "$T/screen"'
 
 echo "== two passwords that differ, and none"
 fresh; types "$PASSWORD" other; code=$?

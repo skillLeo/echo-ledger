@@ -21,7 +21,8 @@ final class SendAlarms extends Command
 {
     protected $signature = 'echoledger:alarms
         {--done= : the number of a problem that you repaired: it is closed, and the next time is told anew}
-        {--test-mail : sends one test mail through the mail account of the .env, the one that is left when the database is away}';
+        {--test-mail : sends one test mail through the mail account of the .env, the one that is left when the database is away}
+        {--own-account : says whether the mails to customers have an account of their own, so that the one of the .env can be the alarms\' alone}';
 
     protected $description = 'Sends the waiting mails about problems of the server, ends those that are over, and lists the open ones';
 
@@ -29,6 +30,9 @@ final class SendAlarms extends Command
     {
         if ($this->option('test-mail')) {
             return $this->testMail();
+        }
+        if ($this->option('own-account')) {
+            return $this->ownAccount();
         }
         $done = trim((string) $this->option('done'));
         if ($done !== '') {
@@ -60,6 +64,18 @@ final class SendAlarms extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    private function ownAccount(): int
+    {
+        if (app(MailSettings::class)->customersHaveTheirOwn()) {
+            $this->line('The mails to customers have an account of their own.');
+
+            return self::SUCCESS;
+        }
+        $this->error('The mails to customers would come from the mailbox of the alarms. First fill in the mail server and the From address in Admin, Settings, Email. Nothing was changed.');
+
+        return self::FAILURE;
     }
 
     private function testMail(): int

@@ -202,6 +202,17 @@ final class MailSettings
     }
 
     /**
+     * Whether the mails to customers go out through a server and a sender of Settings → Email. Else they would take the
+     * account of the .env file, which on the live server is the alarms' own.
+     */
+    public function customersHaveTheirOwn(): bool
+    {
+        $settings = (new SettingsRepository)->all();
+
+        return filled($settings['mail.host'] ?? null) && filled($settings['mail.from_address'] ?? null);
+    }
+
+    /**
      * Sends a plain mail through the account of the .env file, also while Settings → Email has another one: it is the one
      * that is left when the database is away. False when the .env has none.
      */
