@@ -325,6 +325,8 @@ final class SttTokenController extends Controller
         $onSoniox = new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
             $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect);
 
+        // Since 2.0.0-dc: today's engine stands behind the one of this grant (below, in the answer).
+        $fallsBack = $grant !== null;
         if ($grant !== null) {
             // Soniox first: a call that asks again at once had no working stream there.
             $sonioxFirst->given((string) $recording, (string) $chosen, $longest);
@@ -409,6 +411,14 @@ final class SttTokenController extends Controller
         // Since 2.0.0-da: whether another engine has room should this one refuse the stream as full.
         if ($changes && ($other = $seat->other()) !== null) {
             $answer['other_engine'] = $other;
+        }
+        // Since 2.0.0-dc: the app asks again at once when this stream is lost before it began, or refuses for good; and it
+        // sends first what was said since it asked, for Soniox may have taken its time (also when it gave no key).
+        if ($fallsBack) {
+            $answer['falls_back'] = true;
+        }
+        if ($fallsBack || $sonioxFailed) {
+            $answer['keeps_sound'] = true;
         }
 
         return response()->json($answer)->header('Cache-Control', 'no-store');

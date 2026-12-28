@@ -141,6 +141,10 @@ pub const START_WINDOW: Duration = Duration::from_secs(60);
 /// the window never says "Connecting…" for ever.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The same for a run with another engine behind it ([`StreamPlan::falls_back`]), from its token on: that one hears sooner
+/// than this one would be tried again.
+pub const FALLS_BACK_AFTER: Duration = Duration::from_secs(10);
+
 /// The streams of one set (a run's sockets, one per channel) that have started (their Begin), each counted once: the
 /// plan hears [`StreamPlan::started`] only from the last of them, [`StreamPlan::started_some`] before that.
 #[derive(Debug)]
@@ -459,6 +463,9 @@ impl StreamPlan {
         self.other_engine = can_take_over;
         self.refused_by = None;
     }
+
+    /// Another engine stands behind the run's own, whose token came at this moment.
+    pub fn falls_back(&mut self, _since: Option<Instant>) {}
 
     /// The engine that refused the last run as busy, for the next token to name: the server gives another one.
     pub fn refused_by(&self) -> Option<&str> {

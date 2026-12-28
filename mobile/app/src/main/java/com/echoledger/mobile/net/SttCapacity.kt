@@ -176,9 +176,10 @@ object SttCapacity {
         /**
          * A token came ([provider] its engine, [otherEngine]: the server has another one should this one be full, null
          * from one that never changes engines): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from.
+         * [fallsBack]: another engine stands behind this one also when it is lost before it began, or refuses for good.
          */
         @Synchronized
-        fun granted(provider: String?, otherEngine: Boolean? = null) {
+        fun granted(provider: String?, otherEngine: Boolean? = null, fallsBack: Boolean = false) {
             if (provider == "assemblyai") startAt = clock()
             engine = provider
             this.otherEngine = otherEngine

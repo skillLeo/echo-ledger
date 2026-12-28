@@ -335,6 +335,30 @@ describe('who keeps today\'s engine, whatever the switch says', function () {
     });
 });
 
+describe('what the app is told, so that no word is lost', function () {
+    it('says that another engine stands behind Soniox, and to keep what was said since the ask', function () {
+        sfSwitch('everyone');
+        $answer = sfAsk($this)->assertJsonPath('provider', 'soniox')->json();
+
+        expect($answer['falls_back'])->toBeTrue()->and($answer['keeps_sound'])->toBeTrue();
+    });
+
+    it('keeps what was said while Soniox gave no key, and nothing stands behind today\'s engine', function () {
+        sfSwitch('everyone');
+        sfEngines(Http::response([], 503));
+
+        expect(sfAsk($this)->assertJsonPath('provider', 'assemblyai')->json())->toHaveKey('keeps_sound', true)->not->toHaveKey('falls_back');
+        // The minute after that Soniox is not asked, so nothing took time.
+        expect(sfAsk($this)->assertJsonPath('provider', 'assemblyai')->json())->not->toHaveKey('keeps_sound')->not->toHaveKey('falls_back');
+    });
+
+    it('says neither to anybody else', function () {
+        expect(sfAsk($this)->json())->not->toHaveKey('keeps_sound')->not->toHaveKey('falls_back');
+        sfSwitch('everyone');
+        expect(sfAsk($this, 'en')->json())->not->toHaveKey('keeps_sound')->not->toHaveKey('falls_back');
+    });
+});
+
 describe('a switch that changes during a call', function () {
     it('touches nothing that runs, and the next grant follows it', function () {
         $call = $this->openSession();

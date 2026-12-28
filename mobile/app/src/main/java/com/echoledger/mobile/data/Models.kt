@@ -392,6 +392,10 @@ data class SttTokenResponse(
     @SerialName("grant_id") val grantId: String? = null,
     /** The server has another engine should this one refuse the stream as full; null from one that never changes engines. */
     @SerialName("other_engine") val otherEngine: Boolean? = null,
+    /** Another engine stands behind this one: it takes over when this one is lost before it began or refuses for good. */
+    @SerialName("falls_back") val fallsBack: Boolean = false,
+    /** The server's choice of an engine may have taken its time: the stream gets what was said since the token was asked for. */
+    @SerialName("keeps_sound") val keepsSound: Boolean = false,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
 ) {

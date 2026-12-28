@@ -323,6 +323,14 @@ impl SharedStream {
         self.plan().other_engine(can_take_over);
     }
 
+    /// Whether another engine stands behind the one of run `generation`: said with its token, and by a run that took over
+    /// unseen when it ends. A run the stream has moved on from says nothing.
+    pub fn falls_back(&self, generation: u64, yes: bool) {
+        if self.is_current(generation) {
+            self.plan().falls_back(yes.then(Instant::now));
+        }
+    }
+
     /// Run `generation` is the one the stream is on.
     pub fn is_current(&self, generation: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == generation
