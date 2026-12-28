@@ -358,6 +358,34 @@ it('says that nobody has checked what was heard, while the page is made and in t
     $see()->assertSee('Copy the notes')->assertSee($not);
 });
 
+it('says so in the notes too when a later call took the place of what nobody has checked, and asks nothing about what was picked in this one', function (string $press) {
+    $file = readJobFile();
+    [$w, $later] = [monthCall($file), monthCall($file)];
+    monthOf($w, 0);
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $said = fn (array $call, string $topic, string $quote, int $sum, int $at, array $more = []) => factsFact($call, ['quote' => $quote, 'topic_id' => $topic, 'status' => 'accepted', 'closed_by' => null, 'value' => ['kind' => 'amount', 'value' => $sum, 'unit' => 'SAR'],
+        'capture_session_id' => $call['session']->id, 'transcript_id' => $call['transcript']->id, 'start_ms' => $at, 'happened_at' => now()->subHours(2)->addMilliseconds($at), ...$more])->id;
+    [$app, $shop] = [factsTopic($w, 'app', name: 'App')->id, factsTopic($w, 'shop', name: 'Shop')->id];
+    $lines = function () use ($w): array {
+        $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
+
+        return array_slice(explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page))), 1, -2);
+    };
+    // Two prices for the shop in this call, one of them in doubt: the owner picks the other one, so both are answered.
+    $pick = $said($w, $shop, 'The shop is nine hundred riyals', 900, 61_000);
+    $said($w, $shop, 'Or eight hundred for the shop', 800, 62_000, ['proof_state' => 'changed']);
+    $door->choose($shop, $pick);
+    $today = 'This was said in this call. What holds today stands on the project page.';
+    $both = ['1:01 · You: The shop is nine hundred riyals', '1:02 · You: Or eight hundred for the shop'];
+    expect($lines())->toBe([$today, '', ...$both]);
+
+    // The app was never looked at in this call, and the owner says yes to what the next one says.
+    $said($w, $app, 'The app is nine hundred riyals', 900, 63_000);
+    $new = $said($later, $app, 'Then eight hundred', 800, 2_000, ['happened_at' => now()->subMinute()]);
+    $press === 'confirm' ? $door->confirm($new) : $door->choose($app, $new);
+    expect($lines())->toBe([$today, 'Madad heard this. You have not checked all of it yet.', '', ...$both, '1:03 · You: The app is nine hundred riyals']);
+})->with(['confirm', 'choose']);
+
 it('says nothing of a full month once pages are there again', function () {
     $file = readJobFile();
     $w = monthCall($file);
