@@ -1055,7 +1055,6 @@ mod tests {
         assert_eq!(all_of_the_first(&money), 48);
     }
 
-    /// A newer ticket names what is left after the parts that the server has booked.
     /// The server names one model alone as long as nobody may stand in for it. Then nothing is kept back, and its end is told all the same.
     #[test]
     fn a_model_that_is_named_alone_has_all_of_the_money_and_then_it_is_over() {
@@ -1104,6 +1103,115 @@ mod tests {
 
         // All 120, or the month has nothing left: there is no larger sum to wait for.
         assert!(is_told(&with_translator(0, 0)));
+    }
+
+    /// A line of the first model for each of these cents.
+    fn spend(money: &Money, cents: u64) {
+        for _ in 0..cents {
+            money.hold_translation(LINE, CENT, Payer::First).expect("it fits").answered(CENT);
+        }
+    }
+
+    /// The server books in the second `at` what it does not know yet.
+    fn book(money: &Money, at: i64) {
+        let (number, _) = money.part("c-1", at, false).expect("there is something");
+        money.booked(number, at);
+    }
+
+    /// One more ticket for the same call, as after a change of its languages. The server names what is left of 60 and of 120 cents after
+    /// what it has booked.
+    fn one_more_ticket(money: &Money, booked: u64, at: i64) {
+        let left = |of: u64| of.saturating_sub(booked);
+        money.translator_ticket(Some(TranslatorCents { cents: left(60), ar_ur: left(120) }), at);
+    }
+
+    #[test]
+    fn a_ticket_in_the_middle_of_a_call_has_what_is_left_and_counts_no_cent_twice() {
+        for (me, all) in [("en", 48), ("ur", 108)] {
+            let money = with_translator(60, 120);
+            they_speak(&money, me, "ar");
+            let mut at = 1_000;
+            for booked in [10, 20, 30] {
+                spend(&money, 10);
+                // The server knows nothing of these ten yet.
+                one_more_ticket(&money, booked - 10, at);
+                book(&money, at);
+                at += 600;
+                // The languages change twice in two seconds.
+                one_more_ticket(&money, booked, at);
+                one_more_ticket(&money, booked, at + 1);
+                assert!(!money.translator_is_over(), "{me} {booked}");
+            }
+            assert_eq!((30 + all_of_the_first(&money), money.translator_is_over()), (all, true), "{me}");
+        }
+    }
+
+    #[test]
+    fn what_was_spent_before_the_languages_changed_counts_in_the_sum_that_holds_then() {
+        // Arabic with English until the first model is used up, then Arabic with Urdu: 120 for the whole call, and not 120 more.
+        let money = with_translator(60, 120);
+        they_speak(&money, "en", "ar");
+        assert_eq!(all_of_the_first(&money), 48);
+        book(&money, 1_000);
+        one_more_ticket(&money, 48, 2_000);
+        assert!(money.translator_is_over());
+        they_speak(&money, "ur", "ar");
+        assert_eq!((48 + all_of_the_first(&money), money.translator_is_over()), (108, true));
+        // And back.
+        book(&money, 2_000);
+        one_more_ticket(&money, 108, 3_000);
+        they_speak(&money, "en", "ar");
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (0, true));
+
+        // Arabic with Urdu, then with English when more than 60 are spent: the call keeps the sum it had, and gets no new one.
+        let money = with_translator(60, 120);
+        they_speak(&money, "ur", "ar");
+        spend(&money, 70);
+        book(&money, 1_000);
+        one_more_ticket(&money, 70, 2_000);
+        they_speak(&money, "en", "ar");
+        assert!(!money.translator_is_over());
+        assert_eq!((70 + all_of_the_first(&money), money.translator_is_over()), (108, true));
+    }
+
+    /// The clocks of the server and of the relay are not the same, so nobody knows whether a ticket counts a part that was booked a moment
+    /// before it. Until the next ticket no more is spent than is there for certain. Nobody is told that it is over when that one can bring
+    /// the first model back.
+    #[test]
+    fn the_first_model_never_comes_back_after_the_app_was_told_that_it_is_over() {
+        // The server was away, and half an hour comes to it at once.
+        let money = with_translator(60, 120);
+        they_speak(&money, "ur", "ar");
+        spend(&money, 40);
+        book(&money, 1_000);
+        one_more_ticket(&money, 40, 1_010);
+        assert_eq!((40 + all_of_the_first(&money), money.translator_is_over()), (68, false));
+        book(&money, 1_060);
+        one_more_ticket(&money, 68, 1_600);
+        assert_eq!((68 + all_of_the_first(&money), money.translator_is_over()), (108, true));
+
+        // One minute is not worth a silent wait: a simpler one goes on from here, so that is told, and the next ticket changes nothing.
+        let money = with_translator(60, 120);
+        they_speak(&money, "en", "ar");
+        spend(&money, 40);
+        book(&money, 1_000);
+        spend(&money, 2);
+        book(&money, 1_060);
+        one_more_ticket(&money, 42, 1_070);
+        assert_eq!((42 + all_of_the_first(&money), money.translator_is_over()), (46, true));
+        book(&money, 1_120);
+        one_more_ticket(&money, 46, 1_700);
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (0, true));
+
+        // Nothing is left, whatever that ticket counts: this is the end at once.
+        let money = with_translator(60, 120);
+        they_speak(&money, "en", "ar");
+        spend(&money, 48);
+        book(&money, 1_000);
+        for at in [1_010, 1_700] {
+            one_more_ticket(&money, 48, at);
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), (0, true), "{at}");
+        }
     }
 
     #[test]

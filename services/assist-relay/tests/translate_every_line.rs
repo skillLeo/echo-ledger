@@ -1270,6 +1270,55 @@ async fn a_relay_that_starts_again_says_nothing_before_the_money_of_this_call_is
     assert_eq!(all, 1);
 }
 
+/// The app asks for one more ticket whenever the languages of a call change: here from Arabic with English to Arabic with Urdu, and back. What
+/// was spent before counts in both sums, and the app hears once that a simpler one goes on.
+#[tokio::test]
+async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twice() {
+    let world = World::new().await;
+    let mut rows = switches();
+    for_customers(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let english = [("me", ["en", "ar"]), ("them", ["ar", "en"])];
+    let urdu = [("me", ["ur", "ar"]), ("them", ["ar", "ur"])];
+    let paid = || world.bills.all().iter().map(|bill| bill.micro_usd).sum::<u64>();
+    let mine = with_rights(Some(RIGHTS));
+    let (mut app, _) = world.call(&with_purse(&mine, 1, 10, 20)).await;
+    let (mut n, mut told) = (0, 0);
+    while told == 0 {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        let (side, way) = english[usize::try_from(n % 2).unwrap()];
+        told += line_between(&mut app, side, n, way).await.0;
+    }
+    assert!(paid() <= 100_000, "{}", paid());
+
+    // The larger sum holds now, for the whole call.
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 2, 10, 20))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    let changed_at = n;
+    let mut is_dear = true;
+    while is_dear {
+        n += 1;
+        assert!(n < changed_at + 300, "it is never over");
+        let (side, way) = urdu[usize::try_from(n % 2).unwrap()];
+        let (now, by) = line_between(&mut app, side, n, way).await;
+        told += now;
+        // Two lines of each side, and then everybody knows.
+        is_dear = n <= changed_at + 4 || by.iter().any(|by| by == DOUBTFUL);
+    }
+    assert!(n > changed_at + 6, "the dear one never came back");
+    assert!((100_001..=200_000).contains(&paid()), "{}", paid());
+
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 3, 10, 20))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    for n in n + 1..n + 9 {
+        let (side, way) = english[usize::try_from(n % 2).unwrap()];
+        assert_eq!(line_between(&mut app, side, n, way).await, (0, vec![MODEL.to_owned()]), "line {n}");
+    }
+    assert_eq!(told, 1);
+    assert!(paid() <= 200_000, "{}", paid());
+}
+
 /// In the setting for customers the cheap one steps in wherever the dear one is late, silent or down, and has the lines from English alone.
 #[tokio::test]
 async fn in_the_setting_for_customers_every_direction_has_somebody_who_steps_in() {

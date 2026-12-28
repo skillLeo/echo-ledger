@@ -54,11 +54,12 @@ function purseCall(Device $device): CaptureSession
     return Fx::session($device->user, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $device->workspace_id]);
 }
 
-/** What the ticket of [$call] says of its money: the call's own, and the translator's. */
-function purseOf(Device $device, CaptureSession $call): array
+/** What the ticket of [$call] says of its money: the call's own, and the translator's. [$langs]: what our side and the other one speak. */
+function purseOf(Device $device, CaptureSession $call, array $langs = []): array
 {
     callTicketsSetUp();
-    $claims = callClaims(test()->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ticket")->assertOk()->json('token'));
+    $asked = $langs === [] ? [] : ['langs' => ['me' => $langs[0], 'them' => $langs[1]]];
+    $claims = callClaims(test()->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ticket", $asked)->assertOk()->json('token'));
 
     return [$claims['cents'], $claims['translator'] ?? null];
 }
@@ -100,6 +101,68 @@ it('gives the translator its own money, in the two sums the relay chooses from, 
     expect(purseOf($this->device, $call))->toBe([140, ['cents' => 0, 'ar_ur' => 40]]);
     purseSpent($call, 3, 0, 500_000);
     expect(purseOf($this->device, $call))->toBe([140, ['cents' => 0, 'ar_ur' => 0]]);
+});
+
+// The app asks for one more ticket whenever the languages of a running call change.
+it('gives a ticket after a change of language what is left of both sums, and nothing twice', function (): void {
+    $call = purseCall($this->device);
+    expect(purseOf($this->device, $call, ['en', 'ar']))->toBe([150, ['cents' => 60, 'ar_ur' => 120]]);
+    purseSpent($call, 1, 100_000, 280_000, 20_000);
+
+    // Arabic with Urdu now: what was spent with English counts in the larger sum too, however often it is asked.
+    foreach ([['ur', 'ar'], ['ur', 'ar'], ['en', 'ar'], ['ur', 'ar']] as $langs) {
+        expect(purseOf($this->device, $call, $langs))->toBe([140, ['cents' => 30, 'ar_ur' => 90]]);
+    }
+    expect(MadadCall::acrossPeople()->sole()->only(['tickets', 'held_cents', 'translator_cents', 'live_cents']))
+        ->toBe(['tickets' => 5, 'held_cents' => 140, 'translator_cents' => 90, 'live_cents' => 150]);
+
+    // More than the smaller sum, and then English again: that one does not begin anew.
+    purseSpent($call, 2, 0, 400_000);
+    expect(purseOf($this->device, $call, ['en', 'ar']))->toBe([140, ['cents' => 0, 'ar_ur' => 50]]);
+    purseSpent($call, 3, 0, 500_000);
+    expect(purseOf($this->device, $call, ['ur', 'ar']))->toBe([140, ['cents' => 0, 'ar_ur' => 0]])
+        ->and(purseBooked($call))->toBe([CallTicket::USE_CASE => 10.0, CallTicket::TRANSLATOR => 120.0]);
+});
+
+it('gives a closed language no ticket and forgets nothing: what was spent counts when the call goes on in an open one', function (): void {
+    openForCustomers('en', 'ar', 'ar-en');
+    $call = purseCall($this->device);
+    purseOf($this->device, $call, ['en', 'ar']);
+    purseSpent($call, 1, 0, 300_000);
+    $row = static fn (): array => MadadCall::acrossPeople()->sole()->only(['tickets', 'held_cents', 'translator_cents']);
+    $before = $row();
+    callTicketsSetUp();
+    $this->api(Fx::token($this->device))->postJson("/api/madad/calls/{$call->id}/ticket", ['langs' => ['me' => 'ur', 'them' => 'ar']])
+        ->assertForbidden()->assertJsonPath('reason', 'language');
+    expect($row())->toBe($before);
+    // The relay books what was on its way when the language changed.
+    purseSpent($call, 2, 0, 50_000);
+
+    expect(purseOf($this->device, $call, ['en', 'ar']))->toBe([150, ['cents' => 25, 'ar_ur' => 85]]);
+    openForCustomers('en', 'ar', 'ur', 'ar-en', 'ur-en');
+    expect(purseOf($this->device, $call, ['ur', 'ar']))->toBe([150, ['cents' => 25, 'ar_ur' => 85]]);
+});
+
+it('counts what was spent before when the translation was switched off in the middle and comes back', function (): void {
+    $call = purseCall($this->device);
+    purseOf($this->device, $call);
+    purseSpent($call, 1, 0, 300_000);
+    madadFlag('gt_captions', false);
+    expect(purseOf($this->device, $call))->toBe([150, null])->and(MadadCall::acrossPeople()->sole()->translator_cents)->toBe(0);
+    madadFlag('gt_captions', true);
+    expect(purseOf($this->device, $call))->toBe([150, ['cents' => 30, 'ar_ur' => 90]]);
+});
+
+it('gives no ticket after a change of language more than the month has left', function (): void {
+    spendPlan($this->device->user, (int) $this->device->workspace_id, 'pro');
+    config(['madad.MA-04d.month_cents_all' => ['pro' => 200]]);
+    $call = purseCall($this->device);
+    expect(purseOf($this->device, $call, ['en', 'ar']))->toBe([150, ['cents' => 50, 'ar_ur' => 50]]);
+    purseSpent($call, 1, 0, 200_000);
+    expect(purseOf($this->device, $call, ['ur', 'ar']))->toBe([150, ['cents' => 30, 'ar_ur' => 30]]);
+    purseSpent($call, 2, 1_000_000, 100_000);
+    expect(purseOf($this->device, $call, ['en', 'ar']))->toBe([50, ['cents' => 20, 'ar_ur' => 20]])
+        ->and(app(CallTicket::class)->left($this->device->user))->toBe(0);
 });
 
 it('counts a part that comes twice once, also for the translator', function (): void {
