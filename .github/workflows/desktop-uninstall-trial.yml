@@ -1,0 +1,51 @@
+# What the published Windows EchoLedger does when it is removed or set up again right after it ran, measured second by second
+# on Windows 11 on Arm, where the x64 app runs under Windows' own emulation, and on Server 2025 beside it
+# (desktop/scripts/uninstall-trial-windows.ps1, which says each case). Nothing is built, published or signed in: the setup
+# is the one a person downloads. A job is red when its case was not done after 120 seconds; its log says who held the file.
+#
+# Runs by hand, or by a push to a branch ci/uninstall-<name>:
+# gh workflow run desktop-uninstall-trial.yml --ref <branch>
+name: Desktop (uninstall trial)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/uninstall-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-uninstall-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: ${{ matrix.case }}, ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-11-arm]
+        case: [killed, running, closed, shutdown, update]
+        include:
+          - runner: windows-2025
+            case: killed
+          - runner: windows-2025
+            case: update
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+      - name: The setup a person downloads
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path released | Out-Null
+          Invoke-WebRequest -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Windows-Setup.exe" -OutFile released/EchoLedger-Windows-Setup.exe -MaximumRetryCount 3 -RetryIntervalSec 5
+      - name: Remove it or set it up again, and what is left
+        shell: pwsh
+        env:
+          CASE: ${{ matrix.case }}
+        run: ./desktop/scripts/uninstall-trial-windows.ps1 -Setup (Resolve-Path released/EchoLedger-Windows-Setup.exe).Path -Case $env:CASE
