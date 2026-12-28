@@ -55,6 +55,29 @@
                         @endif
                     </div>
                 @endif
+                @if ($people !== [])
+                    <div class="pp-where" data-forms>
+                        @svg('heroicon-o-user', ['aria-hidden' => 'true'])
+                        @if (count($people) > 1)<span class="pp-calm">{{ $words->w('formOfThem') }}</span>@endif
+                        @foreach ($people as ['name' => $who, 'spoken_to_as' => $form])
+                            @php
+                                $called = \App\Services\Madad\Shown\PeopleView::short($who);
+                                [$ask, $is] = [$words->w('formAsk', ['name' => $called]), $words->w('form.'.($form ?? 'none'))];
+                            @endphp
+                            <x-filament::dropdown placement="bottom-start" wire:key="form-{{ $loop->index }}">
+                                <x-slot name="trigger">
+                                    <button type="button" class="pp-small @if ($form !== null) pp-plain @endif" aria-label="{{ $ask }} {{ $is }}">@if ($form === null && count($people) === 1){{ $ask }}@else<span><bdi>{{ $called }}</bdi>: {{ $is }}</span>@endif @svg('heroicon-m-chevron-down', ['aria-hidden' => 'true'])</button>
+                                </x-slot>
+                                <x-filament::dropdown.list>
+                                    @foreach (['him', 'her', null] as $choice)
+                                        <x-filament::dropdown.list.item wire:click="speakOf({{ \Illuminate\Support\Js::from($who) }}, {{ \Illuminate\Support\Js::from($choice) }})" x-on:click="close" :icon="$choice === $form ? 'heroicon-m-check' : null">{{ $words->w('form.'.($choice ?? 'none')) }}</x-filament::dropdown.list.item>
+                                    @endforeach
+                                </x-filament::dropdown.list>
+                            </x-filament::dropdown>
+                        @endforeach
+                        @if (in_array(null, array_column($people, 'spoken_to_as'), true))<span class="pp-quiet">{{ $words->w('formWhy') }}</span>@endif
+                    </div>
+                @endif
             </div>
             <div class="pp-does">
                 <a class="pp-link" href="{{ $project }}">{{ $words->w('everything') }}</a>

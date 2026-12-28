@@ -19,6 +19,7 @@ use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailChange;
 use App\Services\DeviceConfigPayload;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\SpeakTo;
 use App\Services\Passkeys;
 use App\Services\Retention\RetentionChoice;
 use App\Services\Staff\StaffAccess;
@@ -69,6 +70,8 @@ final class AccountController extends Controller
             'passkeys_available' => Passkeys::availableOnPhone(),
             // Since 2.0.0-r §6 (BE-06): the interface language, the console's own setting (avatar_color is beside avatar_url).
             'language' => Shell::preferences($user)['app_language'],
+            // Since 2.0.0-dc: how Arabic and Urdu speak of the person, `her` or `him`; null = not said.
+            'spoken_to_as' => SpeakTo::ours($user),
             // Since 2.0.0-al (STO-A): Settings › Storage › Keep recordings for and What to delete, the same everywhere.
             'retention' => $workspace === null ? null : app(RetentionChoice::class)->payload($user, $workspace->id),
         ]);

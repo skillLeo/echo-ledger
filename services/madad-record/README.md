@@ -161,6 +161,19 @@ for older words is dropped.
 
 `Counts::every_line` says how many were asked, taken, late, refused by these checks, and came to nothing at the relay.
 
+Arabic and Urdu have other words for a man and a woman. The app says what our user has said of themselves and of the people of the
+file; nobody guesses it, and null is "not said". Only the app may say it:
+
+```json
+{"in": "spoken_to", "data": {"file_id": "p_1", "me": "her", "people": [{"name": "James", "spoken_to_as": "him"}]}}
+```
+
+A job to translate into one of these languages then says `said_by` and `said_to`, `her` or `him`, each only when it is known. The people
+count only while `file_id` is the file of the call. With several people in it, the other side is the one whose name the call shows for them.
+The only person of a file counts when the call has no name for the other side, or theirs ("Sara" and "Dr. Sara Khan"): another caller is
+somebody else, also one of the same family or company. In Google Meet and Zoom the name is the title of the meeting, so it is not looked
+at. When none fits, nothing is said of them. `me` counts in every call. It is in no message, no snapshot and no saved record.
+
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 
 ```json

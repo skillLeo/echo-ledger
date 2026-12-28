@@ -63,6 +63,16 @@ function cycleStepsFrom(string $migration): int
     return $at === false ? throw new LogicException("There is no migration {$migration}.") : count($all) - $at;
 }
 
+/** Every migration up to this one has run and none after it, so that a test sees what this one alone does. */
+function cycleUpTo(string $migration): void
+{
+    cycleArtisan('migrate');
+    $after = cycleStepsFrom($migration) - 1;
+    if ($after > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $after]);
+    }
+}
+
 /** Three users (two super admins, one plain user), each with a small library. Returns the ids per user. */
 function seedPreWorkspaceLibrary(Connection $db): array
 {
@@ -3141,6 +3151,25 @@ it('adds how a person is spoken to, empty for each project there is, and takes i
     expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
 });
 
+/** How Arabic and Urdu speak of our user: nobody was asked before. */
+const CYCLE_OURS_SPOKEN_TO = '2027_03_25_000001_our_user_is_spoken_to_in_their_form';
+
+it('adds how our user is spoken of, not said for each account there is, and takes it away again keeping the account', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_OURS_SPOKEN_TO)]);
+    expect($schema->hasColumn('users', 'spoken_to_as'))->toBeFalse();
+    $db->table('users')->insert(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('users')->value('spoken_to_as'))->toBeNull();
+    $db->table('users')->update(['spoken_to_as' => 'her']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_OURS_SPOKEN_TO)]);
+    expect($schema->hasColumn('users', 'spoken_to_as'))->toBeFalse()->and($db->table('users')->pluck('name')->all())->toBe(['Nida Shah']);
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
@@ -3357,13 +3386,14 @@ it('leaves the time of "I am 18 or older" empty for every account that is there,
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
+    cycleUpTo(CYCLE_ADULT);
     $everything = $schema->getColumnListing('users');
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADULT)]);
     expect(array_values(array_diff($everything, $schema->getColumnListing('users'))))->toBe(['adult_confirmed_at']);
 
     $id = $db->table('users')->insertGetId(['name' => 'Old one', 'email' => 'old.one@example.test', 'password' => 'x', 'terms_accepted_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
     $row = (array) $db->table('users')->find($id);
-    cycleArtisan('migrate');
+    cycleUpTo(CYCLE_ADULT);
     $now = (array) $db->table('users')->find($id);
     expect($now['adult_confirmed_at'])->toBeNull()->and(array_diff_key($now, ['adult_confirmed_at' => 1]))->toBe($row);
 

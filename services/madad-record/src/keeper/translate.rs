@@ -12,7 +12,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts::{self, InTranslation};
-use crate::input::{NotTranslated, OwnTranslation, Relay, Translated};
+use crate::input::{NotTranslated, OwnTranslation, Relay, SpokenAs, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -173,6 +173,26 @@ pub struct Pending {
     /// The words of the line with all of them.
     pub made_from: String,
     pub until: u64,
+}
+
+/// The apps in which a call has the title of the meeting where others have the name of a person.
+const NAMES_A_MEETING: [&str; 2] = ["Google Meet", "Zoom"];
+/// They stand before many names, and say nobody's.
+const TITLES: [&str; 20] = [
+    "dr", "mr", "mrs", "ms", "miss", "prof", "engr", "eng", "sir", "madam", "ڈاکٹر", "جناب", "محترمہ", "انجینئر", "دكتور", "دكتورة", "الدكتور", "الدكتورة", "السيد", "السيدة",
+];
+
+/// Whether a call that has this name is with that person. Of the shorter one of the two every word stands in the other, and the first word
+/// of the person is among them: a family, a title or a company in common is not the same person.
+fn is_name_of(person: &str, name: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        let name = name.to_lowercase();
+        let words = name.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().nth(1).is_some() && !TITLES.contains(word));
+        words.map(str::to_string).collect()
+    };
+    let (person, name) = (words(person), words(name));
+    let (short, long) = if person.len() < name.len() { (&person, &name) } else { (&name, &person) };
+    person.first().is_some_and(|first| name.contains(first)) && short.iter().all(|word| long.contains(word))
 }
 
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
@@ -444,7 +464,8 @@ impl Keeper {
     /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it. It ends as
     /// the line does, like every other translation: "Okay." is "تمام." and "ٹھیک ہے۔".
     fn ready(&self, line: &Line, to: &str) -> Option<String> {
-        let text = madad_translate::ready(&line.shown.text, &self.lang_of(line), to)?;
+        let is_her = self.spoken_in(line.side, to).map(|form| form == Some(SpokenAs::Her));
+        let text = madad_translate::ready_for(&line.shown.text, &self.lang_of(line), to, is_her)?;
         let end = match line.shown.text.trim_end().chars().next_back() {
             _ if !text.ends_with(char::is_alphanumeric) => "", // "How are you?" has its own
             Some('.' | '۔') if is_same_language(to, "ur") => "۔",
@@ -644,9 +665,11 @@ impl Keeper {
         let entry = &self.lines[i];
         let from = entry.line.lang.clone();
         let line_id = entry.line.id.clone();
+        let side = entry.line.side;
         let (Some(to), true) = (entry.line.translation.as_ref().map(|translation| translation.lang.clone()), self.relay == Relay::On) else { return false };
         let until = self.now.steady_ms + ANSWER_MS;
         let late = until.min(self.ended(i) + limit::HELD);
+        let [said_by, said_to] = self.spoken_in(side, &to);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return false };
         if translating.was_asked_for(&text) || translating.is_last {
             return translating.was_asked_for(&text);
@@ -654,7 +677,7 @@ impl Keeper {
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
         let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
             true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,
@@ -669,6 +692,39 @@ impl Keeper {
         translating.asked = Some((job.clone(), until));
         self.hand_out(Job::Translate(job));
         true
+    }
+
+    /// Whether the one who says a line of this side and the one it is said to are a woman or a man, as far as our user has said it. English
+    /// has no such forms, so nothing of it leaves this computer for a translation into it.
+    fn spoken_in(&self, side: Side, to: &str) -> [Option<SpokenAs>; 2] {
+        if is_same_language("en", to) {
+            return [None, None];
+        }
+        let (me, them) = (self.spoken_to.me, self.them_spoken_to());
+        match side {
+            Side::Me => [me, them],
+            Side::Them => [them, me],
+            _ => [None, None],
+        }
+    }
+
+    /// Nobody of another file, and of more people only the one whose name the call has. The only one of a file is not everybody who calls:
+    /// when the call has the name of a person, it has to be theirs.
+    fn them_spoken_to(&self) -> Option<SpokenAs> {
+        let said = &self.spoken_to;
+        let same = |one: &str, other: &str| one.trim().to_lowercase() == other.trim().to_lowercase();
+        let person = match said.people.as_slice() {
+            _ if said.file_id.is_none() || said.file_id != self.state.file_id => None,
+            [only] => Some(only).filter(|only| self.name_of_them().is_none_or(|name| is_name_of(&only.name, name))),
+            people => self.state.sides.them.name.as_ref().and_then(|name| people.iter().find(|person| same(&person.name, name))),
+        };
+        person.and_then(|person| person.spoken_to_as)
+    }
+
+    /// The name that the call has for the other side, where it is one of a person and not of a meeting.
+    fn name_of_them(&self) -> Option<&str> {
+        let is_meeting = self.state.app.as_deref().is_some_and(|app| NAMES_A_MEETING.contains(&app));
+        self.state.sides.them.name.as_deref().filter(|_| !is_meeting)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.

@@ -27,6 +27,7 @@ use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailChange;
 use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
+use App\Services\Madad\SpeakTo;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -191,11 +192,25 @@ trait ManagesAccountPages
             'v2' => ConsoleV2::any(),
             'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
             'appLanguage' => Shell::preferences($user)['app_language'],
+            'spokenAs' => $context->flag('madad') ? SpeakTo::ours($user) ?? '' : null,
         ];
     }
 
     /** The 8 initials' colours in the order the server keeps them (avatar_color 0 to 7; their names since 2.0.0-u). */
     public const AVATAR_COLOR_NAMES = ['Teal', 'Blue', 'Cyan', 'Olive', 'Pink', 'Orange', 'Green', 'Slate'];
+
+    /** Profile › Man or woman: how Arabic and Urdu speak of the person, in every app; an empty word is "not said". */
+    public function setSpokenAs(string $form): bool
+    {
+        if (! $this->context()->flag('madad') || ! in_array($form, ['', ...SpeakTo::FORMS], true)) {
+            return false;
+        }
+        SpeakTo::sayOurs($this->account(), $form === '' ? null : $form);
+        SettingsContext::forget();
+        $this->skipRender();
+
+        return true;
+    }
 
     /** Profile › Colour: the initials' circle when there is no photo, the apps' too (PATCH /api/account's avatar_color). */
     public function setAvatarColor(int $color): bool

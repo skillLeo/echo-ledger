@@ -61,6 +61,7 @@ internal fun PersonScreen(
     val again: () -> Unit = { scope.launch { reading.again() } }
     val desk = rememberFactDesk(around.source) { reading.again() }
     val actions = desk.actions(around.viewer)
+    val forms = rememberFormsDesk(around.source, id)
     val margin = LocalPageMargin.current
     val load = reading.now
     val here = (load as? Load.Here<PersonAnswer>)?.answer
@@ -78,6 +79,9 @@ internal fun PersonScreen(
                 here != null && page != null -> {
                     if (load.old) item("stale") { Stale(R.string.md_pe_stale, again) }
                     item("head") { Head(here, now) }
+                    forms.people?.takeIf { it.isNotEmpty() }?.let { people ->
+                        item("forms") { ManOrWoman(people, around.viewer, forms::tell) }
+                    }
                     if (onTeach != null && !page.isEmpty) {
                         item("teach") { EchoButton(words.of(R.string.md_pe_teach), onTeach, kind = EchoButtonKind.Secondary) }
                     }

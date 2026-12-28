@@ -1263,6 +1263,10 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
   after five faults of the company in a row it asks nothing for this call for 30 s.
 - A line that is only "yes", "okay", "thank you" or a greeting has its translation at once, without a model.
 - The text is not checked here: the app compares the numbers, the names, every "not" and every yes by code before it shows it.
+- `said_by` and `said_to` of the job, each `her` or `him`: how the one who says the line and the one it is said to are spoken to. "I will do
+  it" is another word for a man and for a woman in Arabic and Urdu. The app sends them only when our user has said it on their own page or on
+  the page of the person this call is with, and never for a translation into English. Left out, or another word: not said, and then the
+  question is the one from before, letter by letter. They stand in the question as "a man" or "a woman" and nowhere else, in no log either.
 - The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
   place of the one before, `line.gone` ends it, and nothing more is said of either.
 
@@ -1276,21 +1280,27 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   in `data` says that it is the one of the second model, and `more: true` that the other one may still answer. When one of them fails,
   the app hears nothing of it while the other one may still come; a `not_here` says that nothing more comes. Which one stands there the
   app decides: the first one that its check calls right, or else the first one of all, with a mark.
+- It may name others for one direction (`by_direction`, `{"ar-en": ["…"]}`). Those get the lines of that direction in the place of the ones
+  for every line, and an empty list is nobody: such a job is `not_here`, and what the live engine wrote stays. A country or the letters
+  of a language do not count (`ar-AE` is `ar`, `ur-Latn` is `ur`).
 - The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark,
   and that of the first model the place of the text that had stood in for it.
-- The question is ours, or the `question` that the server names in `asks` for the first model. A model of OpenAI gets the short one
+- The question is ours, or the `question` that the server names in `asks` for the first model of those for every line, wherever that one
+  is asked. A model of OpenAI gets the short one
   (services/madad-translate/data/every_line_question.json), one of Anthropic the long one with examples (every_line_question_long.json):
-  so each was measured. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
-  minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, and is read again for a twentieth of its price. What was
+  so each was measured. Into Urdu both also have a few rules (`rules`): how a deposit, "agreed", a half hour, a unit and another adult
+  have to be said. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
+  minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, into Urdu some more, and is read again for a twentieth of its price. What was
   written and read stands in the line about its money.
 - What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
-  and the names that are said in these seven. The long question also says who is spoken to, and that nobody knows whether the two are men
-  or women. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
+  and the names that are said in these seven. The long question also says who is spoken to, and of both whether that is a man or a woman, or
+  that nobody knows it. The short one does so only when our user has said it of one of them (`when_known` in its file). Never whose call it
+  is, a real name for a speaker, a brief, a fact or a rule. The request
   to OpenAI says `store: false`.
-- Each model has four places and faults of its own, and both together one switch and one set of limits. So a company that is down or slow
+- Each model has four places and faults of its own, whatever the direction, and all together one switch and one set of limits. So a company that is down or slow
   holds up neither the doubtful lines nor the other model, and the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
   money comes out of the same purse: the `cents` of the ticket.
-- When the ticket of a call has the right, the relay opens its connection to each company at once, with a question about the model
+- When the ticket of a call has the right, the relay opens its connection to the company of each model at once, whatever its direction, with a question about the model
   that costs nothing and says nothing of the call: the first one on a new connection takes 2 to 4 seconds.
 - How often an answer has a word of one region in Arabic, or a familiar "you" in Urdu, is a number in the relay's log at the end of the
   call (`off_style`), never the word. Such an answer goes to the app like any other.

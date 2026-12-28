@@ -305,6 +305,35 @@ class PeoplePlaceTest : ScreenTest() {
     }
 
     @Test
+    fun `whether a person is a man or a woman is not said until our user says it, and they can take it back`() {
+        open()
+        tap(card("james"))
+        wait("Is James a man or a woman?")
+        assertTrue(sees("Not said"))
+        tap(row("Is James a man or a woman?"))
+        wait("Arabic and Urdu have different words for each.")
+        tap(button("Woman"))
+        pumpUntil("it is saved") { people.forms == mapOf("James" to "her") && toasts.current?.message == "Saved" }
+        wait("Woman")
+        // One toast at a time: the next one waits until this one is gone.
+        toasts.current?.dismiss()
+        people.refuses = IOException("no line")
+        tap(row("Is James a man or a woman?"))
+        tap(button("Not said"))
+        pumpUntil("the toast") { toasts.current?.message == "This was not saved. Try again." }
+        assertEquals(mapOf("James" to "her"), people.forms)
+    }
+
+    @Test
+    fun `a server without that part shows nothing of it`() {
+        people.forms = null
+        open()
+        tap(card("james"))
+        wait("What counts now")
+        assertTrue(!sees("a man or a woman"))
+    }
+
+    @Test
     fun `a viewer reads and hears, and answers nothing`() {
         open(viewer = true)
         wait("Waits for your yes")

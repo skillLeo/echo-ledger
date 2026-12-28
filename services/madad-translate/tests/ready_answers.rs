@@ -4,7 +4,7 @@ mod common;
 
 use common::{DIRECTIONS, table, texts};
 use madad_core::names::NameList;
-use madad_translate::{certain, ready};
+use madad_translate::{certain, ready, ready_for};
 
 #[test]
 fn every_form_in_every_direction() {
@@ -25,6 +25,32 @@ fn every_form_in_every_direction() {
         }
     }
     assert!(forms > 500, "{forms}");
+}
+
+/// "How are you?" is another sentence to a woman, and "sorry" another word from one. Only what our user has said changes it.
+#[test]
+fn a_ready_line_has_the_form_of_the_one_who_speaks_and_of_the_one_who_hears_it() {
+    let none = NameList::new(&[]);
+    let rows = [
+        ("How are you?", "en", "ur", [false, true], "آپ کیسی ہیں؟"),
+        ("كيف حالك؟", "ar", "ur", [false, true], "آپ کیسی ہیں؟"),
+        ("How are you?", "en", "ar", [false, true], "كيف حالك؟"),
+        ("Can you hear me?", "en", "ur", [false, true], "کیا آپ مجھے سن سکتی ہیں؟"),
+        ("Can you hear me?", "en", "ar", [false, true], "هل تسمعينني؟"),
+        ("کیا آپ مجھے سن سکتے ہیں؟", "ur", "ar", [false, true], "هل تسمعينني؟"),
+        ("Sorry.", "en", "ar", [true, false], "آسفة"),
+        ("معذرت", "ur", "ar", [true, false], "آسفة"),
+        ("Sorry.", "en", "ur", [true, false], "معذرت"),
+    ];
+    for (line, from, to, forms, want) in rows {
+        assert_eq!(ready_for(line, from, to, forms), Some(want), "{line} {to}");
+        assert!(certain(line, None, want, from, to, &none), "{line} {to}: the check does not believe it");
+        // The other one's form says nothing here, and without a form all is as before.
+        let [by, to_whom] = forms;
+        assert_eq!(ready_for(line, from, to, [to_whom, by]), ready(line, from, to), "{line} {to}");
+        assert_eq!(ready_for(line, from, to, [false, false]), ready(line, from, to), "{line} {to}");
+    }
+    assert_eq!(ready_for("Yes?", "en", "ur", [true, true]), None);
 }
 
 #[test]

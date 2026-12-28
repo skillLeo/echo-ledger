@@ -11,6 +11,7 @@ is agreed", and the translation says that everything is agreed. So nothing a mod
 | Function | What it does |
 |---|---|
 | `ready(line, from, to)` | The translation of a line that is only "yes", "no", "okay", thanks or a greeting. At once, from `data/ready.json`. |
+| `ready_for(line, from, to, is_her)` | The same when our user has said that a woman says the line, or hears it: "How are you?" is another sentence then in Urdu. |
 | `Request` | What a model gets: a fixed instruction, and the part of this line. It has room for the line, the last 4 lines, the names and the words to keep. Nothing else about a call or a person fits in. |
 | `tidy(answer)` | The answer in one row, without quotes and labels around it. |
 | `certain(line, live, answer, from, to, names)` | For the first answer. `false`: something looks different. Ask a second engine and show nothing yet. |

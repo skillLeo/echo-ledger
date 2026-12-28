@@ -2,13 +2,14 @@
 // the proof of each fact, the calls, the documents, the person's own rules, and a sentence to try before the call.
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../components";
-import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
+import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Form, type Look, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
 import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
 import { LABEL_WORD } from "./rowLine";
 import { HearIcon } from "./callIcons";
 import { TryIt } from "./TryIt";
+import { ManOrWoman } from "./ManOrWoman";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
 import { fieldDir } from "../../i18n";
@@ -34,6 +35,7 @@ export interface PersonActions extends WhereActions {
   /** Left out, the button is not there. */
   openCall?: () => void;
   setLabel: (label: PersonLabel | null) => void;
+  setForm: (name: string, form: Form | null) => void;
   setAuto?: (on: boolean) => void;
   /** What a proof opens; nothing when this app has no way to it, and then no button stands there. */
   openProof: (proof: Proof) => (() => void) | undefined;
@@ -292,6 +294,7 @@ export function PersonPage({ person, tab, onTab, actions, menu, lookAt }: { pers
           </div>
           <p className="el-secondary">{w("aboutOne", { name })}</p>
           <Whereabouts name={name} person={person} setWhere={actions.setWhere} openWhere={actions.openWhere} />
+          {person.forms && <ManOrWoman people={person.forms} setForm={actions.setForm} />}
         </div>
         <div className="el-people-head__actions">
           <Button size="lg" onClick={actions.rename}>{w("rename")}</Button>

@@ -1208,6 +1208,38 @@ fn the_relay_gets_everything_in_order_and_its_results_come_back() {
     assert_eq!(far, (1..=lock(&window.seen).last).collect::<Vec<_>>());
 }
 
+/// What our user said of the two people goes along with a line that is translated, also in a record that began again, and with no line of
+/// another recording. What is said later of our user alone leaves the other person as they are known.
+#[test]
+fn a_line_that_is_translated_says_how_the_two_are_spoken_to() {
+    let form = |form: &str| serde_json::from_value(json!({"me": form})).expect("a form");
+    let sara = |me: &str| serde_json::from_value::<SpokenTo>(json!({"file_id": "p_1", "me": me, "people": [{"name": "Sara", "spoken_to_as": "her"}]})).expect("two people");
+    let forms = |rig: &Rig| {
+        let got = lock(&rig.far).got.clone();
+        let job = got.iter().rev().find(|got| got["job"]["do"] == "translate").expect("a line to translate")["job"]["data"].clone();
+        (job["said_by"].clone(), job["said_to"].clone())
+    };
+    let (mut rig, window) = Rig::with_call();
+    let call = window.calls()[0].clone();
+    rig.line(1_100, "Good morning everybody");
+    rig.until(3_000);
+    assert_eq!(forms(&rig), (Value::Null, Value::Null), "nobody has said it");
+    rig.put(3_000, command(&call, "k-1", "file.pick", json!({"file_id": "p_1"})));
+    rig.put(3_100, Order::SpokenTo { recording: "r1".into(), said: sara("him") });
+    rig.put(3_200, Order::SpokenTo { recording: "r0".into(), said: form("her") });
+    rig.line(4_100, "We send it on Monday");
+    rig.until(6_000);
+    assert_eq!(forms(&rig), (json!("her"), json!("him")));
+    rig.put(6_100, Order::SpokenTo { recording: "r1".into(), said: form("her") });
+    // The record breaks, and the new one knows it too.
+    lock(&rig.far).breaks_on = Some(("Poison".into(), 1));
+    rig.line(7_100, "Poison");
+    rig.line(9_100, "And we go on");
+    rig.until(12_000);
+    assert!(window.calls().len() > 1, "it began again");
+    assert_eq!(forms(&rig), (json!("her"), json!("her")));
+}
+
 /// The relay knows only the call's name, so it asks for the call and not for a page. What it gets is what a late window gets.
 #[test]
 fn a_web_page_gets_the_whole_call_as_it_is_now() {

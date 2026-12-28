@@ -1783,6 +1783,8 @@ data class AccountDto(
     @SerialName("passkeys_available") val passkeysAvailable: Boolean = false,
     /** The account's language, the same on every device (BE-06): `en` or `ur`; the phone speaks it while signed in. */
     val language: String? = null,
+    /** How Arabic and Urdu speak of the person, `her` or `him`; null: not said. */
+    @SerialName("spoken_to_as") val spokenToAs: String? = null,
     /** The initials circle's colour, 0-7 (role.avatar), picked once by the server (BE-06, DES-08). */
     @SerialName("avatar_color") val avatarColor: Int? = null,
     /** Since 2.0.0-am (STO-A): how long recordings are kept, the same on every device; null from an older server. */

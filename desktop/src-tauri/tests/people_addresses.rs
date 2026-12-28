@@ -89,6 +89,7 @@ fn no_connection_is_offline_and_what_has_no_code_is_failed() {
 #[test]
 fn only_an_id_becomes_a_part_of_an_address() {
     assert_eq!(project_path(JAMES, "/where").unwrap(), format!("projects/{JAMES}/where"));
+    assert_eq!(project_path(JAMES, "/speak").unwrap(), format!("projects/{JAMES}/speak"));
     for id in ["", "..", "a/b", "a?b", "a b", "%2e%2e"] {
         assert_eq!(project_path(id, "").unwrap_err().code(), Some("not_found"), "{id:?}");
     }
@@ -116,7 +117,7 @@ fn nothing_is_read_or_changed_while_the_app_is_locked() {
         assert!(lock < ask.find("state.api()").expect("it asks the server"), "first the lock, then the server: {way}");
     }
     let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
-    assert_eq!(commands.len(), 19);
+    assert_eq!(commands.len(), 21);
     for command in commands {
         assert!((command.contains("ask(&state, ") || command.contains("ask_picture(&state, ")) && !command.contains(".api()"), "goes past the lock: {command}");
     }

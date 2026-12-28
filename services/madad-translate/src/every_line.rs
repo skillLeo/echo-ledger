@@ -5,6 +5,10 @@
 //! model of OpenAI, and the long one (data/every_line_question_long.json) for one of Anthropic. That one also has good examples behind
 //! it, the same for every line, so the company may keep it for the next line, and it ends with a word against long thinking: with that
 //! 92 of 100 lines were there within 2.5 s and not 77, with as many mistakes. Nobody who speaks Arabic or Urdu has read them yet.
+//!
+//! Into Urdu both have the owner's rules (`rules`): how a deposit, "agreed", a half hour and a clerk have to be said. They were measured on
+//! 224 more lines, only in that direction (28 December 2026): 19 translations broke a rule before, with them 6 of the short question and
+//! 1 of the long one. The mistakes in the meaning stayed as many. So two examples of the long one are others into Urdu, and only there.
 
 use std::sync::LazyLock;
 
@@ -12,7 +16,7 @@ use madad_core::names::{NameIn, NameList};
 use serde_json::Value;
 
 use crate::lang::Lang;
-use crate::request::{language, plain, rows_of};
+use crate::request::{Who, has_forms, language, plain, rows_of, sides};
 
 /// How many lines before this one it sees.
 pub const EVERY_LINE_BEFORE: usize = 6;
@@ -30,12 +34,18 @@ pub struct Said<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     text: String,
+    /// What else counts, by the language that it goes into: in the place `{rules}` of the text, with a line of its own.
+    rules: Vec<(String, String)>,
     /// Another one for a translation into English.
     into_english: Option<String>,
     /// How the words have to be, by the language that they are in. Without a row it is the name of the language.
     into: Vec<(String, String)>,
     /// It also wants to know who is spoken to, and of both whether that is a man or a woman.
     to_whom: bool,
+    /// What another one is told as well when our user has said that of one of them.
+    when_known: Option<String>,
+    /// And what it is told when nobody has.
+    when_not_known: Option<String>,
     /// What stands in front of the examples, and they.
     examples: Option<(String, Vec<Example>)>,
     /// What stands behind all of it.
@@ -50,12 +60,22 @@ struct Example {
     ar_said: String,
     ar: String,
     ur: String,
+    /// Only for a translation into one of these. Empty: for all.
+    into: Vec<String>,
 }
 
 impl Example {
     fn read(row: &Value) -> Option<Self> {
         let words = |key: &str| row[key].as_str().filter(|words| !words.trim().is_empty()).map(str::to_string);
-        Some(Example { who: words("who"), en: words("en")?, ar_said: words("ar_said")?, ar: words("ar")?, ur: words("ur")? })
+        let into = match &row["into"] {
+            Value::Null => Vec::new(),
+            into => into.as_array()?.iter().map(|lang| lang.as_str().map(str::to_string)).collect::<Option<_>>()?,
+        };
+        Some(Example { who: words("who"), en: words("en")?, ar_said: words("ar_said")?, ar: words("ar")?, ur: words("ur")?, into })
+    }
+
+    fn is_for(&self, to: Lang) -> bool {
+        self.into.is_empty() || self.into.iter().any(|lang| Lang::of(lang) == Some(to))
     }
 
     /// `None`: a language that it does not have.
@@ -95,8 +115,8 @@ impl Question {
         ours!("../data/every_line_question_long.json")
     }
 
-    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"to_whom"`, `"examples"` and `"last"` when it has them. `None`: a part is
-    /// missing, or it is far too long.
+    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"rules"` (as `into`), `"to_whom"`, `"when_known"`, `"when_not_known"`,
+    /// `"examples"` and `"last"` when it has them. `None`: a part is missing or has no place in the text, or it is far too long.
     pub fn read(question: &Value) -> Option<Self> {
         let whole = |text: &Value| {
             let is_whole = |text: &&str| ["{from}", "{to}", "{into}", "<line>"].iter().all(|place| text.contains(place));
@@ -107,46 +127,64 @@ impl Question {
             Value::Null => None,
             text => Some(whole(text)?),
         };
-        let rows = question["into"].as_object()?.iter();
-        let into: Vec<(String, String)> = rows.map(|(lang, words)| Some((lang.clone(), words.as_str().filter(|words| !words.trim().is_empty())?.to_string()))).collect::<Option<_>>()?;
+        let by_language = |all: &Value| -> Option<Vec<(String, String)>> {
+            let rows = all.as_object()?.iter();
+            rows.map(|(lang, words)| Some((lang.clone(), words.as_str().filter(|words| !words.trim().is_empty())?.to_string()))).collect()
+        };
+        let into = by_language(&question["into"])?;
+        let rules = match &question["rules"] {
+            Value::Null => Vec::new(),
+            rules => by_language(rules).filter(|_| text.contains("{rules}"))?,
+        };
         let examples = match &question["examples"] {
             Value::Null => None,
             examples => Some((examples["about"].as_str()?.to_string(), examples["rows"].as_array()?.iter().map(Example::read).collect::<Option<Vec<_>>>()?)),
         };
-        let last = match &question["last"] {
-            Value::Null => None,
-            last => Some(last.as_str().filter(|words| !words.trim().is_empty())?.to_string()),
+        let more = |words: &Value| match words {
+            Value::Null => Some(None),
+            words => Some(Some(words.as_str().filter(|words| !words.trim().is_empty())?.to_string())),
         };
-        let words = [Some(&text), into_english.as_ref(), last.as_ref()].into_iter().flatten().chain(into.iter().map(|(_, words)| words));
+        let [when_known, when_not_known, last] = [more(&question["when_known"])?, more(&question["when_not_known"])?, more(&question["last"])?];
+        let one = [Some(&text), into_english.as_ref(), when_known.as_ref(), when_not_known.as_ref(), last.as_ref()];
+        let words = one.into_iter().flatten().chain(into.iter().chain(&rules).map(|(_, words)| words));
         let in_rows = examples.iter().flat_map(|(about, rows)| std::iter::once(about).chain(rows.iter().flat_map(|row| [&row.en, &row.ar_said, &row.ar, &row.ur])));
         let letters = words.chain(in_rows).map(|words| words.chars().count()).sum::<usize>();
-        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, into_english, into, to_whom: question["to_whom"] == true, examples, last })
+        let to_whom = question["to_whom"] == true;
+        (!into.is_empty() && letters <= MOST_LETTERS).then_some(Question { text, rules, into_english, into, to_whom, when_known, when_not_known, examples, last })
     }
 
-    /// Whether [`text`] has to say who is spoken to.
-    pub fn asks_to_whom(&self) -> bool {
-        self.to_whom
+    /// Whether [`text`] has to say who is spoken to, and whether the two are men or women. `is_known`: our user has said it of one of them.
+    pub fn asks_who_they_are(&self, to: &str, is_known: bool) -> bool {
+        self.to_whom || (is_known && self.of_the_two(to, true).is_some())
     }
 
-    /// The part that is the same for every line of one side.
-    pub fn instruction(&self, from: &str, to: &str) -> String {
-        let row = |lang: &str| self.into.iter().find(|(of, _)| Lang::of(of).is_some() && Lang::of(of) == Lang::of(lang));
-        let into = row(to).map_or_else(|| language(to), |(_, words)| words.clone());
+    /// What a question without `to_whom` says of a man and a woman.
+    fn of_the_two(&self, to: &str, is_known: bool) -> Option<&str> {
+        let more = if is_known { &self.when_known } else { &self.when_not_known };
+        more.as_deref().filter(|_| !self.to_whom && has_forms(to))
+    }
+
+    /// The part that is the same for every line of one side. `is_known`: as for [`Self::asks_who_they_are`].
+    pub fn instruction(&self, from: &str, to: &str, is_known: bool) -> String {
+        let row = |rows: &[(String, String)]| rows.iter().find(|(of, _)| Lang::of(of).is_some() && Lang::of(of) == Lang::of(to)).map(|(_, words)| words.clone());
+        let into = row(&self.into).unwrap_or_else(|| language(to));
+        let rules = row(&self.rules).map(|rules| rules + "\n").unwrap_or_default();
         let text = self.into_english.as_ref().filter(|_| Lang::of(to) == Some(Lang::En)).unwrap_or(&self.text);
-        let told = text.replace("{into}", &into).replace("{from}", &language(from)).replace("{to}", &language(to));
+        let told = text.replace("{rules}", &rules).replace("{into}", &into).replace("{from}", &language(from)).replace("{to}", &language(to));
         let examples = self.examples.as_ref().zip(Lang::of(from).zip(Lang::of(to))).and_then(|((about, rows), (from, to))| {
-            let rows: Vec<String> = rows.iter().map(|example| example.row(from, to)).collect::<Option<_>>()?;
+            let rows: Vec<String> = rows.iter().filter(|example| example.is_for(to)).map(|example| example.row(from, to)).collect::<Option<_>>()?;
             Some(format!("\n\n{about}\n{}", rows.join("\n")))
         });
         let last = self.last.as_ref().map(|last| format!("\n\n{last}"));
-        told + &examples.unwrap_or_default() + &last.unwrap_or_default()
+        let of_the_two = self.of_the_two(to, is_known).map(|more| format!("\n{more}"));
+        told + &of_the_two.unwrap_or_default() + &examples.unwrap_or_default() + &last.unwrap_or_default()
     }
 }
 
-/// The part of this line. `to_whom`: who is spoken to, for a question that wants to know it ([`Question::asks_to_whom`]); then it is also
-/// said that nobody knows yet whether the two are men or women. `before`: the lines before it, the oldest first; only the last
-/// [`EVERY_LINE_BEFORE`] are taken.
-pub fn text(line: Said<'_>, to_whom: Option<&str>, before: &[Said<'_>], names: &[NameIn]) -> String {
+/// The part of this line. `to_whom`: who is spoken to, for a question that wants to know it ([`Question::asks_who_they_are`]); then it is
+/// also said of both whether that is a man or a woman, or that nobody knows it. `before`: the lines before it, the oldest first; only the
+/// last [`EVERY_LINE_BEFORE`] are taken.
+pub fn text(who: Who<'_>, line: &str, to_whom: Option<Who<'_>>, before: &[Said<'_>], names: &[NameIn]) -> String {
     let last = &before[before.len().saturating_sub(EVERY_LINE_BEFORE)..];
     let before: Vec<String> = last.iter().map(|said| format!("{}: {}", plain(said.by), plain(said.text))).collect();
     let mut out = String::new();
@@ -155,11 +193,8 @@ pub fn text(line: Said<'_>, to_whom: Option<&str>, before: &[Said<'_>], names: &
             out += &format!("<{tag}>\n{}\n</{tag}>\n", rows.join("\n"));
         }
     }
-    let who = match to_whom {
-        Some(to) => format!("<speaker>{}, not known</speaker>\n<to>{}, not known</to>", plain(line.by), plain(to)),
-        None => format!("<speaker>{}</speaker>", plain(line.by)),
-    };
-    out + &format!("{who}\n<line>\n{}\n</line>", plain(line.text))
+    let who = to_whom.map_or_else(|| format!("<speaker>{}</speaker>", plain(who.by)), |to| sides(who, to));
+    out + &format!("{who}\n<line>\n{}\n</line>", plain(line))
 }
 
 // ---- its answer

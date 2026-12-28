@@ -504,6 +504,9 @@ pub struct AccountDto {
     /// The account has a password (one made with Google may not); `None` from a server before 2.0.0-l.
     #[serde(default)]
     pub has_password: Option<bool>,
+    /// How Arabic and Urdu speak of the person, `her` or `him`; `None`: not said.
+    #[serde(default)]
+    pub spoken_to_as: Option<String>,
     /// An email change waiting for its code, and until when.
     #[serde(default)]
     pub pending_email: Option<String>,

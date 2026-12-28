@@ -17,6 +17,7 @@ use App\Services\Madad\PagePicture;
 use App\Services\Madad\People as Known;
 use App\Services\Madad\Places;
 use App\Services\Madad\Shown\PeopleView;
+use App\Services\Madad\SpeakTo;
 use App\Services\Madad\Where;
 use Closure;
 use Filament\Actions\Action;
@@ -80,6 +81,13 @@ class Person extends Page
     {
         abort_unless($kind === null || in_array($kind, Client::KINDS, true), 404);
         $this->change(static fn (Client $file) => $file->update(['kind' => $kind]));
+    }
+
+    /** One of its people is a man, a woman, or it is not said: Arabic and Urdu speak of each in other words. */
+    public function speakOf(string $name, ?string $form): void
+    {
+        abort_unless($form === null || in_array($form, SpeakTo::FORMS, true), 404);
+        $this->change(static fn (Client $file) => SpeakTo::sayOf($file, $name, $form));
     }
 
     public function renameProjectAction(): Action
@@ -194,7 +202,7 @@ class Person extends Page
         $view = self::view();
 
         return [
-            'words' => self::words(), 'file' => $file, 'one' => $view->one($file), 'where' => $view->where($file),
+            'words' => self::words(), 'file' => $file, 'one' => $view->one($file), 'where' => $view->where($file), 'people' => SpeakTo::people($file),
             'at' => in_array($this->tab, self::TABS, true) ? $this->tab : self::TABS[0],
             'recording' => static fn (string $id, ?int $ms = null): string => CaptureSessionResource::getUrl('view', ['record' => $id]).($ms === null ? '' : '?t='.$ms),
             'project' => $this->project(),

@@ -146,7 +146,7 @@ final class AccountExporter
                 'format' => 'echoledger-account-export',
                 'version' => 1,
                 'made_at' => now()->toAtomString(),
-                'account' => ['name' => $user->name, 'email' => $user->email, 'created_at' => $user->created_at?->toAtomString()],
+                'account' => ['name' => $user->name, 'email' => $user->email, 'spoken_to_as' => $user->spoken_to_as, 'created_at' => $user->created_at?->toAtomString()],
                 'recordings' => $this->recordings($user, $work),
                 'projects' => $this->projects($user, $work),
                 'live_assist' => $this->liveAssist($user),

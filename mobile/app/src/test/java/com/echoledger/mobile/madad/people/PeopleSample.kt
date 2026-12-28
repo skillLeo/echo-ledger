@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.net.ApiException
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
@@ -124,5 +125,17 @@ internal class FakePeople(var list: PeopleAnswer = PeopleSample.list(), var pers
     override suspend fun answer(fact: String, verdict: Verdict, text: String?) {
         told += Triple(fact, verdict, text)
         refuses?.let { throw it }
+    }
+
+    /** What our user said of the people of the file; null: this server has no such part. */
+    var forms: Map<String, String?>? = mapOf("James" to null)
+
+    override suspend fun speak(id: String): SpeakAnswer =
+        SpeakAnswer(null, (forms ?: throw ApiException(404, "Not found.", "not_found")).map { (name, form) -> SpeakAnswer.Person(name, form) })
+
+    override suspend fun sayForm(id: String, name: String, form: String?): SpeakAnswer {
+        refuses?.let { throw it }
+        forms = forms.orEmpty() + (name to form)
+        return speak(id)
     }
 }
