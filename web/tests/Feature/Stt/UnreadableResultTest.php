@@ -11,6 +11,9 @@ use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\EngineWait;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Stt\LanguageRouter;
@@ -22,6 +25,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+require_once __DIR__.'/../../Support/alarm_mails.php';
 
 uses(InteractsWithDeviceApi::class);
 
@@ -103,6 +108,22 @@ it('does so at once when the engine refuses the key, has no credit for us or kno
     ($this->handOver)($transcript);
     expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
 })->with(ENGINES_THAT_ANSWER_LATER)->with([401, 402, 403, 404]);
+
+it('tells the owner once that an engine has no credit for us when it was met while a result was read', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 11);
+    $this->answer = 402;
+
+    ($this->reconcile)();
+    expect(ErrorAlerts::isOpen(Alarms::companyKey($engine, AlarmKind::NoCredit)))->toBeTrue();
+    $about = fn (): array => array_values(array_filter(alarmMails(), fn (array $mail): bool => str_contains($mail['lines'][0], 'takes nothing more from us')));
+    expect($about())->toBe([], 'no recording waits for a mail');
+
+    $this->artisan('echoledger:alarms');
+    $this->artisan('echoledger:alarms');
+    expect($about())->toHaveCount(1);
+    expectThreeLines($about()[0]);
+})->with(ENGINES_THAT_ANSWER_LATER);
 
 it('does so at once when the engine\'s key was taken away', function (string $engine) {
     $transcript = ($this->taken)($engine, 11);

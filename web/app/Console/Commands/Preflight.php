@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\Health\AlarmKind;
+use App\Services\Health\Alarms;
 use App\Services\Health\DeployPreflight;
 use App\Services\Health\ErrorAlerts;
 use Illuminate\Console\Command;
-use Illuminate\Contracts\Cache\Repository;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
@@ -18,17 +18,16 @@ use Illuminate\Support\Sleep;
  *
  * Since QA-H10 the scheduler also runs it every hour with --report, so a server that stops being ready (qpdf gone after
  * a hosting update, a worker that died, a migration left pending) is told off the server through the error alerts
- * (ERROR_ALERT_WEBHOOK_URL, ERROR_ALERT_EMAIL): at once when the failing checks change, once a day while the same ones
- * fail, and once when every check passes again. A check counts only when it still fails a minute later, and the alert
- * holds the failing lines only, which name no key either.
+ * (ERROR_ALERT_WEBHOOK_URL, ERROR_ALERT_EMAIL): one mail, one more when another check fails later, and one when they pass
+ * again. A check counts only when it still fails a minute later, and the webhook gets the failing lines only, which name no
+ * key either.
  */
 final class Preflight extends Command
 {
-    /** What the last alert said was failing, and when (in the alerts' own cache, which works while the database does not). */
-    public const TOLD = 'preflight:told';
+    /** The key of a problem: this, and the names of its checks. */
+    private const PROBLEM = 'preflight:';
 
-    /** While the same checks fail, the alert comes again after this long. */
-    public const REMIND_SECONDS = 86400;
+    private const BETWEEN = ' | ';
 
     /** With --report, a failing check is checked again this much later before anything is told. */
     public const RECHECK_SECONDS = 60;
@@ -58,40 +57,43 @@ final class Preflight extends Command
         return $passed ? self::SUCCESS : self::FAILURE;
     }
 
-    /** @param  list<array{check: string, ok: bool, line: string}>  $checks */
+    /**
+     * The checks that fail for the first time now are one problem together (often they have one cause): one mail. It is over
+     * when none of them fails any more. A check that fails later is a problem of its own.
+     *
+     * @param  list<array{check: string, ok: bool, line: string}>  $checks
+     */
     private function report(array $checks): void
     {
-        $cache = self::cache();
-        $told = $cache->get(self::TOLD);
         $failing = array_values(array_filter($checks, fn (array $check): bool => ! $check['ok']));
-        if ($failing === []) {
-            if (is_array($told)) {
-                $cache->forget(self::TOLD);
-                ErrorAlerts::problem('preflight:passes', 'Preflight passes again', ['Every check passed: nothing to do.']);
-            }
-
-            return;
-        }
-
         $names = array_column($failing, 'check');
-        // The checks' names only: their lines are on the server for whoever runs it.
-        Log::warning('Deploy preflight: checks failing', ['checks' => $names]);
-        $set = sha1(implode("\n", $names));
-        $same = is_array($told) && ($told['set'] ?? null) === $set
-            && now()->getTimestamp() - (int) ($told['at'] ?? 0) < self::REMIND_SECONDS;
-        if ($same || ! ErrorAlerts::enabled()) {
-            return;
+        if ($names !== []) {
+            // The checks' names only: their lines are on the server for whoever runs it.
+            Log::warning('Deploy preflight: checks failing', ['checks' => $names]);
         }
-        $title = count($failing) === 1 ? 'Preflight: 1 check failed' : 'Preflight: '.count($failing).' checks failed';
-        $lines = array_map(fn (array $check): string => (string) preg_replace('/^MISSING\s+/', '', $check['line']), $failing);
-        // Its own key each time: when it goes again is decided here (REMIND_SECONDS), not by the alerts' hourly repeat.
-        ErrorAlerts::problem('preflight:'.$set.':'.now()->getTimestamp(), $title,
-            [...$lines, 'On the server: php artisan echoledger:preflight shows every check.']);
-        $cache->forever(self::TOLD, ['set' => $set, 'at' => now()->getTimestamp()]);
-    }
-
-    private static function cache(): Repository
-    {
-        return Cache::store((string) config('echoledger.alerts.cache_store', 'file'));
+        ErrorAlerts::safely(function (Alarms $alarms) use ($failing, $names): void {
+            $known = [];
+            $still = [];
+            foreach (array_keys($alarms->open()) as $key) {
+                if (! str_starts_with($key, self::PROBLEM)) {
+                    continue;
+                }
+                $of = explode(self::BETWEEN, substr($key, strlen(self::PROBLEM)));
+                $known = [...$known, ...$of];
+                if (array_intersect($of, $names) !== []) {
+                    $still[] = $key;
+                    $alarms->raise($key, AlarmKind::NotReady);
+                }
+            }
+            $alarms->overExcept(self::PROBLEM, $still);
+            $new = array_values(array_filter($failing, fn (array $check): bool => ! in_array($check['check'], $known, true)));
+            if ($new === []) {
+                return;
+            }
+            $alarms->raise(self::PROBLEM.implode(self::BETWEEN, array_column($new, 'check')), AlarmKind::NotReady, [],
+                (count($new) === 1 ? 'Preflight: 1 check failed' : 'Preflight: '.count($new).' checks failed').' on '.ErrorAlerts::host(),
+                [...array_map(fn (array $check): string => (string) preg_replace('/^MISSING\s+/', '', $check['line']), $new),
+                    'On the server: php artisan echoledger:preflight shows every check.']);
+        });
     }
 }

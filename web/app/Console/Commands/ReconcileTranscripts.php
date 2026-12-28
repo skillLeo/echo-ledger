@@ -158,7 +158,7 @@ final class ReconcileTranscripts extends Command
         if ($e instanceof ProviderNotConfigured) {
             $store->fail($transcript, $e->getMessage(), TranscriptErrorCode::ProviderNotConfigured);
         } elseif (in_array($status, self::REFUSED, true)) {
-            $store->fail($transcript, TranscriptErrorCode::rejectedMessage("its result could not be read (HTTP {$status})"), TranscriptErrorCode::ProviderRejected);
+            $store->fail($transcript, TranscriptErrorCode::rejectedMessage("its result could not be read (HTTP {$status})"), TranscriptErrorCode::ProviderRejected, $e->response);
         } elseif (self::overdue($transcript)) {
             // An Urdu or Auto recording has waited for this engine since it was sent, not from now on.
             EngineWait::began($transcript, $transcript->submitted_at ?? now());

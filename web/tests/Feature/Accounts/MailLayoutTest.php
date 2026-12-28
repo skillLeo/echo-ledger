@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Mail\AccountMail;
 use App\Mail\AgreementAnsweredMail;
-use App\Mail\CallAlarmMail;
 use App\Mail\CostAlertMail;
 use App\Mail\DeletionCancelledMail;
 use App\Mail\DeletionScheduledMail;
@@ -23,15 +22,11 @@ use App\Mail\RequestReceivedMail;
 use App\Mail\ResetPasswordMail;
 use App\Mail\RetentionWarningMail;
 use App\Mail\SecurityChangeMail;
-use App\Mail\ServerHealthFixedMail;
-use App\Mail\ServerHealthMail;
 use App\Mail\ShareReceivedMail;
 use App\Mail\SpendAlertMail;
 use App\Mail\StaffNoticeMail;
 use App\Mail\StorageAddonMail;
 use App\Mail\StorageAlertMail;
-use App\Mail\StorageDiskAlertMail;
-use App\Mail\SttRefusalMail;
 use App\Mail\StudentEmailMail;
 use App\Mail\SupportMessageMail;
 use App\Mail\TestMail;
@@ -62,7 +57,6 @@ function mailLayoutEvery(string $language): array
     $gb = 1024 ** 3;
 
     return [
-        CallAlarmMail::class => new CallAlarmMail(['Urdu: 6 of 240 lines that were sent to be translated got no translation (2.5%). The most is 2 of 100.'], "$u/admin/call-numbers"),
         CostAlertMail::class => new CostAlertMail(80, 8.0, 10.0, "$u/admin/server-usage"),
         DeletionCancelledMail::class => new DeletionCancelledMail,
         DeletionScheduledMail::class => new DeletionScheduledMail('Nov 15', "$u/admin"),
@@ -82,15 +76,11 @@ function mailLayoutEvery(string $language): array
         ResetPasswordMail::class => new ResetPasswordMail("$u/reset"),
         RetentionWarningMail::class => new RetentionWarningMail($language, 3, 1, 'Friday 20 November', '3:00 AM PKT', 'Recently deleted', "$u/app/sessions", "$u/app/settings/storage"),
         SecurityChangeMail::class => new SecurityChangeMail(SecurityChangeMail::PASSKEY_ADDED, 'S25 Ultra', "$u/app/settings/security", 'Phone'),
-        ServerHealthFixedMail::class => new ServerHealthFixedMail('8.4.1', 'Nov 8', "$u/admin"),
-        ServerHealthMail::class => new ServerHealthMail(['sodium'], null, '8.4.1', "$u/admin"),
         ShareReceivedMail::class => new ShareReceivedMail('Ayesha', 'Call with Omar', false, "$u/shared", 'For tomorrow'),
         SpendAlertMail::class => new SpendAlertMail(12.5, 4.0, "$u/admin/server-usage"),
         StaffNoticeMail::class => new StaffNoticeMail('Card payment refunded: Nida Shah', 'Nida Shah (nida@example.test) was refunded. Their card plan ended now.', "$u/admin/customers/1", 'Open their page'),
         StorageAddonMail::class => new StorageAddonMail(StorageAddonMail::APPROVED, $language, '50 GB', 'Rs 999', 'EL-ABCDEF', 'Jan 1, 2027', null, "$u/app/settings/storage"),
         StorageAlertMail::class => new StorageAlertMail('warning', $language, 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, "$u/a", "$u/b", 'Get more storage'),
-        StorageDiskAlertMail::class => new StorageDiskAlertMail(91.0, 91 * $gb, 100 * $gb, 40 * $gb, "$u/admin/storage"),
-        SttRefusalMail::class => new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, ' at now', "$u/dashboard", "$u/admin/api-credentials", "$u/admin"),
         StudentEmailMail::class => new StudentEmailMail("$u/student", 24, 50, 'Pro', 12, 'n…@example.test'),
         SupportMessageMail::class => new SupportMessageMail('Nida', 'nida@example.test', 'Billing', 'Hello there.', [], 'android'),
         TestMail::class => new TestMail('smtp.example.test'),

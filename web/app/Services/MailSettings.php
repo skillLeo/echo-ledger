@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Support\Brand;
 use Illuminate\Mail\MailManager;
+use Illuminate\Mail\Message;
+use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -197,6 +199,28 @@ final class MailSettings
         if ($manager instanceof MailManager) {
             $manager->forgetMailers();
         }
+    }
+
+    /**
+     * Sends a plain mail through the account of the .env file, also while Settings → Email has another one: it is the one
+     * that is left when the database is away. False when the .env has none.
+     */
+    public function sendByEnv(string $to, string $subject, string $text): bool
+    {
+        $this->apply(); // from here on the .env configuration is remembered
+        if (($this->original['default'] ?? null) !== 'smtp') {
+            return false;
+        }
+        $from = $this->envFrom();
+        config(['mail.mailers.'.self::TEST_MAILER => $this->original['smtp']]);
+        try {
+            Mail::mailer(self::TEST_MAILER)->raw($text, fn (Message $mail) => $mail->from((string) $from['address'], $from['name'] ?? null)->to($to)->subject($subject));
+        } finally {
+            Mail::purge(self::TEST_MAILER);
+            config(['mail.mailers.'.self::TEST_MAILER => null]);
+        }
+
+        return true;
     }
 
     private static function storedPassword(): ?string
