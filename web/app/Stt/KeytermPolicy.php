@@ -129,7 +129,8 @@ final class KeytermPolicy
     public static function toSend(iterable $terms): array
     {
         $written = self::withoutCurrencies(self::sanitize($terms));
-        $without = self::forEngines($written);
+        // Once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
+        $without = self::withoutCurrencies(self::forEngines($written));
 
         return $without === $written || NumberChecks::on() ? $without : $written;
     }

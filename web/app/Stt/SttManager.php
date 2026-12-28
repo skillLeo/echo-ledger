@@ -64,7 +64,7 @@ final class SttManager
             ...($client !== null ? self::learnedTerms($client) : []),
             ...app(SettingsRepository::class)->globalKeyterms(),
         ]));
-        $sent = $neverNumbers ? KeytermPolicy::forEngines($terms) : KeytermPolicy::toSend($terms);
+        $sent = $neverNumbers ? KeytermPolicy::withoutCurrencies(KeytermPolicy::forEngines($terms)) : KeytermPolicy::toSend($terms);
         if ($sent !== $terms) {
             Log::info('Numbers taken out of word hints', ['count' => count(array_filter($terms, KeytermPolicy::carriesNumber(...)))]);
         }

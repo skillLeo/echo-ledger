@@ -215,6 +215,7 @@ it('knows every place that reads the words of a call', function (): void {
         'Services/Madad/Agreed/Draft/PageMaker.php' => 'makes a draft that only its owner sees: a value comes from a fact that the gates let through, and one in doubt asks',
         'Services/Madad/Reading/CallReader.php' => 'reads a call for facts: its lines say what is unsure, and the gates take no value from that',
         'Services/Madad/Reading/ReadForFacts.php' => 'asks which voices the call has, and no word',
+        'Services/RiyalWords.php' => 'mends riyals in the engine\'s own words before they are saved, no translated line',
         'Services/Sharing/Teammates.php' => 'a copy for a teammate', 'Services/Sharing/WhatsAppMessage.php' => 'a message a person sends', 'Services/ShortNoteCheck.php' => 'a second engine',
         'Services/TranscriptEditor.php' => 'the editor', 'Services/TranscriptExporter.php' => 'the exports', 'Services/TranscriptStore.php' => 'keeps the transcript', 'Services/Views/SureWords.php' => 'only sure words',
         'Services/Views/TranscriptViews.php' => 'makes the views',

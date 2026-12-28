@@ -167,7 +167,7 @@ final class LibrarySearch
                 $text = (string) ($segment['text'] ?? '');
                 $key = ($segment['start_ms'] ?? 0).'|'.mb_strtolower($text);
                 $mended = RiyalWords::mendedIn((array) $segment);
-                if ($text === '' || isset($seen[$key]) || ! self::containsAll(implode("\n", [$text, ...array_column($mended, 'heard')]), $terms)) {
+                if ($text === '' || isset($seen[$key]) || ! self::containsAll($text."\n".RiyalWords::heardLine((array) $segment), $terms)) {
                     continue;
                 }
                 $seen[$key] = true; // the live captions repeat what the final transcript already found
@@ -307,14 +307,19 @@ final class LibrarySearch
         }
         $out = [];
         foreach ($terms as $term) {
-            $found = self::containsAll($text, [$term]) ? [$term] : [];
-            foreach ($found === [] ? $mended : [] as $m) {
-                if (self::containsAll($m['heard'], [$term])) {
-                    $words = array_combine(preg_split('/\s+/u', mb_strtolower($m['heard'])) ?: [], preg_split('/\s+/u', $m['shown']) ?: []);
-                    $found[] = $words[mb_strtolower($term)] ?? $m['shown'];
+            foreach (self::containsAll($text, [$term]) ? [] : $mended as $m) {
+                // Only the last word of a mended price is another one: "7,500 reals" is "7,500 riyals", "60-reel" is "60-riyal".
+                [$heard, $shown] = [(string) preg_replace('/^.*[\s-]/su', '', $m['heard']), (string) preg_replace('/^.*[\s-]/su', '', $m['shown'])];
+                $now = (string) preg_replace('/(?<!\p{L})'.preg_quote($heard, '/').'(?!\p{L})/iu', $shown, $term);
+                if (self::containsAll($text, [$now])) {
+                    $out[] = $now;
+                } elseif (self::containsAll($m['heard'], [$term])) {
+                    $out[] = $m['shown'];
                 }
             }
-            $out = [...$out, ...$found];
+            if (self::containsAll($text, [$term])) {
+                $out[] = $term;
+            }
         }
 
         return array_values(array_unique($out));

@@ -84,9 +84,7 @@ class Transcript extends Model
     /** What a search reads of the transcript itself: its text, then what the engine wrote where a price was mended (RiyalWords). */
     public function searchable(): string
     {
-        $heard = array_map(fn (array $line): array => array_column(RiyalWords::mendedIn($line), 'heard'), $this->segments ?? []);
-
-        return implode("\n", [(string) $this->text, ...array_merge(...$heard)]);
+        return implode("\n", [(string) $this->text, ...array_filter(array_map(RiyalWords::heardLine(...), $this->segments ?? []))]);
     }
 
     /** @return BelongsTo<CaptureSession, $this> */

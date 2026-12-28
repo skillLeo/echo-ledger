@@ -75,6 +75,9 @@ it('writes riyals directly behind a number', function (string $heard, string $sh
     ['It was 60k reals.', 'It was 60k riyals.'],
     ['Between 50-60 Reals.', 'Between 50-60 riyals.'],
     ['Say twenty-one reals and 3.5 reals.', 'Say twenty-one riyals and 3.5 riyals.'],
+    ['It is two thousand five hundred reels.', 'It is two thousand five hundred riyals.'],
+    ['It is 2 million reels.', 'It is 2 million riyals.'],
+    ['A 3-real fee.', 'A 3-riyal fee.'],
 ]);
 
 it('changes nothing else', function (string $line): void {
@@ -91,6 +94,12 @@ it('changes nothing else', function (string $line): void {
     'a dollar price' => ['It was $60 reals.'],
     'reels of cable' => ['Send 60 reels of cable.'],
     'reels as films' => ['We edited 60 reels for the video team.'],
+    'films by the month' => ['How much for 10 reels a month? It is 2,000 riyals.'],
+    'films by the week' => ['We post 3 reels a week on Facebook.'],
+    'films in a package' => ['Our marketing package has 12 reels and 8 photos.'],
+    'films of last night' => ['My cousin made five hundred reels last night.'],
+    'a package of films' => ['The 10-reel package is 900 riyals.'],
+    'thousands of films' => ['They have 6,000 reels on TikTok.'],
     'reels in a year' => ['In 2025 reels were everywhere.'],
     'reels on a day' => ['On March 5 reels go online.'],
     'reels as a title' => ['They posted 12 Reels.'],
@@ -98,13 +107,14 @@ it('changes nothing else', function (string $line): void {
 ]);
 
 it('leaves reels alone when the call speaks of films elsewhere, and still mends reals', function (): void {
-    $transcript = finishedRiyalCall(['We made 60 reels last year.', 'Nice.', 'Yes.', 'Ok.', 'Ok.', 'They are all on Instagram.', 'What is the price?', 'It is 5,000 reals.']);
+    $transcript = finishedRiyalCall(['We made 6,000 reels last year.', 'Nice.', 'Yes.', 'Ok.', 'Ok.', 'They are all on Instagram.', 'What is the price?', 'It is 5,000 reals.']);
 
-    expect(array_column($transcript->segments, 'text'))->toContain('We made 60 reels last year.', 'It is 5,000 riyals.');
+    expect(array_column($transcript->segments, 'text'))->toContain('We made 6,000 reels last year.', 'It is 5,000 riyals.');
 });
 
 it('leaves reels alone when the project has the word in its list', function (): void {
-    expect(firstRiyalLine(finishedRiyalCall('It was 60 reels.', ['words' => ['Reels']])))->toBe('It was 60 reels.')
+    expect(firstRiyalLine(finishedRiyalCall('It was 6,000 reels.', ['words' => ['Reels']])))->toBe('It was 6,000 reels.')
+        ->and(firstRiyalLine(finishedRiyalCall('It was 6,000 reels.', ['words' => ['Palm']])))->toBe('It was 6,000 riyals.')
         ->and(firstRiyalLine(finishedRiyalCall('It was 60 reals.', ['words' => ['Reels']])))->toBe('It was 60 riyals.');
 });
 
@@ -124,9 +134,15 @@ it('writes riyals for a person called Al Omani', function (string $name): void {
     expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', "I am {$name}."])))->toBe('It is 400 riyals.');
 })->with(['Khalid Al Omani', 'Khalid Al-Omani']);
 
-it('writes riyals when the same call also speaks of Saudi Arabia or Qatar', function (): void {
-    expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'From Muscat to Riyadh.'])))->toBe('It is 400 riyals.')
-        ->and(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'In Doha.'], ['name' => 'Muscat Trading'])))->toBe('It is 400 riyals.');
+it('changes nothing when Oman stands beside Saudi Arabia or Qatar: one rial is worth about ten riyals', function (): void {
+    expect(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'From Muscat to Riyadh.'])))->toBe('It is 400 reals.')
+        ->and(firstRiyalLine(finishedRiyalCall(['It is 400 reals.', 'In Doha.'], ['name' => 'Muscat Trading'])))->toBe('It is 400 reals.');
+});
+
+it('keeps the whole number that stood before the word', function (): void {
+    expect(finishedRiyalCall('It is two hundred reals for the villa.')->segments[0]['mended'])->toBe([['heard' => 'two hundred reals', 'shown' => 'two hundred riyals']])
+        ->and(finishedRiyalCall('It is a hundred and twenty-five thousand reals.')->segments[0]['mended'][0]['heard'])->toBe('a hundred and twenty-five thousand reals')
+        ->and(finishedRiyalCall('It is 2 thousand reals.')->segments[0]['mended'][0]['heard'])->toBe('2 thousand reals');
 });
 
 it('changes nothing in a call about Brazil, and nothing when both are named', function (array|string $lines, array $project = [], string $language = 'en'): void {
@@ -190,7 +206,7 @@ it('is found by both words, also after its views were made', function (): void {
     $this->asToken($token);
     $transcript = finishedRiyalCall(['Good morning.', 'It is 7,500 reals.'], recording: ['user_id' => $device->user_id, 'device_id' => $device->id]);
 
-    foreach (['riyals' => 'riyals', 'reals' => 'riyals', '"7,500 reals"' => '7,500 riyals'] as $asked => $marked) {
+    foreach (['riyals' => 'riyals', 'reals' => 'riyals', '"7,500 reals"' => '7,500 riyals', '"is 7,500 reals"' => 'is 7,500 riyals'] as $asked => $marked) {
         $found = $this->getJson('/api/search?q='.urlencode($asked))->json('data');
         expect($found)->toHaveCount(1)->and($found[0]['hits'][0]['start_ms'])->toBe(10_000)->and($found[0]['hits'][0]['snippet'])->toBe('It is 7,500 riyals.');
         [$from, $length] = $found[0]['hits'][0]['highlights'][0];
@@ -240,6 +256,15 @@ it('sends no word to an engine that is only a currency', function (string $term)
         ->and(app(SttManager::class)->keytermsFor($client, neverNumbers: true))->toBe(['Farah Khan'])
         ->and($client->keytermList())->toBe([$term, 'Farah Khan']);
 })->with(['riyals', 'Riyal', 'rials', 'dirhams', 'Dinar', 'rupees', 'dollars', 'euro', 'SAR', 'AED', 'Saudi riyals', 'Omani Rial', 'riyals, dirhams', 'ريال', 'الدرهم', 'ريال سعودي', 'روپے', 'ڈالر']);
+
+it('sends no currency that is left when a number was taken out', function (string $term): void {
+    checkNumbers();
+    $client = Client::factory()->create();
+    $client->keyterms()->create(['term' => $term]);
+
+    expect(KeytermPolicy::toSend([$term]))->toBe([])->and(app(SttManager::class)->keytermsFor($client))->toBe([])
+        ->and(app(SttManager::class)->keytermsFor($client, neverNumbers: true))->toBe([]);
+})->with(['100 Saudi riyals', '500 riyals', 'five thousand Omani rials']);
 
 it('still sends names and words that only look like a currency', function (string $term): void {
     expect(KeytermPolicy::toSend([$term]))->toBe([$term]);

@@ -15,8 +15,9 @@ use App\Stt\SttManager;
  * finished English text such a word becomes "riyals" when it stands directly behind a number, and nowhere else. The line
  * keeps what the engine wrote (`mended`), the pages show it and a search finds both.
  *
- * What the call is about decides the word: "rials" for Oman; nothing is changed for Brazil, whose money is the real. Reels
- * stay reels where the call speaks of films. In doubt nothing is changed: a lost currency is seen by everybody who reads the
+ * What the call is about decides the word: "rials" for Oman; nothing is changed for Brazil, whose money is the real, nor for
+ * Oman beside Saudi Arabia or Qatar, because one rial is worth about ten riyals. Reels stay reels where the call speaks of
+ * films, and below 1,000, where they mostly are films ("10 reels a month"). In doubt nothing is changed: a lost currency is seen by everybody who reads the
  * line, a wrong one by nobody. No model takes part in it, and no price that somebody noted decides anything.
  *
  * @phpstan-type Mended array{heard: string, shown: string}
@@ -27,6 +28,16 @@ final class RiyalWords
     private const MANY = 'reals|reels|reais|riles';
 
     private const ONE = 'real|reel|rile';
+
+    private const SCALE = 'hundred|thousand|million|billion|lakhs?|crores?';
+
+    /** Below 1,000 "a 60-reel …" is money only before one of these; "a 10-reel package" is films. */
+    private const BEFORE_A_COST = '/^\h+(?:repairs?|fees?|fines?|fares?|bills?|tickets?|charges?|tips?|tax|toll|penalty|refund)(?!\p{L})/iu';
+
+    /** The words of a number that stand before its last one: "two hundred and" of "two hundred and fifty". */
+    private const EARLIER = '(?:(?<![\p{L}\p{N}\p{Sc}.,:\/])(?:(?:an?|\d+(?:,\d+)*(?:\.\d+)?)(?=[\h-]+(?:'.self::SCALE.')(?!\p{L}))|(?:'.self::SCALE.')(?:[\h-]+and)?'
+        .'|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen'
+        .'|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\h-]+)+';
 
     /** A number in digits, not the end of a code, a time or a date; or the last word of a number in words. A bare "one" is no amount of riyals. */
     private const NUMBER = '(?:(?<![\p{L}\p{N}\p{Sc}.,:\/])\d+(?:,\d+)*(?:\.\d+)?(?:\h?[km])?'
@@ -47,7 +58,7 @@ final class RiyalWords
     /** Not the family name Al Omani. */
     private const OMAN = '/(?<![\p{L}\p{N}])(?<![Aa][Ll][ -])(?:(?i:oman|omanis?|muscat|salalah|sohar|nizwa)|OMR)(?![\p{L}\p{N}])/u';
 
-    /** Where the money is written "riyal": with one of these in it, a call is not only about Oman. */
+    /** Where the money is written "riyal": with one of these beside Oman, nobody knows which money it is. */
     private const RIYAL = '/(?<![\p{L}\p{N}])(?:(?i:saudis?|riyadh|jeddah|damm?am|khobar|makkah|mecca|medina|qatar|qataris?|doha)|SAR|KSA|QAR)(?![\p{L}\p{N}])/u';
 
     private const BRAZIL = '/(?<![\p{L}\p{N}])(?:(?i:bra[sz]il|bra[sz]ilians?|bras[ií]lia|s[aã]o\h+paulo|rio\h+de\h+janeiro)|BRL)(?![\p{L}\p{N}])|(?<!\p{L})R\$/u';
@@ -56,7 +67,7 @@ final class RiyalWords
     private const PORTUGUESE = '/[ãõ]|(?<!\p{L})(?:isso|voc[eê]s?|nao|obrigad[oa]|custa|muito|tamb[eé]m|por\h+m[eê]s)(?!\p{L})/iu';
 
     /** Films, tapes and cables, anywhere in the call, and beside a line. */
-    private const FILMS = '/(?<!\p{L})(?:instagram|insta|tiktok|youtube|snapchat|social\h+media|videos|films?|filming|filmed|movies?|footage|videographers?|influencers?)(?!\p{L})/iu';
+    private const FILMS = '/(?<!\p{L})(?:instagram|insta|facebook|tiktok|youtube|snapchat|social\h+media|videos|films?|filming|filmed|movies?|footage|videographers?|influencers?)(?!\p{L})/iu';
 
     private const FILMS_NEAR = '/(?<!\p{L})(?:video|clips?|camera|cinema|posts|posted|stories|carousels?|content|campaigns?|edit|edits|edited|editing|editor|shoots?|shooting|followers|trailers?|tapes?|fishing|cables?|wires?|threads?|slots?|hoses?)(?!\p{L})/iu';
 
@@ -129,7 +140,7 @@ final class RiyalWords
     }
 
     /**
-     * What an engine wrote in a line before it was mended, for the page: "7,500 reals".
+     * What an engine wrote where a line was mended, for the page: "7,500 reals".
      *
      * @param  array<string, mixed>  $line
      * @return list<Mended>
@@ -137,6 +148,18 @@ final class RiyalWords
     public static function mendedIn(array $line): array
     {
         return array_values(array_filter((array) ($line['mended'] ?? []), fn (mixed $m): bool => is_array($m) && is_string($m['heard'] ?? null) && is_string($m['shown'] ?? null)));
+    }
+
+    /**
+     * A mended line as the engine wrote it, for the search; null when nothing in it was mended.
+     *
+     * @param  array<string, mixed>  $line
+     */
+    public static function heardLine(array $line): ?string
+    {
+        $mended = self::mendedIn($line);
+
+        return $mended === [] ? null : strtr(self::text($line), array_column($mended, 'heard', 'shown'));
     }
 
     /**
@@ -150,7 +173,11 @@ final class RiyalWords
             return null;
         }
 
-        return preg_match(self::OMAN, $call) === 1 && preg_match(self::RIYAL, $call) !== 1 ? 'rial' : 'riyal';
+        if (preg_match(self::OMAN, $call) !== 1) {
+            return 'riyal';
+        }
+
+        return preg_match(self::RIYAL, $call) === 1 ? null : 'rial';
     }
 
     /** @return array{0: string, 1: list<Mended>} */
@@ -163,15 +190,19 @@ final class RiyalWords
             $many = (string) ($m['many'][0] ?? '');
             $word = $many !== '' ? $many : $m['one'][0];
             $before = substr($text, 0, $at);
+            $after = substr($text, $at + strlen($all));
+            // The whole number, for the note and for how much it is: "two hundred reals", not "hundred reals".
+            $earlier = preg_match('/'.self::EARLIER.'(?='.preg_quote($number, '/').'$)/iu', $before.$number, $e) === 1 ? $e[0] : '';
             $isReel = mb_strtolower(rtrim($word, 'sS')) === 'reel';
             if (preg_match(self::OTHER_MONEY, $before) === 1 || preg_match('/(?<!\p{L})'.$word.'(?!\p{L})/iu', $own) === 1
                 // "12 Reels" is the name of a thing, "60 reels of cable" are reels.
-                || ($isReel && ($reels || preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/^\h+of\b/iu', substr($text, $at + strlen($all))) === 1
+                || ($isReel && ($reels || preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/^\h+of\b/iu', $after) === 1
+                    || (! self::isThousands($earlier.$number) && ($many !== '' || preg_match(self::BEFORE_A_COST, $after) !== 1))
                     || preg_match(self::BEFORE_A_DAY, $before) === 1 || (preg_match('/^(?:19|20)\d\d$/', $number) === 1 && preg_match(self::BEFORE_A_YEAR, $before) === 1)))) {
                 return $all;
             }
             $shown = $number.($many !== '' ? $m['gap'][0].$coin.'s' : '-'.$coin);
-            $mended[] = ['heard' => $all, 'shown' => $shown];
+            $mended[] = ['heard' => $earlier.$all, 'shown' => $earlier.$shown];
 
             return $shown;
         }, $text, flags: PREG_OFFSET_CAPTURE);
@@ -196,6 +227,13 @@ final class RiyalWords
         }
 
         return array_map(fn (array $word, string $now): array => [...$word, 'text' => $now], array_values($words), $new);
+    }
+
+    /** Whether [$number], in digits or in words, is 1,000 or more. */
+    private static function isThousands(string $number): bool
+    {
+        return preg_match('/(?:thousand|million|billion|lakhs?|crores?|\d\h?[km])(?!\p{L})/iu', $number) === 1
+            || (float) str_replace(',', '', $number) >= 1000;
     }
 
     /** Whether "reel" or "reels" stands in [$text] without a number before it: then somebody really speaks of reels. */
