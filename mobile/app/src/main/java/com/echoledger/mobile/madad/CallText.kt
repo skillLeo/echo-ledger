@@ -1,12 +1,10 @@
 package com.echoledger.mobile.madad
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
@@ -17,12 +15,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -84,9 +80,7 @@ internal fun Said(
     align: TextAlign = TextAlign.Start,
     maxLines: Int = Int.MAX_VALUE,
     fine: Boolean = false,
-    letters: Letters = Letters.of(row.lang),
-    /** A tap on the words: the letter of the row it was on, null beside them. */
-    onPress: ((Int?) -> Unit)? = null
+    letters: Letters = Letters.of(row.lang)
 ) {
     val look = CallLook.colors
     val drawn = remember(row, letters, look) { draw(row, letters, look) }
@@ -96,17 +90,11 @@ internal fun Said(
     } else {
         Modifier.drawWithCache { marksUnder(laid, drawn.marks, letters, look, fine) }
     }
-    val press by rememberUpdatedState(onPress)
-    val presses = if (onPress == null) {
-        Modifier
-    } else {
-        Modifier.pointerInput(drawn) { detectTapGestures { at -> press?.invoke(laid?.letterAt(at)?.let(drawn.row::own)) } }
-    }
     BasicText(
         text = drawn.text,
-        modifier = modifier.then(marks).then(presses),
+        modifier = modifier.then(marks),
         style = letters.of(style, row.lang).copy(color = color, textAlign = align),
-        onTextLayout = { if (drawn.marks.isNotEmpty() || onPress != null) laid = it },
+        onTextLayout = { if (drawn.marks.isNotEmpty()) laid = it },
         overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         maxLines = maxLines
     )
@@ -115,13 +103,7 @@ internal fun Said(
 /** A piece that has something under or behind it, with its place in the drawn text. */
 private class Marked(val from: Int, val to: Int, val piece: Piece)
 
-private class DrawnText(val text: AnnotatedString, val marks: List<Marked>, val row: DrawnRow)
-
-/** The letter under a finger. */
-private fun TextLayoutResult.letterAt(at: Offset): Int? {
-    val near = getOffsetForPosition(at)
-    return listOf(near, near - 1).firstOrNull { it in 0 until layoutInput.text.length && getBoundingBox(it).contains(at) }
-}
+private class DrawnText(val text: AnnotatedString, val marks: List<Marked>)
 
 /** The letters a row is drawn with, and so what is measured where its width decides something. */
 internal fun DrawnRow.inItsLetters(letters: Letters): AnnotatedString = buildAnnotatedString {
@@ -145,10 +127,10 @@ private fun draw(row: PaintedRow, letters: Letters, look: CallColors): DrawnText
             val to = drawn.place(at)
             if (from == to) continue
             piece.ink(look)?.let { addStyle(SpanStyle(color = it), from, to) }
-            if (piece.look?.red == true || piece.mark != null || piece.corrected || piece.known) marks += Marked(from, to, piece)
+            if (piece.look?.red == true || piece.mark != null || piece.corrected) marks += Marked(from, to, piece)
         }
     }
-    return DrawnText(text, marks, drawn)
+    return DrawnText(text, marks)
 }
 
 /** The colour of a piece; null is the row's own. A red word is red before anything else: nobody knows yet what was said. */
@@ -203,7 +185,6 @@ private fun CacheDrawScope.marksUnder(
                 piece.mark == CallMark.DIFF -> line(place, under, look.app.warning, thick = !fine)
                 piece.mark == CallMark.HINT -> line(place, under, look.app.accentText, thick = false)
                 piece.mark == CallMark.AGREED -> ticks(place, under, look.app.success)
-                piece.known -> dots(place, under, look.app.textSecondary)
             }
         }
     }
@@ -230,13 +211,6 @@ private fun DrawScope.wave(place: Strip, y: Float, color: Color) {
 private fun DrawScope.line(place: Strip, y: Float, color: Color, thick: Boolean) {
     val width = (if (thick) EchoTokens.Phone.callMarkLine else EchoTokens.Phone.callMarkLineSmall).toPx()
     drawLine(color, Offset(place.left, y), Offset(place.right, y), width)
-}
-
-/** A name of the list: a fine dotted line in the quiet colour. No other word has it. */
-private fun DrawScope.dots(place: Strip, y: Float, color: Color) {
-    val width = EchoTokens.Phone.callMarkLineSmall.toPx()
-    val gaps = PathEffect.dashPathEffect(floatArrayOf(0f, width * 2))
-    drawLine(color, Offset(place.left + width / 2, y), Offset(place.right, y), width, StrokeCap.Round, gaps)
 }
 
 /** Both said yes: a double tick under the middle of the word. */

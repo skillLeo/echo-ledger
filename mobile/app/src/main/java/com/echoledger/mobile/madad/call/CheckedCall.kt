@@ -283,12 +283,6 @@ internal class CheckedCall(
         record.app("""{"in":"command","data":${command.message(call, UUID.randomUUID().toString())}}""")
     }
 
-    /** A name was added to the file of the call: the relay has to read it again. */
-    fun knowsMore() {
-        val way = synchronized(lock) { link?.way } ?: return
-        attempt { way.knowsMore() }
-    }
-
     /** [follower] gets every message from [from] on; without it the call as it is now, with its newest [lines]. */
     fun follow(follower: Follower, from: Long? = null, lines: Int? = null) = record.follow(follower, from, lines)
 

@@ -48,8 +48,6 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
         sides?.them?.name?.let {
             Word(words.word("L.brief", "name" to name), EchoTokens.Phone.callPageTitle, app.textPrimary, Modifier.semantics { heading() })
         }
-        // Only for somebody who was picked: without a person there is no list.
-        around.person?.let { Word(words.word("before.names", "name" to own(it)), EchoTokens.Phone.callMeaning, app.textSecondary) }
         LastAgreed(now.agreed)
         Part(plainTone()) {
             PartTitle(SayThis, words.word("phone.sayFirst"), app.accentText)

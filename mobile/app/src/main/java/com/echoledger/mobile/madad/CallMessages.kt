@@ -91,9 +91,7 @@ data class Fact(
     val sound: List<Long>? = null,
     val readings: List<Reading> = emptyList(),
     val question: Question? = null,
-    val range: Range? = null,
-    /** Only a name of the list of the person or project has one. */
-    val ref: String? = null
+    val range: Range? = null
 ) {
     val look: FactState get() = FactState.of(state)
     val neverSaid: Boolean get() = value === JsonNull

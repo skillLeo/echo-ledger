@@ -84,9 +84,6 @@ internal interface Way {
     /** The names of the call, the likeliest first: a list as the contract has it. */
     fun names(json: String)
 
-    /** The server knows more of the file the call is with than the newest ticket says: the next one says it. It must not wait. */
-    fun knowsMore() = Unit
-
     /** Whose file our user picked for the call, right behind the state that says so; null: nobody's. It must not wait. */
     fun isWith(file: String?)
 

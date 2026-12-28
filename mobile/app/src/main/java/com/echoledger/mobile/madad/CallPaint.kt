@@ -27,9 +27,7 @@ data class Piece(
     /** Changed once after listening again: a soft background for a moment. */
     val corrected: Boolean = false,
     /** Heard better by the second engine when the line settled: one soft step, no more. */
-    val soft: Boolean = false,
-    /** A name that is on the list, and was heard so. Every other name is a word like any other. */
-    val known: Boolean = false
+    val soft: Boolean = false
 )
 
 data class PaintedRow(val lang: String, val pieces: List<Piece>) {
@@ -97,8 +95,7 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
             look = look,
             mark = if (look == Look.CLEAR) stored.marks[fact.id] else null,
             corrected = isThere && fact.id in corrected,
-            soft = !inTranslation && better.any { it.first <= at.last && it.last >= at.first },
-            known = isThere && fact.look == FactState.CLEAR && fact.kind == "name" && fact.ref != null
+            soft = !inTranslation && better.any { it.first <= at.last && it.last >= at.first }
         )
         Place(at, wears)
     }

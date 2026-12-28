@@ -1936,6 +1936,6 @@ for somebody else's page and for a page with nothing to sign every address answe
 - No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
 - **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
 
-The phone does the same (`CallNames`, `CallChecks.knowsMore`). In the window the command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
+So far only the window offers it; the captions on the phone are as they were. The command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
 
 A name counts as known only from the list: a fact of the kind `name` with a `ref`, in the state `clear`. The captions draw a fine dotted line under it. Every other word stays plain.

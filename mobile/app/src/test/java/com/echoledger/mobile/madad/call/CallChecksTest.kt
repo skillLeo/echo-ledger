@@ -95,27 +95,6 @@ class CallChecksTest {
     }
 
     @Test
-    fun `only the call in which a name was added asks for more, and only while it runs`() {
-        checks.expects(Host("a"))
-        assertFalse(checks.runs("a"))
-        val first = checks.begin("a")!!
-        until("the way") { made.single().ways.isNotEmpty() }
-        checks.knowsMore("b")
-        assertTrue(checks.runs("a") && !checks.runs("b"))
-        assertEquals(emptyList<String>(), made.single().ways.single().told)
-        checks.knowsMore("a")
-        assertEquals(listOf("more"), made.single().ways.single().told)
-        first.over()
-        // The last results have their time.
-        until("its end") {
-            steady.addAndGet(1_000)
-            !checks.runs("a")
-        }
-        checks.knowsMore("a")
-        assertEquals(listOf("more"), made.single().ways.single().told)
-    }
-
-    @Test
     fun `a new call one second after the old one has its own of everything`() {
         checks.expects(Host("a"))
         val first = checks.begin("a")!!
@@ -308,10 +287,6 @@ class CallChecksTest {
         }
 
         override fun names(json: String) = Unit
-
-        override fun knowsMore() {
-            told += "more"
-        }
 
         override fun isWith(file: String?) = Unit
 
