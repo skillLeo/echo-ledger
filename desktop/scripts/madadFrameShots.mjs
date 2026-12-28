@@ -92,6 +92,7 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
     [`said-marked${size}`, "moment=live&said=marked", ...rest], [`said-refused${size}`, "moment=before&said=refused", ...rest],
   ]),
   ["off-paused", "moment=paused&off=me", 1440, 900],
+  ["language", "moment=live&used=language", 1440, 900], ["language-side", "moment=live&used=language", 418, 860], ["language-1024-at-200", "moment=live&used=language", 1024, 700, 2],
   ["off-more-1024-at-200", "moment=live&off=me", 1024, 700, 2, ".mdf-more-place button"],
   ["off-side-adjust", "moment=live&core=1&off=them", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.

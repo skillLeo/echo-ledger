@@ -97,6 +97,10 @@ In this order. Each step is off again by its opposite.
 | 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account |
 | 9 | Last: the one switch for all of Madad in calls | Admin › AI in calls, first row | on, with who did it and when |
 
+The five languages under that first row stay closed: they are for customers, and a super admin and the test accounts have every
+language without them. An account in the list of step 8 that is neither counts as a customer. Its calls have today's captions, and
+its window says that the language is not ready yet, until the language is open (section 6).
+
 `md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
 own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
 today's way within a minute.
@@ -111,6 +115,7 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 | | What | It takes |
 |---|---|---|
 | 1 | **Admin › AI in calls, first row: off, Save.** For everybody, at once: no new ticket, no question to a model, the running calls lose their checks. Recording and today's captions go on. A translated stream that runs ends by itself, after 15 minutes at the latest | one click; running calls within a minute |
+| 1b | **Only one language:** the same page, the languages under the first row: off, Save. For customers only. A call that runs in it loses its checks and its translated streams within a minute, recording and today's captions go on | one click |
 | 2 | For one account: take it out of the lists in Interface flags | the app sees it when it reads its settings again |
 | 3 | The whole door: `MADAD_OPEN=false`, then `config:cache` and `route:cache` | every address of Madad answers 404 |
 | 4 | The code before this release: [ROLLBACK.md](ROLLBACK.md), web first, then relay, with the number of migrations written down in section 2. **Take the line `RELAY_CONFIG` out of `relay.env` before the relay goes back:** a relay from before Madad does not know `[calls]` and does not start with that file, and then the Call Assistant is down too. **What people saved in People & projects is gone after it:** the tables go with the migrations. So first 1 to 3, which lose nothing | about as long as the release |
@@ -125,6 +130,10 @@ Not the same as section 4 with "everyone". Before it, all of this is true:
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).
+
+Then open the languages that are good enough, each one alone: Admin › AI in calls, under the first row. All five are closed until
+the owner opens them there. English needs only "English". A call in Arabic or Urdu may turn to English at any moment, so it needs
+its own row and the one "with English". A call whose languages nobody has named needs all five.
 
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.

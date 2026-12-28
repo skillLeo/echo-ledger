@@ -213,10 +213,12 @@ function WindowBoard() {
   const [ask, setAsk] = useState("");
   const known = side.file(lang);
   // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it. Or its checks are, or both.
+  // Or there are none for the language of the call yet.
   const usedUp = params.get("used");
   const used = {
     ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
     ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
+    ...(usedUp === "language" && { checks: "paused", checks_why: "language" } as const),
   };
   // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
   const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;

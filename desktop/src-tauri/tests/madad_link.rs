@@ -899,6 +899,9 @@ async fn a_call_has_checks_only_in_an_open_language_and_the_window_says_why_not(
     speaks(2_000, "en");
     until("the checks", || says() == (json!("on"), None) && relay.line().takes).await;
     assert_eq!((lock(&app.asked).len(), relay.connections()), (2, 1));
+    app.records(2_000, 4_000).await;
+    until("the sound", || relay.line().sound_of(Side::Them, 2_000, 4_000) > 1_000).await;
+    assert_eq!(relay.line().sound_of(Side::Them, 0, 2_000), 0, "what was said in the closed language stays here");
 
     // The call goes on in a closed one: the connection ends, though its ticket is good for a quarter of an hour.
     *lock(&app.server) = Server::Says(NoTicket::NotOpen);
@@ -918,6 +921,9 @@ async fn a_call_has_checks_only_in_an_open_language_and_the_window_says_why_not(
     *lock(&app.server) = gives;
     speaks(8_000, "en");
     until("the checks once more", || says() == (json!("on"), None) && relay.line().takes).await;
+    app.records(8_000, 10_000).await;
+    until("the sound again", || relay.line().sound_of(Side::Them, 8_000, 10_000) > 1_000).await;
+    assert_eq!(relay.line().sound_of(Side::Them, 0, 8_000), 0, "nor the last seconds of it");
 }
 
 /// The owner opens the language while the call runs: nobody has to press anything.
@@ -1296,6 +1302,7 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
                 FromRelay::Is(There::UsedUp) => json!("used_up"),
+                FromRelay::Is(There::Language) => json!("language"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })
