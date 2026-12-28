@@ -1258,16 +1258,16 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `POST /api/madad/projects/{project}/names` (MX-44): a name for the words of this project.
-    pub async fn add_name(&self, file: &str, name: &str) -> AppResult<serde_json::Value> {
-        let resp = self.authed(self.http.post(self.url(&format!("madad/projects/{file}/names"))))?.json(&serde_json::json!({ "name": name })).send().await?;
-        Self::parse(resp).await
-    }
-
     /// `POST /api/madad/calls/who` (MM-16b): who may be on the call, by its `app`, `name` and `number`. A question, never an
     /// answer; a POST, so neither stands in an address.
     pub async fn who_may_be_on_the_call(&self, known: &serde_json::Value) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.post(self.url("madad/calls/who")))?.json(known).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/madad/projects/{project}/names` (MX-44): a name for the words of this project.
+    pub async fn add_name(&self, file: &str, name: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("madad/projects/{file}/names"))))?.json(&serde_json::json!({ "name": name })).send().await?;
         Self::parse(resp).await
     }
 

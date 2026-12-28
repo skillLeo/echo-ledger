@@ -383,7 +383,7 @@ export class Machine {
     const files = { messages: join(folder, 'messages.jsonl'), late: join(folder, 'late.jsonl'), began: join(folder, 'began.txt'), report: join(folder, 'report.json') };
     const plan = join(folder, 'plan.json');
     writeFileSync(plan, JSON.stringify({
-      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
+      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file || call.picks),
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
       recording: join(folder, 'recording'), mutes, commands: call.commands, grant_s: call.grant_s ?? null, ...files,
     }));

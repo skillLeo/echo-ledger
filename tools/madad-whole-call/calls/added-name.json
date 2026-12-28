@@ -1,0 +1,24 @@
+{
+  "title": "Two names on no list are said, our user adds them, one of them written right, and both are known when they are said again",
+  "sides": {
+    "me": { "speaks": "en", "reads": "ar" },
+    "them": { "speaks": "en", "reads": "en", "name": "Dana" }
+  },
+  "project": "Corner Shop order",
+  "picks": true,
+  "names": [
+    { "id": "n-shop", "kind": "company", "forms": ["Corner Shop"] }
+  ],
+  "starts_ms": 1500,
+  "pause_ms": 1600,
+  "ends_ms": 9000,
+  "lines": [
+    { "side": "them", "ms": 2600, "text": "We talked to Centrics about the boxes.", "translated": "تحدثنا مع سنتركس عن الصناديق.", "then": "name.add", "adds": "Zentrix" },
+    { "side": "me", "ms": 2100, "text": "That is good news for both of us." },
+    { "side": "them", "ms": 2400, "text": "Zentrix can bring the boxes to us.", "translated": "زينتركس يمكنها إحضار الصناديق إلينا.", "known": ["Zentrix"] },
+    { "side": "them", "ms": 2200, "text": "Orbitalis pays for the driver.", "translated": "أوربيتاليس تدفع للسائق.", "then": "name.add", "adds": "Orbitalis" },
+    { "side": "me", "ms": 1900, "text": "Fine, we can do that for you." },
+    { "side": "them", "ms": 2500, "text": "Please call Orbitalis before you come.", "translated": "من فضلك اتصل بأوربيتاليس قبل أن تأتي.", "known": ["Orbitalis"] },
+    { "side": "me", "ms": 3000, "text": "My brother is waiting at the gate with the papers." }
+  ]
+}

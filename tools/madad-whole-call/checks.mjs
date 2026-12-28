@@ -101,6 +101,15 @@ const isAnswered = ({ messages }, fact, id, until_ms) => {
   return by_answer && !!answer?.facts.some(({ state, value, ears }) => state === 'clear' && value === fact.value && ears >= 2);
 };
 
+/** The names of the list in each line: only those that it had when the line was said, and no line is written anew. */
+export const knownOf = ({ said }) => said.flatMap(({ line, row }) => {
+  const known = (row?.line?.facts ?? []).filter(({ kind, ref, state }) => kind === 'name' && ref && state === 'clear').map(({ value }) => value);
+  return [
+    known.join() !== (line.known ?? []).join() && `line ${line.n} knows ${known.join() || 'no name'}, and not ${line.known?.join() ?? 'none'}`,
+    row?.line?.shown.text !== line.text && `line ${line.n} says ${JSON.stringify(row?.line?.shown.text)} at the end`,
+  ].filter(Boolean);
+});
+
 const filesIn = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true }).map((name) => join(folder, name)).filter((path) => statSync(path).isFile()) : []);
 
 /** What the app's way to the relay says in its log when it ends (desktop/src-tauri/src/madad/call.rs), in ms and in messages. */
@@ -391,6 +400,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     fact.value !== (line.red ?? line.ends)?.value && (line.red ?? line.ends) && `line ${line.n} says the wrong ${fact.value} in white at ${seconds(at_ms)} s`,
   ].filter(Boolean));
   add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
+
+  if (call.lines.some(({ adds }) => adds)) add('an added name is known from the next line on', knownOf(times), 'and the lines from before stay as they were heard');
 
   if (call.file) {
     const { faults, good } = cardsOf({ call, times, file });

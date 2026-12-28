@@ -39,7 +39,7 @@ const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
 export const TEST_CALL = 'harbour';
 /** Every call that is checked in all its parts, the one with the faults first. */
-export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me'];
+export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me', 'added-name'];
 
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
@@ -64,8 +64,8 @@ export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVER
     at += line.ms + call.pause_ms;
     return { ...line, loudness: ((i % tones.length) + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
-  // What our user presses after a line: it is settled by then, and nobody speaks yet.
-  call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
+  // What our user presses after a line: it is settled by then, and nobody speaks yet. "name.add" is "Add this name" with the name `adds`.
+  call.commands = call.lines.filter((line) => line.then).map(({ then, adds, end_ms }) => ({ command: then, ...(adds && { name: adds }), at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
   if (call.lines.some((line) => line.ms % 10) || tones.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
