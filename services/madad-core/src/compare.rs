@@ -137,8 +137,8 @@ pub fn month_of(f: &Fact) -> Option<String> {
     day_and_month(f)?.1
 }
 
-/// "14 August" and "the 14th" can be one day ([`same`]), and still only one of the two says the month. For two ears that are two readings: nobody
-/// else has heard it. Only what the reader took for a month counts, never a word that sounds like one: from sounds "8 agents" becomes 8 August.
+/// "14 August" and "the 14th" can be one day, and for a translation, a deal and somebody who hears the line again they are ([`same`]). Still only
+/// one of the two says the month. For the two ears of a line these are two readings: nobody else has heard it. Only what the reader took for a month counts, never a word that sounds like one: from sounds "8 agents" becomes 8 August.
 pub fn is_month_in_one(a: &Fact, b: &Fact) -> bool {
     matches!((day_and_month(a), day_and_month(b)), (Some((day, month)), Some((other, others))) if day == other && month.is_some() != others.is_some())
 }
@@ -527,7 +527,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
         for group in [&COUNT[..], &DAYS[..], &["per"][..]] {
-            facts_of_two(&mut a, &mut b, group, &beside, &mut out);
+            facts_of_two(&mut a, &mut b, group, &beside, own, &mut out);
         }
         if near >= TOO_DIFFERENT || short {
             nots_of_two(&mut a, &mut b, &beside, lang, &mut out);
@@ -765,7 +765,7 @@ fn joined(l: &Line, f: &Fact, r: &Range<usize>, value: Option<f64>) -> Fact {
     f
 }
 
-fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out: &mut Compared) {
+fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, own: bool, out: &mut Compared) {
     let (la, lb) = (a.line, b.line);
     let fa: Vec<&Fact> = la.every.iter().filter(|f| group.contains(&f.kind.as_str())).collect();
     let fb: Vec<&Fact> = lb.every.iter().filter(|f| group.contains(&f.kind.as_str())).collect();
@@ -782,7 +782,7 @@ fn facts_of_two(a: &mut Side, b: &mut Side, group: &[&str], beside: &Beside, out
             out.doubts.push(Doubt::new(&fa[i].kind, Some(joined(la, fa[i], &ra[i], x)), Some(joined(lb, fb[j], &rb[j], y))));
             continue;
         }
-        if is_month_in_one(fa[i], fb[j]) {
+        if own && is_month_in_one(fa[i], fb[j]) {
             out.doubts.push(Doubt::new(&fa[i].kind, Some(fa[i].clone()), Some(fb[j].clone())));
             continue;
         }

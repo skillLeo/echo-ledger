@@ -1146,6 +1146,30 @@ fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
     }
 }
 
+/// Ear 1 has a year and the second ear is late: a listener that leaves the year out has not confirmed it. When both ears have none, a year that comes
+/// later is no doubt about the day.
+#[test]
+fn a_year_of_one_ear_needs_a_second_engine_that_writes_it() {
+    let line = |date: &str| format!("The tenant leaves on {date} for good.");
+    let run = |one: &str, two: Option<&str>, third: &str| {
+        let [first, last] = [one, third].map(line);
+        let second = two.map(line);
+        let place = place("en", &first, second.as_deref().unwrap_or(&first));
+        let place = Place { ear2: place.ear2.filter(|_| two.is_some()), quiet: true, ..place };
+        let done = Bench::new().engine("gpt-transcribe", [(500, words(&last))]).listen(&place).0;
+        (done.news.state == State::Clear, done.news.fact.and_then(|fact| fact.unit))
+    };
+    let (none, year) = ("14 August", "14 August 2026");
+    assert!(!run(year, None, none).0);
+    assert!(!run(year, Some(none), none).0);
+    assert!(!run(none, Some(year), none).0);
+    for (one, two) in [(year, None), (year, Some(none)), (none, Some(year)), (year, Some(year))] {
+        assert_eq!(run(one, two, year), (true, Some("2026".to_owned())), "{one} / {two:?}");
+    }
+    assert_eq!(run(year, Some(year), none), (true, Some("2026".to_owned())));
+    assert_eq!(run(none, Some(none), year), (true, None));
+}
+
 /// Who leaves the year out says nothing about it, and no vote for the year that stands on the screen.
 #[test]
 fn an_answer_without_a_year_is_no_vote_for_one_of_two_years() {

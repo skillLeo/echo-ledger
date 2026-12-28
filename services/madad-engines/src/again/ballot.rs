@@ -192,17 +192,20 @@ impl<'a> Ballot<'a> {
         with_month.or(Some(fact))
     }
 
-    /// Whether the month of this date is still a question: only one engine wrote it, and somebody has a day without one. `ears`: what the two ears
-    /// have at the place, also when one of them has listened again since.
-    pub(super) fn is_month_open<'f>(&'f self, date: &Fact, ears: impl Iterator<Item = &'f Fact>) -> bool {
-        if date.kind != "date" {
-            return false;
-        }
-        let dates: Vec<&Fact> = ears.chain(self.votes.iter().filter_map(|(_, vote)| vote.as_ref())).filter(|fact| fact.kind == "date").collect();
-        match month_of(date) {
+    /// Whether the month or the year of this date is still a question: only one engine wrote it, and somebody has the day without it. `ears`: what the
+    /// two ears have at the place, also when one of them has listened again since. A year that only a later engine wrote is not on the screen.
+    pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
+        let Some(date) = self.fact(group).filter(|fact| fact.kind == "date") else { return false };
+        let votes = self.votes.iter().filter_map(|(_, vote)| vote.as_ref());
+        let dates: Vec<&Fact> = ears.iter().copied().chain(votes).filter(|fact| fact.kind == "date").collect();
+        let is_month_open = match month_of(&date) {
             None => dates.iter().any(|fact| month_of(fact).is_some()),
             Some(month) => dates.iter().any(|fact| month_of(fact).is_none()) && self.wrote_month(&month) < 2,
-        }
+        };
+        let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
+        let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
+        let is_year_open = group.facts.iter().any(|fact| fact.unit.is_none()) && ears.iter().any(is_one_year);
+        is_month_open || is_year_open
     }
 }
 

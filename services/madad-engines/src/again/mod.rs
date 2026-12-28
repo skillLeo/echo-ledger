@@ -556,8 +556,9 @@ impl<'a> Round<'a> {
         let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
         let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
         let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
-        let is_open = |fact: &Fact| is_unreadable(fact) || self.ballot.is_month_open(fact, self.place.facts().map(|(_, fact)| fact));
-        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.is_guess() && !self.ballot.fact(&group).as_ref().is_some_and(is_open))
+        let ears: Vec<&Fact> = self.place.facts().map(|(_, fact)| fact).collect();
+        let is_open = |group: &Group<'_>| self.ballot.fact(group).as_ref().is_some_and(is_unreadable) || self.ballot.is_open(group, &ears);
+        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.is_guess() && !is_open(&group))
     }
 
     /// The loop is over: what is true now, in the words of the record.

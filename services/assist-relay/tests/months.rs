@@ -33,9 +33,15 @@ impl End {
 
 /// `third`: what everybody writes who listens again. `None`: nobody answers any more.
 async fn play(lang: &str, one: &str, two: &'static str, third: Option<&'static str>, ear2_ms: u64) -> End {
+    play_with(lang, one, [two, third.unwrap_or("")], third, ear2_ms).await
+}
+
+/// `ear2`: what the second ear writes, and what it writes when it listens again.
+async fn play_with(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, ear2_ms: u64) -> End {
     let relay = relay();
     let again = |ms: u64| -> Does { third.map_or_else(|| fails(ms, EngineError::Network), |third| says(ms, third)) };
-    relay.stage.does_first("mai-2.5", &[says(ear2_ms, two), again(700)]);
+    let once_more = if ear2[1].is_empty() { again(700) } else { says(700, ear2[1]) };
+    relay.stage.does_first("mai-2.5", &[says(ear2_ms, ear2[0]), once_more]);
     for engine in ["groq-whisper", "gpt-transcribe", "scribe-v3"] {
         relay.stage.does(engine, again(900));
     }
@@ -76,7 +82,9 @@ async fn a_month_of_one_ear_is_asked_until_a_second_engine_writes_it() {
                     wrong.push(format!("@{ear2_ms} {one} | {two} | {month}: {}", end.told()));
                 }
                 for third in [Some(alone), Some(strange), Some(other), None] {
-                    let end = play(lang, one, two, third, ear2_ms).await;
+                    // Two engines that write the same other month are two. Here only one does.
+                    let once_more = if third == Some(other) { two } else { third.unwrap_or("") };
+                    let end = play_with(lang, one, [two, once_more], third, ear2_ms).await;
                     let has = |heard: &[Value], month: Option<u64>| heard.iter().any(|date| date["day"] == day && date["month"].as_u64() == month);
                     let is_asked = end.facts.iter().any(|(_, state, _, heard)| state != "clear" && state != "held" && has(heard, Some(wanted)) && has(heard, None));
                     if !is_asked {
