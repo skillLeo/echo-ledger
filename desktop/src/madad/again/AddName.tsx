@@ -55,8 +55,11 @@ export function AddName({ lang, said, adds: now, listens, localDigits, from, onC
   const [is, setIs] = useState<"open" | "going" | { known: string } | { why: WordKey }>(adds.to === null ? { why: "names.person" } : "open");
   const field = useRef<HTMLInputElement>(null);
   const holder = useRef<HTMLSpanElement>(null);
-  const [line] = useState(() => from.current?.closest(".mdw-line"));
-  const all = line?.closest(".mdb");
+  // Where it was opened: the line may be gone from the page a moment later.
+  const [{ line, all }] = useState(() => {
+    const at = from.current?.closest(".mdw-line");
+    return { line: at, all: at?.closest(".mdb") };
+  });
   const known = typeof is === "object" && "known" in is ? is.known : undefined;
   const why = typeof is === "object" && "why" in is ? is.why : undefined;
   const close = useRef(onClose);
