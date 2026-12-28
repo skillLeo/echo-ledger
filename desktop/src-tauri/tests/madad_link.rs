@@ -256,6 +256,8 @@ struct App {
     /// What a ticket would say about the languages, and what each question for one was asked with.
     spoken: Mutex<Option<Spoken>>,
     asked_in: Mutex<Vec<Option<Spoken>>>,
+    /// The calls whose language was open again.
+    opened: Mutex<Vec<String>>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -276,6 +278,7 @@ impl App {
             quiet: Mutex::default(),
             spoken: Mutex::default(),
             asked_in: Mutex::default(),
+            opened: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -353,6 +356,10 @@ impl Here for App {
         if lock(&self.recording).as_deref() == Some(recording) {
             lock(&self.quiet)[side.index()] = quiet;
         }
+    }
+
+    fn opens_again(&self, recording: &str) {
+        lock(&self.opened).push(recording.to_string());
     }
 
     fn translate(&self, recording: Option<&str>) {
@@ -975,6 +982,72 @@ async fn a_language_that_becomes_known_brings_the_checks_though_the_state_shows_
         assert_eq!(*lock(&app.asked_in), [Some(Spoken::default()), english()], "one more ticket, and no third one");
         assert_eq!(relay.connections(), 1);
     }
+}
+
+/// The language button of the captions. The live engine hears of it also when the state of the call shows nothing new, and a
+/// change that the state does show costs one ticket and not two.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picked_language_reaches_the_engine_and_the_server_once() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let spoken = |language: &str| Some(Spoken { me: Some(language.into()), them: Some(language.into()) });
+    *lock(&app.spoken) = Some(Spoken::default());
+    let stage = Stage::looking_every(&app, quick(), Duration::from_secs(600), |links| links);
+    stage.calls.language_picked();
+    assert!(lock(&app.translated).is_empty(), "without a call nothing is asked to translate");
+    let picks = |elapsed_ms: u64, language: &str| {
+        *lock(&app.spoken) = spoken(language);
+        stage.calls.language_picked();
+        stage.records(elapsed_ms, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), Some(language.into())));
+    };
+    stage.records(0, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), None));
+    until("the first ticket", || relay.line().takes).await;
+    let told = lock(&app.translated).len();
+
+    // Until now it was shown in Urdu because our user reads that.
+    picks(2_000, "ur");
+    until("a ticket that says so", || lock(&app.asked_in).last() == Some(&spoken("ur"))).await;
+    assert_eq!(lock(&app.translated).len(), told + 1);
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 2);
+
+    picks(4_000, "ar");
+    until("a ticket for the next one", || lock(&app.asked_in).last() == Some(&spoken("ar"))).await;
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 3, "the state shows it too, and that is no second change");
+}
+
+/// The captions of a call whose language was closed are plain ones. They are told once when it is open again, however it came to
+/// be: another language, or the owner opened this one. A call that was never closed is told nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_is_told_once_that_its_language_is_open_again() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(200), ..quick() });
+    let speaks = |elapsed_ms: u64, lang: &str| stage.records(elapsed_ms, |recorded| recorded.speaks = Some(lang.into()));
+    let says = |why: Value| stage.window.state().get("checks_why").cloned().unwrap_or_default() == why;
+    let opened = || lock(&app.opened).clone();
+    speaks(0, "en");
+    until("the checks", || relay.line().takes).await;
+    speaks(1_000, "ar");
+    until("another ticket", || lock(&app.asked).len() == 2).await;
+    a_moment().await;
+    assert!(opened().is_empty(), "it was open all the time");
+
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    speaks(2_000, "ur");
+    until("the reason", || says(json!("language"))).await;
+    let asked = lock(&app.asked).len();
+    until("two more questions", || lock(&app.asked).len() >= asked + 2).await;
+    assert!(opened().is_empty());
+    // The owner opens it.
+    *lock(&app.server) = gives.clone();
+    until("the checks again", || says(Value::Null) && relay.line().takes).await;
+    assert_eq!(opened(), ["rec-1"]);
+    speaks(3_000, "ar");
+    a_moment().await;
+    assert_eq!(opened(), ["rec-1"], "once");
 }
 
 /// The languages that were open are known better now, and that one is closed: the same way back.

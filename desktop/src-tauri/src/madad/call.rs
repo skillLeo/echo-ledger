@@ -111,6 +111,8 @@ pub trait Here: Send + Sync {
     fn quiet(&self, recording: &str, side: Channel, quiet: bool);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
+    /// The server gives `recording` its tickets again, after it had said that the language is not open.
+    fn opens_again(&self, _recording: &str) {}
     /// The folder `recording` is written into. Without one no older line can be heard again.
     fn folder(&self, _recording: &str) -> Option<PathBuf> {
         None
@@ -226,6 +228,11 @@ impl Calls {
         if let Some(run) = run {
             self.names_the_languages(&run);
         }
+    }
+
+    /// Our user picked the language of the call that runs, and its state may show nothing new. Nothing happens without a call
+    /// that has a link: with the switch off no stream is ever asked to translate.
+    pub fn language_picked(&self) {
     }
 
     /// A new ticket when the last question for one named other languages than the call has now. The state of the call doesn't
