@@ -43,7 +43,7 @@ async fn play_with(lang: &str, one: &str, ear2: [&'static str; 2], third: Option
 }
 
 /// Who listens again beside the second ear.
-const OTHERS: [&str; 3] = ["groq-whisper", "gpt-transcribe", "scribe-v3"];
+const OTHERS: [&str; 3] = ["gpt-transcribe", "scribe-v3", "sada"];
 
 /// As the second answer of the second ear: it does not come.
 const FAILS: &str = "-";
@@ -308,9 +308,9 @@ async fn a_month_that_two_engines_wrote_is_not_lost_behind_the_day_alone() {
     let mut wrong = Vec::new();
     // The first day of each language is one that sounds like another number, so one vote more is not enough.
     for (lang, who, others, bare, whole) in [
-        ("en", ["groq-whisper", "gpt-transcribe"], ["We leave on the 15th of August.", "We leave on the 22nd of September."], "We leave on the 14th.", "We leave on the 14th of August."),
-        ("ar", ["groq-whisper", "sada"], ["نطلع يوم 15 أغسطس.", "نطلع يوم 22 سبتمبر."], "نطلع يوم 14.", "نطلع يوم 14 أغسطس."),
-        ("ur", ["groq-whisper", "gpt-transcribe"], ["ہم 17 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔"),
+        ("en", ["gpt-transcribe", "scribe-v3"], ["We leave on the 15th of August.", "We leave on the 22nd of September."], "We leave on the 14th.", "We leave on the 14th of August."),
+        ("ar", ["gpt-transcribe", "sada"], ["نطلع يوم 15 أغسطس.", "نطلع يوم 22 سبتمبر."], "نطلع يوم 14.", "نطلع يوم 14 أغسطس."),
+        ("ur", ["gpt-transcribe", "scribe-v3"], ["ہم 17 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔"),
     ] {
         for one in others {
             for ear2_ms in EAR2_MS {

@@ -31,7 +31,7 @@ fn relay(companies: &[&str]) -> Relay {
     relay
 }
 
-const ALL: &[&str] = &["assemblyai", "groq", "openai"];
+const ALL: &[&str] = &["assemblyai", "openai", "elevenlabs"];
 
 fn states(app: &App) -> Vec<String> {
     app.states().into_iter().map(|(_, state)| state).collect()
@@ -49,12 +49,12 @@ async fn a_company_that_wrote_a_line_live_is_never_its_second_ear() {
     for live in ["assemblyai", "AssemblyAI", "assemblyai-sync", "assemblyai_v3"] {
         let relay = relay(ALL);
         relay.stage.does("assemblyai-sync", says(400, FIFTY));
-        relay.stage.does("groq-whisper", says(400, FIFTEEN));
+        relay.stage.does("gpt-transcribe", says(400, FIFTEEN));
         let mut app = App::new(&relay, EAR2).await;
         app.live = Some(live);
         app.line(FIFTY, "en", "").await;
         app.pass(8_000).await;
-        assert_eq!(relay.stage.who(), ["groq-whisper"], "{live}: the next company hears it");
+        assert_eq!(relay.stage.who(), ["gpt-transcribe"], "{live}: the next company hears it");
         assert!(!is_ever_clear(&app), "{live}: {:?}", app.states());
         assert_eq!(states(&app).last().unwrap(), "ask", "{live}: {}", app.now_shown());
     }
@@ -98,12 +98,12 @@ async fn a_line_of_another_company_is_checked_by_assemblyai_as_before() {
 async fn when_the_captions_change_their_engine_each_line_has_its_own() {
     let relay = relay(ALL);
     relay.stage.does("assemblyai-sync", says(400, FIFTEEN));
-    relay.stage.does("groq-whisper", says(400, FIFTEEN));
+    relay.stage.does("gpt-transcribe", says(400, FIFTEEN));
     let mut app = App::new(&relay, EAR2).await;
     for (live, second) in [
         ("soniox", "assemblyai-sync"),
-        ("assemblyai", "groq-whisper"),
-        ("assemblyai", "groq-whisper"),
+        ("assemblyai", "gpt-transcribe"),
+        ("assemblyai", "gpt-transcribe"),
         ("soniox", "assemblyai-sync"),
     ] {
         app.live = Some(live);
@@ -120,15 +120,15 @@ async fn a_line_that_two_companies_wrote_is_heard_by_a_third_one() {
     for live in ["assemblyai+soniox", "soniox+assemblyai"] {
         let relay = relay(ALL);
         relay.stage.does("assemblyai-sync", says(400, FOUR));
-        relay.stage.does("groq-whisper", says(400, SIX));
         relay.stage.does("gpt-transcribe", says(400, SIX));
+        relay.stage.does("scribe-v3", says(400, SIX));
         let mut app = App::new(&relay, AGAIN).await;
         app.live = Some(live);
         app.line(FOUR, "en", "").await;
         app.pass(10_000).await;
         let who = relay.stage.who();
         assert!(!who.contains(&"assemblyai-sync"), "{live}: {who:?}");
-        assert!(who.contains(&"groq-whisper") && who.contains(&"gpt-transcribe"), "{live}: {who:?}");
+        assert!(who.contains(&"gpt-transcribe") && who.contains(&"scribe-v3"), "{live}: {who:?}");
         assert_eq!(states(&app).last().unwrap(), "clear", "{live}: {:?}", app.states());
         assert_eq!(app.now_shown()["shown"]["text"], NOW_SIX, "{live}");
     }
@@ -183,20 +183,20 @@ async fn what_was_heard_before_the_line_said_whose_it_is_counts_for_nothing() {
     app.seen.clear();
 
     relay.stage.does("assemblyai-sync", says(100, FIFTY));
-    relay.stage.does("groq-whisper", says(400, FIFTEEN));
+    relay.stage.does("gpt-transcribe", says(400, FIFTEEN));
     app.live = Some("assemblyai");
     they_say(&mut app, 2_000, FIFTY).await;
     plays(&mut app, 8_000, silence()).await;
-    assert_eq!(relay.stage.who(), ["assemblyai-sync", "groq-whisper"], "it began at the pause, and the next one hears the line");
+    assert_eq!(relay.stage.who(), ["assemblyai-sync", "gpt-transcribe"], "it began at the pause, and the next one hears the line");
     assert!(!is_ever_clear(&app), "{:?}", app.states());
     assert_eq!(states(&app).last().unwrap(), "ask");
 
     // From here on the relay knows, and AssemblyAI does not even begin.
     app.seen.clear();
-    relay.stage.does("groq-whisper", says(400, FIFTY));
+    relay.stage.does("gpt-transcribe", says(400, FIFTY));
     they_say(&mut app, 2_000, FIFTY).await;
     plays(&mut app, 8_000, silence()).await;
-    assert_eq!(relay.stage.who(), ["groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["gpt-transcribe"]);
     assert_eq!(states(&app).last().unwrap(), "clear");
 }
 
@@ -207,8 +207,8 @@ async fn what_was_heard_before_the_line_said_whose_it_is_counts_for_nothing() {
 async fn a_company_that_wrote_a_line_live_never_listens_to_it_again() {
     let relay = relay(ALL);
     relay.stage.does("assemblyai-sync", says(400, FOUR));
-    relay.stage.does("groq-whisper", says(400, SIX));
     relay.stage.does("gpt-transcribe", says(400, SIX));
+    relay.stage.does("scribe-v3", says(400, SIX));
     let mut app = App::new(&relay, AGAIN).await;
     app.live = Some("assemblyai");
     app.line(FOUR, "en", "").await;
@@ -225,8 +225,8 @@ async fn a_company_that_wrote_a_line_live_never_listens_to_it_again() {
 async fn a_tap_on_a_line_says_whose_it_is_when_nothing_said_it_before() {
     let relay = relay(ALL);
     relay.stage.does("assemblyai-sync", says(400, FOUR));
-    relay.stage.does("groq-whisper", says(400, SIX));
     relay.stage.does("gpt-transcribe", says(400, SIX));
+    relay.stage.does("scribe-v3", says(400, SIX));
     let mut app = App::new(&relay, AGAIN).await;
     app.live = Some("assemblyai");
     app.held = Some(Vec::new());
@@ -245,7 +245,7 @@ async fn a_tap_on_a_line_says_whose_it_is_when_nothing_said_it_before() {
     app.command("line.listen_again", json!({"line_id": line, "at": at})).await;
     app.pass(8_000).await;
     assert_eq!(app.jobs, ["listen_again"]);
-    assert_eq!(relay.stage.who(), ["groq-whisper", "gpt-transcribe"]);
+    assert_eq!(relay.stage.who(), ["gpt-transcribe", "scribe-v3"]);
     assert_eq!(states(&app).last().unwrap(), "clear", "{:?}", app.states());
     assert_eq!(app.now_shown()["shown"]["text"], NOW_SIX);
 }
