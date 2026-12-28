@@ -57,6 +57,9 @@ pub enum Or {
     Said,
     /// "200 and 50 dirhams" is 250, or two prices.
     Two,
+    /// Behind a full stop, "3 thousand. 2 hundred went to the driver": the whole number, or a new sentence that begins with the second one. An ear that
+    /// writes no full stop has the whole number for both, so beside that one it is a question too.
+    Sentence,
 }
 
 /// "500 reels": films, or riyals.
@@ -2320,6 +2323,61 @@ impl<'a> Reader<'a> {
                 (facts[n - 1].odd, facts[n].odd) = (true, true);
             }
         }
+        // the first piece may be a weak word: "for a thousand. Five hundred", بألف. خمسمية
+        for n in 0..facts.len() {
+            let start = facts[n].start;
+            let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
+            let Some((uid, one)) = before.and_then(|a| Some((a.uid, self.cut_by_a_stop(a, &facts[n])?))) else { continue };
+            // `ones_apart` knows how "35. ألف" is written
+            if facts[n].pieces.as_ref().is_none_or(|known| !known.alone || known.or != Or::Nothing || known.value != one.value) {
+                facts[n].pieces = Some(one);
+            }
+            facts[..=n].iter_mut().filter(|f| f.uid == uid || f.start == start).for_each(|f| f.odd = true);
+            // "2 lakh. Fifty 3 k": the third one was a question together with the second
+            facts[n + 1..].iter_mut().take(1).filter(|f| f.pieces.is_some()).for_each(|f| f.odd = true);
+        }
+    }
+
+    /// "2 crore. 10 lakh", "2 million. 500 thousand", "5,000. 600 riyals" and "5. thousand riyals": a full stop inside of one number, as an engine
+    /// writes a short break of the voice. Both ears hear the same break, so it is a question also when they wrote the same, with the whole number
+    /// first. The two are read as before and only lose their certainty. A word or a coin between them makes them two. In Arabic a comma does the same behind
+    /// a number word; English and Urdu read "2 crore, 10 lakh" as one number already.
+    fn cut_by_a_stop(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
+        let is_sum = |f: &Fact| matches!(f.kind.as_str(), "number" | "amount") && !f.soft;
+        let gap = strip(&self.toks[last + 1].gap);
+        let and = first == last + 2 && strip(&self.toks[first].gap).is_empty() && self.look(last + 1).is_some_and(|k| k.kind == K::And);
+        let is_comma = self.lang == "ar" && matches!(gap, "," | "،") && !first_is_digit(self.word(last));
+        let is_stop = is_comma || !gap.is_empty() && gap.chars().all(|c| matches!(c, '.' | '…' | '۔'));
+        if !is_sum(a) || !is_sum(b) || !(and || first == last + 1) || !is_stop {
+            return None;
+        }
+        let (x, y) = (a.value.num().filter(|x| is_int(*x))?, b.value.num().filter(|y| is_int(*y))?);
+        let its_word = self.look(first).filter(|k| k.kind == K::Scale && !k.and && !and && b.bare && (2.0..1000.0).contains(&x));
+        let value = match its_word {
+            Some(k) => x * k.v + y - k.v,
+            None => self.with_its_word(last, first, x, b).or_else(|| self.fits_below(last, x, y, is_comma).then_some(x + y))?,
+        };
+        let of_number = (first..=end).rev().find(|n| first_is_digit(self.word(*n)) || self.look(*n).is_some())?; // not its coin
+        let written = if its_word.is_some() { None } else { self.in_one_piece([last, first], value) };
+        Some(Pieces { at: (a.start, self.toks[of_number].end as i64), value, written, alone: true, cut: false, or: Or::Sentence })
+    }
+
+    /// "2 crore 10. lakh": the ten has its word behind the full stop, and the reader may have read 2 crore 10 lakh already.
+    fn with_its_word(&self, last: usize, first: usize, x: f64, b: &Fact) -> Option<f64> {
+        let k = self.look(first).filter(|k| k.kind == K::Scale && !k.and && b.bare && first == last + 1 && b.value.num() == Some(k.v))?;
+        let ones = self.one_number(last).filter(|v| (1.0..100.0).contains(v) && x >= k.v)?;
+        let whole = if py_mod(x, 1000.0) == ones { x - ones + ones * k.v } else { x };
+        (py_mod(whole, k.v * 100.0) == ones * k.v).then_some(whole)
+    }
+
+    /// Whether `y` fits below the last word of `x`, which ends with word `last`: a lakh, thousands or five hundred behind a crore, fifty behind a
+    /// thousand. Nothing is said behind two and a half million, and behind a comma only what is not much smaller: "not thirty thousand, thirteen".
+    fn fits_below(&self, last: usize, x: f64, y: f64, is_comma: bool) -> bool {
+        let of_word = || self.look(last).filter(|k| matches!(k.kind, K::Hundred | K::Hundreds | K::Scale | K::Dual | K::Joined)).map(|k| k.v);
+        let unit = if first_is_digit(self.word(last)) { Some(x).filter(|x| *x >= 1000.0) } else { of_word() };
+        let size = unit.and_then(|unit| [1e9, 1e7, 1e6, 1e5, 1e3, 1e2].into_iter().find(|size| unit >= *size && py_mod(x, *size) == 0.0));
+        size.is_some_and(|size| (if is_comma { (size / 10.0).min(1000.0) } else { 1.0 }..size).contains(&y))
     }
 
     /// Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure. Neither of them is
