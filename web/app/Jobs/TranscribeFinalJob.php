@@ -34,12 +34,15 @@ use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\Exceptions\RunIsFull;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
+use App\Stt\Support\PartCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use League\Flysystem\FilesystemException;
@@ -333,6 +336,10 @@ final class TranscribeFinalJob implements ShouldQueue
             if (! app(EngineWait::class)->pace($transcript, $e->retryAfterSeconds)) {
                 $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
             }
+        } catch (RunIsFull $e) {
+            if (! $this->goesOn($transcript, $e->ranSeconds)) {
+                $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: false);
+            }
         } catch (ProviderNotConfigured $e) {
             $store->fail($transcript, $e->getMessage(), TranscriptErrorCode::ProviderNotConfigured);
         } catch (ProviderJobFailed $e) {
@@ -353,6 +360,29 @@ final class TranscribeFinalJob implements ShouldQueue
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);
         }
+    }
+
+    /**
+     * Queues the next run of a long recording whose engine answers piece by piece (RunIsFull); the caller holds its row, so
+     * this run is over before the next one can claim it. False when it cannot go on so: this run brought no new piece, or all
+     * of its runs together have taken too long for its length.
+     */
+    private function goesOn(Transcript $transcript, float $ranSeconds): bool
+    {
+        $now = $this->running($transcript);
+        if ($now === null) {
+            return true; // another run or engine has it
+        }
+        $before = is_array($now->meta['long_run'] ?? null) ? $now->meta['long_run'] : [];
+        $since = Carbon::parse($before['since'] ?? now()->subSeconds((int) $ranSeconds));
+        $kept = app(PartCache::class)->count($now->id);
+        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($now->captureSession)))->isPast()) {
+            return false;
+        }
+        $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept]]]);
+        self::dispatch($now->id)->afterCommit();
+
+        return true;
     }
 
     /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */

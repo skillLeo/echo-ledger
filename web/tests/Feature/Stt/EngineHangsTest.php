@@ -6,6 +6,7 @@ use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Jobs\EngineFallbackJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
@@ -17,7 +18,9 @@ use App\Stt\Drivers\SonioxDriver;
 use App\Stt\EngineLimits;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Support\HangingEngine\HangingEngine;
@@ -304,8 +307,8 @@ describe('the limits', function () {
     it('are made from the length of the sound', function (float $audio, float $limit) {
         expect(EngineLimits::answerSeconds($audio))->toBe($limit);
     })->with([
-        'ten seconds' => [10.0, 122.0],
-        'a piece of ten minutes' => [600.0, 240.0],
+        'ten seconds' => [10.0, 61.0],
+        'a piece of ten minutes' => [600.0, 120.0],
         'four hours in one file' => [14_400.0, 600.0],
         'a length nobody knows' => [0.0, 600.0],
     ]);
@@ -329,6 +332,10 @@ describe('the limits', function () {
         'a length nobody knows' => [0, 360],
     ]);
 
+    it('for all runs of a long recording together are made from its length', function (int $minutes, int $limit) {
+        expect(EngineLimits::wholeMinutes($minutes * 60_000))->toBe($limit);
+    })->with(['ten minutes' => [10, 40], 'four hours' => [240, 270], 'a length nobody knows' => [0, 360]]);
+
     it('go to Groq with each piece, and two sendings to Soniox end before the job does', function () {
         hangPrep(1500);
         $limits = [];
@@ -341,36 +348,97 @@ describe('the limits', function () {
         hangRun($transcript);
 
         expect($transcript->status)->toBe(TranscriptStatus::Completed)
-            ->and($limits)->toHaveCount(3)->each->toBeLessThanOrEqual(241.0)
+            ->and($limits)->toHaveCount(3)->each->toBeLessThanOrEqual(121.0)
             ->and(2 * EngineLimits::sendSeconds(PHP_INT_MAX) + 2 * 60)->toBeLessThan((float) (new TranscribeFinalJob('x'))->timeout);
     });
 });
 
-it('goes on with a long recording in a new run before the job is killed, and sends no piece twice', function () {
-    hangPrep(12_000); // twenty pieces
-    $sent = [];
-    $this->freezeTime();
-    $this->groq = function (HttpRequest $request) use (&$sent) {
-        preg_match('/piece [\d.]+-[\d.]+/', $request->body(), $m);
-        $sent[] = $m[0];
-        $this->travel(100)->seconds(); // slow, but healthy
+describe('a long recording whose pieces are answered slowly', function () {
+    beforeEach(function () {
+        hangPrep(12_000); // twenty pieces, each answered after 100 seconds
+        $this->freezeTime();
+        Queue::fake();
+        $this->sent = [];
+        $this->groq = function (HttpRequest $request) {
+            preg_match('/piece [\d.]+-[\d.]+/', $request->body(), $m);
+            $this->sent[] = $m[0];
+            ($this->during ?? fn () => null)();
+            $this->travel(100)->seconds();
 
-        return Http::response(hangWhisper('Piece number '.count($sent).' of a long talk.'));
-    };
-    $transcript = hangRecording($this);
-    $longest = 0;
-    for ($runs = 0; $runs < 10 && $transcript->status === TranscriptStatus::Pending; $runs++) {
-        $began = now();
-        app()->call([new TranscribeFinalJob($transcript->id), 'handle']);
-        $longest = max($longest, $began->diffInSeconds(now()));
-        $transcript->refresh();
-        $this->travel(1)->minutes();
-    }
+            return Http::response(hangWhisper('Piece number '.count($this->sent).' of a long talk.'));
+        };
+        /** Runs [$transcript] once, as the worker does, and says how many seconds that took. */
+        $this->once = function (Transcript $transcript): float {
+            $began = now();
+            app()->call([new TranscribeFinalJob($transcript->id), 'handle']);
+            $transcript->refresh();
 
-    expect($transcript->status)->toBe(TranscriptStatus::Completed)
-        ->and($transcript->provider)->toBe('groq')
-        ->and($sent)->toHaveCount(20)->and(array_unique($sent))->toHaveCount(20)
-        ->and($longest)->toBeLessThan(900)
-        ->and($transcript->text)->toContain('Piece number 1 of')->toContain('Piece number 20 of')
-        ->and(UsageLedgerEntry::query()->count())->toBe(1);
+            return $began->diffInSeconds(now());
+        };
+    });
+
+    it('goes on in a new run before the job is killed, and sends no piece twice', function (string $language) {
+        $transcript = hangRecording($this, language: $language);
+        $runs = [];
+        while ($transcript->status === TranscriptStatus::Pending && count($runs) < 10) {
+            $runs[] = ($this->once)($transcript);
+            Queue::assertPushed(TranscribeFinalJob::class, count($runs) - ($transcript->status === TranscriptStatus::Completed ? 1 : 0));
+            $this->travel(1)->minutes();
+        }
+
+        expect($transcript->status)->toBe(TranscriptStatus::Completed)
+            ->and($transcript->provider)->toBe('groq')
+            ->and($this->sent)->toHaveCount(20)->and(array_unique($this->sent))->toHaveCount(20)
+            ->and(count($runs))->toBeGreaterThan(2)->and(max($runs))->toBeLessThan(900)
+            ->and($transcript->text)->toContain('Piece number 1 of')->toContain('Piece number 20 of')
+            ->and(UsageLedgerEntry::query()->count())->toBe(1);
+    })->with(['English' => 'en', 'Urdu, which does not wait for its engine' => 'ur']);
+
+    it('goes to the next engine when a run brought no new piece', function () {
+        $transcript = hangRecording($this);
+        ($this->once)($transcript);
+        expect($transcript->status)->toBe(TranscriptStatus::Pending);
+        Cache::flush(); // what was answered is lost: every run would begin at the first piece again
+
+        ($this->once)($transcript);
+
+        expect($transcript->status)->toBe(TranscriptStatus::Failed)->and($transcript->provider)->toBe('groq');
+        Queue::assertPushed(EngineFallbackJob::class, 1);
+        Queue::assertPushed(TranscribeFinalJob::class, 1);
+    });
+
+    it('goes to the next engine when all its runs together take too long for its length', function () {
+        $transcript = hangRecording($this);
+        ($this->once)($transcript);
+        $this->travel(EngineLimits::wholeMinutes(600_000))->minutes();
+
+        ($this->once)($transcript);
+
+        expect($transcript->status)->toBe(TranscriptStatus::Failed);
+        Queue::assertPushed(EngineFallbackJob::class, 1);
+    });
+
+    it('is never worked on by two runs at once', function () {
+        $transcript = hangRecording($this);
+        // Another run of the same recording starts while each piece is on its way.
+        $this->during = fn () => app()->call([new TranscribeFinalJob($transcript->id), 'handle']);
+
+        ($this->once)($transcript);
+        $first = count($this->sent);
+        ($this->once)($transcript);
+
+        expect($first)->toBeGreaterThan(3)
+            ->and(count($this->sent))->toBeGreaterThan($first)
+            ->and(array_unique($this->sent))->toHaveCount(count($this->sent));
+    });
+
+    it('is left alone by a run that is over when another engine has it', function () {
+        $transcript = hangRecording($this);
+        $this->during = fn () => count($this->sent) === 3 ? Transcript::query()->whereKey($transcript->id)->update(['provider' => 'assemblyai', 'status' => 'submitted', 'provider_job_id' => 'job_1']) : null;
+
+        ($this->once)($transcript);
+
+        expect($transcript->provider)->toBe('assemblyai')->and($transcript->status)->toBe(TranscriptStatus::Submitted);
+        Queue::assertNotPushed(TranscribeFinalJob::class);
+    });
 });

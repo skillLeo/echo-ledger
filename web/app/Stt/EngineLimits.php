@@ -32,9 +32,13 @@ final class EngineLimits
     /** Minutes after which a job for a recording of [$audioMs] that is still not done has failed; the most when the length is not known. */
     public static function finishMinutes(int $audioMs): int
     {
-        $most = (int) self::number('finish.most_minutes');
+        return self::minutes('finish', $audioMs);
+    }
 
-        return $audioMs <= 0 ? $most : min($most, (int) ceil(self::number('finish.base_minutes') + $audioMs / 60_000 * self::number('finish.per_audio_minute')));
+    /** Minutes for all runs of one long recording of [$audioMs] together (App\Stt\Exceptions\RunIsFull). */
+    public static function wholeMinutes(int $audioMs): int
+    {
+        return self::minutes('whole', $audioMs);
     }
 
     public static function connectSeconds(): int
@@ -52,6 +56,13 @@ final class EngineLimits
     public static function ranOut(ConnectionException $e): bool
     {
         return preg_match('/\bcURL error 28\b/', $e->getMessage()) === 1;
+    }
+
+    private static function minutes(string $limit, int $audioMs): int
+    {
+        $most = (int) self::number($limit.'.most_minutes');
+
+        return $audioMs <= 0 ? $most : min($most, (int) ceil(self::number($limit.'.base_minutes') + $audioMs / 60_000 * self::number($limit.'.per_audio_minute')));
     }
 
     private static function number(string $key): float

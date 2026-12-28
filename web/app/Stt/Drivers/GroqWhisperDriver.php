@@ -10,7 +10,6 @@ use App\Models\Recording;
 use App\Models\Transcript;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
-use App\Services\EngineWait;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
@@ -30,6 +29,7 @@ use App\Stt\Data\Word;
 use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\RunIsFull;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\GroqPacer;
 use App\Stt\LanguageChoice;
@@ -412,8 +412,9 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         }
         $limit = EngineLimits::answerSeconds($chunk['end'] - $chunk['start']);
         // A long recording: its pieces are answered, but one more could outlast the job. The next run goes on from here.
-        if ($part !== null && $this->answered && EngineLimits::runIsFull(now()->getPreciseTimestamp(3) / 1000 - $this->began, $limit)) {
-            throw new ProviderBusy('This run is as long as it may be, the next one goes on with the parts that are left.', EngineWait::MIN_SECONDS);
+        $ran = now()->getPreciseTimestamp(3) / 1000 - $this->began;
+        if ($part !== null && $this->answered && EngineLimits::runIsFull($ran, $limit)) {
+            throw new RunIsFull($ran);
         }
         $fields = [
             'model' => $this->model(),
