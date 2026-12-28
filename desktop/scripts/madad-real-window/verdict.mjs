@@ -998,13 +998,25 @@ const BEGINS_IN = 12_000;
 const ANSWERS_IN = 6_000;
 const inSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
+/** From the yes for the microphone to the beginning of the recording. macOS asks for the microphone first and then for the computer's sound, and
+ *  the first yes is enough to record. Null: it began before anybody said yes, so not because of it. */
+export const afterYes = (began, yesAt) => (yesAt.length && began >= yesAt[0] ? Math.round(began - yesAt[0]) : null);
+/** From the last yes, the one for the computer's sound, to the app's line that it is open. Null: there is no such line. */
+export function soundAfter(lines, yesAt) {
+  const open = lines.split("\n").find((line) => line.endsWith("capture: the computer has opened its sound"));
+  return open && yesAt.length ? Math.max(0, Number(open.split(" ")[0]) - yesAt.at(-1)) : null;
+}
+/** Whether a sound file grew too little between two looks: more than ten seconds are missing. The looks are not a minute apart: what else is
+ *  looked at takes up to half a minute, and not the same each time. */
+export const tooLittle = (grew, between) => grew < between - 10;
+
 /**
  * The first recording while a question of macOS stands on the screen (soak-mac.mjs, `startBehind`): `own` is about the app, `other` about another
  * program. That the recording itself was whole is `call`'s to say.
  */
 export function question(found) {
   if (!found) return unmeasured("the recording's own script never came to the question");
-  const { kind, stands, looks, silent, slowest, told, began, yes, after } = found;
+  const { kind, stands, looks, silent, slowest, told, began, yes, after, sound, hears } = found;
   if (!stands) return unmeasured("macOS asked nothing");
   if (!looks) return unmeasured("nobody looked whether the app went on");
   if (silent) return failed(`the app stood still behind the question: it did not answer ${silent} of ${looks} times`);
@@ -1015,13 +1027,17 @@ export function question(found) {
   if (kind === "own") {
     if (told.length) return failed(`the app gave up while its own question stood: ${told[0].words}`);
     if (after === null) return failed("no recording began by itself after the yes");
-    if (after > BEGINS_IN) return failed(`the recording began only ${inSeconds(after)} after the yes`);
-    return passed(`${went}, and the recording began by itself ${inSeconds(after)} after the last of ${yes.length} answers`);
+    if (after > BEGINS_IN) return failed(`the recording began only ${inSeconds(after)} after the yes for the microphone`);
+    if (sound === null) return failed("the computer's sound never came after the yes for it");
+    if (sound > BEGINS_IN) return failed(`the computer's sound came only ${inSeconds(sound)} after the yes for it`);
+    return passed(`${went}, the recording began by itself ${inSeconds(after)} after the yes for the microphone, and the computer's sound came ${inSeconds(sound)} after its own`);
   }
   if (began !== null) return began > TOLD_IN ? failed(`the recording began only ${inSeconds(began)} after the press`) : passed(`${went}, and it recorded what it could ${inSeconds(began)} after the press`);
   if (told.length < 2) return failed(`${told.length} of 2 presses were told that nothing is recorded, within half a minute each`);
   const late = told.find((one) => one.after > TOLD_IN);
   if (late) return failed(`that nothing is recorded was told only ${inSeconds(late.after)} after the press`);
+  // Its second question may stand, and then no program gets the computer's sound.
+  if (!hears) return unmeasured("the other program heard nothing after its answers: its question may not be over");
   return passed(`${went}; both presses were told after ${told.map((one) => inSeconds(one.after)).join(" and ")}: ${told[0].words}`);
 }
 

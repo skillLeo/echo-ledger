@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -1173,19 +1173,38 @@ test("every answer of the Windows tools is one that can be read", () => {
 
 test("a question of macOS: the app goes on, says what is, and records after the yes", () => {
   const words = "Nothing is recorded: this computer did not open its sound.";
-  const other = { kind: "other", stands: 1, looks: 40, silent: 0, slowest: 900, told: [{ after: 10_400, words }, { after: 10_200, words }], began: null, yes: ["pressed yes"], after: null };
-  const own = { ...other, kind: "own", told: [], yes: ["pressed yes", "pressed yes"], after: 1_500 };
+  const other = { kind: "other", stands: 1, looks: 40, silent: 0, slowest: 900, told: [{ after: 10_400, words }, { after: 10_200, words }], began: null, yes: ["pressed yes", "pressed yes"], after: null, hears: true };
+  const own = { ...other, kind: "own", told: [], after: 1_500, sound: 800, hears: null };
   assert.deepEqual([other, own].map((found) => question(found).result), ["passed", "passed"]);
   assert.match(question(other).words, /told after 10\.4 s and 10\.2 s: Nothing is recorded/);
   // Nothing was seen: no result.
-  for (const found of [undefined, { ...other, stands: 0 }, { ...own, looks: 0 }, { ...own, yes: [] }, { ...own, yes: ["pressed yes", "no yes among: Deny"] }]) assert.equal(question(found).result, "not measured");
+  for (const found of [undefined, { ...other, stands: 0 }, { ...own, looks: 0 }, { ...own, yes: [] }, { ...own, yes: ["pressed yes", "no yes among: Deny"] }, { ...other, hears: false }, { ...other, hears: null }]) assert.equal(question(found).result, "not measured");
   // Whoever stands still, whichever question it is.
   for (const found of [other, own]) for (const still of [{ silent: 1 }, { slowest: 6_500 }]) assert.match(question({ ...found, ...still }).words, /^the app stood still behind the question/);
   // Another program's question: told each time, and in time. One that records its microphone meanwhile is right too.
   for (const told of [[], other.told.slice(1), [other.told[0], { after: 15_100, words }]]) assert.equal(question({ ...other, told }).result, "FAILED");
   assert.deepEqual([5_200, 15_100].map((began) => question({ ...other, told: [], began }).result), ["passed", "FAILED"]);
   // Its own question: never given up, and no second press.
-  for (const wrong of [{ told: [{ words }] }, { after: null }, { after: 12_100 }]) assert.equal(question({ ...own, ...wrong }).result, "FAILED");
+  for (const wrong of [{ told: [{ words }] }, { after: null }, { after: 12_100 }, { sound: null }, { sound: 12_100 }]) assert.equal(question({ ...own, ...wrong }).result, "FAILED");
+});
+
+test("after which yes a recording began, by the times of 28 December 2026 on macOS 26", () => {
+  const at = (time) => Date.parse(`2026-12-28T${time}Z`);
+  const own = { kind: "own", stands: 1, looks: 61, silent: 0, slowest: 576, told: [], began: 28_133, yes: ["pressed yes", "pressed yes"], yesAt: [at("03:23:47.200"), at("03:24:12.900")], hears: null };
+  const line = (time, words) => `${at(time)} ${time.slice(0, 8)} [echoledger] capture: ${words}`;
+  const came = (time) => [line("03:23:49.000", "the other side isn't being recorded: this computer has not opened its sound yet; the microphone records on"), line(time, "the computer has opened its sound"), ""].join("\n");
+  const judged = (began, sound) => question({ ...own, after: afterYes(at(began), own.yesAt), sound: soundAfter(sound, own.yesAt) });
+  assert.match(judged("03:23:48.000", came("03:24:13.900")).words, /began by itself 0\.8 s after the yes for the microphone, and the computer's sound came 1\.0 s after its own$/);
+  // An app that waits for both answers, as 2.3.1 does, loses all that is said in between: red, though it is quick after the second one.
+  assert.match(judged("03:24:13.900", came("03:24:13.900")).words, /^the recording began only 26\.7 s after the yes for the microphone$/);
+  assert.match(judged("03:24:05.000", came("03:24:13.900")).words, /^the recording began only 17\.8 s /);
+  // One that began before anybody said yes did not begin because of it.
+  assert.equal(judged("03:23:40.000", came("03:24:13.900")).result, "FAILED");
+  // The computer's sound came late, or never.
+  assert.match(judged("03:23:48.000", came("03:24:33.900")).words, /^the computer's sound came only 21\.0 s /);
+  assert.match(judged("03:23:48.000", came("03:24:13.900").replace("has opened", "opens")).words, /^the computer's sound never came /);
+  // Both looks of that run: 49 s of sound in 49 s. Ten seconds may be missing, not more, however far apart the looks are.
+  assert.deepEqual([[49, 49.1], [154, 154.2], [50, 60], [49.9, 60], [60, 82], [39, 49.1], [0, 60]].map(([grew, between]) => tooLittle(grew, between)), [false, false, false, true, true, true, true]);
 });
 
 test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
