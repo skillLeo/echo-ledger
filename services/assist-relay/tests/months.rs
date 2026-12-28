@@ -8,7 +8,7 @@ mod stage;
 
 use madad_engines::EngineError;
 use serde_json::Value;
-use stage::{AGAIN, App, Does, fails, relay, says};
+use stage::{AGAIN, App, Does, Says, fails, relay, says};
 
 /// The line at its end: every fact with its state, its value and what was heard for it.
 struct End {
@@ -38,7 +38,15 @@ async fn play(lang: &str, one: &str, two: &'static str, third: Option<&'static s
 
 /// `ear2`: what the second ear writes, and what it writes when it listens again.
 async fn play_with(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, ear2_ms: u64) -> End {
+    play_judged(lang, one, ear2, third, ear2_ms, None).await
+}
+
+/// `judge`: a word of the reading that the judge chooses. `None`: there is no judge.
+async fn play_judged(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, ear2_ms: u64, judge: Option<&'static str>) -> End {
     let relay = relay();
+    if let Some(judge) = judge {
+        relay.stage.judge_says(500, Says::Reading(judge));
+    }
     let again = |ms: u64| -> Does { third.map_or_else(|| fails(ms, EngineError::Network), |third| says(ms, third)) };
     let once_more = if ear2[1].is_empty() { again(700) } else { says(700, ear2[1]) };
     relay.stage.does_first("mai-2.5", &[says(ear2_ms, ear2[0]), once_more]);
@@ -175,6 +183,32 @@ async fn a_number_does_not_outvote_the_month_beside_it() {
                 let is_there = end.facts.iter().any(|(_, state, value, heard)| (state == "clear" && value["month"] == 8) || (state == "ask" && heard.iter().any(|value| value["month"] == 8)));
                 if !is_there {
                     wrong.push(format!("@{ear2_ms} {one} | {two} | {month}: {}", end.told()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The judge only chooses between what the ears wrote. When one ear has a bare number, or the day alone, its choice is no second engine with the month.
+#[tokio::test(start_paused = true)]
+async fn a_judge_is_no_second_engine_for_a_month() {
+    let mut wrong = Vec::new();
+    for (lang, name, alone, month) in [
+        ("en", "August", "The offer stands until 1.", "The offer stands until 1 August."),
+        ("en", "August", "The offer stands until 22.", "The offer stands until 22 August."),
+        ("en", "August", "The offer stands until the 1st.", "The offer stands until the 1st of August."),
+        ("ar", "أغسطس", "العرض لين 3 ثابت.", "العرض لين 3 أغسطس ثابت."),
+        ("ur", "اگست", "28 تک دے دیں۔", "28 اگست تک دے دیں۔"),
+    ] {
+        for (one, two) in [(alone, month), (month, alone)] {
+            for ear2_ms in EAR2_MS {
+                for third in [Some(alone), None] {
+                    let end = play_judged(lang, one, [two, third.unwrap_or("")], third, ear2_ms, Some(name)).await;
+                    let is_asked = end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(|value| value["month"] == 8) && heard.len() == 2);
+                    if !is_asked || !end.clear_months().is_empty() {
+                        wrong.push(format!("@{ear2_ms} {one} | {two} | {}: {}", third.unwrap_or("-"), end.told()));
+                    }
                 }
             }
         }

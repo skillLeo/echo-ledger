@@ -119,6 +119,11 @@ impl<'a> Ballot<'a> {
         self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().and_then(month_of).as_deref() == Some(month)).count()
     }
 
+    /// How many engines wrote this day with this month, the judge left out as in [`Self::wrote_month`].
+    fn wrote_date(&self, date: &Fact) -> usize {
+        self.votes.iter().filter(|(voter, vote)| voter != JUDGE && vote.as_ref().is_some_and(|own| own.kind == "date" && own.value == date.value)).count()
+    }
+
     /// Whether the votes at these places are for one reading. Ear 1's own day without a month never becomes the date with it: the words on the
     /// screen have to change then.
     fn is_one(&self, i: usize, j: usize) -> bool {
@@ -207,6 +212,9 @@ impl<'a> Ballot<'a> {
         let dates: Vec<&Fact> = ears.iter().copied().chain(votes).filter(|fact| fact.kind == "date").collect();
         let is_month_open = match month_of(&date) {
             None => dates.iter().any(|fact| month_of(fact).is_some()),
+            // At most one ear has a month here, whatever the other one wrote: "the 1st", "until 1", an hour, nothing. Then two engines have to write
+            // this whole date.
+            Some(_) if ears.iter().filter(|ear| month_of(ear).is_some()).count() < 2 => self.wrote_date(&date) < 2,
             Some(month) => dates.iter().any(|fact| month_of(fact).is_none()) && self.wrote_month(&month) < 2,
         };
         let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();

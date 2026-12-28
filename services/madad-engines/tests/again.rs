@@ -1082,6 +1082,59 @@ fn a_judge_alone_does_not_make_a_month_clear() {
     }
 }
 
+/// The other ear has an hour at the place, or nothing at all. That is one engine with the date too.
+#[test]
+fn a_judge_alone_does_not_make_a_date_clear_that_one_ear_wrote() {
+    for (lang, other, month, name) in [
+        ("en", "The offer stands until 9 o'clock for you.", "The offer stands until 9 August for you.", "August"),
+        ("en", "The offer stands for you.", "The offer stands until 9 August for you.", "August"),
+        ("ar", "العرض ثابت لكم.", "العرض ثابت لين 9 أغسطس لكم.", "أغسطس"),
+        ("ur", "یہ آفر آپ کے لیے ہے۔", "یہ آفر 9 اگست تک آپ کے لیے ہے۔", "اگست"),
+    ] {
+        for (one, two) in [(other, month), (month, other)] {
+            let run = |third: Says| {
+                let bench = Bench::new()
+                    .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                    .engine("gpt-transcribe", [(500, third)])
+                    .judge("gemini-3.8-flash", [(600, words(name))]);
+                date_of(&bench.listen(&place(lang, one, two)).0)
+            };
+            let (state, date, heard) = run(Says::Fails(EngineError::Network));
+            assert!(state != State::Clear, "{one} / {two}: {date:?} {heard:?}");
+            assert_eq!(run(words(month)).1.as_deref(), Some("9-8"), "{one} / {two}: two engines wrote it");
+        }
+    }
+}
+
+/// "Until 1" is a number for the reader, and its writer has not heard the month either. Every day, because some of them sound more alike than others.
+#[test]
+fn a_judge_alone_does_not_make_the_month_beside_a_number_clear() {
+    let mut wrong = Vec::new();
+    for (lang, before, name, after) in [
+        ("en", "The offer stands until", "August", "for you."),
+        ("ar", "العرض ثابت لين", "أغسطس", "لكم."),
+        ("ur", "یہ آفر", "اگست", "تک آپ کے لیے ہے۔"),
+    ] {
+        for day in 1..=31 {
+            let (alone, month) = (format!("{before} {day} {after}"), format!("{before} {day} {name} {after}"));
+            for (one, two) in [(&alone, &month), (&month, &alone)] {
+                for others in [Says::Fails(EngineError::Network), words(&alone)] {
+                    let bench = Bench::new()
+                        .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                        .engine("gpt-transcribe", [(500, others)])
+                        .judge("gemini-3.8-flash", [(600, words(name))]);
+                    let done = bench.listen(&place(lang, one, two)).0;
+                    let date = done.news.fact.as_ref().map(|fact| fact.value.py_str());
+                    if done.news.state == State::Clear {
+                        wrong.push(format!("{one} / {two}: {date:?} {:?}", answers(&done)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Both ears wrote the same, and ear 1 was not sure of it.
 #[test]
 fn a_quiet_check_finds_a_month_that_both_ears_left_out_and_loses_none_that_both_wrote() {
@@ -1135,6 +1188,9 @@ fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
         ("the 15th", "16 January", "the 15th", None),
         ("the 15th", "16 January", "the 16th", None),
         ("the 15th", "the 16th", "16 January", None),
+        // One ear left the month out, and nobody else wrote this whole date: two have the day and two the month, but not the same two.
+        ("14 August", "the 14th", "15 August", None),
+        ("the 14th", "14 August", "15 August", None),
         ("15 January", "the 16th", "15 January", Some("15-1")),
         ("the 15th", "16 January", "16 January", Some("16-1")),
         // As before: nobody left a month out, or nobody has one.
