@@ -129,11 +129,12 @@ export function everyLineOf(log) {
 
 /**
  * The cards of the call: those its lines ask for and no other one, each in time, with the proof from the person's file, and
- * gone when the other side says the agreed value again. `file` has the ids of the person and of the earlier call.
+ * gone when the other side says the agreed value again. `file` has the ids of the person and of the earlier call. The kinds of
+ * these cards find too few problems for customers: a customer has none of them, and in our trial each one says that it is tried.
  */
 function cardsOf({ call, times: { messages, said }, file }) {
   const came = messages.filter(({ type, data }) => type === 'check.card' && data.card.check !== BOTH_SAID_YES).map(({ at_ms, data }) => ({ at_ms, ...data.card }));
-  const wanted = said.filter(({ line }) => line.card);
+  const wanted = said.filter(({ line }) => line.card && !call.customer);
   const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
   const strange = came.filter((card) => !wanted.some(({ row }) => row?.id === card.why?.line_id)).map((card) => `a card "${card.title_key}" for ${card.why?.line_id}, which should have none`);
   const faults = wanted.flatMap(({ line: { n, card: want }, row }) => {
@@ -148,13 +149,16 @@ function cardsOf({ call, times: { messages, said }, file }) {
       (card.vars?.agreed?.value !== want.agreed || card.vars?.now?.value !== want.now) && `the card of line ${n} says ${JSON.stringify(card.vars)}`,
       !(card.at_ms - clear_at <= CARD_WITHIN_MS) && `the card of line ${n} came ${seconds(card.at_ms - clear_at)} s after its number was clear`,
       card.at_ms < clear_at && `the card of line ${n} came before its number was clear`,
+      card.trial !== true && `the card of line ${n} does not say that it is only tried`,
       card.file_id !== file.project && `the card of line ${n} is from the file ${card.file_id}`,
       (proof?.kind !== 'call' || proof.recording_id !== file.before || proof.quote !== call.file.agreed.quote || proof.start_ms !== call.file.agreed.at_ms) && `the card of line ${n} has the proof ${JSON.stringify(proof)}`,
       !(gone?.data.reason === 'answered' && gone.at_ms >= closes?.final_at) && `the card of line ${n} went with ${JSON.stringify(gone?.data ?? null)}`,
     ].filter(Boolean);
   });
   const [first] = wanted.map(({ row }) => came.find((one) => one.why?.line_id === row?.id)).filter(Boolean);
-  return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
+  const not_all = messages.some(({ type, data }) => type === 'call.state' && data.state === 'live' && data.looks === 'off');
+  if (call.customer) return { faults: [...strange, ...(not_all ? [] : ['the window may say "Nothing to fix"'])], good: 'none, as for every customer: this kind is off by its number, and the window says that not all is checked' };
+  return { faults: [...strange, ...faults], good: first ? `${came.length} card with the word of our trial, at ${seconds(first.at_ms)} s, from the earlier call, and gone when they said the agreed price` : 'none was asked for' };
 }
 
 /** So many live streams a call needs when nothing goes wrong: the app asks for the next one 880 s after one has opened (`stt/handover.rs`). */
@@ -219,6 +223,7 @@ function dealOf({ call: { deal }, times: { messages, said }, file, server, repor
     (item?.deal?.value.value !== deal.value || item.deal.value.unit !== deal.unit || item.offer) && `it ends with ${JSON.stringify(item?.deal?.value ?? item ?? null)}`,
     item && item.deal?.proof.map(({ said_by, line_id }) => `${said_by} ${line_id}`).join() !== [`them ${id(deal.offer)}`, `me ${id(deal.read)}`, `them ${id(deal.yes)}`].join() && `its proof is ${JSON.stringify(item.deal?.proof.map(({ said_by, line_id }) => [said_by, line_id]))}`,
     cards.length !== 1 && `${cards.length} green cards`,
+    green?.data.card.trial && 'the green card says that it is only tried',
     green && (green.data.card.level !== 'green' || green.data.card.title_key !== 'check.both_yes' || green.data.card.file_id !== file.project) && `the green card is ${JSON.stringify({ level: green.data.card.level, title_key: green.data.card.title_key })}`,
     green && !(green.at_ms >= yes_at && green.at_ms - yes_at <= CARD_WITHIN_MS) && `the green card came ${seconds(green.at_ms - yes_at)} s after their yes`,
     rows.length !== 1 && `the server has ${rows.length} versions`,

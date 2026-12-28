@@ -1023,7 +1023,7 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
-        /// `off`: no model looks at the lines now. Missing means on.
+        /// `off`: no model looks at the lines now, or a check that finds problems is off for this person. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         looks: Option<&'static str>,
         /// What the checks have of the file of this call. Missing means that no file is open here.

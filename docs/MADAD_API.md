@@ -190,7 +190,7 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
-| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
+| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet; also when it lists `trial` in `/healthz` and the server is no trial (`MADAD_ALL_ON`) |
 
 A person has US$3 of checks a month, and each running call holds back at most US$0.50 of it (`config/madad.php`). The next
 ticket of a call holds no second amount. The money is free again when the call is over and its last ticket has run out,
@@ -213,6 +213,7 @@ tests against the same file.
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
+| `trial` | The numbers of the checks that this person has only as one of our trial, [MM-07a](#mm-07a): each of their cards says "test"; missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
 No ticket holds a name, a title or a price.
@@ -1076,6 +1077,11 @@ No address of its own: two more lists in a part of `POST /api/internal/madad/cal
 relay makes no card for them, and so no sentence to say for one. What the call writes down goes on: with check 9 off both sides
 still agree, and it is saved.
 
+A kind is off by hand, by the rule, or by its number (`MX-43.found` in web/config/madad.php, under 90 of 100 or never counted).
+By its number it is off for everybody who is not on the list `madad_trial`, and only a better count lifts it. The people on that
+list have it, and each of its cards says "test": the ticket names those checks for them in `trial`. The three words "test",
+"تجريبي", "ٹیسٹ" stand in desktop/src/madad/cards/cardText.ts, not in tokens/words/call.json, as the names of the countries do.
+
 - **In a call that runs** it counts from the next ticket on, after 15 minutes at the latest. An open card of that check is taken
   back then, with its sentence. Switched on again, it speaks again from the next ticket on, but a
   promise or a word (checks 5 and 8) that came up before that has no card in this call any more.
@@ -1543,6 +1549,7 @@ word is in a table, a log or an error, on either side.
 | `card` | the card of a call, as the relay sends it in a call ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)) | This is what the call would show first. A card whose `proof` names a rule says something private |
 | `quiet` | `null` | It was looked at, and the call would show nothing |
 | `not_checked` | `null` | Nobody could look at it just now. It is not "nothing": say so |
+| `off` | `null` | Only a check that is off for this person had something to say. It is not "nothing": say so. An older app says "could not look at it just now" |
 
 | Answer | When |
 |---|---|
@@ -1553,7 +1560,7 @@ word is in a table, a log or an error, on either side.
 | `404` | Not the caller's own project, or the flag is off |
 | `422 validation_failed` | No sentence, or more than 300 letters |
 | `429 rate_limited` | More than 20 tries in an hour or 100 in a day, on all devices of the person together. `in` says which (`an_hour`, `a_day`), `most` how many there are, `Retry-After` the seconds |
-| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one |
+| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one; also when it lists `trial` in `/healthz` and the server is no trial (`MADAD_ALL_ON`) |
 
 A try that was refused by the relay counts too. What it cost is in the usage ledger as `sentence_tries`, in the month of the
 person and outside the money of their calls (`call_checks`).
@@ -1568,6 +1575,8 @@ Only for this server: `X-Assist-Timestamp` and `X-Assist-Signature` as on every 
  "me": {"lang": "en", "tz": "Asia/Riyadh", "country": "SA"},
  "them": {"lang": "en", "tz": "Europe/London", "country": "GB", "city": "london"}}
 ```
+
+The body may also have `quiet` and `trial`, as in the ticket.
 
 `200 {"answer": "card", "card": {…}, "micro_usd": 412}`; `micro_usd` in millionths of a US dollar. A model is asked at most
 twice, for at most 3 cents each time. The language is taken from the words. `401` for a signature that does not fit, `404` while calls are off, `413`, `422 unreadable`, and

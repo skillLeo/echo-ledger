@@ -146,7 +146,9 @@ describe('what a ticket says', function (): void {
         expect($claims)->toBe([
             'iss' => 'echoledger', 'aud' => 'madad-call', 'sub' => (string) $this->device->user_id, 'ws' => (string) $this->device->workspace_id,
             'sid' => $call->id, 'dev' => (string) $this->device->id, 'iat' => now()->getTimestamp(), 'exp' => now()->getTimestamp() + 900,
-            'n' => 1, 'rights' => ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], 'langs' => ['me' => 'ur', 'them' => 'ar-AE'], 'cents' => 150,
+            'n' => 1, 'rights' => ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], 'langs' => ['me' => 'ur', 'them' => 'ar-AE'],
+            // The checks that found fewer than 90 of 100 problems (CheckSwitchesTest).
+            'quiet' => [1, 2, 3, 4, 6], 'cents' => 150,
 
         ]);
         $text = (string) $answer->getContent().json_encode($claims);
@@ -533,6 +535,22 @@ describe('who gets one', function (): void {
         'no engine open' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic', 'azure_mai', 'groq', 'munsit', 'echonova', 'openai', 'elevenlabs', 'gemini']]), 503, 'provider_not_configured'],
         'no relay' => [fn () => app(SettingsRepository::class)->set('relay.url', null), 503, 'provider_not_configured'],
     ]);
+
+    it('gives none to a relay that is built for the owner\'s trial, unless this server is the trial\'s too', function (): void {
+        $call = runningCall($this->device);
+        $ask = fn (): TestResponse => $this->api(Fx::token($this->device))->postJson("/api/madad/calls/{$call->id}/ticket");
+        app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', 'features' => ['companion', 'call', 'trial']]);
+        expect(config('madad.MX-43.is_trial'))->toBeFalse();
+        $ask()->assertStatus(503)->assertJsonPath('code', 'relay_unavailable')->assertJsonPath('fallback', 'captions_only');
+        // The page that follows a call would show the same cards.
+        expect(fn () => app(CallTicket::class)->view($this->device->user, (int) $this->device->workspace_id, $call->id))->toThrow(ApiError::class, 'Checks are paused.');
+
+        config(['madad.MX-43.is_trial' => true]);
+        $ask()->assertOk()->assertJsonStructure(['token']);
+        // A trial server works with an ordinary relay as before.
+        app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', 'features' => ['companion', 'call']]);
+        $ask()->assertOk();
+    });
 
     it('gives none while there is no key, or while the relay does not say it takes them', function (): void {
         $call = runningCall($this->device);

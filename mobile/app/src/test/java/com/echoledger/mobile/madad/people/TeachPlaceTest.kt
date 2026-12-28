@@ -350,6 +350,10 @@ class TeachPlaceTest : ScreenTest() {
         tap(button("Try"))
         wait("Madad could not look at it just now.")
         assertFalse(sees("Nothing to fix"))
+        teach.answer = { Tried("off") }
+        tap(button("Try"))
+        wait("This kind of warning is turned off for now.")
+        assertFalse(sees("Nothing to fix"))
         teach.refuses = IOException("no route")
         tap(button("Try"))
         wait("You are offline")

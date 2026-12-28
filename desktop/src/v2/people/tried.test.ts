@@ -22,6 +22,11 @@ const tried = (card: CheckCard, lang: "en" | "ar" | "ur" = "en", about = JAMES) 
 const whyOf = (run: () => unknown) => { try { run(); } catch (e) { return (e as PeopleError).why; } return null; };
 
 describe("a sentence that was tried", () => {
+  it("keeps the word of a card that is only tried, in the language of the page", () => {
+    expect((["en", "ar", "ur"] as const).map((lang) => tried({ ...price, trial: true }, lang).trial)).toEqual(["test", "تجريبي", "ٹیسٹ"]);
+    expect(tried(price).trial).toBeUndefined();
+  });
+
   it("tells what was agreed, what it would be now, what that means, and where it stands", () => {
     const answer = tried(price);
     expect(answer.title).toBe("Careful: the price changed");
@@ -66,6 +71,7 @@ describe("a sentence that was tried", () => {
     expect(triedFrom({ answer: "quiet", card: null }, JAMES, words)).toMatchObject({ kind: "quiet", proof: null });
     expect(whyOf(() => triedFrom({ answer: "not_checked", card: null }, JAMES, words))).toBe("not_checked");
     expect(whyOf(() => triedFrom({ answer: "later" } as never, JAMES, words))).toBe("not_checked");
+    expect(whyOf(() => triedFrom({ answer: "off", card: null }, JAMES, words))).toBe("kind_off");
     expect(whyOf(() => tried({ ...price, title_key: "check.something_new" } as never))).toBe("failed");
   });
 });

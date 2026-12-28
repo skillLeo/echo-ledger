@@ -165,6 +165,7 @@ internal object PeopleArabic {
         R.string.md_pe_is_reading to "Madad يقرأ الآن",
         R.string.md_pe_why_offline to "أنت غير متصل. لم يتم الحفظ.",
         R.string.md_pe_why_not_checked to "لم يتمكن Madad من فحصها الآن. حاول مرة أخرى بعد دقيقة.",
+        R.string.md_pe_why_kind_off to "هذا النوع من التنبيهات متوقف حاليًا.",
         R.string.md_pe_why_often to "محاولات كثيرة في وقت قصير. حاول مرة أخرى لاحقًا.",
         R.string.md_pe_why_off to "هذا متوقف حاليًا.",
         R.string.md_pe_why_plan to "خطتك لا تشمل هذا.",

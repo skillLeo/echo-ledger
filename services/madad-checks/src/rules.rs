@@ -327,7 +327,7 @@ pub fn on_a_web_page(card: Card) -> Card {
     if !card.private && card.check != 6 {
         return card;
     }
-    Card { id: card.id, check: card.check, level: card.level, title_key: card.title_key, private: true, topic: None, vars: None, proof: None, file_id: None, why: None, since_ms: None }
+    Card { id: card.id, check: card.check, level: card.level, title_key: card.title_key, private: true, topic: None, vars: None, proof: None, trial: false, file_id: None, why: None, since_ms: None }
 }
 
 /// The second line of a rule's card as a card of its own: the number is another one than before, whoever has a rule or not. It is what

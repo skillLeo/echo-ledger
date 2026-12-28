@@ -91,7 +91,7 @@ it('says quiet, and says apart from it that nobody could look', function (string
     tryRelayAnswers(['answer' => $answer, 'micro_usd' => 0]);
 
     trySentence($this->device, $this->story['file'])->assertOk()->assertExactJson(['answer' => $answer, 'card' => null]);
-})->with(['quiet', 'not_checked']);
+})->with(['quiet', 'not_checked', 'off']);
 
 it('sends the words, the pack of this project, the time and both places, signed as the relay checks it', function (): void {
     tryRelayAnswers();
@@ -100,7 +100,7 @@ it('sends the words, the pack of this project, the time and both places, signed 
     [$sent] = triesSent();
     $body = json_decode($sent->body(), true);
     expect($sent->url())->toBe('https://'.TRY_AT)->and($sent->method())->toBe('POST')
-        ->and(array_keys($body))->toBe(['text', 'pack', 'wall', 'me', 'them'])
+        ->and(array_keys($body))->toBe(['text', 'pack', 'wall', 'me', 'them', 'quiet'])
         ->and($body['text'])->toBe('الموقع بأربعة آلاف')
         ->and([$body['pack']['file_id'], $body['pack']['user_id'], count($body['pack']['private']['rules'])])->toBe([$this->story['file']->id, $this->story['user']->id, 2])
         ->and($body['wall'])->toBe(now()->setTimezone('Asia/Riyadh')->toIso8601String())
@@ -109,6 +109,21 @@ it('sends the words, the pack of this project, the time and both places, signed 
     $time = $sent->header('X-Assist-Timestamp')[0];
     expect($time)->toBe((string) now()->getTimestamp())
         ->and($sent->header('X-Assist-Signature')[0])->toBe(hash_hmac('sha256', "{$time}\nPOST\n/v1/madad/try\n{$sent->body()}", ASSIST_SECRET));
+});
+
+it('names the checks that are off for the person and those they only try, as the ticket of a call does', function (): void {
+    tryRelayAnswers();
+    $named = function (): array {
+        trySentence($this->device, $this->story['file'])->assertOk();
+        $body = json_decode(triesSent()[count(triesSent()) - 1]->body(), true);
+
+        return [$body['quiet'] ?? null, $body['trial'] ?? null];
+    };
+    expect($named())->toBe([[1, 2, 3, 4, 6], null]);
+
+    app(InterfaceFlags::class)->set(InterfaceFlags::MADAD_TRIAL, false, 0, [], [(int) $this->device->user_id]);
+    app(InterfaceFlags::class)->forget();
+    expect($named())->toBe([null, [1, 2, 3, 4, 6]]);
 });
 
 it('signs with the secret the relay has while a new one is on its way', function (): void {
@@ -162,7 +177,7 @@ it('needs what the checks of a call need, and says why there is none', function 
 it('waits for a relay that takes calls', function (): void {
     tryRelayAnswers();
     $uri = '/api/madad/projects/'.$this->story['file']->id.'/try';
-    foreach ([['ok' => false], ['ok' => true, 'features' => ['companion']]] as $report) {
+    foreach ([['ok' => false], ['ok' => true, 'features' => ['companion']], ['ok' => true, 'features' => ['companion', CallTicket::RELAY_FEATURE, CallTicket::RELAY_OF_THE_TRIAL]]] as $report) {
         app(RelayHealth::class)->record($report);
         $this->api(Fx::token($this->device))->postJson($uri, ['text' => 'Fifty.'])->assertStatus(503)->assertJsonPath('code', 'relay_unavailable');
     }

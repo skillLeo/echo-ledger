@@ -135,6 +135,7 @@ mod tests {
             vars: json!({"limit": {"kind": "amount", "value": 4_300, "unit": "SAR"}}).as_object().cloned(),
             proof: Some(vec![Proof::Rule { rule_id: "u-1".to_string(), text: "Never below 4,300 riyals.".to_string() }]),
             private,
+            trial: true,
             file_id: Some("p_1".to_string()),
             why: Some(Why { line_id: "them-2".to_string(), fact_id: Some("them-2/f1".to_string()) }),
             since_ms: Some(7_000),

@@ -201,6 +201,8 @@ export type CheckCard = {
   since_ms: number;
   /** Never in a shared window, on a client's page or in an export. */
   private?: boolean;
+  /** This kind of check is not good enough for customers yet: only the people of our trial have it, and the card says "test". */
+  trial?: boolean;
   file_id?: string;
 } & (
   | { check: 1; level: "amber"; title_key: "check.price_changed" | "check.deal_changed"; vars: { agreed: CardValue; now: CardValue; agreed_for?: Topic[]; now_for?: Topic[]; difference?: CardValue } }
@@ -215,7 +217,7 @@ export type CheckCard = {
 );
 
 /** A private card on a web page: all else was taken out on the way. */
-export type HiddenCard = Pick<CheckCard, "id" | "check" | "level" | "title_key"> & { private: true; vars?: undefined; proof?: undefined; why?: undefined };
+export type HiddenCard = Pick<CheckCard, "id" | "check" | "level" | "title_key" | "trial"> & { private: true; vars?: undefined; proof?: undefined; why?: undefined };
 
 /** A sentence to say, whole and already checked, or a short note only for our user: at least one of the two. "What did I
  *  miss?" has points instead, the oldest first: who spoke and when stands in each one's line. */
@@ -261,7 +263,7 @@ export interface CallState {
   sentences?: "on" | "off";
   /** Beside `off`: this call has had as many as it may, until it ends. */
   sentences_why?: "used_up";
-  /** `off`: no model looks at the lines, and only the plainest prices are compared. The second ear goes on. Missing means on. */
+  /** `off`: not every problem would be found, because no model looks at the lines or a check is off for this person. The second ear goes on. Missing means on. */
   looks?: "on" | "off";
   /** The time of day at this message. */
   wall: string;

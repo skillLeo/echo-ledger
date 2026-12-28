@@ -61,6 +61,8 @@ use crate::provider::anthropic;
 const HELP_ME: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
+/// The checks that find something wrong in a line. 7 cannot be switched off, 8 explains a word, and 9 is a yes of both sides.
+const FINDS_PROBLEMS: std::ops::RangeInclusive<u8> = 1..=6;
 /// A command that comes a second time counts once, while it is among the newest.
 const MOST_COMMANDS: usize = 64;
 /// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
@@ -262,6 +264,8 @@ pub(crate) struct CallChecks {
     allowed: bool,
     /// The checks that are switched off for this person.
     off: Vec<u8>,
+    /// Those that only the people of our trial have.
+    trial: Vec<u8>,
     /// The last ticket is over, and there is no new one: nothing goes to the model.
     no_ticket: bool,
     /// The ticket allows sentences.
@@ -383,6 +387,7 @@ impl CallChecks {
             money,
             allowed: false,
             off: Vec::new(),
+            trial: Vec::new(),
             no_ticket: false,
             may_write: false,
             told_can_write: true,
@@ -470,6 +475,17 @@ impl CallChecks {
         self.take(out);
     }
 
+    /// The checks that this person has only as one of our trial. Said before [`Self::switch_off`], which can bring a card; one that is
+    /// open already stays as it is, unless only a person of our trial has cards of its kind.
+    pub fn try_out(&mut self, trial: Vec<u8>) {
+        if self.trial == trial {
+            return;
+        }
+        let out = self.checks.try_out(&trial);
+        self.trial = trial;
+        self.take(out);
+    }
+
     /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
     /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
     /// on its way anyway.
@@ -482,6 +498,7 @@ impl CallChecks {
     fn know_nothing(&mut self) {
         self.checks = self.kit.checks();
         // Nothing is shown yet, so nothing goes.
+        self.checks.try_out(&self.trial);
         self.checks.switch_off(&self.off);
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
@@ -1051,7 +1068,8 @@ impl CallChecks {
         let mut cards = Vec::new();
         for out in out {
             match out {
-                Out::Card(card) => {
+                Out::Card(mut card) => {
+                    card.item.trial = self.trial.contains(&card.item.check);
                     let id = card.item.id.clone();
                     let Ok(data) = serde_json::to_value(&card) else { continue };
                     self.forget_card(&id);
@@ -1114,10 +1132,16 @@ impl CallChecks {
     }
 
     /// The same for the first look at a line: with it every line with a number, a day or a question is understood. Without it only
-    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
+    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows. And so it does while
+    /// a check that finds problems is switched off for this person: a line without a card may be the one that it would have found.
     fn can_look(&self) -> bool {
         let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
-        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+        self.allowed && !is_away && !self.off.iter().any(|check| FINDS_PROBLEMS.contains(check)) && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+    }
+
+    /// Whether a check that is switched off had something to say.
+    pub fn hid_a_card(&self) -> bool {
+        self.checks.hid_a_card()
     }
 
     /// For the first message of a connection: whether the lines are looked at.

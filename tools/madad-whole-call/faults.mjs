@@ -23,6 +23,7 @@
 //   stands    what stands under a line at the end then; without it what the live engine wrote
 //   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
 //   stood_in  the lines for which it is the text of the second model
+//   customer  the person is not on the list of our trial, as every customer: a kind of check that is off by its number has no card
 //   alone     it is played when all others are over: it would disturb them
 //   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
 //
@@ -67,6 +68,11 @@ export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_awa
 
 export const FAULTS = {
   none: { says: 'nothing goes wrong' },
+  'a-customer': {
+    of: 'wrong-price',
+    says: 'nothing goes wrong, and the person is a customer: the kind of check that would warn them finds too few problems, so there is no card',
+    customer: true,
+  },
   'every-line': {
     ...EVERY_LINE_TOO,
     says: 'nothing goes wrong, and a model of OpenAI translates every line',

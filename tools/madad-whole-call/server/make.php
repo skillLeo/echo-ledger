@@ -5,8 +5,9 @@ declare(strict_types=1);
 /*
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
-| "names", "ears", "file", "model", "password"}) and prints one: what the app knows after it was paired. With a "file" the
+| "names", "ears", "file", "trial", "model", "password"}) and prints one: what the app knows after it was paired. With a "file" the
 | project knows what an earlier call agreed on. With a file, or with "model", a model checks and translates; the sentences at cards are our own.
+| With "trial" the person has the kinds of check too that are off for customers by their number (config/madad.php, MX-43).
 | "ears" are the engines that hear a line again. With a "password" the person can sign in from an app. All of it is invented.
 */
 
@@ -60,7 +61,8 @@ app(Entitlements::class)->forget();
 $flags = app(InterfaceFlags::class);
 foreach (['gt_captions', 'md_window', 'md_ear2', 'gt_doubt', 'md_check', 'md_agreed', ...(getenv('MADAD_STANDS') === '1' ? ['md_people'] : []),
     // A call that says `all_of_me`: the second ear hears every line of our user, as when the switch of the console is on.
-    ...(getenv('MADAD_ALL_OF_ME') === '1' ? ['md_ear2_me'] : [])] as $flag) {
+    ...(getenv('MADAD_ALL_OF_ME') === '1' ? ['md_ear2_me'] : []),
+    ...($asked['trial'] ? [InterfaceFlags::MADAD_TRIAL] : [])] as $flag) {
     $flags->set($flag, false, 0, [], [$user->id]);
 }
 

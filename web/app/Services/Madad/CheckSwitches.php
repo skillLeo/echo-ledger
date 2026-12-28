@@ -11,6 +11,7 @@ use App\Models\Setting;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\AuditLog;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -22,11 +23,17 @@ use stdClass;
  * new people by a rule: they do not get to know it as something that cries wolf, and nobody loses a check they had. The super
  * admin can switch one off for everybody at once, and on again. The next ticket of a call names what is off (CallTicket).
  *
+ * A check that found too few of the planted problems (config madad.MX-43) is off for everybody by its number. Only the people of
+ * the trial (InterfaceFlags::MADAD_TRIAL) have it, with the word "test" on each card. No hand switches that on: a better count does.
+ *
  * This only ever makes Madad quieter. No check is switched on here that was not on, and none comes back by itself.
  */
 final class CheckSwitches
 {
-    /** For each check that is not simply on: `off` (since when) and `by`, or `from`: the week the rule counts it from again. */
+    /**
+     * For each check that is not simply on: `off` (since when), `by` and, for a hand, `who` (the id of the person), or `from`: the
+     * week the rule counts it from again. What is off by its number does not stand here.
+     */
     public const SETTING = 'madad.checks';
 
     /**
@@ -39,10 +46,82 @@ final class CheckSwitches
 
     public const BY_RULE = 'rule';
 
-    public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit) {}
+    public const BY_NUMBER = 'number';
 
-    /** @return list<int> the checks that are off for [$user], in order */
-    public function offFor(User $user): array
+    public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit, private readonly InterfaceFlags $flags) {}
+
+    /**
+     * The checks that are off for [$user] in a call of [$workspaceId] (their current workspace when null), in order. A person of the
+     * trial keeps what is off by its number, unless a hand switched it off: trialFor() names it.
+     *
+     * @return list<int>
+     */
+    public function offFor(User $user, ?int $workspaceId = null): array
+    {
+        $trial = $this->trialFor($user, $workspaceId);
+        $checks = array_values(array_unique([...array_diff($this->offByHandOrRule($user), $trial), ...array_diff(self::underTheNumber(), $trial)]));
+        sort($checks);
+
+        return $checks;
+    }
+
+    /**
+     * The checks that [$user] has only as a person of the trial, in order: each of their cards says "test".
+     *
+     * @return list<int>
+     */
+    public function trialFor(User $user, ?int $workspaceId = null): array
+    {
+        if (! $this->flags->active(InterfaceFlags::MADAD_TRIAL, $user, $workspaceId)) {
+            return [];
+        }
+        $byHand = array_filter($this->states(), fn (array $state): bool => isset($state['off']) && ($state['by'] ?? null) !== self::BY_RULE);
+
+        return array_values(array_diff(self::underTheNumber(), array_keys($byHand)));
+    }
+
+    /**
+     * What a relay is told about the checks of [$user], in the ticket of a call and with a tried sentence. An empty list is left out.
+     *
+     * @return array{quiet?: list<int>, trial?: list<int>}
+     */
+    public function told(User $user, ?int $workspaceId = null): array
+    {
+        return array_filter(['quiet' => $this->offFor($user, $workspaceId), 'trial' => $this->trialFor($user, $workspaceId)]);
+    }
+
+    /** @return list<int> the checks that found too few of the planted problems, or were never counted, in order */
+    private static function underTheNumber(): array
+    {
+        $checks = array_diff(array_map(intval(...), array_keys((array) config('madad.MX-43.found'))), self::ALWAYS_ON);
+        sort($checks);
+
+        return array_values(array_filter($checks, fn (int $check): bool => ! self::foundEnough(self::found($check))));
+    }
+
+    /** @param  array{found: int, of: int}|null  $sum */
+    private static function foundEnough(?array $sum): bool
+    {
+        return $sum !== null && $sum['of'] > 0 && $sum['found'] * 100 >= $sum['of'] * (int) config('madad.MX-43.least_found_percent');
+    }
+
+    /**
+     * How many of the planted problems [$check] found, all its kinds of problem together; null when nobody counted.
+     *
+     * @return array{found: int, of: int, parts: list<string>}|null
+     */
+    private static function found(int $check): ?array
+    {
+        $parts = (array) config("madad.MX-43.found.{$check}", []);
+
+        return $parts === [] ? null : [
+            'found' => array_sum(array_column($parts, 0)), 'of' => array_sum(array_column($parts, 1)),
+            'parts' => array_map(fn (string $kind, array $count): string => "{$kind} {$count[0]} of {$count[1]}", array_keys($parts), $parts),
+        ];
+    }
+
+    /** @return list<int> */
+    private function offByHandOrRule(User $user): array
     {
         $off = array_filter($this->states(), fn (array $state): bool => isset($state['off']));
         $byRule = array_filter($off, fn (array $state): bool => ($state['by'] ?? null) === self::BY_RULE);
@@ -51,10 +130,8 @@ final class CheckSwitches
             $first = self::firstCall($user);
             $off = array_filter($off, fn (array $state): bool => ($state['by'] ?? null) !== self::BY_RULE || $first === null || $first->gte(Carbon::parse($state['off'])));
         }
-        $checks = array_keys($off);
-        sort($checks);
 
-        return $checks;
+        return array_keys($off);
     }
 
     /**
@@ -102,15 +179,16 @@ final class CheckSwitches
         if (in_array($check, self::ALWAYS_ON, true)) {
             return;
         }
-        if (! $this->change($check, ['off' => now()->toAtomString(), 'by' => $by], onlyWhenOn: $by === self::BY_RULE)) {
+        $who = $by === self::BY_HAND && auth()->id() !== null ? ['who' => (string) auth()->id()] : [];
+        if (! $this->change($check, ['off' => now()->toAtomString(), 'by' => $by, ...$who], onlyWhenOn: $by === self::BY_RULE)) {
             return; // switched off by hand a moment ago: for everybody, which the rule may not make less
         }
         $this->audit->record('settings_changed', null, null, self::name($check).' is off '.($by === self::BY_RULE ? 'for new people' : 'for everybody').($why === '' ? '' : ': '.$why));
     }
 
     /**
-     * On again, for everybody. What made it go off is still in the weeks that the rule looks at, so for this check the rule
-     * begins again with the next week.
+     * On again, for everybody; one that is under its number stays off by that. What made it go off is still in the weeks that the
+     * rule looks at, so for this check the rule begins again with the next week.
      */
     public function switchOn(int $check): void
     {
@@ -155,7 +233,7 @@ final class CheckSwitches
      * For the page: a row for each check, over the weeks the rule looks at. The languages in which it was wrong stand beside
      * the sum, because a sum hides the one language in which it is wrong.
      *
-     * @return array<int, array{check: int, name: string, shown: int, wrong: int, calls_wrong: int, range: array{float, float}|null, languages: list<string>, held: list<string>, tried: array{good: int, wrong: int}|null, off: Carbon|null, by: string|null, from: Carbon|null}>
+     * @return array<int, array{check: int, name: string, shown: int, wrong: int, calls_wrong: int, range: array{float, float}|null, languages: list<string>, held: list<string>, tried: array{good: int, wrong: int}|null, found: array{found: int, of: int, parts: list<string>}|null, isUnder: bool, off: Carbon|null, by: string|null, who: string|null, from: Carbon|null}>
      */
     public function report(): array
     {
@@ -163,9 +241,14 @@ final class CheckSwitches
             ->selectRaw('`check`, rule, SUM(times) AS times')->orderByDesc('times')->orderBy('rule')->get()->groupBy('check');
         $names = (array) config('madad.MA-13a.languages');
         $tried = TryNumbers::since(self::since());
+        $under = self::underTheNumber();
+        $people = User::query()->whereKey(array_filter(array_column($this->states(), 'who')))->pluck('name', 'id');
         $report = [];
         foreach ($this->sums() as $check => $sum) {
             $state = $this->states()[$check] ?? [];
+            // What is off for the most people is said: by hand for everybody, by its number for customers, by the rule for new people.
+            $by = isset($state['off']) ? ($state['by'] ?? self::BY_HAND) : null;
+            $by = in_array($check, $under, true) && $by !== self::BY_HAND ? self::BY_NUMBER : $by;
             $report[$check] = [
                 'check' => $check, 'name' => (string) config("madad.MM-07a.checks.{$check}"),
                 'shown' => $sum['shown'], 'wrong' => $sum['wrong'], 'calls_wrong' => $sum['calls_wrong'],
@@ -173,7 +256,8 @@ final class CheckSwitches
                 'languages' => array_map(fn (string $language): string => $names[$language].' '.$sum['languages'][$language], array_keys($sum['languages'])),
                 'held' => self::held($held[$check] ?? collect()),
                 'tried' => $tried[$check] ?? null,
-                'off' => isset($state['off']) ? Carbon::parse($state['off']) : null, 'by' => $state['by'] ?? null, 'from' => isset($state['from']) ? Carbon::parse($state['from']) : null,
+                'found' => self::found($check), 'isUnder' => in_array($check, $under, true),
+                'off' => isset($state['off']) ? Carbon::parse($state['off']) : null, 'by' => $by, 'who' => isset($state['who']) ? $people[$state['who']] ?? null : null, 'from' => isset($state['from']) ? Carbon::parse($state['from']) : null,
             ];
         }
 

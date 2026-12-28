@@ -97,6 +97,15 @@ In this order. Each step is off again by its opposite.
 | 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account |
 | 9 | Last: the one switch for all of Madad in calls | Admin › AI in calls, first row | on, with who did it and when |
 
+**The kinds of warning that are not good enough yet** are off by themselves, no hand is needed: a check that found fewer than 90 of 100
+problems in our test talks, or was never counted (`MX-43` in `web/config/madad.php`; the share stands on Admin › Usage › Checks: how often
+are they wrong?). Whoever has to see them with the word "test" on each card goes into the list of the flag `madad_trial`, one by one. It has
+no "everyone".
+
+**The owner's trial relay is another one.** A relay built with `MADAD_ALL_ON` shows cards that are not for customers. It says `trial_relay`
+in its first log line and lists `trial` in `/healthz`, and the website gives no ticket for it. The relay of this page must list no `trial`.
+Only the server of the trial has `MADAD_ALL_ON=true` in its own settings, never the live one.
+
 `md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
 own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
 today's way within a minute.
@@ -125,6 +134,7 @@ Not the same as section 4 with "everyone". Before it, all of this is true:
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).
+- `madad_trial` holds only people of ours, and `/healthz` of the relay lists no `trial`.
 
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.

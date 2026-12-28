@@ -1516,6 +1516,7 @@ impl Deals {
             vars: Some(Map::from_iter([("item_ids".to_string(), json!(ids))])),
             proof: Some(proof),
             private: false,
+            trial: false,
             file_id: self.file_id.clone(),
             why: Some(why),
             since_ms: None,

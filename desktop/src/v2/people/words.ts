@@ -258,6 +258,7 @@ const LINES = {
   "why.rule_needs_money": ["Which money is it? Write it in, for example 4,500 SAR.", "ما العملة؟ اكتبها، مثل 4,500 SAR.", "کون سی کرنسی؟ وہ بھی لکھیں، جیسے 4,500 SAR۔"],
   "why.rules_full": ["There are 50 rules here already. Delete one first.", "توجد هنا 50 تعليمة بالفعل. احذف واحدة أولًا.", "یہاں پہلے ہی 50 ہدایات ہیں۔ پہلے ایک حذف کریں۔"],
   "why.not_checked": ["{assistant} could not look at it just now. Try again in a minute.", "لم يتمكن {assistant} من فحصها الآن. حاول مرة أخرى بعد دقيقة.", "{assistant} ابھی یہ نہیں دیکھ سکا۔ ایک منٹ بعد دوبارہ کوشش کریں۔"],
+  "why.kind_off": ["This kind of warning is turned off for now.", "هذا النوع من التنبيهات متوقف حاليًا.", "اس قسم کی تنبیہ فی الحال بند ہے۔"],
   "why.rate_limited": ["That was a lot in a short time. Try again later.", "محاولات كثيرة في وقت قصير. حاول مرة أخرى لاحقًا.", "تھوڑی دیر میں بہت زیادہ کوششیں ہو گئیں۔ بعد میں دوبارہ کوشش کریں۔"],
   "why.turned_off": ["This is turned off for now.", "هذا متوقف حاليًا.", "یہ فی الحال بند ہے۔"],
   "why.feature_not_in_plan": ["Your plan does not have this.", "خطتك لا تشمل هذا.", "آپ کے پلان میں یہ شامل نہیں۔"],

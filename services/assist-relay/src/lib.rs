@@ -48,6 +48,11 @@ use server::AppState;
 use session::SessionDeps;
 use telemetry::TelemetrySink;
 
+/// Whether this relay is built with MADAD_ALL_ON: the owner's own trial. It shows cards that no customer may see to everybody who is
+/// connected. So it says what it is in its first log line and in `/healthz`, and a server that is no trial gives out no ticket for it
+/// (docs/MADAD_CONTRACT.md, section 6.1).
+pub const IS_TRIAL: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
+
 /// What a relay is built from.
 #[derive(Debug)]
 pub struct Parts {

@@ -175,6 +175,7 @@
     <!-- Teach Madad: what did not work -->
     <string name="md_pe_why_offline">You are offline. This was not saved.</string>
     <string name="md_pe_why_not_checked">Madad could not look at it just now. Try again in a minute.</string>
+    <string name="md_pe_why_kind_off">This kind of warning is turned off for now.</string>
     <string name="md_pe_why_often">That was a lot in a short time. Try again later.</string>
     <string name="md_pe_why_off">This is turned off for now.</string>
     <string name="md_pe_why_plan">Your plan does not have this.</string>

@@ -6,7 +6,7 @@ import type { CheckCard } from "../store/events";
 import { menuProps } from "../frame/menuText";
 import { word, type WindowLang } from "../words";
 import { CardIcon, type CardIconName } from "./CardIcon";
-import { clockOf, isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
+import { clockOf, isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, trialOf, type AnyCard, type Around, type Side } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
 import { dayText } from "./valueText";
@@ -41,12 +41,14 @@ export function CheckCardView({ card, lang, digits, row = false, deal, actions, 
   // A check of a newer version: nothing, rather than a card nobody can read.
   if (!title) return null;
   const sentence = sentenceOf(card, lang, { name, readings });
+  const trial = trialOf(card, lang);
   // The one line stands in a button of the strip: only words and pictures may be in it.
   const Row = row ? "span" : "div";
   const head = (
     <Row className="mdc-head">
       <CardIcon name={ICONS[card.check] ?? "warn"} />
       <Said own className="mdc-title" as="strong" text={title} lang={lang} digits={digits} />
+      {trial && <Said own className="mdc-trial" text={trial} lang={lang} />}
       {row && sentence && <Said own className="mdc-line" text={sentence} lang={lang} digits={digits} />}
       {actions?.end && <span className="mdc-end">{actions.end}</span>}
     </Row>

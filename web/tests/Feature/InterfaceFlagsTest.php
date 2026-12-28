@@ -755,3 +755,33 @@ describe('the eleven Madad flags, which only the server reads (gt_ and md_)', fu
         expect($on())->toBe(['gt_doubt', 'md_window']);
     });
 });
+
+describe('the people of Madad\'s trial (madad_trial), only by the admin\'s lists', function (): void {
+    it('is on for a person or a workspace of the lists, and nothing else can switch it on', function (): void {
+        [$listed, $colleague, $other] = [Fx::user(), Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+        $on = fn (User $person): bool => $flags->active(InterfaceFlags::MADAD_TRIAL, $person);
+        expect($on($listed))->toBeFalse()->and(InterfaceFlags::SERVER_ONLY)->toContain('madad_trial')->and(InterfaceFlags::names())->not->toContain('madad_trial');
+
+        $flags->set('madad_trial', true, 100, [(int) $colleague->current_workspace_id], [$listed->id], 'everyone');
+        expect([$on($listed), $on($colleague), $on($other)])->toBe([true, true, false])->and($flags->forEveryone('madad_trial'))->toBeFalse()
+            ->and(InterfaceFlag::query()->where('flag', 'madad_trial')->sole()->only(['everyone', 'availability', 'percent']))->toBe(['everyone' => false, 'availability' => 'off', 'percent' => 0]);
+
+        InterfaceFlag::query()->where('flag', 'madad_trial')->update(['everyone' => true, 'availability' => 'everyone', 'percent' => 100]);
+        $flags->forget();
+        expect([$on($listed), $on($other), $flags->forEveryone('madad_trial')])->toBe([true, false, false]);
+    });
+
+    it('is listed on the admin page with its line, and offers the lists alone', function (): void {
+        Filament::setCurrentPanel('admin');
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user();
+        $this->actingAs($admin, 'web');
+
+        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('madad_trial')->assertSee(InterfaceFlags::LABELS['madad_trial'])->assertSee('Only the lists below')
+            ->assertFormFieldHidden('madad_trial.percent')
+            ->set('data.madad_trial.people', [$person->id])->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect(app(InterfaceFlags::class)->active('madad_trial', $person))->toBeTrue()->and(app(InterfaceFlags::class)->active('madad_trial', $admin))->toBeFalse();
+    });
+});

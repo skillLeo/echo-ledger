@@ -47,6 +47,11 @@ export function titleOf(card: AnyCard, lang: WindowLang, name?: string): string 
   return key && word(key, lang);
 }
 
+/** Not in call.json: only this window says it. The phone and the web page do not know the field (contract, section 6.1). */
+const TRIAL: Record<WindowLang, string> = { en: "test", ar: "تجريبي", ur: "ٹیسٹ" };
+/** The word behind the title of a card whose check is not good enough for customers yet. */
+export const trialOf = (card: AnyCard, lang: WindowLang): string | undefined => (card.trial === true ? TRIAL[lang] : undefined);
+
 /** Signs nobody sees that turn the direction of what follows. In a name or a quote from outside they could end its own
  *  place and turn round what we wrote behind it: "minute 8:41", a price. */
 const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;

@@ -6,11 +6,13 @@ use App\Enums\SessionStatus;
 use App\Filament\Admin\Pages\CallChecksPage;
 use App\Models\AuditEvent;
 use App\Models\Device;
+use App\Models\InterfaceFlag;
 use App\Models\MadadCall;
 use App\Models\MadadCheckNumber;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\Accounts\WebProof;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CallTicket;
 use App\Services\Madad\CheckSwitches;
@@ -40,6 +42,8 @@ beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2027-03-10 09:00:00', 'UTC')); // a Wednesday
     assistRelaySetUp();
     madadOpen(base_path('routes/madad'));
+    // The tests of the hand and of the rule begin with nine kinds that are on. What the counted numbers switch off stands at the end.
+    config(['madad.MX-43.found' => []]);
 });
 
 /** What was counted of a check in one week. */
@@ -60,12 +64,24 @@ function caller(): Device
 /** What the ticket of a new call of [$device] says is off; null when it says nothing. */
 function quietIn(Device $device): ?array
 {
+    return ticketIn($device)['quiet'] ?? null;
+}
+
+/** @return array<string, mixed> what the ticket of a new call of [$device] says */
+function ticketIn(Device $device): array
+{
     callTicketsSetUp();
     $call = Fx::session($device->user, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $device->workspace_id]);
     $ticket = test()->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ticket")->assertOk()->json('token');
     $call->update(['status' => SessionStatus::Completed]); // over, so the next call has its money
 
-    return callClaims($ticket)['quiet'] ?? null;
+    return callClaims($ticket);
+}
+
+/** The people and the workspaces of the trial, as the super admin saves them on Admin › Interface flags. */
+function trialIs(array $people = [], array $workspaces = [], bool $everyone = false, int $percent = 0): void
+{
+    app(InterfaceFlags::class)->set(InterfaceFlags::MADAD_TRIAL, $everyone, $percent, $workspaces, $people);
 }
 
 /**
@@ -324,4 +340,132 @@ it('is for the super admin only, and only while the door is open', function (): 
     config(['madad.open' => false]);
     Livewire::actingAs(Fx::user(['is_super_admin' => true]))->test(CallChecksPage::class)->assertForbidden();
     expect(CallChecksPage::canAccess())->toBeFalse();
+});
+
+/*
+| A kind that finds fewer than 90 of 100 problems (MX-43): off for everybody by its number, and on with the word "test" for the
+| people of the trial.
+*/
+
+describe('a kind that is off by its number', function (): void {
+    beforeEach(function (): void {
+        config(['madad.MX-43.found' => [
+            1 => ['their price' => [25, 32], 'our yes' => [10, 32]], 3 => ['extra work' => [27, 32]], 4 => [], 5 => ['promises' => [32, 32]],
+        ]]);
+    });
+
+    it('is under 90 of 100 or was never counted, and a kind that nobody wrote down stays as it is', function (array $counts, bool $isOff): void {
+        config(['madad.MX-43.found' => [5 => $counts]]);
+        expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe($isOff ? [5] : []);
+    })->with([
+        'all of them' => [['a' => [32, 32]], false],
+        '90 of 100' => [['a' => [90, 100]], false],
+        '89 of 100' => [['a' => [89, 100]], true],
+        'two parts, together 90' => [['a' => [20, 20], 'b' => [16, 20]], false],
+        'two parts, together 89.5' => [['a' => [100, 100], 'b' => [79, 100]], true],
+        'never counted' => [[], true],
+        'counted on no talk' => [['a' => [0, 0]], true],
+    ]);
+
+    it('is quiet for a customer, and for a person of the trial on with the word', function (): void {
+        [$customer, $tester] = [caller(), caller()];
+        trialIs(people: [$tester->user_id]);
+
+        expect(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]])->not->toHaveKey('trial')
+            ->and(ticketIn($tester))->toMatchArray(['trial' => [1, 3, 4]])->not->toHaveKey('quiet');
+    });
+
+    it('goes by the workspace of the call too', function (): void {
+        [$customer, $tester] = [caller(), caller()];
+        trialIs(workspaces: [$tester->workspace_id]);
+
+        expect(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]])->not->toHaveKey('trial')
+            ->and(ticketIn($tester))->toMatchArray(['trial' => [1, 3, 4]])->not->toHaveKey('quiet');
+    });
+
+    it('stays off for everybody who is on no list, whatever is chosen for "everyone" or a share', function (): void {
+        $customer = caller();
+        trialIs(everyone: true, percent: 100);
+        expect(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]])->not->toHaveKey('trial')
+            ->and(InterfaceFlag::query()->where('flag', InterfaceFlags::MADAD_TRIAL)->sole()->only(['everyone', 'availability', 'percent']))->toBe(['everyone' => false, 'availability' => 'off', 'percent' => 0]);
+
+        // Also when somebody wrote it into the table.
+        InterfaceFlag::query()->where('flag', InterfaceFlags::MADAD_TRIAL)->update(['everyone' => true, 'availability' => 'everyone', 'percent' => 100]);
+        app(InterfaceFlags::class)->forget();
+        expect(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]])->not->toHaveKey('trial');
+    });
+
+    it('is off for the people of the trial too when somebody switches it off by hand, and comes back as "test"', function (): void {
+        [$customer, $tester] = [caller(), caller()];
+        trialIs(people: [$tester->user_id]);
+        $switches = app(CheckSwitches::class);
+        $switches->switchOff(3);
+        expect(ticketIn($tester))->toMatchArray(['quiet' => [3], 'trial' => [1, 4]])->and(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]])->not->toHaveKey('trial');
+
+        // "On again" takes back the hand, never the number.
+        $switches->switchOn(3);
+        expect(ticketIn($tester))->toMatchArray(['trial' => [1, 3, 4]])->not->toHaveKey('quiet')->and(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4]]);
+    });
+
+    it('is on with the word for the trial also when the rule has switched it off for new people', function (): void {
+        [$customer, $tester] = [caller(), caller()];
+        trialIs(people: [$tester->user_id]);
+        checkWeek(1, shown: 20, wrong: 5, calls: 5);
+        checkWeek(5, shown: 20, wrong: 5, calls: 5);
+        checksNight();
+
+        expect(ticketIn($tester))->toMatchArray(['quiet' => [5], 'trial' => [1, 3, 4]])->and(ticketIn($customer))->toMatchArray(['quiet' => [1, 3, 4, 5]]);
+    });
+
+    it('comes on for customers with a better count alone', function (): void {
+        $customer = caller();
+        config(['madad.MX-43.found.1' => ['their price' => [31, 32], 'our yes' => [30, 32]]]);
+        expect(ticketIn($customer))->toMatchArray(['quiet' => [3, 4]]);
+    });
+
+    it('is never "Not sure I heard this", whatever its number says', function (): void {
+        [$customer, $tester] = [caller(), caller()];
+        trialIs(people: [$tester->user_id]);
+        config(['madad.MX-43.found' => [7 => ['a' => [1, 32]]]]);
+
+        expect(ticketIn($customer))->not->toHaveKeys(['quiet'])->and(ticketIn($tester))->not->toHaveKeys(['trial']);
+    });
+
+    it('stands on the page with its share, its rows and who switched it off', function (): void {
+        $admin = Fx::user(['is_super_admin' => true, 'name' => 'Amina Test']);
+        $this->actingAs($admin);
+        app(CheckSwitches::class)->switchOff(5);
+        checkWeek(2, shown: 20, wrong: 5, calls: 5);
+        checksNight();
+        $rows = checksPage($admin)->assertOk();
+        $text = trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(str_replace('<', ' <', (string) preg_replace('/<(script|style)\b.*?<\/\1>/s', '', $rows->html()))))));
+
+        expect($text)->toContain('54% 35 of 64 test talks: their price 25 of 32, our yes 10 of 32')
+            ->toContain('84% 27 of 32 test talks')->toContain('100% 32 of 32 test talks')->toContain('not counted')
+            ->toContain('Off for customers by its number, under 90%')->toContain('Off for customers by its number, never counted')
+            ->toContain('Off for everybody since 10 March 2027, by Amina Test')->toContain('Off for new people since 11 March 2027, by the rule');
+    });
+
+    it('says after "On again" that customers still do not have it', function (): void {
+        $admin = Fx::user(['is_super_admin' => true]);
+        app(CheckSwitches::class)->switchOff(1);
+        $this->actingAs($admin);
+        WebProof::remember();
+        checksPage($admin)->assertSee('Off for everybody')->callAction(TestAction::make('on')->table('1'))->assertHasNoActionErrors()
+            ->assertNotified('"The price changed" is on again for the people of the trial only')->assertActionHidden(TestAction::make('on')->table('1'));
+        expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([1, 3, 4]);
+    });
+
+    it('has no button that switches the number off, only one that makes it quieter', function (): void {
+        checksPage()->assertActionHidden(TestAction::make('on')->table('1'))->assertActionVisible(TestAction::make('off')->table('1'));
+    });
+});
+
+it('has the counts of 27 December: only promises are over 90, and no hand is needed for the others', function (): void {
+    config(['madad.MX-43.found' => (require config_path('madad.php'))['MX-43']['found']]);
+    [$customer, $tester] = [caller(), caller()];
+    trialIs(people: [$tester->user_id]);
+
+    expect(ticketIn($customer))->toMatchArray(['quiet' => [1, 2, 3, 4, 6]])->not->toHaveKey('trial')
+        ->and(ticketIn($tester))->toMatchArray(['trial' => [1, 2, 3, 4, 6]])->not->toHaveKey('quiet');
 });

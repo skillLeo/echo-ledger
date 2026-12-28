@@ -665,6 +665,9 @@ impl Call {
         }
         let off = self.claims.checks_off();
         self.agreed.without_card(off.contains(&BOTH_YES));
+        let tried = self.claims.checks_on_trial();
+        self.agreed.try_out_card(tried.contains(&BOTH_YES));
+        self.checks.try_out(tried);
         self.checks.switch_off(off);
         self.checks.allow(self.claims.allows(Right::Checks));
         if !self.claims.allows(Right::Checks) && self.close_names() {
