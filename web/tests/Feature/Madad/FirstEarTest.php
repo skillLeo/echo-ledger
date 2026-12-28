@@ -357,15 +357,15 @@ function ear1Used(Device $device, int $minutes): void
 }
 
 describe('how many at the same time', function (): void {
-    it('has room for two calls as it comes: the launch needs streams of the same engine too', function (): void {
-        foreach (range(1, 2) as $_) {
+    it('has room for 24 calls as it comes: the launch needs streams of the same engine too', function (): void {
+        foreach (range(1, 24) as $_) {
             $device = ear1Person();
             ear1Ask($device, ear1Call($device))->assertOk();
         }
         ear1Ask($this->device, ear1Call($this->device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
-        expect(config('madad.MA-06a.open_streams'))->toBe(4);
-        // Two streams each: half of the 100 that Soniox opens in a minute.
-        expect(2 * config('madad.MA-06a.starts_per_minute.site'))->toBe(50);
+        expect(config('madad.MA-06a.open_streams'))->toBe(48);
+        // Two streams each, and each of the 24 calls may start four times: a fifth of the 1,000 that Soniox opens in a minute.
+        expect(2 * config('madad.MA-06a.starts_per_minute.site'))->toBe(200);
     });
 
     it('has room for five calls when the engine\'s ten streams are all for it, and for the next one when a call has ended', function (Closure $ends): void {
@@ -403,7 +403,7 @@ describe('how many at the same time', function (): void {
     ]);
 
     it('counts the streams of captions and dictation at the same engine too, once the count is on', function (bool $on): void {
-        app(SettingsRepository::class)->set(EngineRoom::SETTING, $on);
+        app(SettingsRepository::class)->setMany([EngineRoom::SETTING => $on, EngineRoom::setting('soniox') => 10]);
         // Four calls with captions at this engine: 8 of its 10 streams, and 2 are for calls that are on.
         foreach (range(1, 4) as $_) {
             app(SttGrants::class)->note(ear1Person(), SttGrants::KIND_CAPTIONS, 'live_captions', 'soniox', 2, 900, 960, true);
@@ -427,6 +427,14 @@ describe('how many at the same time', function (): void {
         expect(app(EngineRoom::class)->open('soniox'))->toBe(10);
     })->with(['on' => true, 'off, as before' => false]);
 
+    it('never goes past the number of a server for our own tests, not even for a call that is on', function (?string $most, int $status): void {
+        config(['echoledger.soniox_streams_at_most' => $most]);
+        app(SettingsRepository::class)->setMany([EngineRoom::SETTING => true, EngineRoom::setting('soniox') => 3]);
+        ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();
+        ear1Ask($this->device, $call)->assertStatus($status);
+        expect(app(EngineRoom::class)->open('soniox'))->toBe($status === 200 ? 4 : 2);
+    })->with(['the customers\' server: a call that is on goes on' => [null, 200], 'a server for our tests' => ['3', 503]]);
+
     it('holds no place at the engine for a start that got no key', function (): void {
         app(SettingsRepository::class)->set(EngineRoom::SETTING, true);
         $this->sonioxSays = fn () => Http::response([], 503);
@@ -445,7 +453,7 @@ describe('how many at the same time', function (): void {
         }
         $other = ear1Person();
         ear1Ask($other, ear1Call($other))->assertOk()->assertJsonPath('other_engine', false);
-        ear1Report($this->device, $first); // two translated calls at a time
+        ear1Report($this->device, $first);
         $engines(6, on: false);
         $third = ear1Person();
         ear1Ask($third, ear1Call($third))->assertOk()->assertJsonMissingPath('other_engine');
