@@ -27,6 +27,8 @@ use App\Models\User;
 use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
+use App\Services\Madad\Agreed\AgreedMemory;
+use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageOnLink;
@@ -34,6 +36,7 @@ use App\Services\Madad\Agreed\PageRows;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
+use App\Services\Madad\Agreed\Strength;
 use App\Services\Madad\Facts\Change;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
@@ -77,7 +80,7 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string, strength: Strength, agreed_page: array{id: string, version: int, line: string}|null}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null, pages?: int|null}
  * @phpstan-type Taken array{id: string, text_hash: string, reader?: ?string, prompt?: ?string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
@@ -131,6 +134,8 @@ final class ProjectFacts
     private const KNOWN = ['waiting', 'reading', 'read'];
 
     private ?string $zone = null;
+
+    private ?User $person = null;
 
     private function __construct(
         public readonly string $projectId,
@@ -289,6 +294,8 @@ final class ProjectFacts
      * deal, and is left out, while another value waits for the person that was said later, and while a call waits to be
      * read that began later: a warning with the older value could be wrong. "Right" after that call makes it sure again
      * (confirm).
+     *
+     * It is what the facts alone say. A page that both sides said yes to is stronger, and stands in Pack\Known (AgreedMemory).
      *
      * What is unread is asked before the facts: a call whose reading ends in between is unread here, or its facts are seen.
      * And what waits before what stands: a yes that is confirmed in between is seen as one of the two.
@@ -1332,14 +1339,19 @@ final class ProjectFacts
      * @param  array<string, mixed>  $body  as Page::draft takes it, with the day of the call
      * @param  list<string>  $others  who must say yes, by the ids they have on the page
      * @param  string|null  $recordingId  the call it is from
+     * @param  bool  $once  the same draft of that call is this page: a second press makes no second one
      * @return string the id of its first version, which is the id of the page
      */
-    public function addPage(array $body, string $owner, array $others, Kind $kind = Kind::Confirm, ?string $recordingId = null): string
+    public function addPage(array $body, string $owner, array $others, Kind $kind = Kind::Confirm, ?string $recordingId = null, bool $once = false): string
     {
         $row = PageRows::columns(Page::draft($body, $owner, $others, $kind), 1);
 
-        return $this->saving(fn (): string => ClientAgreement::query()->create([...$row, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId, ...$this->keys()])->id,
-            ['capture_session_id' => $recordingId], isKnown: false);
+        return $this->saving(function () use ($row, $recordingId, $once): string {
+            $same = $once ? $this->rows(ClientAgreement::class)->where(['kind' => $row['kind'], 'version' => 1, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId])->oldest('id')->get()
+                ->first(static fn (ClientAgreement $page): bool => $page->text === $row['text']) : null;
+
+            return $same->id ?? ClientAgreement::query()->create([...$row, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId, ...$this->keys()])->id;
+        }, ['capture_session_id' => $recordingId], isKnown: false);
     }
 
     /** The page [$pageId], to read. Null when this project has none, or when it is not the one that was saved: that is reported. */
@@ -1364,6 +1376,44 @@ final class ProjectFacts
     }
 
     /**
+     * The pages of this project that everybody said yes to, for what is remembered of them (AgreedMemory). None while the pages after
+     * a call are switched off for their owner, and none whose call the person took out of this file since: a page of that call is no
+     * agreement with this person. It only reads.
+     *
+     * @return list<AgreedPage>
+     */
+    public function agreedPages(): array
+    {
+        return $this->agreed()[$this->projectId] ?? [];
+    }
+
+    /**
+     * The same of every file of this person in this workspace, in a handful of questions to the database.
+     *
+     * @return array<string, non-empty-list<AgreedPage>> by file
+     */
+    private function agreed(bool $everyFile = false): array
+    {
+        $owner = $this->person();
+        if ($owner === null || ! app(PageSwitch::class)->isOn($owner, $this->workspaceId)) {
+            return [];
+        }
+        $pages = PageRows::agreed($this->rows(ClientAgreement::class, $everyFile), $this->rows(ClientAgreementEvent::class, $everyFile));
+        $calls = array_filter(array_map(static fn (array $one): ?string => $one[0]->capture_session_id, $pages));
+        // Wherever that call is now, also in another workspace: only its place is asked.
+        $calls = $calls === [] ? collect() : CaptureSession::acrossPeople()->withTrashed()->where('user_id', $this->userId)->whereKey($calls)->toBase()->get(['id', 'client_id', 'deleted_at'])->keyBy('id');
+        $of = [];
+        foreach ($pages as [$row, $page]) {
+            $call = $calls->get((string) $row->capture_session_id);
+            if ($call === null || $call->client_id === $row->client_id) {
+                $of[$row->client_id][] = new AgreedPage($row->id, $row->client_id, $page, $call === null || $call->deleted_at !== null ? null : $call->id);
+            }
+        }
+
+        return $of;
+    }
+
+    /**
      * One press of the page's owner: `$door->press($id, fn (Page $page, int $at) => $page->send($seen, $at))`. Presses on one page
      * come one after the other, also those of two people in the same second: each gets the page as the one before left it.
      * What Page refuses comes back as Refused, and nothing is written. When the page ends, its links end with it.
@@ -1378,11 +1428,16 @@ final class ProjectFacts
                 throw new Refused($rows->page->state() === State::Closed ? Reason::Closed : Reason::TakenBack);
             }
             $events = $rows->page->events();
+            $wasAgreed = $rows->page->state()->isAgreed();
             // A server's clock that was set back never makes a press older than the one before it.
             $press($rows->page, max(now()->getTimestamp(), $events === [] ? 0 : $events[count($events) - 1]['at']));
             $rows->save($this->keys(), $linkId);
             if ($rows->isShut()) {
                 app(AgreementLinks::class)->takeBack($pageId, $this->workspaceId, $this->userId);
+            }
+            // The last yes makes it a part of what is known: a call that runs reads its pack again.
+            if ($rows->page->state()->isAgreed() !== $wasAgreed) {
+                $this->savedNow();
             }
 
             return $rows->page;
@@ -2218,7 +2273,7 @@ final class ProjectFacts
 
     /**
      * The same for every file of this person in this workspace in one go, for the list of all of them: never more than
-     * eight questions to the database. The number of rules stands apart: where others may look on, it is left out.
+     * eight questions to the database, and six more where pages were agreed on. The number of rules stands apart: where others may look on, it is left out.
      *
      * @return array<string, Counts> by file, also one with nothing in it
      */
@@ -2239,12 +2294,15 @@ final class ProjectFacts
         $there = $this->there($everyFile);
         $rules = $this->rows(ClientRule::class, $everyFile)->toBase()->groupBy('client_id')->selectRaw('client_id, count(*) as rules')->pluck('rules', 'client_id');
         $today = now($this->zone())->toDateString();
+        $pages = $this->agreed($everyFile);
+        $named = $pages === [] ? collect() : $this->rows(ClientTopic::class, $everyFile)->whereIn('client_id', array_keys($pages))->get()->groupBy('client_id');
+        $agreed = array_map(fn (array $of): AgreedMemory => AgreedMemory::of($of, $named->get($of[0]->fileId, collect())->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->keyBy('id')->map(static fn (ClientTopic $topic): array => $topic->only(['slug', 'kind', 'names']))->all(), now($this->zone())), $pages);
         $known = $this->rows(ClientFact::class, $everyFile)->withOpenProof(self::SHOWN)->newestFirst()
             // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
             ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))
                 ->orWhere(fn (Builder $dismissed) => $dismissed->where(['kind' => 'promise', 'verdict' => 'not_important'])))
             ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict', 'closed_by', 'made_by', 'proof_state'])
-            ->groupBy('client_id')->map(fn (Collection $facts, string $file): array => self::points($facts, $there[$file]['unread'] ?? null, $today));
+            ->groupBy('client_id')->union(array_map(static fn (): Collection => collect(), $agreed))->map(fn (Collection $facts, string $file): array => self::points($facts, $there[$file]['unread'] ?? null, $today, $agreed[$file] ?? null));
         $topics = $this->rows(ClientTopic::class, $everyFile)
             ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
             ->get(['id', 'slug', 'kind', 'names'])->keyBy('id');
@@ -2258,7 +2316,7 @@ final class ProjectFacts
             'knows' => $known[$file]['knows'] ?? 0,
             'agreed' => $known[$file]['agreed'] ?? 0,
             'open' => $known[$file]['still_open'] ?? 0,
-            'last_agreed' => array_map(fn (ClientFact $deal): array => self::point(['what' => 'agreed', 'fact' => $deal], $topics), $known[$file]['deals'] ?? []),
+            'last_agreed' => array_map(fn (ClientFact|array $deal): array => self::point(['what' => 'agreed', 'fact' => $deal], $topics), $known[$file]['deals'] ?? []),
             'to_settle' => array_map(fn (array $point): array => self::point($point, $topics), $known[$file]['open'] ?? []),
             'private' => ['rules' => (int) ($rules[$file] ?? 0)],
         ]])->all();
@@ -2270,9 +2328,9 @@ final class ProjectFacts
      *
      * @param  Collection<int, ClientFact>  $facts  what stands and the promises that are "Not important", newest said first
      * @param  Unread|null  $unread
-     * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
+     * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact|FactRow>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact|FactRow, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact|FactRow>}>}
      */
-    private static function points(Collection $facts, ?array $unread, string $today): array
+    private static function points(Collection $facts, ?array $unread, string $today, ?AgreedMemory $agreed = null): array
     {
         [$dismissed, $known] = $facts->partition(fn (ClientFact $fact): bool => $fact->verdict === 'not_important');
         // Of a price that waits beside another one only a yes counts: it waits for the person, and a deal is not sure meanwhile.
@@ -2282,24 +2340,30 @@ final class ProjectFacts
         $deals = self::sure($closed, $waiting, $unread)->filter(FactProof::isWhole(...))->sortByDesc('happened_at');
         $shown = array_values($stands->filter(FactProof::isWhole(...))->all());
         $doubts = $known->where('proof_state', 'changed')->filter(FactProof::isWhole(...));
+        if ($agreed !== null) {
+            // What both sides said yes to on a page is stronger, as Pack\Known has it.
+            $with = $agreed->over(array_map(self::light(...), $shown), array_map(self::light(...), array_values($doubts->all())),
+                $deals->mapWithKeys(fn (ClientFact $deal): array => [(string) $deal->topic_id => self::light($deal)])->all(), array_values($dismissed->all()));
+            [$shown, $doubts, $deals] = [array_values(array_filter($with['facts'], static fn (array $fact): bool => $fact['replaced_at'] === null)), collect($with['doubts']), collect($with['deals'])->sortByDesc('happened_at')];
+        }
         $open = (new OpenPoints($shown, array_values($dismissed->all()), array_values($doubts->all())))->all($today);
 
-        return ['knows' => count(array_unique(array_filter(array_map(fn (ClientFact $fact): ?string => $fact->topic_id, $shown)))), 'agreed' => $deals->count(), 'still_open' => count($open),
+        return ['knows' => count(array_unique(array_filter(array_map(fn (ClientFact|array $fact): ?string => $fact['topic_id'], $shown)))), 'agreed' => $deals->count(), 'still_open' => count($open),
             'deals' => array_values($deals->take(self::LAST_AGREED)->all()), 'open' => array_slice($open, 0, self::TO_SETTLE)];
     }
 
     /**
-     * @param  array{what: 'agreed'|'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}  $point
+     * @param  array{what: 'agreed'|'promise'|'yes_waits'|'offer', fact: ClientFact|FactRow, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact|FactRow>}  $point
      * @param  Collection<array-key, ClientTopic>  $topics
      * @return CardPoint
      */
     private static function point(array $point, Collection $topics): array
     {
         $fact = $point['fact'];
-        $topic = $topics->get((string) $fact->topic_id);
+        $topic = $topics->get((string) $fact['topic_id']);
 
-        return ['what' => $point['what'], 'id' => $fact->id, 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact->said_by, 'yes_by' => $point['yes_by'] ?? null,
-            'value' => $fact->value, 'at' => $fact->happened_at ?? $fact->confirmed_at, 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'checked' => $fact->isChecked(), 'times' => count($point['said'] ?? [$fact])];
+        return ['what' => $point['what'], 'id' => $fact['id'], 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact['said_by'], 'yes_by' => $point['yes_by'] ?? null,
+            'value' => $fact['value'], 'at' => $fact['happened_at'] ?? $fact['confirmed_at'], 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'checked' => ($fact instanceof ClientFact ? $fact->isChecked() : $fact['checked']), 'times' => count($point['said'] ?? [$fact])];
     }
 
     /**
@@ -2407,7 +2471,7 @@ final class ProjectFacts
      *
      * @param  Closure(): TResult  $save
      * @param  array<string, mixed>  $from  what a new row is read from: the words, the recording or the file
-     * @param  bool  $isKnown  false for what no pack holds: a press on a page never makes a call that runs read its pack again
+     * @param  bool  $isKnown  false for what no pack holds: a press on a page makes a call that runs read its pack again only when it is the last yes
      * @return TResult
      */
     private function saving(Closure $save, array $from = [], bool $isKnown = true): mixed
@@ -2424,11 +2488,17 @@ final class ProjectFacts
             }
             $saved = $save();
             if ($isKnown) {
-                $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+                $this->savedNow();
             }
 
             return $saved;
         }, self::ATTEMPTS);
+    }
+
+    /** A pack of this project from before this moment can lack something. */
+    private function savedNow(): void
+    {
+        $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
     }
 
     /** @return Builder<Client> this file, or every file of this person in this workspace */
@@ -2440,7 +2510,12 @@ final class ProjectFacts
     /** The person's time zone: the day it is for them, and the times of a proof. */
     private function zone(): string
     {
-        return $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
+        return $this->zone ??= app(SettingsRepository::class)->timezoneFor($this->person());
+    }
+
+    private function person(): ?User
+    {
+        return $this->person ??= User::query()->find($this->userId);
     }
 
     /** @return array{client_id: string, workspace_id: int, user_id: int} */
@@ -2497,6 +2572,27 @@ final class ProjectFacts
         return false;
     }
 
+    /**
+     * A fact without its words and its proof, for many files at once.
+     *
+     * @return FactRow
+     */
+    private static function light(ClientFact $fact): array
+    {
+        return ['id' => $fact->id, 'topic_id' => $fact->topic_id, 'kind' => $fact->kind, 'value' => $fact->value, 'status' => $fact->status, 'closed_by' => $fact->closed_by, 'outcome' => $fact->outcome, 'said_by' => $fact->said_by,
+            'quote' => '', 'answer' => null, 'language' => null, 'happened_at' => $fact->happened_at, 'in_doubt' => $fact->proof_state === 'changed',
+            'source' => ['type' => $fact->source_type, 'recording_id' => $fact->capture_session_id, 'transcript_id' => $fact->transcript_id, 'line' => null, 'start_ms' => $fact->start_ms, 'end_ms' => $fact->end_ms, 'file_id' => null, 'page' => null,
+                'line_ref' => null, 'url' => null, 'quote_start' => null, 'quote_end' => null],
+            'proof' => [], 'second' => null, 'made_by' => $fact->made_by, 'verdict' => $fact->verdict, 'checked' => $fact->isChecked(), 'confirmed_at' => $fact->confirmed_at, 'replaced_at' => null, 'replaced_by' => null, 'agreement_id' => null,
+            'strength' => self::strengthOf($fact), 'agreed_page' => null];
+    }
+
+    /** What a fact is worth by itself. A yes that nobody has looked at was only heard; more than this is said by a page (AgreedMemory). */
+    private static function strengthOf(ClientFact $fact): Strength
+    {
+        return in_array($fact->status, ClientFact::DEAL_STATUSES, true) ? Strength::BothInCall : Strength::Said;
+    }
+
     /** @return FactRow */
     private function factRow(ClientFact $fact): array
     {
@@ -2537,6 +2633,8 @@ final class ProjectFacts
             'replaced_at' => $fact->replaced_at,
             'replaced_by' => $fact->replaced_by,
             'agreement_id' => $fact->agreement_id,
+            'strength' => self::strengthOf($fact),
+            'agreed_page' => null,
         ];
     }
 }

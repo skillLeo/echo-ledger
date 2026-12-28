@@ -1,0 +1,254 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientAgreement;
+use App\Models\ClientFact;
+use App\Models\ClientTopic;
+use App\Models\User;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\Strength;
+use App\Services\Madad\Pack\BeforeCall;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\Pack\Known;
+use App\Services\Madad\People;
+use App\Services\Madad\TwoValues;
+use Illuminate\Support\Facades\DB;
+
+require_once __DIR__.'/Support/agreed_world.php';
+
+/*
+| What a page that both sides said yes to is worth (AG-12, docs/MADAD_PACK.md section 6): it is the strongest thing that is known. It
+| raises the fact of its own call, a later yes in a call only stands beside it, and a page that is not agreed gives nothing at all.
+*/
+
+beforeEach(function () {
+    test()->travelTo(packTime('2026-12-25 11:00'));
+    pageSwitch(true);
+    $this->person = User::factory()->create(['timezone' => 'Asia/Riyadh']);
+    $this->file = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'James · Harbor Foods', 'kind' => 'client']);
+    $this->website = packTopic($this->file, 'website', 'price', ['en' => 'Website', 'ar' => 'الموقع']);
+    $this->live = packTopic($this->file, 'go-live', 'date', ['en' => 'Go live']);
+    $this->call = packCall($this->file, '2026-12-01 15:00');
+});
+
+/** A yes in a call that nobody has looked at. */
+function agreedHeard(CaptureSession $call, ClientTopic $topic, int $riyals, array $more = []): ClientFact
+{
+    return packSaid($call, $topic, 60_000, 'A price that was said.', ['status' => 'accepted', 'said_by' => 'me', 'value' => ['kind' => 'amount', 'value' => $riyals, 'unit' => 'riyal'],
+        'answer' => ['said_by' => 'them', 'quote' => 'Yes, agreed.', 'start_ms' => 64_000, 'end_ms' => 65_000], ...$more]);
+}
+
+/** @return array<string, mixed> what the pack of [$file] says about the topic [$slug] */
+function agreedTopic(Client $file, string $slug = 'website'): array
+{
+    return array_column(CallPack::of($file)['topics'], null, 'id')[$slug] ?? [];
+}
+
+it('raises the fact of its own call, and makes no second one beside it', function () {
+    $fact = agreedHeard($this->call, $this->website, 5000);
+    expect(Known::of($this->file)->deals)->toBe([]); // Only heard: no deal before anybody looked.
+
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    $known = Known::of($this->file);
+    $deal = $known->deals[$this->website->id];
+
+    expect($known->facts)->toHaveCount(1)
+        ->and([$deal['id'], $deal['strength'], $deal['status'], $deal['checked'], $deal['agreed_page']])->toBe([$fact->id, Strength::Confirmed, 'agreed', true, ['id' => $page, 'version' => 1, 'line' => 'price']])
+        ->and($deal['happened_at']->toIso8601String())->toBe(packTime('2026-12-02 11:00')->toIso8601String()) // the moment of the yes on the page
+        ->and(array_column($deal['proof'], 'kind'))->toBe(['document', 'call', 'call'])
+        ->and($deal['proof'][0])->toMatchArray(['file_id' => $page, 'name' => 'Summary, version 1. James said yes.', 'quote' => 'Website: 5,000 SAR', 'quote_lang' => 'en', 'at' => '2026-12-02T11:00:00+03:00'])
+        ->and($known->points()->all('2026-12-25'))->toBe([]) // Nobody is asked about it again.
+        ->and(TwoValues::ask($known))->toBeNull()
+        ->and($known->changes)->toBe([])
+        // The row itself is as it was: what a page says is worked out, never saved.
+        ->and($fact->refresh()->only(['status', 'verdict', 'confirmed_at', 'closed_by']))->toBe(['status' => 'accepted', 'verdict' => null, 'confirmed_at' => null, 'closed_by' => null]);
+});
+
+it('gives a line without a fact of its call a place of its own', function () {
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('live', $this->live, ['date' => '2027-01-18'], 'Go live')], '2026-12-02 10:00');
+    $deal = Known::of($this->file)->deals[$this->live->id];
+
+    expect([$deal['id'], $deal['strength'], Known::value($deal['value'])])->toBe(["{$page}.live", Strength::Confirmed, ['kind' => 'date', 'value' => ['day' => 18, 'month' => 1, 'year' => 2027]]])
+        ->and(agreedTopic($this->file, 'go-live')['deal'])->toMatchArray(['value' => ['kind' => 'date', 'value' => ['day' => 18, 'month' => 1, 'year' => 2027]], 'strength' => 'confirmed', 'page' => ['id' => $page, 'version' => 1]]);
+});
+
+it('gives no deal and no strength of a page that is not agreed', function (string $until) {
+    $fact = packDeal($this->call, $this->website, 60_000, 'Five thousand is fine.', 5000);
+    $before = json_encode(CallPack::of($this->file), JSON_THROW_ON_ERROR);
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(4000)), agreedLine('live', $this->live, ['date' => '2027-01-18'], 'Go live')], '2026-12-02 10:00', $until);
+    $known = Known::of($this->file);
+
+    expect($known->agreed->lines)->toBe([])
+        ->and(array_map(fn (array $row): array => [$row['id'], $row['strength'], $row['agreed_page']], $known->facts))->toBe([[$fact->id, Strength::BothInCall, null]])
+        ->and($known->deals[$this->website->id]['value']['value'])->toBe(5000)
+        ->and(json_encode(CallPack::of($this->file), JSON_THROW_ON_ERROR))->toBe($before);
+})->with(['draft', 'sent', 'changes', 'no', 'back']);
+
+it('keeps a signed price after "okay, then 4,500" in a call, and shows an open change', function (Kind $kind, array $said, string $strength) {
+    agreedHeard($this->call, $this->website, 5000);
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00', kind: $kind);
+    $later = agreedHeard(packCall($this->file, '2026-12-10 10:00'), $this->website, 4500, $said);
+    $known = Known::of($this->file);
+
+    expect($known->deals[$this->website->id])->toMatchArray(['strength' => $kind === Kind::Confirm ? Strength::Confirmed : Strength::Signed])->and($known->deals[$this->website->id]['value']['value'])->toBe(5000)
+        ->and($known->changes)->toHaveCount(1)
+        ->and([$known->changes[0]['topic_id'], $known->changes[0]['fact']['id'], $known->changes[0]['fact']['strength'], $known->changes[0]['line']['page']])->toBe([$this->website->id, $later->id, Strength::from($strength), $page])
+        ->and(TwoValues::ask($known))->toBeNull(); // "Which one is right?" has an answer: the page.
+
+    $topic = agreedTopic($this->file);
+    expect($topic['deal']['value'])->toBe(['kind' => 'amount', 'value' => 5000, 'unit' => 'SAR'])
+        ->and($topic['change'])->toMatchArray(['strength' => $strength]);
+})->with([Kind::Confirm, Kind::Agreement])->with([
+    'a yes that was only heard' => [[], 'said'],
+    'a yes the person called right' => [['status' => 'agreed', 'closed_by' => 'user', 'verdict' => 'right', 'confirmed_at' => '2026-12-10 09:00:00'], 'both said yes in the call'],
+    'an offer' => [['status' => 'offered', 'answer' => null, 'said_by' => 'them'], 'said'],
+    'a price in doubt' => [['proof_state' => 'changed'], 'said'],
+]);
+
+it('counts what was said before the page as behind it', function () {
+    packDeal(packCall($this->file, '2026-11-20 10:00'), $this->website, 60_000, 'Six thousand is fine.', 6000);
+    agreedHeard($this->call, $this->website, 5500, ['proof_state' => 'changed']);
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    $known = Known::of($this->file);
+
+    expect($known->changes)->toBe([])->and($known->doubts)->toBe([])->and($known->points()->all('2026-12-25'))->toBe([])->and(TwoValues::ask($known))->toBeNull()
+        ->and(People::one($this->file)['topics'][0])->toMatchArray(['state' => 'changed', 'before' => ['value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'riyal'], 'at' => '2026-11-20T10:01:00+03:00']]);
+});
+
+it('takes a page as strong, and keeps a stronger one', function () {
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000)), agreedLine('live', $this->live, ['date' => '2027-01-14'], 'Go live')], '2026-12-02 10:00');
+    $second = agreedYesPage($this->file, packCall($this->file, '2026-12-05 10:00'), [agreedLine('live', $this->live, ['date' => '2027-01-18'], 'Go live')], '2026-12-05 12:00');
+    $known = Known::of($this->file);
+    // The second page has only the day: the price of the first one stays.
+    expect([$known->deals[$this->website->id]['value']['value'], $known->deals[$this->live->id]['value']['due'], $known->deals[$this->live->id]['agreed_page']['id']])->toBe([5000, '2027-01-18', $second])
+        ->and($known->changes)->toBe([]);
+
+    $signed = agreedYesPage($this->file, null, [agreedLine('price', $this->website, agreedMoney(4800))], '2026-12-06 10:00', kind: Kind::Agreement);
+    $weaker = agreedYesPage($this->file, null, [agreedLine('price', $this->website, agreedMoney(4500))], '2026-12-08 10:00');
+    $known = Known::of($this->file);
+    expect([$known->deals[$this->website->id]['value']['value'], $known->deals[$this->website->id]['strength']])->toBe([4800, Strength::Signed])
+        ->and([$known->changes[0]['line']['page'], $known->changes[0]['page']['page'], $known->changes[0]['fact']])->toBe([$signed, $weaker, null]);
+});
+
+it('says nothing about a price for a line that is not included, that is still open, or that a page says twice', function () {
+    $app = packTopic($this->file, 'mobile-app', 'price', ['en' => 'Mobile app']);
+    $logo = packTopic($this->file, 'logo', 'price', ['en' => 'Logo']);
+    $page = agreedYesPage($this->file, $this->call, [
+        agreedLine('no', $app, agreedMoney(2000), 'Mobile app', ['group' => 'not_included']),
+        agreedLine('ask', $logo, agreedMoney(800), 'Logo', ['group' => 'open', 'text' => ['en' => 'Which day will you pay?']]),
+        agreedLine('one', $this->website, agreedMoney(5000)), agreedLine('two', $this->website, agreedMoney(700), 'Hosting'),
+    ], '2026-12-02 10:00');
+    $known = Known::of($this->file);
+
+    expect($known->deals)->toBe([])
+        ->and(agreedTopic($this->file, 'mobile-app')['apart'])->toMatchArray(['how' => 'not_included'])
+        ->and(array_column($known->agreed->lines, 'group'))->toBe(['not_included', 'open', 'price_dates', 'price_dates']);
+
+    // One of the two is what was said in the call: that one is the website.
+    agreedHeard($this->call, $this->website, 5000);
+    expect(Known::of($this->file)->deals[$this->website->id]['agreed_page'])->toBe(['id' => $page, 'version' => 1, 'line' => 'one']);
+});
+
+it('leaves out a line whose thing nobody knows, and never guesses one', function () {
+    agreedYesPage($this->file, null, [agreedLine('a', null, agreedMoney(300), 'Extra pages'), agreedLine('b', null, agreedMoney(5000), 'website'), agreedLine('c', 'topic-of-somebody-else', ['date' => '2027-01-18'], 'Go live, first part')], '2026-12-02 10:00');
+    $known = Known::of($this->file);
+
+    expect(array_keys($known->deals))->toBe([$this->website->id])->and(array_column($known->agreed->lines, 'topic'))->toBe([null, $this->website->id, null]);
+});
+
+it('raises a promise of the call with the day of the page, once', function () {
+    $logo = packTopic($this->file, 'logo-files', 'promise', ['en' => 'Logo files']);
+    $fact = packSaid($this->call, $logo, 90_000, 'I send the logo next week.', ['value' => ['kind' => 'day', 'value' => 'next week', 'due' => '2026-12-13']]);
+    $line = ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Sends the logo files']];
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('logo', $logo, ['date' => '2027-01-08'], 'Logo files', $line)], '2026-12-02 10:00');
+    $promises = Known::of($this->file)->checkedPromises();
+
+    expect($promises)->toHaveCount(1)->and([$promises[0]['id'], $promises[0]['due'], $promises[0]['times'], $promises[0]['proof'][0]['file_id']])->toBe([$fact->id, '2027-01-08', 1, $page]);
+
+    // "Not important" about it in the call holds: the page does not bring it back.
+    $fact->update(['verdict' => 'not_important', 'confirmed_at' => now()]);
+    expect(Known::of($this->file)->promises())->toBe([]);
+});
+
+it('stays sure while a later call is not read, and when its own call is gone', function () {
+    agreedHeard($this->call, $this->website, 5000);
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    packCall($this->file, '2026-12-20 10:00', read: false);
+    expect(Known::of($this->file)->deals[$this->website->id]['value']['value'])->toBe(5000);
+
+    $this->call->delete();
+    $deal = Known::of($this->file)->deals[$this->website->id];
+    // The page is left as its proof; it opens no call any more.
+    expect(array_column($deal['proof'], 'kind'))->toBe(['document'])->and($deal['source']['recording_id'])->toBeNull();
+});
+
+it('gives nothing of a page to a file whose call was moved to another one, and nothing to that one', function (bool $toInbox) {
+    agreedHeard($this->call, $this->website, 5000);
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    $other = Client::factory()->create(['user_id' => $this->person->id, 'workspace_id' => $this->file->workspace_id, 'name' => 'Omar']);
+    $this->call->update(['client_id' => $toInbox ? null : $other->id]);
+
+    expect(Known::of($this->file)->agreed->lines)->toBe([])->and(Known::of($this->file)->deals)->toBe([])->and(Known::of($other)->agreed->lines)->toBe([])->and(Known::of($other)->deals)->toBe([]);
+})->with([true, false]);
+
+it('is as before with the pages switched off: nothing of a page is in anything', function () {
+    $fact = packDeal($this->call, $this->website, 60_000, 'Five thousand is fine.', 5000);
+    agreedHeard(packCall($this->file, '2026-12-10 10:00'), $this->live, 100);
+    $all = function (): array {
+        $known = Known::of($this->file);
+
+        return [array_diff_key(CallPack::of($this->file), ['version' => 0]), People::one($this->file), BeforeCall::page($this->file, $known), TwoValues::ask($known), People::all((int) $this->file->workspace_id, (int) $this->person->id)];
+    };
+    pageSwitch(false);
+    $before = $all();
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(4000)), agreedLine('live', $this->live, ['date' => '2027-01-18'], 'Go live')], '2026-12-02 10:00');
+    expect($all())->toEqual($before);
+
+    pageSwitch(true);
+    expect($all())->not->toEqual($before)->and(Known::of($this->file)->deals[$this->website->id]['value']['value'])->toBe(4000)->and($fact->refresh()->replaced_at)->toBeNull();
+});
+
+it('makes a call that runs read its pack again after the last yes, and after no other press', function () {
+    $saved = fn (): int => (int) $this->file->refresh()->facts_saved_ms;
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00', 'draft');
+    $first = $saved();
+    agreedDoor($this->file)->press($page, fn ($page, int $at) => $page->send($page->fingerprint(), $at));
+    agreedDoor($this->file)->press($page, fn ($page, int $at) => $page->opened('them', $at));
+    expect($saved())->toBe($first);
+
+    test()->travel(5)->minutes();
+    agreedAnswer($this->file, $page, 'yes');
+    expect($saved())->toBe((int) now()->getTimestampMs())->and(CallPack::savedAt($this->file->refresh()))->toBeGreaterThan((int) now()->getTimestampMs());
+});
+
+it('gives no fact of a page that somebody changed in the database, and still those of the others', function () {
+    $broken = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    agreedYesPage($this->file, null, [agreedLine('live', $this->live, ['date' => '2027-01-18'], 'Go live')], '2026-12-03 10:00');
+    $row = ClientAgreement::acrossPeople()->findOrFail($broken);
+    DB::table('client_agreement_events')->where('agreement_id', $broken)->where('what', 'yes')->update(['hash' => str_repeat('0', 64)]);
+
+    expect(array_keys(Known::of($this->file)->deals))->toBe([$this->live->id])->and($row->page_state)->toBe('agreed');
+});
+
+it('asks the database as often for many pages as for two', function () {
+    $asked = function (): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Known::of($this->file);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5100))], '2026-12-02 12:00');
+    Known::of($this->file);
+    $few = $asked();
+    foreach (range(1, 12) as $n) {
+        agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5100 + $n))], '2026-12-03 '.(9 + $n % 10).':00');
+    }
+
+    expect($asked())->toBe($few);
+});

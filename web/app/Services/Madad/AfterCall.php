@@ -45,7 +45,7 @@ final readonly class AfterCall
         }
         $known = Known::of($file);
         $heard = $known->door->heardIn($call->id);
-        $of = new self($known, $heard['facts']);
+        $of = new self($known, $known->raised($heard['facts']));
 
         return [...$page, 'state' => self::isReading($call, true, $heard['state']) ? 'reading' : 'ready', 'steps' => $of->steps(), 'open' => $of->open(), 'learned' => $of->learned()];
     }

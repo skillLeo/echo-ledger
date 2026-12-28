@@ -291,6 +291,17 @@ final class Body
     }
 
     /**
+     * The lines whose price this one is a percent, the rest or a part of.
+     *
+     * @param  Line  $line
+     * @return list<string>
+     */
+    public static function countedFrom(array $line): array
+    {
+        return array_values(array_intersect_key($line['value'] ?? [], array_flip(self::COUNTED)));
+    }
+
+    /**
      * A list of changes as it came from a browser, with only what a change can have.
      *
      * @param  array<mixed>  $changes

@@ -10,6 +10,7 @@ use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Madad\PageSwitch;
 use App\Services\Madad\People;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
@@ -373,8 +374,9 @@ it('answers for 200 people with 20 calls each in one go, and asks the database n
     $this->travelTo(packTime('2026-12-25 11:00:00'));
     $user = User::factory()->create();
     $all = fn (): array => People::all((int) $user->current_workspace_id, $user->id);
-    $asked = function () use ($all): int {
+    $asked = function () use ($all, $user): int {
         app(SettingsRepository::class)->displayTimezone(); // Loaded once for every request, whatever it asks.
+        app(PageSwitch::class)->isOn($user, (int) $user->current_workspace_id); // As are the switches.
         DB::flushQueryLog();
         DB::enableQueryLog();
         $all();

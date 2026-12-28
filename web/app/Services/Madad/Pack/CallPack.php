@@ -27,7 +27,7 @@ use Illuminate\Support\Carbon;
 final readonly class CallPack
 {
     /** Another first number is another format: the relay takes such a pack as none. */
-    public const FORMAT = '1.2';
+    public const FORMAT = '1.3';
 
     private const MAX_BYTES = 256 * 1024;
 
@@ -83,7 +83,7 @@ final readonly class CallPack
         $promises = $this->promises();
         $open = self::fit($promises, intdiv(self::MAX_BYTES, 4), self::MAX['promises']);
         $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')),
-            $this->known->door->nameForms(), LikelyNames::promised($this->known));
+            $this->known->door->nameForms(), LikelyNames::promised($this->known), $this->known->pages);
 
         $pack = [
             'pack' => self::FORMAT,
@@ -98,6 +98,7 @@ final readonly class CallPack
             'money' => (object) $this->money($rules),
             'topics' => [],
             'promises' => $open,
+            ...AgreedInPack::of($this->known, $known),
             'names' => array_slice($names, 0, self::MAX['names']),
             'private' => ['rules' => $this->rules(array_slice($rules, 0, self::MAX['rules']))],
             ...($silent ? ['silent_rule' => true] : []),
@@ -179,6 +180,7 @@ final readonly class CallPack
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
             'last' => $this->last($words, $deal),
+            'change' => AgreedInPack::change($this->known, $topic['id']),
             'apart' => $scope === null || ! $scope['checked'] || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);
     }
@@ -233,7 +235,7 @@ final readonly class CallPack
 
         return array_filter([
             'fact_id' => $fact['id'], 'value' => Known::value($value), 'tax' => $value['tax'] ?? null, 'closed_by' => $fact['closed_by'],
-            'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'],
+            'at' => $this->known->at($fact['happened_at']), 'proof' => $fact['proof'], ...AgreedInPack::strength($fact),
         ], static fn (mixed $part): bool => $part !== null);
     }
 

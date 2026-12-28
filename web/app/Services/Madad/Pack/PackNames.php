@@ -7,6 +7,7 @@ namespace App\Services\Madad\Pack;
 use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Titles\GenericTitles;
@@ -20,6 +21,8 @@ use App\Stt\KeytermPolicy;
  * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's own rules move no
  * name: the order would tell that there is one. A name that our user added in a call ("Add this name") stands right behind the
  * first of them, in that call and in every later one: some engines take only ten.
+ * The words of a page that both sides said yes to stand last: its prices and its days never (an engine that waits for the old
+ * price hears it where the new one is said).
  *
  * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
  * "Noura · my sister"), and no code can tell that from the name of a company.
@@ -42,6 +45,11 @@ final class PackNames
     /** Who spoke in so many of the last calls stands before the others. */
     private const LAST_CALLS = 3;
 
+    /** The words of agreed pages: so many, and each a name of so many words at most. A sentence is none. */
+    private const PAGE_WORDS = 20;
+
+    private const WORDS_OF_ONE = 3;
+
     /** Where a name of these comes from the title of a window or of a calendar entry, it is that of the meeting ("Weekly sync"). */
     private const TITLES = ['window_title', 'calendar'];
 
@@ -52,9 +60,10 @@ final class PackNames
      * @param  list<array{id: string, names: array<string, string>, ...}>  $people  topics of the kind person, with their names
      * @param  array<string, array<string, string>>  $forms  names in the other alphabets, by NameForms::idOf
      * @param  list<string>  $promised  what open promises are about, in any language
+     * @param  list<AgreedPage>  $agreed  the pages that both sides said yes to, the newest first
      * @return list<Name> what was typed stands first in each, then the same name in the other alphabets
      */
-    public static function of(Client $file, array $people, array $forms = [], array $promised = []): array
+    public static function of(Client $file, array $people, array $forms = [], array $promised = [], array $agreed = []): array
     {
         $contacts = array_map(static function ($contact): ?array {
             $name = self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language);
@@ -64,12 +73,14 @@ final class PackNames
         $names = [
             ...array_slice($contacts, 0, self::FIRST_CONTACTS),
             ...self::numbered('n-l', self::spoke($file)),
+            ...self::onPages($agreed, 'person'),
         ];
         $later = [
             ...array_map(static fn (array $topic): array => ['id' => "n-{$topic['id']}", 'kind' => 'person', ...array_filter($topic['names'], self::isSafe(...))], $people),
             ...array_slice($contacts, self::FIRST_CONTACTS),
             ...self::numbered('n-s', array_values($file->speaker_names ?? [])),
             ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), $file->keyterms()->orderBy('id')->get()->all()),
+            ...self::onPages($agreed, 'product'),
         ];
         $said = array_map(self::plain(...), $promised);
         $isPromised = static fn (?array $name): bool => array_filter(self::words($name ?? []), static fn (string $word): bool => array_filter($said, static fn (string $text): bool => str_contains($text, self::plain($word))) !== []) !== [];
@@ -173,6 +184,26 @@ final class PackNames
     private static function numbered(string $id, array $names): array
     {
         return array_map(static fn (int $n, mixed $name): ?array => self::name($id.$n, 'person', $name), array_keys($names), $names);
+    }
+
+    /**
+     * Who said yes to these pages, or what their lines are about, as the page writes it. Nothing with a number, a day or a price in it.
+     *
+     * @param  list<AgreedPage>  $agreed
+     * @return list<Name>
+     */
+    private static function onPages(array $agreed, string $kind): array
+    {
+        $names = [];
+        foreach ($agreed as $page) {
+            array_push($names, ...($kind === 'person' ? $page->people() : $page->things()));
+        }
+        $isName = static fn (string $text): bool => $kind === 'person' ? self::isSafe($text) : self::isSafe($text) && KeyFacts::read($text) === [] && count(preg_split('/\s+/u', trim($text)) ?: []) <= self::WORDS_OF_ONE;
+        $safe = array_map(static fn (array $words): array => array_filter(array_map(static fn (string $text): string => KeytermPolicy::sanitize([$kind === 'person' ? self::withoutNote($text) : $text])[0] ?? '', $words),
+            static fn (string $text): bool => $text !== '' && $isName($text)), $names);
+        $safe = array_slice(array_values(array_unique(array_filter($safe), SORT_REGULAR)), 0, self::PAGE_WORDS);
+
+        return array_map(static fn (int $n, array $words): array => ['id' => ($kind === 'person' ? 'n-yes' : 'n-page').$n, 'kind' => $kind, ...$words], array_keys($safe), $safe);
     }
 
     /** A name without what somebody wrote behind it: "Bilal, owes us money", "Khalid - do not trust him", "Noura (sister)". */

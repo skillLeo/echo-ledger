@@ -9,7 +9,7 @@
     $icons = ['agreed' => 'heroicon-o-check-circle', 'document' => 'heroicon-o-document-text', 'changed' => 'heroicon-o-arrow-path', 'open' => 'heroicon-o-clock', 'said' => 'heroicon-o-chat-bubble-left',
         'noted' => 'heroicon-o-pencil', 'unsure' => 'heroicon-o-question-mark-circle', 'cancelled' => 'heroicon-o-x-mark'];
     $counts = $one['counts'];
-    $tabs = ['facts' => ['knows', count($one['topics'])], 'calls' => ['calls', $counts['calls']], 'documents' => ['documents', $counts['documents']], 'rules' => ['rules', $counts['rules']]];
+    $tabs = ['facts' => ['knows', count($one['topics'])], ...($agreed === null ? [] : ['agreed' => ['agreed.tab', count($agreed['pages'])]]), 'calls' => ['calls', $counts['calls']], 'documents' => ['documents', $counts['documents']], 'rules' => ['rules', $counts['rules']]];
 @endphp
 <x-filament-panels::page>
     @include('filament.madad.people-style')
@@ -128,6 +128,8 @@
                                 @if (isset($row['opens']['recording']))
                                     @php($hear = $row['opens']['hear'])
                                     <a class="pp-small pp-soft" href="{{ $recording($row['opens']['recording'], $row['opens']['ms']) }}" aria-label="{{ $words->w($hear ? 'hearOf' : 'openOf', ['what' => $row['topic']['text']]) }}">@svg($hear ? 'heroicon-o-play' : 'heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w($hear ? 'hear' : 'open') }}</a>
+                                @elseif (isset($row['opens']['agreed']))
+                                    <a class="pp-small pp-soft" href="{{ route($row['opens']['signed'] ? 'madad.pages.send' : 'madad.pages.answer', ['page' => $row['opens']['agreed']]) }}" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @elseif (isset($row['opens']['page']))
                                     <button type="button" class="pp-small pp-soft" wire:click="mountAction('paper', { file: '{{ $row['opens']['file'] }}', page: {{ $row['opens']['page'] }} })" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</button>
                                 @elseif (isset($row['opens']['file']))
@@ -143,6 +145,8 @@
                     <p class="pp-calm">{{ $words->w('knowsNothingAbout') }}</p>
                     <x-filament::button tag="a" href="{{ $project }}?tab=files">{{ $words->w('uploadFiles') }}</x-filament::button>
                 </div>
+            @elseif ($at === 'agreed')
+                @include('filament.madad.agreed')
             @elseif ($at === 'calls' && $one['calls'] !== [])
                 <ul class="pp-rows" aria-label="{{ $words->w('calls') }}">
                     @foreach ($one['calls'] as $call)

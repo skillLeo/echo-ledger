@@ -45,6 +45,8 @@ const ONE_DOOR_CALLERS = [
     'app/Http/Controllers/Api/Madad/CallAgreementController.php',
     // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
     'app/Http/Controllers/Api/Madad/FactAnswerController.php',
+    // Which project a page is of whose owner presses "only this change" (AG-12).
+    'app/Http/Controllers/Madad/OnlyThisChangeController.php',
     // A call that is moved: what it agreed is taken back, with the ids of its own row.
     'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
@@ -56,13 +58,15 @@ const ONE_DOOR_CALLERS = [
     // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
     'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
     // What they typed in place of a value.
+    // What the pages both sides said yes to mean for the facts of their own project: it takes the shape of a fact and of a topic, and asks for nothing.
+    'app/Services/Madad/Agreed/AgreedMemory.php',
     'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // Papers that wait for a yes to their price: what each costs and how far its reading is; no fact's words.
     'app/Services/Madad/OldPapers.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
-    'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    'app/Services/Madad/Pack/AgreedInPack.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.

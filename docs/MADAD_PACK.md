@@ -1,6 +1,6 @@
 # The call pack
 
-Version 1.2. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
+Version 1.3. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
 The server makes it, the checks in the relay read it. It never goes to an app, a window or a page: they get cards, sentences and the deal
 ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)). How the relay asks for it: [MADAD_API.md](MADAD_API.md), MM-05.
 
@@ -38,7 +38,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 ```json
 {
-  "pack": "1.2",
+  "pack": "1.3",
   "version": 1798185600000,
   "workspace_id": 12, "user_id": 31, "file_id": "p_james",
   "kind": "client",
@@ -105,10 +105,12 @@ The tests of the server make this pack, and the tests of the checks read it from
 | `topics[].names` | in English, Arabic and Urdu. A language that is not known is missing; a card, which needs all three, takes the English name for it, or the only one there is |
 | `topics[].words?` | what people say for it, by language (`en`, `ar`, `ur`, `ur-Latn`). Compared as whole words after the shared folding, on both sides also without the Arabic letters that grow onto a word ("للموقع" is "الموقع") |
 | `topics[].holds?` | ids of the topics inside it ("everything" holds the website and the app) |
-| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back` or `user`; `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
+| `topics[].deal?` | what both sides said yes to: `fact_id`, `value`, `at`, `proof`; `closed_by`: `read_back`, `user` or `page`; with `page` also `strength` and `page` (section 6); `tax?`: `plus` or `included`, only when it was said. Never a value that means something else on another day ("tomorrow", "Thursday") or that was said as "about" |
 | `topics[].last?` | the newest word about its value, when that is not the deal: `value?` (missing when it was called off, and when nobody has looked at it or it is another price that waits for the person: then `proof`, `tax` and `soft` are missing too), `at`, `proof?`; `by?`: missing for a document; `status`: `said`, `offered`, `accepted` (the other side said yes, and nobody confirmed it), `agreed` (it was closed, but it is not sure enough to be the deal now) or `cancelled` (called off, also when nobody confirmed that yet); `soft?`: `true` when it was said as "about"; `tax?` as in `deal`. For the first look, and for the answer to a question about the file, which also says how it stood. No check compares with it. It is never one of the person's own rules. Missing when the newest word is none that lasts ("on Thursday", "tomorrow", "it is included"): an older value never stands here as the last word |
+| `topics[].change?` | only beside a `deal` from a page: what was asked for since, and nobody said yes to on a page (section 6). It is never the deal |
 | `topics[].apart?` | it is not part of another price: `how` is `own_price` (it has a price of its own, or "separate price") or `not_included`; `proof`. Found by code from the words of the quote; the newest source about the topic counts. May come from a document, because it only says what was offered; never from what nobody has looked at |
 | `promises[]` | open promises only, one for each `topic` and side, however often it was made. One is here when the person has looked at it, and nobody has said another day since, or called it off, in words that wait for a look. A paper, and a speaker nobody knows, call nothing off: `last` says that there are such words; `proof` has only what they looked at. One that was kept or is "Not important" to the person settles every older one of its side; so does calling it off, and the side that calls off what it never promised lets the other one go. `by` is `me` or `them`; `times`: how often it was promised; `proof`: the newest three. `due?` is a real date, worked out on the day the newest one was said, and always the last day that fits the words: "next week" lasts to the end of the last day of that week where the one who promised lives (Saudi Arabia: Saturday; every other country and an unknown one: Sunday), so "next week" said on Tuesday 1 December 2026 is 2026-12-13. Without `due` nobody can say that it is late |
+| `confirmed[]?`, `open[]?`, `due[]?` | what the pages say that both sides said yes to (section 6). Missing without such a page |
 | `names[]` | people, companies and products for the ears: `person`, `company`, `product`. Never a name with a number in it, also not as a word. The likeliest to be said stand first, as an engine takes only so many: the contacts of the file, who spoke in its last three calls, whom an open promise names, the people it remembers, its vocabulary. The title of the file is never among them, nor a part of it: people note there what they think. A name has the other two alphabets when a small model wrote them before the call and code found the same name in them. `contact: true` (since 1.2) stands on a contact of the file and on nobody else: a colleague or somebody who was only mentioned has no such mark, so when a file has exactly one contact, that name is the other side |
 | `private.rules[]` | the person's own rules. `op`: `at_least`, `at_most`, `never`. Without `topic` it is about the whole file. `at_least` and `at_most` always have a `value` with a number. `never` has a `value` (what it forbids: a kind, with its unit or value when it has one, `{"kind": "duration", "unit": "installment"}`), a `topic` (all of it), or both. A rule with neither could never speak: it is not here, and the person was told when they wrote it. `text` is for the person's own private card only |
 | `cut?` | `true` when something was left out because of a limit |
@@ -176,6 +178,31 @@ Two values are compared only when all of this holds. Otherwise the check stays q
 
 Two values are **the same** when the shared comparison (`services/madad-core`) says so.
 
+## 6. What was agreed on a page
+
+After a call its owner can send a page, and the other side says yes to it. That is the strongest thing a file knows, so it has its own place here.
+
+| Strength | What it is | What may be said about it |
+|---|---|---|
+| `said` | somebody said it in a call, or a yes was only heard and nobody looked at it | "James said", never "you agreed" |
+| `both said yes in the call` | both sides said yes to it while they talked, or the person called it right after | "You both said yes to it in the call" |
+| `confirmed` | the other side said yes on the page | "You both confirmed this on 5 January" |
+| `signed` | both signed the page | "You both signed this on 5 January" |
+
+1. **Nothing of it is saved with a fact.** The server works it out from the presses on the page each time it makes a pack. A page that was only sent, has open changes, got a no, was taken back or closed gives nothing: no
+   deal, no change, no point. The same is true while the pages after a call are switched off (`md_page`), and for a page whose call was moved to another file.
+2. **One thing, one fact.** A line of the page raises the fact of its own call that says the same: `fact_id` stays, the page is the first `proof` and the words of the call come after it. A line without such a fact has an id of
+   its own, `<page>.<line>`.
+3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
+   that is unread does not make a deal from a page unsure, because nothing in it can change the page.
+4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on a weaker page.
+5. **What is no deal.** A line under "not included" gives `apart`, never a price. A question that is still open is in `open`. A page that says two different values about one topic gives a deal only when one of the two is what was said in its
+   call. A line that the other side added has a topic only when its name is the very name of one topic of this file; else it is only in `confirmed`.
+6. **The proof** is a `document`: `file_id` is the page, `name` says which version and who said yes in the person's language, `quote` is the line as the page shows it, with every number written by code. `page_id`, `version` and `strength` stand
+   beside it; a reader that does not know them leaves them out.
+7. **`confirmed`** has every line that stands, **`open`** what was still a question on the page, **`due`** what has its day today or in the next seven days, the first day first. Each has `text` and `lang` as the page shows it, `about` (its name by
+   language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each.
+
 ## Changes
 
 | Version | Date | Why |
@@ -185,3 +212,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.2 | 2026-12-26 | `names[].contact`: which names are contacts of the file, so that "what did James say" can be answered when James is its only contact. Nothing else changed; a reader that does not know it leaves it out |
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
+| 1.4 | 2026-12-28 | What both sides said yes to on a page after a call (section 6): `strength`, `page` and `change` beside a deal, `closed_by`: `page`, and the lists `confirmed`, `open` and `due`. Without such a page the pack is as before |
