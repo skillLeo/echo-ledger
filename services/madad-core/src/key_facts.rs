@@ -2341,8 +2341,7 @@ impl<'a> Reader<'a> {
     /// The sentence ends in front of word `i`, or goes on with a word that never begins a new one.
     fn same_sentence(&self, i: usize) -> bool {
         let [words, before, on, agrees] = &self.b.goes_on;
-        let ends = |i: usize| self.toks.get(i).is_none_or(|t| t.gap.contains(['.', '!', '?', '؟', '۔', '…', '
-']));
+        let ends = |i: usize| self.toks.get(i).is_none_or(|t| t.gap.contains(['.', '!', '?', '؟', '۔', '…', '\n']));
         let is = |list: &HashSet<String>, i: usize| !self.ends_part(i) && list.contains(self.word(i));
         let verb = if is(before, i) { i + 1 } else { i };
         ends(i) || is(words, verb) && ends(verb + 1) || is(on, i) && is(agrees, i + 1)
