@@ -60,7 +60,7 @@ const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
 const OWN_BEGINNING: Duration = Duration::from_secs(1);
 /// A word of [`LASTS_MS`] fills a whole block of the recording for sure when the block is half as long. With longer ones the word
 /// may lie across two of them, and a healthy side would look broken: nothing is compared there. The usual block is 11 ms.
-const LONGEST_BLOCK_MS: u64 = LASTS_MS / 2;
+pub(super) const LONGEST_BLOCK_MS: u64 = LASTS_MS / 2;
 /// A Mac whose sound stops every second writes no more lines than this about its stops.
 const STOPS_SAID: u64 = 100;
 /// A side that came in pieces may do so again soon, or turn to nothing at all: a good listener stays until there was so much clear
@@ -1955,9 +1955,11 @@ mod tests {
 
     const MADE_UP_CALLS: u64 = 40;
     /// And these: in each of them something was wrong once.
-    const FOUND: [u64; 54] = [
-        46, 61, 81, 82, 123, 141, 142, 150, 179, 195, 226, 227, 231, 273, 308, 370, 402, 406, 414, 418, 462, 547, 627, 753, 755, 772, 825, 934, 1009, 1106,
-        1115, 1423, 1435, 1509, 1559, 1981, 2053, 2204, 2584, 2632, 2693, 2903, 3012, 3656, 3713, 4124, 5010, 5279, 5527, 6779, 7048, 7758, 9461, 9551,
+    const FOUND: [u64; 74] = [
+        22, 43, 46, 61, 81, 82, 123, 128, 130, 141, 142, 150, 179, 195, 226, 227, 231, 268, 273, 274, 284, 308, 370, 402, 406, 414, 418,
+        462, 547, 627, 753, 755, 772, 825, 934, 950, 1009, 1106, 1115, 1423, 1435, 1438, 1509, 1559, 1640, 1981, 1992, 2053, 2088, 2204,
+        2281, 2584, 2632, 2693, 2903, 3012, 3142, 3422, 3656, 3703, 3713, 3922, 4124, 4286, 4372, 4578, 5010, 5279, 5527, 6779, 7048, 7758,
+        9461, 9551,
     ];
 
     use super::super::missing_sound::{Hole, MissingSound};
@@ -2133,6 +2135,8 @@ mod tests {
         let (mut missing, mut losses, mut holes) = (MissingSound::default(), Losses::default(), Vec::<Hole>::new());
         // Every moment that the recording does not have, and from when to when it had more than half a second in a row.
         let (mut gone, mut whole) = (Vec::<u64>::new(), Vec::<(u64, u64)>::new());
+        // From when to when a listener that nothing has happened to was there and nobody made a sound. Nothing is missing there.
+        let (mut quiet, mut was_hit) = (Vec::<(u64, u64)>::new(), false);
         missing.new_stream();
         // A sound shorter than a tenth of a second is nobody, for the recording and for the listener.
         let mut is_word = vec![false; voice.len()];
@@ -2211,6 +2215,7 @@ mod tests {
                 ours.begins = ours.begins.max(still);
                 ours.tap = tap.unwrap_or(ours.tap);
                 (heard, stopped, known, has_sign, bad, excuse, is_owed, is_spoilt, stays) = (0, true, true, true, 0, excuse + 500, false, true, 0);
+                was_hit = true;
                 losses.is_known(ms);
                 if let Some((_, side, ..)) = beside.as_mut() {
                     let was_there = side.begins <= ms;
@@ -2219,6 +2224,8 @@ mod tests {
                         tell(ms, "and the listener with it".into());
                         side.tap = dice.breaks();
                         (bad, excuse) = (1, excuse + COSTS[0]);
+                        // Before its first block nothing says that it stood still too.
+                        is_hidden |= side.counts.so_far().first_ns == 0;
                     }
                 }
             }
@@ -2227,7 +2234,7 @@ mod tests {
                 (*wrong, side.begins) = (u64::MAX, if matches!(how, 0 | 4) { still.max(ms + 64) } else { side.begins });
                 side.tap = [Zeros, Zeros, Pieces, side.tap, side.tap][*how as usize];
                 *dead = *how == 3;
-                (is_hidden, is_owed, is_spoilt) = (is_hidden || *how == 1, false, true);
+                (is_hidden, is_owed, is_spoilt, was_hit) = (is_hidden || *how == 1, false, true, true);
                 excuse += COSTS[bad.min(2)];
                 bad += 1;
             }
@@ -2287,6 +2294,12 @@ mod tests {
                 }
                 if let Some((_, side, _, _, false)) = beside.as_mut().filter(|(_, side, ..)| at >= side.begins) {
                     side.brings(frame, &voice, side.tap);
+                    if !was_hit && !voice[at.saturating_sub(500) as usize..=at as usize].contains(&true) {
+                        match quiet.last_mut().filter(|(_, to)| at <= to + 20) {
+                            Some((_, to)) => *to = at,
+                            None => quiet.push((at, at)),
+                        }
+                    }
                 }
                 frame += FEW;
             }
@@ -2333,7 +2346,7 @@ mod tests {
                         _ => dice.between(60, 700),
                     };
                     excuse += answers.min(31_000);
-                    (listeners, is_hidden, is_spoilt, stays) = (listeners + 1, false, answers >= 9_500, 0);
+                    (listeners, is_hidden, is_spoilt, was_hit, stays) = (listeners + 1, false, answers >= 9_500, false, 0);
                     let soon = if dice.one_in(2) { 5_000 } else { 60_000 };
                     let wrong = if dice.one_in(3) { ms + answers + dice.between(200, soon) } else { u64::MAX };
                     tell(ms, format!("listener {number} is asked, and answers after {} ms", answers.min(99_999)));
@@ -2347,6 +2360,10 @@ mod tests {
             let (from, to) = (hole.from_ns / 1_000_000, hole.to_ns / 1_000_000);
             if whole.iter().any(|(begins, ends)| *begins >= from && *ends <= to) {
                 return Err(format!("call {seed}: they were heard inside a mark, words from {from} on, {hole:?}\n{}", tell(all, "the end".into())));
+            }
+            // Also one that only may be missing is no longer than what was lost and what nobody listened to, and a pause of theirs.
+            if let Some(heard) = quiet.iter().find(|(begins, ends)| (*ends).min(to).saturating_sub(*begins.max(&from)) > 3_000) {
+                return Err(format!("call {seed}: a mark over a quiet that the listener heard, words from {from} on, {hole:?}, quiet {heard:?}\n{}", tell(all, "the end".into())));
             }
             // Somebody spoke soon after its beginning and shortly before its end, or it says that nobody knows. The listener may be the
             // later one, and a stream that closes inside a hole has five seconds to open.
