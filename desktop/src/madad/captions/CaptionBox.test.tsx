@@ -427,3 +427,22 @@ describe("who and when", () => {
     expect([clockTime(256_000, { uiLang: "ar", localDigits: true }), clockTime(256_000, { uiLang: "ur", localDigits: true })]).toEqual(["٤:١٦", "۴:۱۶"]);
   });
 });
+
+describe("a name that is being written (MX-44)", () => {
+  const live: CallState = { ...call, state: "live", checks: "on" };
+  const field = () => document.querySelector<HTMLInputElement>(".mdg-card input");
+  const write = (text: string) => fireEvent.change(field()!, { target: { value: text } });
+  it.each(["focus", "column", "split"] as const)("keeps its card and every letter while the next lines come, and the captions go on: %s", async (layout) => {
+    const name = vi.fn((said: string) => Promise.resolve(said));
+    const it = open({ layout, onWholeLine: vi.fn() }, [talk[1]], live, { ask: vi.fn(), right: vi.fn(), now: () => 5000, add: { to: "p_1", name } });
+    fireEvent.click(it.container.querySelector(".mdg-name")!);
+    write("Zentr");
+    it.lines(finished("them-4", "See you.", "أراك."), finished("them-5", "And one more.", "وواحد آخر."), finished("them-6", "And the last.", "والأخير."), finished("them-7", "Really.", "حقا."));
+    expect(it.big().at(-1)).toBe("حقا. *");
+    expect(field()?.value).toBe("Zentr");
+    write("Zentrix");
+    await act(async () => void fireEvent.submit(field()!.form!));
+    expect(name.mock.calls).toEqual([["Zentrix"]]);
+    expect(document.querySelector(".mdg-card [data-known]")?.textContent).toContain("Zentrix");
+  });
+});
