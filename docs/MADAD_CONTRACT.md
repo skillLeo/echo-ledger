@@ -169,7 +169,9 @@ The same line while the person still speaks:
 - **`stable`** is the length at the start of the text that will not change any more before `line.settled`: it ends after the last word the engine has made
   final. What comes after it is painted grey. It covers whole words only, never goes down, and the text never gets shorter before `line.final`. The
   recording app has already applied the calm rules, so readers paint the text as it comes.
-- **When `shown.text` may change after `line.final`:** once at `line.settled`, when ear 2's words are taken. After that only the words of a fact in doubt
+- **When `shown.text` may change after `line.final`:** once at `line.settled`, when ear 2's words are taken. A line that keeps the words of ear 1 may
+  change there too, but only where `shown.names` allows it: a name, a coin or a "not" that is found only now is written in its usual way ("paper boat"
+  becomes "Paper Boat"), and every other word stays as ear 1 heard it. After that only the words of a fact in doubt
   change: to both readings at `fact.ask`, to the right one when it is clear. A line with a doubt keeps the words of ear 1. All places in the record
   always fit the text beside them.
 - **A translation is `settled`** only after code has compared every fact of the line with it.
@@ -201,7 +203,7 @@ The same line while the person still speaks:
 | `sound` | `[start_ms, end_ms]` of the fact, for "Hear it again" |
 | `state` | section 5 |
 | `ears` | how many **different** engines heard this value. One engine twice is one, so it is never more than the `ears` of the line, plus one for each other engine that listened again to this line or word |
-| `readings` | every value that was heard, in the order it came: `{"value", "unit?", "kind?", "text", "ears"}`. `kind` only when this reading is of another kind than the fact ("5 am" against "5 riyals"); missing means the kind of the fact. Two readings are the same when the shared comparison (`compare` in the tables) says so: 9,000, 9,000 riyals and SAR 9,000 are one reading, 9,000 riyals and 9,000 dollars are two. `text` is what a question or button shows. `value: null` means "this ear did not hear it". A reading without `value` means "heard, but it cannot be read as a number": a fact that has only that is never `clear` |
+| `readings` | every value that was heard, in the order it came: `{"value", "unit?", "kind?", "text", "ears"}`. `kind` only when this reading is of another kind than the fact ("5 am" against "5 riyals"); missing means the kind of the fact. Two readings are the same when the shared comparison (`compare` in the tables) says so: 9,000, 9,000 riyals and SAR 9,000 are one reading, 9,000 riyals and 9,000 dollars are two. `text` is what a question or button shows, and it says its own value and no other number: where an ear wrote 48,000 in two pieces, «8 و40,000 ريال», the reading of the last piece is "40,000 ريال", and it is never `clear` on these words. `value: null` means "this ear did not hear it". A reading without `value` means "heard, but it cannot be read as a number": a fact that has only that is never `clear` |
 | `tries` | listen-again tries so far, 0 to 3. The quiet check of a `held` fact is none of them, but its engine counts in `ears`. They begin at 1 again when our user taps Listen again |
 | `question?` | only in `ask`: `{"lang", "text", "meaning?": {"lang", "text"}}`, the short question our user can ask |
 
@@ -650,6 +652,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | Version | Date | Why |
 |---|---|---|
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
+| 1.13.0 | 2026-12-28 | Said exactly, no new field: a name, a coin or a "not" that is found only at `line.settled` may be written in its usual way there, and the button for a piece of a number says a plain number. A question offered «8 و40,000 ريال», which everybody reads as 48,000, and stored 40,000 |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |

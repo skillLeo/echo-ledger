@@ -580,7 +580,7 @@ impl Keeper {
         }
         let mine = reading_of(&fact);
         let is_odd = fact.state == State::Clear
-            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k])) || facts::or_a_thousandth(&fact));
+            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k]) || self.is_last_piece(i, &old.id, &fact.readings[k])) || facts::or_a_thousandth(&fact));
         if is_odd {
             fact.state = State::Held;
         }
@@ -671,6 +671,15 @@ impl Keeper {
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let lang = self.lang_of(&plain);
         plain.facts.iter().any(|fact| fact.id == fact_id && facts::nobody_says(&plain.shown.text, &lang, fact.in_shown))
+    }
+
+    /// Whether the line has a number in two pieces there, and this reading is only the last one.
+    fn is_last_piece(&self, i: usize, fact_id: &str, reading: &Reading) -> bool {
+        let entry = &self.lines[i];
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        let lang = self.lang_of(&plain);
+        let is_there = |fact: &Fact| reading.value.as_ref().is_some_and(|value| facts::is_last_piece(&plain.shown.text, &lang, fact.in_shown, value));
+        plain.facts.iter().any(|fact| fact.id == fact_id && is_there(fact))
     }
 
     /// Which reading of a fact stands in the text of the line now (without its question).

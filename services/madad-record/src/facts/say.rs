@@ -57,7 +57,7 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
     let piece = &pieces[k];
     let heard = || text.written(piece.at);
     let Some(v) = piece.number() else { return heard() };
-    if piece.core.as_ref().is_some_and(Core::is_as_written) {
+    if piece.core.as_ref().is_some_and(|core| core.is_as_written() && !is_said_as_one(core, text.lang)) {
         return heard(); // "9 to 7,000 rupees" is not 7,000
     }
     match piece.kind.as_str() {
@@ -74,6 +74,13 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             }
         }
     }
+}
+
+/// "8 و40,000 ريال" is how an engine writes 48,000 riyals: Arabic says the small number first. Whoever reads these words on a button reads 48,000,
+/// and the button would store 40,000. So it says its own number, "40,000 ريال", and nobody has to guess.
+fn is_said_as_one(core: &Core, lang: &str) -> bool {
+    let (Some(whole), Some(last)) = (core.pieces.as_ref().map(|pieces| pieces.value), core.value.num()) else { return false };
+    language(lang) == "ar" && whole > last && whole - last < last
 }
 
 /// The words of a unit before and behind the number, with the space between them. `None`: no unit stands there by itself

@@ -5659,6 +5659,7 @@
     "الاربعا",
     "الربوع",
     "يوم أربعاء",
+    "يوم الأربعة",
     "بدھ",
     "budh",
     "budhh",
@@ -6273,6 +6274,7 @@
     "باليوم",
     "كل يوم",
     "روزانہ",
+    "روز آنا",
     "فی دن",
     "rozana",
     "har din",
@@ -12498,6 +12500,18 @@
  "as_heard": {
   "about": "English words the way an engine writes them in Urdu or Arabic letters: the usual word, which the lists here know, and its other spellings. (a|b|) is one of these letters. A spelling is read as the usual word, and the screen shows that one too, except those of `only_read`; a coin only where it is a price. So it may be no word of its own, and not the form of a verb either: ٹھیرتی is 'she stays' and no thirty. Letters that are one for the reader (ی and ے, ہ and ھ) stand here once",
   "ur": {
+   "بالکل": [
+    "بلکل"
+   ],
+   "ڈیڑھ": [
+    "ڈیرھ"
+   ],
+   "ننانوے": [
+    "نینانوے"
+   ],
+   "چودہ": [
+    "چودھا"
+   ],
    "درہم": [
     "(ڈ|د)(ی|ا|)ر(|ا|ی)ہ(|ا|ی)م(|ز|س)",
     "(ڈ|د)(|ی)ڑہ(|ا)م(|ز|س)"

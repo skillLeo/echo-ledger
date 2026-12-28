@@ -375,6 +375,12 @@ fn is_next_to(text: &Text, a: Span, b: Span) -> bool {
     a.1 == b.0 || b.1 == a.0
 }
 
+/// The same with one word between them, the "and".
+fn is_next_to_or_and(text: &Text, a: Span, b: Span) -> bool {
+    let (a, b) = (text.words_at(a), text.words_at(b));
+    a.1 == b.0 || a.1 + 1 == b.0
+}
+
 impl Pair<'_> {
     /// "Subah teen lakh" and صبح تین لاکھ: both ears wrote 300,000, and it may be 325,000. The comparison names the other number itself, but it reads
     /// both ears in the letters of the line, and of the ear with the other letters it knows nothing.
@@ -399,9 +405,22 @@ impl Pair<'_> {
         for (i, j) in &both {
             (left[*i], right[*j]) = (false, false);
         }
-        let mut open = Vec::new();
+        let (mut open, mut alone) = (Vec::new(), Vec::new());
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
+        // Nobody has to choose between a date and a part of it, or between two ways to part the same letters. The other ear has not heard all of it,
+        // so it waits for one more ear and is not sure.
+        open.retain(|pair| match *pair {
+            (Side::Fact(i), Side::Fact(j)) if self.is_part_of_date(j, i) => {
+                alone.push(i);
+                false
+            }
+            (Side::Fact(i), Side::Words(at)) if self.has_a_letter_before(i, at) => {
+                alone.push(i);
+                false
+            }
+            _ => true,
+        });
         // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
         // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
         // An answer is its partner only when it is the same word: "No, no, we can't", and never "No, not on Friday".
@@ -416,7 +435,6 @@ impl Pair<'_> {
         };
         let first_nots: Vec<&Piece> = both.iter().map(|pair| &self.ones[pair.0]).collect();
         let second_nots: Vec<&Piece> = both.iter().map(|pair| &self.twos[pair.1]).collect();
-        let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
             let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
             if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i], false, &first_nots) {
@@ -626,6 +644,39 @@ impl Pair<'_> {
         }
     }
 
+    /// Ear 1 has "17 May", and what ear 2 wrote there says only the 17, or only May: it lost the other word.
+    fn is_part_of_date(&self, j: usize, i: usize) -> bool {
+        let (date, part) = (&self.ones[i], &self.twos[j]);
+        let of_date = |key: &str| date.value.as_ref().and_then(|value| value.get(key));
+        let (Some(day), Some(month), Some(value)) = (of_date("day"), of_date("month"), part.value.as_ref()) else { return false };
+        date.kind == "date"
+            && match part.kind.as_str() {
+                "month" => value == month,
+                "number" => part.unit.is_none() && part.number() == day.as_f64(),
+                "date" => value.get("day") == Some(day) && value.get("month").is_none(),
+                _ => false,
+            }
+    }
+
+    /// "باسم جرين بوتل" and "بس مجرين بوتل": a name of the list in both, and ear 2 wrote the last letter of the word before it to the name.
+    fn has_a_letter_before(&self, i: usize, at: Span) -> bool {
+        let letters = |text: String| text.chars().filter(|c| c.is_alphabetic()).collect::<String>();
+        let piece = &self.ones[i];
+        let (name, other) = (letters(self.one.slice(piece.at)), letters(self.two.slice(at)));
+        let before = self.one.words_at(piece.at).0.checked_sub(1).map(|k| letters(self.one.words[k].word.clone()));
+        let more = other.strip_suffix(name.as_str()).filter(|more| !more.is_empty());
+        piece.name_id.is_some() && self.one.lang != "en" && name.chars().count() >= 6 && more.zip(before).is_some_and(|(more, before)| before.ends_with(more))
+    }
+
+    /// The "3" of "3 و 200 ألف درهم", where the other ear wrote 63,000: a piece of one number, and nothing that somebody has to be asked about for
+    /// itself. Its number stands right behind it, with the "and" of Arabic between them. `k`: which one that is.
+    fn is_front_of(&self, j: usize, k: usize) -> bool {
+        let (small, large) = (&self.twos[j], &self.twos[k]);
+        let is_small = small.kind == "number" && small.unit.is_none() && small.number().is_some_and(|v| (1.0..10.0).contains(&v) && v.fract() == 0.0);
+        let and = || self.two.slice((small.at.1.min(large.at.0), large.at.1)).trim_start().starts_with('و');
+        self.two.lang == "ar" && is_small && large.number().is_some_and(|v| v >= 1_000.0) && is_next_to_or_and(&self.two, small.at, large.at) && and()
+    }
+
     /// 15 and 50: two values at the same place of the two texts. Otherwise the pair of the shared rules, when it is near.
     fn values(&self, heard: &Heard, left: &mut [bool], right: &mut [bool], open: &mut Vec<(Side, Side)>) {
         let words = |k: usize, there: bool| if there { self.two.words_at(self.twos[k].at) } else { self.one.words_at(self.ones[k].at) };
@@ -642,9 +693,13 @@ impl Pair<'_> {
             let together = |j: usize| self.there.faces(here, words(j, true));
             let best = (0..self.twos.len())
                 .filter(|j| right[*j] && self.twos[*j].kind != "not" && together(*j))
-                .min_by_key(|j| (group(&self.twos[*j].kind) != group(&self.ones[i].kind), far(i, *j)));
+                .min_by_key(|j| (group(&self.twos[*j].kind) != group(&self.ones[i].kind), (0..self.twos.len()).any(|k| right[k] && together(k) && self.is_front_of(*j, k)), far(i, *j)));
             if let Some(j) = best {
                 close(i, j, left, right);
+                // Ear 1 has one number for the two pieces, so they are one question.
+                if let Some(front) = (0..self.twos.len()).find(|front| right[*front] && together(*front) && self.is_front_of(*front, j)) {
+                    right[front] = false;
+                }
             }
         }
         let at =
