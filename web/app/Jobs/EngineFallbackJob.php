@@ -22,12 +22,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Since v1.3: a final transcript that failed for a provider reason is handed to the next engine of the routing table
- * that can do its language and has a key (LanguageRouter::candidates), never to one it already tried. Every attempt
+ * that can do its language and has a key (EngineWait::listed), never to one it already tried. Every attempt
  * is kept in `meta.route.tried` (engine, error code, reason, time) and `meta.route.fallback` turns true. When no engine
  * is left the transcript stays failed and its reason names the engines tried, so the apps can say why and offer Retry.
  *
  * Since v1.5 an Urdu or Auto recording gets here only when its engine refused it or stayed unavailable for the whole
  * wait (App\Services\EngineWait), and the next engine is marked a backup (`meta.route.backup`, `backup_reason`).
+ *
+ * A recording that left an engine only because it has no room for long (`meta.route.room`) goes back to that one when no
+ * other writes it, and waits there. After that wait, an engine that had hung before it is asked once more.
  */
 final class EngineFallbackJob implements ShouldQueue
 {
@@ -70,24 +73,31 @@ final class EngineFallbackJob implements ShouldQueue
             'code' => $code->value,
             'error' => mb_substr((string) $transcript->error, 0, self::MAX_REASON_CHARS),
             'transient' => $transient,
+            'hung' => ($route['hung'] ?? false) === true ? true : null,
             'at' => now()->toAtomString(),
         ], fn ($value): bool => $value !== null);
         $route = EngineWait::cleared($route, keepSince: true);
         $done = array_values(array_unique(array_column($tried, 'engine')));
 
-        $next = null;
-        foreach ($router->candidates($router->languageFor($session, $transcript->language), $session) as $engine) {
+        $wait = app(EngineWait::class);
+        $noRoom = isset($route['room']);
+        $next = $noRoom ? $wait->next($transcript, [...$route, 'tried' => $tried]) : null;
+        foreach ($noRoom ? [] : EngineWait::listed($router, $transcript, $session) as $engine) {
             if (! in_array($engine->value, $done, true)) {
                 $next = $engine;
                 break;
             }
         }
 
+        if ($next === null && $wait->goBack($transcript, [...$route, 'tried' => $tried])) {
+            return;
+        }
+        $next ??= EngineWait::onceMore($router, $transcript, $session, $tried, $route['room'] ?? null);
         if ($next === null) {
             $names = implode(', ', array_map(fn (string $e): string => SttProviderKey::tryFrom($e)?->getLabel() ?? $e, $done));
             $error = (string) $transcript->error;
             if (! str_contains($error, '(Tried:')) {
-                $error .= ' (Tried: '.$names.'. No other engine with a key can do this language: add one on API Credentials.)';
+                $error .= ' (Tried: '.$names.'. No other engine on the list of this language has a key: see Engine per language in Settings, and API Credentials.)';
             }
             $transcript->update(['meta' => [...$meta, 'route' => [...$route, 'tried' => $tried]], 'error' => mb_substr($error, 0, 2000)]);
             // The activity feed held "Transcription failed" back while another engine could still try (ActivityFeed).
@@ -120,7 +130,9 @@ final class EngineFallbackJob implements ShouldQueue
             ]);
             $session->update(['status' => SessionStatus::Processing, 'final_provider' => $next->value]);
         });
-        app(PartCache::class)->forget($transcript->id); // what the last engine answered so far is not used again
+        if (! $noRoom) {
+            app(PartCache::class)->forget($transcript->id); // what the last engine answered so far is not used again
+        }
         TranscribeFinalJob::dispatch($transcript->id);
     }
 }

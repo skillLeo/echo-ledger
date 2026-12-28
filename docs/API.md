@@ -3113,7 +3113,9 @@ v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, 
   recording hands it on at once (`"rejected"`). Apps show "Backup engine — Re-transcribe?";
   `POST /api/sessions/{id}/retranscribe` with the same language tries the preferred engine again. A finished
   transcript has `retry_at` `null`. English, Arabic and the other languages still go to the next engine at once
-  (`backup_engine` stays `false`). The four fields are also on the transcripts of `GET /api/sessions/{id}` and on
+  (`backup_engine` stays `false`). An engine that names a time when it has room again is waited for only up to 15 minutes,
+  or for Urdu and mixed speech up to those hours; when it names a later one, the next engine of the routing table that is
+  free writes the recording at once, and only when none is does it wait for that time. The four fields are also on the transcripts of `GET /api/sessions/{id}` and on
   every response that returns a transcript (`PATCH /api/transcripts/{id}`, replace, restore, suggestions,
   `POST /api/sessions/{id}/transcripts`). Older servers send none of them: read a missing field as `false` / `null`.
 

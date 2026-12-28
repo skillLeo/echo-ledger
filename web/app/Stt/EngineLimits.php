@@ -74,6 +74,15 @@ final class EngineLimits
         return preg_match('/\bcURL error 28\b/', $e->getMessage()) === 1;
     }
 
+    /**
+     * Whether the time limit [$e] ran out before there was a connection (no address, no line, no TLS), so the engine never got
+     * the sound: curl says error 28 for that too. Any other wording counts as an engine that hung.
+     */
+    public static function neverConnected(ConnectionException $e): bool
+    {
+        return self::ranOut($e) && preg_match('/Resolving time|Failed to connect|Connection time|SSL connection time/i', $e->getMessage()) === 1;
+    }
+
     private static function minutes(string $limit, int $audioMs): int
     {
         $most = (int) self::number($limit.'.most_minutes');
