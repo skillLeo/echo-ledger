@@ -1,1 +1,4 @@
-ci/madad-39
+ci/madad-85
+only: none
+calls: witness
+minutes: 180
