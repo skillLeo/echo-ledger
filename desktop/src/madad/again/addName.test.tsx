@@ -40,9 +40,9 @@ function show(line = lineOf(), { state = {}, lang = "en", to = "p_1" }: { state?
   });
   send("call.state", { ...callState, state: "live", checks: "on", ...state });
   send("line.settled", { line, changed: false });
-  const again: Again = { ask, right: vi.fn(), now: () => now, add: { to, name } };
-  render(<LineStoreProvider value={store}><AgainProvider value={again}><div className="mdb"><div className="mdb-box"><Drawn id={line.id} lang={lang} /></div></div></AgainProvider></LineStoreProvider>);
-  return { send };
+  const page = (add: Again["add"]) => <LineStoreProvider value={store}><AgainProvider value={{ ask, right: vi.fn(), now: () => now, add }}><div className="mdb"><div className="mdb-box"><Drawn id={line.id} lang={lang} /></div></div></AgainProvider></LineStoreProvider>;
+  const { rerender } = render(page({ to, name }));
+  return { send, picks: (add: NonNullable<Again["add"]>) => rerender(page(add)) };
 }
 /** jsdom draws nothing: every letter is 10 px wide, the small row stands at 0 and the big one at 100. */
 function letters(this: Range) {
@@ -157,6 +157,17 @@ describe("Add this name", () => {
     // And it can be pressed again.
     await add();
     expect(says()).toBe(word("names.known", "en", { name: "Zentrix" }));
+  });
+
+  it("goes to nobody else when another person is picked while it is written", async () => {
+    const { picks } = show();
+    press("small", 15);
+    fireEvent.click(offer("Centrics")!);
+    const others = vi.fn<(name: string) => Promise<string>>().mockResolvedValue("Centrics");
+    picks({ to: "p_2", name: others });
+    await add();
+    // The app refuses it then: the call is not with the first person any more (names.rs).
+    expect([others.mock.calls, name.mock.calls]).toEqual([[], [["Centrics"]]]);
   });
 
   it("sends a name once, however often it is pressed, and nothing without a letter in the field", async () => {

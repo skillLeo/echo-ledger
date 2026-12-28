@@ -48,7 +48,9 @@ interface AddNameProps {
   onClose: (added: boolean) => void;
 }
 
-export function AddName({ lang, said, adds, listens, localDigits, from, onClose }: AddNameProps) {
+export function AddName({ lang, said, adds: now, listens, localDigits, from, onClose }: AddNameProps) {
+  // Whoever is picked while it is written: the name was meant for the person it began with.
+  const [adds] = useState(now);
   const [text, setText] = useState(said);
   const [is, setIs] = useState<"open" | "going" | { known: string } | { why: WordKey }>(adds.to === null ? { why: "names.person" } : "open");
   const field = useRef<HTMLInputElement>(null);

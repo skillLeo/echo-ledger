@@ -185,6 +185,18 @@ class AddNameTest {
     }
 
     @Test
+    fun `it goes to nobody else when another person is picked while it is written`() {
+        show(line(1))
+        finger("Orbitalis", SAID)
+        press(offer("Orbitalis"))
+        to = "p_2"
+        compose.waitForIdle()
+        press(words("names.add"))
+        // The call refuses it then, because it is not with the first person any more (CallNamesTest).
+        assertEquals(listOf("p_1" to "Orbitalis"), added)
+    }
+
+    @Test
     fun `a known name, a line that moves and a call that is over offer nothing`() {
         show(line(1, known))
         finger("Zentrix", SAID)
@@ -253,7 +265,8 @@ class AddNameTest {
 
     private fun keep(what: String) {
         if (System.getProperty("roborazzi.test.record") != "true") return
-        captureScreenRoboImage(File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/names/${what}_$language.png"))
+        val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/names")
+        captureScreenRoboImage(File(out, "${what}_$language.png"))
     }
 
     private companion object {
