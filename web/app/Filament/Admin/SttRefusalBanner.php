@@ -22,8 +22,8 @@ use Illuminate\Support\HtmlString;
  * ADM-01: the red banner on the admin dashboard and on Settings while AssemblyAI refused a live session for no credit
  * or a bad key in the last 24 hours (App\Stt\SttRefusals::alert): how many, since when, the last one, how many accounts
  * reported it (and, for a super admin, which), and the buttons to fix it and to hide it until the next refusal. For the
- * staff who manage settings only; it is added only while there is something to say. Its words and button names are the
- * email's too (SttRefusalMail).
+ * staff who manage settings only; it is added only while there is something to say. The Activity uses its words
+ * while no mail can be sent (stt:refusal-alert).
  */
 final class SttRefusalBanner
 {

@@ -8,6 +8,7 @@ use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
+use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\Usage\SttGrants;
@@ -108,7 +109,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if ($request->maxSessionSeconds !== null) {
                 $body['max_session_duration_seconds'] = max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $request->maxSessionSeconds));
             }
-            $answer = $this->http()->timeout(10)->post('/v1/auth/temporary-api-key', $body)->throw()->json();
+            $answer = $this->http()->timeout(10)->post('/v1/auth/temporary-api-key', $body);
+            ErrorAlerts::liveAnswer(SttProviderKey::Soniox->value, $answer);
+            $answer = $answer->throw()->json();
             $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
             if (! is_string($key) || $key === '') {
                 throw new NoTemporaryKey('Soniox returned no temporary key.');

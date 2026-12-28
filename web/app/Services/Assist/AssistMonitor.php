@@ -13,7 +13,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Live Assist right now, for the super admin (plan B4): whether the relay is up (the 5-minute checks, assist:relay-check,
+ * Live Assist right now, for the super admin (plan B4): whether the relay is up (the scheduled checks, assist:relay-check,
  * and when the relay last called the server), its uptime and outages over 7 days, the sessions running, and the last
  * hour's speed and errors. Numbers, times and states only: never a word anyone said, no token, no key.
  */
@@ -24,6 +24,9 @@ class AssistMonitor
 
     /** The stamp moves at most once a minute: one write per minute however many suggestions the relay reports. */
     public const CONTACT_EVERY_SECONDS = 60;
+
+    /** One of the scheduled checks, which run every minute, is kept this often. */
+    public const KEPT_EVERY_SECONDS = 300;
 
     /** A check missing for this long means the checks have stopped (the scheduler is not running). */
     public const CHECKS_STALE_MINUTES = 15;
@@ -47,7 +50,8 @@ class AssistMonitor
 
     /**
      * Asks the relay once now (RelayHealth::probe: public addresses only, pinned, no redirects, 3 s, no retry) and keeps
-     * the result: the scheduled check every 5 minutes and "Check the relay now" both come here. Null with no relay set.
+     * the result: the scheduled check and "Check the relay now" both come here. The scheduled one asks every minute and
+     * keeps an answer every 5 minutes, and one that differs from the last kept. Null with no relay set.
      *
      * @return array{ok: bool, host: string, version: ?string, ms: int, error: ?string, at: int}|null
      */
@@ -57,6 +61,13 @@ class AssistMonitor
             return null;
         }
         $result = $this->health->check();
+        if ($source === AssistRelayCheck::SCHEDULED) {
+            $last = AssistRelayCheck::query()->where('host', $result['host'])->where('source', $source)->latest('checked_at')->first(['checked_at', 'ok']);
+            // Half a minute early is in time: cron never starts to the second.
+            if ($last !== null && $last->ok === $result['ok'] && $last->checked_at->getTimestamp() > $result['at'] - self::KEPT_EVERY_SECONDS + 30) {
+                return $result;
+            }
+        }
         AssistRelayCheck::query()->create([
             'host' => $result['host'],
             'checked_at' => Carbon::createFromTimestamp($result['at']),

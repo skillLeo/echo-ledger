@@ -14687,9 +14687,10 @@
     },
     "jobs by the clock": {
         "assist:prune-preps": "30 3 * * *",
-        "assist:relay-check": "*/5 * * * *",
+        "assist:relay-check": "* * * * *",
         "assist:sweep": "*/5 * * * *",
         "calls:alarm": "25 * * * *",
+        "echoledger:alarms": "* * * * *",
         "echoledger:backup": "0 2 * * *",
         "echoledger:end-plans": "0 * * * *",
         "echoledger:end-trials": "10 * * * *",

@@ -62,9 +62,8 @@ const VENDOR_NAMES_ALLOWED = [
     'app/Services/SettingsSearch.php' => 'the admin Settings\' search',
     'resources/views/filament/pages/accuracy-lab.blade.php' => 'the admin Accuracy Lab',
     'resources/views/filament/pages/server-usage.blade.php' => 'the admin Server usage',
-    // The super admins' alert when the live engine refuses for no credit or a key it does not accept (ADM-01).
-    'app/Mail/SttRefusalMail.php' => 'the operator tops up or replaces that engine\'s key',
-    'resources/views/mail/stt-refusal.blade.php' => 'the operator tops up or replaces that engine\'s key',
+    // The owner's mail when a company has no credit from us, does not take our key or has no room (ADM-01).
+    'app/Services/Health/AlarmKind.php' => 'the owner tops up or replaces that company\'s key',
     // Shown only with a link to API Credentials, which only the operator opens.
     'resources/views/filament/clients/tab-overview.blade.php' => 'the operator\'s "Add your Anthropic key"',
     'resources/views/filament/clients/tab-ask.blade.php' => 'the operator\'s "Add your Anthropic key"',

@@ -4,189 +4,171 @@ declare(strict_types=1);
 
 namespace App\Services\Health;
 
-use App\Support\Brand;
-use Illuminate\Contracts\Cache\Repository;
+use Closure;
+use Illuminate\Http\Client\Response;
 use Illuminate\Routing\Route;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Throwable;
+use WeakMap;
 
 /**
- * Server errors told somewhere off this server (QA-H10): an error the app reports, a queued job that failed for good, or
- * a problem a scheduled task found (a backup that did not finish) goes to a webhook (ntfy, Discord, Slack or any URL
- * that takes JSON) and/or an email address, both set in .env (ERROR_ALERT_WEBHOOK_URL, ERROR_ALERT_EMAIL). Neither
- * set: nothing is sent. The same error is sent once per ERROR_ALERT_REPEAT_MINUTES, and at most ERROR_ALERT_PER_HOUR
- * alerts go in an hour; the next one says how many were held back. An alert names the kind of error, a short message
- * with addresses and long numbers taken out, the file and line, and the route: never a request body, a person's data,
- * a token or a stack trace. The counts live in the file cache, so they still work when the database is down.
+ * The door through which the server's problems are told off this server (QA-H10): an error the app reports, a queued job that
+ * failed for good, or a problem somebody found (a backup that did not finish, a company that refuses us). Alarms keeps them:
+ * one mail when a problem starts and one when it is over, in three plain lines (AlarmKind), to ERROR_ALERT_EMAIL, and for the
+ * server's own problems to the super admins too. A webhook (ERROR_ALERT_WEBHOOK_URL: ntfy, Discord, Slack or any URL that takes
+ * JSON) gets the technical words: the kind of error, a short message with addresses and long numbers taken out, the file and
+ * line, and the route: never a request body, a person's data, a token or a stack trace.
+ *
+ * Nothing here ever throws: an alarm never breaks what is already failing.
  */
 final class ErrorAlerts
 {
-    private const SEEN = 'error-alerts:seen:';
-
-    private const HOUR = 'error-alerts:hour:';
-
-    private const HELD = 'error-alerts:held';
-
     private const MESSAGE_CHARS = 240;
 
-    /** Set while an alert is being sent: an error in sending it is never sent again (no loop). */
+    /** Set while an alarm is being sent: an error in sending it is never sent again (no loop). */
     private static bool $sending = false;
 
-    public static function enabled(): bool
-    {
-        return self::webhook() !== null || self::email() !== null;
-    }
+    /** @var WeakMap<Throwable, true>|null the errors of queued jobs: failedJob() tells of a job, once it failed for good */
+    private static ?WeakMap $ofJobs = null;
 
     /** From the exception handler: an error the app reported. */
     public static function exception(Throwable $e): void
     {
-        if (! self::enabled() || self::$sending) {
+        if (isset(self::$ofJobs[$e])) {
             return;
         }
-        $where = self::where($e);
-        $route = self::route();
-        self::safely(fn () => app(self::class)->send(
-            'error:'.$e::class.':'.$where,
-            class_basename($e).' on '.self::host(),
-            array_filter([class_basename($e).': '.self::clean($e->getMessage()), 'At '.$where, $route]),
-        ));
+        self::safely(static function (Alarms $alarms) use ($e): void {
+            $where = self::where($e);
+            [$key, $kind, $with] = AlarmKind::ofError($e) ?? ['error:'.$e::class.':'.$where, AlarmKind::Unknown, []];
+            $alarms->raise($key, $kind, $with, class_basename($e).' on '.self::host(),
+                array_filter([class_basename($e).': '.self::clean($e->getMessage()), 'At '.$where, self::route()]));
+        });
+    }
+
+    /** From the queue: a job's try did not work. The error is the job's: whether it is told of is said when the job gives up. */
+    public static function jobError(Throwable $e): void
+    {
+        self::$ofJobs ??= new WeakMap;
+        self::$ofJobs[$e] = true;
     }
 
     /** From the queue: a job that failed for good (its last try). */
     public static function failedJob(string $job, Throwable $e): void
     {
-        if (! self::enabled() || self::$sending) {
-            return;
-        }
-        $name = class_basename(str_replace('\\', '/', $job));
-        self::safely(fn () => app(self::class)->send(
-            'job:'.$job.':'.$e::class,
-            'A queued job failed on '.self::host(),
-            ['Job: '.$name, class_basename($e).': '.self::clean($e->getMessage()), 'At '.self::where($e)],
-        ));
+        self::jobError($e);
+        self::safely(static function (Alarms $alarms) use ($job, $e): void {
+            $name = class_basename(str_replace('\\', '/', $job));
+            [$key, $kind, $with] = AlarmKind::ofError($e) ?? ['job:'.$job.':'.$e::class, AlarmKind::ofJob($job), []];
+            $alarms->raise($key, $kind, $with, 'A queued job failed on '.self::host(),
+                ['Job: '.$name, class_basename($e).': '.self::clean($e->getMessage()), 'At '.self::where($e)]);
+        });
     }
 
     /**
-     * A problem a scheduled task found ([$key] tells problems apart for the repeat limit), in plain words.
+     * A problem somebody found: [$key] is the same as long as it is the same problem, [$kind] and [$with] make the three lines
+     * of the mail, [$title] and [$lines] are the technical words. [$now] false: a person waits here, or a row is locked, so the
+     * mail goes with the next run of `echoledger:alarms`. Returns whether somebody has been told.
      *
      * @param  list<string>  $lines
+     * @param  array<string, scalar>  $with
      */
-    public static function problem(string $key, string $title, array $lines = []): void
+    public static function problem(string $key, string $title, array $lines = [], AlarmKind $kind = AlarmKind::Unknown, array $with = [], bool $now = true): bool
     {
-        if (! self::enabled() || self::$sending) {
-            return;
-        }
-        self::safely(fn () => app(self::class)->send('problem:'.$key, $title.' on '.self::host(), $lines));
+        return self::safely(static fn (Alarms $alarms): bool => $alarms->raise($key, $kind, $with, $title.' on '.self::host(), $lines, $now)) ?? false;
+    }
+
+    /** The problem [$key] is gone: one mail says so, if one said that it was there. */
+    public static function over(string $key, bool $now = true, ?int $seenBy = null): void
+    {
+        self::safely(static fn (Alarms $alarms) => $alarms->over($key, $now, $seenBy));
+    }
+
+    /** Whether the problem [$key] is there and not over. */
+    public static function isOpen(string $key): bool
+    {
+        return self::safely(static fn (Alarms $alarms): bool => isset($alarms->open()[$key])) ?? false;
     }
 
     /**
-     * Sends one alert unless the same one went within the repeat time or the hour's count is used up.
-     *
-     * @param  list<string>  $lines
+     * Our account at [$company] (an engine's key, or `anthropic`) is refused or full, as [$kind] says. One account is one
+     * problem, wherever it is met. Never sent from here: a person or a recording may be waiting. [$live]: it was met when we
+     * asked for the key of a live stream.
      */
-    public function send(string $fingerprint, string $title, array $lines): bool
+    public static function company(string $company, AlarmKind $kind, string $why = '', bool $live = false): void
     {
-        $cache = self::cache();
-        $repeat = max(1, (int) config('echoledger.alerts.repeat_minutes', 60));
-        if (! $cache->add(self::SEEN.sha1($fingerprint), true, now()->addMinutes($repeat))) {
-            return false;
-        }
-        $hour = self::HOUR.now()->format('YmdH');
-        $cache->add($hour, 0, now()->addHours(2));
-        if ((int) $cache->increment($hour) > max(1, (int) config('echoledger.alerts.per_hour', 10))) {
-            $cache->increment(self::HELD);
+        self::problem(Alarms::companyKey($company, $kind), AlarmKind::company($company)['company'].': '.str_replace('_', ' ', $kind->value),
+            $why === '' ? [] : [self::clean($why)], $kind, [...AlarmKind::company($company), 'live' => $live], now: false);
+    }
 
-            return false;
-        }
-        $held = $cache->pull(self::HELD);
-        $held = is_numeric($held) ? (int) $held : 0;
-        if ($held > 0) {
-            $lines[] = $held === 1 ? '1 more alert was held back in the last hour (see the log).' : "{$held} more alerts were held back in the last hour (see the log).";
-        }
-        $lines[] = 'Time: '.now()->utc()->format('Y-m-d H:i:s').' UTC';
+    /** [$company] did what we asked it for at [$askedAt], and took our key and our credit for it. */
+    public static function companyWorks(string $company, int $askedAt): void
+    {
+        self::safely(static function (Alarms $alarms) use ($company, $askedAt): void {
+            foreach ([AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
+                $alarms->over(Alarms::companyKey($company, $kind), now: false, seenBy: $askedAt - Alarms::SEEN_EVERY_SECONDS);
+            }
+        });
+    }
 
+    /**
+     * What [$company] answered when we asked it for the key of a live stream. A no to our account is a problem. A yes says that
+     * it knows our key; that there is credit too only when it was this question that had been refused for it: a company may
+     * give keys to an empty account.
+     */
+    public static function liveAnswer(string $company, Response $answer): void
+    {
+        if (! $answer->successful()) {
+            if (($kind = AlarmKind::ofStatus($answer->status())) !== null) {
+                self::company($company, $kind, 'It answered HTTP '.$answer->status().' when asked for the key of a live stream.', live: true);
+            }
+
+            return;
+        }
+        self::safely(static function (Alarms $alarms) use ($company): void {
+            $by = now()->getTimestamp() - Alarms::SEEN_EVERY_SECONDS;
+            $alarms->over(Alarms::companyKey($company, AlarmKind::BadKey), now: false, seenBy: $by);
+            $credit = Alarms::companyKey($company, AlarmKind::NoCredit);
+            if (($alarms->open()[$credit]['with']['live'] ?? false) === true) {
+                $alarms->over($credit, now: false, seenBy: $by);
+            }
+        });
+    }
+
+    /**
+     * Runs [$send] with the alarms' own errors kept out of the alarms.
+     *
+     * @param  Closure(): bool  $send
+     */
+    public static function whileSending(Closure $send): bool
+    {
         self::$sending = true;
         try {
-            $url = self::webhook();
-            $to = self::email();
-            // Both are tried, whatever the first did.
-            $posted = $url !== null && $this->postWebhook($url, $title, $lines);
-            $mailed = $to !== null && $this->mail($to, $title, $lines);
-
-            return $posted || $mailed;
+            return $send();
         } finally {
             self::$sending = false;
         }
     }
 
-    /** @param  list<string>  $lines */
-    private function postWebhook(string $url, string $title, array $lines): bool
+    /**
+     * @template T
+     *
+     * @param  Closure(Alarms): T  $do
+     * @return T|null
+     */
+    public static function safely(Closure $do): mixed
     {
-        $text = $title."\n".implode("\n", $lines);
-        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        $request = Http::timeout(5)->connectTimeout(3);
+        if (self::$sending) {
+            return null;
+        }
         try {
-            $response = match (true) {
-                // ntfy (the free phone app): the message as plain text, the title as a header.
-                str_contains($host, 'ntfy') => $request->withHeaders(['Title' => $title, 'Priority' => 'high', 'Tags' => 'warning'])
-                    ->withBody(implode("\n", $lines), 'text/plain')->post($url),
-                str_ends_with($host, 'discord.com') || str_ends_with($host, 'discordapp.com') => $request->post($url, ['content' => Str::limit($text, 1900)]),
-                str_ends_with($host, 'slack.com') => $request->post($url, ['text' => $text]),
-                default => $request->post($url, ['title' => $title, 'text' => $text, 'lines' => $lines, 'app' => Brand::name(), 'host' => self::host(),
-                    'environment' => (string) config('app.env')]),
-            };
-
-            return $response->successful();
+            return $do(app(Alarms::class));
         } catch (Throwable) {
-            return false;
+            // An alarm never breaks the request or the job that is already failing; the log has the error.
+            return null;
         }
     }
 
-    /** @param  list<string>  $lines */
-    private function mail(string $to, string $title, array $lines): bool
-    {
-        try {
-            // Sent now, not queued: the queue may be what is failing.
-            Mail::raw(implode("\n", $lines)."\n\nThe server's log has the details.", fn ($message) => $message->to($to)->subject('['.Brand::name().'] '.$title));
-
-            return true;
-        } catch (Throwable) {
-            return false;
-        }
-    }
-
-    private static function safely(callable $send): void
-    {
-        try {
-            $send();
-        } catch (Throwable) {
-            // An alert never breaks the request or the job that is already failing; the log has the error.
-        }
-    }
-
-    private static function webhook(): ?string
-    {
-        $url = trim((string) config('echoledger.alerts.webhook_url'));
-
-        return str_starts_with($url, 'https://') || str_starts_with($url, 'http://') ? $url : null;
-    }
-
-    private static function email(): ?string
-    {
-        $to = trim((string) config('echoledger.alerts.email'));
-
-        return filter_var($to, FILTER_VALIDATE_EMAIL) !== false ? $to : null;
-    }
-
-    private static function cache(): Repository
-    {
-        return Cache::store((string) config('echoledger.alerts.cache_store', 'file'));
-    }
-
-    private static function host(): string
+    public static function host(): string
     {
         return (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'the server');
     }

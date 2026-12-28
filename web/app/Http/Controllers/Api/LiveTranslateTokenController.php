@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\CredentialVault;
+use App\Services\Health\ErrorAlerts;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
@@ -136,9 +137,9 @@ final class LiveTranslateTokenController extends Controller
                 // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than
                 // one: the phone starts a new stream on it after a rest).
                 ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds'],
-                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))])
-                ->throw()
-                ->json();
+                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))]);
+            ErrorAlerts::liveAnswer(SttProviderKey::Soniox->value, $answer);
+            $answer = $answer->throw()->json();
         } catch (RequestException $e) {
             throw new ApiError(502, 'provider_error', match ($e->response->status()) {
                 401, 403 => 'The Live Translate service did not accept the key in API Credentials. Check it there, then try again.',

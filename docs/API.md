@@ -1566,8 +1566,7 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   device recording. So that a report that was not true can be traced, the server keeps, for two days and in its cache
   only, which accounts reported `no_credit` or `bad_key`: the banner says "Reported by N accounts" and, for super admins,
   lists them (the first 10, then "and N more"), each a link to its page, where the account can be suspended. The email
-  says how many, not who, and goes out at most once a calendar day however many reports come, also after a deploy empties
-  the cache (the server keeps when it last went out).
+  says neither how many nor who, and goes out once however many reports come, also after a deploy empties the cache.
 - The server keeps counts per day, kind and source only (90 days), never the device, the workspace or the provider's
   text. It also counts its own refused AssemblyAI token requests (`stt/token`) for no credit or a bad key; those still
   answer `502 provider_error`.
@@ -1577,9 +1576,9 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   only the key is refused) and "I've added credit" or "I've fixed the key" (both: "I've added credit and fixed the
   key"), which hides it until the next refusal and is written to the activity log. For a bad key it says whether the
   server's own request to AssemblyAI was refused too or only the apps reported it; for no credit, that the server cannot
-  see it itself, unless its own request was refused too. The super admins are emailed at most once a calendar day in the
-  console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
-  names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
+  see it itself, unless its own request was refused too. The super admins get one mail in three plain lines (`stt:refusal-alert`,
+  every 15 minutes) and one more when it is over: somebody pressed the button, a text came from AssemblyAI again, or
+  nobody was refused for a day. A send that fails is tried again every ten minutes, and meanwhile each super admin gets a `server_problem` Activity
   item (see "Activity centre"). `too_many` and `other` are counted only.
 
 ### Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)

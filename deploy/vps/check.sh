@@ -71,7 +71,7 @@ n=$(journalctl -u assist-relay --since "-24h" -o cat 2>/dev/null | grep -Ec "$le
 check "journal capped" "grep -q SystemMaxUse /etc/systemd/journald.conf.d/relay.conf"
 
 # Ops
-for t in echoledger-relay-watchdog echoledger-resources echoledger-backup; do
+for t in echoledger-relay-watchdog echoledger-website-watch echoledger-resources echoledger-backup; do
   check "$t timer on" "systemctl is-active --quiet $t.timer"
   result=$(systemctl show -p Result --value "$t.service" 2>/dev/null)
   [ "$result" = success ] || [ -z "$result" ] && pass "$t last run ok" || fail "$t last run: $result"
@@ -86,6 +86,16 @@ else
 fi
 [ "$(stat -c '%U:%G %a' /etc/echoledger-ops/alert.env 2>/dev/null)" = "root:root 600" ] && pass "alert.env is root's only" || fail "alert.env is not root:root 0600"
 if grep -Eq '^ALERT_URL=.+' /etc/echoledger-ops/alert.env 2>/dev/null; then pass "alerts go out (ALERT_URL set)"; else warn "alerts only in the journal: set ALERT_URL (README, Alerts)"; fi
+if grep -Eqs '^WEBSITE_URL=.+' /etc/echoledger-ops/ops.env || grep -Eqs '^RELAY_SERVER_URL=.+' /etc/assist-relay/relay.env; then
+  pass "the website is watched"
+else
+  warn "nobody watches the website: set WEBSITE_URL in ops.env (README, The watch on the website)"
+fi
+n=0
+for name in ALERT_MAIL_URL ALERT_MAIL_FROM ALERT_MAIL_TO; do
+  grep -Eqs "^$name=['\"]?[^'\"]" /etc/echoledger-ops/alert.env || n=$((n + 1))
+done
+[ "$n" -eq 0 ] && pass "the watch can send mails" || warn "the watch sends no mail: set ALERT_MAIL_… in alert.env (README, The watch on the website)"
 check "needrestart leaves the relay and nginx alone" "grep -q 'assist-relay' /etc/needrestart/conf.d/echoledger.conf"
 check "upgrades run at a quiet hour" "systemctl cat apt-daily-upgrade.timer | grep -q 'echoledger'"
 
