@@ -1,0 +1,6 @@
+com.echoledger.mobile.data.*
+com.echoledger.mobile.account.*
+com.echoledger.mobile.ui.v2.AccountScreensTest
+com.echoledger.mobile.ui.v2.Retention*
+com.echoledger.mobile.ui.v2.SettingsTwoLevelsFlowTest
+com.echoledger.mobile.assist.AssistProtocolTest
