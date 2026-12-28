@@ -30,15 +30,20 @@ final readonly class SendOnPhone
         $page = $this->send->page;
         $state = $page->state();
 
+        $where = match (true) {
+            $state->isAgreed() => 'over',
+            $state === State::TakenBack, $state === State::Closed => 'ended',
+            $this->send->isLate() => 'late',
+            $state->isOut() && array_any($people, static fn (array $one): bool => $one['link'] !== null) => 'waiting',
+            default => 'send',
+        };
+        $title = $where === 'waiting' ? 'title_wait' : 'title';
+
         return [
             'page' => $this->send->pageId,
-            'state' => match (true) {
-                $state->isAgreed() => 'over',
-                $state === State::TakenBack, $state === State::Closed => 'ended',
-                $this->send->isLate() => 'late',
-                $state->isOut() && array_any($people, static fn (array $one): bool => $one['link'] !== null) => 'waiting',
-                default => 'send',
-            },
+            'state' => $where,
+            'title' => count($people) === 1 ? $this->say($title, ['person' => $people[0]['first']]) : $this->say($title.'_all'),
+            'text' => $where === 'send' ? '' : $this->say($where === 'waiting' ? 'nothing_yet' : $where),
             'version' => $page->version(),
             'seen' => $page->fingerprint(),
             'language' => $to,

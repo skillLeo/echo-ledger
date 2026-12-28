@@ -368,3 +368,16 @@ it('gives what goes with a press as names, also when there is nothing', function
 
     expect(array_filter($question->presses, static fn (object $press): bool => ! $press->with instanceof stdClass))->toBe([]);
 });
+
+it('says who is waited for, and whether it was a call at all', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    expect(phoneNow($w)->json('call.is_call'))->toBeTrue();
+    $page = phoneGoesOn($w);
+    expect(phoneAsks($w, 'GET', "pages/{$page}/send")->json('title'))->toBe("Send it to \u{2068}James\u{2069}");
+    phoneAsks($w, 'POST', "pages/{$page}/send", ['how' => 'link', 'last4' => '1234', 'press' => 'p1'])->assertOk();
+    $now = phoneAsks($w, 'GET', "pages/{$page}/send");
+    expect($now->json('title'))->toBe("Waiting for \u{2068}James\u{2069}")->and($now->json('text'))->toBe('Nothing is agreed yet. Madad tells you when an answer is here.');
+
+    $w['session']->forceFill(['origin' => 'imported'])->save();
+    expect(phoneNow($w)->json('call.is_call'))->toBeFalse();
+});

@@ -7,6 +7,7 @@ namespace App\Services\Madad\OnPhone;
 use App\Enums\TranscriptStatus;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Library\LibraryFilters;
 use App\Services\Madad\Agreed\Draft\Points;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\WhatNow;
@@ -65,7 +66,9 @@ final class CallOnPhone
         $isMarked = $which === 'confirm' || $which === 'keep';
 
         return [
-            'call' => ['id' => $check->call->id, 'person' => $check->them(), 'project' => $check->file->name, 'project_id' => $check->file->id, 'started_at' => $check->call->started_at->toAtomString(), 'duration_ms' => $check->call->duration_ms],
+            'call' => ['id' => $check->call->id, 'person' => $check->them(), 'project' => $check->file->name, 'project_id' => $check->file->id, 'started_at' => $check->call->started_at->toAtomString(), 'duration_ms' => $check->call->duration_ms,
+                // A call that has just ended, not a file or a voice note that was brought in.
+                'is_call' => $check->call->origin === null && LibraryFilters::kind($check->call->source_app->value) === 'call'],
             'state' => $state === 'failed' && $isReady ? 'ready' : $state,
             'asks' => in_array($state, ['none', 'who', 'waiting', 'ready'], true) && in_array($which, ['confirm', 'agreement', 'look'], true),
             // Whether there is a price or a day in it, for a phone that asks only then.
