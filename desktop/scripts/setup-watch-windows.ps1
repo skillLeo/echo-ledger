@@ -13,13 +13,19 @@ Add-Type -Namespace El -Name Still -MemberDefinition '[DllImport("ntdll.dll")] p
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
 function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
-function Version { if (Test-Path $key) { (Get-ItemProperty $key).DisplayVersion } }
+function Version { (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion }
 
 # The uninstaller copies itself to a folder ~nsu… of the temp folder and works from there; the setup starts it where it is.
-# Asked by name first: the path of every process takes almost a second on Windows 11 on Arm.
+# Each process is asked for its path once, and those from before the setup never: asking all of them takes almost a second
+# on Windows 11 on Arm. One without a path starts or ends just now, and is asked again at the next look.
+$strangers = [System.Collections.Generic.HashSet[int]]::new()
 function Workers([string]$File) {
-  @(Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($File)), 'uninstall', 'Un_*', 'Au_*' -ErrorAction SilentlyContinue |
-    Where-Object { -not $_.Path -or $_.Path -eq $File -or $_.Path -like '*~nsu*' -or $_.Path -like '*\uninstall.exe' })
+  $all = [System.Diagnostics.Process]::GetProcesses()
+  $strangers.IntersectWith([int[]]$all.Id) # Windows gives a number away again.
+  @(foreach ($one in $all) {
+    if ($strangers.Contains($one.Id) -or -not $one.Path) { continue }
+    if ($one.Path -eq $File -or $one.Path -like '*~nsu*' -or $one.Path -like '*\uninstall.exe') { $one } else { $null = $strangers.Add($one.Id) }
+  })
 }
 
 # Restart Manager's library is in a setup from the moment it looks who holds the app.
@@ -39,6 +45,8 @@ function Run-It($Order) {
   # As over an older EchoLedger: the setup has something to do, and with a window it starts the uninstaller that is there.
   if (-not $removes) { Set-ItemProperty $key DisplayVersion '0.0.1' }
   if ($Order.still) { $code = [El.Still]::NtSuspendProcess($app.Handle); if ($code -ne 0) { throw "The app could not be made to stand still: $code." } }
+  $strangers.Clear()
+  $strangers.UnionWith([int[]][System.Diagnostics.Process]::GetProcesses().Id)
 
   $begun = Now
   function Did-It { if ($removes) { -not (Test-Path $Order.program) -and $null -eq (Version) } else { (Test-Path $Order.program) -and (Version) -ne '0.0.1' } }
@@ -50,10 +58,12 @@ function Run-It($Order) {
   $asked = $null; $notYet = $begun; $free = $null; $ended = $null; $empty = $null; $quiet = $null
   $questioned = $false; $failed = $false; $gone = $false
   $held = [System.Collections.Generic.List[string]]::new()
-  $lastHeld = $null; $read = ''; $pressed = 0; $looked = $begun; $workers = @($process)
+  $lastHeld = $null; $atWork = ''; $read = ''; $pressed = 0; $looked = $begun; $workers = @($process)
   while ((Now) - $begun -lt 180000) {
     $now = Now
     if ($now - $looked -ge 200) { $workers = Workers $Order.file; $looked = $now }
+    $names = @($workers | ForEach-Object { try { $_.ProcessName } catch { 'one that just ended' } }) -join ' and '
+    if ($names -ne $atWork) { Say "at work: $(if ($names) { $names } else { 'nobody' })"; $atWork = $names }
 
     # Until it asks, this looks as often as it can: what counts for the app is the last look before that.
     if ($null -eq $asked) {
