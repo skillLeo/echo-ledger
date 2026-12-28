@@ -1185,7 +1185,6 @@ fn a_first_start_its_engine_refuses_gives_its_sound_to_the_engine_that_takes_ove
     assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
 }
 
-const SONIOX: Option<&str> = Some("soniox");
 /// Its credit is used up: a refusal for good.
 const NO_CREDIT: &str = "soniox refused the stream (402): Organization balance exhausted.";
 

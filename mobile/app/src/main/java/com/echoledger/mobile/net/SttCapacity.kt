@@ -169,6 +169,9 @@ object SttCapacity {
         private var engine: String? = null
         private var otherEngine: Boolean? = null
 
+        /** Another engine stands behind that one, also when it is lost before it began or refuses for good. */
+        private var fallsBack = false
+
         /** The engine that refused last, until the server has heard it, and when an engine was left for another one. */
         private var refusedBy: String? = null
         private val changes = ArrayDeque<Long>()
@@ -183,6 +186,7 @@ object SttCapacity {
             if (provider == "assemblyai") startAt = clock()
             engine = provider
             this.otherEngine = otherEngine
+            this.fallsBack = fallsBack
             refusedBy = null
         }
 
@@ -225,17 +229,24 @@ object SttCapacity {
          * A stream of the set ended without being stopped ([end] how): when to start again, and what to say meanwhile. An
          * engine that is full is left at once when the server has another one, at most [CHANGES_PER_WINDOW] times in any
          * [CHANGE_WINDOW_MS]; after that the waits are as always. A server that changes engines is told in any case who
-         * refused: it knows then that this one is full.
+         * refused: it knows then that this one is full. One with another engine behind it is never refused for good: it is
+         * lost, and lost before all its streams began it gives way at once too.
          */
         @Synchronized
         fun ended(end: End): Next {
             val other = otherEngine
             otherEngine = null
-            val next = after(end)
-            val full = engine
-            if (end != End.Busy || other == null || full == null || next.waitMs == null) return next
-            refusedBy = full
-            if (!other) return next
+            val behind = fallsBack
+            fallsBack = false
+            val next = after(if (behind && end == End.Refused) End.Dropped else end)
+            if (next.waitMs == null) return next
+            val leaves = if (end == End.Busy) {
+                if (other != null) refusedBy = engine
+                other == true && engine != null
+            } else {
+                behind && begun.size != streams
+            }
+            if (!leaves) return next
             val now = clock()
             while (changes.firstOrNull()?.let { now - it >= CHANGE_WINDOW_MS } == true) changes.removeFirstOrNull()
             if (changes.size >= CHANGES_PER_WINDOW) return next

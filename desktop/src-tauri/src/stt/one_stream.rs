@@ -276,11 +276,15 @@ pub struct StreamPlan {
     changes: VecDeque<Instant>,
     /// The server has no engine with room, until a stream starts or ends another way.
     no_room: bool,
+    /// Another engine stands behind the one of the run that is on, whose token came at this moment.
+    falls_back: Option<Instant>,
+    /// The last run had one behind it and was lost before it began: its sound goes to that one. Until the next token.
+    start_lost: bool,
 }
 
 impl Default for StreamPlan {
     fn default() -> Self {
-        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None, reconnects: VecDeque::new(), reconnect_next: false, other_engine: None, refused_by: None, changes: VecDeque::new(), no_room: false }
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None, reconnects: VecDeque::new(), reconnect_next: false, other_engine: None, refused_by: None, changes: VecDeque::new(), no_room: false, falls_back: None, start_lost: false }
     }
 }
 
@@ -329,7 +333,7 @@ impl StreamPlan {
     pub fn due(&self) -> Option<Instant> {
         let phase = match self.phase {
             Phase::Lingering { until } | Phase::Waiting { until } => Some(until),
-            Phase::Opening { since } => Some(since + OPEN_TIMEOUT),
+            Phase::Opening { since } => Some(self.opens_by(since)),
             _ => None,
         };
         let hold = self.held_since.filter(|_| self.holds_a_session()).map(|since| since + LINGER);
@@ -462,10 +466,19 @@ impl StreamPlan {
     pub fn other_engine(&mut self, can_take_over: Option<bool>) {
         self.other_engine = can_take_over;
         self.refused_by = None;
+        self.start_lost = false;
     }
 
-    /// Another engine stands behind the run's own, whose token came at this moment.
-    pub fn falls_back(&mut self, _since: Option<Instant>) {}
+    /// Another engine stands behind the run's own, whose token came at this moment: it takes over also when this one is
+    /// lost before it began, or refuses for good. None: nobody stands behind it.
+    pub fn falls_back(&mut self, since: Option<Instant>) {
+        self.falls_back = since;
+    }
+
+    /// Until when a run that opens `since` then may take to begin.
+    fn opens_by(&self, since: Instant) -> Instant {
+        self.falls_back.map_or(since + OPEN_TIMEOUT, |told| told + FALLS_BACK_AFTER)
+    }
 
     /// The engine that refused the last run as busy, for the next token to name: the server gives another one.
     pub fn refused_by(&self) -> Option<&str> {
@@ -475,27 +488,41 @@ impl StreamPlan {
     /// [`StreamPlan::ended`] of a run on `engine`. Refused as busy while the server has another engine: that one is asked
     /// for at once, so the words of the wait are few. At most [`CHANGES_PER_WINDOW`] a minute; then the waits as always. A
     /// server that changes engines is told in any case who refused: it knows then that this one is full.
+    ///
+    /// A run with another engine behind it ([`StreamPlan::falls_back`]) is never refused for good: it is lost, and one lost
+    /// before it began gives way at once too.
     pub fn ended_on(&mut self, how: Ended, engine: Option<&str>, now: Instant) -> Vec<Step> {
         let other = std::mem::take(&mut self.other_engine);
+        let falls_back = std::mem::take(&mut self.falls_back).is_some();
+        let begins = matches!(self.phase, Phase::Opening { .. });
+        let how = if falls_back && how == Ended::Refused { Ended::Dropped } else { how };
         let mut steps = self.ended(how, now);
         while self.changes.front().is_some_and(|at| now.saturating_duration_since(*at) >= START_WINDOW) {
             self.changes.pop_front();
         }
-        if let (Ended::TooManySessions, Phase::Waiting { .. }, Some(other), Some(engine)) = (how, self.phase, other, engine)
-            && !steps.is_empty()
-        {
+        if steps.is_empty() || !matches!(self.phase, Phase::Waiting { .. }) {
+            return steps;
+        }
+        let mut leaves = false;
+        if let (Ended::TooManySessions, Some(other), Some(engine)) = (how, other, engine) {
             self.refused_by = Some(engine.to_string());
-            if other && self.changes.len() < CHANGES_PER_WINDOW {
-                self.changes.push_back(now);
-                steps.extend(self.open(now));
-            }
+            leaves = other;
+        }
+        if falls_back && begins && how == Ended::Dropped {
+            self.start_lost = true;
+            leaves = true;
+        }
+        if leaves && self.changes.len() < CHANGES_PER_WINDOW {
+            self.changes.push_back(now);
+            steps.extend(self.open(now));
         }
         steps
     }
 
-    /// The next run waits for an engine with room, which may take long: its sound is kept for longer too.
+    /// The next run waits for an engine with room, which may take long, or takes over from one that never began: its sound
+    /// is kept for longer too.
     pub fn waits_for_room(&self) -> bool {
-        self.no_room || self.refused_by.is_some()
+        self.no_room || self.refused_by.is_some() || self.start_lost
     }
 
     /// The server has no engine with room (`429 engines_full`): asked again after `wait`, for as long as it is wanted.
@@ -605,7 +632,7 @@ impl StreamPlan {
             return if was_running { vec![Step::Terminate] } else { Vec::new() };
         }
         match self.phase {
-            Phase::Opening { since } if now.saturating_duration_since(since) >= OPEN_TIMEOUT => self.ended(Ended::Dropped, now),
+            Phase::Opening { since } if now >= self.opens_by(since) => self.ended_on(Ended::Dropped, None, now),
             Phase::Lingering { until } if now >= until => {
                 self.phase = Phase::Idle;
                 self.forget();
@@ -711,6 +738,8 @@ impl StreamPlan {
         self.other_engine = None;
         self.refused_by = None;
         self.no_room = false;
+        self.falls_back = None;
+        self.start_lost = false;
     }
 
     /// Where the provider's limit on new sessions leaves a first start (CA-A9): waiting [`CAPACITY_WAITS`], the last
@@ -749,6 +778,8 @@ impl StreamPlan {
         self.last_open = Some(now);
         self.opened_total += 1;
         self.phase = Phase::Opening { since: now };
+        // Its own token says who stands behind it.
+        self.falls_back = None;
         vec![Step::Open]
     }
 }
