@@ -131,6 +131,9 @@ final class PageMaker
         if ($draft->busy_at?->isAfter(now()->subMinutes(self::LOST_MINUTES))) {
             return self::SOON;
         }
+        if (! $this->month->take($session->id, $owner, (int) $file->workspace_id)) {
+            return $this->fail($draft, 'month'); // Nothing stood on it, so it was given back, and others took the last one meanwhile.
+        }
         $wait = $this->untilRead($draft, $world, $transcript);
         if ($wait !== false) {
             return $wait;

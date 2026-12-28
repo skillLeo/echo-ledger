@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Admin\Pages\Plans;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Jobs\MakePageDraftJob;
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientPageDraft;
@@ -13,6 +14,7 @@ use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\OtherWords;
+use App\Services\Madad\Agreed\Draft\PageMaker;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Checking\CheckWords;
@@ -151,6 +153,38 @@ it('counts a page the owner wrote alone, and never refuses it at the end', funct
     $this->get($other['at'])->assertSee('You have used 1 of 1 pages this month.');
 });
 
+it('never gives a page back that went to Next, also when it is made again and fails', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 1);
+    monthWant($w);
+    draftRun();
+    $w['draft'] = draftRow($w);
+    checkPress($w, 'add', 'new', ['group' => 'price_dates', 'words' => ['en' => 'Hosting'], 'money' => '900', 'unit' => 'SAR'])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    $w['draft']->forceFill(['state' => 'failed', 'body' => null])->save();
+    monthWant($w);
+    app(PageMaker::class)->gaveUp($w['draft']->id);
+    expect(draftRow($w)->state)->toBe('failed')->and(monthUsed())->toBe(1);
+});
+
+it('makes a page that was given back only again while one is left', function () {
+    $file = readJobFile();
+    $w = monthCall($file);
+    monthOf($w, 1);
+    monthWant($w);
+    draftRun();
+    // Ready with nothing on it, and given back. Another call takes the last one, then the owner names the other voice of the first.
+    draftRow($w)->forceFill(['body' => ['lines' => [], 'left_out' => [], 'not_said' => [], 'now' => ['none', ''], 'changed' => []]])->save();
+    app(PagesAMonth::class)->giveBack($w['session']->id);
+    monthWant(monthCall($file));
+    draftRow($w)->forceFill(['state' => 'waiting', 'body' => null, 'wanted_at' => now()])->save();
+    $paid = draftPaid($w);
+    MakePageDraftJob::dispatch(draftRow($w)->id);
+    draftRun();
+    expect(draftRow($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'month'])->and(draftPaid($w))->toBe($paid)->and(monthUsed())->toBe(1);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('No page is left this month')->assertSee('Copy the notes');
+});
+
 it('gives nothing back when a call is deleted, and nothing of the call stays in the count', function () {
     $w = monthCall(readJobFile());
     monthOf($w, 1);
@@ -257,7 +291,7 @@ it('has its words in the three languages', function (string $language) {
 
 it('lets a page that is there be checked, sent and answered with none left, and the other person reads nothing of it', function () {
     $w = checkWorld([checkLine('l1')]);
-    app(PagesAMonth::class)->count($w['session']->id, $w['user'], (int) $w['client']->workspace_id);
+    app(PagesAMonth::class)->take($w['session']->id, $w['user'], (int) $w['client']->workspace_id);
     monthOf($w, 0);
     $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Summary to confirm');
     checkOpen($w)->assertOk();

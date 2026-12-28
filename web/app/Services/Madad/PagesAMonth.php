@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\DB;
  * whatever happens with it later: new versions, answers, reminders and another try are the same page. One on which nothing stands
  * is given back, one whose call is deleted is not.
  *
- * It is asked at one place only, before a page is made (PageDrafts::want). What is there already is checked, sent and answered with
+ * It is asked before a page is made (PageDrafts::want), and once more before anything is paid for it (PageMaker::step): one that was given
+ * back can be made again, because its owner named the other voice. What is there already is checked, sent and answered with
  * none left too, and the other person never reads of it.
  *
  * @phpstan-type Month array{limit: int|null, used: int, is_counted: bool, is_full: bool, next: Carbon}
@@ -62,16 +63,22 @@ final class PagesAMonth
         });
     }
 
-    /** A page that is there counts, also with none left: nobody is refused at the end. */
-    public function count(string $callId, User $owner, int $workspaceId): void
+    /** The page [$pageId] was made of the call. It counts, also with none left: nobody is refused at the end. */
+    public function made(string $callId, User $owner, int $workspaceId, string $pageId): void
     {
-        DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $workspaceId, 'user_id' => $owner->id, 'capture_session_id' => $callId, 'made_at' => now()]);
+        $this->count($callId, $owner, $workspaceId);
+        DB::table(self::TABLE)->where('capture_session_id', $callId)->update(['page_id' => $pageId]);
     }
 
-    /** Nothing stands on the page of this call. */
+    /** Nothing stands on the page of this call. One that went to "Next" stays counted, whatever happens with its lines later. */
     public function giveBack(string $callId): void
     {
-        DB::table(self::TABLE)->where('capture_session_id', $callId)->delete();
+        DB::table(self::TABLE)->where('capture_session_id', $callId)->whereNull('page_id')->delete();
+    }
+
+    private function count(string $callId, User $owner, int $workspaceId): void
+    {
+        DB::table(self::TABLE)->insertOrIgnore(['workspace_id' => $workspaceId, 'user_id' => $owner->id, 'capture_session_id' => $callId, 'made_at' => now()]);
     }
 
     private function used(int $workspaceId): int

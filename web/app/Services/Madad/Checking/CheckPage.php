@@ -778,7 +778,7 @@ final class CheckPage
             $made = $work['page'] ?? null;
             $isThere = $made !== null && $made['seen'] === $seen && $this->door()->page($made['id'])?->state() === State::Draft;
             $id = $isThere ? $made['id'] : $this->door()->addPage($page->body(), 'me', ['them'], Kind::Confirm, $this->call->id);
-            app(PagesAMonth::class)->count($this->call->id, $this->owner, (int) $this->file->workspace_id);
+            app(PagesAMonth::class)->made($this->call->id, $this->owner, (int) $this->file->workspace_id, $id);
 
             return $this->work = [...$work, 'page' => ['id' => $id, 'seen' => $seen]];
         });

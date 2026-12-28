@@ -11,7 +11,7 @@
     $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
     // How many pages of the month are used: said here, before the owner checks the page, and nowhere after it.
     $used = $month['limit'] === null ? '' : $say('month_used', ['n' => $month['used'], 'of' => $month['limit']]);
-    $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money'][$reason] ?? 'fail_wait';
+    $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money', 'month' => 'month_full'][$reason] ?? 'fail_wait';
 @endphp
 @extends('madad.check.frame', ['at' => 0, 'polls' => $state === 'waiting', 'sides' => $sheet !== null && $isReady])
 @section('page')

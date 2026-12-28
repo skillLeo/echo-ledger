@@ -25,6 +25,8 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             // One for each call, and no key to it on purpose: a call that is deleted gives no page back. Nothing of the call stands here.
             $table->ulid('capture_session_id')->unique();
+            // The page that was made of the call last; empty until "Next". From then on it is never given back. No key to it either.
+            $table->ulid('page_id')->nullable()->index();
             $table->timestamp('made_at');
             $table->index(['workspace_id', 'made_at']);
             $table->index('made_at');
