@@ -55,9 +55,10 @@ fn latin_digits(text: &str) -> String {
 /// What a button shows for fact `k`: a number in digits with its sign or its unit as it was said, everything else as heard.
 pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
     let piece = &pieces[k];
-    let heard = || text.written(piece.at);
+    let at = piece.core.as_ref().filter(|core| is_said_as_one(core, text.lang)).map_or(piece.at, |_| last_piece(text, piece.at));
+    let heard = || text.written(at);
     let Some(v) = piece.number() else { return heard() };
-    if piece.core.as_ref().is_some_and(Core::is_as_written) {
+    if at == piece.at && piece.core.as_ref().is_some_and(Core::is_as_written) {
         return heard(); // "9 to 7,000 rupees" is not 7,000
     }
     match piece.kind.as_str() {
@@ -66,7 +67,7 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
         _ => {
             // "4 to 5 thousand riyals": the unit is said once, at the other end
             let partner = piece.range.and_then(|(other, _)| pieces.get(other));
-            let unit = unit_words(text, piece.at).or_else(|| unit_words(text, partner?.at));
+            let unit = unit_words(text, at).or_else(|| unit_words(text, partner?.at));
             match unit {
                 Some((before, after)) if piece.kind == "amount" => format!("{before}{}{after}", money(v)),
                 Some((before, after)) => format!("{before}{}{after}", digits(v, false)),
@@ -74,6 +75,21 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             }
         }
     }
+}
+
+/// "8 و40,000 ريال" is how an engine writes 48,000 riyals: Arabic says the small number first. Whoever reads these words on a button reads 48,000,
+/// and the button would store 40,000. So it says its own number, "40,000 ريال", and nobody has to guess.
+pub(super) fn is_said_as_one(core: &Core, lang: &str) -> bool {
+    let (Some(whole), Some(last)) = (core.pieces.as_ref().map(|pieces| pieces.value), core.value.num()) else { return false };
+    language(lang) == "ar" && whole > last && whole - last < last
+}
+
+/// The words of the larger one of the two, "40,000 ريال": behind the "and" that begins a word.
+fn last_piece(text: &Text, at: Span) -> Span {
+    let words: Vec<char> = text.slice(at).chars().collect();
+    let and = (1..words.len()).find(|k| words[*k] == 'و' && !words[k - 1].is_alphabetic());
+    let from = and.map_or(0, |k| k + 1 + words[k + 1..].iter().take_while(|c| c.is_whitespace()).count());
+    (at.0 + from, at.1)
 }
 
 /// The words of a unit before and behind the number, with the space between them. `None`: no unit stands there by itself

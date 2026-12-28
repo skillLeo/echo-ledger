@@ -620,7 +620,7 @@ final class CallAgreementController extends Controller
             }
         }
         // The relay's rules decide what a yes is. What our own reader hears as a no, a "yes, but" or an "inshallah" is none.
-        if (in_array(isset($them['quote']) ? KeyFacts::answer((string) $them['quote'], self::reader($them)) : null, ['no', 'not yet'], true)) {
+        if (in_array(isset($them['quote']) ? KeyFacts::answer((string) $them['quote'], self::reader($them), isset($me['quote']) ? (string) $me['quote'] : null) : null, ['no', 'not yet'], true)) {
             throw self::refused("{$no}: their line is not a yes.");
         }
         foreach ([...$lines, $me] as $line) {

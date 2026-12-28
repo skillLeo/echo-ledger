@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use madad_core::key_facts::{self, End, Fact as Core};
 use madad_core::names::{NameList, Written};
+use madad_core::short_answers::{self, Short};
 use madad_core::text::slice;
 use serde_json::{Value, json};
 
@@ -36,6 +37,11 @@ pub(super) struct Piece {
     pub core: Option<Core>,
     /// Every place the shared reader has a fact at that this one stands for.
     pub covers: Vec<Span>,
+    /// An answer that nobody can know, "ok نہیں" or "why not" ([`short_answers`]). Its value is a "no", so it never counts as a yes, and the two
+    /// ears ask for it ([`ask_unclear`]).
+    pub unclear: Option<Short>,
+    /// Where the "no" of an unclear answer stands: beside a plain answer of ear 1 the screen shows only this, نعم أو لا.
+    pub no_at: Option<Span>,
 }
 
 impl Piece {
@@ -53,6 +59,8 @@ impl Piece {
             at,
             core: None,
             covers: Vec::new(),
+            unclear: None,
+            no_at: None,
         }
     }
 
@@ -216,34 +224,95 @@ fn whole_words(text: &Text, found: &mut [Piece]) {
 /// The answer the text gives, when it gives one: at most one for each line. A yes with a condition is "not yet".
 fn answer(text: &Text) -> Option<Piece> {
     let mut found: Vec<(&'static str, Span)> = Vec::new();
+    // "Not yet" and where it is said, when a condition stands behind these words of a yes.
+    let not_yet = |(from, to): (usize, usize)| {
+        let ((words, wider), at) = (condition(text, from, to)?, text.span_of((from, to))?);
+        let at = match (wider, text.span_of(words)) {
+            (true, Some(end)) => (at.0, end.1),
+            (false, Some(alone)) => alone,
+            _ => at,
+        };
+        Some(("not yet", at))
+    };
+    // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer.
+    let tail: String = text.words.len().checked_sub(1).map(|last| text.behind(last).iter().collect()).unwrap_or_default();
+    let short = short_answers::read(&text.words, &tail, text.lang).map(|said| (said.value, (said.words.start, said.words.end)));
+    if let Some((said, words)) = short
+        && let Some(at) = text.span_of(words)
+    {
+        let one = match said {
+            Short::No => Some(("no", at)),
+            Short::Yes => Some(not_yet(words).unwrap_or(("yes", at))),
+            // Only its "not" stays, a fact of its own.
+            Short::GoesOn => None,
+            // "Why not, but" is half a yes. "Okay, no, but thank you" may be none: it stays a question.
+            Short::Ask | Short::WhyNot => match not_yet(words).filter(|_| said == Short::WhyNot) {
+                Some(one) => Some(one),
+                None => {
+                    let is_in = |(k, answer, n): &(usize, Answer, usize)| answer.value == "no" && *k < words.1 && words.0 < k + n;
+                    let no_at = answers(text).into_iter().find(is_in).and_then(|(k, _, n)| text.span_of((k, k + n)));
+                    return Some(Piece { unclear: Some(said), no_at, ..Piece::new("yesno", Some(json!("no")), at) });
+                }
+            },
+        };
+        found.extend(one);
+    }
     for (k, answer, n) in answers(text) {
-        let mut value = answer.value;
-        let Some(mut at) = text.span_of((k, k + n)) else { continue };
-        if value == "yes"
-            && let Some((condition, wider)) = condition(text, k, k + n)
-        {
-            value = "not yet";
-            at = match (wider, text.span_of(condition)) {
-                (true, Some(end)) => (at.0, end.1),
-                (false, Some(alone)) => alone,
-                _ => at,
-            };
+        if short.is_some_and(|(_, (from, to))| k < to && from < k + n) {
+            continue;
         }
-        found.push((value, at));
+        let Some(at) = text.span_of((k, k + n)) else { continue };
+        found.push(if answer.value == "yes" { not_yet((k, k + n)).unwrap_or(("yes", at)) } else { (answer.value, at) });
     }
     let (value, at) = ["not yet", "no", "yes"].iter().find_map(|v| found.iter().find(|(value, _)| value == v))?;
     Some(Piece::new("yesno", Some(json!(value)), *at))
+}
+
+/// Two ears that both heard "ok نہیں" agree on the words and not on what they mean, so one of them gets the yes: that is a red line with both
+/// readings, and the question "Yes or no?". `is_yes`: the line before asked for a yes, and then "why not" is one.
+pub(super) fn ask_unclear(ones: &mut [Piece], twos: &mut [Piece], is_yes: bool) {
+    let answer = |pieces: &[Piece]| pieces.iter().position(|piece| piece.kind == "yesno");
+    let (Some(i), Some(j)) = (answer(ones), answer(twos)) else { return };
+    let (one, two) = (&mut ones[i], &mut twos[j]);
+    let is_no = |piece: &Piece| piece.value == Some(json!("no"));
+    let yes = || Some(json!("yes"));
+    if is_yes && one.unclear == Some(Short::WhyNot) {
+        one.value = yes();
+        if two.unclear == Some(Short::WhyNot) {
+            two.value = yes();
+        }
+        return;
+    }
+    match (one.unclear, two.unclear) {
+        (Some(_), Some(_)) => two.value = yes(),
+        // "No, agreed" or "why not" beside a plain no: it may be a yes.
+        (Some(_), None) if is_no(two) => one.value = yes(),
+        (None, Some(_)) if is_no(one) => two.value = yes(),
+        (None, Some(Short::Ask)) => two.at = two.no_at.unwrap_or(two.at),
+        _ => {}
+    }
 }
 
 /// The answers that stand where an answer stands: at the start of a part of a sentence, and not in a question. "The deal is
 /// 5,000" and "we agreed on Friday" give none.
 fn answers(text: &Text) -> Vec<(usize, Answer, usize)> {
     let words = lists().of(text.lang);
+    // No "no problem" whose words a comma or a full stop keeps apart: "No. Problem is the price."
+    let together = |k: usize| {
+        let mut end = text.words.len();
+        loop {
+            let (answer, n) = words.answers.at(&text.words[..end], k)?;
+            if answer.value != "yes" || !short_answers::is_apart(&text.words[k..k + n], text.lang) {
+                return Some((answer, n));
+            }
+            end = k + n - 1;
+        }
+    };
     let mut out = Vec::new();
     let mut start = true;
     let mut k = 0;
     while k < text.words.len() {
-        if start && let Some((answer, n)) = words.answers.at(&text.words, k) {
+        if start && let Some((answer, n)) = together(k) {
             let end = behind_answer(text, k + n);
             let gap = text.behind(end - 1);
             let alone = end >= text.words.len() || Text::pauses(gap);

@@ -8,6 +8,7 @@ This folder is the one copy of the word lists and test tables. The tables are th
 |---|---|
 | `number_words.json` | number words, units, days, prayer times, "not" words, numbers that sound alike |
 | `key_facts.json` | cases for reading facts, comparing two readings, readings that sound alike, yes/no answers, "kal", wrong script |
+| `short_answers.json` | short answers that hold a yes word and a no word: the sure ones, and rows that every reader of an answer is held to (`yes`, `no` or `ask`; `ask` never counts as a yes) |
 | `number_forms.json` | every way to say a number, and what the reader makes of each with perfect ears: `right`, `asks` or `nothing`, never `lost` or `wrong`. Made by `tools/madad-bench/number_forms.py write`, never by hand |
 | `translation_cases.json` | a line and its translation, and the key facts that are not the same in both |
 | `names.json` | a names list and cases for finding, writing and comparing names |

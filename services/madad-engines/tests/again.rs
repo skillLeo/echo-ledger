@@ -1156,7 +1156,10 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
         (&short, "no problem", Some("yes")),
         (&short, "No problem, that works.", Some("yes")),
         (&short, "yes, no problem", Some("yes")),
-        (&short, "why not", Some("yes")),
+        // Nobody heard the line before it, and behind anything but a question it is no yes.
+        (&short, "why not", None),
+        (&short, "absolutely not", None),
+        (&short, "yeah, no", None),
         (&short, "no worries", None),
         (&short, "no worries, yes", Some("yes")),
         (&short, "No, problem is the price", Some("no")),
@@ -1174,14 +1177,17 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
         (&arabic, "ايوه", Some("نعم")),
         (&arabic, "ما في مشكلة", Some("نعم")),
         (&arabic, "لا مشكلة", Some("نعم")),
-        (&arabic, "ليش لا", Some("نعم")),
+        (&arabic, "ليش لا", None),
+        (&arabic, "طبعا لا", None),
         (&arabic, "ما في مانع", None),
         (&arabic, "لا مانع", None),
         (&arabic, "لا", Some("لا")),
         (&arabic, "لا نعم", None),
         (&urdu, "جی ہاں", Some("ہاں")),
         (&urdu, "کوئی مسئلہ نہیں", Some("ہاں")),
-        (&urdu, "کیوں نہیں", Some("ہاں")),
+        (&urdu, "کیوں نہیں", None),
+        (&urdu, "جی بالکل نہیں", None),
+        (&urdu, "ok نہیں", None),
         (&urdu, "کوئی بات نہیں", None),
         (&urdu, "نہیں", Some("نہیں")),
         (&urdu, "نہیں ہاں", None),
@@ -1198,6 +1204,31 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
         assert_eq!(vote(&place, heard), None, "{heard}");
     }
     assert_eq!(vote(&place, "no").as_deref(), Some("no"));
+}
+
+/// Two ears that differ in the "no" of one answer are always asked, whatever a third one hears. An answer that both heard, and that has a yes
+/// word and a no word in it, is confirmed by the same answer and by no other.
+#[test]
+fn a_no_beside_a_yes_word_is_asked_and_never_a_yes() {
+    let place = |lang: &str, one: (&str, &str), two: (&str, &str)| {
+        let ear = |family: &str, (text, says): (&str, &str)| Ear { family: family.to_owned(), text: text.to_owned(), fact: Some(Fact { value: Value::from(says), ..fact_in(text, text, "yesno") }) };
+        Place { language: lang.into(), ear1: ear("soniox", one), ear2: Some(ear("microsoft", two)), ..place("en", SEVEN, NINE) }
+    };
+    for (lang, one, two, heard, want) in [
+        ("ur", ("جی بالکل", "yes"), ("جی بالکل نہیں", "no"), ["جی بالکل", "جی بالکل نہیں", "ہاں", "نہیں"], [None; 4]),
+        ("en", ("absolutely", "yes"), ("absolutely not", "no"), ["absolutely", "absolutely not", "yes", "no"], [None; 4]),
+        ("ar", ("طبعا", "yes"), ("طبعا لا", "no"), ["طبعا", "طبعا لا", "نعم", "لا"], [None; 4]),
+        // Both heard the same words, and nobody can know what they say.
+        ("ur", ("ok نہیں", "no"), ("ok نہیں", "yes"), ["ok نہیں", "ok", "ہاں", "نہیں"], [None; 4]),
+        ("en", ("why not", "no"), ("why not", "yes"), ["why not", "yes", "no", "okay"], [None; 4]),
+        ("ur", ("جی بالکل نہیں", "no"), ("جی بالکل نہیں", "no"), ["جی بالکل نہیں", "ok نہیں", "کیوں نہیں", "نہیں"], [Some("جی بالکل نہیں"), None, None, Some("جی بالکل نہیں")]),
+        // The line before was a question, so both ears' "why not" is a yes.
+        ("ur", ("کیوں نہیں", "yes"), ("کیوں نہیں", "yes"), ["کیوں نہیں", "ok نہیں", "جی بالکل نہیں", "ہاں"], [Some("کیوں نہیں"), None, None, Some("کیوں نہیں")]),
+    ] {
+        // Two ears that say the same are listened to again only when ear 1 was not sure.
+        let place = Place { quiet: one == two, ..place(lang, one, two) };
+        assert_eq!(heard.map(|heard| vote(&place, heard)), want.map(|want| want.map(str::to_owned)), "{one:?} and {two:?}");
+    }
 }
 
 #[test]
