@@ -35,7 +35,7 @@ beforeEach(function () {
     $this->points = [
         agreedLine('price', $this->website, agreedMoney(5000)),
         agreedLine('first', $this->first, ['percent' => 50, 'of' => 'price'], 'First payment'),
-        agreedLine('rest', null, ['rest_of' => 'price'], 'Rest'),
+        agreedLine('rest', packTopic($this->file, 'rest', 'payment', ['en' => 'Rest']), ['rest_of' => 'price'], 'Rest'),
         agreedLine('live', $this->live, ['date' => '2027-01-14'], 'Go live'),
         agreedLine('logo', null, [], 'Logo', ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Sends the logo']]),
     ];

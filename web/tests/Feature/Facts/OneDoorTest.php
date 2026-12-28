@@ -82,7 +82,7 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
     'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/Corrected.php', 'app/Services/Madad/Reading/FactModel.php',
-    'app/Services/Madad/Reading/FactPrompt.php', 'app/Services/Madad/Reading/PaperReader.php', 'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/ReadPapers.php', 'app/Services/Madad/Reading/Saver.php',
+    'app/Services/Madad/Reading/FactPrompt.php', 'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/PaperReader.php', 'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/ReadPapers.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
     // "Send" of a page after a call: the asking person's own page, and who must say yes with the press that sends it.

@@ -29,6 +29,28 @@
                     @endforeach
                 </ul>
             </section>
+            @if ($agreed['quotes'] !== [])
+                <section aria-labelledby="pp-deal-look">
+                    <h2 id="pp-deal-look">{{ $words->w('agreed.look') }}</h2>
+                    <p class="pp-quiet">{{ $words->w('agreed.lookAbout') }}</p>
+                    <ul class="pp-rows">
+                        @foreach ($agreed['quotes'] as $row)
+                            <li class="pp-row" wire:key="quote-{{ $row['id'] }}">
+                                <span class="pp-square pp-deal-icon" aria-hidden="true">@svg('heroicon-o-eye')</span>
+                                <div class="pp-what">
+                                    <b class="pp-said" lang="{{ $row['title']['lang'] }}" dir="{{ $row['title']['dir'] }}">{{ $row['title']['text'] }}</b>
+                                    <p class="pp-quiet">{{ $row['about'] }}</p>
+                                </div>
+                                @if ($row['open'] !== null)
+                                    <div class="pp-end">
+                                        <a class="pp-small pp-soft" href="{{ $row['open'] }}" aria-label="{{ $words->w('openOf', ['what' => $row['title']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
+                                    </div>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
             @if ($agreed['steps'] !== [])
                 <section aria-labelledby="pp-deal-steps">
                     <h2 id="pp-deal-steps">{{ $words->w('agreed.steps') }}</h2>

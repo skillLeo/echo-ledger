@@ -2346,7 +2346,7 @@ final class ProjectFacts
         $today = now($this->zone())->toDateString();
         $pages = $this->agreed($everyFile);
         $named = $pages === [] ? collect() : $this->rows(ClientTopic::class, $everyFile)->whereIn('client_id', array_keys($pages))->get()->groupBy('client_id');
-        $agreed = array_map(fn (array $of): AgreedMemory => AgreedMemory::of($of, $named->get($of[0]->fileId, collect())->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->keyBy('id')->map(static fn (ClientTopic $topic): array => $topic->only(['id', 'slug', 'kind', 'names', 'words']))->all(), now($this->zone())), $pages);
+        $agreed = array_map(fn (array $of): AgreedMemory => AgreedMemory::of($of, $named->get($of[0]->fileId, collect())->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->keyBy('id')->map(static fn (ClientTopic $topic): array => $topic->only(['slug', 'kind', 'names']))->all(), now($this->zone())), $pages);
         $known = $this->rows(ClientFact::class, $everyFile)->withOpenProof(self::SHOWN)->newestFirst()
             // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
             ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))

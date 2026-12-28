@@ -38,7 +38,7 @@ final class Body
     /** The fields of a line that may leave the owner's account, by what they hold. A list of what may, never of what may not. */
     private const LINE = [
         'id' => 'word', 'group' => 'word', 'topic' => 'word', 'who' => 'word', 'label' => 'words', 'text' => 'words', 'value' => 'value',
-        'note' => 'words', 'asks' => 'word', 'offered' => 'values', 'goes_to' => 'word', 'tag' => 'word',
+        'note' => 'words', 'asks' => 'word', 'offered' => 'values', 'goes_to' => 'word', 'tag' => 'word', 'made' => 'word',
     ];
 
     /** What a value can be from a browser, and what else code writes: percent of a line, the rest of it, a part of it in fixed money. */
@@ -91,6 +91,9 @@ final class Body
             }
             if (($line['tag'] ?? null) === self::STANDARD && $before !== [] && ! self::saysTheSame($line, $before[$line['id']] ?? [], ['tag' => 0])) {
                 unset($line['tag']);
+            }
+            if ($before !== [] && ($line['made'] ?? null) !== ($before[$line['id']]['made'] ?? null)) {
+                unset($line['made']); // only the first page of our own code can have one
             }
             $words = ['label' => 0, 'text' => 0, 'note' => 0];
             if (isset($before[$line['id']]) && (isset($line['value']) || isset($before[$line['id']]['value'])) && ! self::same(array_intersect_key($line, $words), array_intersect_key($before[$line['id']], $words))) {
@@ -299,6 +302,35 @@ final class Body
     public static function countedFrom(array $line): array
     {
         return array_values(array_intersect_key($line['value'] ?? [], array_flip(self::COUNTED)));
+    }
+
+    /**
+     * What a line has as `made` when code wrote it from words of the call: the mark of its thing, its name, its words, its value and
+     * its note. Any other of them has another mark. Money that is counted from another line is not in it: code counts it again.
+     *
+     * @param  Line  $line
+     */
+    public static function mark(array $line): string
+    {
+        $line = array_intersect_key(self::publicLine($line), ['group' => 0, 'topic' => 0, 'label' => 0, 'text' => 0, 'value' => 0, 'note' => 0]);
+        if (isset($line['value']['of']) || isset($line['value']['rest_of'])) {
+            $line['value'] = array_diff_key($line['value'], ['money' => 0, 'unit' => 0]);
+        }
+
+        return PageText::fingerprint($line);
+    }
+
+    /**
+     * Whether a line is still as code wrote it, letter by letter: nobody typed it, gave it another name or changed it. What it is counted
+     * from has to be so too.
+     *
+     * @param  array<string, mixed>  $body
+     * @param  Line  $line
+     */
+    public static function isAsMade(array $body, array $line): bool
+    {
+        return isset($line['topic'], $line['made']) && $line['made'] === self::mark($line)
+            && array_all(array_intersect_key(array_column($body['points'], null, 'id'), array_flip(self::countedFrom($line))), static fn (array $from): bool => self::isAsMade($body, $from));
     }
 
     /**

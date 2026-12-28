@@ -40,16 +40,27 @@ function agreedCalls(): array
 
         return $page;
     };
+    // The same change on a page of its own, which code wrote from what was said in the next call.
+    $newDay = fn (Client $file, ClientTopic $launch): array => array_map(fn (string $day, string $at): string => agreedYesPage($file, null, [agreedLine('day', $launch, ['date' => $day], 'Launch')], $at), ['2027-01-14', '2027-01-18'], ['2026-12-02 10:00', '2026-12-03 10:00']);
     $day = fn (string $words): array => [['them', $words, 'statement launch']];
+    // A page as people make them: a price whose name says more, a day, who does what, what is not included, a question and a term.
+    $usual = fn (Client $file, array $t): string => agreedYesPage($file, null, [
+        agreedLine('price', $t['website'], agreedMoney(5000), 'Website, 8 pages'), agreedLine('day', $t['launch'], ['date' => '2027-01-18'], 'Launch'),
+        agreedLine('t1', null, [], more: ['group' => 'tasks', 'who' => 'me', 'label' => [], 'text' => ['en' => 'Builds the website']]),
+        agreedLine('t2', null, ['date' => '2027-01-03'], more: ['group' => 'tasks', 'who' => 'them', 'label' => [], 'text' => ['en' => 'Sends the photos for the website']]),
+        agreedLine('n', null, [], more: ['group' => 'not_included', 'label' => [], 'text' => ['en' => 'Texts for the website']]),
+        agreedLine('q', null, [], more: ['group' => 'open', 'label' => [], 'text' => ['en' => 'Who pays for the hosting of the website?']]),
+        agreedLine('c', null, [], more: ['group' => 'terms', 'label' => [], 'text' => ['en' => 'Two free changes to the website']]),
+    ], '2026-12-02 10:00');
+    $typed = fn (array $line): Closure => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000), agreedYesPage($file, null, [$line], '2026-12-03 10:00')];
     $summary = [['document', 'Summary, version 1. James said yes.']];
-    // A number of pages stands in the words of its line, because a page has no other place for it.
+    // A number of pages stands in the words of its line, because a page has no other place for it. Words are only quoted.
     $pages = function (Client $file, string $says, CaptureSession $call): void {
         $count = packTopic($file, 'page-count', 'quantity', ['en' => 'Number of pages', 'ar' => 'عدد الصفحات', 'ur' => 'صفحات کی تعداد'], ['en' => ['pages'], 'ar' => ['صفحة', 'صفحات'], 'ur' => ['صفحات']], 'user');
         packDeal($call, $count, 60_000, 'Twenty pages.', 20, ['value' => ['kind' => 'number', 'value' => 20]]);
         agreedYesPage($file, null, [agreedLine('count', $count, [], 'Number of pages', ['text' => ['en' => $says]])], '2026-12-02 10:00');
     };
     $withTax = fn (Client $file, ClientTopic $website): string => agreedYesPage($file, null, [agreedLine('price', $website, agreedMoney(5000), more: ['note' => ['en' => 'without VAT']])], '2026-12-02 10:00');
-    $second = [['document', 'Summary, version 2. James said yes.']];
     $signed = [['document', 'Agreement, version 1. James signed.']];
     // A deal of a call opens the offer and the yes to it.
     $said = [['call', 'Five thousand for the website.'], ['call', 'Yes, agreed.']];
@@ -67,12 +78,13 @@ function agreedCalls(): array
             'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $signed],
         'a newer summary, the price of the older one' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 4500), $price($file, $t['website'], 5500, '2026-12-03 10:00')],
             'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5500 SAR > 4500 SAR'], 'proof' => $summary],
+        // James wrote the 18th himself, so it is only quoted, and nobody is stopped with it.
         'old day after an accepted change, English' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
-            'lines' => $day('The launch is on 14 January.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+            'lines' => $day('The launch is on 14 January.'), 'cards' => [], 'proof' => []],
         'old day after an accepted change, Arabic' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
-            'lines' => $day('الإطلاق في 14 يناير.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+            'lines' => $day('الإطلاق في 14 يناير.'), 'cards' => [], 'proof' => []],
         'old day after an accepted change, Urdu' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
-            'lines' => $day('لانچ 14 جنوری کو ہے۔'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+            'lines' => $day('لانچ 14 جنوری کو ہے۔'), 'cards' => [], 'proof' => []],
         'two prices on one page' => ['world' => fn (Client $file, array $t, CaptureSession $call) => agreedYesPage($file, null, [agreedLine('price', $t['website'], agreedMoney(5000)), agreedLine('logo', $t['logo'], agreedMoney(500), 'Logo')], '2026-12-02 10:00'),
             'lines' => [['them', 'The logo is 400 riyals.', 'offer logo']], 'cards' => ['1: 1 logo: 500 SAR > 400 SAR'], 'proof' => $summary],
         'a page that was only sent, over a deal of a call' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [packDeal($call, $t['website'], 60_000, 'Five thousand for the website.', 5000), $price($file, $t['website'], 4000, until: 'sent')],
@@ -81,7 +93,9 @@ function agreedCalls(): array
             'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 riyal > 4500 riyal'], 'proof' => $said],
         'the agreed price again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000),
             'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
-        'the agreed day again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
+        'the agreed day again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $newDay($file, $t['launch']),
+            'lines' => $day('The launch is on 18 January.'), 'cards' => [], 'proof' => []],
+        'the day of an accepted change again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
             'lines' => $day('The launch is on 18 January.'), 'cards' => [], 'proof' => []],
         'a draft' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'draft'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
         'only sent' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'sent'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
@@ -99,8 +113,8 @@ function agreedCalls(): array
             $price($other, packTopic($other, 'website', 'price', ['en' => 'Website']), 5000);
         }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
         'the older number of pages' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, '25 pages', $call),
-            'lines' => [['them', 'The website has 20 pages.', 'statement page-count']], 'cards' => ['1: 1 page-count: 25 > 20'], 'proof' => $summary],
-        'the agreed number of pages again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, '25 pages', $call),
+            'lines' => [['them', 'The website has 20 pages.', 'statement page-count']], 'cards' => [], 'proof' => []],
+        'the number of pages of a page again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, '25 pages', $call),
             'lines' => [['them', 'The website has 25 pages.', 'statement page-count']], 'cards' => [], 'proof' => []],
         'a number of pages that nobody can compare' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $pages($file, 'as many as the menu needs', $call),
             'lines' => [['them', 'The website has 25 pages.', 'statement page-count']], 'cards' => [], 'proof' => []],
@@ -115,7 +129,7 @@ function agreedCalls(): array
             test()->travelTo($was);
         }, 'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => ['1: 1 website: 5500 SAR > 5000 SAR'], 'proof' => $summary],
         'the owner gave the line of the price another name' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000),
-            agreedYesPage($file, null, [agreedLine('price', $t['website'], agreedMoney(300), 'Hosting')], '2026-12-03 10:00')], 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+            agreedYesPage($file, null, [agreedTyped(agreedLine('price', $t['website'], agreedMoney(300)), ['label' => ['en' => 'Hosting']])], '2026-12-03 10:00')], 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
         'a newer page has the price only in words' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000),
             agreedYesPage($file, null, [agreedLine('price', $t['website'], [], 'Website', ['text' => ['en' => '4500 for everything']])], '2026-12-03 10:00')], 'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
         'the page has no "a month" and its call had' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [packDeal($call, $t['website'], 60_000, 'Five thousand a month.', 5000, ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'per' => 'month']]),
@@ -128,6 +142,27 @@ function agreedCalls(): array
             $price($file, $t['website'], 5000, call: $call);
             $call->update(['client_id' => Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id])->id]);
         }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'old day, a newer page, English' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $newDay($file, $t['launch']),
+            'lines' => $day('The launch is on 14 January.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $summary],
+        'old day, a newer page, Arabic' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $newDay($file, $t['launch']),
+            'lines' => $day('الإطلاق في 14 يناير.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $summary],
+        'old day, a newer page, Urdu' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $newDay($file, $t['launch']),
+            'lines' => $day('لانچ 14 جنوری کو ہے۔'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $summary],
+        'old price, a page as people make them, English' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $usual($file, $t),
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'old price, a page as people make them, Arabic' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $usual($file, $t),
+            'lines' => [['them', 'الموقع بأربعة آلاف وخمسمئة ريال.', 'offer website']], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'old price, a page as people make them, Urdu' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $usual($file, $t),
+            'lines' => [['them', 'ویب سائٹ چار ہزار پانچ سو ریال کی ہے۔', 'offer website']], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'old day, a page as people make them' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $usual($file, $t),
+            'lines' => $day('The launch is on 14 January.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $summary],
+        'the owner typed "New price" on a newer page' => ['world' => $typed(agreedLine('x', null, agreedMoney(4500), 'New price')),
+            'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'the owner typed "Total" on a newer page, and the older price again' => ['world' => $typed(agreedLine('x', null, agreedMoney(4500), 'Total')),
+            'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
+        'a newer page has a first payment beside the name' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000),
+            agreedYesPage($file, null, [agreedLine('price', $t['website'], agreedMoney(2000), more: ['text' => ['en' => 'First payment']])], '2026-12-03 10:00')],
+            'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
     ];
 }
 

@@ -109,9 +109,11 @@ final readonly class OnlyThisChange
                 return null;
             }
             $after = Body::withChanges($body, Body::changes([['id' => 'only-this', 'line' => $line['id'], 'kind' => 'change', 'why' => 'said', 'value' => $value]]));
+            // Code wrote it again, from words of a call that the person looked at. Another line that was counted from it is as it was.
+            $points = array_map(static fn (array $one): array => $one['id'] === $line['id'] && Body::isAsMade($body, $line) ? [...$one, 'made' => Body::mark($one)] : $one, $after['points']);
             $at = Carbon::parse($call->started_at)->setTimezone($this->known->zone);
             // A page as strong as the one it is to replace: a yes on a page does not change what was signed.
-            $draft = Page::draft([...$after, 'points' => self::only($body['points'], $after['points']), 'call' => ['day' => $at->toDateString(), 'time' => $at->format('H:i'), 'zone' => $this->known->zone]],
+            $draft = Page::draft([...$after, 'points' => self::only($body['points'], $points), 'call' => ['day' => $at->toDateString(), 'time' => $at->format('H:i'), 'zone' => $this->known->zone]],
                 $agreed->page->owner, $agreed->page->others, $agreed->page->kind);
         } catch (Refused) {
             return null;

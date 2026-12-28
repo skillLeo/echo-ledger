@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
 use App\Models\User;
+use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\ProjectFacts;
@@ -21,7 +22,8 @@ require_once __DIR__.'/page_world.php';
 */
 
 /**
- * A line of a page: agreedLine('price', $topic, ['money' => 500000, 'unit' => 'SAR'], 'Website').
+ * A line of a page: agreedLine('price', $topic, ['money' => 500000, 'unit' => 'SAR'], 'Website'). With a topic it is as code wrote it from
+ * words of a call; agreedTyped is the same line after a person changed it.
  *
  * @param  array<string, mixed>  $value
  * @param  array<string, mixed>  $more
@@ -29,8 +31,22 @@ require_once __DIR__.'/page_world.php';
  */
 function agreedLine(string $id, ClientTopic|string|null $topic, array $value = [], string $label = 'Website', array $more = []): array
 {
-    return array_filter(['id' => $id, 'group' => 'price_dates', 'topic' => $topic instanceof ClientTopic ? $topic->id : $topic, 'label' => ['en' => $label], 'value' => $value, ...$more],
+    $line = array_filter(['id' => $id, 'group' => 'price_dates', 'topic' => $topic instanceof ClientTopic ? $topic->id : $topic, 'label' => ['en' => $label], 'value' => $value, ...$more],
         static fn (mixed $part): bool => $part !== null && $part !== []);
+
+    return [...$line, ...($topic === null ? [] : ['made' => Body::mark($line)])];
+}
+
+/**
+ * [$line] as it is after a person typed something else into it: its mark is that of the words before.
+ *
+ * @param  array<string, mixed>  $line
+ * @param  array<string, mixed>  $now
+ * @return array<string, mixed>
+ */
+function agreedTyped(array $line, array $now): array
+{
+    return array_filter([...$line, ...$now], static fn (mixed $part): bool => $part !== null && $part !== []);
 }
 
 /** @return array<string, mixed> 5,000 SAR as a page keeps it */

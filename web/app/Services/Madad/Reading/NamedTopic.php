@@ -11,11 +11,14 @@ use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\ProjectFacts;
 
 /**
  * What a claim is about: a topic the project has, or a new one. The name of a new one is all that is ever kept of a model's
  * own words, so it can only name a thing: a few words, no number, nothing that tells anybody to do something, and nothing
  * that says how it stands with it ([Verdicts]). The words people use for it are cut out of our own lines.
+ *
+ * @phpstan-import-type TopicRow from ProjectFacts
  */
 final readonly class NamedTopic
 {
@@ -46,7 +49,7 @@ final readonly class NamedTopic
      */
     private function __construct(public ?string $id, public string $kind, public array $names, public array $words, public bool $isWork = false) {}
 
-    /** @param  array{id: string, kind: string, names: array<string, string>, words: array<string, list<string>>, ...}  $topic */
+    /** @param  TopicRow  $topic */
     public static function known(array $topic): self
     {
         return new self($topic['id'], $topic['kind'], $topic['names'], $topic['words']);

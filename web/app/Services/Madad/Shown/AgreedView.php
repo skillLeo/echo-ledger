@@ -9,6 +9,7 @@ use App\Services\Madad\Agreed\AgreedPage;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Strength;
 use App\Services\Madad\OpenPoints;
+use App\Services\Madad\Pack\AgreedInPack;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\TwoValues;
@@ -38,7 +39,7 @@ final readonly class AgreedView
 
     public function __construct(private PeopleWords $words, private Clock $clock, private Known $known, private string $name, private bool $signs) {}
 
-    /** @return array{pages: list<Row>, steps: list<array{topic: Words, steps: non-empty-list<Step>}>, levels: list<array{title: string, about: string, bars: int, best: bool}>, waits: bool} */
+    /** @return array{pages: list<Row>, steps: list<array{topic: Words, steps: non-empty-list<Step>}>, levels: list<array{title: string, about: string, bars: int, best: bool}>, waits: bool, quotes: list<array{id: string, title: Words, about: string, open: string|null}>} */
     public function all(): array
     {
         $deals = array_filter($this->known->deals, static fn (array $deal): bool => $deal['agreed_page'] === null);
@@ -46,7 +47,7 @@ final readonly class AgreedView
             ...array_map(fn (array $deal): array => [(int) $deal['happened_at']?->getTimestamp(), $this->inCall($deal)], array_values($deals))];
         usort($rows, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
 
-        return ['pages' => array_values(array_filter(array_column($rows, 1))), 'steps' => $this->steps(), 'levels' => $this->levels(), 'waits' => $this->known->changes !== []];
+        return ['pages' => array_values(array_filter(array_column($rows, 1))), 'steps' => $this->steps(), 'quotes' => $this->quotes(), 'levels' => $this->levels(), 'waits' => $this->known->changes !== []];
     }
 
     /** @return Row */
@@ -85,6 +86,28 @@ final readonly class AgreedView
             'state' => $this->words->w('agreed.inCall'), 'open' => null,
             'hear' => ($deal['proof'][0]['playable'] ?? true) === false ? null : ['recording' => $deal['source']['recording_id'], 'ms' => (int) $deal['source']['start_ms']],
         ];
+    }
+
+    // ---- What only the page says -----------------------------------------------------------------------------------------
+
+    /**
+     * Prices and days that are only quoted, word for word: a person wrote them, or no code can compare them. Which of them still counts
+     * is for the person to see on the page.
+     *
+     * @return list<array{id: string, title: Words, about: string, open: string|null}> the newest page first
+     */
+    private function quotes(): array
+    {
+        $quotes = [];
+        foreach ($this->known->agreed->lines as $line) {
+            if (AgreedInPack::isTyped($line) || in_array($line['id'], array_column($this->known->look, 'id'), true)) {
+                $page = array_find($this->known->pages, static fn (AgreedPage $page): bool => $page->id === $line['page']);
+                $quotes[$line['quote']] ??= ['id' => $line['id'], 'title' => PeopleView::said($line['quote']), 'about' => $this->words->w('agreed.onPage', ['day' => $this->clock->short($this->at($line['at']))]),
+                    'open' => self::address($line['page'], $page?->page->kind === Kind::Agreement, $this->signs)];
+            }
+        }
+
+        return array_values($quotes);
     }
 
     // ---- What changed, step by step --------------------------------------------------------------------------------------

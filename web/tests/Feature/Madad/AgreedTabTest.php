@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Pages\Madad\Person;
 use App\Models\Client;
+use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -38,10 +39,12 @@ function agreedTabWords(Client $file, string $tab = 'agreed'): string
 
 it('shows the pages, what changed and how strong it is, as picture 63', function (): void {
     expect(agreedTabWords($this->file))
-        ->toContain('Agreed 3 Calls and voice notes 3')
+        ->toContain('Agreed 2 Calls and voice notes 3')
         ->toContain('Pages you both said yes to New website for Harbor Foods Agreement · Tue 5 Jan 2027, 4:22 PM Signed by both Open')
         ->toContain('New website for Harbor Foods, version 2 Summary · Tue 5 Jan 2027, 3:40 PM Both confirmed Open')
-        ->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM · minute 9:10 Both said yes Hear it')
+        // James wrote this day, so it is quoted. What was older than it is not sure: the number of pages that both said in December.
+        ->toContain('Look at the page Madad only quotes these lines. Beside them it is not sure of prices and days from calls or older pages. Go live: Monday 18 January 2027 on the page of 5 Jan Open')
+        ->not->toContain('Number of pages')
         ->toContain('What changed, step by step')
         ->toContain('How strong is it?')->toContain('James said it only heard')->toContain('Both signed with name and code')
         ->toContain('A new “yes” in a call does not change a page you both said yes to.');
@@ -50,8 +53,7 @@ it('shows the pages, what changed and how strong it is, as picture 63', function
 it('writes each step with what it was: asked is never agreed', function (): void {
     $words = agreedTabWords($this->file);
     expect($words)->toContain('Website price 5,000 SAR both signed, 5 Jan 4,500 riyals James asked, 10 Jan · not on the page')
-        ->toContain('Go live Thu 14 Jan version 1, 5 Jan Mon 18 Jan both signed, 5 Jan')
-        ->not->toContain('James agreed')->not->toContain('You agreed');
+        ->not->toContain('Go live Thu 14 Jan')->not->toContain('James agreed')->not->toContain('You agreed');
 
     // Nobody has looked at it: there is such a word, and no number that looks sure.
     $this->later->update(['verdict' => null, 'confirmed_at' => null]);
@@ -84,13 +86,32 @@ it('gives the apps a page as a proof with its name, and never as a file of the p
     expect($proofs)->not->toBe([])->and(array_filter($proofs, fn (array $proof): bool => isset($proof['file_id']) || $proof['kind'] !== 'document' || $proof['name'] === ''))->toBe([]);
 });
 
+it('shows what both said in a call, and a day that changed from one page to the next', function (): void {
+    ClientAgreement::query()->delete();
+    $day = fn (string $day, string $at): string => agreedYesPage($this->file, null, [agreedLine('live', $this->topics['live'], ['date' => $day], 'Go live')], $at);
+    $day('2027-01-14', '2027-01-05 15:40');
+    $day('2027-01-18', '2027-01-06 10:00');
+    expect(agreedTabWords($this->file))->toContain('Agreed 4 Calls and voice notes 3')->toContain('Number of pages: 20 Call · Tue 1 Dec 2026, 3:09 PM · minute 9:10 Both said yes Hear it')
+        ->toContain('Go live Thu 14 Jan version 1, 5 Jan Mon 18 Jan version 1, 6 Jan')->not->toContain('Look at the page');
+});
+
 it('says of a late yes to an older page that it was on another page', function (): void {
-    $old = agreedYesPage($this->file, null, [agreedLine('n', $this->topics['pages'], [], 'Number of pages', ['text' => ['en' => '30 pages']])], '2027-01-06 10:00', until: 'sent');
-    agreedYesPage($this->file, null, [agreedLine('n', $this->topics['pages'], [], 'Number of pages', ['text' => ['en' => '25 pages']])], '2027-01-08 10:00');
+    $price = fn (int $riyals, string $at, string $until = 'yes'): string => agreedYesPage($this->file, null, [agreedLine('n', $this->topics['website'], agreedMoney($riyals), 'Website')], $at, until: $until);
+    ClientAgreement::query()->delete();
+    $old = $price(4000, '2027-01-06 10:00', 'sent');
+    $price(4500, '2027-01-08 10:00');
     test()->travelTo(packTime('2027-01-11 10:00'));
     agreedAnswer($this->file, $old, 'yes');
     test()->travelTo(packTime('2027-01-12 11:00'));
-    expect(agreedTabWords($this->file))->toContain('Number of pages 20 call, 1 Dec 25 version 1, 8 Jan 30 yes on another page, 11 Jan');
+    expect(agreedTabWords($this->file))->toContain('4,000 SAR yes on another page, 11 Jan');
+});
+
+it('quotes a line that a person changed, with its page to open, and has it nowhere as sure', function (): void {
+    $typed = agreedYesPage($this->file, null, [agreedTyped(agreedLine('n', $this->topics['website'], agreedMoney(5000), 'Website'), ['label' => ['en' => 'New price'], 'value' => agreedMoney(4500)])], '2027-01-11 10:00');
+    $words = agreedTabWords($this->file);
+    expect($words)->toContain('New price: 4,500 SAR on the page of 11 Jan Open')->not->toContain('What changed, step by step')->not->toContain('Website price 5,000 SAR')
+        ->and(Livewire::test(Person::class, ['project' => $this->file->id])->set('tab', 'agreed')->html())->toContain("/madad/pages/{$typed}/answer")
+        ->and(agreedTabWords($this->file, 'facts'))->not->toContain('4,500 SAR');
 });
 
 it('says in the first tab what a page is worth, with the page as its proof', function (): void {

@@ -44,27 +44,29 @@ final class AgreedInPack
         $say = static fn (array $line, array $also = []): array => array_filter(['topic' => $slug($line['topic']), 'about' => $line['label'], 'group' => $line['group'], 'by' => $line['by'],
             'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']], ...$also], static fn (mixed $part): bool => $part !== null);
 
-        // Nothing here says "confirmed": code cannot compare it, or it was called off since.
+        // Nothing here says "confirmed": a person wrote it, code cannot compare it, or it was called off since.
         $open = array_map(static fn (string $topic, array $line): array => $say($line, ['topic' => $slug($topic), 'strength' => null, 'look' => true]), array_keys($known->look), $known->look);
         $confirmed = [];
         foreach ($stand as $line) {
             if (self::isCalledOff($known, $line, $promised)) {
                 $open[] = $say($line, ['strength' => null, 'called_off' => true]);
-            } elseif ($line['group'] === 'open') {
+            } elseif (self::isTyped($line)) {
                 if (! in_array($line['id'], array_column($known->look, 'id'), true)) {
-                    $open[] = $say($line);
+                    $open[] = $say($line, ['strength' => null, 'look' => true]);
                 }
+            } elseif ($line['group'] === 'open') {
+                $open[] = $say($line);
             } else {
                 $confirmed[] = $say($line);
             }
         }
 
-        return array_filter(['due' => array_map(static fn (array $line): array => $say($line, ['due' => $line['due']]), self::due($known, $today, $until)), 'open' => $open, 'confirmed' => $confirmed]);
+        return array_filter(['due' => array_map(static fn (array $line): array => $say($line, ['due' => $line['due'], ...(self::isTyped($line) ? ['strength' => null, 'look' => true] : [])]), self::due($known, $today, $until)), 'open' => $open, 'confirmed' => $confirmed]);
     }
 
     /**
      * The lines that still stand and have their day in these days, the first day first. A task that was done, was called off or is "Not
-     * important" to the person is due no more.
+     * important" to the person is due no more, and neither is a day that a person wrote on a page once a later page has prices or days.
      *
      * @return list<Line>
      */
@@ -72,11 +74,22 @@ final class AgreedInPack
     {
         $promised = self::promised($known);
         $due = array_filter(self::standing($known), static fn (array $line): bool => ! in_array($line['group'], ['open', 'not_included'], true) && $line['due'] !== null && $line['due'] >= $from && $line['due'] <= $until
+            && (! self::isTyped($line) || $known->agreed->isLastWord($line))
             // One about a thing that nobody knows is no promise anywhere: only the page has it.
             && ($line['group'] !== 'tasks' || $line['topic'] === null || $line['by'] === null || isset($promised["{$line['page']}|{$line['topic']}|{$line['by']}"])));
         usort($due, static fn (array $a, array $b): int => $a['due'] <=> $b['due']);
 
         return $due;
+    }
+
+    /**
+     * A price or a day that a person typed, called something else or changed: only the page says what it is about.
+     *
+     * @param  Line  $line
+     */
+    public static function isTyped(array $line): bool
+    {
+        return $line['group'] === 'price_dates' && $line['topic'] === null;
     }
 
     /** @return array<string, true> what somebody still has to do because of a page: "page|topic|side" */
