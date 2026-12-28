@@ -60,8 +60,10 @@ internal fun CaptionLines(
     names: NameAdds? = null
 ) {
     val list = rememberLazyListState()
-    val newest = lines.lastOrNull()?.line?.id
-    val shown = remember(lines) { lines.asReversed() }
+    // While a name is written the list ends at the line it ended at: one that comes under it would push the field away.
+    var until by remember { mutableStateOf<String?>(null) }
+    val shown = remember(lines, until) { lines.take(lines.indexOfLast { it.line.id == until } + 1).ifEmpty { lines }.asReversed() }
+    val newest = shown.firstOrNull()?.line?.id
     val seen = remember { Newest() }
     SideEffect {
         // The list keeps the line it was at when a new one comes under it. Here the new one is what is read.
@@ -69,11 +71,12 @@ internal fun CaptionLines(
         if (newest != seen.id && wasAtNewest && !seen.waits) list.requestScrollToItem(0)
         seen.id = newest
     }
-    // While a name is written its line stays under the finger. After it the newest one is read again.
+    // After it the newest line is read again.
     val writes = { on: Boolean ->
         if (on) seen.wasRead = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
         if (!on && seen.waits && seen.wasRead) list.requestScrollToItem(0)
         seen.waits = on
+        until = if (on) newest else null
     }
     LazyColumn(
         modifier,

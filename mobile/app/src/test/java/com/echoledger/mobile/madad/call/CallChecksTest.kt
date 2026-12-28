@@ -106,7 +106,11 @@ class CallChecksTest {
         checks.knowsMore("a")
         assertEquals(listOf("more"), made.single().ways.single().told)
         first.over()
-        until("its end") { !checks.runs("a") }
+        // The last results have their time.
+        until("its end") {
+            steady.addAndGet(1_000)
+            !checks.runs("a")
+        }
         checks.knowsMore("a")
         assertEquals(listOf("more"), made.single().ways.single().told)
     }

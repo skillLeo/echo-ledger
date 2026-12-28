@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -107,7 +108,7 @@ class AddNameTest {
     }
     private fun has(text: String) = compose.onAllNodes(reads(text)).fetchSemanticsNodes().isNotEmpty()
     private fun press(text: String) {
-        compose.onAllNodes(reads(text)).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onAllNodes(reads(text) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
@@ -218,8 +219,10 @@ class AddNameTest {
         val before = field().fetchSemanticsNode().positionInRoot
         show(*(1..12).map { line(it) }.toTypedArray())
         assertEquals(before, field().fetchSemanticsNode().positionInRoot)
+        assertEquals("the new ones wait", 1, compose.onAllNodes(reads(SAID)).fetchSemanticsNodes().size)
         press(words("after.cancel"))
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+        assertTrue("and are read after it", compose.onAllNodes(reads(SAID)).fetchSemanticsNodes().size > 1)
     }
 
     @Test
