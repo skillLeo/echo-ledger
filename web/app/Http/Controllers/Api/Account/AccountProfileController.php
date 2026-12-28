@@ -48,7 +48,9 @@ final class AccountProfileController extends Controller
     {
         $user = $this->owner($request);
         // Since 2.0.0-r §6 (BE-06) the language and the initials' colour beside the name: each optional, one at least.
-        if (! $request->has('name') && ! $request->exists('language') && ! $request->exists('avatar_color') && ! $request->exists('spoken_to_as')) {
+        // Since 2.0.0-dc how they are spoken to, where Madad is open for them; elsewhere it is a word the server does not know.
+        $saysForm = $request->exists('spoken_to_as') && SpeakTo::isOpen($user, $this->device($request)->workspace_id);
+        if (! $request->has('name') && ! $request->exists('language') && ! $request->exists('avatar_color') && ! $saysForm) {
             throw FieldErrors::fail(['name' => [['required', 'Enter your name.']]]);
         }
         $problems = [];
@@ -68,7 +70,7 @@ final class AccountProfileController extends Controller
             $problems['avatar_color'] = [['invalid', 'Choose one of the 8 colours.']];
         }
         $form = $request->input('spoken_to_as');
-        if ($form !== null && ! in_array($form, SpeakTo::FORMS, true)) {
+        if ($saysForm && $form !== null && ! in_array($form, SpeakTo::FORMS, true)) {
             $problems['spoken_to_as'] = [['invalid', 'Choose a man, a woman or not said.']];
         }
         // Nothing is saved unless all of it is right.
@@ -82,7 +84,7 @@ final class AccountProfileController extends Controller
         if (is_int($colour) && $colour !== $user->avatar_color) {
             $user->forceFill(['avatar_color' => $colour])->save();
         }
-        if ($request->exists('spoken_to_as')) {
+        if ($saysForm) {
             SpeakTo::sayOurs($user, $form);
         }
         if (is_string($language)) {

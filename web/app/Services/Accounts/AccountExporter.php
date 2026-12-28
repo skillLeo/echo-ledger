@@ -52,6 +52,7 @@ use App\Services\Madad\KnownForExport;
 use App\Services\Madad\Pack\Sentences;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\Papers\AgreedPapers;
+use App\Services\Madad\SpeakTo;
 use App\Services\Madad\Where;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
@@ -146,7 +147,7 @@ final class AccountExporter
                 'format' => 'echoledger-account-export',
                 'version' => 1,
                 'made_at' => now()->toAtomString(),
-                'account' => ['name' => $user->name, 'email' => $user->email, 'spoken_to_as' => $user->spoken_to_as, 'created_at' => $user->created_at?->toAtomString()],
+                'account' => ['name' => $user->name, 'email' => $user->email, ...self::spokenToAs($user, $user), 'created_at' => $user->created_at?->toAtomString()],
                 'recordings' => $this->recordings($user, $work),
                 'projects' => $this->projects($user, $work),
                 'live_assist' => $this->liveAssist($user),
@@ -369,11 +370,22 @@ final class AccountExporter
             foreach (AgreedPapers::ofProject($project->id, $project->user_id) as $name => $pdf) {
                 $pdf === null ? $known['closed'][] = "agreed/{$name}" : $this->addText($files[] = "{$folder}/agreed/{$name}", $pdf);
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'spoken_to_as' => $project->spoken_to_as, 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), ...self::spokenToAs($project, $user), 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
                 + ($known['closed'] === [] ? [] : ['could_not_be_opened' => array_map(fn (string $name): string => "{$folder}/{$name}", $known['closed'])]);
         }
 
         return $entries;
+    }
+
+    /**
+     * How Arabic and Urdu speak of the person, or to the people of a project: where Madad is open for them, and always when they
+     * said it, because what is theirs is never missing here.
+     *
+     * @return array{spoken_to_as?: string|array<string, string>|null}
+     */
+    private static function spokenToAs(User|Client $whose, User $user): array
+    {
+        return $whose->spoken_to_as !== null || SpeakTo::isOpen($user) ? ['spoken_to_as' => $whose->spoken_to_as] : [];
     }
 
     /**

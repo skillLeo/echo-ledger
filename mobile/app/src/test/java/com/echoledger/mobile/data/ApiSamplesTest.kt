@@ -300,6 +300,11 @@ class ApiSamplesTest {
         // samples' account has it off. The phone reads its version to read the bottom bar's tabs again.
         "config.sidebar",
         "auth_password.config.sidebar",
+        // How Arabic and Urdu speak of the person comes only while Madad is open for them (2.0.0-dc, "The profile inside
+        // the apps"); the samples' account has it off. Without it the phone reads "not said" and shows no choice.
+        "account.spoken_to_as",
+        "account_email_confirm.spoken_to_as",
+        "account_update.spoken_to_as",
         // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
         // leave out what is missing.
         "entitlements.call_assistant",
