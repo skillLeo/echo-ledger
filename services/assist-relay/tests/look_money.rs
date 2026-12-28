@@ -86,14 +86,22 @@ fn told<'a>(came: &'a [Value], what: &str) -> Vec<&'a Value> {
     came.iter().filter(|message| message["type"] == what).map(|message| &message["state"]).collect()
 }
 
-/// Prices, one after the other, until the look has no money for one more. All that came meanwhile.
+/// Prices, one after the other, until the look has no money for one more. All that came meanwhile. Some of the lines behind it would
+/// cost less than the one that found no money: nobody is asked about them either, and the app hears "off" one time.
 async fn until_it_looks_no_more(world: &World, app: &mut App<DuplexStream>) -> Vec<Value> {
     let mut came = Vec::new();
     for n in 1..=60 {
         say_price(app, n, 7_000 + n * 10).await;
         came.extend(app.stay(Duration::from_millis(40)).await);
         if !told(&came, "looks").is_empty() {
-            came.extend(app.stay(A_MOMENT).await);
+            // The answers that are on their way.
+            came.extend(app.stay(4 * A_MOMENT).await);
+            let asked = world.model.times();
+            for n in 61..=64 {
+                say_price(app, n, if n % 2 == 0 { n } else { 900 + n }).await;
+                came.extend(app.stay(A_MOMENT).await);
+            }
+            assert_eq!((world.model.times(), told(&came, "looks")), (asked, vec![&json!("off")]));
             return came;
         }
     }
