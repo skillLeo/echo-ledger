@@ -696,6 +696,11 @@ its account, and every renewal after that would come to you.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
+- **Money left**: AssemblyAI and Soniox are paid in advance. Read the balance on the company's billing page and write it
+  down here with the time that you read it, also after you added money. What customers use is taken off by itself. At
+  US$20 (AssemblyAI) and US$8 (Soniox) the alarms send one mail (section 7d), and one more when a new balance above that
+  is written down. The mail says so when the last number is older than 14 days: the counted sum is an estimate, by the
+  prices in Settings. `BALANCE_WARN_ASSEMBLYAI_USD` and `BALANCE_WARN_SONIOX_USD` in `web/.env` move the two marks.
 - **Call Assistant budget alert:** when one person's Call Assistant spend this month passes 80% of their plan's budget (live
   calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
   the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
@@ -961,6 +966,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   mail, one more when another check fails later, and one when they pass again. The log gets only the failing checks' names.
 - `php artisan echoledger:alarms` every minute: sends the alarms' mails that wait and says what is over. By hand it lists
   the open problems with their technical words, for whoever repairs them (section 7d).
+- `php artisan usage:balances` every hour at :35: looks whether the money at AssemblyAI or Soniox gets low (section 5,
+  **Money left**). By hand it says what is left; `usage:balances assemblyai --is=39.76 --at="2026-12-28 09:08"` writes a
+  balance down, and `--tests=3.71` takes off what our own tests spent there since, all of them together. As long as nobody
+  wrote a balance down for a company in use, the log says so every hour and nobody can be warned.
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -1114,7 +1123,7 @@ go to:
   `ERROR_ALERT_WEBHOOK_URL=https://ntfy.sh/<that topic>`. A Discord or Slack channel's incoming webhook works too; any
   other address gets JSON (`title`, `text`, `lines`).
 - `ERROR_ALERT_EMAIL`: an email address, which gets every problem. Each super admin also gets those about the relay, a
-  company's credit or key, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
+  company's credit or key, money that gets low, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
   others. Keep the mail settings in `web/.env` too: those from Admin › Settings are in the database, and are gone when the
   database is.
 

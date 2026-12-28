@@ -15,6 +15,7 @@ use App\Services\Accounts\WebProof;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlertSettings;
+use App\Services\Usage\CompanyBalances;
 use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsageBreakdown;
 use Filament\Actions\Testing\TestAction;
@@ -70,7 +71,7 @@ function expectNothingChanged(array $rows): void
 }
 
 // The changes made in a window of their own, by the window's name.
-dataset('changes made in a window', ['prices', 'budgetAlert', 'decline', 'askReceipt', 'revokeDevice']);
+dataset('changes made in a window', ['prices', 'budgetAlert', 'moneyLeft', 'decline', 'askReceipt', 'revokeDevice']);
 
 /**
  * One of these changes, for a new customer: its page, what the window is about, what staff type in it, and what is
@@ -98,6 +99,8 @@ function windowChange(string $name, bool $again = false): array
             'now' => fn (): mixed => app(UsageBreakdown::class)->prices()['groq']['final_hour'], 'after' => $again ? 0.2 : 0.1],
         'budgetAlert' => ['page' => [ServerUsage::class], 'typed' => ['usd' => $again ? 300 : 200],
             'now' => fn (): mixed => app(CostAlerts::class)->budget(), 'after' => $again ? 300.0 : 200.0],
+        'moneyLeft' => ['page' => [ServerUsage::class], 'typed' => ['company' => 'assemblyai', 'usd' => $again ? 300 : 200],
+            'now' => fn (): mixed => app(CompanyBalances::class)->left('assemblyai')['read'] ?? null, 'after' => $again ? 300.0 : 200.0],
         'decline' => ['page' => [UpgradeRequestsPage::class], 'row' => $request, 'typed' => ['reply' => 'We found no payment for this code.'],
             'now' => fn (): mixed => $request->fresh()->status, 'after' => UpgradeRequest::DECLINED],
         'askReceipt' => ['page' => [UpgradeRequestsPage::class], 'row' => $request, 'typed' => ['note' => 'Please add the full receipt.'],
@@ -277,7 +280,7 @@ it('takes one code for all of them for 10 minutes', function () {
         ->fillForm(['proof' => confirmCode()])->callMountedAction()->assertHasNoActionErrors();
     expect($settings->get('routing.final')['ur'][0])->toBe('elevenlabs');
 
-    foreach (['prices', 'budgetAlert', 'decline', 'askReceipt', 'revokeDevice'] as $name) {
+    foreach (['prices', 'budgetAlert', 'moneyLeft', 'decline', 'askReceipt', 'revokeDevice'] as $name) {
         $change = windowChange($name);
         changeInWindow($change)->assertHasNoActionErrors();
         expect($change['now']())->toBe($change['after']);

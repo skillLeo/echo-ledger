@@ -45,8 +45,8 @@ final class Alarms
 
     private const PROBE_AFTER_SECONDS = 600;
 
-    /** These come from the counts of a week: over when the counts are good again, not when somebody says so. */
-    private const COUNTED = [AlarmKind::CallsLost, AlarmKind::CallsUnmarked];
+    /** These come from counts, of a week or of the money that is left: over when the counts are good again, not when somebody says so. */
+    private const COUNTED = [AlarmKind::CallsLost, AlarmKind::CallsUnmarked, AlarmKind::LowCredit];
 
     /** More open problems than this are one big one: the log has them all. */
     private const MOST = 200;
@@ -142,7 +142,7 @@ final class Alarms
 
     /**
      * Somebody repaired the open problem with this [$number]: it is over, and the next time is a new one. False: there is none,
-     * or it is one of the numbers of a week, which stay what they were (COUNTED).
+     * or it comes from a count, which stays what it is (COUNTED).
      */
     public function repaired(string $number): bool
     {

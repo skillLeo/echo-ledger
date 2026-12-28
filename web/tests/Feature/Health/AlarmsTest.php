@@ -53,7 +53,7 @@ function malaysiaAnswers(bool $up): void
 
 describe('the texts', function (): void {
     it('has three sentences and a subject for every kind, plain and whole', function (AlarmKind $kind): void {
-        $words = $kind->words(['company' => 'A company', 'does' => 'live captions', 'percent' => 81, 'language' => 'Urdu', 'lost' => 6, 'sent' => 240, 'wrong' => 1, 'checked' => 40]);
+        $words = $kind->words(['company' => 'A company', 'does' => 'live captions', 'left' => 'US$19.80', 'old' => '', 'percent' => 81, 'language' => 'Urdu', 'lost' => 6, 'sent' => 240, 'wrong' => 1, 'checked' => 40]);
 
         expect(array_keys($words))->toBe(['subject', 'broken', 'customer', 'we']);
         foreach ($words as $text) {
