@@ -293,11 +293,11 @@ fact:  held ─► clear
   it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **Ten times too large or too small:** both ears can hear 500 where 5,000 was said. So a price, a percent, a time that something takes or a count is a
-  question when an earlier one of the call has the same digits but for its zeros or its point, whatever it was for, or when it is 8 to 12 times as
-  large or as small and both lines name the same thing, "the website". Not a small number of things that are counted, "5 pages", beside a price. It is
-  asked alone, "Did you say 500 riyals?": its second reading is `null`, as if an ear had heard nothing there, and no text says the other number.
-  An ordinary question of the same side stays open too, for our user to tap, when such a number stands in its line, in the answer or between them,
-  and "500 or 5,000?" also when the answer names a thing that the question does not: "the hosting is 500", and then "the website is 5,000".
+  question when an earlier one of the call has the same digits but for its zeros or its point, whatever the two are for, or when it is 8 to 12 times as
+  large or as small and both lines name the same thing, "the website". It is asked alone, "Did you say 500 riyals?": its second reading is `null`, as if
+  an ear had heard nothing there, and no text says the other number. Only a tap in its own line ends it, and so it is with "500 or 5,000?": no number
+  that is said later answers that. An ordinary question of the same side stays open too, for our user to tap, when a number that is asked in this way
+  stands in its line, in the answer or between them.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.

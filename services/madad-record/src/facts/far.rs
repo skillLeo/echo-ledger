@@ -11,10 +11,10 @@
 //! An ear loses a zero or a "thousand", but it makes no 450 of 5,000. So other digits count only for the thing that both lines name.
 //!
 //! The kinds are a price, a percent, a time that something takes, and a count. A bare number may be any of them that lost its word, so it is compared with
-//! all: "500 riyals" or "5 percent", and then "okay, fifty". But not a small one with its thing right behind it, "5 pages", and not "fifty" after "fifty
-//! percent", which is that percent. The things are words of a list and never guessed: what is not known there is asked.
+//! all: "500 riyals" or "5 percent", and then "okay, fifty".
 //!
-//! After our user has chosen a number, the same number for the same thing is quiet, until another one that is ten times away from it is said again.
+//! Nothing explains such a number away: not what it counts, not what else is named, not a percent of the same size, and no answer. Only our user does,
+//! with a tap, and only in the line in which he taps.
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -31,15 +31,12 @@ use crate::record::{Fact, Reading, State};
 
 /// So many times is about ten times.
 const TEN: std::ops::RangeInclusive<f64> = 8.0..=12.0;
-/// A smaller number with its thing right behind it is a count and no price.
-const SMALL: f64 = 100.0;
 
-/// A line of the call as the record has it now. `chosen`: its numbers that our user tapped, or that the one who said them said again as the answer.
+/// A line of the call as the record has it now.
 pub struct SaidLine<'a> {
     pub text: Cow<'a, str>,
     pub lang: String,
     pub facts: Cow<'a, [Fact]>,
-    pub chosen: &'a [String],
 }
 
 /// The second reading of such a question, as if an ear had heard no number there: "5,000 riyals or …?", "Did you say 5,000 riyals?".
@@ -150,28 +147,8 @@ fn things_beside(line: &SaidLine, fact: &Fact) -> Vec<String> {
     named(if before.is_some_and(|end| end > whole.0) { from } else { whole.0 }, if behind.is_some_and(|start| start < whole.1) { to } else { whole.1 })
 }
 
-/// "5 pages": a small number without a coin, and right behind it a word of our list of things. "Sixteen cash", "fifty suits me" and "fifty, brother" count nothing.
-fn is_count(line: &SaidLine, fact: &Fact) -> bool {
-    let is_small = fact.kind == "number" && fact.unit.is_none() && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|value| value < SMALL);
-    is_small && is_before(line, fact, |_, word| lists().things.contains(word))
-}
-
-/// Whether such a word stands right behind the number, as it is written and as the lists have it. No sign may stand between the two.
-fn is_before(line: &SaidLine, fact: &Fact, is_such: impl Fn(&str, &str) -> bool) -> bool {
-    let text = Text::new(&line.text, &line.lang);
-    let end = text.span(fact.in_shown).filter(|_| has_lists(&line.lang)).map(|at| at.1);
-    let next = end.and_then(|end| text.words.iter().find(|word| word.start >= end).filter(|word| text.chars[end..word.start].iter().all(|c| c.is_whitespace())));
-    next.is_some_and(|word| is_such(&word.text, &word.word))
-}
-
 fn have_one_word(ours: &[String], theirs: &[String]) -> bool {
     ours.iter().any(|word| theirs.iter().any(|other| is_one_word(word, other)))
-}
-
-/// Whether all that the first one names stands in the other one too. "I paid 5,000 for the website" and "I paid 500 for the hosting" have one word, and
-/// are two things.
-fn are_all_in(ours: &[String], theirs: &[String]) -> bool {
-    ours.iter().all(|word| theirs.iter().any(|other| is_one_word(word, other)))
 }
 
 fn is_one_word(a: &str, b: &str) -> bool {
@@ -188,55 +165,17 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
 
 // ---------------------------------------------------------------- the question
 
-/// "The hosting is 500 or 5,000?", and then "the website is 5,000": the answer names a thing that the question does not, so it is none. `asked` stands in the line of the
-/// question, and `said` in the other one. Between readings that are not ten times apart this asks nothing.
-pub fn is_for_another(question: &SaidLine, asked: &Fact, answer: &SaidLine, said: &Fact) -> bool {
+/// "Is the hosting 500 or 5,000?": two of its readings are ten times apart. No later number answers that, whatever it is for.
+pub fn is_ten_times_question(asked: &Fact) -> bool {
     let readings = numbers(asked);
     let is_far = |a: &Number, b: &Number| a.is_of_kind(b) && !a.is_same(b) && (is_power_of_ten(a.times(b)) || TEN.contains(&a.times(b)));
-    if !readings.iter().any(|a| readings.iter().any(|b| is_far(a, b))) {
-        return false;
-    }
-    let mut named = things_beside(answer, said);
-    if named.is_empty() {
-        // "And the website, as I said, 5,000."
-        named = Text::new(&answer.text, &answer.lang).words.iter().filter(|word| !word.word.contains(|c: char| c.is_ascii_digit())).filter_map(|word| thing(&word.text)).collect();
-    }
-    !named.is_empty() && !are_all_in(&named, &things_beside(question, asked))
-}
-
-/// What a line says about a number that comes behind it.
-enum Said {
-    /// It has another one that is ten times away.
-    Far,
-    /// These are, but they have no coin. Any of them may be a percent without its word, and then it is no price.
-    Bare(Vec<usize>),
-    /// The same number for the same thing was chosen there.
-    Chosen,
-    /// The number is a percent of this line, without its word: "5,000 riyals, and fifty percent first." "Fifty?"
-    Percent,
+    readings.iter().any(|a| readings.iter().any(|b| is_far(a, b)))
 }
 
 /// Whether number `k` of line `at` is ten times away from another one that was said before it in this call. `older`: the lines before it by their
 /// place in the call, and `None` for one that does not count.
 pub fn is_ten_times_away<'a>(line: &SaidLine, k: usize, at: usize, older: &dyn Fn(usize) -> Option<SaidLine<'a>>) -> bool {
-    matches!(before(line, k, at, older), Some(Said::Far))
-}
-
-/// The first line that says something about it: its own one, and then the newest. What was said before that one does not count any more.
-fn before<'a>(line: &SaidLine, k: usize, at: usize, older: &dyn Fn(usize) -> Option<SaidLine<'a>>) -> Option<Said> {
-    let number = TenTimes::new(line, k)?;
-    let is_price = |line: &SaidLine, one: usize, at: usize| !matches!(before(line, one, at, older), Some(Said::Percent));
-    let decided = |line: &SaidLine, at: usize, said: Said| match said {
-        Said::Bare(ones) => ones.into_iter().any(|one| is_price(line, one, at)).then_some(Said::Far),
-        said => Some(said),
-    };
-    let here = number.said_here().and_then(|said| decided(line, at, said));
-    here.or_else(|| {
-        (0..at).rev().find_map(|at| {
-            let old = older(at)?;
-            number.said_in(&old).and_then(|said| decided(&old, at, said))
-        })
-    })
+    TenTimes::new(line, k).is_some_and(|number| number.is_far_here() || (0..at).rev().filter_map(older).any(|old| number.is_far_in(&old)))
 }
 
 /// Number `k` of a line.
@@ -245,53 +184,27 @@ struct TenTimes<'a> {
     fact: &'a Fact,
     new: Number<'a>,
     things: OnceCell<Vec<String>>,
-    is_count: OnceCell<bool>,
 }
 
 impl<'a> TenTimes<'a> {
     /// `None`: it is no number that can be ten times too large.
     fn new(line: &'a SaidLine<'a>, k: usize) -> Option<Self> {
         let fact = line.facts.get(k)?;
-        Some(TenTimes { line, fact, new: Number::of(fact)?, things: OnceCell::new(), is_count: OnceCell::new() })
+        Some(TenTimes { line, fact, new: Number::of(fact)?, things: OnceCell::new() })
     }
 
     /// What stands before it in its own line, and not the other end of its range: "50 to 500". "37 boxes for 400 riyals" in one breath are two things,
     /// so here only the same digits count.
-    fn said_here(&self) -> Option<Said> {
-        let is_before = |old: &Fact| old.in_shown[1] <= self.fact.in_shown[0] && old.range.as_ref().is_none_or(|range| range.with != self.fact.id);
-        self.says(self.line, &is_before, true)
+    fn is_far_here(&self) -> bool {
+        let is_before = |old: &&Fact| old.in_shown[1] <= self.fact.in_shown[0] && old.range.as_ref().is_none_or(|range| range.with != self.fact.id);
+        self.line.facts.iter().filter(is_before).any(|old| self.is_far_from(self.line, old, true))
     }
 
-    fn said_in(&self, old_line: &SaidLine) -> Option<Said> {
-        self.says(old_line, &|_| true, false)
+    fn is_far_in(&self, old_line: &SaidLine) -> bool {
+        old_line.facts.iter().any(|old| self.is_far_from(old_line, old, false))
     }
 
-    /// `counts`: which facts of the line. `only_digits`: only the ones with the same digits are ten times away.
-    fn says(&self, line: &SaidLine, counts: &dyn Fn(&Fact) -> bool, only_digits: bool) -> Option<Said> {
-        let facts = || line.facts.iter().enumerate().filter(|(_, old)| counts(old));
-        let is_percent = |old: &Fact| numbers(old).iter().any(|old| old.kind == "percent" && old.is_same(&self.new));
-        // "Fifteen or fifty?", and not "we need 50 chairs"
-        let is_of_a_thing = || self.counts() || is_before(self.line, self.fact, |word, _| thing(word).is_some());
-        if self.new.is_bare() && facts().any(|(_, old)| is_percent(old)) && !is_of_a_thing() {
-            return Some(Said::Percent);
-        }
-        let far: Vec<usize> = facts().filter(|(_, old)| self.is_far_from(line, old, only_digits)).map(|(k, _)| k).collect();
-        let is_bare = |k: &usize| numbers(&line.facts[*k]).iter().all(Number::is_bare);
-        if !far.is_empty() {
-            return Some(if !self.new.is_bare() && far.iter().all(is_bare) { Said::Bare(far) } else { Said::Far });
-        }
-        let is_chosen = |old: &Fact| old.state == State::Clear && line.chosen.contains(&old.id) && Number::of(old).is_some_and(|old| old.is_same(&self.new) && old.is_of_kind(&self.new));
-        facts().any(|(_, old)| is_chosen(old) && self.is_for_the_same(line, old)).then_some(Said::Chosen)
-    }
-
-    fn things(&self) -> &[String] {
-        self.things.get_or_init(|| things_beside(self.line, self.fact))
-    }
-
-    fn counts(&self) -> bool {
-        *self.is_count.get_or_init(|| is_count(self.line, self.fact))
-    }
-
+    /// `only_digits`: only the same digits are ten times away.
     fn is_far_from(&self, old_line: &SaidLine, old: &Fact, only_digits: bool) -> bool {
         numbers(old).iter().any(|number| {
             if number.is_same(&self.new) || !number.is_of_kind(&self.new) {
@@ -299,12 +212,11 @@ impl<'a> TenTimes<'a> {
             }
             let times = number.times(&self.new);
             let (has_same_digits, is_near_ten) = (is_power_of_ten(times), TEN.contains(&times));
-            let is_far = if self.has_lost_its_word(number) {
+            if self.has_lost_its_word(number) {
                 has_same_digits && is_near_ten
             } else {
-                has_same_digits || (is_near_ten && !only_digits && self.has_one_of(&things_beside(old_line, old)))
-            };
-            is_far && !self.is_count_beside_a_price(old_line, old, number)
+                has_same_digits || (is_near_ten && !only_digits && self.names_one_of(&things_beside(old_line, old)))
+            }
         })
     }
 
@@ -313,19 +225,8 @@ impl<'a> TenTimes<'a> {
         number.kind != self.new.kind && [number.kind, self.new.kind].iter().any(|kind| matches!(*kind, "percent" | "duration"))
     }
 
-    /// One of them counts things, and the other one is a price, a percent or a time.
-    fn is_count_beside_a_price(&self, old_line: &SaidLine, old: &Fact, number: &Number) -> bool {
-        number.kind != self.new.kind && (self.counts() || is_count(old_line, old))
-    }
-
-    /// All that this line names stands in the old one, or both name nothing.
-    fn is_for_the_same(&self, old_line: &SaidLine, old: &Fact) -> bool {
-        let theirs = things_beside(old_line, old);
-        theirs.is_empty() == self.things().is_empty() && are_all_in(self.things(), &theirs)
-    }
-
-    fn has_one_of(&self, theirs: &[String]) -> bool {
-        have_one_word(self.things(), theirs)
+    fn names_one_of(&self, theirs: &[String]) -> bool {
+        have_one_word(self.things.get_or_init(|| things_beside(self.line, self.fact)), theirs)
     }
 }
 
@@ -348,7 +249,7 @@ mod tests {
                 (shown.text, facts)
             })
             .collect();
-        let said = |at: usize| SaidLine { text: lines[at].0.as_str().into(), lang: lang.into(), facts: lines[at].1.as_slice().into(), chosen: &[] };
+        let said = |at: usize| SaidLine { text: lines[at].0.as_str().into(), lang: lang.into(), facts: lines[at].1.as_slice().into() };
         let at = lines.len() - 1;
         let last = said(at);
         let is_far = |k: &usize| is_ten_times_away(&last, *k, at, &|at| Some(said(at)));
@@ -454,6 +355,23 @@ mod tests {
             ("ur", &["ڈیلیوری 500 روپے کی ہے۔", "پچاس کلو کے۔"], &[50.0]),
             ("ur-Latn", &["delivery 500 rupay ki hai.", "pachas bande ko dein."], &[50.0]),
             ("en", &["The delivery is 500 riyals.", "Okay, fifty kilo price."], &[50.0]),
+            // Neither what is counted nor a percent of the same size explains it away.
+            ("en", &["The website is 5,000 riyals.", "It has 5 pages."], &[5.0]),
+            ("en", &["The discount is 40 percent.", "We need four boxes."], &[4.0]),
+            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 غرف."], &[4.0]),
+            ("ur", &["رعایت 40 فیصد ہے۔", "ہمیں چار کرسیاں چاہئیں۔"], &[4.0]),
+            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 صناديق."], &[4.0]),
+            ("ar", &["الموقع بـ 5,000 ريال.", "فيه 5 صفحات."], &[5.0]),
+            ("ur", &["ویب سائٹ 5,000 ریال کی ہے۔", "اس میں 5 صفحات ہیں۔"], &[5.0]),
+            ("ur-Latn", &["website 5000 riyal ki hai.", "hamein 5 kursiyan chahiye."], &[5.0]),
+            ("en", &["The website is 5,000 riyals, and you pay fifty percent first.", "Fifty?"], &[50.0]),
+            ("ar", &["الموقع بـ 5,000 ريال، وتدفع 50% أول.", "خمسين؟"], &[50.0]),
+            ("ur", &["ویب سائٹ 5,000 ریال کی ہے، اور 50% پہلے۔", "پچاس؟"], &[50.0]),
+            ("en", &["The website is 5,000 riyals, and you pay fifty percent first.", "Just to be sure: fifteen or fifty?"], &[50.0]),
+            ("ar", &["الموقع بـ 5,000 ريال، وتدفع 50% أول.", "للتأكد فقط: خمسة عشر أم خمسون؟"], &[50.0]),
+            ("en", &["You pay fifty percent first.", "Fifty?", "Yes. And the website is 5,000 riyals."], &[5_000.0]),
+            ("ar", &["تدفع 50% أول.", "خمسين؟", "نعم، والموقع بـ 5,000 ريال."], &[5_000.0]),
+            ("ur", &["50% پہلے دیں۔", "پچاس؟", "جی، اور ویب سائٹ 5,000 ریال کی ہے۔"], &[5_000.0]),
             // Other digits, 8 to 12 times: only for the thing that both lines name.
             ("en", &["The website is 5,000 riyals.", "So the website is 450 riyals."], &[450.0]),
             ("en", &["The delivery is 40 riyals.", "Delivery is 350 riyals."], &[350.0]),
@@ -486,18 +404,10 @@ mod tests {
         check(&[
             ("en", &["The website is 5,000 riyals.", "So the website is 5,000 riyals."], &[]),
             ("en", &["The website is 5,000 riyals.", "The website is 4,000 riyals."], &[]),
-            ("en", &["The website is 5,000 riyals.", "It has 5 pages."], &[]),
             ("en", &["The website is 5,000 riyals.", "It takes 5 days."], &[]),
             ("en", &["The tax is 15 percent.", "The website is 1,500 riyals."], &[]),
             ("en", &["The tax is 15 percent.", "So fifteen hundred."], &[]),
             ("en", &["It takes 5 days.", "Okay, 5,000."], &[]),
-            ("en", &["The discount is 40 percent.", "We need four boxes."], &[]),
-            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 غرف."], &[]),
-            ("ur", &["رعایت 40 فیصد ہے۔", "ہمیں چار کرسیاں چاہئیں۔"], &[]),
-            ("ar", &["الخصم 40 بالمية.", "نحتاج 4 صناديق."], &[]),
-            ("ar", &["الموقع بـ 5,000 ريال.", "فيه 5 صفحات."], &[]),
-            ("ur", &["ویب سائٹ 5,000 ریال کی ہے۔", "اس میں 5 صفحات ہیں۔"], &[]),
-            ("ur-Latn", &["website 5000 riyal ki hai.", "hamein 5 kursiyan chahiye."], &[]),
             // Other digits, and nobody named the same thing: an ear loses a zero, but it makes no 450 of 5,000.
             ("en", &["The website is 5,000 riyals.", "Okay, 450 riyals."], &[]),
             ("en", &["The website is 5,000 riyals.", "The logo costs 450 riyals."], &[]),
@@ -514,16 +424,11 @@ mod tests {
             ("en", &["The website is 50 to 500 riyals."], &[]),
             ("en", &["We need 37 boxes, and we pay 400 riyals."], &[]),
             ("en", &["We pay 400 riyals for 37."], &[]),
+            ("en", &["The 37 tanks are 400 riyals."], &[]),
+            ("ar", &["سعر 37 خزان 400 ريال."], &[]),
+            ("ur", &["37 ٹینک 400 ریال کے۔"], &[]),
             ("ar", &["نبغى 37 كرتون بـ 400 ريال."], &[]),
             ("ur", &["37 ڈبے، 400 ریال۔"], &[]),
-            ("en", &["The website is 5,000 riyals, and you pay fifty percent first.", "Fifty?"], &[]),
-            ("ar", &["الموقع بـ 5,000 ريال، وتدفع 50% أول.", "خمسين؟"], &[]),
-            ("ur", &["ویب سائٹ 5,000 ریال کی ہے، اور 50% پہلے۔", "پچاس؟"], &[]),
-            ("en", &["The website is 5,000 riyals, and you pay fifty percent first.", "Just to be sure: fifteen or fifty?"], &[]),
-            ("ar", &["الموقع بـ 5,000 ريال، وتدفع 50% أول.", "للتأكد فقط: خمسة عشر أم خمسون؟"], &[]),
-            ("en", &["You pay fifty percent first.", "Fifty?", "Yes. And the website is 5,000 riyals."], &[]),
-            ("ar", &["تدفع 50% أول.", "خمسين؟", "نعم، والموقع بـ 5,000 ريال."], &[]),
-            ("ur", &["50% پہلے دیں۔", "پچاس؟", "جی، اور ویب سائٹ 5,000 ریال کی ہے۔"], &[]),
             ("ar", &["الموقع بـ 5,000 ريال.", "يحتاج 5 أيام."], &[]),
             ("ur", &["ویب سائٹ 5,000 ریال کی ہے۔", "اس میں 5 دن لگیں گے۔"], &[]),
         ]);

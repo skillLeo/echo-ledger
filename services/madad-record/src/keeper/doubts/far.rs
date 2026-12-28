@@ -23,7 +23,7 @@ impl Keeper {
     /// so it does not matter which of two lines settles first.
     /// `answers`: the questions that this line closes as soon as it is settled, with the number that they get.
     fn is_far(&self, i: usize, line: &Line, k: usize, answers: &[(usize, Fact)]) -> bool {
-        let line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into(), chosen: &[] };
+        let line = SaidLine { text: line.shown.text.as_str().into(), lang: self.lang_of(line), facts: line.facts.as_slice().into() };
         let older = |at: usize| {
             let mut old = self.said_line(at)?;
             for (_, answer) in answers.iter().filter(|(k, _)| *k == at) {
@@ -49,13 +49,6 @@ impl Keeper {
         self.open_before(i, line).into_iter().filter_map(answer).collect()
     }
 
-    /// "The hosting is 500 or 5,000", and then "the website is 5,000": what this answer names is not what the question is about.
-    pub(super) fn is_for_another(&self, k: usize, id: &str, answer: &Line, said: &Fact) -> bool {
-        let Some(question) = self.said_line(k) else { return false };
-        let answer = SaidLine { text: answer.shown.text.as_str().into(), lang: self.lang_of(answer), facts: answer.facts.as_slice().into(), chosen: &[] };
-        question.facts.iter().find(|fact| fact.id == *id).is_some_and(|asked| facts::is_for_another(&question, asked, &answer, said))
-    }
-
     /// An older line without the words of any question. `None`: nobody said a number there that counts.
     fn said_line(&self, at: usize) -> Option<SaidLine<'_>> {
         let entry = &self.lines[at];
@@ -65,10 +58,10 @@ impl Keeper {
         }
         let lang = self.lang_of(&entry.line);
         Some(if entry.asked.is_empty() {
-            SaidLine { text: entry.line.shown.text.as_str().into(), lang, facts: entry.line.facts.as_slice().into(), chosen: &entry.picked }
+            SaidLine { text: entry.line.shown.text.as_str().into(), lang, facts: entry.line.facts.as_slice().into() }
         } else {
             let plain = Entry::plain_line(&entry.line, &entry.asked);
-            SaidLine { text: plain.shown.text.into(), lang, facts: plain.facts.into(), chosen: &entry.picked }
+            SaidLine { text: plain.shown.text.into(), lang, facts: plain.facts.into() }
         })
     }
 
@@ -436,9 +429,9 @@ mod tests {
         }
     }
 
-    /// After his tap the same number for the same thing is quiet, until the other one is said again. For another thing it is not.
+    /// A tap is for the line in which it was made. The same number is asked again behind it, for its own thing too.
     #[test]
-    fn a_tapped_number_is_quiet_for_its_thing_until_the_other_one_comes_again() {
+    fn a_tap_ends_only_the_question_of_its_own_line() {
         for (lang, [small, large, again, hosting]) in [
             ("en", ["The website is 500 riyals.", "No, the website is 5,000 riyals.", "So the website is 5,000 riyals.", "The hosting is 5,000 riyals."]),
             ("ar", ["الموقع بـ 500 ريال.", "لا، الموقع بـ 5,000 ريال.", "يعني الموقع بـ 5,000 ريال.", "الاستضافة بـ 5,000 ريال."]),
@@ -450,7 +443,8 @@ mod tests {
             tap(&mut call, 10_000, &two, 5_000.0);
             let ids: Vec<String> = (14_000..).step_by(4_000).zip([again, hosting, small, again]).map(|(at, text)| both(&mut call, at, "them", lang, text)).collect();
             let states: Vec<String> = ids.iter().map(|id| state_of(&call, id)).collect();
-            assert_eq!(states, ["clear", "ask", "ask", "ask"], "{lang}");
+            assert_eq!(states, ["ask"; 4], "{lang}");
+            assert_eq!(state_of(&call, &two), "clear", "{lang}");
         }
     }
 
@@ -769,9 +763,9 @@ mod tests {
         assert_eq!(state_of(&call, &asked), "clear");
     }
 
-    /// The same words of the thing, or none at all: that is the answer.
+    /// Not by the same words of the thing, by none at all, or by "yes": nobody knows for what it was said. Both stay red until our user taps.
     #[test]
-    fn a_number_for_the_same_thing_is_the_answer() {
+    fn no_number_that_is_said_later_ends_a_question_about_ten_times() {
         for (lang, small, large, again) in [
             ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "Yes, the hosting is 5,000 riyals."),
             ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "No, 5,000 riyals."),
@@ -783,20 +777,28 @@ mod tests {
             ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "جی، ہوسٹنگ 5,000 روپے کی ہے۔"),
             ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "نہیں، 5,000 روپے۔"),
             ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "جی، 5,000 روپے بھائی۔"),
+            ("en", "The website hosting is 300 riyals.", "The website hosting is 3,000 riyals.", "The website is 3,000 riyals."),
+            ("ar", "استضافة الموقع بـ 300 ريال.", "استضافة الموقع بـ 3,000 ريال.", "الموقع بـ 3,000 ريال."),
+            ("ur", "ویب سائٹ ہوسٹنگ 300 روپے کی ہے۔", "ویب سائٹ ہوسٹنگ 3,000 روپے کی ہے۔", "ویب سائٹ 3,000 روپے کی ہے۔"),
+            ("en", "The visa takes 6 weeks.", "The visa takes 60 weeks.", "The course takes 60 weeks."),
+            ("en", "The hosting is 300 riyals.", "The hosting is 3,000 riyals.", "Three thousand riyals."),
         ] {
             let mut call = Call::new();
             let asked = two_ways(&mut call, 10_000, "them", lang, small, large);
             call.until(18_000);
             let answer = both(&mut call, 19_000, "them", lang, again);
             call.until(40_000);
-            let now = [&asked, &answer].map(|id| numbers(&call, id).pop().map(|(value, state, _)| (value, state)).unwrap());
-            assert_eq!(now, [(5_000.0, "clear".into()), (5_000.0, "clear".into())], "{again}");
+            assert_eq!([&asked, &answer].map(|id| state_of(&call, id)), ["ask", "ask"], "{again}");
+            let value = numbers(&call, &answer)[0].0;
+            tap(&mut call, 41_000, &asked, value);
+            call.until(80_000);
+            assert_eq!((numbers(&call, &asked)[0].0, [&asked, &answer].map(|id| state_of(&call, id))), (value, ["clear".to_string(), "ask".to_string()]), "{again}");
         }
     }
 
-    /// "500 or 5,000?", and the same person says 5,000 again: that is the answer, and nothing else is asked. Not when an older line has the 500 too.
+    /// "500 or 5,000?", and the same person says 5,000 again: that is asked as well, with and without an older line that has the 500 too.
     #[test]
-    fn who_says_one_of_the_two_again_has_answered() {
+    fn who_says_one_of_the_two_again_is_asked_as_well() {
         for (lang, small, large, again) in [
             ("en", "The website is 500 riyals.", "The website is 5,000 riyals.", "5,000 riyals."),
             ("ar", "الموقع بـ 500 ريال.", "الموقع بـ 5,000 ريال.", "5,000 ريال."),
@@ -812,10 +814,8 @@ mod tests {
                 assert_eq!(state_of(&call, &asked), "ask", "{small}");
                 let answer = both(&mut call, 19_000, "them", lang, again);
                 call.until(40_000);
-                let now = [&asked, &answer].map(|id| numbers(&call, id).pop().map(|(value, state, _)| (value, state)).unwrap());
-                let wanted = if has_older { "ask" } else { "clear" };
-                assert_eq!(now[1], (5_000.0, wanted.into()), "{again}, an older one {has_older}");
-                assert!(has_older || now[0] == (5_000.0, "clear".into()), "{again}: {now:?}");
+                assert_eq!([&asked, &answer].map(|id| state_of(&call, id)), ["ask", "ask"], "{again}, an older one {has_older}");
+                assert_eq!(numbers(&call, &answer)[0].0, 5_000.0, "{again}");
             }
         }
     }

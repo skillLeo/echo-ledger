@@ -87,13 +87,6 @@
   "ur": ["جی", "جناب", "بھائی", "صاحب", "بالکل", "سر", "ہے", "شکریہ", "پھر"],
   "ur-Latn": ["ji", "janab", "bhai", "sahab", "bilkul", "sir", "hai", "shukriya", "phir"]
  },
- "things": {
-  "about": "What people count: a small number right before one of these words is no price, percent or time. Whole words only, and none that is also a verb, a name, 'very' or one single thing: پچاس کمرے کے is fifty for the room. A word that is missing here costs one question; a wrong one takes a mark away.",
-  "en": ["pages", "pieces", "chairs", "tables", "rooms", "boxes", "cartons", "bottles", "bags", "photos", "pictures", "images", "videos", "reels", "banners", "logos", "screens", "products", "items", "units", "persons", "people", "guests", "employees", "workers", "users", "customers", "clients", "visitors", "students", "children", "branches", "shops", "cars", "trucks", "laptops", "computers", "phones", "cameras", "devices", "machines", "tickets", "invoices", "emails", "messages", "meetings", "sessions", "lessons", "windows", "doors", "apartments", "offices", "kilos", "meters", "metres", "tons"],
-  "ar": ["صفحة", "صفحات", "قطعة", "قطع", "كرسي", "كراسي", "طاولة", "طاولات", "غرفة", "غرف", "صورة", "صور", "فيديو", "فيديوهات", "كرتون", "كراتين", "صندوق", "صناديق", "حبة", "حبات", "علبة", "علب", "شخص", "أشخاص", "نفر", "أنفار", "موظف", "موظفين", "عمال", "ضيوف", "زبون", "زبائن", "عميل", "عملاء", "سيارة", "سيارات", "شقة", "شقق", "فاتورة", "فواتير", "زيارة", "زيارات", "مكالمة", "مكالمات", "فرع", "فروع", "جهاز", "أجهزة", "شاشة", "شاشات", "كاميرا", "كاميرات", "منتج", "منتجات", "مستخدمين", "كيلو", "متر", "طن"],
-  "ur": ["صفحات", "کرسیاں", "میزیں", "تصویریں", "تصاویر", "ویڈیوز", "لوگ", "لوگوں", "افراد", "بندوں", "ملازمین", "مہمانوں", "بوتلیں", "گاڑیاں", "دکانیں", "مشینیں", "کتابیں", "چیزیں", "صارفین", "برانچیں"],
-  "ur-Latn": ["safhat", "kursiyan", "kursiyaan", "tasveerein", "tasveeren", "logon", "afrad", "afraad", "bandon", "gariyan", "cheezein", "cheezen"]
- },
  "praise": {
   "about": "The shared list has some praise as a yes (sounds good). In a translation praise may stand for praise, and never for a plain yes.",
   "en": ["sounds good", "great", "perfect", "excellent", "wonderful", "very good", "lovely"],

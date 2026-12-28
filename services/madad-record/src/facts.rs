@@ -22,7 +22,7 @@ mod translate;
 mod value;
 mod words;
 
-pub use far::{SaidLine, is_for_another, is_ten_times_away, nothing_else};
+pub use far::{SaidLine, is_ten_times_away, is_ten_times_question, nothing_else};
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.

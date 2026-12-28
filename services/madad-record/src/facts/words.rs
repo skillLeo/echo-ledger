@@ -103,8 +103,6 @@ pub(super) struct Lists {
     by_lang: HashMap<&'static str, Words>,
     /// The single words of all languages that stand beside any number and say nothing about what it is for: a coin, "to", "about", "yes", "okay", "sir".
     small: HashSet<String>,
-    /// What people count, in all languages, word by word: "pages", کرسیاں. No plural is guessed.
-    pub things: HashSet<String>,
     /// The code of a country's money → the plain name first, then the signs that do not name the country.
     pub plain_money: Vec<(String, Vec<String>)>,
     /// A word → the month it names.
@@ -157,7 +155,6 @@ pub(super) fn lists() -> &'static Lists {
         let by_lang: HashMap<&'static str, Words> = madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect();
         Lists {
             small: by_lang.values().flat_map(small).collect(),
-            things: madad_core::key_facts::LANGS.into_iter().flat_map(|lang| strings(&own["things"][lang]).into_iter().map(move |word| fold(&word, lang))).collect(),
             by_lang,
             plain_money: rows(&own["plain_money"]).map(|(code, v)| (code, strings(v).iter().map(|w| fold(w, "ar")).collect())).collect(),
             months: rows(&shared["when"]["month"])

@@ -1241,9 +1241,7 @@ impl Keeper {
         let fact = self.lines[k].fact(id).filter(|fact| fact.state == State::Ask)?;
         clear.retain(|fact| is_said(fact) && fact.ears.unwrap_or(1) >= 2);
         let reading = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names)?;
-        let value = &fact.readings.get(reading)?.value;
-        let said = clear.iter().find(|fact| fact.value == *value)?;
-        (!self.is_no_answer(k, i) && !self.is_for_another(k, id, answer, said)).then_some(reading)
+        (!self.is_no_answer(k, i) && !facts::is_ten_times_question(fact)).then_some(reading)
     }
 
     /// One of the readings is the right one: our user tapped it, or the one who said it said it again.
