@@ -127,12 +127,141 @@ fn a_changed_not_is_seen() {
             ("We won't deliver before Sunday.", "en", "ur", "ہم اتوار سے پہلے ڈیلیوری نہیں کریں گے۔", "ہم اتوار سے پہلے ڈیلیوری کریں گے۔", "not"),
             ("We won't pay until you sign.", "en", "ur", "جب تک آپ دستخط نہ کریں، ہم ادائیگی نہیں کریں گے۔", "جب تک آپ دستخط نہ کریں، ہم ادائیگی کریں گے۔", "not"),
             // the same "not" beside another word
+            ("هو ما يقدر يجي وعمر يقدر.", "ar", "en", "He can't come and Omar can.", "He can come and Omar can't.", "not"),
             ("ما نقدر نوصل بس نقدر ندفع.", "ar", "en", "We cannot deliver, but we can pay.", "We can deliver, but we cannot pay.", "not"),
             ("We cannot deliver, but we can pay.", "en", "ar", "ما نقدر نوصل لكن نقدر ندفع.", "نقدر نوصل لكن ما نقدر ندفع.", "not"),
             ("We will not deliver, but we will pay.", "en", "ur", "ہم ڈیلیوری نہیں کریں گے، لیکن ادائیگی کریں گے۔", "ہم ڈیلیوری کریں گے، لیکن ادائیگی نہیں کریں گے۔", "not"),
             // the limit is gone, and with it the "only"
             ("ما نبدأ إلا إذا دفعتم.", "ar", "en", "We won't start unless you pay.", "We start if you pay.", "not"),
             ("ما ندفع إلا النص.", "ar", "ur", "ہم صرف آدھا ادا کریں گے۔", "ہم آدھا ادا نہیں کریں گے۔", "not"),
+        ],
+        &NameList::new(&[]),
+    );
+}
+
+/// "One day" and "one week", "before Sunday" and "after Sunday": the same number and the same day stand in both, and the words beside them turn them
+/// round.
+#[test]
+fn a_word_that_turns_a_number_or_a_day_round_is_seen() {
+    let line = [("ar", "التوصيل خلال هالمدة."), ("ur", "ڈیلیوری اتنے وقت میں ہوگی۔"), ("en", "The delivery is in that time.")];
+    let mut wrong = Vec::new();
+    for (to, one, two, what) in [
+        ("en", "Delivery takes one day.", "Delivery takes one week.", "number"),
+        ("en", "It takes one hour.", "It takes one month.", "number"),
+        ("en", "It takes a day.", "It takes a week.", "number"),
+        ("en", "It costs one riyal.", "It costs one dollar.", "number"),
+        ("en", "We take 1 percent.", "We take a commission.", "number"),
+        ("en", "It is more than 500 riyals.", "It is less than 500 riyals.", "number"),
+        ("en", "At least 500 riyals.", "At most 500 riyals.", "number"),
+        ("en", "Not less than 500 riyals.", "Not more than 500 riyals.", "number"),
+        ("en", "It is double the price.", "It is triple the price.", "number"),
+        ("en", "It is on the second floor.", "It is on the third floor.", "number"),
+        ("en", "We have dozens.", "We have hundreds.", "number"),
+        ("en", "They raised the price.", "They lowered the price.", "number"),
+        ("en", "We pay next week.", "We pay this week.", "day"),
+        ("en", "We pay next Sunday.", "We pay last Sunday.", "day"),
+        ("en", "We pay before Sunday.", "We pay after Sunday.", "day"),
+        ("en", "We pay by Sunday, then we start.", "We pay after Sunday, then we start.", "day"),
+        ("en", "Come in the morning.", "Come in the evening.", "day"),
+        ("en", "We meet once a week.", "We meet twice a week.", "number"),
+        ("en", "All boxes arrived.", "Some boxes arrived.", "number"),
+        ("en", "It is 500 plus VAT.", "It is 500 including VAT.", "number"),
+        ("en", "It costs $1.", "It costs €1.", "number"),
+        ("en", "It costs 50 cents.", "It costs 50 dollars.", "number"),
+        ("en", "We pay at the beginning of the month.", "We pay at the end of the month.", "day"),
+        ("en", "The shop is open from Sunday.", "The shop is open until Sunday.", "day"),
+        ("en", "Come early.", "Come late.", "day"),
+        ("en", "We open in summer.", "We open in winter.", "day"),
+        ("en", "He paid two days ago.", "He pays in two days.", "day"),
+        ("en", "The shop is open.", "The shop is closed.", "not"),
+        ("en", "We confirm the order.", "We cancel the order.", "not"),
+        ("en", "The order is not confirmed.", "The order is cancelled.", "not"),
+        ("en", "The shop is not open.", "The shop is open.", "not"),
+        ("en", "The shop is not closed.", "The shop is closed.", "not"),
+        ("en", "Continue the work.", "Stop the work.", "not"),
+        ("en", "That is true.", "That is false.", "not"),
+        ("en", "It is in stock.", "It is out of stock.", "not"),
+        ("ar", "نجتمع مرة في الأسبوع.", "نجتمع مرتين في الأسبوع.", "number"),
+        ("ar", "كل الصناديق وصلت.", "بعض الصناديق وصلت.", "number"),
+        ("ar", "ندفع أول الشهر.", "ندفع آخر الشهر.", "day"),
+        ("ar", "المحل مفتوح من الأحد.", "المحل مفتوح لين الأحد.", "day"),
+        ("ar", "المحل مفتوح.", "المحل مسكر.", "not"),
+        ("ar", "نأكد الطلب.", "نلغي الطلب.", "not"),
+        ("ur", "ہم ہفتے میں ایک بار ملتے ہیں۔", "ہم ہفتے میں دو بار ملتے ہیں۔", "number"),
+        ("ur", "سب ڈبے آ گئے۔", "کچھ ڈبے آ گئے۔", "number"),
+        ("ur", "مہینے کے شروع میں دیں گے۔", "مہینے کے آخر میں دیں گے۔", "day"),
+        ("ur", "دکان کھلی ہے۔", "دکان بند ہے۔", "not"),
+        ("ur", "ہم آرڈر کی تصدیق کرتے ہیں۔", "ہم آرڈر منسوخ کرتے ہیں۔", "not"),
+        // only left out
+        ("en", "We pay before Sunday.", "We pay on Sunday.", "day"),
+        ("en", "Send it by Thursday.", "Send it on Thursday.", "day"),
+        ("en", "We met last Sunday.", "We meet on Sunday.", "day"),
+        ("en", "Come tomorrow morning.", "Come tomorrow.", "day"),
+        ("en", "It is more than 500 riyals.", "It is 500 riyals.", "number"),
+        ("en", "We need at least 20 workers.", "We need 20 workers.", "number"),
+        ("ar", "أرسلوا العقد قبل يوم الخميس.", "أرسلوا العقد يوم الخميس.", "day"),
+        ("ar", "تعال بكرة الصبح.", "تعال بكرة.", "day"),
+        ("ar", "السعر أكثر من 500 ريال.", "السعر 500 ريال.", "number"),
+        ("ur", "اتوار سے پہلے دیں گے۔", "اتوار کو دیں گے۔", "day"),
+        ("ur", "کل صبح آئیں۔", "کل آئیں۔", "day"),
+        ("ur", "کم از کم 20 مزدور چاہییں۔", "20 مزدور چاہییں۔", "number"),
+        ("en", "They disagreed.", "They agreed.", "not"),
+        ("en", "We failed to deliver.", "We delivered.", "not"),
+        ("en", "No, we can deliver.", "Yes, we can deliver.", "not"),
+        ("ar", "التوصيل ياخذ يوم واحد.", "التوصيل ياخذ أسبوع واحد.", "number"),
+        ("ar", "ياخذ يوم.", "ياخذ شهر.", "number"),
+        ("ar", "ندفع النص الحين.", "ندفع الربع الحين.", "number"),
+        ("ar", "السعر أكثر من 500 ريال.", "السعر أقل من 500 ريال.", "number"),
+        ("ar", "في الدور الثاني.", "في الدور الثالث.", "number"),
+        ("ar", "ندفع الأسبوع الجاي.", "ندفع هالأسبوع.", "day"),
+        ("ar", "ندفع الأحد الجاي.", "ندفع الأحد اللي راح.", "day"),
+        ("ar", "ندفع قبل الأحد.", "ندفع بعد الأحد.", "day"),
+        ("ar", "تعال الصبح.", "تعال المسا.", "day"),
+        ("ar", "لا، نقدر نوصل.", "إي، نقدر نوصل.", "not"),
+        ("ur", "ڈیلیوری میں ایک دن لگے گا۔", "ڈیلیوری میں ایک ہفتہ لگے گا۔", "number"),
+        ("ur", "ہم آدھا دیں گے۔", "ہم چوتھائی دیں گے۔", "number"),
+        ("ur", "قیمت 500 ریال سے زیادہ ہے۔", "قیمت 500 ریال سے کم ہے۔", "number"),
+        ("ur", "دوسری منزل پر ہے۔", "تیسری منزل پر ہے۔", "number"),
+        ("ur", "ہم اگلے ہفتے دیں گے۔", "ہم اس ہفتے دیں گے۔", "day"),
+        ("ur", "اتوار سے پہلے دیں گے۔", "اتوار کے بعد دیں گے۔", "day"),
+        ("ur", "صبح آئیں۔", "شام کو آئیں۔", "day"),
+        ("ur", "نہیں، ہم بھیج سکتے ہیں۔", "ہاں، ہم بھیج سکتے ہیں۔", "not"),
+    ] {
+        for (from, line) in line.iter().filter(|(from, _)| *from != to) {
+            for (before, now) in [(one, two), (two, one)] {
+                let found = found(line, from, to, before, now, &NameList::new(&[]));
+                if found != what {
+                    wrong.push(format!("{from}-{to} {before} => {now}: {found:?}, not {what:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Nobody has these names in a list. The line says them, and so does one of the two translations.
+#[test]
+fn a_name_in_no_list_is_seen_wherever_it_stands() {
+    both_ways(
+        &[
+            ("زرقوم بيوقع العقد.", "ar", "en", "Zarqum will sign the contract.", "Farquh will sign the contract.", "name"),
+            ("زرقوم بيوقع العقد.", "ar", "en", "Zarqum will sign the contract.", "He will sign the contract.", "name"),
+            ("إي. زرقوم وافق.", "ar", "en", "Yes. Zarqum agreed.", "Yes. Farquh agreed.", "name"),
+            // the line was heard in another way
+            ("إي. هو وافق.", "ar", "en", "Yes. Zarqum agreed.", "Yes. Farquh agreed.", "name"),
+            ("برینوک ادا کرے گا۔", "ur", "en", "Brannock will pay.", "Brandon will pay.", "name"),
+            ("شركة النور بتدفع.", "ar", "en", "Alnoor will pay.", "Almanar will pay.", "name"),
+            ("شركة النور بتدفع.", "ar", "en", "Alnoor will pay.", "Al Noor will pay.", ""),
+            ("Brannock will pay.", "en", "ar", "برانوك بيدفع.", "هو بيدفع.", "name"),
+            ("Brannock will pay.", "en", "ur", "برینوک ادا کرے گا۔", "وہ ادا کرے گا۔", "name"),
+            ("زرقوم بيوقع العقد.", "ar", "ur", "زرقوم معاہدے پر دستخط کریں گے۔", "برانوک معاہدے پر دستخط کریں گے۔", "name"),
+            ("كلمنا زرقوم أمس.", "ar", "ur", "ہم نے کل زرقوم سے بات کی۔", "ہم نے کل اس سے بات کی۔", "name"),
+            ("زرقوم معاہدے پر دستخط کریں گے۔", "ur", "ar", "زرقوم بيوقع العقد.", "برانوك بيوقع العقد.", "name"),
+            // Arabic and Urdu share many words, and none of these is a name.
+            ("العقد جاهز.", "ar", "ur", "عقد تیار ہے۔", "معاہدہ تیار ہے۔", ""),
+            ("الموعد والسعر تمام.", "ar", "ur", "موعد اور قیمت ٹھیک ہیں۔", "وقت اور قیمت ٹھیک ہیں۔", ""),
+            ("قیمت اور وقت ٹھیک ہے۔", "ur", "ar", "القيمة والوقت تمام.", "السعر والموعد تمام.", ""),
+            ("التسليم زين.", "ar", "en", "Delivery is fine.", "Handover is good.", ""),
         ],
         &NameList::new(&[]),
     );
@@ -175,6 +304,30 @@ fn other_words_for_the_same_are_no_change() {
             ("The delivery is free.", "en", "ar", "التوصيل مجاني.", "التوصيل بدون مقابل.", ""),
             ("طيب، السعر زين.", "ar", "ur", "طیب، قیمت ٹھیک ہے۔", "اچھا، قیمت ٹھیک ہے۔", ""),
             ("ٹھیک ہے، بل بھیج دیں۔", "ur", "ar", "تمام، أرسلوا الفاتورة.", "زين، طرشوا الفاتورة.", ""),
+            // the words that turn something round, in two ways of saying the same
+            ("التوصيل خلال يوم.", "ar", "en", "Delivery takes one day.", "Delivery takes a day.", ""),
+            ("ندفع قبل الأحد.", "ar", "en", "We pay before Sunday.", "We pay by Sunday.", ""),
+            ("السعر أكثر من 500 ريال.", "ar", "en", "It is more than 500 riyals.", "It is over 500 riyals.", ""),
+            ("ہم اگلے ہفتے ملیں گے۔", "ur", "en", "We'll meet next week.", "We meet in the coming week.", ""),
+            ("أرسلوا العقد قبل الخميس.", "ar", "en", "Send the contract by Thursday.", "Send the contract before Thursday.", ""),
+            ("نفتح من الاثنين للجمعة.", "ar", "en", "We're open from Monday to Friday.", "We're open Monday till Friday.", ""),
+            ("لين الساعة تسعة بالليل.", "ar", "en", "Until 9 at night.", "Till 9 pm.", ""),
+            ("الصيانة ما تكلف أكثر من 5000 ريال.", "ar", "ar", "لن تكلف الصيانة أكثر من 5,000 ريال.", "لن تتجاوز تكلفة الإصلاح 5,000 ريال.", ""),
+            ("The repair will not cost more than 5,000 riyals.", "en", "ur", "مرمت پانچ ہزار ریال سے زیادہ نہیں لگے گی۔", "مرمت پر 5,000 ریال سے زیادہ خرچ نہیں آئے گا۔", ""),
+            ("ما يكلف أكثر من 5000 ريال.", "ar", "en", "At most 5,000 riyals.", "Not more than 5,000 riyals.", ""),
+            ("إذا ناقص واحد...", "ar", "ar", "وهو يدفع، وإذا ناقص واحد...", "وهو يدفع، وإذا كان واحد ناقص...", ""),
+            ("المستودع مو فاتح.", "ar", "ur", "گودام کھلا نہیں ہے۔", "گودام نہیں کھلا ہوتا۔", ""),
+            ("السعر غير شامل الضريبة.", "ar", "en", "VAT is not included.", "VAT is excluded.", ""),
+            ("المحل مو فاتح.", "ar", "en", "The shop is not open.", "The shop is closed.", ""),
+            ("المستودع مو فاتح يوم الجمعة.", "ar", "ur", "گودام جمعہ کو کھلا نہیں ہے۔", "گودام جمعہ کو بند ہے۔", ""),
+            ("زیادہ سے زیادہ بارہ فیصد۔", "ur", "en", "Twelve percent max.", "Twelve percent at the most.", ""),
+            ("ياخذ عشرة أيام بالكثير.", "ar", "en", "It takes at most ten days.", "It doesn't take more than ten days.", ""),
+            ("زیادہ سے زیادہ تین دن کی بات ہے۔", "ur", "ar", "ثلاثة أيام بالكثير.", "ما ياخذ أكثر من ثلاثة أيام.", ""),
+            ("بس ما أقدر أمسك لك الموعد أكثر من ثلاث أيام.", "ar", "ur", "میں 3 دن سے زیادہ آپ کے لیے تاریخ روک نہیں سکتی۔", "میں آپ کے لیے تاریخ 3 دن سے زیادہ روک کر نہیں رکھ سکتی۔", ""),
+            ("And at least 15 of them don't eat meat.", "en", "ur", "اور ان میں سے کم از کم 15 گوشت نہیں کھاتے۔", "اور ان میں سے کم از کم 15 لوگ گوشت نہیں کھاتے۔", ""),
+            ("ما عندي صلاحية فوق 1700.", "ar", "en", "I don't have authority over 1,700.", "I'm not authorised to go above 1,700.", ""),
+            ("آدھا پہلے اور آدھا مال ملنے کے بعد۔", "ur", "ar", "نصف المبلغ مقدما والنصف الثاني بعد الاستلام.", "نصف المبلغ مقدما والنصف الآخر بعد الاستلام.", ""),
+            ("والوزن ما يقل عن 20 كيلو.", "ar", "ur", "اور وزن کم از کم 20 کلو ہو۔", "اور وزن 20 کلو سے کم نہ ہو۔", ""),
         ],
         &NameList::new(&[]),
     );
