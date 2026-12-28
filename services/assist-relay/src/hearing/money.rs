@@ -662,6 +662,32 @@ mod tests {
     }
 
     #[test]
+    fn two_looks_in_the_same_second_have_the_money_of_one() {
+        let money = Money::of(1_600);
+        let (price, keeps) = (350 * CENT, 1_000 * CENT);
+        let first = money.hold_of_its_own(ROW, price, 0, keeps).expect("it fits");
+        // The first one has no answer yet: what it may cost is set aside. It can come back, so this is not the end of the look.
+        assert!(money.hold_of_its_own(ROW, price, price, keeps).is_none());
+        assert!(money.could_pay_of_its_own(price, 0, keeps));
+        first.answered(10 * CENT);
+        assert!(money.hold_of_its_own(ROW, price, 10 * CENT, keeps).is_some());
+    }
+
+    /// The internet was away, or ten minutes are over: the new ticket has what is left of both together.
+    #[test]
+    fn a_new_ticket_gives_the_look_its_money_only_once() {
+        let money = Money::of(1_600);
+        let keeps = 1_000 * CENT;
+        money.hold_of_its_own(ROW, 600 * CENT, 0, keeps).expect("it fits").answered(600 * CENT);
+        for given in [1_600, 1_000] {
+            // The server has not booked it yet, and then it has.
+            money.ticket(Some(given), 1_000);
+            assert!(!money.could_pay_of_its_own(CENT, 600 * CENT, keeps), "{given}");
+            assert!(money.could_pay(900 * CENT), "{given}");
+        }
+    }
+
+    #[test]
     fn a_ticket_with_less_than_both_together_takes_it_from_the_look() {
         // The person's month is nearly over.
         for (cents, for_the_look) in [(1_600, 600), (1_300, 300), (1_000, 0), (400, 0), (0, 0)] {
