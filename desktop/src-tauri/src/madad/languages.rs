@@ -133,7 +133,7 @@ impl Changes {
             return Err(No::Unknown);
         }
         if pair == before {
-            if by == By::Person {
+            if by == By::Person && recording.is_empty() {
                 self.around.picks_again(recording, &pair);
             }
             return Ok(());
@@ -226,7 +226,7 @@ pub fn heard_of_us(recording: &str) -> Option<String> {
 /// `recording` is in `pair` from now on, picked or heard. When it is in the language our user reads he is thought to speak that
 /// one, and what was heard of him before counts no more. True: something had been heard.
 pub fn picked_now(recording: &str, pair: &Pair) -> bool {
-    let is_over = pair.ours().is_some() && heard_of_us(recording).is_some();
+    let is_over = pair.ours().is_some() && heard_of_us(recording).is_some() && recording.is_empty();
     if is_over {
         heard_of_us_now(recording, None);
     }

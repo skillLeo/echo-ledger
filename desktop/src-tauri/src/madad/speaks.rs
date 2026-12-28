@@ -53,7 +53,7 @@ impl Known {
             // Ours is what the server is told (`hearing::app::spoken`), always: what was heard, and only a language he is thought
             // to speak because he picked it is a wall. Else his next lines would be counted against another one.
             let heard = asked.heard_of_us.as_deref();
-            self.speaks.asked(Side::Me, heard.or(asked.pair.ours()), asked.is_picked && heard.is_none());
+            self.speaks.asked(Side::Me, asked.pair.ours(), asked.is_picked && heard.is_none());
             self.asked = Some(asked.clone());
         }
         match self.speaks.line(line)? {
