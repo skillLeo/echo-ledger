@@ -38,6 +38,9 @@ final class RiyalWords
 
     private const OR_SELLS = '/^,?\h+(?:or|otherwise)\h+(?:i|we|he|she|they)(?:[\'’]ll|\h+will|\h+would)?\h+sells?\h+it(?!\p{L})/iu';
 
+    /** Behind reels that are films, whatever stands before them: "With this budget 1,200 reels are possible", "1,200 reels and 300 photos". */
+    private const FILMS_DO = '/^(?:\h+(?:are|were|have|had|go|went|come|came|get|got)(?!\p{L})|\h+at\h+an?\h|,?\h+(?:and|plus)\h+\d[\d,]*\h+(?!(?:for|more|extra|on|as|per|in)(?!\p{L}))\p{L})/iu';
+
     /** "A 60-reel …" is money only before one of these; "a 10-reel package" is films. */
     private const BEFORE_A_COST = '/^\h+(?:repairs?|fees?|fines?|fares?|bills?|tickets?|charges?|tips?|tax|toll|penalty|refund)(?!\p{L})/iu';
 
@@ -240,7 +243,8 @@ final class RiyalWords
     private static function isPrice(string $before, string $number, string $after): bool
     {
         $late = Book::data()['units']['late_money'];
-        if (preg_match('/(?:thousand|million|billion|lakhs?|crores?|\d\h?[km])(?!\p{L})/iu', $number) !== 1 && (float) str_replace(',', '', $number) < $late['from']) {
+        if (preg_match('/(?:thousand|million|billion|lakhs?|crores?|\d\h?[km])(?!\p{L})/iu', $number) !== 1 && (float) str_replace(',', '', $number) < $late['from']
+            || preg_match(self::FILMS_DO, $after) === 1) {
             return false;
         }
         $any = fn (string $list): string => '(?:'.implode('|', array_map(fn (string $word): string => preg_quote($word, '/'), $late[$list])).')';

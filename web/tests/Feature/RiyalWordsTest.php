@@ -79,6 +79,7 @@ it('writes riyals directly behind a number', function (string $heard, string $sh
     ['They paid us almost 2 million reels.', 'They paid us almost 2 million riyals.'],
     ['Take 5,000 reels off the invoice.', 'Take 5,000 riyals off the invoice.'],
     ['I sold the car for 32,000 reels.', 'I sold the car for 32,000 riyals.'],
+    ['The price is 5,000 reels and 200 for delivery.', 'The price is 5,000 riyals and 200 for delivery.'],
     ['A 3-real fee.', 'A 3-riyal fee.'],
 ]);
 
@@ -108,6 +109,11 @@ it('changes nothing else', function (string $line): void {
     'at least so many films' => ['At least 1,100 reels by summer.'],
     'a price for films' => ['We charge 5,000 riyals for 1,200 reels.'],
     'paid for films' => ['They paid for 1,200 reels.'],
+    'films that a budget allows' => ['With this budget 1,200 reels are possible.'],
+    'films in a fee' => ['For this fee 1,200 reels are included.'],
+    'films that were paid' => ['Now that you paid 1,200 reels were yours.'],
+    'films at a discount' => ['You get 1,200 reels at a discount.'],
+    'films and photos' => ['Our budget is 1,200 reels and 300 photos.'],
     'a page with films' => ['They bought the page with 2,000 reels.'],
     'reels in a year' => ['In 2025 reels were everywhere.'],
     'reels on a day' => ['On March 5 reels go online.'],
