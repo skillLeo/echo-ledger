@@ -221,7 +221,8 @@ async fn a_right_is_taken_from_the_call_the_server_names_and_an_unknown_one_cost
     assert_eq!(app.next().await, told, "it was signed before");
     app.sounds(Side::Them, 0, 4_000).await;
     app.finish("them-1", 1_000, 3_000).await;
-    assert_eq!(app.has_read().await, Vec::<Value>::new());
+    // It says at once that nobody hears this line, and nobody does.
+    assert_eq!(app.has_read().await, [result("c_1", "them-1", json!({"no_clip": "no_ear"}))]);
     assert_eq!((relay.engine.got().len(), relay.calls.len()), (0, 1));
 }
 
