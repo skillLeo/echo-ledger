@@ -16,6 +16,7 @@ use App\Services\Madad\EngineKeyCheck;
 use App\Services\Madad\EngineKeys;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\SttGrants;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -255,6 +256,47 @@ it('tells an older app that does not speak the next engine what it hears today, 
     euLive($this->device, 'live_captions')->assertStatus(502)->assertJsonPath('code', 'provider_error');
 
     expect(euSent())->toBe(['GET '.EU_LIVE.'/v3/token']);
+});
+
+describe('while Admin counts the open streams', function () {
+    beforeEach(function () {
+        foreach ([EngineRoom::SETTING => true, EngineRoom::setting('assemblyai') => 6, EngineRoom::setting('soniox') => 6, EngineRoom::RESERVE_SETTING => 2] as $key => $value) {
+            app(SettingsRepository::class)->set($key, $value);
+        }
+        $this->answers['GET /v3/token'] = fn () => Http::response(['error' => 'overloaded'], 503);
+    });
+
+    it('takes a place at the next engine when Europe gives no key, and keeps none in Europe', function () {
+        euLive($this->device, 'live_captions', ['protocols' => ['soniox_rt'], 'changes_engine' => true])
+            ->assertOk()->assertJsonPath('provider', 'soniox');
+
+        expect(app(EngineRoom::class)->open('soniox'))->toBe(2)
+            ->and(app(EngineRoom::class)->open('assemblyai'))->toBe(0)
+            ->and(euOutside())->toBe([]);
+    });
+
+    it('says honestly that no engine has room when Europe gives no key and the next one is full', function (bool $new, string $code) {
+        for ($i = 0; $i < 2; $i++) {
+            app(SttGrants::class)->note(Device::factory()->create(), SttGrants::KIND_CAPTIONS, 'live_captions', 'soniox', 2, 10800, 10860, true);
+        }
+
+        euLive($this->device, 'live_captions', ['protocols' => ['soniox_rt'], ...($new ? ['changes_engine' => true] : [])])
+            ->assertStatus(429)->assertJsonPath('code', $code);
+
+        expect(app(EngineRoom::class)->open('soniox'))->toBe(4)
+            ->and(app(EngineRoom::class)->open('assemblyai'))->toBe(0)
+            ->and(array_filter($this->sent, fn (string $sent): bool => str_contains($sent, 'soniox')))->toBe([])
+            ->and(euOutside())->toBe([]);
+    })->with([[true, 'engines_full'], [false, 'streaming_busy']]);
+
+    it('does not send an app back and forth when the next engine then refuses it too', function () {
+        $ask = ['protocols' => ['soniox_rt'], 'changes_engine' => true];
+        euLive($this->device, 'dictation', $ask)->assertOk()->assertJsonPath('provider', 'soniox');
+
+        euLive($this->device, 'dictation', [...$ask, 'refused' => 'soniox'])->assertStatus(429)->assertJsonPath('code', 'engines_full');
+
+        expect(euOutside())->toBe([]);
+    });
 });
 
 it('gives a finished recording to the next engine when Europe does not answer, never to the United States', function (Closure $answer, string $path) {

@@ -4,21 +4,44 @@ declare(strict_types=1);
 
 namespace App\Filament\Support;
 
+use App\Services\NumberChecks;
+use App\Services\Workspaces\ChangeSwitch;
+use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\KeytermPolicy;
 
 /**
  * The quiet line under a name that carries a number: the engines get the name without it, so the person knows what is
  * listened for. It asks the rule itself (KeytermPolicy::toSend), so the line and what is sent never say two things: no line
- * while the server sends names as they are written.
+ * while the server sends names as they are written. Where riyals are switched on (ChangeSwitch), a word that is only a
+ * currency has one too: no engine gets it.
  * The apps have the same line (desktop hintWords.ts, phone HintWords.kt).
  */
 final class HintLine
 {
-    /** Null for a name without a number: nothing is taken out of it. */
-    public static function for(?string $typed): ?string
+    /** Whether a typed name can have a line at all here: then the page asks while somebody types. */
+    public static function isLive(): bool
     {
+        return NumberChecks::on() || self::noCurrencies();
+    }
+
+    private static function noCurrencies(): bool
+    {
+        return ChangeSwitch::on(ChangeSwitch::RIYALS, CurrentWorkspace::id());
+    }
+
+    /**
+     * Null for a name of which nothing is taken out.
+     *
+     * @param  bool  $isPerson  the name of a contact: it is always listened for, and Dinar is a name too
+     */
+    public static function for(?string $typed, bool $isPerson = false): ?string
+    {
+        $noCurrencies = ! $isPerson && self::noCurrencies();
+        if ($noCurrencies && KeytermPolicy::isCurrency((string) $typed)) {
+            return __('Currencies are never suggested to the engine. This is saved, but not used for listening.');
+        }
         $written = KeytermPolicy::sanitize([$typed]);
-        $sent = KeytermPolicy::toSend([$typed]);
+        $sent = KeytermPolicy::toSend([$typed], $noCurrencies);
         if ($sent === $written) {
             return null;
         }
@@ -32,13 +55,14 @@ final class HintLine
     }
 
     /**
-     * The same, once for a list of names just added; null when none of them carries a number.
+     * The same, once for a list of names just added; null when nothing is taken out of them.
      *
      * @param  list<string>  $terms
      */
     public static function forMany(array $terms): ?string
     {
-        $sent = array_map(fn (string $term): array => [$term, KeytermPolicy::toSend([$term])], $terms);
+        $noCurrencies = self::noCurrencies();
+        $sent = array_map(fn (string $term): array => [$term, KeytermPolicy::toSend([$term], $noCurrencies)], $terms);
         $none = count(array_filter($sent, fn (array $one): bool => $one[1] === []));
         $part = count(array_filter($sent, fn (array $one): bool => $one[1] !== [] && $one[1] !== [$one[0]]));
         $lines = [

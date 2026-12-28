@@ -22,6 +22,7 @@ use App\Services\UnsavedCalls;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
+use App\Services\Usage\LiveEngines;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
@@ -80,6 +81,11 @@ use Throwable;
  * no engine the server can stream from (Free) gets `403 feature_not_in_plan` for live captions and dictation. A practice's
  * speech stays on, and so do captions while the person's Live Assist session runs beside the recording, is in use and
  * has time and budget left (for at most that time).
+ *
+ * Since 2.0.0-da: while Admin counts the open streams (EngineRoom), a start whose engine is full goes to the next one
+ * with room (LiveEngines). An app that can change engines (`changes_engine`) names the one that refused it (`refused`),
+ * hears whether another could take over (`other_engine`), and gets 429 engines_full when none has room; an older app gets
+ * 429 streaming_busy, as before.
  */
 final class SttTokenController extends Controller
 {
@@ -107,7 +113,13 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants, Entitlements $entitlements): JsonResponse
+    /** `429 engines_full`: no speech engine has room for live captions; the app keeps the sound and asks again (since 2.0.0-da). */
+    public const NO_ROOM = 'Captions come back as soon as there is room. Your recording goes on and will have every word.';
+
+    /** The same for dictation and a practice's speech. */
+    public const NO_ROOM_TO_SPEAK = 'Dictation is busy right now. Try again in a minute.';
+
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants, Entitlements $entitlements, LiveEngines $engines): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -127,7 +139,11 @@ final class SttTokenController extends Controller
             // Since 2.0.0-bx: the app reports every grant it is given (0 ms for one it never used, and a run a crash cut
             // short once it starts again), so a grant with no report from it is charged (SttGrants).
             'reports_all' => ['sometimes', 'boolean'],
+            // Since 2.0.0-da: the app goes on at another engine when one is full, and the engine that has just refused it.
+            'changes_engine' => ['sometimes', 'boolean'],
+            'refused' => ['nullable', 'string', 'max:32'],
         ]);
+        $changes = $request->boolean('changes_engine');
 
         // Since 2.0.0-bv: the admin's off switch for dictation (AiOff), `403 turned_off`.
         if ($data['use_case'] === SttUseCase::Dictation->value) {
@@ -188,7 +204,6 @@ final class SttTokenController extends Controller
         $provider = $useCase === SttUseCase::LiveCaptions
             ? $router->live($language, $allowed, SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null))->provider
             : $settings->providerFor($useCase);
-        $driver = $stt->driver($provider);
 
         // Since V23-32 captions a running Call Assistant listens to (its session beside this recording) hear differently
         // (below).
@@ -206,12 +221,26 @@ final class SttTokenController extends Controller
             }
         }
 
-        // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet, and its
-        // session lasts at most what is left (SttGrants).
+        // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet (SttGrants).
         $kind = $practice !== null ? SttGrants::KIND_PRACTICE : ($useCase === SttUseCase::LiveCaptions ? SttGrants::KIND_CAPTIONS : SttGrants::KIND_DICTATION);
-        $longest = null;
+        if ($changes) {
+            $engines->refused($device, $data['refused'] ?? null);
+        }
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
+        }
+
+        // Since 2.0.0-da: the next engine takes the start when this one is full (only while Admin counts the streams).
+        // Asked after what concerns only this person, so nobody waits for room and is then refused all the same.
+        $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
+        $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
+        $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording);
+        $provider = $seat->provider ?? throw self::noRoom($useCase, $changes);
+        $driver = $stt->driver($provider);
+
+        // The session lasts at most what the person and the server have left (SttGrants).
+        $longest = null;
+        if (UsageLedger::isBillable($provider)) {
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
             if ($assistSeconds !== null) {
                 $longest = min($longest, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS);
@@ -225,8 +254,8 @@ final class SttTokenController extends Controller
         // its first message, for the whole stream, the recording's after the call too: it gets the project's and the
         // server's terms, as plain captions do. Read only once the captions are on
         // and within the month's limits.
-        $plain = $stt->keytermsFor($client);
-        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
+        $plain = $stt->keytermsFor($client, workspaceId: $device->workspace_id);
+        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client, workspaceId: $device->workspace_id) : $plain;
 
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
         // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent
@@ -265,7 +294,7 @@ final class SttTokenController extends Controller
 
         // Soniox may stand in for AssemblyAI in this start: the app speaks its stream, it has a key here and takes the
         // language, and the plan has it. It gets the project's and the server's terms only (above).
-        $mayFallBack = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) && $fallbacks->available($language)
+        $mayFallBack = $soniox && $fallbacks->available($language)
             && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true));
         $onSoniox = new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
             $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect);
@@ -276,6 +305,9 @@ final class SttTokenController extends Controller
             // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
             if (! $mayFallBack) {
                 throw self::busy($busyFor);
+            }
+            if (! $seat->moveTo(SttProviderKey::Soniox)) {
+                throw self::noRoom($useCase, $changes, $busyFor);
             }
             $grant = $fallbacks->grant($device, $onSoniox, $busyFor, $asked);
             if (is_int($grant)) {
@@ -308,6 +340,9 @@ final class SttTokenController extends Controller
                 report($e); // an outage is seen, as it is when no other engine takes over (grantError)
                 Log::warning('The live engine in Europe gave no streaming key: the next engine takes the start', ['use_case' => $useCase->value,
                     'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
+                if (! $seat->moveTo(SttProviderKey::Soniox)) {
+                    throw self::noRoom($useCase, $changes);
+                }
                 $grant = $fallbacks->grant($device, $onSoniox, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true);
                 if (is_int($grant)) {
                     throw self::busy($grant);
@@ -323,6 +358,7 @@ final class SttTokenController extends Controller
             $kept = $sttGrants->note($device, $kind, $practice !== null ? PracticeSpeech::USE_CASE : $useCase->value, $grant->provider, count($channels),
                 $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds'], $request->boolean('reports_all'));
         }
+        $engines->given($recording);
         if ($practice !== null) {
             $practices->grant($device, $practice, $grant);
         }
@@ -336,8 +372,17 @@ final class SttTokenController extends Controller
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $first['init_messages'][0]['model'] ?? $first['ws_url'] ?? null, $useCase);
         }
 
+        $answer = $grant->toArray();
         // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
-        return response()->json($kept !== null ? [...$grant->toArray(), 'grant_id' => $kept->id] : $grant->toArray())->header('Cache-Control', 'no-store');
+        if ($kept !== null) {
+            $answer['grant_id'] = $kept->id;
+        }
+        // Since 2.0.0-da: whether another engine has room should this one refuse the stream as full.
+        if ($changes && ($other = $seat->other()) !== null) {
+            $answer['other_engine'] = $other;
+        }
+
+        return response()->json($answer)->header('Cache-Control', 'no-store');
     }
 
     /**
@@ -379,6 +424,20 @@ final class SttTokenController extends Controller
         $seconds = max(1, $seconds);
 
         return new ApiError(429, 'streaming_busy', self::BUSY, ['retry_after_ms' => $seconds * 1000], ['Retry-After' => (string) $seconds]);
+    }
+
+    /**
+     * No engine has room for the start (since 2.0.0-da): `429 engines_full` for an app that keeps the sound meanwhile
+     * ([$changes]), else the wait it knows, `429 streaming_busy`, for [$seconds].
+     */
+    private static function noRoom(SttUseCase $useCase, bool $changes, int $seconds = LiveEngines::RETRY_SECONDS): ApiError
+    {
+        if (! $changes) {
+            return self::busy($seconds);
+        }
+
+        return new ApiError(429, 'engines_full', $useCase === SttUseCase::Dictation ? self::NO_ROOM_TO_SPEAK : self::NO_ROOM,
+            ['retry_after_ms' => LiveEngines::RETRY_SECONDS * 1000], ['Retry-After' => (string) LiveEngines::RETRY_SECONDS]);
     }
 
     /** What the app hears when the provider gave no grant: a plain sentence and a code, the details in the server log. */

@@ -14,6 +14,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\TestWorkspaces;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -90,9 +91,10 @@ final class AssistStats
      */
     public function between(Carbon $from, Carbon $to): array
     {
-        // Everyone's use ($all), for the super admins' own row and column; every other figure leaves theirs out ($usage).
+        // Everyone's use ($all), for the super admins' own row and column; every other figure leaves theirs out ($usage). Our own
+        // test accounts are in neither (TestWorkspaces).
         $admins = User::query()->where('is_super_admin', true)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
-        $all = fn () => AssistUsage::query()->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc());
+        $all = fn () => TestWorkspaces::leaveOut(AssistUsage::query(), 'assist_usage.workspace_id')->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc());
         $usage = fn () => $all()->when($admins !== [], fn (Builder $q) => $q->whereNotIn('assist_usage.user_id', $admins));
         $tokens = 'SUM(input_tokens) AS input, SUM(cached_tokens) AS cached, SUM(written_tokens) AS written, SUM(output_tokens) AS output, SUM(cost_usd) AS cost, COUNT(*) AS calls';
 
@@ -104,7 +106,7 @@ final class AssistStats
         // super admins' in their own row (SUPER_ADMIN), and in no mode.
         $planSql = self::planSql($admins);
         $hours = [];
-        AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('started_at', '>=', $from->copy()->utc())->where('started_at', '<', $to->copy()->utc())
+        TestWorkspaces::leaveOut(AssistSession::query()->withoutGlobalScopes()->withTrashed(), 'workspace_id')->where('started_at', '>=', $from->copy()->utc())->where('started_at', '<', $to->copy()->utc())
             ->select(['id', 'user_id', 'plan', 'mode', 'practice', 'started_at', 'ended_at', 'seconds_used'])
             ->each(function (AssistSession $s) use (&$hours, $admins): void {
                 $admin = in_array((int) $s->user_id, $admins, true);
@@ -264,10 +266,13 @@ final class AssistStats
         }
         // The prepared answers and the openings shown in the period: all counted, the newest timed on screen only. On
         // shown_at itself, which every stored suggestion has, so the (model, kind, shown_at) index serves it.
+        $tests = TestWorkspaces::ids();
         $shown = fn () => AssistSuggestion::query()->where('model', SuggestionEngine::PREPARED)->whereIn('kind', array_keys(self::SHOWN_ROUTES))
             ->where('shown_at', '>=', $from->copy()->utc())->where('shown_at', '<', $to->copy()->utc())
             ->when($admins !== [], fn (Builder $q) => $q->whereNotIn('assist_session_id',
-                AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('user_id', $admins)->select('id')));
+                AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('user_id', $admins)->select('id')))
+            ->when($tests !== [], fn (Builder $q) => $q->whereNotIn('assist_session_id',
+                AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('workspace_id', $tests)->select('id')));
         foreach ($shown()->toBase()->selectRaw('kind, COUNT(*) AS calls')->groupBy('kind')->get() as $row) {
             $routes[self::SHOWN_ROUTES[(string) $row->kind]] = ['calls' => (int) $row->calls, 'cost' => 0.0];
         }
@@ -339,7 +344,7 @@ final class AssistStats
         foreach ($rows as $row) {
             $out[(string) $row->budget] = round((float) $row->cost, 4);
         }
-        $speech = (float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', PracticeSpeech::USE_CASE)->where('billable', true)
+        $speech = (float) TestWorkspaces::leaveOut(UsageLedgerEntry::query()->withoutGlobalScopes(), 'workspace_id')->where('use_case', PracticeSpeech::USE_CASE)->where('billable', true)
             ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())->sum('cost_usd');
         $out['practice'] = round($out['practice'] + $speech, 4);
 
@@ -407,7 +412,7 @@ final class AssistStats
             'builds' => $usage()->where('kind', 'prep_build')->count(),
             'failed_calls' => $usage()->whereIn('kind', ['prep_build', 'prep_update'])->where('outcome', 'error')->count(),
             // Every workspace's (the scope is the person's own); a prep deleted since is not counted.
-            'failures' => self::tally(AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->where('prep_status', 'failed')->whereNotNull('prep_error')
+            'failures' => self::tally(TestWorkspaces::leaveOut(AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class), 'workspace_id')->where('prep_status', 'failed')->whereNotNull('prep_error')
                 ->where('updated_at', '>=', $from->copy()->utc())->where('updated_at', '<', $to->copy()->utc())
                 ->when($admins !== [], fn (Builder $q) => $q->whereNotIn('user_id', $admins)), 'prep_error'),
             'queue' => self::quantiles($waits),

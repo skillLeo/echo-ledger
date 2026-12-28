@@ -27,16 +27,13 @@ final class ServerHealth
     /** The scheduled check's last failure, for the admin dashboard: kept until a check passes. */
     public const SCHEDULED = 'server-health:scheduled';
 
-    /** Set for an hour by each email to the super admins, so a fault that lasts mails once an hour. */
-    public const MAILED = 'server-health:mailed';
-
-    /** Kept while a fault was mailed and not yet reported fixed (W-INC-1125): the next passing check mails "fixed". */
-    public const MAILED_FAULT = 'server-health:mailed-fault';
+    /** The alarm about it (App\Services\Health\Alarms); an error that a missing extension causes is the same problem. */
+    public const PROBLEM = 'php';
 
     /** Kept while the super admins have an open Activity item about it (W-INC-1125): the next pass resolves it. */
     public const ACTIVITY_OPEN = 'server-health:activity-open';
 
-    /** The web PHP's last failed check (/health/php), for the scheduled run's email: what it lacks. An hour. */
+    /** The web PHP's last failed check (/health/php), for the scheduled run: what it lacks. An hour. */
     public const WEB = 'server-health:web';
 
     public function __construct(private readonly PhpExtensions $extensions) {}

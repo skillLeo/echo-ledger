@@ -86,6 +86,16 @@ object SttCapacity {
         return (ms ?: e.retryAfterSeconds?.times(1_000) ?: 2_000L).coerceIn(1_000L, 60_000L)
     }
 
+    /**
+     * No engine has room for one more stream (`429` of the speech token, only for an app that says it changes engines):
+     * asked again after the server's wait, as its queue is.
+     */
+    const val ENGINES_FULL = "engines_full"
+
+    /** An engine that refused a stream as full is left for another one at once at most so often in [CHANGE_WINDOW_MS]. */
+    const val CHANGES_PER_WINDOW = 2
+    const val CHANGE_WINDOW_MS = 60_000L
+
     /** What the caption bubble says while no stream is live (the desktop's words). */
     enum class Shown {
         /** A busy provider (or the server's queue) holds the first start back: "Starting…", never an error. */
@@ -96,6 +106,9 @@ object SttCapacity {
 
         /** Captions were live and lost their stream: "Captions paused · reconnecting". */
         Reconnecting,
+
+        /** No engine has room: captions come back by themselves, and the recording has every word. */
+        NoRoom,
 
         /** Refused for good, or [UNAVAILABLE_AFTER] failures in a row: "Captions aren't available right now." */
         Unavailable
@@ -152,11 +165,33 @@ object SttCapacity {
         private val reconnects = ArrayDeque<Long>()
         private var reconnectNext = false
 
-        /** A token came ([provider] its engine): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from. */
+        /** The engine of the last token, and whether the server has another one should it refuse the stream as full. */
+        private var engine: String? = null
+        private var otherEngine: Boolean? = null
+
+        /** The engine that refused last, until the server has heard it, and when an engine was left for another one. */
+        private var refusedBy: String? = null
+        private val changes = ArrayDeque<Long>()
+
+        /**
+         * A token came ([provider] its engine, [otherEngine]: the server has another one should this one be full, null
+         * from one that never changes engines): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from.
+         */
         @Synchronized
-        fun granted(provider: String?) {
+        fun granted(provider: String?, otherEngine: Boolean? = null) {
             if (provider == "assemblyai") startAt = clock()
+            engine = provider
+            this.otherEngine = otherEngine
+            refusedBy = null
         }
+
+        /**
+         * The engine that refused the last stream as full, for the next token's ask. An ask that nobody answered (no
+         * network) says it again; once the server has answered ([granted], [queued]) it is said no more, for each naming
+         * keeps this phone away from that engine for a minute.
+         */
+        @Synchronized
+        fun refused(): String? = refusedBy
 
         /** Set [set] of [streams] streams opens (one per channel of the token): none of them has started yet. */
         @Synchronized
@@ -185,9 +220,29 @@ object SttCapacity {
             return true
         }
 
-        /** A stream of the set ended without being stopped ([end] how): when to start again, and what to say meanwhile. */
+        /**
+         * A stream of the set ended without being stopped ([end] how): when to start again, and what to say meanwhile. An
+         * engine that is full is left at once when the server has another one, at most [CHANGES_PER_WINDOW] times in any
+         * [CHANGE_WINDOW_MS]; after that the waits are as always. A server that changes engines is told in any case who
+         * refused: it knows then that this one is full.
+         */
         @Synchronized
-        fun ended(end: End): Next = when (end) {
+        fun ended(end: End): Next {
+            val other = otherEngine
+            otherEngine = null
+            val next = after(end)
+            val full = engine
+            if (end != End.Busy || other == null || full == null || next.waitMs == null) return next
+            refusedBy = full
+            if (!other) return next
+            val now = clock()
+            while (changes.firstOrNull()?.let { now - it >= CHANGE_WINDOW_MS } == true) changes.removeFirstOrNull()
+            if (changes.size >= CHANGES_PER_WINDOW) return next
+            changes.addLast(now)
+            return next.copy(waitMs = 0)
+        }
+
+        private fun after(end: End): Next = when (end) {
             End.Refused -> {
                 busy = 0
                 Next(null, Shown.Unavailable)
@@ -248,14 +303,23 @@ object SttCapacity {
 
         /**
          * The server queues the start (`429 streaming_busy`): before captions first went live "Starting…" (unavailable
-         * once a busy provider has held them back for [BUSY_UNAVAILABLE_AFTER_MS]), else "Connecting…".
+         * once a busy provider has held them back for [BUSY_UNAVAILABLE_AFTER_MS]), else "Connecting…". [full]: no engine
+         * has room, which is said as it is.
          */
         @Synchronized
-        fun queued(): Shown = if (live) Shown.Connecting else beforeLive(firstBusyAt)
+        fun queued(full: Boolean = false): Shown {
+            refusedBy = null
+            return when {
+                full -> Shown.NoRoom
+                live -> Shown.Connecting
+                else -> beforeLive(firstBusyAt)
+            }
+        }
 
         /** The next token asks for Soniox: a refusal and its two retries were refused, the last start recent enough. */
         @Synchronized
-        fun fallback(): Boolean = busy >= FALLBACK_AFTER && refusedAt?.let { clock() - it <= FALLBACK_WITHIN_MS } == true
+        fun fallback(): Boolean = refusedBy == null && busy >= FALLBACK_AFTER &&
+            refusedAt?.let { clock() - it <= FALLBACK_WITHIN_MS } == true
 
         /** Nothing refused, held back or failed since a set last started: a token's arrival may take the bubble's line away. */
         @Synchronized

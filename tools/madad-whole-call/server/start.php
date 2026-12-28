@@ -10,6 +10,7 @@ declare(strict_types=1);
 */
 
 use App\Services\Assist\RelayHealth;
+use App\Services\Madad\EveryLine;
 use App\Services\Usage\SttGrants;
 use App\Stt\SonioxFallback;
 use Illuminate\Foundation\Application;
@@ -77,6 +78,11 @@ return (static function (): Application {
                 file_put_contents($engines, implode("\n", $rows)."\n", LOCK_EX);
             }
             config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
+        }
+        // The models that translate every finished line (MADAD_TRANSLATES): as if our privacy page named OpenAI, only in this copy.
+        if (EveryLine::models() !== []) {
+            $rows = array_map(static fn (array $row): array => ['privacy_page' => true] + $row, (array) config('madad.MX-59.models'));
+            config(['madad.MX-59.models' => $rows, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
         }
         RelayHealth::$resolveUsing = static fn (): array => ['93.184.215.14']; // it asks only a relay with a public address
         Http::globalRequestMiddleware(static function (RequestInterface $request): RequestInterface {

@@ -3371,6 +3371,24 @@
       "ar": "«انظر للشاشة» متوقف مؤقتًا. لا يؤثر ذلك في التسجيل ولا في الترجمة.",
       "ur": "”اسکرین دیکھیں“ ابھی عارضی طور پر بند ہے۔ اس سے ریکارڈنگ یا ترجمے پر کوئی اثر نہیں پڑتا۔",
       "note": "New text, not in the design: Look at screen, while the AI answers nothing for now"
+    },
+    "missing.sound": {
+      "en": "The computer’s sound was missing for {n} seconds",
+      "ar": "غاب صوت الكمبيوتر. عدد الثواني: {n}",
+      "ur": "کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: between two captions, where the computer lost the other side's sound. Nobody may take it for a silence"
+    },
+    "missing.soundOne": {
+      "en": "The computer’s sound was missing for 1 second",
+      "ar": "غاب صوت الكمبيوتر لمدة ثانية واحدة",
+      "ur": "کمپیوٹر کی آواز 1 سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: the same for one second"
+    },
+    "missing.mark": {
+      "en": "Sound missing",
+      "ar": "صوت مفقود",
+      "ur": "آواز غائب",
+      "note": "New text, not in the design: the name of the bookmark that a recording keeps at that place, at most 40 letters"
     }
   }
 }

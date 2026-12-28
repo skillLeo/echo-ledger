@@ -6,16 +6,20 @@ import { flushSync } from "react-dom";
 import { AskAgain } from "../again";
 import { CaptionLine, type PaintedLine } from "../CaptionLine";
 import { langProps } from "../bidi";
-import { useLineIds } from "../store/hooks";
+import { useLineIds, useLineStore } from "../store/hooks";
 import { faces } from "../styles";
 import { word } from "../words";
 import { usePainted, type BoxView } from "./Column";
 import { fitted, shorter, WHOLE, type Fit } from "./fitLine";
+import { MissingRow, missingIn } from "./MissingSound";
 import { Face, nameOf } from "./people";
 import { stayPut, type StayPut } from "./stayPut";
 
 /** Lines that are looked at for the first words of their big row. */
 const LATEST = 3;
+
+/** So long a place without sound is seen when they are heard again already: the core tells of it when it is over. */
+const MISSING_MS = 10_000;
 
 /** The line that is seen, as it was drawn last. */
 interface Drawn {
@@ -70,6 +74,7 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
   }, [stay, shown]);
   useLayoutEffect(() => stay.resized(), [stay, sizes]);
   const hasWords = useCallback((id: string) => setReadable((before) => [...before.slice(1 - LATEST), id]), []);
+  const missing = useMissingNow(view);
   const whole = onOpen && { tabIndex: 0, "aria-keyshortcuts": "ArrowUp" };
   return (
     <div className="mdb-column" data-list="all">
@@ -80,8 +85,33 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
           </div>
         </div>
       </div>
+      {missing && <MissingRow at={missing} uiLang={view.uiLang} local={view.localDigits} />}
     </div>
   );
+}
+
+/** The last place without the other side's sound: until they are heard again, and for a while after it was told. */
+function useMissingNow(view: BoxView) {
+  const store = useLineStore();
+  const ids = useLineIds("them");
+  const heard = store.line(ids[ids.length - 1] ?? "")?.record.start_ms ?? -1;
+  const missing = missingIn(view.call?.missing, "them");
+  const last = missing[missing.length - 1];
+  const isKnown = view.call !== undefined;
+  const now = `${store.callId()} ${last?.start_ms ?? ""}`;
+  /** What was known when the window opened is no news. */
+  const known = useRef<string>(undefined);
+  const [news, setNews] = useState<string>();
+  useLayoutEffect(() => {
+    if (!isKnown) return;
+    const before = known.current;
+    known.current = now;
+    if (before === undefined || before === now) return;
+    setNews(now);
+    const timer = setTimeout(() => setNews(undefined), MISSING_MS);
+    return () => clearTimeout(timer);
+  }, [isKnown, now]);
+  return last && (news === now || last.start_ms >= heard) ? last : undefined;
 }
 
 interface LatestLineProps extends Pick<LastLineProps, "view" | "onOpen"> {

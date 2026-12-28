@@ -23,6 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
@@ -278,16 +279,33 @@ class DictationCapacityTest : AppTest() {
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
     }
 
-    private fun token(): MockResponse {
+    /** [other]: the server counts its engines' streams, and has another one with room or not. */
+    private fun token(other: Boolean? = null): MockResponse {
         val ws = provider.url("/").toString().replaceFirst("http", "ws")
-        return FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = GRANT_1))
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = GRANT_1)
+        return FakeServer.json(200, if (other == null) grants else grants.replaceFirst("{", "{\"other_engine\":$other,"))
     }
 
     private val typed = CopyOnWriteArrayList<String>()
 
-    /** A dictation of the hold-to-talk keyboard, whose new tries after a busy refusal come after [waitMs]. */
-    private fun dictation(waitMs: Long) =
-        DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(waitMs)) })
+    /**
+     * A dictation of the hold-to-talk keyboard, whose new tries after a busy refusal come after [waitMs]. The phone's own
+     * [clock] stands still in a test.
+     */
+    private fun dictation(
+        waitMs: Long,
+        lateMs: Long = DictationSession.LATE_MS,
+        typedWithinMs: Long = DictationSession.TYPED_WITHIN_MS,
+        clock: () -> Long = { 0L }
+    ) = DictationSession(
+        app,
+        scope,
+        { typed += it },
+        plan = { SttCapacity.Plan(firstWaitsMs = listOf(waitMs)) },
+        lateMs = lateMs,
+        typedWithinMs = typedWithinMs,
+        clock = clock
+    )
 
     private fun DictationSession.line() = keyboardStatus(ui.value, holdToTalk = true)
 
@@ -689,6 +707,251 @@ class DictationCapacityTest : AppTest() {
         session.cancel()
         pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
         assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    /** The server's answer that no engine has room, to be asked again after a second. */
+    private val full = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
+
+    /** The provider's [answers], from a server that counts its engines' streams and finds none with room [fullFor] times. */
+    private fun countedGives(vararg answers: MockResponse, other: Boolean = false, fullFor: Int = 0) {
+        providerGives(*answers)
+        val asked = AtomicInteger()
+        server.on("POST", "/api/stt/token") { _ ->
+            if (asked.getAndIncrement() < fullFor) FakeServer.json(429, full) else token(other)
+        }
+    }
+
+    private fun tokensAsked() = server.requestsTo("POST", "/api/stt/token").size
+
+    @Test
+    fun `where the server looks for an engine with room the words let go wait longer than for the next try`() {
+        val heard = AtomicInteger()
+        countedGives(busyAssemblyAi(), hearingAssemblyAi("Send the invoice.", heard = heard))
+        val session = dictation(waitMs = DictationSession.LAST_TRY_MS + 1_000)
+
+        session.start()
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.WAITS) }
+        Thread.sleep(600)
+        session.finish()
+        session.untilFinishing()
+        assertEquals("said also after letting go", DictationTokens.WAITS, session.line())
+        pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertTrue("all that was said before letting go: ${heard.get()} bytes", heard.get() >= 500 * 32)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `when no engine has room the person speaks all the same, sees why, and the first one that has gets it all`() {
+        val heard = AtomicInteger()
+        countedGives(hearingAssemblyAi("Send the invoice.", heard = heard), fullFor = 3)
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        val since = System.nanoTime()
+        assertEquals("no engine was asked yet", 0, provider.requestCount)
+        pumpUntil("an engine with room") { heard.get() > 0 }
+        // Let go while most of the wait's sound has still to leave.
+        session.finish()
+        val said = (System.nanoTime() - since) / 1_000_000
+        pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertTrue("$said ms were said, ${heard.get() / 32} ms heard", said > 2_500 && heard.get() / 32 >= said - 500)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `a lost connection or a server in trouble ends no wait for room, and the words are typed all the same`() {
+        val heard = AtomicInteger()
+        countedGives(hearingAssemblyAi("Send the invoice.", heard = heard))
+        val answers = ArrayDeque(
+            listOf(
+                FakeServer.json(429, full),
+                // Twice: the first may only be a connection of the pool that is asked for anew at once.
+                MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
+                MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
+                FakeServer.json(503, "{}")
+            )
+        )
+        server.on("POST", "/api/stt/token") { _ -> synchronized(answers) { answers.removeFirstOrNull() } ?: token(other = false) }
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        val lines = session.linesUntil("an engine with room") { heard.get() > 0 }
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertFalse("the wait goes on: $lines", DictationTokens.OFFLINE in lines || DictationTokens.UNAVAILABLE in lines)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `a wait whose connection stays lost says so after a minute, and a refusal for good at once`() {
+        val time = AtomicInteger()
+        for ((answer, why) in listOf(
+            MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() to DictationTokens.OFFLINE,
+            FakeServer.json(403, """{"message":"x","code":"budget_exceeded"}""") to DictationTokens.BUDGET
+        )) {
+            time.set(0)
+            val asked = AtomicInteger()
+            server.on("POST", "/api/stt/token") { _ -> if (asked.getAndIncrement() == 0) FakeServer.json(429, full) else answer }
+            tone()
+            val session = dictation(waitMs = 50, clock = { time.get().toLong() })
+
+            session.start()
+            pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+            pumpUntil("the second question") { asked.get() >= 2 }
+            if (why == DictationTokens.OFFLINE) time.set(60_000)
+            pumpUntil("the reason") { session.ui.value.phase == DictationPhase.Idle }
+
+            assertEquals(why, session.line())
+        }
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
+    fun `an engine that refuses is named and another one takes over at once`() {
+        val heard = AtomicInteger()
+        countedGives(busyAssemblyAi(), hearingAssemblyAi("Send the invoice.", heard = heard), other = true)
+        // The plan's own wait would be a minute.
+        val session = dictation(waitMs = 60_000)
+
+        session.start()
+        val lines = session.linesUntil("the second engine to hear") { heard.get() > 0 }
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        val named = server.requestsTo("POST", "/api/stt/token").map { "\"refused\":\"assemblyai\"" in it.bodyText() }
+        assertEquals(listOf(false, true), named)
+        assertFalse("nothing to wait for: $lines", DictationTokens.WAITS in lines)
+    }
+
+    @Test
+    fun `held again while no engine has room it goes on as one dictation`() {
+        countedGives(hearingAssemblyAi("Send the invoice."), fullFor = 3)
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.finish()
+        session.untilFinishing()
+        session.start()
+        pumpUntil("the microphone again") { session.ui.value.phase == DictationPhase.Listening }
+        session.untilHeard()
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertEquals("one stream", 1, provider.requestCount)
+    }
+
+    @Test
+    fun `words that come long after letting go are copied, never typed into another field`() {
+        countedGives(busyAssemblyAi(), hearingAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 1_500, typedWithinMs = 500, clock = { System.nanoTime() / 1_000_000 })
+
+        session.start()
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.letGo()
+
+        assertEquals(DictationTokens.COPIED, session.line())
+        assertEquals(emptyList<String>(), typed)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertTrue(clip.getItemAt(0).text.toString().contains("Send the invoice"))
+        assertTrue("not shown in the clipboard's preview", clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+        val kept = DictationHistory.of(app).all().map { it.text }
+        assertTrue("$kept", kept.single().contains("Send the invoice"))
+    }
+
+    @Test
+    fun `words copied long after letting go whose engine never said that they were all say so`() {
+        countedGives(busyAssemblyAi(), lostAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 1_500, typedWithinMs = 500, clock = { System.nanoTime() / 1_000_000 })
+
+        session.start()
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.letGo()
+
+        assertEquals(DictationTokens.COPIED_IN_PART, session.line())
+        assertEquals(emptyList<String>(), typed)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertTrue(clip.getItemAt(0).text.toString().contains("Send the invoice"))
+    }
+
+    @Test
+    fun `a dictation no engine ever had room for says that it is busy, never silence`() {
+        countedGives(fullFor = Int.MAX_VALUE)
+        val session = dictation(waitMs = 50, lateMs = 1_500)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.letGo()
+
+        assertEquals(DictationTokens.BUSY, session.line())
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
+    fun `after a minute without an engine it says busy while the person still speaks, and asks no more`() {
+        countedGives(fullFor = Int.MAX_VALUE)
+        val time = AtomicInteger()
+        val session = dictation(waitMs = 50, clock = { time.get().toLong() })
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        time.set(60_000)
+        pumpUntil("the end of the wait") { session.saysWhileListening(DictationTokens.BUSY) }
+        val asked = tokensAsked()
+        Thread.sleep(1_500)
+        assertEquals(asked, tokensAsked())
+        session.letGo()
+
+        assertEquals(DictationTokens.BUSY, session.line())
+    }
+
+    @Test
+    fun `the keyboard closed while no engine has room lets the sound go, asks no more and says nothing`() {
+        countedGives(fullFor = Int.MAX_VALUE)
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the microphone") { session.saysWhileListening(DictationTokens.WAITS) }
+        session.finish()
+        session.untilFinishing()
+        session.cancel()
+        pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
+        val asked = tokensAsked()
+        Thread.sleep(1_500)
+
+        assertEquals(asked, tokensAsked())
+        assertEquals(emptyList<String>(), typed)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    /** An engine that closes the stream with [code] and [reason] at once, without an Error before it. */
+    private fun closing(code: Int, reason: String) = MockResponse.Builder().webSocketUpgrade(
+        object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.close(code, reason)
+            }
+        }
+    ).build()
+
+    @Test
+    fun `a stream that is closed for its key or for no reason is said, also where the server counts`() {
+        countedGives(closing(1008, "Unauthorized Connection: Invalid API key"), closing(1011, "gone"), other = true)
+        repeat(2) {
+            val session = dictation(waitMs = 50)
+            session.start()
+            pumpUntil("the reason") { session.saysWhileListening(DictationTokens.UNAVAILABLE) }
+            session.letGo()
+            assertEquals(DictationTokens.UNAVAILABLE, session.line())
+        }
+        assertEquals("neither is a full engine", 2, provider.requestCount)
+        assertEquals(emptyList<String>(), typed)
     }
 
     @Test

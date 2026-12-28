@@ -36,6 +36,8 @@ pub enum StartedBy {
     Backup,
     /// Live Assist starting beside a call.
     LiveAssist,
+    /// A recording that a log-out stopped, once the log-out was called off (`app_life::goes_on`).
+    CalledOff,
     /// Nothing named it (a path this log does not know yet).
     Unnamed,
 }
@@ -51,6 +53,7 @@ impl StartedBy {
             StartedBy::Auto => "auto",
             StartedBy::Backup => "backup",
             StartedBy::LiveAssist => "live assist",
+            StartedBy::CalledOff => "log-out called off",
             StartedBy::Unnamed => "unnamed",
         }
     }

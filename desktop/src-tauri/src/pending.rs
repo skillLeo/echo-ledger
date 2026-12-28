@@ -777,9 +777,20 @@ pub struct SessionLink {
     recording: Option<String>,
     session: Option<String>,
     stopping: Option<String>,
+    /// The recording whose stop began last, and by whom.
+    last_stop: Option<LastStop>,
     late: HashMap<String, String>,
     /// The session each recording had as its stop began, until its outcome is decided.
     had: HashMap<String, String>,
+}
+
+/// Who stopped a recording: a quit (`app_life::keep`), somebody else (the person, the end of its call), or both within the same
+/// seconds, while its last words are waited for.
+#[derive(Debug)]
+struct LastStop {
+    recording: String,
+    by_quit: bool,
+    by_others: bool,
 }
 
 /// Where `SessionLink::attach` put a session.
@@ -824,12 +835,40 @@ impl SessionLink {
 
     /// Stop begins: returns the recording's session; a session that arrives from now on is deferred.
     pub fn begin_stop(&mut self) -> Option<String> {
-        self.stopping = self.recording.take();
+        // Nothing records: whoever stops once more (a quit during a stop) leaves the one that is being stopped as it is.
+        if let Some(running) = self.recording.take() {
+            self.last_stop = Some(LastStop { recording: running.clone(), by_quit: false, by_others: false });
+            self.stopping = Some(running);
+        }
+        if let Some(last) = &mut self.last_stop {
+            if crate::app_life::by_quit() { last.by_quit = true } else { last.by_others = true }
+        }
         let session = self.session.take();
         if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
             self.had.insert(client_ref.clone(), session.clone());
         }
         session
+    }
+
+    /// The recording that is being stopped: its files are being finished, and nothing is decided about it yet.
+    pub fn being_stopped(&self) -> Option<&str> {
+        self.stopping.as_deref()
+    }
+
+    /// A quit stopped `client_ref`, and that stop is through. True when it failed: nobody else stops that recording, so nobody
+    /// finishes it any more, and it no longer counts as being stopped. The next start brings back what was written.
+    pub fn quit_failed(&mut self, client_ref: &str) -> bool {
+        let by_quit_alone = self.last_stop.as_ref().is_some_and(|last| last.recording == client_ref && last.by_quit && !last.by_others);
+        let failed = by_quit_alone && self.being_stopped() == Some(client_ref);
+        if failed {
+            self.stopping = None;
+        }
+        failed
+    }
+
+    /// Somebody else than a quit stopped or discarded `client_ref`, also when a quit was stopping it already.
+    pub fn stopped_by_others(&self, client_ref: &str) -> bool {
+        self.last_stop.as_ref().is_some_and(|last| last.recording == client_ref && last.by_others)
     }
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.

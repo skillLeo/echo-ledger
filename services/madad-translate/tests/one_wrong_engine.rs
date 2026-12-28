@@ -292,6 +292,9 @@ fn an_agreement_that_is_only_wanted_asks_a_second_engine() {
         // The line says that it suits them, in words that are no agreement.
         ("هالوقت تناسبني", "ar", "en", "It works for me"),
         ("We'll take it", "en", "ar", "بأكد لك"),
+        ("That is fine for us.", "en", "ar", "هذا يناسبنا."),
+        ("That is fine for us.", "en", "ar", "هذا مناسب لنا."),
+        ("Monday is okay for me.", "en", "ur", "پیر مجھے مناسب ہے۔"),
     ]);
 }
 

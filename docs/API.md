@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cz (2026-12-27; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-da (2026-12-27; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-da (proposed 2026-12-27, accepted when merged; built on 2.0.0-cz; see "`POST /api/stt/token`" and the error table): when a speech engine is full, the next one takes the start. Only while Admin counts the open live streams (off by default); while it does not, no answer changes. `POST /api/stt/token` takes `changes_engine` and `refused`, answers `other_engine`, and has the new `429 engines_full`, each only for an app that sends `changes_engine: true`; older apps get `429 streaming_busy` where no engine has room. `POST /api/live-translate/token` counts at Soniox too, and answers `502 provider_error` when it has no place.
 2.0.0-cz (proposed 2026-12-27, accepted when merged; built on 2.0.0-cy; see "Usage and monthly limit"; docs/API_ASSIST.md 1.10.12): while the AI provider takes no request of the server's account, one request finds out, then nothing is sent for 5 minutes, then one request tries again. Meanwhile client workspace AI, views, Ask about a call and Get ready answer `403 turned_off` with `reason: "resting"` and a `message` that says what is paused and that the recording is safe; a view, a note, a brief or a PDF of a project that was already on its way fails with the same sentence as its `error`. A Live Assist or Practice session still starts: the second provider may answer. Recording, uploads, transcripts, live captions, dictation and Live Translate go on. No new code and no new field to read: an app that shows a `403 turned_off` message as it comes is right already.
 2.0.0-cy (proposed 2026-12-26, accepted when merged; built on 2.0.0-cx; see "`POST /api/sessions`", "`GET /api/transcripts/{id}/views`", "`GET /api/sessions/{id}/notes`" and the error table): what Madad added, written down in one place. **A call read without saving:** `POST /api/sessions` takes `keep: "nothing"` while the interface flag `gt_read_only` is on for the person; whatever would keep something of such a call answers `409 keep_nothing`. **Numbers that differ:** the views and the notes gain `check`, the amounts, dates and times that are not what was said. **Translated captions:** the paid feature `call_translate`, on for Pro, Business and the trial and off for Free, listed only while `gt_captions` is on. Additions only: an app that sends no `keep` and reads no `check` needs no change.
 2.0.0-cx (proposed 2026-12-25, accepted when merged; built on 2.0.0-cw; see "`POST /api/clients/{id}/files`"): a project takes Excel files (.xlsx) and photos of papers (JPEG, PNG, WebP) too. An Excel file is read by the server's own code, sheet by sheet, and costs nothing; the words on a photo are read once, like a PDF's. What cannot be read is refused with what to do: an old .xls, a file with a password, a picture with too many pixels, a sound (import it as a recording). Additions only: no field, no code and no status is new. **Clients:** offer the new types in the file picker, and send a dropped voice note to the import with the project chosen.
@@ -249,6 +250,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `label_limit_reached` | Since 2.0.0-ce: a 101st list (label) while `labels_v2` is on | Delete a label first |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt_header"]` since 2.0.0-ck; `["soniox_rt"]` or `fallback: "soniox"` alone only until Soniox's cutoff, `2027-01-14T10:00:00Z`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
+| 429 | `engines_full` | Since 2.0.0-da: `stt/token` for an app that sent `changes_engine: true`, while Admin counts the open live streams and no speech engine has room; `Retry-After` and `retry_after_ms` 5 seconds | Keep the sound (at most a minute, in memory only), say so, ask again; the recording goes on |
 | 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 2.0.0-ct the `message` for live captions is "Live captions are not available right now. Your transcript comes after the recording."; for dictation it is "Dictation is not set up on the server yet. Ask your admin." (since 1.8.1-b). It never names an engine | Show the message; retry later |
@@ -567,6 +569,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
   `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`; since 2.0.0-cy
   `call_translate` (Translated captions: Pro, Business and the trial), listed only while the interface flag `gt_captions` is on.
+  `premium_engines` is listed only while at least one premium engine works on this server: apps read a paid key that is
+  missing as nothing to offer, never as locked.
 - Errors: `403 feature_not_in_plan` with `"feature"` and `"lowest_plan"` (the badge the app shows); `403
   limit_reached` with `"limit"` (a key above), replacing `budget_exceeded`, `storage_limit_reached` and
   `device_limit_reached` (still sent to apps older than v1.6 by their old codes).
@@ -1346,6 +1350,25 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
 - **Since 2.0.0-ct** no use case streams from ElevenLabs, also where a stored setting still names it (AssemblyAI takes its
   place). Live captions get a Soniox grant without `fallback` when AssemblyAI has no key or does not hear the language,
   the app lists Soniox's stream in `protocols` and the plan has Soniox, within Soniox's own new sessions a minute (above).
+- **Since 2.0.0-da:** while Admin counts the open live streams of AssemblyAI and Soniox (Admin › Settings; the most streams
+  of each account, less a reserve for calls that are on), a start whose engine has no room goes to the other one, if the
+  app speaks its stream, the plan has it and it takes the language. The order stays the settings' own. Without the count
+  nothing in this paragraph happens and the two fields are ignored.
+  - `changes_engine: true` (optional): the app keeps the sound while it waits and goes on at another engine by itself.
+    Its grant then has `other_engine`: whether another engine has room now, should this one refuse the stream as full.
+    For a recording's captions the reserve counts as room: the call is on by then. The field is missing while nothing is counted: the app then waits and tries again as it always did.
+  - `refused` (optional, with `changes_engine`): the `provider` of the last grant, when that engine refused the stream as
+    full. This device does not get it again for 60 seconds, also when this request is answered `429` for another reason.
+    Sent once for each refusal.
+  - A translated call gets its streams at Madad's own address (docs/MADAD_API.md, MA-06a), whose answer has `other_engine`
+    too: refused there, it asks here with `refused` like any other.
+  - What concerns only the person comes first: a plan without live captions or dictation, or too many live sessions
+    without a report, is answered as always, also while every engine is full.
+  - No engine has room: `429 engines_full` (`Retry-After` and `retry_after_ms`: 5 seconds) for an app that sent
+    `changes_engine`, else `429 streaming_busy`. A recording that had streams before may use the reserve; a new start may not.
+  - A stream is counted until its `grant_id` is reported or its time is over, and no longer than 15 minutes after the last
+    request of any kind from its device: an app that is gone frees its places by itself. An app without `reports_all` is
+    counted for 15 minutes from its grant. A device's Live Translate counts once, also while it holds its next key.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;
@@ -1543,8 +1566,7 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   device recording. So that a report that was not true can be traced, the server keeps, for two days and in its cache
   only, which accounts reported `no_credit` or `bad_key`: the banner says "Reported by N accounts" and, for super admins,
   lists them (the first 10, then "and N more"), each a link to its page, where the account can be suspended. The email
-  says how many, not who, and goes out at most once a calendar day however many reports come, also after a deploy empties
-  the cache (the server keeps when it last went out).
+  says neither how many nor who, and goes out once however many reports come, also after a deploy empties the cache.
 - The server keeps counts per day, kind and source only (90 days), never the device, the workspace or the provider's
   text. It also counts its own refused AssemblyAI token requests (`stt/token`) for no credit or a bad key; those still
   answer `502 provider_error`.
@@ -1554,9 +1576,9 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   only the key is refused) and "I've added credit" or "I've fixed the key" (both: "I've added credit and fixed the
   key"), which hides it until the next refusal and is written to the activity log. For a bad key it says whether the
   server's own request to AssemblyAI was refused too or only the apps reported it; for no credit, that the server cannot
-  see it itself, unless its own request was refused too. The super admins are emailed at most once a calendar day in the
-  console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
-  names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
+  see it itself, unless its own request was refused too. The super admins get one mail in three plain lines (`stt:refusal-alert`,
+  every 15 minutes) and one more when it is over: somebody pressed the button, a text came from AssemblyAI again, or
+  nobody was refused for a day. A send that fails is tried again every ten minutes, and meanwhile each super admin gets a `server_problem` Activity
   item (see "Activity centre"). `too_many` and `other` are counted only.
 
 ### Free-plan meter, feedback and WhatsApp support (since 2.0.0-ar)
@@ -3336,6 +3358,15 @@ run once more as Urdu. New fields:
   plays from there; the text stays as heard. With Double-check on (console setting, off by default) a line a second
   engine heard differently carries `check: {"provider": "groq", "label": "Groq Whisper large-v3", "text": "…"}`,
   shown under the line and never merged; editing the line removes `uncertain` and `check`.
+- A line of a finished English transcript in which an engine wrote "reals" or "reels" directly behind a number, where
+  "riyals" was said, has the word mended, and carries `mended: [{"heard": "7,500 reals", "shown": "7,500 riyals"}]`: what
+  the engine wrote and what the line says now, in the order of the line. "rials" when the call is about Oman; nothing is
+  changed when it is about Brazil, or about Oman and Saudi Arabia or Qatar. "reels" is changed only from 1,000 on beside a
+  word of a price, and in "a 60-reel repair". The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
+  recording by both (the highlight is on the word shown). An edit that takes the price out of the line removes its entry.
+  The console shows it under the line; an app that does not know the field shows the text as it is. Only where the change
+  is switched on (`changes.riyals`: off, our test account only, everyone; off by default, docs/ADMIN_GUIDE.md "Changes that
+  start with our test account"). While it is off no line carries `mended`, and every text is as the engine wrote it.
 - Library items: `transcript.final_error_code` (since v1.1.2; `no_audio` when nothing was heard),
   `alternate_transcript_id`, `alternate_status` and `alternate_language` (the other version: the previous
   transcript after "Re-transcribe as", or a second engine's run), and `final_progress`.
@@ -4642,8 +4673,8 @@ the usage ledger:
   that word as `[?word]` (a translation gives the likelier reading in the brackets: "I [?understand] English"), never a
   smooth sentence over it, and the two words become a suggested fix (`reason: "view_check"`). Settings →
   `views.short_model` may give notes of up to 3 minutes a cheaper model (off until measured).
-- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq) except Arabic, which starts on
-  ElevenLabs Scribe v2; a recording on Auto that turns out to be a language with another first engine is transcribed
+- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq), unless staff put another engine first
+  for it (Settings); a recording on Auto that turns out to be a language with another first engine is transcribed
   again there (`meta.rerouted_from`), and the first run becomes the second opinion of the check.
 - **Fast path.** A recording of a minute or less is transcribed, checked and given its views right after `complete`
   answers, not on the next queue run.

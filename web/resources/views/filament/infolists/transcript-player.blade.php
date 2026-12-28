@@ -586,6 +586,10 @@
                                 <template x-if="d.segments[i].check && !editing">
                                     <p class="el-check" dir="auto"><span class="el-check-who" x-text="d.segments[i].check.label + ' heard:'"></span> <span x-text="d.segments[i].check.text"></span></p>
                                 </template>
+                                {{-- Under its English line, also where the console reads from the right (console.css turns every p). --}}
+                                <template x-if="d.segments[i].mended && !editing">
+                                    <p class="el-check" :style="view === 'original' ? 'text-align: left; padding-inline-end: 16px' : null"><span class="el-check-who">{{ __('The engine wrote:') }}</span> <bdi lang="en" x-text="d.segments[i].mended"></bdi></p>
+                                </template>
                                 <template x-if="editing">
                                     <textarea class="el-edit" rows="2" :aria-label="{{ Js::from(__('Line at :time')) }}.replace(':time', clock(d.segments[i].start_ms))" :disabled="saving === i"
                                         x-init="$el.value = d.segments[i].text" x-on:blur="save(i, $el.value)"

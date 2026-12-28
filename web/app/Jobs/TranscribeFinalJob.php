@@ -193,7 +193,7 @@ final class TranscribeFinalJob implements ShouldQueue
                 channel2Path: $channel2Path,
                 channel1Mime: $useChannels ? $channel1->mime : null,
                 channel2Mime: $useChannels ? $channel2->mime : null,
-                keyterms: $stt->keytermsFor($session->client),
+                keyterms: $stt->keytermsFor($session->client, workspaceId: $session->workspace_id),
                 // The transcript's own choice (set when it is started or re-transcribed), then the session's, the client's
                 // and the console default.
                 language: LanguageChoice::normalize($transcript->language) ?? LanguageChoice::normalize($session->language)

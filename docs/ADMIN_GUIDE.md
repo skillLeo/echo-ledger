@@ -232,6 +232,29 @@ them), sign out every device, suspend or restore, and delete the account (as if 
   is sent when they are not near full.
 - **End a storage add-on:** for a refund.
 
+**Test accounts.** Our own test account is no customer. `php artisan echoledger:test-account <email> --apply` flags the
+workspaces it owns (`workspaces.is_test`; without `--apply` it only says what it would change, `--off` takes the flag away),
+and a workspace it makes later is flagged too. It works as before, but stands in no number about customers: the Dashboard,
+Customers and its file, Server usage with its files, Call Assistant's numbers, the storage report, the workspaces of a plan,
+add-ons, promo codes, app versions, missed recordings, screen-share checks, thumbs and the weekly numbers of the calls (what
+was counted there before the flag stays in). Find it with the **Test accounts** filter on Customers, or pick its workspace on
+Server usage. What guards the bill, the disk or your work still counts everybody: cost and spend alerts, limits, unusual
+use, the live sessions given and refused on Settings (its rows know no person), the disk, and requests, feedback and reports
+that wait for an answer.
+
+**Changes that start with our test account.** A change of what people read has one row under Admin panel → Settings →
+General → Vocabulary with three values: **Off** (as it starts), **Our test account only** (the workspaces flagged above) and
+**Everyone**. A settings file never carries it. Turned off again, new texts are as before; a text that was changed meanwhile
+stays as it is, with what the engine wrote beside it. The first one is **Write “riyals” where an engine wrote “reals”**:
+
+- In a new finished English transcript "7,500 reals" becomes "7,500 riyals", only right after a number. The recording's page
+  shows what the engine wrote, and a search finds both. "Reels" become riyals only from 1,000 on beside a word of a price, and
+  in "a 60-reel repair"; else they are films.
+- A call about Oman gets "rials". A call about Brazil, or about Oman and Saudi Arabia or Qatar, stays as it is.
+- "4,000 Saudi reals" stays as it is, because a word stands between the number and the currency.
+- Keyterms that are only a currency ("riyals", "SAR") are then not given to an engine, which would write them where rupees
+  were said.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
@@ -259,10 +282,13 @@ reports.
   Live captions and dictation need one that streams: AssemblyAI, Soniox or Azure Speech. A plan without
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
-  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
+  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them. It hears nobody
+  until **ElevenLabs may hear customers** is on (Settings → Recording → ElevenLabs, off by default): until then the next
+  engine takes its place everywhere, also with its key saved, and "off now" stands behind its name here.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
-  engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
+  engines (ElevenLabs and Gemini; people read of them, on the pricing page, in the apps and in a plan's own description,
+  only while one of the two is on), Live Translate, AI notes. People see each feature under the same plain name, never
   the providers' (since v1.8.1). Recording, organising, search, share links, export and the Ready check are free
   and in every plan. A new plan starts with every paid feature off.
 - **Assign** puts a workspace on a plan, **until** a date if you like (then it goes back to the default plan; checked
@@ -847,6 +873,27 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free
   same AssemblyAI key, count only at AssemblyAI.
 - The server log keeps the counts only, never anything said.
 
+**Move on before a speech engine is full.** Settings → Storage → Monthly limit → **Move on before a speech engine is
+full**, off by default. An engine takes only so many live sessions at the same time; one more is refused there, and the
+person waits without captions or loses a dictation.
+
+- On, this server counts the live sessions that are open (captions, dictation, practice, Live Translate and Madad, for
+  everyone together), and a new one goes to the next engine before the first is full. The next engine is AssemblyAI or
+  Soniox, whichever was not first, and only where the plan has it and it takes the language. Which one is first stays
+  your engine setting.
+- **Soniox: live sessions at the same time** and **AssemblyAI: live sessions at the same time**: what your account
+  there allows. Change the number on the day the account changes. Empty for AssemblyAI means no such limit.
+- A call uses one session for each side, a dictation or a practice one. **Kept for calls that are on** holds some back
+  for calls that already run, 2 by default. So 10 at Soniox are four calls at the same time; the fifth goes to
+  AssemblyAI.
+- No engine has room: the newer apps keep up to a minute of what is said, in memory only, and show "Captions come back
+  as soon as there is room. Your recording goes on and will have every word." Older apps show "Starting…". The recording
+  is never touched.
+- A session counts until its app reports the end. An app that is gone (a closed laptop, no network) frees its places
+  about 15 minutes after its last sign.
+- Sessions started with the same key outside this server (a test, another server) are not counted. Lower the number while
+  such a test runs.
+
 ### When AssemblyAI refuses live sessions (since 2.1)
 
 Live captions, dictation, Call Assistant and the phone's live sessions all run on the AssemblyAI account. When it has no
@@ -871,15 +918,15 @@ complain:
 - **I've added credit** (or **I've fixed the key**, or **I've added credit and fixed the key**) hides the banner once it
   is fixed. It comes back with the next refused session, counting from then. The activity log keeps who pressed it
   ("Refused live sessions alert hidden").
-- **The email:** the super admins (not suspended ones) get "EchoLedger: live sessions refused, no AssemblyAI credit" at
-  most once a calendar day in the console's time zone, and only while new refusals come after the last email, with the
-  banner's words and buttons. It goes to the super admins' own addresses, so it needs mail set up (Settings → Email).
-  When it can't be sent, it is tried again an hour later, and meanwhile each super admin finds it in their Activity
-  (the bell), as a server problem, until it is sent or the alert ends.
+- **The email:** the super admins (not suspended ones) get one mail with three lines, however many sessions are refused,
+  and one more when it is over (section 7d): one for the credit and one for the key. It goes to the super admins' own
+  addresses, so it needs mail set up (Settings → Email). When it can't be sent, it is tried again every ten minutes, and
+  meanwhile each super admin finds it in their Activity (the bell), as a server problem, until it is sent or the alert ends.
 - Where the counts come from: the apps report each refused live session (no credit, a bad key, too many at once,
   other), and the server counts its own refused token requests. Only a count per day, kind and source is kept, for 90
   days: never the device or AssemblyAI's words. Live Translate runs on another engine and is not part of this alert.
-  "Too many at once" is counted only: on the Free plan AssemblyAI allows about 5 new live sessions a minute.
+  "Too many at once" is not in the banner: on the Free plan AssemblyAI allows about 5 new live sessions a minute. It is a
+  problem of its own for the alarms, "no room" (section 7d).
 
 ### System pages (since v1.6)
 
@@ -938,16 +985,16 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
   usage (at most 10 minutes, from apps that report every session), 30 minutes after it ran out (see "Spend limits").
   Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
-- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
-  while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
+- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): one mail when AssemblyAI refuses live sessions for
+  no credit or a bad key, and one when it is over (see "When AssemblyAI refuses live sessions").
 - `php artisan calls:alarm` every hour at :25: emails the super admins when more than 2 of 100 lines of a language that
   were sent to be translated got no translation, or when a clear fact was wrong and had no mark. It looks at this week and
-  the one before, says the same thing again after a day at the earliest, and switches nothing off. The numbers are under
+  the one before, says a thing once and once more when it is over, and switches nothing off. The numbers are under
   **Usage → Calls: how well we hear**.
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical
-  line, and super admins get an email at most once an hour until it is fixed. Only super admins see the banner. Uploads
+  line, and one mail goes out, and one more when it is fixed. Only super admins see the banner. Uploads
   that fail meanwhile keep their parts and finish by themselves once PHP is fixed, for up to 48 hours (then the device
   is asked to send the file again). Without `--report` it only prints the result; `php artisan about` shows it too.
 - `php artisan echoledger:backup` daily at 02:00 Pakistan time: the database, and to an off-site target
@@ -955,9 +1002,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
   `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
 - `php artisan echoledger:preflight --report` every hour at :45 (since 2.3): the checks of "Before turning on flags"
-  (section 7e), run as the workers run. A check that still fails a minute later goes to the error alerts with its line:
-  at once when what fails changes, once a day while the same checks fail, and "Preflight passes again" once they all
-  pass. The log gets only the failing checks' names. With no alert address set, nothing is sent.
+  (section 7e), run as the workers run. A check that still fails a minute later goes to the alarms (section 7d): one
+  mail, one more when another check fails later, and one when they pass again. The log gets only the failing checks' names.
+- `php artisan echoledger:alarms` every minute: sends the alarms' mails that wait and says what is over. By hand it lists
+  the open problems with their technical words, for whoever repairs them (section 7d).
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -1073,7 +1121,8 @@ installed).
 
 ## 7d. Uptime and error alerts
 
-Every alert the server sends itself stops when the server stops. These three reach you from outside.
+Every alert the server sends itself stops when the server stops. The relay's server watches the website and mails you then
+(docs/runbooks/MONITORING.md, "The two servers watch each other"). The next two reach you from outside of both.
 
 ### /healthz for an outside monitor
 
@@ -1109,12 +1158,17 @@ go to:
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
   `ERROR_ALERT_WEBHOOK_URL=https://ntfy.sh/<that topic>`. A Discord or Slack channel's incoming webhook works too; any
   other address gets JSON (`title`, `text`, `lines`).
-- `ERROR_ALERT_EMAIL`: an email address (sent through the server's own mail settings, so it is the second choice).
+- `ERROR_ALERT_EMAIL`: an email address, which gets every problem. Each super admin also gets those about the relay, a
+  company's credit or key, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
+  others. Keep the mail settings in `web/.env` too: those from Admin › Settings are in the database, and are gone when the
+  database is.
 
-Neither set: nothing is sent. The same error goes once an hour (`ERROR_ALERT_REPEAT_MINUTES`, 60) and at most 10
-alerts go in an hour (`ERROR_ALERT_PER_HOUR`); the next one says how many were held back. An alert names the kind of
-error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
-what anyone typed or uploaded. The log has the rest.
+Each problem is one mail with three lines (what is broken, what the customer sees, what we do), and one more when it is
+over; nothing in between. Broken again soon after, it is told an hour after the last mail at the earliest
+(`ERROR_ALERT_REPEAT_MINUTES`, 60). At most 10 mails go in an hour (`ERROR_ALERT_PER_HOUR`); the others wait for the next
+hour. The mail has no technical words: `php artisan echoledger:alarms` on the server lists the open problems (and with
+`--done=<number>` closes one that you repaired) with the kind of error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
+what anyone typed or uploaded. The webhook gets the same words, and the log has the rest.
 
 Also in `web/.env`: `LOG_STACK=daily` and `LOG_DAILY_DAYS=14`, so the log is a file a day kept two weeks instead of one
 file that grows forever.
@@ -1148,7 +1202,7 @@ gets only the kind of error.
 |---|---|
 | PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
-| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
+| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq or Gemini) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |

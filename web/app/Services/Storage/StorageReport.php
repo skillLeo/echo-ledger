@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Storage;
 
 use App\Models\User;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Formats;
 use Illuminate\Support\Facades\DB;
 
@@ -39,13 +40,13 @@ final class StorageReport
     }
 
     /**
-     * How many people are at each level now (from `users.alert_level`, kept by StorageAlerts).
+     * How many customers are at each level now (from `users.alert_level`, kept by StorageAlerts).
      *
      * @return array<string, int>
      */
     public function levelCounts(): array
     {
-        $counts = DB::table('users')->whereNotNull('alert_level')->groupBy('alert_level')->selectRaw('alert_level, COUNT(*) AS n')->pluck('n', 'alert_level');
+        $counts = TestWorkspaces::leaveOutPeople(DB::table('users'), 'id')->whereNotNull('alert_level')->groupBy('alert_level')->selectRaw('alert_level, COUNT(*) AS n')->pluck('n', 'alert_level');
 
         return array_map(fn (string $level): int => (int) ($counts[$level] ?? 0), array_combine(StorageAlertSettings::LEVELS, StorageAlertSettings::LEVELS));
     }

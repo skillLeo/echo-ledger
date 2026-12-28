@@ -52,10 +52,13 @@ pub enum Right {
     /// The second engine hears every line of our user too, not only one with a fact, a name or an unsure word. It stands for nothing
     /// without [`Right::Ear2`].
     Ear2Me,
+    /// A model translates every finished line, not only a doubtful one. It stands for nothing without [`Right::Translate`], and only
+    /// our own trial has it ([`super::every_line`]).
+    EveryLine,
 }
 
 impl Right {
-    pub const ALL: [Right; 8] = [
+    pub const ALL: [Right; 9] = [
         Right::Ear2,
         Right::Again,
         Right::Checks,
@@ -64,6 +67,7 @@ impl Right {
         Right::Agreed,
         Right::Translate,
         Right::Ear2Me,
+        Right::EveryLine,
     ];
 
     /// Its name in the ticket.
@@ -77,6 +81,7 @@ impl Right {
             Right::Agreed => "agreed",
             Right::Translate => "translate",
             Right::Ear2Me => "ear2_me",
+            Right::EveryLine => "every_line",
         }
     }
 }

@@ -214,7 +214,7 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
     assert_eq!(
         r.json(),
         json!({"use_case": "live_captions", "channels": ["me", "client"], "client_id": "01JB8Q4C1D2E3F4G5H6J7K8M9N", "sample_rate": 16000, "protocols": ["soniox_rt_header", "soniox_rt"],
-               "reports_all": true})
+               "reports_all": true, "changes_engine": true})
     );
 
     client(&server)
@@ -228,10 +228,11 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
 async fn stt_tokens_say_the_app_speaks_soniox_and_ask_for_it_only_as_the_fallback() {
     let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(200, fixture("stt_token_soniox.json"))));
     let c = client(&server);
-    let token = c.stt_token_with("live_captions", &["me", "client"], None, Some("S1"), None, true).await.unwrap();
+    let token = c.stt_token_with("live_captions", &["me", "client"], None, Some("S1"), None, true, Some("assemblyai")).await.unwrap();
     let asked = server.requests()[0].json();
     assert_eq!((&asked["protocols"], &asked["fallback"]), (&json!(["soniox_rt_header", "soniox_rt"]), &json!("soniox")), "{asked}");
-    c.stt_token_with("dictation", &["me"], None, None, None, false).await.unwrap();
+    assert_eq!(asked["refused"], "assemblyai", "the engine that turned the stream away is named: {asked}");
+    c.stt_token_with("dictation", &["me"], None, None, None, false, None).await.unwrap();
     let asked = server.requests()[1].json();
     assert_eq!(asked["protocols"], json!(["soniox_rt_header", "soniox_rt"]), "every start says it speaks Soniox: {asked}");
     assert!(asked.get("fallback").is_none(), "Soniox is asked for only after the refusals: {asked}");
@@ -292,13 +293,13 @@ fn the_stt_token_body_is_built_from_what_is_known() {
     use desktop_lib::net::api::stt_token_body;
     // Every one says the app reports every grant it is given (API 2.0.0-bx).
     assert_eq!(
-        stt_token_body("practice", &["me"], Some("C1"), Some("S1"), Some("ur"), true),
+        stt_token_body("practice", &["me"], Some("C1"), Some("S1"), Some("ur"), true, Some("soniox")),
         json!({"use_case": "practice", "channels": ["me"], "client_id": "C1", "sample_rate": 16000, "session_id": "S1",
-               "language": "ur", "protocols": ["soniox_rt_header", "soniox_rt"], "fallback": "soniox", "reports_all": true})
+               "language": "ur", "protocols": ["soniox_rt_header", "soniox_rt"], "fallback": "soniox", "reports_all": true, "changes_engine": true, "refused": "soniox"})
     );
     assert_eq!(
-        stt_token_body("dictation", &["me"], None, None, None, false),
-        json!({"use_case": "dictation", "channels": ["me"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt_header", "soniox_rt"], "reports_all": true})
+        stt_token_body("dictation", &["me"], None, None, None, false, None),
+        json!({"use_case": "dictation", "channels": ["me"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt_header", "soniox_rt"], "reports_all": true, "changes_engine": true})
     );
 }
 
@@ -448,7 +449,7 @@ async fn a_practice_s_speech_token_names_practice_and_its_session_and_its_refusa
     assert_eq!(
         server.requests()[0].json(),
         json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur", "protocols": ["soniox_rt_header", "soniox_rt"],
-               "reports_all": true})
+               "reports_all": true, "changes_engine": true})
     );
     // Out of Practice time: a stop. The practice ended on the server: parked. Asked once each.
     let refusals = [
@@ -485,7 +486,7 @@ async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
     assert_eq!(
         server.requests()[0].json(),
         json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt_header", "soniox_rt"],
-               "reports_all": true})
+               "reports_all": true, "changes_engine": true})
     );
 }
 

@@ -796,7 +796,13 @@ describe("LibraryView transcript", () => {
   });
 
   it("keeps a recording's paid parts in view with their badges on a Free plan, named by what they do, never a vendor (v1.6.2, D-044)", async () => {
-    resetEntitlementsForTests(sampleEntitlements("free"));
+    // A server that may use a premium engine: it lists that feature too (docs/API.md).
+    const withPremium = (plan: "free" | "business") => {
+      const e = sampleEntitlements(plan);
+      return { ...e, features: { ...e.features, premium_engines: { enabled: plan === "business", name: "Premium engines",
+        description: "Extra transcription engines for the hardest calls and languages.", cost: "paid", lowest_plan: "business" } } };
+    };
+    resetEntitlementsForTests(withPremium("free"));
     const sheet = renderHook(() => useUpgradeSheet());
     try {
       await renderLibrary();
@@ -822,7 +828,7 @@ describe("LibraryView transcript", () => {
       }
     } finally {
       act(() => {
-        resetEntitlementsForTests(sampleEntitlements("business"));
+        resetEntitlementsForTests(withPremium("business"));
         closeUpgradeSheet();
       });
     }
@@ -831,6 +837,18 @@ describe("LibraryView transcript", () => {
     }
     act(() => resetEntitlementsForTests());
     sheet.unmount();
+  });
+
+  it("offers no premium engines while the server lists none, not even as locked", async () => {
+    resetEntitlementsForTests(sampleEntitlements("free"));
+    try {
+      await renderLibrary();
+      await selectItem("Zoom with Acme");
+      await within(detail()).findByTestId("locked-double_check");
+      expect(within(detail()).queryByTestId("locked-premium_engines")).not.toBeInTheDocument();
+    } finally {
+      act(() => resetEntitlementsForTests());
+    }
   });
 
   it.each([null, undefined, "budget_exceeded", "provider_error"])("adds no hint for error_code %s", async (code) => {

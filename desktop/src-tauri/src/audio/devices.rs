@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::missing_sound::{Hole, MissingSound};
 use super::sound_stops::{Counted, Mending};
 use super::types::Channel;
 
@@ -332,6 +333,7 @@ pub struct Supervisor<S> {
     stalled_since: Option<Instant>,
     said_stalled: bool,
     mending: Mending,
+    missing: MissingSound,
     /// Quick openings that are left, and whether the open stream is one that has brought nothing yet.
     quick: u8,
     opened_quickly: bool,
@@ -344,7 +346,7 @@ impl<S> Supervisor<S> {
         let (mut mic, mut system) = (Reopener::new(Channel::Mic), Reopener::new(Channel::System));
         mic.opened(now, None);
         system.opened(now, None);
-        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, mending: Mending::default(), quick: 0, opened_quickly: false, looks: 0 }
+        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, mending: Mending::default(), missing: MissingSound::default(), quick: 0, opened_quickly: false, looks: 0 }
     }
 
     pub fn is_open(&self) -> bool {
@@ -353,7 +355,13 @@ impl<S> Supervisor<S> {
 
     /// The stream, to close it when the recording stops.
     pub fn take_stream(&mut self) -> Option<S> {
+        self.missing.ends();
         self.stream.take()
+    }
+
+    /// Where the other side was missing although it was there (`missing_sound`), since this was last asked.
+    pub fn take_missing(&mut self) -> Vec<Hole> {
+        self.missing.take()
     }
 
     /// Closes the open stream so the next tick opens it again on the same devices (System Audio Recording was allowed
@@ -389,6 +397,7 @@ impl<S> Supervisor<S> {
         if let Some(line) = self.mending.log_line(counted) {
             eprintln!("[echoledger] capture: {line}");
         }
+        self.missing.look(counted, beside);
         let Some(broken) = self.mending.look(counted, beside, now) else { return Vec::new() };
         self.mending.opens_anew(broken, counted);
         self.quick = QUICK_OPENINGS;
@@ -480,6 +489,7 @@ impl<S> Supervisor<S> {
                 // Its own time begins now, however long the opening took.
                 let opened = host.opened_at(now);
                 self.mending.new_stream(quickly, opened);
+                self.missing.new_stream();
                 self.last_packets = 0;
                 self.last_packet_at = opened;
                 self.next_try = None;
@@ -1061,7 +1071,7 @@ mod tests {
                 host.packets += 9;
                 if let Some(counted) = &mut host.counted {
                     counted.brought_ms += 100;
-                    counted.first_ns = 1;
+                    counted.first_ns = counted.first_ns.max(1);
                     counted.clear_ms += if tap == Tap::Whole { 100 } else { 0 };
                 }
             }
@@ -1085,6 +1095,48 @@ mod tests {
         let (t0, host) = (Instant::now(), FakeHost::new(Some("mic"), Some("speakers")));
         let s = start(&host, t0);
         (t0, host, s)
+    }
+
+    /// These looks again with the times that a real stream has: the other person speaks all the time, and is heard from
+    /// `clear` on, to now or to `until`.
+    fn timed(s: &mut Supervisor<u32>, host: &mut FakeHost, t0: Instant, tenths: std::ops::Range<u64>, clear: u64, until: Option<u64>) {
+        let ns = |tenth: u64| 1 + tenth * 100_000_000;
+        for tenth in tenths {
+            if let Some(counted) = &mut host.counted {
+                if counted.first_ns == 0 {
+                    counted.first_ns = ns(tenth - 1);
+                }
+                let from = clear.max((counted.first_ns - 1) / 100_000_000);
+                counted.last_ns = ns(tenth);
+                (counted.clear_from_ns, counted.clear_to_ns) = if until.is_some_and(|until| until < from) { (0, 0) } else { (ns(from), ns(until.unwrap_or(tenth))) };
+            }
+            (host.hears.clear_from_ns, host.hears.clear_to_ns) = (ns(clear), ns(tenth));
+            let tap = if until.is_none() { Tap::Whole } else { Tap::Zeros };
+            // The helper counts the milliseconds, and keeps the times.
+            looks(s, host, t0, tenth..tenth + 1, tap);
+        }
+    }
+
+    #[test]
+    fn the_watch_hands_out_each_hole_once_from_the_stop_to_the_new_stream() {
+        let (t0, mut host, mut s) = a_call();
+        timed(&mut s, &mut host, t0, 1..50, 0, None);
+        stop(&mut host);
+        host.counted.as_mut().unwrap().stop_ns = 1 + 49 * 100_000_000;
+        timed(&mut s, &mut host, t0, 50..62, 0, Some(49));
+        assert_eq!((host.opened.len(), s.take_missing()), (1, vec![]), "it goes on until the new stream is heard");
+        timed(&mut s, &mut host, t0, 62..80, 0, None);
+        let holes = s.take_missing();
+        let [hole] = holes[..] else { panic!("{holes:?}") };
+        assert!(hole.from_ns == 1 + 49 * 100_000_000 && (1_000..1_400).contains(&hole.ms()), "{} ms", hole.ms());
+        assert_eq!(s.take_missing(), []);
+        // The recording stops while the next one goes on.
+        stop(&mut host);
+        host.counted.as_mut().unwrap().stop_ns = 1 + 79 * 100_000_000;
+        host.fail_open = true;
+        timed(&mut s, &mut host, t0, 80..92, 0, Some(79));
+        s.take_stream();
+        assert_eq!(s.take_missing().len(), 1);
     }
 
     #[test]

@@ -25,6 +25,7 @@ use objc2_foundation::{NSArray, NSNumber};
 use super::{CaptureBackend, Streams};
 use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor};
 use crate::audio::dsp::{Resampler, downmix_to_mono};
+use crate::audio::missing_sound::{self, Hole};
 use crate::audio::sound_stops::{Counted, Counts, breaks_taps};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
 
@@ -71,6 +72,8 @@ unsafe impl Send for Stream {}
 pub struct MacBackend {
     stop: Arc<AtomicBool>,
     log: DeviceLog,
+    /// The holes of the other side that nobody has asked for yet.
+    missing: Arc<std::sync::Mutex<Vec<Hole>>>,
     watcher: Option<JoinHandle<()>>,
     /// Why the system side could not open (`MacHost`).
     system_failure: Arc<std::sync::Mutex<Option<String>>>,
@@ -573,9 +576,21 @@ impl MacBackend {
         let retry = Arc::new(AtomicBool::new(false));
         let log = DeviceLog::default();
         let (watching, notices, retrying) = (stop.clone(), log.clone(), retry.clone());
+        let missing = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let missed = missing.clone();
         let watcher = std::thread::Builder::new()
             .name("el-audio-devices".into())
             .spawn(move || {
+                let mut told = 0;
+                let mut tells = |holes: Vec<Hole>| {
+                    for hole in holes {
+                        told += 1;
+                        if told <= missing_sound::MOST {
+                            eprintln!("[echoledger] capture: the other side was missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
+                        }
+                        missed.lock().unwrap_or_else(|p| p.into_inner()).push(hole);
+                    }
+                };
                 while !watching.load(Ordering::SeqCst) {
                     if retrying.swap(false, Ordering::SeqCst) {
                         // System Audio Recording allowed meanwhile: a new tap, on the same devices.
@@ -585,14 +600,16 @@ impl MacBackend {
                     for notice in supervisor.look(&mut host, Instant::now()) {
                         notices.push(notice);
                     }
+                    tells(supervisor.take_missing());
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 if let Some(stream) = supervisor.take_stream() {
                     close_stream(stream);
                 }
+                tells(supervisor.take_missing());
             })
             .map_err(|e| CaptureError::Device(e.to_string()))?;
-        Ok(Self { stop, log, watcher: Some(watcher), system_failure, retry, tap_empty })
+        Ok(Self { stop, log, missing, watcher: Some(watcher), system_failure, retry, tap_empty })
     }
 }
 
@@ -824,6 +841,10 @@ impl CaptureBackend for MacBackend {
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {
         self.log.take()
+    }
+
+    fn take_missing(&mut self) -> Vec<Hole> {
+        std::mem::take(&mut *self.missing.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
     fn system_failure(&self) -> Option<String> {

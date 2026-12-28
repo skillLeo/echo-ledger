@@ -272,8 +272,8 @@ test('keys come in as one line for each company, and nothing of them is said whe
 });
 
 test('a real call has the live ear and one more, or AssemblyAI and behind it Groq, and nobody else', () => {
-  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic', 'soniox,assemblyai,groq', 'soniox,assemblyai,groq,anthropic']) assert.deepEqual(companiesOf(right), right.split(','));
-  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', 'soniox,assemblyai,assemblyai', 'soniox,groq,groq', 'soniox,assemblyai,groq,anthropic,groq', 'soniox,assemblyai,groq,openai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
+  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic', 'soniox,assemblyai,groq', 'soniox,assemblyai,groq,anthropic', 'soniox,groq,anthropic,openai', 'soniox,assemblyai,groq,anthropic,openai']) assert.deepEqual(companiesOf(right), right.split(','));
+  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', 'soniox,assemblyai,assemblyai', 'soniox,groq,groq', 'soniox,assemblyai,groq,anthropic,groq', 'soniox,assemblyai,groq,openai', 'soniox,groq,openai,anthropic', 'soniox,groq,anthropic,openai,openai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
 });
 
 test('AssemblyAI is not for a machine that an app comes to', async () => {

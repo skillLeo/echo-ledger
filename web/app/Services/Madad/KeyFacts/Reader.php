@@ -2,6 +2,8 @@
 
 namespace App\Services\Madad\KeyFacts;
 
+use Closure;
+
 /**
  * Reads the key facts of one line. The same rules as the reader of the relay and the desktop (services/madad-core); every
  * reader passes the shared table key_facts.json. It only reads: it never changes a word that was heard.
@@ -2603,9 +2605,9 @@ final class Reader
             && isset($this->b->words->ordinal[substr($this->word($i + 1), strlen('ال'))]);
         $hit = $theDay ? null : $this->at('day', $i);
         if ($hit !== null) {
-            $total = $hit[0] === 'kal' && $this->isTotal($i + $hit[1]);
+            [$isKal, $behind] = [$hit[0] === 'kal', $i + $hit[1]];
 
-            return [new Fact('day', $hit[0], twoMeanings: Lists::all()->twoMeanings[$hit[0]] ?? [], weak: $total), $i + $hit[1]];
+            return [new Fact('day', $hit[0], twoMeanings: Lists::all()->twoMeanings[$hit[0]] ?? [], orTotal: $isKal && $this->mayBeTotal($behind), weak: $isKal && $this->isTotal($behind)), $behind];
         }
         $weekday = $this->weekday($i);
         if ($weekday !== null && ! $this->isDayNumber($i + $weekday[1])) {
@@ -2793,10 +2795,53 @@ final class Reader
         return ! $this->b->has('event_not_before', $after) && ($this->b->has('event_after', $this->word($i - 1)) || $this->b->has('event_before', $after));
     }
 
-    /** کل رقم ساڑھے چار لاکھ: kul, "in total", written like kal. */
+    /**
+     * کل رقم ساڑھے چار لاکھ, کل رقم کتنی ہے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. As soon as somebody does
+     * something (کل کتنے پیسے دیں گے, کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں) it is a day.
+     */
     private function isTotal(int $j): bool
     {
-        return $this->b->has('total_always', $this->word($j)) || ($this->b->has('total_before_number', $this->word($j)) && $this->number($j + 1) !== null);
+        $has = fn (string $list, int $n): bool => $this->b->has($list, $this->word($n));
+        $sumsUp = static fn (int $n): bool => $has('total_comes_to', $n);
+        if ($has('total_always', $j) || ($has('total_how_many', $j) && $this->isThen($j + 1, $sumsUp))) {
+            return true;
+        }
+        if ($has('total_before_number', $j)
+            && ($this->number($j + 1) !== null || ($has('total_how_many', $j + 1) && $this->isThen($j + 2, static fn (int $n): bool => $has('total_is', $n) || $sumsUp($n))))) {
+            return true;
+        }
+        $sum = $this->number($j);
+
+        return $sum !== null && $this->isThen($sum['next'], $sumsUp);
+    }
+
+    /** کل کتنے جوڑے چاہییں, کل خرچہ کتنا آئے گا: "in total" or tomorrow, and nobody can read which. کل کتنے بجے is a day. */
+    private function mayBeTotal(int $j): bool
+    {
+        $has = fn (string $list, int $n): bool => $this->b->has($list, $this->word($n));
+        $is = static fn (int $n): bool => $has('total_is', $n);
+        $willBe = fn (int $n): bool => $has('total_will_be', $n) || ($this->isInThisPart($n + 1) && $this->b->has('total_will_be', $this->word($n).' '.$this->word($n + 1)));
+
+        return ! $this->isTotal($j) && (($has('total_how_many', $j) && $this->isThen($j + 1, $is))
+            || ($has('total_before_number', $j) && $has('total_how_many', $j + 1) && $this->isThen($j + 2, $willBe)));
+    }
+
+    private function isInThisPart(int $n): bool
+    {
+        return $n < $this->n && ! $this->beginsPart($n);
+    }
+
+    /**
+     * The verb right here, or behind the one word that is counted: روپے, جوڑے.
+     *
+     * @param  Closure(int): bool  $verb
+     */
+    private function isThen(int $n, Closure $verb): bool
+    {
+        $isDone = fn (int $n): bool => array_any(['future', 'past', 'done', 'plan'], fn (string $k): bool => isset(Lists::all()->kal[$k][Text::fold($this->word($n), 'ur')]));
+
+        return $this->isInThisPart($n) && ! $this->b->has('total_clock', $this->word($n))
+            && ($verb($n) || ($this->isInThisPart($n + 1) && ! $isDone($n) && $verb($n + 1)));
     }
 
     /**

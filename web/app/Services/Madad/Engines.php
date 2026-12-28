@@ -283,7 +283,7 @@ final class Engines
     private static function models(): array
     {
         $rows = [];
-        foreach ((array) config('madad.MA-14a.models') as $id => $model) {
+        foreach ([...(array) config('madad.MA-14a.models'), ...EveryLine::facts()] as $id => $model) {
             $price = config('assist.models')[$id]['price'] ?? null;
             $rows[(string) $id] = [
                 'id' => (string) $id, 'kind' => 'model', 'company' => (string) ($model['company'] ?? ''), 'model' => (string) $id, 'driver' => true, 'built' => true, 'needs' => [],

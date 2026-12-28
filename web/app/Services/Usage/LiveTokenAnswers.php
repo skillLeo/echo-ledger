@@ -42,7 +42,7 @@ final class LiveTokenAnswers
     /** `403 feature_not_in_plan`: the person's plan has no live captions or dictation on the server's engines (Free, 2.0.0-ch). */
     public const PLAN = 'plan';
 
-    /** `429 streaming_busy`: many new sessions this minute; the app asks again by itself. */
+    /** `429 streaming_busy`, `429 engines_full`: many new sessions this minute, or no engine has room; the app asks again by itself. */
     public const BUSY = 'busy';
 
     public const OTHER = 'other';
@@ -109,7 +109,7 @@ final class LiveTokenAnswers
         return match (true) {
             in_array($code, self::MONTHLY_CODES, true) => self::MONTHLY,
             $code === 'feature_not_in_plan' => self::PLAN,
-            $code === 'streaming_busy' => self::BUSY,
+            in_array($code, ['streaming_busy', 'engines_full'], true) => self::BUSY,
             $code === 'live_sessions_open' => self::OPEN,
             default => self::OTHER,
         };

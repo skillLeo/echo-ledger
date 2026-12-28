@@ -6700,6 +6700,255 @@
    "note": "tomorrow we send the money"
   },
   {
+   "id": "R1701",
+   "lang": "ur",
+   "text": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many in total, or how many tomorrow: nobody can read which, so it stays a day"
+  },
+  {
+   "id": "R1702",
+   "lang": "ur",
+   "text": "کل کتنے بجے ملیں گے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "tomorrow at what time"
+  },
+  {
+   "id": "R1703",
+   "lang": "ur",
+   "text": "تو پھر کل خرچہ کتنا آئے گا؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "the whole cost, or the cost tomorrow: it stays a day"
+  },
+  {
+   "id": "R1704",
+   "lang": "ur",
+   "text": "جی، کل ساٹھ لاکھ روپے بنتے ہیں، آدھے ابھی",
+   "facts": [
+    [
+     "amount",
+     6000000,
+     "rupee"
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "it comes to six million in total"
+  },
+  {
+   "id": "R1705",
+   "lang": "ur",
+   "text": "ہر منزل پہ چار فلیٹ، تو کل چوبیس بنتے ہیں۔",
+   "facts": [
+    [
+     "number",
+     4,
+     null
+    ],
+    [
+     "number",
+     24,
+     null
+    ]
+   ],
+   "note": "24 in total"
+  },
+  {
+   "id": "R1706",
+   "lang": "ur",
+   "text": "کل ساٹھ ہزار روپے دیں گے",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "rupee"
+    ]
+   ],
+   "note": "tomorrow we pay"
+  },
+  {
+   "id": "R1707",
+   "lang": "ur-Latn",
+   "text": "kal kitne log hain?",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many in total, or how many tomorrow: it stays a day"
+  },
+  {
+   "id": "R1708",
+   "lang": "ur",
+   "text": "کل دس بجے آئیں، 500 روپے بنتے ہیں",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "time",
+     600,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "the verb belongs to another part of the line"
+  },
+  {
+   "id": "R1709",
+   "lang": "ur",
+   "text": "کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "number",
+     500000,
+     null
+    ],
+    [
+     "number",
+     1000000,
+     null
+    ]
+   ],
+   "note": "tomorrow we give, and then it comes to so much"
+  },
+  {
+   "id": "R1710",
+   "lang": "ur",
+   "text": "کل کتنے پیسے دیں گے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much tomorrow: somebody gives it"
+  },
+  {
+   "id": "R1711",
+   "lang": "ur",
+   "text": "کل کتنے لوگ آئے تھے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many came yesterday"
+  },
+  {
+   "id": "R1712",
+   "lang": "ur",
+   "text": "کل پیسے کتنے دیں گے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much money tomorrow"
+  },
+  {
+   "id": "R1713",
+   "lang": "ur",
+   "text": "کل کتنے پیسے بنتے ہیں؟",
+   "facts": [],
+   "note": "how much does it come to in total"
+  },
+  {
+   "id": "R1714",
+   "lang": "ur",
+   "text": "کل رقم کتنی ہے؟",
+   "facts": [],
+   "note": "how much is the whole sum"
+  },
+  {
+   "id": "R1715",
+   "lang": "ur-Latn",
+   "text": "kal kitne paise denge?",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much tomorrow"
+  },
+  {
+   "id": "R1716",
+   "lang": "ur",
+   "text": "کل پیسے کتنے آئے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much money came yesterday"
+  },
+  {
+   "id": "R1717",
+   "lang": "ur",
+   "text": "کل 5 لاکھ دینا بنتا ہے",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "number",
+     500000,
+     null
+    ]
+   ],
+   "note": "tomorrow it has to be given"
+  },
+  {
    "id": "R518",
    "lang": "ur",
    "text": "اس مہینے کے آخر تک پچاس فیصد پیمنٹ کر دیں",

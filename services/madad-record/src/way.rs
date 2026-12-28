@@ -170,6 +170,8 @@ pub struct Way {
     takes_sound: bool,
     /// What the record was told last about our user's own lines.
     hears_all_of_me: bool,
+    /// And about the model that translates every line, with the time that a line has for it.
+    translates_every_line: (bool, Option<u64>),
     /// A web page follows the call. The relay says so on every connection anew.
     is_followed: bool,
     /// What still waits of the whole call for the pages, the newest lines first. Its first part stands in `texts`.
@@ -219,6 +221,9 @@ struct Said {
     job: Option<String>,
     fact_id: Option<String>,
     round: Option<u32>,
+    #[serde(default)]
+    every_line: bool,
+    every_line_ms: Option<u64>,
 }
 
 impl Way {
@@ -232,6 +237,7 @@ impl Way {
             told: None,
             takes_sound: true,
             hears_all_of_me: false,
+            translates_every_line: (false, None),
             is_followed: false,
             whole: VecDeque::new(),
             names: Vec::new(),
@@ -396,10 +402,19 @@ impl Way {
             if !is_for_us {
                 return Vec::new();
             }
-            all.extend(self.ears(said.rights.as_ref()));
+            all.extend(self.rights(said.rights.as_ref(), said.every_line_ms));
             return all;
         }
+        if said.kind == "ticket" {
+            self.takes_sound = said.sound.unwrap_or(false);
+            return if is_for_us { self.rights(said.rights.as_ref(), said.every_line_ms) } else { Vec::new() };
+        }
         self.one(said, is_ours, is_for_us).into_iter().collect()
+    }
+
+    /// What the server lets a call do, as far as the record has to know it.
+    fn rights(&mut self, rights: Option<&Value>, every_line_ms: Option<u64>) -> Vec<Says> {
+        self.ears(rights).into_iter().chain(self.translates(rights, every_line_ms)).collect()
     }
 
     fn one(&mut self, said: Said, is_ours: bool, is_for_us: bool) -> Option<Says> {
@@ -438,10 +453,6 @@ impl Way {
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
             ("checks", Some("paused")) => Some(Says::Is(Relay::Away)),
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),
-            ("ticket", _) => {
-                self.takes_sound = said.sound.unwrap_or(false);
-                if is_for_us { self.ears(said.rights.as_ref()) } else { None }
-            }
             ("viewers", _) => {
                 let Some(count) = said.count.filter(|_| is_ours) else {
                     self.counts.unread += 1;
@@ -471,6 +482,22 @@ impl Way {
         let was = std::mem::replace(&mut self.hears_all_of_me, all);
         let mode = if all { EarsMode::All } else { EarsMode::Facts };
         (was != all).then(|| Says::Result(json!({"in": "ears", "data": {"mode": mode}}).to_string()))
+    }
+
+    /// The same for the model that translates every line. It is nothing without the right to a translation. An older relay does not say
+    /// how long a line waits.
+    fn translates(&mut self, rights: Option<&Value>, within_ms: Option<u64>) -> Option<Says> {
+        let has = |name: &str| rights.and_then(Value::as_array).is_some_and(|rights| rights.iter().any(|right| right == name));
+        let every_line = has("translate") && has("every_line");
+        let now = (every_line, within_ms.filter(|_| every_line));
+        let was = std::mem::replace(&mut self.translates_every_line, now);
+        (was != now).then(|| {
+            let mut data = json!({"every_line": every_line});
+            if let Some(ms) = now.1 {
+                data["within_ms"] = ms.into();
+            }
+            Says::Result(json!({"in": "translates", "data": data}).to_string())
+        })
     }
 
     /// A newer ticket is there, and the relay is still connected with the old one.
@@ -655,7 +682,13 @@ fn result(said: Said) -> Read {
                 let why = json!({"line_id": line_id, "fact_id": said.fact_id, "round": said.round, "why": "not_here"});
                 Read::NotDone(Job::Hear, Some(input("not_heard_again", why)))
             }
-            Some("translate") => Read::NotDone(Job::Translate, Some(input("not_translated", json!({"line_id": line_id})))),
+            Some("translate") => {
+                let mut nobody = json!({"line_id": line_id});
+                if said.every_line {
+                    (nobody["every_line"], nobody["made_from"]) = (true.into(), said.text.into());
+                }
+                Read::NotDone(Job::Translate, Some(input("not_translated", nobody)))
+            }
             // Nobody waits for the others.
             _ => Read::NotDone(Job::Other, None),
         };
@@ -679,6 +712,16 @@ fn result(said: Said) -> Read {
                 // An older relay does not say it, and then the record looks at the text.
                 if let Some(again @ Value::Bool(_)) = data.remove("again") {
                     translated["again"] = again;
+                }
+                // Which model wrote it: the same one twice is one opinion.
+                if let Some(by @ Value::String(_)) = data.remove("by") {
+                    translated["by"] = by;
+                }
+                // Of every line: from the second model, and whether the other one may still answer.
+                for name in ["every_line", "stands_in", "more"] {
+                    if data.remove(name) == Some(Value::Bool(true)) {
+                        translated[name] = true.into();
+                    }
                 }
                 Read::Result(input("translation", translated))
             }

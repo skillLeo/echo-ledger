@@ -94,9 +94,12 @@ pub fn standing(line: &Line, fact: &Fact) -> Option<usize> {
 }
 
 /// A fact that is not clear has the value whose words stand in the text (`k` of its readings): a value changes only together
-/// with them. Where nothing stands, because one ear lost a "not", it keeps the "not".
+/// with them. Where nothing stands, because one ear lost a "not", it keeps the "not". Where nobody can read what stands ("5,0600"), it
+/// has the first value that an ear wrote plainly: a fact is only without a value when all its readings are.
 pub fn as_it_stands(fact: Fact, k: Option<usize>) -> Fact {
-    k.and_then(|k| with_reading(&fact, k)).filter(is_said).unwrap_or(fact)
+    let fact = k.and_then(|k| with_reading(&fact, k)).filter(is_said).unwrap_or(fact);
+    let plain = || (0..fact.readings.len()).filter_map(|k| with_reading(&fact, k)).find(is_said);
+    if fact.value.is_none() { plain().unwrap_or(fact) } else { fact }
 }
 
 /// Arabic writes "and", "with", "for" and "the" in one piece with the next word.
@@ -404,7 +407,7 @@ pub fn put_words(line: &mut Line, fact_id: &str, words: &str) -> Option<()> {
 /// Writes in which texts the value of each fact does not stand (`missing`, section 4.3). The translation is looked at when
 /// it is written.
 pub fn note_missing(line: &mut Line) {
-    let is_nothing = |reading: Option<&Reading>| reading.is_some_and(|reading| reading.value.as_ref().is_some_and(Value::is_null));
+    let is_nothing = |reading: Option<&Reading>| reading.is_some_and(|reading| reading.value.as_ref().is_none_or(Value::is_null));
     for k in 0..line.facts.len() {
         let fact = &line.facts[k];
         let shown = standing(line, fact).filter(|_| fact.state != State::Ask).and_then(|k| fact.readings.get(k));

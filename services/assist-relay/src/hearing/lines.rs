@@ -230,6 +230,9 @@ pub(super) struct NotHere {
     pub line_id: String,
     pub fact_id: Option<String>,
     pub round: Option<u32>,
+    /// The words of a line that the model for every line was asked for: by now the app may have asked for others. `None`: any other job.
+    #[serde(skip)]
+    pub every_line: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -748,9 +751,21 @@ impl Lines {
             .map(|kept| (&kept.line, &kept.known))
     }
 
+    /// Who said this line. `None`: this relay does not know it.
+    pub(super) fn side(&self, id: &str) -> Option<Side> {
+        let this = self.0.iter().find(|kept| kept.line.id == id)?;
+        Some(this.line.side)
+    }
+
     /// The words of the last lines before this one, of both sides, the oldest first: none when this relay does not know
     /// the line. `None`: it was taken back.
     pub(super) fn before(&self, id: &str, most: usize) -> Option<Vec<&str>> {
+        let lines = self.said_before(id, most)?;
+        Some(lines.into_iter().map(|(_, text)| text).collect())
+    }
+
+    /// The same, each with who said it.
+    pub(super) fn said_before(&self, id: &str, most: usize) -> Option<Vec<(Side, &str)>> {
         let Some(this) = self.0.iter().find(|kept| kept.line.id == id) else {
             return Some(Vec::new());
         };
@@ -768,7 +783,7 @@ impl Lines {
             .collect();
         lines.sort_by_key(|line| line.start_ms);
         let last = lines.split_off(lines.len().saturating_sub(most));
-        Some(last.into_iter().map(|line| line.heard.as_str()).collect())
+        Some(last.into_iter().map(|line| (line.side, line.heard.as_str())).collect())
     }
 
     /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
@@ -940,6 +955,9 @@ pub(super) enum Reply<'a> {
         call: Option<&'a str>,
         resumed: bool,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
         /// The app may hand over an older line for a job to listen again.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1010,6 +1028,9 @@ pub(super) enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
     },
     /// The checks of this call pause or go on.
@@ -1039,6 +1060,11 @@ pub(super) enum Reply<'a> {
         fact_id: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         round: Option<u32>,
+        /// The `every_line` of a job to translate, and then also its text.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        every_line: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<&'a str>,
     },
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1382,7 +1408,8 @@ mod tests {
                     job: name,
                     line_id: "them-2".into(),
                     fact_id: Some("them-2/f1".into()),
-                    round: (name != "stop_listening").then_some(2)
+                    round: (name != "stop_listening").then_some(2),
+                    every_line: None
                 }
             );
             assert!(matches!(

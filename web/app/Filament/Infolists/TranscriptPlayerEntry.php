@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Models\SessionMarker;
 use App\Models\Transcript;
+use App\Services\RiyalWords;
 use App\Services\Screens\ScreenStore;
 use App\Services\TranscriptEditor;
 use App\Services\Views\CheckMarks;
@@ -112,6 +113,8 @@ class TranscriptPlayerEntry extends Entry
                 // "Second engine heard:", never which engine it was (since v1.8.1, D-129).
                 'check' => is_array($s['check'] ?? null) && isset($s['check']['text'])
                     ? ['label' => 'Second engine', 'text' => (string) $s['check']['text']] : null,
+                // What the engine wrote where a price was mended ("7,500 reals" for riyals, RiyalWords), shown under the line.
+                'mended' => implode(' · ', array_column(RiyalWords::mendedIn($s), 'heard')) ?: null,
             ];
         }
 

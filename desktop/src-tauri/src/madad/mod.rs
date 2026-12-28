@@ -299,7 +299,7 @@ fn tell(app: &AppHandle, door: &Door) {
 fn captions(shown: Shown) -> Captions {
     match shown {
         Shown::Connecting | Shown::Live => Captions::On,
-        Shown::Starting | Shown::Reconnecting => Captions::Reconnecting,
+        Shown::Starting | Shown::NoRoom | Shown::Reconnecting => Captions::Reconnecting,
         Shown::Off | Shown::Unavailable => Captions::Off,
     }
 }

@@ -33,6 +33,7 @@ use tokio::time::{Instant, sleep};
 use super::again::{AgainConfig, Listeners};
 use super::calls::Calls;
 use super::compare;
+use super::every_line::OPENAI;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::{Hold, Meter};
 use super::lines::{Answer, Word};
@@ -595,6 +596,7 @@ impl Calls {
     fn take_engine_keys(&self, given: Given) {
         self.checks.take_key(given.of(COMPANY));
         self.translator.take_key(given.of(COMPANY));
+        self.translator.take_key_of_openai(given.of(OPENAI));
         self.ears.take_keys(given);
     }
 

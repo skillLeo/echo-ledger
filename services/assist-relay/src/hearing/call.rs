@@ -16,6 +16,7 @@ use madad_record::input::Name;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
+use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -25,6 +26,7 @@ use super::agreed::CallAgreed;
 use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
+use super::every_line::EVERY_LINE;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::file::CallFile;
 use super::limits::{Bucket, ClipFor, Full, Hold, Meter};
@@ -229,6 +231,11 @@ struct Counts {
     /// Lines that a model translated, and those that got no translation.
     translated: u64,
     not_translated: u64,
+    /// The same for the model that translates every line.
+    every_line: u64,
+    no_every_line: u64,
+    /// Of the first ones: how many have a word of one region or a familiar "you".
+    off_style: u64,
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
@@ -477,6 +484,9 @@ impl Call {
             not_allowed = self.counts.not_allowed,
             translated = self.counts.translated,
             not_translated = self.counts.not_translated,
+            every_line = self.counts.every_line,
+            no_every_line = self.counts.no_every_line,
+            off_style = self.counts.off_style,
             older = self.counts.older,
             unasked = self.counts.unasked,
             forgot = self.counts.forgot,
@@ -610,7 +620,7 @@ impl Call {
         self.take_ticket(claims, now);
         self.checks.say_again();
         self.agreed.say_again();
-        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let (rights, sound) = (self.rights(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
         let looks = (!self.checks.looks()).then_some("off");
         let pack = self.checks.file_now();
@@ -619,6 +629,7 @@ impl Call {
                 call: self.record.as_deref(),
                 resumed,
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
@@ -665,6 +676,9 @@ impl Call {
             .allow_sentences(self.claims.allows(Right::Sentences));
         if !self.claims.allows(Right::Translate) {
             self.translating.stop();
+        }
+        if self.translates_every_line() {
+            self.translating.open_every_line();
         }
         let left = self
             .claims
@@ -1263,11 +1277,12 @@ impl Call {
     }
 
     async fn say_rights(&mut self) {
-        let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let (rights, sound) = (self.rights(), self.claims.allows_sound());
         self.send(
             Reply::Ticket {
                 call: self.record.as_deref(),
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
             }
             .text(),
@@ -1635,8 +1650,11 @@ impl Call {
     /// A line has no translation, or one that is not right. A model needs only its words: so nothing that pauses the checks
     /// stops it, and no line that is heard again waits for it.
     async fn translate(&mut self, job: Translate) {
-        if !self.claims.allows(Right::Translate) {
-            return self.not_translated(&job.line_id).await;
+        if !self.claims.allows(Right::Translate) || (job.every_line && !self.translates_every_line()) {
+            return self.not_translated(job).await;
+        }
+        if job.every_line {
+            return self.translate_every_line(job);
         }
         let Some(before) = self.lines.before(&job.line_id, LINES_BEFORE) else {
             return;
@@ -1646,32 +1664,89 @@ impl Call {
         self.translating.ask(job, &before, &names);
     }
 
-    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
-    /// after a break the first job can be answered twice, and that is one opinion and not two.
-    async fn on_translated(&mut self, done: Done) {
-        let Done { job, answer } = done;
-        let Ok(text) = answer else {
-            return self.not_translated(&job.line_id).await;
+    /// The same for a line that nobody doubts, by the model that the server names: with more lines before it, and who said each.
+    fn translate_every_line(&mut self, job: Translate) {
+        let Some(before) = self.lines.said_before(&job.line_id, EVERY_LINE_BEFORE) else {
+            return;
         };
-        self.counts.translated += 1;
+        let texts: Vec<&str> = before.iter().map(|(_, text)| *text).chain([job.text.as_str()]).collect();
+        let names = self.names.said_in(&texts);
+        let side = self.lines.side(&job.line_id);
+        self.translating.ask_every_line(job, side, &before, &names);
+    }
+
+    /// Whether this ticket lets a model translate every line, and this relay can.
+    fn translates_every_line(&self) -> bool {
+        self.claims.allows(Right::Translate)
+            && self.claims.allows(Right::EveryLine)
+            && self.place.calls.translator.has_every_line()
+    }
+
+    /// How long a line may wait for that model, in ms.
+    fn every_line_ms(&self) -> Option<u64> {
+        self.place.calls.translator.every_line_ms().filter(|_| self.translates_every_line())
+    }
+
+    /// The rights that count here, by name.
+    fn rights(&self) -> Vec<&'static str> {
+        let mut rights = self.claims.allowed();
+        if !self.translates_every_line() {
+            rights.retain(|right| *right != EVERY_LINE);
+        }
+        rights
+    }
+
+    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
+    /// after a break the first job can be answered twice, and that is one opinion and not two. So are two answers `by` one model.
+    async fn on_translated(&mut self, done: Done) {
+        let Done { job, answer, by, stands_in, more } = done;
+        let text = match answer {
+            Ok(text) => text,
+            // The other model may still answer: the app hears of it when nothing more comes.
+            Err(_) if more => return,
+            Err(_) => return self.not_translated(job).await,
+        };
+        if job.every_line {
+            self.counts.every_line += 1;
+            self.counts.off_style += u64::from(is_off_style(&text, &job.to, self.names.list()));
+        } else {
+            self.counts.translated += 1;
+        }
+        let mut data = json!({ "text": text, "again": job.again });
+        if let Some(by) = by {
+            data["by"] = json!(by);
+        }
+        if job.every_line {
+            data[EVERY_LINE] = json!(true);
+        }
+        for (name, is_so) in [("stands_in", stands_in), ("more", more)] {
+            if is_so {
+                data[name] = json!(true);
+            }
+        }
         let result = Reply::Result {
             call: self.record.as_deref(),
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text, "again": job.again }),
+            data: &data,
         };
         self.send(result.text()).await;
     }
 
     /// The live translation stays, and nobody waits for another one.
-    async fn not_translated(&mut self, line_id: &str) {
-        self.counts.not_translated += 1;
+    async fn not_translated(&mut self, job: Translate) {
+        if job.every_line {
+            self.counts.no_every_line += 1;
+        } else {
+            self.counts.not_translated += 1;
+        }
         let job = NotHere {
             job: "translate",
-            line_id: line_id.to_owned(),
+            line_id: job.line_id,
             fact_id: None,
             round: None,
+            every_line: job.every_line.then_some(job.text),
         };
         self.not_here(&job).await;
     }
@@ -1685,6 +1760,8 @@ impl Call {
                 line_id: &job.line_id,
                 fact_id: job.fact_id.as_deref(),
                 round: job.round,
+                every_line: job.every_line.is_some(),
+                text: job.every_line.as_deref(),
             }
             .text(),
         )
