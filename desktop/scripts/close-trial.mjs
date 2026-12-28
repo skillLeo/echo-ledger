@@ -8,11 +8,17 @@
 //   called off      a log-out asks while a recording runs, and is called off: that recording is kept, a new one starts by
 //                   itself and says so, and then the app is ended as before
 //
-// Every tenth time the setup itself is run over the running app. After the last time the server is back, the app starts
-// once more, and every recording must be there once, whole and as long as it ran.
+// Every ninth time the setup itself is run over the running app; --by setup does it every time, and --by others tries the
+// setup with a window and the uninstaller (close-trial-rules.mjs). The setup then runs beside the trial, watched by
+// setup-watch-windows.ps1, so that the app's time and the setup's own are known apart: only the app's has a limit. After the
+// last time the server is back, the app starts once more, and every recording must be there once, whole and as long as it ran.
+//
+// --never-ends true is the proof of the limit: the app is made to stand still, the setup is run over it once, and the trial
+// passes only when it calls that end one by force.
 //
 // Only on a GitHub Windows runner: it changes the app's sign-in, settings and data. Never any audio in --out.
-//   node desktop/scripts/close-trial.mjs --setup <setup.exe> [--rounds 40] [--first 0] [--sound true|false] [--out dir]
+//   node desktop/scripts/close-trial.mjs --setup <setup.exe> [--rounds 40] [--first 0] [--by mixed|setup|others]
+//     [--sound true|false] [--never-ends true] [--out dir]
 // Plain Node, no packages.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -20,23 +26,20 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { LONGEST_MS, STATES, WAYS, plan, problems, ranUntilTheEnd, times, wrongLength } from "./close-trial-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const options = { rounds: "40", first: "0", sound: "true" };
+const options = { rounds: "40", first: "0", sound: "true", by: "mixed", "never-ends": "false" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 if (process.env.GITHUB_ACTIONS !== "true" || !process.env.RUNNER_TEMP || process.platform !== "win32") {
   console.error("close-trial.mjs runs on a GitHub Windows runner only: it replaces the app, its sign-in, settings and data.");
   process.exit(2);
 }
 
-const STATES = ["just ended", "upload waits", "no internet", "called off"];
+const neverEnds = options["never-ends"] === "true";
 const RECORD_MS = 8000;
-/** What a recording may be shorter or longer than the time it ran: the key's way to the app and back. */
-const SLACK_MS = 2500;
 /** Restart Manager ends an app by force after 30 s; one that quits by itself is long gone by then. */
 const GONE_WITHIN_S = 45;
-/** Longer than this, and it did not end by itself: Restart Manager ends an app by force after 30 s, and it exits with 0 then too. */
-const LONGEST_MS = 10_000;
 
 const temp = process.env.RUNNER_TEMP;
 const out = resolve(options.out ?? join(temp, "close-trial"));
@@ -48,7 +51,7 @@ const recordingsDir = join(dataDir, "recordings");
 const awayFile = join(work, "server-is-away");
 const uploadsLog = join(out, "uploads.jsonl");
 
-const facts = { rounds: [], failures: [], sound: options.sound };
+const facts = { rounds: [], failures: [], sound: options.sound, by: options.by };
 const say = (text) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${text}`);
 const fail = (text) => { facts.failures.push(text); console.log(`::error title=Close trial::${text}`); };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -110,17 +113,22 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.WriteLine([string]$code)
   }
 }`;
-let helper = null;
-const answers = [];
-const waiting = [];
-function startHelper() {
-  const file = join(work, "helper.ps1");
-  writeFileSync(file, HELPER);
-  helper = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", file], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
-  createInterface({ input: helper.stdout }).on("line", (line) => { const next = waiting.shift(); if (next) next(line); else answers.push(line); });
+/** A PowerShell that stays: it says "ready", and then answers each line with one line. */
+async function helperOf(...file) {
+  const answers = [];
+  const waiting = [];
+  const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", ...file], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  const say = (line) => { const next = waiting.shift(); if (next) next(line); else answers.push(line); };
+  createInterface({ input: child.stdout }).on("line", say);
+  child.on("exit", (code) => { while (waiting.length) say(`the helper ended with ${code}`); });
+  const answer = () => (answers.length ? Promise.resolve(answers.shift()) : new Promise((done) => waiting.push(done)));
+  const first = await answer();
+  if (first !== "ready") throw new Error(`The helper did not start: ${first}`);
+  return { ask: (line) => { child.stdin.write(`${line}\n`); return answer(); }, end: () => child.stdin.end() };
 }
-const answer = () => (answers.length ? Promise.resolve(answers.shift()) : new Promise((done) => waiting.push(done)));
-const ask = (line) => { helper.stdin.write(`${line}\n`); return answer(); };
+let helper = null;
+let watcher = null;
+const ask = (line) => helper.ask(line);
 
 // ---- The app ---------------------------------------------------------------------------------------------------------
 let exe = null;
@@ -132,6 +140,17 @@ function setup() {
   if (done.status !== 0) throw new Error(`The setup ended with ${done.status ?? done.signal}.`);
 }
 
+/** Runs the setup or the uninstaller over the running app, and says what the watcher saw of it. */
+async function over(by) {
+  const file = by.startsWith("uninstaller") ? join(dirname(exe), "uninstall.exe") : options.setup;
+  const order = { file, arguments: by.endsWith("with a window") ? "" : "/S", app: app.pid, program: exe, still: neverEnds };
+  const said = await watcher.ask(JSON.stringify(order));
+  let seen;
+  try { seen = JSON.parse(said); } catch { throw new Error(`The watcher answered: ${said}`); }
+  if (seen.error) throw new Error(`The watcher of the ${by}: ${seen.error}`);
+  return seen;
+}
+
 /** Starts the app; its own words go to app-<n>.txt. `code` is null while it runs. */
 async function start() {
   starts += 1;
@@ -139,9 +158,9 @@ async function start() {
   const fd = openSync(said, "a");
   const child = spawn(exe, [], { stdio: ["ignore", fd, fd] });
   closeSync(fd);
-  app = { said, pid: child.pid, code: null, words: () => readFileSync(said, "utf8") };
+  app = { said, pid: child.pid, code: null, goneAt: null, words: () => readFileSync(said, "utf8") };
   const mine = app;
-  child.on("exit", (code, signal) => { mine.code = code ?? signal; });
+  child.on("exit", (code, signal) => { mine.code = code ?? signal; mine.goneAt = Date.now(); });
   if (!(await until(90, () => app.code !== null || /main window ready/.test(app.words())))) throw new Error("The app's window was not ready within 90 s.");
   if (app.code !== null) throw new Error(`The app ended with ${app.code} while it started.`);
   await sleep(1000);
@@ -163,6 +182,13 @@ async function record() {
     return { id, folder, at, ran: null };
   }
   throw new Error("The shortcut started no recording.");
+}
+
+/** Stops it by the shortcut. It ran until the keys were pressed at the most: a busy machine takes seconds for them now and then. */
+async function stop(recording) {
+  recording.ran = Date.now() - recording.at;
+  await ask("shortcut");
+  recording.until = Date.now() - recording.at;
 }
 
 /** A log-out asks while a recording runs, and is called off: the recording it stopped, and the one that goes on. */
@@ -187,8 +213,7 @@ async function calledOff(number) {
 // ---- One time ----------------------------------------------------------------------------------------------------------
 const recordings = [];
 async function round(number) {
-  const state = STATES[number % STATES.length];
-  const bySetup = number % 10 === 9;
+  const { state, by } = neverEnds ? { state: STATES[number % STATES.length], by: "setup" } : plan(number, options.by);
   if (state === "just ended" || state === "called off") rmSync(awayFile, { force: true });
   else writeFileSync(awayFile, "");
   await start();
@@ -196,8 +221,7 @@ async function round(number) {
   if (state === "upload waits") {
     const waits = await record();
     await sleep(RECORD_MS);
-    waits.ran = Date.now() - waits.at;
-    await ask("shortcut");
+    await stop(waits);
     if (!(await until(60, () => finished(waits.folder)))) fail(`${number} (${state}): the first recording was not finished within 60 s.`);
     mine.push(waits);
   }
@@ -205,29 +229,39 @@ async function round(number) {
   else mine.push(await record());
   const runs = mine.at(-1);
   await sleep(RECORD_MS);
-  runs.ran = Date.now() - runs.at;
   if (state === "just ended") {
-    await ask("shortcut");
+    await stop(runs);
     await sleep((number * 97) % 1200);
-  }
+  } else runs.ran = Date.now() - runs.at;
   const from = Date.now();
-  const code = bySetup ? (setup(), "0") : await ask(exe);
+  let keptAt = null;
+  const look = setInterval(() => { if (keptAt === null && kept(runs)) keptAt = Date.now(); }, 100);
+  const setupSaw = by === "Restart Manager" ? null : await over(by);
+  // An uninstaller only starts its copy: what it answers says nothing, and problems() looks at what is left.
+  const answered = by === "Restart Manager" ? await ask(exe) : by.startsWith("setup") ? String(setupSaw.exit) : "0";
   await until(GONE_WITHIN_S, () => app.code !== null);
+  clearInterval(look);
   const row = {
-    number, state, by: bySetup ? "setup" : "Restart Manager", answered: code, exit: app.code, ms: Date.now() - from,
-    kept: kept(runs), hung: /the quit hangs/.test(app.words()), panicked: /panicked/.test(app.words()), recordings: mine.map((r) => r.id),
+    number, state, by, answered, exit: app.code, ...(setupSaw ? times(setupSaw, app.goneAt, keptAt) : { ms: Date.now() - from }),
+    kept: kept(runs), hung: /the quit hangs/.test(app.words()), panicked: app.words().split("\n").find((l) => /panicked/.test(l)) ?? "",
+    recordings: mine.map((r) => r.id), setup: setupSaw,
   };
+  // Still running when the end began, it went on until the app stopped it. One that was just stopped by hand did not.
+  if (state !== "just ended" && app.goneAt !== null) Object.assign(runs, setupSaw ? ranUntilTheEnd(runs.at, setupSaw, app.goneAt) : { until: app.goneAt - runs.at });
   facts.rounds.push(row);
   recordings.push(...mine.map((r) => ({ ...r, number, state })));
-  say(`${number} ${state}, by ${row.by}: exit ${row.exit} after ${row.ms} ms, the recording ${row.kept ? "kept before the end" : "left for the next start"}${row.panicked ? ", PANICKED" : ""}`);
+  say(`${number} ${state}, by ${by}: exit ${row.exit} after ${row.ms} ms, the recording ${row.kept ? "kept before the end" : "left for the next start"}${row.panicked ? ", PANICKED" : ""}`
+    + (setupSaw ? `; since the start of the ${by}: asked ${row.asked ?? "not seen"}, kept ${row.keptAfter ?? "not"}, gone ${row.gone}, file free ${row.free ?? "not seen"}, done ${row.done ?? "never"} ms${setupSaw.held.length ? `, held by ${setupSaw.held.join("; then ")}` : ""}` : ""));
   if (app.code === null) throw new Error(`${number} (${state}): the app still runs ${GONE_WITHIN_S} s after it was ended.`);
-  if (row.panicked) fail(`${number} (${state}): the app panicked: ${app.words().split("\n").find((l) => /panicked/.test(l))}`);
-  if (app.code !== 0) fail(`${number} (${state}): the app ended with ${app.code}, not by itself.`);
-  if (code !== "0") fail(`${number} (${state}): Restart Manager answered ${code}.`);
-  if (row.ms > LONGEST_MS) fail(`${number} (${state}): the end took ${row.ms} ms, so the app was ended by force.`);
-  if (row.hung) fail(`${number} (${state}): the quit hung, and the app ended without it.`);
-  // One that was just stopped too: an end in the middle of finishing its files can leave some that no start can read.
-  if (!row.kept) fail(`${number} (${state}): the recording was not kept before the app ended.`);
+  const wrong = problems(row);
+  if (neverEnds) {
+    // It cannot keep its recording either; what this proves is that the end by force is seen.
+    if (wrong.some((one) => /ended by force/.test(one))) say(`The proof: ${wrong.join(" ")}`);
+    else fail(`An app that stood still was gone after ${row.ms} ms, and nobody called that an end by force.`);
+    return;
+  }
+  for (const one of wrong) fail(`${number} (${state}, by ${by}): ${one}`);
+  if (by.startsWith("uninstaller")) setup();
 }
 
 // ---- All of them -------------------------------------------------------------------------------------------------------
@@ -246,6 +280,7 @@ try {
   const token = randomBytes(24).toString("hex");
   console.log(`::add-mask::${token}`);
   const ready = join(work, "ready.json");
+  rmSync(ready, { force: true }); // of a trial before this one, with another port
   server = spawn(process.execPath, [join(here, "soak-stand-in.mjs"), "--log", join(work, "requests.jsonl"), "--ready", ready, "--files", join(work, "uploads"),
     "--summary", uploadsLog, "--away", awayFile], { env: { ...process.env, SOAK_TOKEN: token }, stdio: "ignore" });
   if (!(await until(30, () => existsSync(ready)))) throw new Error("The stand-in server did not start within 30 s.");
@@ -262,18 +297,21 @@ try {
     autoMode: false, askUnknownApps: false, autostart: false, appLock: false, screenMoments: false, sendDiagnostics: false, activityNotifications: false,
   }));
   writeFileSync(join(dataDir, "share-check.json"), JSON.stringify({ checks: [{ at: new Date().toISOString(), osBuild: "trial", appVersion: facts.version, result: "pass", reason: null, methods: [], why: "first" }], guided: [] }));
-  startHelper();
-  if ((await answer()) !== "ready") throw new Error("The helper did not start.");
+  const helperFile = join(work, "helper.ps1");
+  writeFileSync(helperFile, HELPER);
+  helper = await helperOf(helperFile);
+  watcher = await helperOf(join(here, "setup-watch-windows.ps1"), "-Log", join(out, `setup-${options.first}.txt`));
 
   const first = Number(options.first);
   for (let number = first; number < first + Number(options.rounds); number += 1) await round(number);
 
-  // The server is back: every recording comes once, whole.
+  // The server is back: every recording comes once, whole. After the proof there is none to look for.
   rmSync(awayFile, { force: true });
-  await start();
+  if (neverEnds) recordings.length = 0;
+  else await start();
   const uploads = () => lines(uploadsLog).filter((u) => u.role === "primary");
   const arrived = await until(240, () => recordings.every((r) => uploads().some((u) => u.client_ref === r.id)));
-  if (arrived) await sleep(15000); // long enough for a second copy to show
+  if (arrived && recordings.length) await sleep(15000); // long enough for a second copy to show
   if (/panicked/.test(app.words())) fail("The app panicked after the last start.");
   for (const r of recordings) {
     const got = uploads().filter((u) => u.client_ref === r.id);
@@ -284,12 +322,16 @@ try {
     // The sound itself, page by page, and its own length: not what the app says of it.
     const file = JSON.parse(spawnSync(process.execPath, [join(here, "ogg-check.mjs"), got[0].file], { encoding: "utf8" }).stdout || "{}");
     if (file.problems?.length !== 0) fail(`${r.number} (${r.state}): the file of recording ${r.id}: ${file.problems?.join("; ") ?? "not readable"}.`);
-    else if (!(Math.abs(file.durationMs - r.ran) <= SLACK_MS)) fail(`${r.number} (${r.state}): recording ${r.id} ran for ${r.ran} ms and is ${file.durationMs} ms long.`);
+    else {
+      const wrong = wrongLength(file.durationMs, r.ran, r.until);
+      if (wrong) fail(`${r.number} (${r.state}): recording ${r.id} ${wrong}`);
+    }
   }
 } catch (error) {
   fail(String(error?.message ?? error));
 } finally {
-  helper?.stdin.end();
+  helper?.end();
+  watcher?.end();
   player?.kill();
   server?.kill();
   if (app?.code === null) spawnSync("taskkill", ["/F", "/T", "/IM", exe.split("\\").at(-1)]);
@@ -297,10 +339,17 @@ try {
 
 const count = (test) => facts.rounds.filter(test).length;
 const slowest = Math.max(0, ...facts.rounds.map((r) => r.ms));
+const row = (texts) => `| ${texts.join(" | ")} |`;
+const most = (rounds, of) => { const all = rounds.map(of).filter((ms) => ms !== null); return all.length ? `${Math.max(...all)} ms` : "-"; };
+const byWay = WAYS.map((by) => facts.rounds.filter((r) => r.by === by)).filter((rounds) => rounds.length);
 const summary = [
   `## Close trial, ${facts.version ?? "?"} on ${process.arch}, from ${options.first}: ${facts.failures.length ? "FAILED" : "passed"}`, "",
   `Ended ${facts.rounds.length} times of ${options.rounds}: ${count((r) => r.panicked)} panics, ${count((r) => r.exit === 0 && r.ms <= LONGEST_MS && !r.hung)} by itself, ${count((r) => r.kept)} with the recording kept before the end, the slowest after ${slowest} ms. ${recordings.length} recordings. Sound card: ${options.sound}.`, "",
-  ...STATES.map((s) => `- ${s}: ${count((r) => r.state === s)} times, ${count((r) => r.state === s && r.panicked)} panics`),
+  ...STATES.map((s) => `- ${s}: ${count((r) => r.state === s)} times, ${count((r) => r.state === s && r.panicked)} panics`), "",
+  // The longest of each. Only the app's own time has a limit; the others say where a slow setup spends it.
+  row(["Ended by", "Times", "The app's own time", "Setup begun, then it asked", "App gone, then its file free", "File free, then the setup done", "The whole setup"]), row(Array(7).fill("---")),
+  ...byWay.map((rounds) => row([rounds[0].by, rounds.length, most(rounds, (r) => r.ms),
+    ...(rounds[0].setup ? [most(rounds, (r) => r.asked), most(rounds, (r) => (r.free === null ? null : r.free - r.gone)), most(rounds, (r) => (r.done === null || r.free === null ? null : r.done - r.free)), most(rounds, (r) => r.done)] : ["-", "-", "-", "-"])])), "",
   ...facts.failures.map((f) => `- FAILED: ${f}`), "",
 ].join("\n");
 writeFileSync(join(out, `rounds-${options.first}.json`), JSON.stringify(facts, null, 1));
