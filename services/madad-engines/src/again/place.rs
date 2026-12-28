@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears, two_prices};
+use madad_core::compare::{Doubt, TOO_DIFFERENT, is_month_in_one, nearly, same, sounds_like_another, two_ears, two_prices};
 use madad_core::data::{number_words, strings};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
@@ -118,7 +118,9 @@ const LONGEST_MS: i64 = 30_000;
 impl Place {
     /// The same line at the place of `doubt`: what each ear heard there.
     pub fn at(mut self, doubt: &Doubt) -> Self {
-        self.sounds_alike = sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
+        // "The 14th" and "14 August" do not sound alike: a word is missing.
+        let is_month = doubt.first.as_ref().zip(doubt.second.as_ref()).is_some_and(|(one, two)| is_month_in_one(one, two));
+        self.sounds_alike = !is_month && sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
         self.ear1.fact = doubt.first.clone();
         if let Some(ear2) = &mut self.ear2 {
             ear2.fact = doubt.second.clone();
@@ -147,7 +149,7 @@ impl Place {
     }
 
     /// The ears that heard something at the place, with what they heard.
-    fn facts(&self) -> impl Iterator<Item = (&Ear, &Fact)> {
+    pub(super) fn facts(&self) -> impl Iterator<Item = (&Ear, &Fact)> {
         self.ears().filter_map(|ear| Some((ear, ear.fact.as_ref()?)))
     }
 }
@@ -175,7 +177,9 @@ impl<'a> Sameness<'a> {
 
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
         if !is_words(one) && !is_words(two) {
-            return same(one, two) && !two_prices(one, two);
+            // "روز" behind a price may be "a day": no vote for the "daily" that somebody else wrote.
+            let is_half = one.kind == "per" && two.kind == "per" && one.maybe != two.maybe;
+            return same(one, two) && !two_prices(one, two) && !is_half;
         }
         is_words(one) && is_words(two) && (folded(one, self.lang) == folded(two, self.lang) || (!self.letters && spelled_alike(one, two, self.lang)))
     }

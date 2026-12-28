@@ -376,7 +376,8 @@ fn same_piece(a: (&Text, &Piece), b: (&Text, &Piece)) -> bool {
             _ => false,
         },
         ("yesno", "yesno") => a.1.value == b.1.value,
-        _ => matches!((&a.1.core, &b.1.core), (Some(x), Some(y)) if ears::same(x, y)),
+        // "The 15th" and "15 January" can be one day, and only one ear has heard the month.
+        _ => matches!((&a.1.core, &b.1.core), (Some(x), Some(y)) if ears::same(x, y) && !ears::is_month_in_one(x, y)),
     }
 }
 
@@ -735,6 +736,17 @@ impl Pair<'_> {
             (left[i], right[j]) = (false, false);
             open.push((Side::Fact(i), Side::Fact(j)));
         };
+        let at =
+            |pieces: &[Piece], said: &Option<Said>| pieces.iter().position(|p| said.as_ref().is_some_and(|s| p.covers.contains(&s.at)));
+        // "The 9th of August, 12th" and "the 9th, 12th of August": the shared rules know which day is which, and the month has moved the places.
+        for d in heard.differs.iter().filter(|d| matches!((&d.first, &d.second), (Some(x), Some(y)) if ears::is_month_in_one(&x.core, &y.core))) {
+            if let (Some(i), Some(j)) = (at(&self.ones, &d.first), at(&self.twos, &d.second))
+                && left[i]
+                && right[j]
+            {
+                close(i, j, left, right);
+            }
+        }
         for i in 0..self.ones.len() {
             if !left[i] || self.ones[i].kind == "not" {
                 continue;
@@ -753,8 +765,6 @@ impl Pair<'_> {
                 }
             }
         }
-        let at =
-            |pieces: &[Piece], said: &Option<Said>| pieces.iter().position(|p| said.as_ref().is_some_and(|s| p.covers.contains(&s.at)));
         for d in &heard.differs {
             if let (Some(i), Some(j)) = (at(&self.ones, &d.first), at(&self.twos, &d.second))
                 && left[i]

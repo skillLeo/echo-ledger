@@ -5,12 +5,22 @@ mod talk;
 
 use cases::{Rows, text};
 use madad_checks::Checks;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// One card too many is as wrong as one that is missing.
 #[test]
 fn every_row_gives_its_cards_and_nothing_else() {
     plays_as_it_stands(&Rows::read());
+}
+
+/// "The 20th" has its month and its year on the card: the next one on the day of the call.
+#[test]
+fn a_day_alone_stands_on_its_card_with_the_month_and_the_year() {
+    let rows = Rows::read();
+    for said in ["The launch is on the 20th.", "الإطلاق يوم 20.", "لانچ 20 تاریخ کو ہے۔"] {
+        let row = json!({"id": said, "file": "launch", "lines": [["them", said, "statement launch"]]});
+        assert_eq!(rows.play(&row).expect("a row that plays").0, ["1: 1 launch: 15-1 > 20-1-2027"], "{said}");
+    }
 }
 
 /// The file may say "5000 riyal" where another says "5000 SAR": the same cards come, and each shows both numbers in one money.

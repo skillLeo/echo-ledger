@@ -62,6 +62,13 @@ fn table(lang: &str) -> Arc<Table> {
             all["rows"] = json(include_str!("real/calls-refused.json"))["rows"].take();
             Rows::of(&all.to_string())
         }
+        // A day without its month: the card says which month and which year it is.
+        "a day alone" => {
+            let mut all: Value = serde_json::from_str(all).expect("a table is valid JSON");
+            let row = |speak: &str, said: &str| json!({"id": said, "file": "web", "speak": speak, "lines": [["them", said, "statement launch"]], "cards": ["1: 1 launch: 14-1 > 20-1-2027"]});
+            all["rows"] = json!([row("", "The launch is on the 20th."), row("ar", "الإطلاق يوم 20."), row("ur", "لانچ 20 تاریخ کو ہے۔")]);
+            Rows::of(&all.to_string())
+        }
         _ => panic!("no calls in {lang}"),
     };
     let looks = rows.rows.iter().flat_map(|row| row["lines"].as_array().expect("lines")).filter_map(|line| Some((line[1].as_str()?.to_owned(), line.get(2)?.clone()))).collect();
@@ -567,6 +574,11 @@ async fn with_the_right_looks_exactly_the_right_cards_come() {
     assert_eq!(with_the_right_looks(&table, "right").await.notes, Vec::<String>::new());
     let quiet = table.rows.rows.iter().filter(|row| expected(row).is_empty() && row["help"] != true).count();
     assert!(quiet >= 40, "{quiet} calls where Madad must be quiet");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_day_without_its_month_has_its_card() {
+    assert_eq!(with_the_right_looks(&table("a day alone"), "day-alone").await.notes, Vec::<String>::new());
 }
 
 /// What comes with the right looks. Nobody is asked about another line than the table says, and our user's own number is nowhere.

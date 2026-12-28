@@ -144,8 +144,8 @@ pub fn or_a_thousandth(fact: &Fact) -> bool {
     values.iter().any(|small| values.contains(&(small * 1000.0)) && *small != 0.0)
 }
 
-/// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names
-/// with one `ref` are one name.
+/// Whether two facts say the same: 9,000 and SAR 9,000 do. "The 14th" and "14 August" do not, only one of them says the month; for a deal they are one
+/// day ([`same_worth`]). Never said (`null`) is only the same as never said, and two names with one `ref` are one name.
 pub fn same(a: &Fact, b: &Fact) -> bool {
     value::same(a, b)
 }

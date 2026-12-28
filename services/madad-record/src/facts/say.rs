@@ -182,11 +182,18 @@ impl Speech {
 
 // ---------------------------------------------------------------- "15% or 50%?"
 
-/// The two readings to choose from: the first one, and of the others the one that most ears heard.
+/// The two readings to choose from: the first one, and of the others the one that most ears heard. Two whole dates go before a day without its month:
+/// "15 or 16 January?", when somebody else has only heard "the 15th". A date without a year fits every year, so two years are looked for by themselves.
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
-    let (first, others) = readings.split_first()?;
+    let with = |part: &str| -> Vec<&'a Reading> { readings.iter().filter(|r| r.value.as_ref().is_some_and(|value| value.get(part).is_some())).collect() };
+    let two_of = |readings: Vec<&'a Reading>| first_and_most(kind, &readings);
+    two_of(with("month")).or_else(|| two_of(with("year"))).or_else(|| two_of(readings.iter().collect()))
+}
+
+fn first_and_most<'a>(kind: &str, readings: &[&'a Reading]) -> Option<Pair<'a>> {
+    let (&first, others) = readings.split_first()?;
     let mut best: Option<&Reading> = None;
-    for other in others.iter().filter(|r| !value::same_reading(kind, first, r)) {
+    for other in others.iter().copied().filter(|r| !value::same_reading(kind, first, r)) {
         if best.is_none_or(|b| other.ears > b.ears) {
             best = Some(other);
         }
@@ -260,8 +267,9 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
     if counts(kind) {
         return number(kind, value.as_f64()?, reading, lang, speech);
     }
-    // Its own words are better than any table, when they are of this language.
-    if fits(&reading.text, lang) && !reading.text.trim().is_empty() {
+    // Its own words are better than any table, when they are of this language and say all of it. Of "from 9 to 12 August" the 9 has its month from the
+    // other end, and "9 or 9?" asks nothing.
+    if fits(&reading.text, lang) && !reading.text.trim().is_empty() && (!value::has_month(reading) || says_date(&reading.text, value, lang)) {
         return Some(Said::only(latin_digits(reading.text.trim())));
     }
     let name = value.as_str();
@@ -280,6 +288,11 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
         "name" | "code" => name.filter(|n| fits(n, lang))?.to_string(),
         _ => return None,
     }))
+}
+
+/// Whether these words say the whole date by themselves.
+fn says_date(words: &str, date: &Value, lang: &str) -> bool {
+    madad_core::key_facts::read(words, Some(lang)).iter().any(|own| own.kind == "date" && value::of_core(own).as_ref() == Some(date))
 }
 
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
@@ -568,7 +581,12 @@ fn two_times(x: &Value, y: &Value, speech: &Speech) -> Option<String> {
     (a.is_multiple_of(60) && b.is_multiple_of(60)).then(|| speech.numbers(hour(a), hour(b))).flatten()
 }
 
+/// Only what differs, "Fifteen or sixteen?" or "August or September?". `None` when that would leave something out: with two years both dates are said whole.
 fn two_dates(x: &Value, y: &Value, speech: &Speech) -> Option<String> {
+    let year = |v: &Value| v.get("year").and_then(Value::as_u64);
+    if year(x).zip(year(y)).is_some_and(|(x, y)| x != y) {
+        return None;
+    }
     let day = |v: &Value| v.get("day").and_then(Value::as_f64);
     let (a, b) = (day(x)?, day(y)?);
     if a != b {
