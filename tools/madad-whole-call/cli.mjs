@@ -14,7 +14,7 @@ import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf, mostUsdOf, translatesOf } from './way-out.mjs';
+import { companiesOf, mostUsdOf, OF_A_STAND, translatesOf } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -69,7 +69,10 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   --groq-day the file that keeps what Groq said last of its day (groq-today.json in --folder when left out). Behind AssemblyAI a
              play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
   --groq-left with "play" and "run": so many are left at Groq now, when somebody has just seen it
-  --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
+  --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out. For "start" it is all of it until
+             "stop", at most ${OF_A_STAND.most_usd}: at ${100 * OF_A_STAND.look_part} of 100 the look for problems ends, at ${100 * OF_A_STAND.models_part} the models, at the end the ears, and at ${OF_A_STAND.warn.map((part) => 100 * part).join(' and ')} of 100
+             this Mac shows a notice. What a call may cost there: MADAD_LOOK_CENTS (600), MADAD_CALL_CENTS (1000) and
+             MADAD_TRANSLATES_CENTS (400) in the settings of the start, and who translates every line: MADAD_TRANSLATES, MADAD_TRANSLATES_MS
   --translates with --real: the model that translates every line, or two with a comma, and the second one stands in for the first
              (claude-sonnet-5-6,gpt-6-luna). When left out it is gpt-6-luna, and only when --real names "openai"
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
@@ -238,7 +241,7 @@ async function stand(command, { folder, call: name, real, practice, voices: said
   if (command === 'start') {
     if (practice && real === undefined) throw new Error('--practice belongs to --real');
     const most_usd = Number(most);
-    if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2');
+    if (!(most_usd > 0 && most_usd <= OF_A_STAND.most_usd)) throw new Error(`--most-usd is more than 0 and at most ${OF_A_STAND.most_usd}`);
     const companies = real === undefined ? undefined : companiesOf(real);
     const speaks = whoSpeaks({ companies, voices: said, may_hear_me });
     const now = await start({ folder, companies, most_usd, practice, speaks, groq_day });

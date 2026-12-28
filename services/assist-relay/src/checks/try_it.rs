@@ -127,7 +127,7 @@ struct Once {
 
 /// A call of one line.
 async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Once {
-    let money = Money::of(MOST_CENTS);
+    let money = Money::of_one_question(MOST_CENTS);
     let whose = Whose { call: NO_CALL.into(), person: String::new(), workspace: String::new() };
     let mut checks = CallChecks::new(kit.clone(), whose, money.clone(), Kinds::default());
     let file_id = pack.file_id().to_owned();
