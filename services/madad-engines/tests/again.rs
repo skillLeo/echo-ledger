@@ -1146,6 +1146,29 @@ fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
     }
 }
 
+/// "Until 9" is a number for the reader. Two that write it alone do not outvote the ear that heard "until 9 August". Without a month in the
+/// lines it is a number like any other, and an hour is another thing than a day.
+#[test]
+fn a_number_does_not_outvote_the_month_of_one_ear() {
+    for (lang, alone, month, hour) in [
+        ("en", "The offer stands until 9 for you.", "The offer stands until 9 August for you.", "The offer stands until 9 o'clock for you."),
+        ("ar", "العرض ثابت لين 9 لكم.", "العرض ثابت لين 9 أغسطس لكم.", "العرض ثابت لين الساعة 9 لكم."),
+    ] {
+        let run = |one: &str, two: &str, third: &str| {
+            let failed = Says::Fails(EngineError::Network);
+            Bench::new().engine("mai-2.5", [(400, failed)]).engine("gpt-transcribe", [(500, words(third))]).listen(&place(lang, one, two)).0.news.state
+        };
+        for (one, two) in [(alone, month), (month, alone)] {
+            assert_eq!(run(one, two, alone), State::Ask, "{one} / {two}");
+            assert_eq!(run(one, two, month), State::Clear, "{one} / {two}");
+        }
+        assert_eq!(run(hour, month, hour), State::Clear, "{hour}");
+        let quiet = Place { quiet: true, ..place(lang, alone, alone) };
+        let done = Bench::new().engine("gpt-transcribe", [(500, words(alone))]).listen(&quiet).0;
+        assert_eq!((done.news.state, number(&done)), (State::Clear, Some(9.0)), "{alone}");
+    }
+}
+
 /// Ear 1 has a year and the second ear is late: a listener that leaves the year out has not confirmed it. When both ears have none, a year that comes
 /// later is no doubt about the day.
 #[test]

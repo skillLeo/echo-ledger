@@ -65,7 +65,9 @@ pub fn is_said(fact: &Fact) -> bool {
 fn as_reading(fact: &Fact, reading: &Reading) -> Fact {
     // The person is the one of the fact's own value: another name is another person, or nobody knows whose it is.
     let name_id = fact.name_id.clone().filter(|_| reading.value == fact.value);
-    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), name_id, ..fact.clone() }
+    // And what else its words can mean is that of its own value: "at 9" may be nine o'clock, "9 August" beside it may not.
+    let also = if reading.value == fact.value { fact.also.clone() } else { Vec::new() };
+    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), name_id, also, ..fact.clone() }
 }
 
 fn is_same_reading(fact: &Fact, a: &Reading, b: &Reading) -> bool {

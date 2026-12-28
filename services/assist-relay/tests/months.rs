@@ -148,6 +148,40 @@ async fn no_plain_word_beside_a_number_becomes_a_month() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// "Until 9" is a number for the reader, and one ear has heard "until 9 August". Who writes the 9 alone has not heard that there was no month, so
+/// nobody outvotes the ear that heard one. "At 9" can be nine o'clock too, and that does not make the two readings one.
+#[tokio::test(start_paused = true)]
+async fn a_number_does_not_outvote_the_month_beside_it() {
+    let mut wrong = Vec::new();
+    for (lang, alone, month) in [
+        ("en", "The offer stands until 9.", "The offer stands until 9 August."),
+        ("en", "Pay it before 9.", "Pay it before 9 August."),
+        ("en", "He comes at 9.", "He comes at 9 August."),
+        ("ar", "العرض لين 9 ثابت.", "العرض لين 9 أغسطس ثابت."),
+        ("ar", "قبل 9 لازم ندفع.", "قبل 9 أغسطس لازم ندفع."),
+        ("ur", "9 تک دے دیں۔", "9 اگست تک دے دیں۔"),
+    ] {
+        for (one, two) in [(alone, month), (month, alone)] {
+            for ear2_ms in EAR2_MS {
+                for third in [Some(alone), None] {
+                    let end = play(lang, one, two, third, ear2_ms).await;
+                    let is_asked = end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(|value| value["month"] == 8) && heard.iter().any(|value| *value == 9));
+                    if !is_asked {
+                        wrong.push(format!("@{ear2_ms} {one} | {two} | {}: {}", third.unwrap_or("-"), end.told()));
+                    }
+                }
+                // A second engine has the month too: it is clear with it, or still asked.
+                let end = play(lang, one, two, Some(month), ear2_ms).await;
+                let is_there = end.facts.iter().any(|(_, state, value, heard)| (state == "clear" && value["month"] == 8) || (state == "ask" && heard.iter().any(|value| value["month"] == 8)));
+                if !is_there {
+                    wrong.push(format!("@{ear2_ms} {one} | {two} | {month}: {}", end.told()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Two days in one line, and the month stands beside another one of them in each text.
 #[tokio::test(start_paused = true)]
 async fn a_month_that_moved_from_one_day_to_the_other_leaves_no_day_clear() {

@@ -195,7 +195,14 @@ impl<'a> Ballot<'a> {
     /// Whether the month or the year of this date is still a question: only one engine wrote it, and somebody has the day without it. `ears`: what the
     /// two ears have at the place, also when one of them has listened again since. A year that only a later engine wrote is not on the screen.
     pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
-        let Some(date) = self.fact(group).filter(|fact| fact.kind == "date") else { return false };
+        let Some(date) = self.fact(group) else { return false };
+        // "Until 9" is a number for the reader, and one ear wrote "until 9 August".
+        if date.kind == "number" && date.unit.is_none() {
+            return ears.iter().any(|ear| month_of(ear).is_some() && ear.value.py_str().split('-').next() == Some(&date.value.py_str()));
+        }
+        if date.kind != "date" {
+            return false;
+        }
         let votes = self.votes.iter().filter_map(|(_, vote)| vote.as_ref());
         let dates: Vec<&Fact> = ears.iter().copied().chain(votes).filter(|fact| fact.kind == "date").collect();
         let is_month_open = match month_of(&date) {
