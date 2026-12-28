@@ -184,6 +184,38 @@ pub(crate) fn are_beside_the_same(one: (&Text, &[usize]), other: (&Text, &[usize
     one.len() == other.len() && one.iter().zip(&other).all(&mut is_same)
 }
 
+/// The first and last letters that [`about`] takes off, in the simple form of its words.
+static FOLDED: LazyLock<[Forms; 4]> = LazyLock::new(|| {
+    LANGS.map(|lang| {
+        let own = &CONTENT.forms[lang as usize];
+        let simple = |list: &[String]| list.iter().map(|w| madad_core::text::fold(w, "ar")).filter(|w| !w.is_empty()).collect();
+        Forms { start: simple(&own.start), end: simple(&own.end), left: own.left.max(3) }
+    })
+});
+
+/// What a word is about: "website" for "websites", موقع for للموقع. Two numbers with one such word may be for the same thing. `None`: it says
+/// nothing about that in any of our languages, because a line may have words of two: "for", "we", "price".
+pub fn about(word: &str) -> Option<String> {
+    let says_nothing = |word: &str| {
+        LANGS.into_iter().any(|lang| {
+            let (k, word) = (lang as usize, madad_core::text::fold(word, lang.tag()));
+            CONTENT.stop[k].contains(&word) || CONTENT.cost[k].contains(&word) || CONTENT.empty[k].contains(&word) || CONTENT.roles[k].contains_key(&word)
+        })
+    };
+    // "And" is one piece with the next word in Arabic.
+    if says_nothing(word) || word.strip_prefix(['و', 'ف']).is_some_and(says_nothing) {
+        return None;
+    }
+    let lang = match word {
+        _ if word.is_ascii() => Lang::En,
+        _ if word.contains(['ٹ', 'ڈ', 'ڑ', 'ں', 'ھ', 'گ', 'چ', 'پ', 'ے', 'ہ', 'ک', 'ی']) => Lang::Ur,
+        _ => Lang::Ar,
+    };
+    let root = root(&madad_core::text::fold(word, "ar"), lang, &FOLDED[lang as usize]);
+    // What stays of ال beside a word in Latin letters, "الـ website", is no word.
+    (letters(&root) > 1 && root != "ال").then_some(root)
+}
+
 /// How many content words `live` has, and how many of them are in `answer`.
 pub(crate) fn kept(live: &Text, answer: &Text) -> (usize, usize) {
     let (live, answer) = (CONTENT.roots(live), CONTENT.roots(answer));

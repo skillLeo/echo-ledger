@@ -46,6 +46,11 @@ impl<T: Clone> Phrases<T> {
         })
     }
 
+    /// Those that are one word.
+    fn single(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().filter(|(_, rows)| rows.iter().any(|(words, _)| words.len() == 1)).map(|(first, _)| first)
+    }
+
     /// The longest phrase that ends just before word `k`.
     pub fn before(&self, words: &[Token], k: usize) -> Option<(T, usize)> {
         (1..=4.min(k)).rev().find_map(|n| self.at(words, k - n).filter(|(_, len)| *len == n))
@@ -96,6 +101,8 @@ pub(super) struct Words {
 
 pub(super) struct Lists {
     by_lang: HashMap<&'static str, Words>,
+    /// The single words of all languages that stand beside any number and say nothing about what it is for: a coin, "to", "about", "yes", "okay", "sir".
+    small: HashSet<String>,
     /// The code of a country's money → the plain name first, then the signs that do not name the country.
     pub plain_money: Vec<(String, Vec<String>)>,
     /// A word → the month it names.
@@ -114,6 +121,29 @@ impl Lists {
     }
 }
 
+impl Lists {
+    /// Whether a word is such a small one, also with an 's or behind a letter that Arabic writes in one piece with it.
+    pub fn is_small(&self, word: &str) -> bool {
+        ["ar", "ur"].into_iter().map(|lang| fold(word, lang)).any(|word| {
+            let is_one = |word: &str| self.small.contains(word);
+            is_one(&word) || word.strip_suffix("'s").is_some_and(is_one) || arabic_prefixes(&word).iter().any(|(_, rest)| is_one(rest))
+        })
+    }
+
+    /// Whether a word is "and", or begins with it as Arabic writes it.
+    pub fn is_and(&self, word: &str, lang: &str) -> bool {
+        self.by_lang.values().any(|words| words.and.single().any(|and| and == word)) || (lang.starts_with("ar") && word.starts_with('و') && word.chars().count() > 3)
+    }
+}
+
+fn small(words: &Words) -> impl Iterator<Item = String> {
+    let lists = [
+        &words.units, &words.verbs, &words.soft_before, &words.soft_after, &words.to, &words.and, &words.or, &words.between, &words.but, &words.if_, &words.praise,
+        &words.before_answer, &words.after_answer,
+    ];
+    lists.into_iter().flat_map(Phrases::single).chain(words.answers.single()).cloned()
+}
+
 const ANSWERS: [&str; 3] = ["yes", "no", "not yet"];
 
 pub(super) fn lists() -> &'static Lists {
@@ -122,8 +152,10 @@ pub(super) fn lists() -> &'static Lists {
         let own: Value = serde_json::from_str(include_str!("../../data/facts.json")).expect("data/facts.json is JSON");
         let shared = number_words();
         let simple = |list: &Value| strings(list).into_iter().map(|w| fold(&w, "ar")).collect::<HashSet<String>>();
+        let by_lang: HashMap<&'static str, Words> = madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect();
         Lists {
-            by_lang: madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect(),
+            small: by_lang.values().flat_map(small).collect(),
+            by_lang,
             plain_money: rows(&own["plain_money"]).map(|(code, v)| (code, strings(v).iter().map(|w| fold(w, "ar")).collect())).collect(),
             months: rows(&shared["when"]["month"])
                 .flat_map(|(k, words)| simple(words).into_iter().filter_map(move |w| Some((w, k.parse().ok()?))))
