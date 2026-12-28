@@ -98,11 +98,11 @@ const MAC_DMGS: [string, string][] = [["EchoLedger-mac-apple-silicon/EchoLedger_
 /** What the Windows build's artifact holds when its release job downloads it by name (straight into `downloaded`). */
 const WINDOWS_FILES: [string, string][] = [["EchoLedger_1.5.0_x64-setup.exe", "installer"], ["EchoLedger_1.5.0_x64-setup.exe.sig", "sig"]];
 
-/**
- * A release job's script, run with a stand-in for `gh` that logs its arguments. `exists`: the tag has a release;
- * `lostRace`: none yet, and the create fails because the other workflow made it a moment before.
- */
-function runReleaseStep(tag: string, exists: boolean, file = "desktop-mac.yml", files = MAC_DMGS, lostRace = false) {
+/** What GitHub has for a tag: nothing, a hidden page (a draft; of a beta as a pre-release), or a page that is public. */
+type ReleasePage = "none" | "hidden" | "public";
+
+/** A release job's script, run with a stand-in for `gh` that logs its arguments and lists this page of the tag. */
+function runReleaseStep(tag: string, page: ReleasePage, file = "desktop-mac.yml", files = MAC_DMGS) {
   const workflow = readFileSync(resolve(__dirname, `../../.github/workflows/${file}`), "utf8");
   const step = workflow.slice(workflow.indexOf("- name: Attach to the release of this tag"));
   const body = step.slice(step.indexOf("run: |") + "run: |".length).split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
@@ -114,65 +114,77 @@ function runReleaseStep(tag: string, exists: boolean, file = "desktop-mac.yml", 
   }
   mkdirSync(join(root, "bin"));
   const log = join(root, "gh.log");
-  const made = join(root, "made");
-  if (exists) writeFileSync(made, "");
+  const list = join(root, "pages");
+  writeFileSync(list, page === "none" ? "" : `${[tag, page === "hidden", tag.includes("-")].join("\t")}\n`);
   const gh = join(root, "bin", "gh");
-  const create = lostRace ? `touch "${made}"; exit 1` : "exit 0";
-  writeFileSync(gh, `#!/bin/sh\necho "$*" >> "${log}"\n[ "$1 $2" = "release view" ] && { [ -f "${made}" ]; exit $?; }\n[ "$1 $2" = "release create" ] && { ${create}; }\nexit 0\n`);
+  writeFileSync(gh, `#!/bin/sh\necho "$*" >> "${log}"\n[ "$1" != api ] || cat "${list}"\n`);
   chmodSync(gh, 0o755);
   const result = spawnSync("sh", ["-e", "-c", body], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, TAG: tag, GITHUB_STEP_SUMMARY: join(root, "summary") },
+    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, TAG: tag, GH_REPO: "someone/app", GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
   const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
-  return { status: result.status, stderr: result.stderr, calls };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls };
 }
 
 describe.runIf(process.platform !== "win32")("the release job", () => {
-  it("makes the release when the tag has none and attaches both DMGs, a beta as a pre-release", () => {
-    const { calls } = runReleaseStep("v1.5.0-beta.1", false);
-    expect(calls[0]).toBe("release view v1.5.0-beta.1");
-    expect(calls[1]).toMatch(/^release create v1\.5\.0-beta\.1 --verify-tag .*--prerelease$/);
-    expect(calls[2]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber /);
-    expect(calls[2]).toContain("EchoLedger_1.5.0_aarch64.dmg");
-    expect(calls[2]).toContain("EchoLedger_1.5.0_x64.dmg");
-  });
+  /** The question for the pages, always the first thing that is asked (ciWorkflows.test.ts holds it word for word). */
+  const LIST = /^api -X GET --paginate repos\/someone\/app\/releases\?per_page=100 /;
 
-  it("a final version is not a pre-release", () => {
-    expect(runReleaseStep("v1.5.0", false).calls[1]).not.toContain("--prerelease");
-  });
-
-  it("adds to a release the tag already has", () => {
-    const { calls } = runReleaseStep("v1.5.0", true);
-    expect(calls.some((call) => call.startsWith("release create"))).toBe(false);
-    expect(calls.some((call) => call.startsWith("release upload v1.5.0 --clobber"))).toBe(true);
-  });
-
-  it("Windows attaches its installer only (never the updater's .sig), making the release when the tag has none", () => {
-    const { status, stderr, calls } = runReleaseStep("v1.5.0-beta.1", false, "desktop-windows.yml", WINDOWS_FILES);
+  it("attaches both DMGs to the hidden page of the tag, a beta's too, and makes no page itself", () => {
+    const { status, stderr, calls } = runReleaseStep("v1.5.0-beta.1", "hidden");
     expect(status, stderr).toBe(0);
-    expect(calls[0]).toBe("release view v1.5.0-beta.1");
-    expect(calls[1]).toMatch(/^release create v1\.5\.0-beta\.1 --verify-tag .*--prerelease$/);
-    expect(calls[2]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber \S*EchoLedger_1\.5\.0_x64-setup\.exe$/);
-    expect(calls).toHaveLength(3);
-    const added = runReleaseStep("v1.5.0", true, "desktop-windows.yml", WINDOWS_FILES).calls;
-    expect(added.some((call) => call.startsWith("release create"))).toBe(false);
-    expect(added.some((call) => call.startsWith("release upload v1.5.0 --clobber"))).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatch(LIST);
+    expect(calls[1]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber /);
+    expect(calls[1]).toContain("EchoLedger_1.5.0_aarch64.dmg");
+    expect(calls[1]).toContain("EchoLedger_1.5.0_x64.dmg");
   });
 
-  it("whichever workflow makes the release first, the other one's create finds it made and still attaches its files", () => {
+  it("a final version's page is not a pre-release, and gets its files the same way", () => {
+    const { status, stderr, calls } = runReleaseStep("v1.5.0", "hidden");
+    expect(status, stderr).toBe(0);
+    expect(calls.join("\n")).not.toContain("--prerelease");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatch(/^release upload v1\.5\.0 --clobber (?=.*EchoLedger_1\.5\.0_aarch64\.dmg)(?=.*EchoLedger_1\.5\.0_x64\.dmg)/);
+  });
+
+  it("adds nothing to a page that is public already, and says so", () => {
     for (const [file, files] of [["desktop-mac.yml", MAC_DMGS], ["desktop-windows.yml", WINDOWS_FILES]] as const) {
-      const { status, stderr, calls } = runReleaseStep("v1.5.0", false, file, files, true);
-      expect(status, `${file}: ${stderr}`).toBe(0);
-      expect(calls.slice(0, 3).map((call) => call.split(" ").slice(0, 2).join(" ")), file).toEqual(["release view", "release create", "release view"]);
-      expect(calls[3], file).toMatch(/^release upload v1\.5\.0 --clobber /);
+      const { status, stdout, calls } = runReleaseStep("v1.5.0", "public", file, files);
+      expect(status, file).toBe(1);
+      expect(stdout, file).toContain("::error::v1.5.0: its page is already public");
+      expect(calls, file).toHaveLength(1);
+      expect(calls[0], file).toMatch(LIST);
+    }
+  });
+
+  it("Windows attaches its installer only (never the updater's .sig), to the hidden page of the tag", () => {
+    const { status, stderr, calls } = runReleaseStep("v1.5.0-beta.1", "hidden", "desktop-windows.yml", WINDOWS_FILES);
+    expect(status, stderr).toBe(0);
+    expect(calls[0]).toMatch(LIST);
+    expect(calls[1]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber \S*EchoLedger_1\.5\.0_x64-setup\.exe$/);
+    expect(calls).toHaveLength(2);
+    const final = runReleaseStep("v1.5.0", "hidden", "desktop-windows.yml", WINDOWS_FILES).calls;
+    expect(final).toHaveLength(2);
+    expect(final[1]).toMatch(/^release upload v1\.5\.0 --clobber \S*EchoLedger_1\.5\.0_x64-setup\.exe$/);
+  });
+
+  it("whichever workflow comes first, neither makes a page when the tag has none: both stop and say what to do", () => {
+    for (const [file, files] of [["desktop-mac.yml", MAC_DMGS], ["desktop-windows.yml", WINDOWS_FILES]] as const) {
+      const { status, stdout, calls } = runReleaseStep("v1.5.0", "none", file, files);
+      expect(status, file).toBe(1);
+      expect(stdout, file).toContain("::error::v1.5.0: it has no page. Make the hidden one as desktop/RELEASE.md says");
+      expect(calls, file).toHaveLength(1);
+      expect(calls[0], file).toMatch(LIST);
     }
   });
 
   it("a Windows artifact with no installer fails the job rather than attaching nothing", () => {
-    const { status, calls } = runReleaseStep("v1.5.0", true, "desktop-windows.yml", [["EchoLedger_1.5.0_x64-setup.exe.sig", "sig"]]);
+    const { status, stdout, calls } = runReleaseStep("v1.5.0", "hidden", "desktop-windows.yml", [["EchoLedger_1.5.0_x64-setup.exe.sig", "sig"]]);
     expect(status).not.toBe(0);
+    expect(stdout).toContain("::error::No installer in the artifact");
     expect(calls.some((call) => call.startsWith("release upload"))).toBe(false);
   });
 });
