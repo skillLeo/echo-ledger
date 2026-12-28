@@ -11,6 +11,7 @@ use App\Models\ProviderDeletion;
 use App\Models\Transcript;
 use App\Models\WebhookEvent;
 use App\Services\Deletions\Silence;
+use App\Services\Health\ErrorAlerts;
 use App\Stt\Data\WebhookJob;
 use App\Stt\Exceptions\SttException;
 use App\Stt\SttManager;
@@ -21,7 +22,6 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -238,7 +238,7 @@ final class ProviderCopyEraser
             return;
         }
         // Not $e itself: a refused request's message repeats what the company answered.
-        report(new RuntimeException("A copy at {$provider} was not deleted; it is tried again: ".self::reason($e)));
+        ErrorAlerts::companyRefused($provider, 'copy', $e, "A copy at {$provider} was not deleted; it is tried again: ".self::reason($e));
     }
 
     /** Queues the copy $transcript's job left, if any, before another job takes the transcript over. */

@@ -189,7 +189,7 @@ Anything that crosses a line below starts docs/runbooks/INCIDENT.md at the level
 |---|---|---|---|
 | Website, console, connector, relay up | Uptime monitors (docs/runbooks/MONITORING.md) | Red for more than 5 minutes: S0 | Deployer; the **Owner**'s phone out of hours |
 | Server health | `https://<server>/healthz` | Any check not `ok`; the backup older than 36 hours: S1 | Deployer |
-| Server errors | The error alerts to `<alerts-address>` (and Sentry, once its DSN is set) | A new kind of error, or more than 10 of one kind in an hour: S1 | Deployer |
+| Server errors | The error alerts to `<alerts-address>` (and Sentry, once its DSN is set) | Each mail "Problem …" is a new one: S1. It comes once, so how often it happens is in the log (and in Sentry) | Deployer |
 | Relay journal | DEPLOY.md §12, check 5 | Any `startup_failed`, `report_dropped` or `report_queue_full`; many `auth_rejected` after the first 15 minutes: S1 | Deployer |
 | Speech-to-text capacity | Admin › Settings › Storage › Monthly limit › **Live sessions given and refused**, and the red banner on the admin dashboard | Any refusal: people could not start a call. A higher provider plan is a payment: **Owner** | Deployer, then **Owner** |
 | Spend | The hourly spend alert email; each provider's console | Any alert: find the account or the loop within the hour. Raising a limit: **Owner** | Deployer, then **Owner** |

@@ -3,8 +3,6 @@
 declare(strict_types=1);
 
 use App\Exceptions\MissingPhpExtension;
-use App\Mail\ServerHealthFixedMail;
-use App\Mail\ServerHealthMail;
 use App\Models\StaffRole;
 use App\Models\User;
 use App\Services\Health\PhpExtensions;
@@ -22,6 +20,8 @@ use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/../../Support/alarm_mails.php';
 
 uses(ApiClient::class);
 
@@ -83,34 +83,31 @@ describe('the health check', function () {
         Log::shouldNotHaveReceived('critical');
     });
 
-    it('emails the super admins once an hour while it lasts, and no more often when it flaps', function () {
-        Mail::fake();
+    it('sends the super admins one mail however long it lasts, and at most one an hour when it flaps', function () {
         $admin = Fx::superAdmin();
-        $member = User::factory()->create();
+        User::factory()->create();
         withoutExtensions('sodium');
 
         healthCheck();
-        $this->travel(5)->minutes();
-        healthCheck();
-        Mail::assertSent(ServerHealthMail::class, 1);
-        Mail::assertSent(ServerHealthMail::class, fn (ServerHealthMail $mail): bool => $mail->hasTo($admin->email) && ! $mail->hasTo($member->email)
-            && in_array('sodium', $mail->missing, true));
+        foreach (range(1, 30) as $_) {
+            $this->travel(1)->hours();
+            healthCheck();
+        }
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['to'])->toBe($admin->email);
+        expectThreeLines(alarmMails()[0]);
 
-        $this->travel(56)->minutes();
-        healthCheck();
-        Mail::assertSent(ServerHealthMail::class, 2);
-
-        // A pass in between does not open the gate: a check that flaps mails once an hour at most.
+        // It passes: one mail more. A check that flaps says "broken" again an hour later at the earliest.
         withoutExtensions();
         healthCheck();
+        expect(alarmMails())->toHaveCount(2);
         withoutExtensions('sodium');
         $this->travel(5)->minutes();
         healthCheck();
-        Mail::assertSent(ServerHealthMail::class, 2);
+        expect(alarmMails())->toHaveCount(2);
 
         $this->travel(56)->minutes();
         healthCheck();
-        Mail::assertSent(ServerHealthMail::class, 3);
+        expect(alarmMails())->toHaveCount(3);
     });
 
     it('shows a banner on the admin dashboard for the web PHP and for the scheduled tasks\' PHP', function () {
@@ -195,32 +192,26 @@ describe('the health check', function () {
 });
 
 describe('the alert (W-INC-1125)', function () {
-    it('names what is missing and the command that turns it back on, once an hour', function () {
-        Mail::fake();
+    it('says in three plain lines that uploads can fail, and keeps the command that turns it back on for the Activity', function () {
         $admin = Fx::superAdmin();
         withoutExtensions('sodium');
 
         expect(healthCheck())->toBe(1);
-        $this->travel(30)->minutes();
-        healthCheck();
 
-        Mail::assertSent(ServerHealthMail::class, 1);
-        Mail::assertSent(ServerHealthMail::class, function (ServerHealthMail $mail) use ($admin): bool {
-            $html = $mail->render();
-            $fix = 'selectorctl --interpreter=php --version='.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' --enable-user-extensions=sodium';
-
-            return $mail->hasTo($admin->email) && $mail->fix === $fix && str_contains($html, $fix)
-                && str_contains($mail->envelope()->subject, 'missing sodium');
-        });
+        expect(alarmMails())->toHaveCount(1);
+        expectThreeLines(alarmMails()[0]);
+        expect(implode(' ', alarmMails()[0]['lines']))->toContain('Uploads can fail now.')->not->toContain('sodium')->not->toContain('selectorctl');
+        $fix = 'selectorctl --interpreter=php --version='.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' --enable-user-extensions=sodium';
+        expect($admin->notifications()->where('data->viewData->kind', 'server_problem')->sole()->data['body'])->toContain($fix);
+        $this->artisan('echoledger:alarms')->expectsOutputToContain($fix)->assertSuccessful();
     });
 
-    it('emails "fixed" once when a mailed failure passes again, and never without one', function () {
-        Mail::fake();
+    it('says that it is over once when a mailed failure passes again, and never without one', function () {
         Fx::superAdmin();
 
         // A pass with nothing mailed before says nothing.
         healthCheck();
-        Mail::assertNothingSent();
+        expect(alarmMails())->toBe([]);
 
         withoutExtensions('sodium');
         healthCheck();
@@ -228,15 +219,13 @@ describe('the alert (W-INC-1125)', function () {
         expect(healthCheck())->toBe(0);
         healthCheck();
 
-        Mail::assertSent(ServerHealthMail::class, 1);
-        Mail::assertSent(ServerHealthFixedMail::class, 1);
-        Mail::assertSent(ServerHealthFixedMail::class, fn (ServerHealthFixedMail $mail): bool => str_contains($mail->render(), 'passes again'));
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over')->and(alarmMails()[1]['lines'][1])->toContain('It works again.');
+        expectThreeLines(alarmMails()[1]);
         expect(ServerHealth::lastScheduledFailure())->toBeNull();
     });
 
     it('asks the web PHP too, and names what it lacks when only the web PHP fails', function () {
-        Mail::fake();
-        Fx::superAdmin();
+        $admin = Fx::superAdmin();
         // The web PHP's own check keeps what it lacks for the scheduled run, which only sees its 503.
         withoutExtensions('sodium');
         $this->getJson('/health/php')->assertStatus(503);
@@ -248,24 +237,23 @@ describe('the alert (W-INC-1125)', function () {
 
         expect(Artisan::call('echoledger:health', ['--report' => true, '--web' => true]))->toBe(1);
 
-        Mail::assertSent(ServerHealthMail::class, fn (ServerHealthMail $mail): bool => $mail->webFails && $mail->missing === []
-            && $mail->webMissing === ['sodium'] && str_contains((string) $mail->fix, 'enable-user-extensions=sodium'));
+        expect(alarmMails())->toHaveCount(1)
+            ->and($admin->notifications()->where('data->viewData->kind', 'server_problem')->sole()->data['body'])->toContain('enable-user-extensions=sodium');
         // The scheduled tasks' PHP itself is fine: the dashboard's banner for it stays away.
         expect(ServerHealth::lastScheduledFailure())->toBeNull();
 
         $web = 200;
         expect(Artisan::call('echoledger:health', ['--report' => true, '--web' => true]))->toBe(0);
-        Mail::assertSent(ServerHealthFixedMail::class, 1);
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over');
     });
 
     it('does not cry wolf when the web PHP cannot be asked', function () {
-        Mail::fake();
         Fx::superAdmin();
         Http::fake(['*/health/php' => Http::response('Bad gateway', 502)]);
 
         expect(Artisan::call('echoledger:health', ['--report' => true, '--web' => true]))->toBe(0);
 
-        Mail::assertNothingSent();
+        expect(alarmMails())->toBe([]);
     });
 
     it('forgets what the web PHP lacked once it passes', function () {
@@ -329,7 +317,6 @@ describe('the alert (W-INC-1125)', function () {
     });
 
     it('never says "fixed" when the web PHP cannot be asked while its fault is reported', function () {
-        Mail::fake();
         $admin = Fx::superAdmin();
         withoutExtensions('sodium');
         $this->getJson('/health/php')->assertStatus(503);
@@ -343,7 +330,7 @@ describe('the alert (W-INC-1125)', function () {
             }, $web);
         }]);
         Artisan::call('echoledger:health', ['--report' => true, '--web' => true]);
-        Mail::assertSent(ServerHealthMail::class, 1);
+        expect(alarmMails())->toHaveCount(1);
 
         // The site blips: nothing is cleared, no "fixed", the item stays open.
         $web = 502;
@@ -351,18 +338,17 @@ describe('the alert (W-INC-1125)', function () {
         $this->travel(5)->minutes();
         Artisan::call('echoledger:health', ['--report' => true, '--web' => true]);
 
-        Mail::assertNotSent(ServerHealthFixedMail::class);
+        expect(alarmMails())->toHaveCount(1);
         expect($admin->notifications()->where('data->viewData->kind', 'server_problem')->sole()->getAttribute('resolved_at'))->toBeNull();
 
         // Only a real answer clears it.
         $web = 200;
         Artisan::call('echoledger:health', ['--report' => true, '--web' => true]);
-        Mail::assertSent(ServerHealthFixedMail::class, 1);
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over');
         expect($admin->notifications()->where('data->viewData->kind', 'server_problem')->sole()->getAttribute('resolved_at'))->not->toBeNull();
     });
 
     it('takes only the web PHP\'s own answer: another page with 503 or 200 is "could not ask"', function () {
-        Mail::fake();
         Fx::superAdmin();
         $page = ['body' => '<html>Service Unavailable</html>', 'status' => 503];
         Http::fake(['*/health/php' => function () use (&$page) {
@@ -375,7 +361,7 @@ describe('the alert (W-INC-1125)', function () {
         $page = ['body' => '<html>Welcome</html>', 'status' => 200];
         expect(Artisan::call('echoledger:health', ['--report' => true, '--web' => true]))->toBe(0);
 
-        Mail::assertNothingSent();
+        expect(alarmMails())->toBe([]);
         expect(DB::table('notifications')->where('dedupe_key', 'server_problem:php')->count())->toBe(0);
     });
 

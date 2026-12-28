@@ -6,7 +6,7 @@ needs care here is the machine itself: updates, the firewall, SSH, logs, and kno
 
 | Script | Where | What |
 |---|---|---|
-| `harden.sh` | VPS, as root | Security updates, firewall, fail2ban, clock, journal cap, and the three ops checks below. Safe to run again. |
+| `harden.sh` | VPS, as root | Security updates, firewall, fail2ban, clock, journal cap, and the four ops checks below. Safe to run again. |
 | `check.sh` | VPS, as root | Read-only: PASS / WARN / FAIL for everything in this file. Exit 1 when anything fails. |
 | `ssh-lockdown.sh` | VPS, as root | Keys only, root sign-in off, only the admin account signs in. **Only after the root password has been changed.** Two runs. |
 | `pull-backup.sh` | the Mac | Copies the newest settings backup off the VPS and checks its sha256. |
@@ -62,6 +62,8 @@ left in their folders).
   runs but no longer answers `/healthz`: after 3 misses in a row it restarts it and alerts (one alert), then waits for
   health to come back; while it stays down it restarts it again every 30 minutes, without a new alert. A relay stopped
   on purpose is left alone.
+- **The watch on the website**, every minute: a website that is down cannot say so, so this server asks it. After 3
+  misses in a row one mail, after 3 answers in a row one more ("The watch on the website" below).
 - **Resources**, every 5 minutes: CPU (the 5-minute load against the cores), memory (what the kernel says is available)
   and disk at **80 %**, a waiting reboot, and the relay or nginx waiting for a restart after an update. Each alert is
   sent once when it starts and once when it clears (5 points under its limit, so a value at the limit does not flap).
@@ -72,7 +74,7 @@ left in their folders).
   **Never in it:** the encrypted relay secret and the host key that opens it, TLS private keys, SSH keys, `alert.env`.
 
 Limits live in `/etc/echoledger-ops/ops.env` (not secret): `CPU_PCT`, `MEM_PCT`, `DISK_PCT`, `DISK_PATHS`,
-`FAILS_BEFORE_RESTART`, `BACKUP_KEEP`.
+`FAILS_BEFORE_RESTART`, `BACKUP_KEEP`, and `WEBSITE_URL`.
 
 ## Alerts
 
@@ -88,8 +90,44 @@ ntfy needs no account (install the ntfy app and subscribe to the topic); the top
 long and random. Which channel to use is the owner's choice. Messages hold the host, the check and numbers only, for
 example `[relay] ALERT: memory at 86% used (limit 80%)`: never anything anyone said, no tokens, no keys.
 
-Still needed from outside, because a VPS cannot report that it is down: an uptime check on
-`https://<relay host>/healthz` every minute (UptimeRobot, Better Stack or similar), as DEPLOY.md says.
+A VPS cannot report that it is down. The website does it: it asks `https://<relay host>/healthz` every minute and mails
+the owner (docs/runbooks/MONITORING.md, "The two servers watch each other").
+
+## The watch on the website
+
+`website-watch.sh` asks `<website>/health/php` every minute. The website's own answer, `{"ok":true}` or `{"ok":false}`,
+means that it is there (with `false` it tells of its trouble itself). Everything else is a miss: no answer, an error, a
+page of the hosting, maintenance. 3 misses in a row send one mail in three lines, 3 answers in a row send one that it is
+over. A mail that does not go is tried again every 10 minutes. Broken again soon after: told an hour after the last mail
+at the earliest. It touches neither the relay nor a call.
+
+The address is `WEBSITE_URL` in `/etc/echoledger-ops/ops.env`, and without it `RELAY_SERVER_URL` from the relay's own
+settings, so mostly there is nothing to set.
+
+The mails need a mail account, in `/etc/echoledger-ops/alert.env` (root only, 0600, never in the repo or a chat). Each
+value stands in single quotes:
+
+| Setting | What it is |
+|---|---|
+| `ALERT_MAIL_URL` | the mail server: `smtps://<mail server>:465`, or `smtp://<mail server>:587`. Without TLS nothing is sent |
+| `ALERT_MAIL_USER` | the name of the mail account, mostly its address |
+| `ALERT_MAIL_PASSWORD` | its password. A single quote in it is written `'\''` |
+| `ALERT_MAIL_FROM` | the address the mail comes from: the mail account's own |
+| `ALERT_MAIL_TO` | who gets the mails |
+
+`harden.sh` writes the empty lines into a new `alert.env` only. `deploy/alarm-mail.sh`, started on a computer that reaches both
+servers, asks for the password and writes the five lines here, and the `MAIL_` lines and
+`ERROR_ALERT_EMAIL` on the web server. It stops when Admin › Settings › Email there has no mail server or no From address of
+its own: every mail to a customer would then come from the mailbox of the alarms. By hand it works too.
+Then send a test mail and look at the check:
+
+```
+sudo /usr/local/lib/echoledger-ops/website-watch.sh --test-mail
+sudo bash check.sh
+```
+
+Before maintenance of the website that takes longer than 3 minutes, stop the watch, and start it after:
+`systemctl stop echoledger-website-watch.timer`, `systemctl start echoledger-website-watch.timer`.
 
 ## Logs with no content
 
@@ -156,7 +194,7 @@ archive over `/` (`tar -xzf relay-config-<time>.tar.gz -C /`), run `harden.sh`, 
 
 Each file it replaced is in `/var/backups/echoledger-harden/` (its path with `_` for `/`, then the time). The pieces
 on their own:
-`systemctl disable --now echoledger-relay-watchdog.timer echoledger-resources.timer echoledger-backup.timer`;
+`systemctl disable --now echoledger-relay-watchdog.timer echoledger-website-watch.timer echoledger-resources.timer echoledger-backup.timer`;
 `ufw disable`; `rm /etc/fail2ban/jail.d/echoledger-sshd.conf && systemctl restart fail2ban`;
 `rm /etc/apt/apt.conf.d/52echoledger-unattended /etc/needrestart/conf.d/echoledger.conf
 /etc/systemd/system/apt-daily-upgrade.timer.d/echoledger.conf && systemctl daemon-reload`;

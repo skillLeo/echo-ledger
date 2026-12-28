@@ -105,7 +105,7 @@ describe('the 5-minute check', function () {
         expect($check->ok)->toBeFalse()->and($check->error)->toContain('private network')->and($check->source)->toBe('scheduled');
     });
 
-    it('asks nothing without a relay, drops checks older than 7 days, and runs every 5 minutes', function () {
+    it('asks nothing without a relay, drops checks older than 7 days, and runs every minute', function () {
         AssistRelayCheck::query()->create(['host' => 'relay.example.com', 'checked_at' => now()->subDays(8), 'ok' => true, 'ms' => 1]);
         AssistRelayCheck::query()->create(['host' => 'relay.example.com', 'checked_at' => now()->subDays(6), 'ok' => true, 'ms' => 1]);
         app(SettingsRepository::class)->set('relay.url', '');
@@ -117,7 +117,31 @@ describe('the 5-minute check', function () {
         expect(AssistRelayCheck::query()->count())->toBe(1);
         Http::assertNothingSent();
         $event = collect(app(Schedule::class)->events())->first(fn ($e): bool => str_contains((string) $e->command, 'assist:relay-check'));
-        expect($event)->not->toBeNull()->and($event->expression)->toBe('*/5 * * * *');
+        expect($event)->not->toBeNull()->and($event->expression)->toBe('* * * * *');
+    });
+
+    it('asks every minute and keeps one answer in 5 minutes, and each one that changes', function () {
+        $this->travelTo(now()->startOfMinute());
+        $up = true;
+        Http::swap(new HttpFactory);
+        Http::fake(['relay.example.com/healthz' => function () use (&$up) {
+            return $up ? Http::response(['status' => 'ok']) : Http::response('', 502);
+        }]);
+        $minutes = function (int $count): int {
+            foreach (range(1, $count) as $_) {
+                $this->artisan('assist:relay-check')->assertSuccessful();
+                $this->travel(1)->minutes();
+            }
+
+            return AssistRelayCheck::query()->count();
+        };
+
+        expect($minutes(5))->toBe(1)->and($minutes(5))->toBe(2);
+        $up = false;
+        expect($minutes(2))->toBe(3);
+        $up = true;
+        expect($minutes(4))->toBe(4);
+        Http::assertSentCount(16);
     });
 });
 

@@ -873,15 +873,15 @@ complain:
 - **I've added credit** (or **I've fixed the key**, or **I've added credit and fixed the key**) hides the banner once it
   is fixed. It comes back with the next refused session, counting from then. The activity log keeps who pressed it
   ("Refused live sessions alert hidden").
-- **The email:** the super admins (not suspended ones) get "EchoLedger: live sessions refused, no AssemblyAI credit" at
-  most once a calendar day in the console's time zone, and only while new refusals come after the last email, with the
-  banner's words and buttons. It goes to the super admins' own addresses, so it needs mail set up (Settings → Email).
-  When it can't be sent, it is tried again an hour later, and meanwhile each super admin finds it in their Activity
-  (the bell), as a server problem, until it is sent or the alert ends.
+- **The email:** the super admins (not suspended ones) get one mail with three lines, however many sessions are refused,
+  and one more when it is over (section 7d): one for the credit and one for the key. It goes to the super admins' own
+  addresses, so it needs mail set up (Settings → Email). When it can't be sent, it is tried again every ten minutes, and
+  meanwhile each super admin finds it in their Activity (the bell), as a server problem, until it is sent or the alert ends.
 - Where the counts come from: the apps report each refused live session (no credit, a bad key, too many at once,
   other), and the server counts its own refused token requests. Only a count per day, kind and source is kept, for 90
   days: never the device or AssemblyAI's words. Live Translate runs on another engine and is not part of this alert.
-  "Too many at once" is counted only: on the Free plan AssemblyAI allows about 5 new live sessions a minute.
+  "Too many at once" is not in the banner: on the Free plan AssemblyAI allows about 5 new live sessions a minute. It is a
+  problem of its own for the alarms, "no room" (section 7d).
 
 ### System pages (since v1.6)
 
@@ -940,16 +940,16 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
   usage (at most 10 minutes, from apps that report every session), 30 minutes after it ran out (see "Spend limits").
   Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
-- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
-  while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
+- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): one mail when AssemblyAI refuses live sessions for
+  no credit or a bad key, and one when it is over (see "When AssemblyAI refuses live sessions").
 - `php artisan calls:alarm` every hour at :25: emails the super admins when more than 2 of 100 lines of a language that
   were sent to be translated got no translation, or when a clear fact was wrong and had no mark. It looks at this week and
-  the one before, says the same thing again after a day at the earliest, and switches nothing off. The numbers are under
+  the one before, says a thing once and once more when it is over, and switches nothing off. The numbers are under
   **Usage → Calls: how well we hear**.
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical
-  line, and super admins get an email at most once an hour until it is fixed. Only super admins see the banner. Uploads
+  line, and one mail goes out, and one more when it is fixed. Only super admins see the banner. Uploads
   that fail meanwhile keep their parts and finish by themselves once PHP is fixed, for up to 48 hours (then the device
   is asked to send the file again). Without `--report` it only prints the result; `php artisan about` shows it too.
 - `php artisan echoledger:backup` daily at 02:00 Pakistan time: the database, and to an off-site target
@@ -957,9 +957,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
   `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
 - `php artisan echoledger:preflight --report` every hour at :45 (since 2.3): the checks of "Before turning on flags"
-  (section 7e), run as the workers run. A check that still fails a minute later goes to the error alerts with its line:
-  at once when what fails changes, once a day while the same checks fail, and "Preflight passes again" once they all
-  pass. The log gets only the failing checks' names. With no alert address set, nothing is sent.
+  (section 7e), run as the workers run. A check that still fails a minute later goes to the alarms (section 7d): one
+  mail, one more when another check fails later, and one when they pass again. The log gets only the failing checks' names.
+- `php artisan echoledger:alarms` every minute: sends the alarms' mails that wait and says what is over. By hand it lists
+  the open problems with their technical words, for whoever repairs them (section 7d).
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -1075,7 +1076,8 @@ installed).
 
 ## 7d. Uptime and error alerts
 
-Every alert the server sends itself stops when the server stops. These three reach you from outside.
+Every alert the server sends itself stops when the server stops. The relay's server watches the website and mails you then
+(docs/runbooks/MONITORING.md, "The two servers watch each other"). The next two reach you from outside of both.
 
 ### /healthz for an outside monitor
 
@@ -1111,12 +1113,17 @@ go to:
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
   `ERROR_ALERT_WEBHOOK_URL=https://ntfy.sh/<that topic>`. A Discord or Slack channel's incoming webhook works too; any
   other address gets JSON (`title`, `text`, `lines`).
-- `ERROR_ALERT_EMAIL`: an email address (sent through the server's own mail settings, so it is the second choice).
+- `ERROR_ALERT_EMAIL`: an email address, which gets every problem. Each super admin also gets those about the relay, a
+  company's credit or key, PHP, a disk that fills up and calls that go wrong; with no address set, nobody hears of the
+  others. Keep the mail settings in `web/.env` too: those from Admin › Settings are in the database, and are gone when the
+  database is.
 
-Neither set: nothing is sent. The same error goes once an hour (`ERROR_ALERT_REPEAT_MINUTES`, 60) and at most 10
-alerts go in an hour (`ERROR_ALERT_PER_HOUR`); the next one says how many were held back. An alert names the kind of
-error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
-what anyone typed or uploaded. The log has the rest.
+Each problem is one mail with three lines (what is broken, what the customer sees, what we do), and one more when it is
+over; nothing in between. Broken again soon after, it is told an hour after the last mail at the earliest
+(`ERROR_ALERT_REPEAT_MINUTES`, 60). At most 10 mails go in an hour (`ERROR_ALERT_PER_HOUR`); the others wait for the next
+hour. The mail has no technical words: `php artisan echoledger:alarms` on the server lists the open problems (and with
+`--done=<number>` closes one that you repaired) with the kind of error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
+what anyone typed or uploaded. The webhook gets the same words, and the log has the rest.
 
 Also in `web/.env`: `LOG_STACK=daily` and `LOG_DAILY_DAYS=14`, so the log is a file a day kept two weeks instead of one
 file that grows forever.

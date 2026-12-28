@@ -712,8 +712,10 @@ describe('grants started in an hour', function () {
         }
         Http::assertNotSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example'));
 
-        // The 16th of 20 is 80%.
+        // The 16th of 20 is 80%. Its person waits for captions: the alarm goes with the run of the next minute.
         sgDictation($this, all: true)->assertOk();
+        Http::assertNotSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example'));
+        $this->artisan('echoledger:alarms')->assertSuccessful();
         Http::assertSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example') && str_starts_with((string) $r['title'], 'One person is starting many live sessions')
             && str_contains(implode(' ', $r['lines']), "Person #{$this->device->user_id} started 16 live sessions in the last hour; the limit is 20.")
             && ! str_contains((string) json_encode($r->data()), (string) $this->device->user->email));
@@ -731,6 +733,7 @@ describe('grants started in an hour', function () {
 
         // The 16th is a Live Translate key: one person could also hold all of Soniox's streams.
         sgTranslate($this, all: true)->assertOk();
+        $this->artisan('echoledger:alarms')->assertSuccessful();
         Http::assertSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example')
             && str_contains(implode(' ', $r['lines']), "Person #{$this->device->user_id} started 16 live sessions in the last hour; the limit is 20."));
     });

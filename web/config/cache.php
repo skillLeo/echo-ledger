@@ -57,6 +57,14 @@ return [
             'lock_path' => storage_path('framework/cache/data'),
         ],
 
+        // The open problems of the server and what was told of them (App\Services\Health\Alarms). A folder of its own, so a
+        // deploy that empties the cache does not make a second mail of the same problem, or lose the mail that it is over. Its
+        // room on the disk is taken beforehand (ReservedFileStore), so a full disk does not stop the mail about it.
+        'alerts' => [
+            'driver' => 'reserved-file',
+            'path' => storage_path('framework/alerts'),
+        ],
+
         'memcached' => [
             'driver' => 'memcached',
             'persistent_id' => env('MEMCACHED_PERSISTENT_ID'),

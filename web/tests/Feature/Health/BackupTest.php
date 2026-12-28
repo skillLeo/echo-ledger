@@ -10,6 +10,7 @@ use App\Services\Backup\BackupCipher;
 use App\Services\Backup\Backups;
 use App\Services\Backup\DatabaseDumper;
 use App\Services\Deletions\RestoredCopy;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Filesystem\Filesystem;
@@ -36,6 +37,7 @@ beforeEach(function () {
         'echoledger.backup.key' => 'base64:'.base64_encode(random_bytes(32)),
         'echoledger.backup.local_keep' => 7,
         'echoledger.alerts.cache_store' => 'array',
+        'echoledger.alerts.email' => 'owner@example.test',
         'echoledger.tmp_dir' => $this->backupRoot.'/tmp',
         // Folders of this test alone: Storage::fake() shares one folder per disk between parallel test processes.
         'filesystems.disks.recordings' => ['driver' => 'local', 'root' => $this->backupRoot.'/recordings', 'throw' => true],
@@ -309,6 +311,22 @@ describe('the recordings, off the server', function () {
 
         expect(Storage::disk('backup-target')->files('db'))->toHaveCount(1)
             ->and(basename(Storage::disk('backup-target')->files('db')[0]))->toStartWith('db-'.now()->utc()->format('Ymd'));
+    });
+
+    it('tells that it is over only when the recordings were copied too, not after a run of the database alone', function () {
+        backupOffsite();
+        foreach (range(1, 60) as $i) {
+            Storage::disk('backup-target')->put("recordings/files/2026/12/{$i}.elr", 'sealed');
+        }
+        $this->artisan('echoledger:backup')->assertFailed();
+        expect(ErrorAlerts::isOpen('backup'))->toBeTrue();
+
+        $this->travel(6)->hours();
+        $this->artisan('echoledger:backup', ['--database-only' => true])->assertSuccessful();
+        expect(ErrorAlerts::isOpen('backup'))->toBeTrue('the recordings are still in no copy');
+
+        $this->artisan('echoledger:backup', ['--allow-removals' => true])->assertSuccessful();
+        expect(ErrorAlerts::isOpen('backup'))->toBeFalse();
     });
 
     it('checks the target with a small file it removes again', function () {
