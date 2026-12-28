@@ -36,8 +36,9 @@ impl Keeper {
             Some(old)
         };
         let has_percent = |value: f64| {
-            let is_in = |at: usize| self.lines[at].line.facts.iter().any(|fact| facts::says_percent(fact, value)) && self.said_line(at).is_some();
-            line.facts.iter().zip(own).any(|(fact, own)| facts::says_percent(&Fact { state: *own, ..fact.clone() }, value)) || (0..i).any(is_in)
+            let says = |at: usize, fact: &Fact| facts::says_percent(fact, value, self.lines[at].picked.contains(&fact.id));
+            let is_in = |at: usize| self.lines[at].line.facts.iter().any(|fact| says(at, fact)) && self.said_line(at).is_some();
+            line.facts.iter().zip(own).any(|(fact, own)| says(i, &Fact { state: *own, ..fact.clone() })) || (0..i).any(is_in)
         };
         facts::is_ten_times_away(&line, k, i, &older, &has_percent)
     }
@@ -834,9 +835,10 @@ mod tests {
         }
     }
 
-    /// The percent counts only when both ears heard it alike, and only from the line in which it was said.
+    /// The percent counts from the line in which it was said, also as one reading of "15% or 50%?". The bare number of the one who was asked ends that
+    /// question then, as any answer does. After a tap on 15% nobody said 50%.
     #[test]
-    fn only_a_percent_that_both_ears_heard_before_it_counts() {
+    fn a_percent_counts_before_it_and_as_one_reading_of_a_question() {
         for ([lang, price, _, percent, fifty, ..], fifteen) in DEALS.into_iter().zip(["You pay 15% first.", "تدفع 15% أول.", "آپ 15% پہلے دیں۔", "aap 15 percent pehle dein."]) {
             for (one, two) in [(percent, fifteen), (fifteen, percent)] {
                 let mut call = Call::new();
@@ -844,9 +846,18 @@ mod tests {
                 let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
                 call.until(18_000);
                 assert_eq!(state_of(&call, &asked), "ask", "{one} {two}");
-                let id = both(&mut call, 19_000, "me", lang, fifty);
+                let mine = both(&mut call, 19_000, "me", lang, fifty);
+                let theirs = both(&mut call, 24_000, "them", lang, fifty);
                 call.until(60_000);
-                assert_eq!(state_of(&call, &id), "ask", "{one} {two} {fifty}");
+                assert_eq!([&mine, &theirs, &asked].map(|id| state_of(&call, id)), ["clear"; 3], "{one} {two} {fifty}");
+                assert_eq!(numbers(&call, &asked)[0].0, 50.0, "{one} {two} {fifty}");
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", lang, price);
+                let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
+                tap(&mut call, 19_000, &asked, 15.0);
+                let id = both(&mut call, 22_000, "me", lang, fifty);
+                call.until(60_000);
+                assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["clear", "ask"], "15% {one} {two} {fifty}");
             }
             let mut call = Call::new();
             both(&mut call, 2_000, "them", lang, price);
