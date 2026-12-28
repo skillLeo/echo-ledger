@@ -222,6 +222,7 @@ class Settings extends Page
             'assemblyai_async_models' => EngineNames::currentList($all['assemblyai.async_models']),
             'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
+            'gemini_hears' => app(SettingsRepository::class)->mayHear(SttProviderKey::Gemini),
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
             ...collect(ChangeSwitch::CHANGES)->mapWithKeys(fn (array $row, string $change): array => [ChangeSwitch::field($change) => ChangeSwitch::choice($all[$change] ?? null)])->all(),
             'elevenlabs_hears' => app(SettingsRepository::class)->mayHear(SttProviderKey::ElevenLabs),
@@ -400,7 +401,7 @@ class Settings extends Page
                         ]),
                 ]),
                 'recording' => $this->tab('recording', [
-                    $this->section('engine')->description('Accuracy first. Keys live on API Credentials.')->columns(2)->schema([
+                    $this->section('engine')->description('Accuracy first. Keys live on API Credentials. ElevenLabs and Google Gemini work only while they may hear customers (their sections below); until then AssemblyAI takes their place.')->columns(2)->schema([
                         Select::make('provider_final_transcript')->label(SttUseCase::FinalTranscript->getLabel())->options($final)->required(),
                         Select::make('provider_voice_note')->label(SttUseCase::VoiceNote->getLabel())->options($final)->required(),
                     ]),
@@ -420,7 +421,7 @@ class Settings extends Page
                             Toggle::make('double_check_clients')->label('Always double-check recordings filed under a project')->columnSpan(2)
                                 ->helperText('On by default: calls in a project are the ones you rely on, so their unsure lines get a second listen even with the switch above off.'),
                             Toggle::make('double_check_short')->label('Double-check short notes')->columnSpan(2)
-                                ->helperText('On by default. A recording of up to 3 minutes is heard by a second engine too, the cheapest other one with a key (Whisper on Groq, Soniox). Words they disagree on are marked unsure and show both versions; a third engine breaks the tie only then: Gemini when its key is set, else the next engine with a key. A minute of note costs about US$0.002 more; Usage shows it per language.'),
+                                ->helperText('On by default. A recording of up to 3 minutes is heard by a second engine too, the cheapest other one with a key (Whisper on Groq, Soniox). Words they disagree on are marked unsure and show both versions; a third engine breaks the tie only then: Gemini when it may hear customers and its key is set, else the next engine with a key. A minute of note costs about US$0.002 more; Usage shows it per language.'),
                             Select::make('arabic_dialect')->label('Arabic dialect')->options(DialectHint::OPTIONS)->placeholder('Not set')->columnSpan(2)
                                 ->helperText('A hint for the engines that take one (Whisper, Soniox, Gemini): it helps them spell dialect words. ElevenLabs Scribe takes no hint.'),
                             TextInput::make('client_ai_monthly_usd')->label('AI budget for projects (US$ a month)')->numeric()->minValue(0)->maxValue(1000)->step(0.5)->required()->columnSpan(2)
@@ -499,6 +500,8 @@ class Settings extends Page
                             ->helperText('Requests to Groq are paced under the plan\'s limits (Free: 20 requests a minute, 2 hours of audio an hour, 8 a day). The limits Groq reports in its answers always win. API Credentials → Groq shows this hour\'s and today\'s use.'),
                     ]),
                     $this->section('gemini')->collapsible()->collapsed()->columns(2)->schema([
+                        Toggle::make('gemini_hears')->label('Google Gemini may hear customers')->columnSpanFull()
+                            ->helperText('Off by default. Off: no recording, no clip and no line of a call goes to Google, also with its key saved and its name on a list; the next engine takes its place. The privacy page does not name Google: before you switch this on, it has to.'),
                         TextInput::make('gemini_model')->label('Gemini model')->required()->maxLength(80)
                             ->regex(GeminiDriver::MODEL_PATTERN)->datalist(GeminiDriver::SUGGESTED_MODELS)
                             ->helperText('Writes final transcripts word for word (Urdu in Urdu letters, English in English) when it is on an engine list or chosen in Compare engines. Key on API Credentials → Google Gemini.'),
@@ -1374,6 +1377,7 @@ class Settings extends Page
             'assemblyai.async_models' => EngineNames::currentList($state['assemblyai_async_models'] ?? []) ?: SettingsRepository::DEFAULTS['assemblyai.async_models'],
             StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
+            SettingsRepository::GEMINI_HEARS => (bool) ($state['gemini_hears'] ?? false),
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),
             ...collect(ChangeSwitch::CHANGES)->map(fn (array $row, string $change): string => ChangeSwitch::choice($state[ChangeSwitch::field($change)] ?? $before[$change] ?? null))->all(),
             SettingsRepository::ELEVENLABS_HEARS => (bool) ($state['elevenlabs_hears'] ?? false),

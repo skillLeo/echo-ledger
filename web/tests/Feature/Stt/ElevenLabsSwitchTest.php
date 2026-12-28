@@ -149,6 +149,7 @@ it('breaks a tie of two engines with Gemini, else with the next engine that has 
         ->and($check->tieBreakerFor(($this->transcript)('groq'), SttProviderKey::Soniox))->toBeNull();
 
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+    geminiHearsCustomers();
     expect($check->tieBreakerFor($transcript, SttProviderKey::Groq))->toBe(SttProviderKey::Gemini)
         ->and($check->tieBreakerFor(($this->transcript)('groq'), SttProviderKey::Soniox))->toBe(SttProviderKey::Gemini)
         ->and($check->checkerFor($transcript))->not->toBe(SttProviderKey::ElevenLabs);

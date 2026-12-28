@@ -36,7 +36,7 @@ final class SettingsSearch
         'screens' => ['recording', 'Screen moments', 'screens screenshots shared screen pictures meeting describe text description claude haiku search'],
         'assemblyai' => ['recording', 'AssemblyAI', 'region eu us streaming model caption speed latency fastest quiet silence milliseconds final transcript models'],
         'groq' => ['recording', 'Groq (Whisper large-v3)', 'plan free developer rate requests audio seconds hour day pacing whisper'],
-        'gemini' => ['recording', 'Google Gemini', 'gemini google model pro preview verbatim challenger'],
+        'gemini' => ['recording', 'Google Gemini', 'gemini google model pro preview verbatim challenger may hear customers switch off'],
         'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model may hear customers switch off'],
         'azure' => ['recording', 'Azure Speech', 'region endpoint mai transcribe model'],
         'whisper' => ['recording', 'whisper.cpp (self-hosted)', 'server url slice length vad'],
