@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use madad_sound::Side;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
@@ -51,6 +52,72 @@ impl Bucket {
     }
 }
 
+/// How much sound one call may cut: so many milliseconds in a second, and at once. When both sides speak at the same time, what is cut early in
+/// each pause can use up all of it, and then a line with a price or a date has no second ear. So such a line does not wait for the others. A
+/// pause leaves a third for the lines that are finished, and ordinary words get what is there.
+///
+/// It is the app that says what is in a line, and an app that makes lines up gets no more than before: this holds only for sound that was not cut
+/// for the same reason already, as nobody says a price at a time when they said another one, and it has a limit of its own.
+#[derive(Debug)]
+pub(super) struct Cutting {
+    all: Bucket,
+    facts: Bucket,
+    /// Up to where each side has been heard for its facts: the first time, and once more.
+    until_ms: [[u64; 2]; 2],
+}
+
+/// How much more than of everything may be cut of lines with a fact: two people who speak without an end, each of whose lines is heard once, and
+/// once more with the sound around it, stay below it.
+const FACTS_TIMES: u32 = 6;
+/// Two lines of one side may share this much: the live engines put the edges of a word differently.
+const SHARED_MS: u64 = 300;
+
+/// The sound of a line: which side, from where to where, and how long its clip is.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stretch {
+    pub(super) side: Side,
+    pub(super) from_ms: u64,
+    pub(super) to_ms: u64,
+    pub(super) clip_ms: u64,
+}
+
+impl Cutting {
+    pub(super) fn new(ms_per_second: u32, ms_at_once: u32, now: Instant) -> Self {
+        Cutting {
+            all: Bucket::new(ms_per_second, ms_at_once, now),
+            facts: Bucket::new(ms_per_second * FACTS_TIMES, ms_at_once * FACTS_TIMES, now),
+            until_ms: [[0; 2]; 2],
+        }
+    }
+
+    /// Whether this may be cut now.
+    pub(super) fn take(&mut self, what: ClipFor, sound: Stretch, now: Instant) -> bool {
+        let ms = sound.clip_ms as usize;
+        self.all.fill(now);
+        let kept = match what {
+            ClipFor::Fact | ClipFor::Again if self.is_new(what, sound) && self.facts.take(ms, now) => {
+                self.until_ms[usize::from(what == ClipFor::Again)][sound.side as usize] = sound.to_ms;
+                // The others wait until it is made good, and never longer than if all of it was used up twice.
+                self.all.left = (self.all.left - ms as f64).max(-self.all.burst);
+                return true;
+            }
+            ClipFor::Pause => self.all.burst / 3.0,
+            _ => 0.0,
+        };
+        self.all.left - ms as f64 >= kept && self.all.take(ms, now)
+    }
+
+    /// Another recording, whose clock begins at nothing.
+    pub(super) fn begins(&mut self) {
+        self.until_ms = [[0; 2]; 2];
+    }
+
+    fn is_new(&self, what: ClipFor, sound: Stretch) -> bool {
+        let until_ms = self.until_ms[usize::from(what == ClipFor::Again)][sound.side as usize];
+        sound.from_ms + SHARED_MS >= until_ms && sound.to_ms > until_ms
+    }
+}
+
 /// What a clip is cut for, the least important first. When little is left of what one call may have heard again, the clips end
 /// in this order, and never all at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +128,8 @@ pub(super) enum ClipFor {
     Words,
     /// A price, a date, a name, a "not".
     Fact,
+    /// The same once more, with the sound around it.
+    Again,
 }
 
 impl ClipFor {
@@ -83,7 +152,7 @@ impl ClipFor {
         let kept = match self {
             ClipFor::Pause => 20,
             ClipFor::Words => 10,
-            ClipFor::Fact => 0,
+            ClipFor::Fact | ClipFor::Again => 0,
         };
         cut_ms < most_ms - most_ms / 100 * kept
     }
@@ -258,6 +327,118 @@ mod tests {
             "100 over at 100 a second"
         );
         assert_eq!(bucket.owe(0, after(61_000)), None);
+    }
+
+    /// A line of the other side from `from_ms` on, with a clip of `clip_ms`.
+    fn line(from_ms: u64, clip_ms: u64) -> Stretch {
+        Stretch { side: Side::Them, from_ms, to_ms: from_ms + clip_ms, clip_ms }
+    }
+
+    #[test]
+    fn a_clip_for_a_fact_does_not_wait_for_the_others_and_a_pause_leaves_a_third_for_the_lines() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let mut cutting = Cutting::new(1_500, 90_000, start);
+        let mut take = |what, sound, at| cutting.take(what, sound, after(at));
+        assert!(take(ClipFor::Pause, line(0, 60_000), 0));
+        assert!(!take(ClipFor::Pause, line(0, 1), 0), "a third is kept");
+        assert!(take(ClipFor::Words, line(0, 30_000), 0));
+        assert!(!take(ClipFor::Words, line(0, 1), 0));
+        for n in 0..10 {
+            for what in [ClipFor::Fact, ClipFor::Again] {
+                assert!(take(what, line(n * 18_000, 18_000), 0), "not used up by the others");
+            }
+        }
+        // Then 90 s are owed, however many there were: a minute later they are made good.
+        assert!(!take(ClipFor::Words, line(0, 1_500), 60_000));
+        assert!(take(ClipFor::Words, line(0, 1_500), 61_000));
+        assert!(!take(ClipFor::Pause, line(0, 1_500), 80_000));
+        assert!(take(ClipFor::Pause, line(0, 1_500), 82_000));
+    }
+
+    /// The app says what is in a line, and an app that makes lines up gets no more than before.
+    #[test]
+    fn the_same_sound_or_very_many_lines_are_no_way_past_the_limit() {
+        let start = Instant::now();
+        let mut cutting = Cutting::new(1_500, 90_000, start);
+        let same = (0..100).filter(|_| cutting.take(ClipFor::Fact, line(1_000, 2_000), start)).count();
+        assert_eq!(same, 45, "90 seconds, as for every line");
+        let mut cutting = Cutting::new(1_500, 90_000, start);
+        let tiny = |n: u64| Stretch { to_ms: n * 10 + 10, ..line(n * 10, 600) };
+        let tiny = (0..100_000_u64).filter(|n| cutting.take(ClipFor::Fact, tiny(*n), start)).count();
+        assert_eq!(tiny, 900, "nine minutes, and then no more than nine seconds a second");
+    }
+
+    /// Not only at the first moment: over an hour, with new sound in every line, whatever the app calls its lines, and also when it rests to begin anew.
+    #[test]
+    fn a_changed_app_stays_below_nine_seconds_a_second_over_an_hour_too() {
+        use ClipFor::{Again, Fact, Pause, Words};
+        for calls_it in [&[Fact][..], &[Fact, Again], &[Pause, Words, Fact, Again], &[Again, Words]] {
+            for (works, rests) in [(1, 0), (60, 60), (1, 119), (300, 30)] {
+                let start = Instant::now();
+                let mut cutting = Cutting::new(1_500, 90_000, start);
+                let (mut cut_ms, mut n) = (0, 0);
+                for second in 0..3_600 {
+                    let now = start + Duration::from_secs(second);
+                    if second % (works + rests) < works {
+                        // Until nothing more is given, in any way.
+                        while calls_it.iter().filter(|what| cutting.take(**what, line(n * 20_000, 20_000), now)).inspect(|_| cut_ms += 20_000).count() > 0 {
+                            n += 1;
+                        }
+                        n += 1;
+                    }
+                    let most_ms = 9_000 * second + 540_000 + 90_000;
+                    assert!(cut_ms <= most_ms, "{calls_it:?}, {works}/{rests}: {cut_ms} ms after {second} s");
+                }
+            }
+        }
+    }
+
+    /// 1.5 seconds a second and 90 at once, as before there was another rule for prices.
+    #[test]
+    fn a_line_without_a_fact_has_the_limit_it_always_had() {
+        let start = Instant::now();
+        let (mut cutting, mut before) = (Cutting::new(1_500, 90_000, start), Bucket::new(1_500, 90_000, start));
+        let (mut given, mut refused) = (0, 0);
+        for n in 0..20_000 {
+            let now = start + Duration::from_millis(n * 1_700);
+            let ms = 600 + n * 7_919 % 5_000;
+            let is_given = cutting.take(ClipFor::Words, line(n * 1_700, ms), now);
+            assert_eq!(is_given, before.take(ms as usize, now), "line {n}");
+            *if is_given { &mut given } else { &mut refused } += 1;
+        }
+        assert!(given > 1_000 && refused > 1_000, "{given} and {refused}: both happen");
+    }
+
+    /// The clock of the next recording begins at nothing, and what was used up stays used up.
+    #[test]
+    fn another_recording_begins_with_new_sound_and_the_same_limit() {
+        let start = Instant::now();
+        let mut cutting = Cutting::new(1_500, 90_000, start);
+        assert!((0..30).all(|n| cutting.take(ClipFor::Fact, line(n * 18_000, 18_000), start)), "nine minutes");
+        assert!(!cutting.take(ClipFor::Fact, line(600_000, 18_000), start));
+        cutting.begins();
+        assert!(!cutting.take(ClipFor::Fact, line(0, 18_000), start), "nothing more at once");
+        assert!(cutting.take(ClipFor::Fact, line(0, 18_000), start + Duration::from_secs(2)));
+    }
+
+    /// Two people speak at the same time for four hours without a breath, every line has a price, and each is heard once more with the sound
+    /// around it.
+    #[test]
+    fn two_people_never_reach_the_limit_of_the_lines_with_a_fact() {
+        for line_ms in [2_000, 5_000, 18_000] {
+            let start = Instant::now();
+            let mut cutting = Cutting::new(1_500, 90_000, start);
+            for n in 0..4 * 3_600_000 / line_ms {
+                let now = start + Duration::from_millis((n + 1) * line_ms);
+                for side in [Side::Me, Side::Them] {
+                    for (what, around) in [(ClipFor::Fact, 600), (ClipFor::Again, 3_600)] {
+                        let sound = Stretch { side, from_ms: n * line_ms, to_ms: (n + 1) * line_ms, clip_ms: line_ms + around };
+                        assert!(cutting.take(what, sound, now), "{line_ms}, line {n}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

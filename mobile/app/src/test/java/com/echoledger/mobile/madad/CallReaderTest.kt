@@ -137,6 +137,21 @@ class CallReaderTest {
         assertEquals(1, open.reader.now().lines.size)
     }
 
+    /** Contract 1.13.0: the ears may still doubt a number that nobody checked. */
+    @Test
+    fun `a number that stood grey turns red and is asked when an ear heard another one after all`() {
+        val open = Open()
+        assertTrue(open.say("call.state", STATE.replace("1.2.0", "1.13.0")))
+        val steps = listOf("line.settled" to FactState.NOT_CHECKED, "fact.checking" to FactState.CHECKING, "fact.ask" to FactState.ASK)
+        for ((i, step) in steps.withIndex()) {
+            val (type, state) = step
+            assertTrue(type, open.say(type, """{"line":${facts("them-1", i + 1, state.name.lowercase())},"fact_id":"them-1/f1","by":"ears"}"""))
+            assertEquals(type, state, open.line("them-1").facts.single().look)
+        }
+        assertEquals("everything was read", 0, open.reader.skipped)
+        assertEquals("nothing was asked for again", emptyList<Int?>(), open.asked)
+    }
+
     @Test
     fun `both sides stand in the order they spoke, a late line in its place`() {
         val open = Open()

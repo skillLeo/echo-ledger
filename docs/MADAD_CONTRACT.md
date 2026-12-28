@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.12.0
+# Madad contract · one line, one record · version 1.13.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.12.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.13.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -252,6 +252,7 @@ fact:  held ─► clear
          ├───► unsure
          └───► not_checked
        clear ─► checking          a second ear was late, or our user taps Listen again
+       not_checked ─► checking    our user taps Listen again, or the relay knows that the number may be another one
 ```
 
 | State | Meaning | Painted |
@@ -295,9 +296,12 @@ fact:  held ─► clear
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
-  "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
+  "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` or a `not_checked` fact or as a new
+  one. After that only our user's Listen again does.
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other
-  fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
+  fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, and never clear by itself. Our user's Listen again opens it. So does the relay,
+  in the same 6.0 s, when it knows that the number may be another one: an ear heard another one while the person still spoke, or "subah" stands
+  directly before it, which sounds as "sawa", a quarter more, does. Then it is a doubt like every other.
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
   one ear is enough for it, otherwise `not_checked`, also when no answer came in time. But once its quiet check has begun, only a yes of that check
@@ -645,6 +649,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |

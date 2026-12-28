@@ -16,7 +16,7 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, AROUND_MS, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Cleared, Known, Of, Open, Wrote};
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -70,6 +70,8 @@ pub(super) enum Heard {
     Gone(String),
     /// The line, and the facts in it that are open.
     Open(Line, Vec<Open>),
+    /// The line, and a number of it that has become clear.
+    Clear(Line, Box<Cleared>),
     /// The names of this call.
     Names(Names),
     /// Hear this line again.
@@ -96,6 +98,7 @@ impl std::fmt::Debug for Heard {
             Heard::Line(_) => "Line",
             Heard::Gone(_) => "Gone",
             Heard::Open(..) => "Open",
+            Heard::Clear(..) => "Clear",
             Heard::Names(names) => return std::fmt::Debug::fmt(names, f),
             Heard::SecondEar(_) => "SecondEar",
             Heard::Translate(_) => "Translate",
@@ -378,6 +381,14 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
                     .collect()
             })
         })?,
+        "fact.clear" => {
+            let heard = sent_line(message)?;
+            let sent = parse::<With<DoubtData>>(message).ok().map(|sent| sent.data);
+            match (heard, sent.and_then(|sent| again::clear_now(sent.line, &sent.fact_id, sent.by))) {
+                (Heard::Line(line), Some(cleared)) => Heard::Clear(line, Box::new(cleared)),
+                (heard, _) => heard,
+            }
+        }
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
@@ -822,8 +833,9 @@ impl Lines {
         self.fit();
     }
 
-    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
-    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    /// The app settled this line. When there is an answer of a second engine that the app may not have had yet, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet. And the numbers that only the second one wrote a
+    /// "subah" before.
     pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
         let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
@@ -842,13 +854,30 @@ impl Lines {
                     .take(),
             )
         };
-        let open = results
-            .iter()
-            .filter_map(data)
-            .flat_map(|data| self.both_heard(&id, &data))
-            .collect();
+        let mut open = self.mornings_of_ear2(&id);
+        open.extend(results.iter().filter_map(data).flat_map(|data| self.both_heard(&id, &data)));
         self.fit();
         open
+    }
+
+    /// A number of this line is clear now ([`again::clear_now`]). An engine may have written a "subah" before it while the app was saying so.
+    pub(super) fn is_clear(&mut self, cleared: Cleared) -> Vec<Open> {
+        let id = cleared.line.id.clone();
+        let Some(kept) = self.find(&id).filter(|kept| kept.work != Work::Gone) else {
+            return Vec::new();
+        };
+        kept.early = Some(Box::new(cleared.after(kept.early.as_deref())));
+        let open = self.mornings_of_ear2(&id);
+        self.fit();
+        open
+    }
+
+    /// First of all: behind a "subah" both numbers are asked, however surely both ears heard the one ([`again::mornings_of_ear2`]).
+    pub(super) fn mornings_of_ear2(&mut self, id: &str) -> Vec<Open> {
+        let Some(Kept { line, known, early: Some(early), .. }) = self.find(id) else {
+            return Vec::new();
+        };
+        again::mornings_of_ear2(early, &Of::new(line, known))
     }
 
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
