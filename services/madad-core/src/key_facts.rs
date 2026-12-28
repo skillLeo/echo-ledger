@@ -267,6 +267,12 @@ impl Ordered {
         o
     }
 
+    /// The entries of another table behind these.
+    fn then(mut self, more: Self) -> Self {
+        more.items.into_iter().for_each(|(key, value)| self.put(key, value));
+        self
+    }
+
     /// A table of phrase -> [unit, number].
     fn pairs(table: &J) -> Self {
         let mut o = Ordered::default();
@@ -906,7 +912,7 @@ impl Book {
             payment: Phrases::new(&Ordered::yes(&list(&m["part_of_payment"]["beside"])), lang),
             percent: Phrases::new(&Ordered::yes(&list(&u["percent"])), lang),
             duration: Phrases::new(&Ordered::flip(&u["duration"]), lang),
-            duration_dual: Phrases::new(&Ordered::pairs(&u["duration_dual"]), lang),
+            duration_dual: Phrases::new(&Ordered::pairs(&u["duration_dual"]).then(Ordered::pairs(&u["duration_one_live"])), lang),
             clock_before: Phrases::new(&Ordered::yes(&clock_before), lang),
             clock_after: Phrases::new(&Ordered::yes(&list(&u["clock_after"])), lang),
             clock_named: Phrases::new(&Ordered::pairs(&u["clock_named"]), lang),
@@ -3153,7 +3159,8 @@ impl<'a> Reader<'a> {
         (i + 1..self.toks.len().min(i + 7)).take_while(free).any(|k| self.b.only.contains(self.word(k)))
     }
 
-    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals. And سنة كاملة, "a full year", is one.
+    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals. And سنة كاملة, "a full year", is one: only here, the
+    /// server's reader leaves it alone (`units.duration_one_live`).
     fn dual_word(&self, i: usize) -> Got {
         if !matches!(self.lang, "ar" | "en") {
             return None;

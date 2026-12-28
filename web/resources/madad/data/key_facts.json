@@ -28140,6 +28140,9 @@
    "never_clear": [
     false
    ],
+   "live_only": [
+    true
+   ],
    "note": "a full year is one year"
   },
   {
@@ -28162,6 +28165,10 @@
     false,
     false
    ],
+   "live_only": [
+    false,
+    true
+   ],
    "note": "six months, and one year"
   },
   {
@@ -28177,6 +28184,9 @@
    ],
    "never_clear": [
     false
+   ],
+   "live_only": [
+    true
    ],
    "note": "a full month"
   },
@@ -28200,6 +28210,10 @@
     false,
     false
    ],
+   "live_only": [
+    false,
+    true
+   ],
    "note": "the price and how long"
   },
   {
@@ -28215,6 +28229,9 @@
    ],
    "never_clear": [
     false
+   ],
+   "live_only": [
+    true
    ],
    "note": "a full year and a half"
   },
@@ -28304,6 +28321,9 @@
    "never_clear": [
     false
    ],
+   "live_only": [
+    true
+   ],
    "note": "one year, with its number behind it"
   },
   {
@@ -28319,6 +28339,9 @@
    ],
    "never_clear": [
     false
+   ],
+   "live_only": [
+    true
    ],
    "note": "the same, as it is written"
   },

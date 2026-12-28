@@ -34,12 +34,35 @@ function sharedRows(string $section): array
 
 it('reads every line of the shared table', function (array $row) {
     $facts = KeyFacts::read($row['text'], $row['lang']);
-    expect(sharedValue(array_map(fn (Fact $f): array => $f->row(), $facts)))->toBe(sharedValue($row['facts']));
+    // A length that only the live checks read is not read here, and everything beside it is.
+    $here = fn (array $list): array => array_values(array_filter($list, fn (int $at): bool => ! ($row['live_only'][$at] ?? false), ARRAY_FILTER_USE_KEY));
+    expect(sharedValue(array_map(fn (Fact $f): array => $f->row(), $facts)))->toBe(sharedValue($here($row['facts'])));
     // What is never clear for two ears is never sure after the call.
     if (isset($row['never_clear'])) {
-        expect(array_map(fn (Fact $f): bool => $f->odd || $f->late, $facts))->toBe($row['never_clear']);
+        expect(array_map(fn (Fact $f): bool => $f->odd || $f->late, $facts))->toBe($here($row['never_clear']));
     }
 })->with(sharedRows('read'));
+
+it('leaves "a whole year" and "one year" to the live checks, and nothing else of the shared table', function () {
+    $units = Book::table('number_words')['units'];
+    $live = array_keys($units['duration_one_live']);
+    // Beside a price they say what the price is for. As a length they took "per year", a "not" and "we paid" away from it.
+    expect(array_intersect($live, array_keys($units['duration_dual'])))->toBe([]);
+    foreach ($live as $words) {
+        expect(array_filter(KeyFacts::read("العقد {$words}", 'ar'), fn (Fact $f): bool => $f->kind === 'duration'))->toBe([], $words);
+    }
+
+    $marked = array_filter(Book::table('key_facts')['read'], fn (array $row): bool => isset($row['live_only']));
+    expect($marked)->not->toBe([]);
+    foreach ($marked as $row) {
+        expect($row['live_only'])->toHaveCount(count($row['facts']), $row['id'])
+            ->and(array_any($live, fn (string $words): bool => str_contains($row['text'], $words)))->toBeTrue($row['id']);
+        foreach (array_keys(array_filter($row['live_only'])) as $at) {
+            [$kind, $value, $unit] = $row['facts'][$at];
+            expect($kind)->toBe('duration', $row['id'])->and($value)->toBeLessThan(2, $row['id'])->and($unit)->toBeIn(['year', 'month', 'week'], $row['id']);
+        }
+    }
+});
 
 it('compares every pair of the shared table', function (array $row) {
     $doubts = KeyFacts::compare($row['first'], $row['second'], $row['lang'], $row['second_lang'] ?? null);

@@ -176,8 +176,7 @@ final class HintNumbers
             return self::$clues;
         }
         $data = Book::data();
-        // سنة كاملة is one year, and none of its two words is a number.
-        $found = [...array_keys($data['units']['clock_named']), ...array_keys($data['units']['clock_hours']), ...array_keys($data['units']['duration_dual']),
+        $found = [...array_keys($data['units']['clock_named']), ...array_keys($data['units']['clock_hours']),
             ...array_keys($data['meaning']['part_of_payment']['parts']), ...$data['when']['first_day']['always'], ...$data['when']['first_day']['before_month']];
         foreach (self::LANGS as $lang) {
             foreach (['value', 'joined_scale', 'before_scale', 'prefix_alone', 'part_after', 'ordinal', 'loan_ordinal', 'times', 'scale_after'] as $name) {

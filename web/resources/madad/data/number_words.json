@@ -4881,7 +4881,9 @@
    "fortnight": [
     "week",
     2
-   ],
+   ]
+  },
+  "duration_one_live": {
    "سنة كاملة": [
     "year",
     1
