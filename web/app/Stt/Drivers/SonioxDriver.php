@@ -541,7 +541,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     {
         $jobs = self::ids($transcript->provider_job_id);
         if (count($jobs) === 1 && str_starts_with($jobs[0], self::MARK_PREFIX)) {
-            $this->deleteMarked(mb_substr($jobs[0], mb_strlen(self::MARK_PREFIX)), $transcript->created_at?->lte(now()->subMinutes(self::MARK_LOOKED_FOR_MINUTES)) !== false);
+            $this->deleteMarked(mb_substr($jobs[0], mb_strlen(self::MARK_PREFIX)), $transcript->created_at->lte(now()->subMinutes(self::MARK_LOOKED_FOR_MINUTES)));
 
             return;
         }
