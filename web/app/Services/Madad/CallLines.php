@@ -44,7 +44,7 @@ final class CallLines
         'ear2' => ['ms*' => 'whole', 'agrees*' => 'yes or no', 'text' => 'text'],
         'heard' => ['text*' => 'text', 'conf' => 'number'],
         'shown*' => ['text*' => 'text', 'from*' => 'word', 'names' => 'yes or no', 'corrected' => 'yes or no', 'stable' => 'whole'],
-        'translation' => ['lang*' => 'word', 'text*' => 'text', 'state*' => 'word', 'stable' => 'whole', 'doubt' => [['at*' => 'place', 'fact_id' => 'word']]],
+        'translation' => ['lang*' => 'word', 'text*' => 'text', 'state*' => 'word', 'stable' => 'whole', 'doubt' => [['at*' => 'place', 'fact_id' => 'word']], 'was' => 'text'],
         'facts*' => [[
             'id*' => 'word', 'kind*' => 'word', 'value' => 'value', 'unit' => 'word', 'per' => 'word', 'range' => ['with*' => 'word', 'end*' => 'word'],
             'soft' => 'yes or no', 'two_meanings' => ['word'], 'also' => [['kind*' => 'word', 'value*' => 'value', 'unit' => 'word']], 'ref' => 'word',
