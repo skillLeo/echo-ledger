@@ -404,6 +404,69 @@ export const TESTS = [
     },
   },
   {
+    number: 16,
+    name: "Four thousand lines that came and went: the page keeps nothing of how they looked",
+    alone: true,
+    not: {
+      chromium: "this is about the finished styles that WebKit keeps; test 10 watches the memory of both",
+      ...(process.platform !== "darwin" && { webkit: "only a Mac says what the page's process needs" }),
+    },
+    async run({ open, make, memoryOf }) {
+      const { page, call } = await open({ call: make("three-hours") });
+      await call.play(6 * 60_000, 400);
+      await caughtUp(page, call);
+      // The box with its real lines and the app's styles, and no script behind it: only lines come and go.
+      const held = await page.evaluate(() => ({
+        styles: [...document.styleSheets].map(({ href }) => href).filter(Boolean),
+        root: Object.entries({ ...document.documentElement.dataset }),
+        box: document.querySelector(".mdw.mdb")?.outerHTML,
+      }));
+      need(held.styles.length && held.box, "the app's styles and the box with the captions");
+      await page.setContent(`<!doctype html><html>${held.styles.map((href) => `<link rel="stylesheet" href="${href}">`).join("")}<body style="display: flex; block-size: 100vh">${held.box}`, { waitUntil: "load" });
+      await page.evaluate((root) => { for (const [name, value] of root) document.documentElement.dataset[name] = value; }, held.root);
+      // The same words each time, so that nothing but the looks of the new lines can stay behind.
+      const pass = (many) => page.evaluate(async (many) => {
+        const lists = [...document.querySelectorAll(".mdw-lines")];
+        window.madeOf ??= lists.map((list) => [...list.children].slice(-12).map((line) => line.outerHTML));
+        for (let gone = 0; gone < many;) {
+          for (const [i, list] of lists.entries()) for (const html of window.madeOf[i]) {
+            list.insertAdjacentHTML("beforeend", html);
+            // A row keeps its height when its words get fewer (stayPut.ts), and no two have the same one.
+            for (const row of list.lastElementChild.querySelectorAll(".mdw-small, .mdw-big")) row.style.minBlockSize = `${20 + (window.rowsSoFar = (window.rowsSoFar ?? 0) + 1) / 1000}px`;
+            list.firstElementChild.remove();
+            gone++;
+          }
+          await new Promise(requestAnimationFrame);
+        }
+        return document.querySelectorAll(".mdw-line .mdw-big").length;
+      }, many);
+      // WebKit clears the looks that only one line ever had a minute after there are a hundred of them. What is there after that stays.
+      // It clears while it works, so the rows that are there go on moving a little, as they do in a call.
+      const settled = async () => {
+        await page.requestGC();
+        await page.evaluate(async (frames) => {
+          const rows = [...document.querySelectorAll(".mdw-small, .mdw-big")];
+          for (let i = 0; i < frames; i++) {
+            for (const row of rows) row.style.transform = i % 2 ? "" : "translateY(1px)";
+            await new Promise(requestAnimationFrame);
+          }
+        }, LINES.moves);
+        await page.waitForTimeout(LINES.sweep);
+        return memoryOf(page);
+      };
+      need((await pass(800)) > 24, "lines of the call");
+      const start = await settled();
+      await pass(LINES.many);
+      const end = await settled();
+      await call.close();
+      const more = end.mb - start.mb;
+      need(Number.isFinite(more), "the memory before and after the lines");
+      const problems = [];
+      if (more > LINES.mb) problems.push(`the page needs ${more.toFixed(1)} MB more after ${LINES.many} lines that are gone, ${LINES.mb} are allowed`);
+      return { problems, number: `${start.mb.toFixed(0)} MB, after ${LINES.many} lines ${end.mb.toFixed(0)} MB`, samples: [start, end] };
+    },
+  },
+  {
     number: 10,
     name: "Three hours: the memory stays flat after 10 minutes, no freeze over 0.05 s",
     alone: true,
@@ -456,6 +519,10 @@ export const TESTS = [
     },
   },
 ];
+
+/** Lines that come and go, and how much memory may stay behind. As long as the lines handed down values of their own it was 33 MB.
+ *  `sweep`: a little longer than WebKit waits before it clears. */
+const LINES = { many: 4000, mb: 10, sweep: 65_000, moves: 400 };
 
 /**
  * What a page may grow in an hour. The words of three hours are kept on purpose, so that one can scroll back to them: 1.5 MB an

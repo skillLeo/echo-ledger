@@ -113,7 +113,7 @@ describe("a line that has no room", () => {
 
   it("gets smaller letters first, in two steps, with all its words", () => {
     const one = next(theirs(long), WHOLE, 10)!;
-    expect([one.fit, one.up, one.el.style.getPropertyValue("--mdw-letters")]).toEqual([{ ...WHOLE, letters: 0.87 }, [0, 0], "0.87"]);
+    expect([one.fit, one.up, one.el.querySelector<HTMLElement>(".mdw-big")!.style.getPropertyValue("--mdw-letters")]).toEqual([{ ...WHOLE, letters: 0.87 }, [0, 0], "0.87"]);
     const two = next(theirs(long), one.fit, 10)!;
     expect([two.fit, two.up, two.reads("big").length]).toEqual([SMALLEST, [0, 0], 4]);
   });

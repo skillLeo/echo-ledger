@@ -179,9 +179,9 @@ function SmallRow({ line }: { line: PaintedLine }) {
   );
 }
 
-function BigRow({ row, local }: { row: Row; local?: boolean }) {
+function BigRow({ row, local, letters }: { row: Row; local?: boolean; letters?: number }) {
   return (
-    <p className="mdw-big" {...langProps(row.lang)}>
+    <p className="mdw-big" {...langProps(row.lang)} style={letters ? ({ "--mdw-letters": letters } as CSSProperties) : undefined}>
       <Words row={row} local={local} />
     </p>
   );
@@ -201,10 +201,10 @@ export const CaptionLine = memo(function CaptionLine({ line, who, under, onOpen,
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
-  const big = <BigRow row={line.big} local={line.localDigits} />;
+  const big = <BigRow row={line.big} local={line.localDigits} letters={line.letters} />;
   const open = ({ target }: MouseEvent) => !(target as Element).closest("button") && window.getSelection()?.isCollapsed !== false && onOpen?.();
   return (
-    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} style={line.letters ? ({ "--mdw-letters": line.letters } as CSSProperties) : undefined} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}

@@ -94,8 +94,9 @@ describe("a caption line", () => {
     const mine: PaintedLine = { side: "me", uiLang: "ar", letters: 0.75, big: { lang: "ar", isEnd: true, segments: [{ text: "بعد المغرب." }] }, small: { lang: "en", isEnd: true, segments: [{ text: "After 5:20 PM." }] } };
     const line = draw(mine);
     expect([...line.querySelectorAll(".mdw-cut")].map((el) => [el.textContent, el.getAttribute("aria-hidden"), el.closest("bdi")])).toEqual([["…", "true", null], ["…", "true", null]]);
-    expect(line.style.getPropertyValue("--mdw-letters")).toBe("0.75");
-    expect([draw(theirs).querySelector(".mdw-cut"), draw(theirs).getAttribute("style")]).toEqual([null, null]);
+    // On the row that is drawn with it, not on the line: a line hands nothing down (captions/handedDown.test.ts).
+    expect([line, line.querySelector<HTMLElement>(".mdw-big")!].map((el) => el.style.getPropertyValue("--mdw-letters"))).toEqual(["", "0.75"]);
+    expect([draw(theirs).querySelector(".mdw-cut"), draw(theirs).getAttribute("style"), draw(theirs).querySelector(".mdw-big")!.getAttribute("style")]).toEqual([null, null, null]);
   });
 
   it("opens with a click where it can, but not with the one that ends the marking of its words", () => {

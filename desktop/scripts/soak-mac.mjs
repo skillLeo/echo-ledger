@@ -13,7 +13,8 @@
 //
 // The recording starts as a person starts one, with the shortcut Control+Option+Command+R (Start or stop recording),
 // and stops with it again. Every minute, one row of soak.csv: the app's physical footprint (what Activity Monitor
-// shows), resident memory, open files, threads and CPU; the same for the WebKit processes that draw its windows; how
+// shows), resident memory, open files, threads and CPU; the same for the WebKit processes that draw its windows, and the
+// footprint of each of them by its kind (a page, the drawing, the network); how
 // far mic.wav and system.wav have grown and how loud their last 10 s are. Then the recording is finished, uploaded,
 // put together and checked as on Windows, and the same bounds decide: footprint growth after the warm-up, open files,
 // files that grow and hold sound, no crash or refused upload, and the right length. What it finds goes to --out, never
@@ -23,8 +24,8 @@
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
 // --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
 // hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
-// --light yes: nothing looks into the app while it records, neither vmmap nor lsof: both can hold it still for a moment. Its memory is then
-// what ps says of it.
+// --light yes: nothing looks into the app while it records, so its open files and threads are not counted. Its footprint is: that look
+// holds nothing still.
 // --question own: the app was never allowed anything, so macOS asks the person at its first recording. --question other: macOS asks about
 // another program at that moment. Nobody answers for a while, and then somebody says yes: startBehind() says what has to happen.
 // --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
@@ -35,6 +36,7 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { footprints, grown, LOOK, ofWebKit, together } from "./madad-real-window/memory-mac.mjs";
 import { allow } from "./madad-real-window/permissions-mac.mjs";
 import { makeTapLook, opened, questions, sayYes as allowIt, whereItStands } from "./madad-real-window/tap-look.mjs";
 import { afterYes, soundAfter, tooLittle } from "./madad-real-window/verdict.mjs";
@@ -118,14 +120,6 @@ function level(path, secs = 10) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. vmmap holds the process still while it
- *  looks: 4 s on a Mac whose processors are all full, and what is said then is missing. So never where the holes are counted. */
-function footprint(pid) {
-  if (options.steady === "yes" || options.light === "yes") return null;
-  const text = tryRun("sudo", ["-n", "vmmap", "--summary", String(pid)]);
-  const m = text.match(/Physical footprint:\s+([\d.]+)([KMG])/);
-  return m ? Number(m[1]) * { K: 1024, M: 1048576, G: 1073741824 }[m[2]] : null;
-}
 /** CPU seconds from ps's TIME ([[dd-]hh:]mm:ss.ss). */
 const cpuSeconds = (time) => time.split(/[-:]/).map(Number).reduceRight((sum, v, i, all) => sum + v * [1, 60, 3600, 86400][all.length - 1 - i], 0);
 /** pid, resident bytes and CPU seconds of each process, by pid. */
@@ -154,11 +148,11 @@ let last = null;
 /** One row: the app, the WebKit processes, the two files. */
 function sample(minute, phase, folder) {
   const now = Date.now();
-  const all = processes();
+  const { all, measured } = together(processes, () => footprints(tryRun(...LOOK)));
   const me = all.get(appPid);
   const webkit = [...all.values()].filter((p) => p.comm.includes("com.apple.WebKit"));
-  const webkitFootprint = webkit.reduce((s, p) => s + (footprint(p.pid) ?? p.rss), 0);
-  const appFootprint = me ? footprint(appPid) : null;
+  const pages = ofWebKit(webkit, measured);
+  const appFootprint = me ? measured.get(appPid) ?? null : null;
   const wall = last ? (now - last.at) / 1000 : 0;
   const appCpu = me?.cpu ?? 0;
   const webkitCpu = webkit.reduce((s, p) => s + p.cpu, 0);
@@ -175,18 +169,18 @@ function sample(minute, phase, folder) {
     app_threads: me && options.light !== "yes" ? threads(appPid) : "",
     app_cpu_pct: wall > 0 ? Math.round(((appCpu - last.appCpu) / wall) * 1000) / 10 : "",
     webview_processes: webkit.length,
-    webview_footprint_mb: mb(webkitFootprint),
-    webview_resident_mb: mb(webkit.reduce((s, p) => s + p.rss, 0)),
+    webview_footprint_mb: pages.footprint ?? "",
+    webview_resident_mb: pages.resident,
     webview_cpu_pct: wall > 0 ? Math.round((Math.max(0, webkitCpu - last.webkitCpu) / wall) * 1000) / 10 : "",
     mic_wav_bytes: mic, system_wav_bytes: system, mic_seconds: seconds(mic), system_seconds: seconds(system),
     mic_db: folder ? level(join(folder, "mic.wav")) : "", system_db: folder ? level(join(folder, "system.wav")) : "",
-    requests: seen.length, server_errors: seen.filter((r) => r.status >= 500).length,
+    requests: seen.length, server_errors: seen.filter((r) => r.status >= 500).length, webview_each: pages.each,
   };
   last = { at: now, readAt, appCpu, webkitCpu };
   if (!rows.length) writeFileSync(csv, `${Object.keys(row).join(",")}\n`);
   appendFileSync(csv, `${Object.values(row).join(",")}\n`);
   rows.push(row);
-  say(`minute ${String(minute).padStart(3)} ${phase}: app ${row.app_footprint_mb} MB footprint, ${row.app_open_files} files, ${row.app_cpu_pct}% CPU; WebKit ${row.webview_footprint_mb} MB in ${row.webview_processes} processes; mic ${row.mic_seconds} s (${row.mic_db} dB), system ${row.system_seconds} s (${row.system_db} dB)`);
+  say(`minute ${String(minute).padStart(3)} ${phase}: app ${row.app_footprint_mb} MB footprint, ${row.app_open_files} files, ${row.app_cpu_pct}% CPU; WebKit ${row.webview_footprint_mb} MB in ${row.webview_processes} processes (${row.webview_each}); mic ${row.mic_seconds} s (${row.mic_db} dB), system ${row.system_seconds} s (${row.system_db} dB)`);
   return row;
 }
 const alive = () => appPid !== null && spawnSync("kill", ["-0", String(appPid)]).status === 0;
@@ -511,15 +505,16 @@ try {
   }
 
   // ---- What the short calls say, from the fifth on ---------------------------------------------------------------------------
+  // In a light run nobody counts the open files and the threads. Memory that nobody measured is red in each run.
+  const isCounted = (column) => options.light !== "yes" || !["app_open_files", "app_threads"].includes(column);
   const short = rows.filter((r) => r.phase === "short call");
   if (short.length >= 2) {
     facts.growthOverCalls = {};
-    const resident = short.some((r) => r.app_footprint_mb === "");
-    for (const [what, column, bound] of [["app", resident ? "app_resident_mb" : "app_footprint_mb", bounds.app], ["WebKit", "webview_footprint_mb", bounds.webview], ["app open files", "app_open_files", bounds.files]]) {
-      const [from, to] = [short[0], short.at(-1)].map((r) => Number(r[column]));
-      const change = Math.round((to - from) * 10) / 10;
+    for (const [what, column, bound] of [["app", "app_footprint_mb", bounds.app], ["WebKit", "webview_footprint_mb", bounds.webview], ["app open files", "app_open_files", bounds.files]].filter(([, column]) => isCounted(column))) {
+      const { from, to, change, wrong } = grown(short, column, bound);
       facts.growthOverCalls[what] = `${from} -> ${to} (change ${change} from call ${short[0].minute} to call ${short.at(-1).minute}; bound ${bound})`;
-      if (change >= bound) fail(`${what} grew ${change} from call ${short[0].minute} to call ${short.at(-1).minute} (bound ${bound}).`);
+      if (wrong === "not measured") fail(`${what}: nobody measured it at call ${short[0].minute} or at call ${short.at(-1).minute}, so nobody knows whether it grew.`);
+      if (wrong === "grew") fail(`${what} grew ${change} from call ${short[0].minute} to call ${short.at(-1).minute} (bound ${bound}).`);
     }
   }
 
@@ -531,17 +526,21 @@ try {
     const end = settled[settled.length - 1];
     facts.growth = {};
     const measures = [
-      { name: "app footprint", column: first.app_footprint_mb === "" ? "app_resident_mb" : "app_footprint_mb", bound: bounds.app, unit: "MB" },
+      { name: "app footprint", column: "app_footprint_mb", bound: bounds.app, unit: "MB" },
       { name: "WebKit footprint", column: "webview_footprint_mb", bound: bounds.webview, unit: "MB" },
+      // With what was given back and nobody else has wanted yet: it is said, and decides nothing (madad-real-window/memory-mac.mjs).
+      { name: "app resident memory", column: "app_resident_mb", bound: null, unit: "MB" },
+      { name: "WebKit resident memory", column: "webview_resident_mb", bound: null, unit: "MB" },
       { name: "app open files", column: "app_open_files", bound: bounds.files, unit: "" },
       { name: "app threads", column: "app_threads", bound: null, unit: "" },
     ];
-    for (const m of measures.filter(({ column }) => first[column] !== "")) {
-      const change = Math.round((Number(end[m.column]) - Number(first[m.column])) * 10) / 10;
-      const trend = slope(settled.map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
+    for (const m of measures.filter(({ column }) => isCounted(column))) {
+      const { change, wrong } = grown(settled, m.column, m.bound);
+      const trend = slope(settled.filter((r) => r[m.column] !== "").map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
       const peak = Math.max(...recorded.map((r) => Number(r[m.column]) || 0));
       facts.growth[m.name] = `${first[m.column]} -> ${end[m.column]} ${m.unit} (change ${change}, trend ${trend}/h, peak ${peak}${m.bound === null ? "" : `; bound ${m.bound}`})`;
-      if (m.bound !== null && change >= m.bound) fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.${m.column.startsWith("webview") ? ` WebKit processes on the whole machine, other programs' too: ${first.webview_processes} -> ${end.webview_processes}.` : ""}`);
+      if (wrong === "not measured") fail(`${m.name}: nobody measured it at minute ${first.minute} or at minute ${end.minute}, so nobody knows whether it grew.`);
+      if (wrong === "grew") fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.${m.column.startsWith("webview") ? ` WebKit processes on the whole machine, other programs' too: ${first.webview_processes} -> ${end.webview_processes}. In MB each: ${first.webview_each} -> ${end.webview_each}.` : ""}`);
     }
     const mean = (column) => {
       const known = recorded.filter((r) => r[column] !== "");
