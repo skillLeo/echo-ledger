@@ -62,7 +62,10 @@ final class TranscriptEditor
             $segment['text'] = $clean;
             // The word timings no longer match the text, and the user's words are not unsure.
             unset($segment['words'], $segment['uncertain'], $segment['check']);
-            $segments[$index] = $segment;
+            // What the engine wrote stays beside a mended price (RiyalWords) while the price stands in the line.
+            $mended = array_values(array_filter(RiyalWords::mendedIn($segment), fn (array $m): bool => str_contains($clean, $m['shown'])));
+            unset($segment['mended']);
+            $segments[$index] = $mended === [] ? $segment : [...$segment, 'mended' => $mended];
         }
 
         return $segments;
@@ -303,7 +306,8 @@ final class TranscriptEditor
      * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
      * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3. No bare number, date or
      * time: an engine leans towards its vocabulary and would hear 5,000 where 4,000 was said. While no engine is given a
-     * word with a number (KeytermPolicy::toSend), none is offered: "it gets it right next time" would not be true.
+     * word with a number (KeytermPolicy::toSend), none is offered: "it gets it right next time" would not be true. Nor for a
+     * currency, which no engine is ever given.
      *
      * @param  bool  $neverNumbers  Madad ("Remember for Khalid:"): no word with a number, whatever the server's switch says
      * @return list<string>
@@ -317,7 +321,8 @@ final class TranscriptEditor
             if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true) || NumberWords::only($word)) {
                 continue;
             }
-            if (preg_match('/^\p{Lu}|\d/u', $word) === 1 && ($neverNumbers ? ! KeytermPolicy::carriesNumber($word) : KeytermPolicy::toSend([$word]) === KeytermPolicy::sanitize([$word]))) {
+            if (preg_match('/^\p{Lu}|\d/u', $word) === 1 && ! KeytermPolicy::isCurrency($word)
+                && ($neverNumbers ? ! KeytermPolicy::carriesNumber($word) : KeytermPolicy::toSend([$word]) === KeytermPolicy::sanitize([$word]))) {
                 $terms[] = $word;
             }
         }

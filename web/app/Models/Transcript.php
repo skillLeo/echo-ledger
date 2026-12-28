@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Services\RiyalWords;
 use App\Support\UrduText;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,14 +64,29 @@ class Transcript extends Model
         'edited_at', 'attempt_started_at',
     ];
 
-    /** Keeps the folded copy that search reads in step with the text (App\Support\UrduText). */
+    /**
+     * A finished English text gets its riyals back at the moment it is finished, however it came in (App\Services\RiyalWords).
+     * Keeps the folded copy that search reads in step with the text (App\Support\UrduText).
+     */
     protected static function booted(): void
     {
         static::saving(function (Transcript $transcript): void {
+            if ($transcript->isDirty('status') && $transcript->status === TranscriptStatus::Completed) {
+                // The words the engine wrote are always saved: a mistake in here costs only the mended word.
+                rescue(fn () => RiyalWords::mend($transcript));
+            }
             if ($transcript->isDirty('text') || ($transcript->search_text === null && $transcript->text !== null)) {
-                $transcript->search_text = $transcript->text === null ? null : UrduText::fold((string) $transcript->text);
+                $transcript->search_text = $transcript->text === null ? null : UrduText::fold($transcript->searchable());
             }
         });
+    }
+
+    /** What a search reads of the transcript itself: its text, then what the engine wrote where a price was mended (RiyalWords). */
+    public function searchable(): string
+    {
+        $heard = array_map(fn (array $line): array => array_column(RiyalWords::mendedIn($line), 'heard'), $this->segments ?? []);
+
+        return implode("\n", [(string) $this->text, ...array_merge(...$heard)]);
     }
 
     /** @return BelongsTo<CaptureSession, $this> */

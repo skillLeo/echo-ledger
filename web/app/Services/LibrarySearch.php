@@ -166,13 +166,14 @@ final class LibrarySearch
             foreach ($transcript->segments ?? [] as $index => $segment) {
                 $text = (string) ($segment['text'] ?? '');
                 $key = ($segment['start_ms'] ?? 0).'|'.mb_strtolower($text);
-                if ($text === '' || isset($seen[$key]) || ! self::containsAll($text, $terms)) {
+                $mended = RiyalWords::mendedIn((array) $segment);
+                if ($text === '' || isset($seen[$key]) || ! self::containsAll(implode("\n", [$text, ...array_column($mended, 'heard')]), $terms)) {
                     continue;
                 }
                 $seen[$key] = true; // the live captions repeat what the final transcript already found
                 $count++;
                 if (count($hits) < self::MAX_HITS) {
-                    [$snippet, $ranges] = self::snippet($text, $terms);
+                    [$snippet, $ranges] = self::snippet($text, self::asShown($text, $terms, $mended));
                     $hits[] = [
                         'transcript_id' => $transcript->id,
                         'kind' => $transcript->kind->value,
@@ -290,6 +291,33 @@ final class LibrarySearch
         usort($ranges, fn (array $a, array $b): int => $a[0] <=> $b[0]);
 
         return [$snippet, $ranges];
+    }
+
+    /**
+     * [$terms] as they stand in a line whose prices were mended (RiyalWords): "reals" is marked where "riyals" stands now.
+     *
+     * @param  list<string>  $terms
+     * @param  list<array{heard: string, shown: string}>  $mended
+     * @return list<string>
+     */
+    private static function asShown(string $text, array $terms, array $mended): array
+    {
+        if ($mended === []) {
+            return $terms;
+        }
+        $out = [];
+        foreach ($terms as $term) {
+            $found = self::containsAll($text, [$term]) ? [$term] : [];
+            foreach ($found === [] ? $mended : [] as $m) {
+                if (self::containsAll($m['heard'], [$term])) {
+                    $words = array_combine(preg_split('/\s+/u', mb_strtolower($m['heard'])) ?: [], preg_split('/\s+/u', $m['shown']) ?: []);
+                    $found[] = $words[mb_strtolower($term)] ?? $m['shown'];
+                }
+            }
+            $out = [...$out, ...$found];
+        }
+
+        return array_values(array_unique($out));
     }
 
     /** @param list<string> $terms */

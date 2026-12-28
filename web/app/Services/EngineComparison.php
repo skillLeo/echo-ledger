@@ -290,6 +290,13 @@ final class EngineComparison
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
         }, attempts: 3); // Retranscriber::choose takes the same rows one after the other.
+        // A comparison run keeps its engine's words; now that it is the transcript, its prices are mended like any other's.
+        DB::transaction(function () use ($run): void {
+            $final = Transcript::query()->whereKey($run->id)->lockForUpdate()->first();
+            if ($final !== null && $final->edited_at === null && RiyalWords::mend($final)) {
+                $final->save();
+            }
+        });
         $final = Transcript::query()->find($run->id);
         if ($final !== null && ! $final->revisions()->exists()) { // a run from before has the rules in its words already
             $this->store->applyVocabulary($final);
