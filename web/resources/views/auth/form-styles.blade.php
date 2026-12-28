@@ -19,6 +19,7 @@
     .account button.button { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
     .account button.danger { background: #CE2C31; }
     .account .error { color: #CE2C31; margin: 0; }
+    @media (prefers-color-scheme: dark) { .account .error { color: #FF9592; } }
     .account .hint { color: var(--muted); font-size: 14px; line-height: 20px; margin: 0; }
     /* An address stays in one piece: it goes to the next line whole and breaks only when it is longer than one. */
     .account .whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }

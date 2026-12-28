@@ -173,6 +173,18 @@ it('goes back to the sign-in when no new Google address waits, or it waited more
     expect(User::query()->count())->toBe(0);
 });
 
+it('forgets the new Google address once its person goes back to the sign-in, so nobody after them makes its account', function (string $page) {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    fakeGoogle(email: 'newcomer@example.test');
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    $this->get(route('auth.google.adult'))->assertOk()->assertSee('href="'.url('/app/login').'"', false);
+
+    $this->get($page)->assertOk();
+
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect(Filament::getPanel('app')->getLoginUrl());
+    expect(User::query()->count())->toBe(0);
+})->with(['Cancel' => ['/app/login'], 'the sign-up page' => ['/app/register']]);
+
 it('checks every gate again after the tick: sign-up that closed meanwhile, and an address that got an account', function () {
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
     fakeGoogle(email: 'newcomer@example.test');

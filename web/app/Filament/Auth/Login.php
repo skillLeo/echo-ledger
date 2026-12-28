@@ -106,6 +106,8 @@ class Login extends BaseLogin
     public function mount(): void
     {
         parent::mount();
+        // Back here from "I am 18 or older" after Google (Cancel): that new address waits no longer (GoogleController).
+        session()->forget('google.new');
         if (session()->pull('account.suspended') === true) {
             Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
         }

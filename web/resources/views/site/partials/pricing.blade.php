@@ -95,7 +95,7 @@
                 @if ($studentOn)
                     <p class="pr-offer" data-offer="student">
                         <strong>{{ __('Students') }}</strong>
-                        <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
+                        <span>{{ __(':percent% off Pro with a university email, if you are 18 or older.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
                         <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › :page.', ['page' => $planPage]) }}</span>
                     </p>
                 @endif
