@@ -16,8 +16,10 @@
 use madad_core::value::num_str;
 use madad_translate::about;
 
+use super::ears;
 use super::say;
 use super::text::{Text, has_lists};
+use super::value::to_core;
 use super::words::lists;
 use crate::record::{Fact, Reading, State};
 
@@ -75,6 +77,12 @@ fn is_near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6 * a.abs().max(1.0)
 }
 
+/// "Riyals" and "Saudi riyals" are one money, Saudi riyals and Qatari riyals are two.
+fn is_one_money(a: &str, b: &str) -> bool {
+    let one = |unit: &str| to_core("amount", &1.into(), Some(unit));
+    a == b || one(a).zip(one(b)).is_some_and(|(a, b)| ears::same(&a, &b))
+}
+
 /// Whether two numbers may be for one thing at all, by their kind, their money and their "a month".
 fn can_be_compared(new: &Fact, value: f64, old: &Fact, before: f64) -> bool {
     let counts = |fact: &Fact| matches!(fact.kind.as_str(), "percent" | "duration");
@@ -85,7 +93,7 @@ fn can_be_compared(new: &Fact, value: f64, old: &Fact, before: f64) -> bool {
         return false;
     }
     match (&new.unit, &old.unit) {
-        (Some(a), Some(b)) => a == b,
+        (Some(a), Some(b)) => a == b || (new.kind == "amount" && old.kind == "amount" && is_one_money(a, b)),
         (None, None) => true,
         // One is bare: when it is small it counts something, "two jackets", and is no price.
         (unit, _) => (if unit.is_none() { value } else { before }) >= LARGE || digits(value) == digits(before),
@@ -334,6 +342,22 @@ mod tests {
             ("en", &["The car is 200 riyals a day.", "I need it for 10 days.", "So the car is 2,000 riyals."], &[]),
             ("ar", &["الموقع بخمسة آلاف ريال.", "والاستضافة بخمسمية ريال.", "بحول لك خمسة آلاف ريال بكرة."], &[]),
             ("ur", &["ویب سائٹ پانچ ہزار ریال کی ہے۔", "ہوسٹنگ پانچ سو ریال کی ہے۔", "میں کل پانچ ہزار ریال بھیج دوں گا۔"], &[]),
+        ]);
+    }
+
+    /// The country's name is said once and then left out, and two countries with a riyal have two moneys.
+    #[test]
+    fn one_money_with_and_without_its_country_is_one() {
+        check(&[
+            ("en", &["The website is 5,000 Saudi riyals.", "So the website is 500 riyals."], &["5,000 Saudi riyals"]),
+            ("en", &["The website is 500 riyals.", "So the website is 5,000 Saudi riyals."], &["500 riyals"]),
+            ("en", &["The website is 5,000 US dollars.", "So the website is 500 dollars."], &["5,000 US dollars"]),
+            ("ar", &["الموقع بـ 5,000 ريال سعودي.", "يعني الموقع بـ 500 ريال."], &["5,000 ريال سعودي"]),
+            ("ar", &["الموقع بـ 5,000 درهم إماراتي.", "يعني الموقع بـ 500 درهم."], &["5,000 درهم إماراتي"]),
+            ("ur", &["ویب سائٹ 5,000 پاکستانی روپے کی ہے۔", "تو ویب سائٹ 500 روپے کی ہے۔"], &["5,000 پاکستانی روپے"]),
+            ("en", &["The website is 5,000 Saudi riyals.", "So the website is 500 QAR."], &[]),
+            ("ar", &["الموقع بـ 5,000 ريال سعودي.", "يعني الموقع بـ 500 ريال قطري."], &[]),
+            ("en", &["The website is 5,000 Saudi riyals.", "The website is 500 US dollars."], &[]),
         ]);
     }
 

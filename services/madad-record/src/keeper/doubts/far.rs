@@ -97,16 +97,21 @@ impl Keeper {
     /// tapped or the one who said it said again. `line`: with this news in it. The line keeps its words and the order of its readings until the
     /// question stands there. Also every reading that is not the number that was found: a later line does not choose those.
     pub(super) fn far_later(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<(Change, Vec<Reading>)> {
+        // It was clear already with this number, and looked at then.
+        if self.lines[i].fact(&change.fact.id).is_some_and(|old| old.state == State::Clear && old.value == change.fact.value) {
+            return None;
+        }
+        self.far_now(i, line, asked, change)
+    }
+
+    /// The question of a number that is clear in this line, when it is far away from the last one as the lines are now.
+    fn far_now(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<(Change, Vec<Reading>)> {
         let id = &change.fact.id;
         let is_done = matches!(change.by, By::Tap | By::Answer) || self.lines[i].picked.contains(id);
         if change.fact.state != State::Clear || is_done || !is_a_number(&change.fact) || !self.can_be_far(i, line) {
             return None;
         }
         let before = self.lines[i].fact(id);
-        // It was clear already with this number, and looked at then.
-        if before.is_some_and(|old| old.state == State::Clear && old.value == change.fact.value) {
-            return None;
-        }
         let mut plain = Entry::plain_line(line, asked);
         let k = plain.facts.iter().position(|fact| fact.id == *id)?;
         let stands = standing(&plain, &plain.facts[k]).unwrap_or(0);
@@ -123,6 +128,75 @@ impl Keeper {
         let ears = readings.iter().find(|one| one.value == shown.value).map(|one| one.ears).or(shown.ears);
         let fact = Fact { state: State::Checking, tries: Some(change.fact.tries.unwrap_or(1).max(1)), ears, readings, ..shown };
         Some((Change { fact, words: None, by: By::Ears, ..change.clone() }, others))
+    }
+
+    /// The far numbers that waited for this one, the other end of its range or its "a month", and would be clear with it. Whoever chose this one
+    /// said nothing about them. Only in a line that was cut a tap counts for both (section 5).
+    pub(super) fn far_beside(&self, i: usize, shape: &Shape, line: &Line, asked: &[Asked], change: &Change) -> Vec<(Change, Vec<Reading>)> {
+        if self.lines[i].was_cut {
+            return Vec::new();
+        }
+        let was_clear = |id: &str| shape.line.facts.iter().any(|old| old.id == id && old.state == State::Clear);
+        let released = line.facts.iter().filter(|fact| fact.id != change.fact.id && fact.state == State::Clear && !was_clear(&fact.id));
+        released.filter_map(|fact| self.far_now(i, line, asked, &Change::new(fact.clone(), State::Clear, By::Ears))).collect()
+    }
+
+    /// Asks about them first, and then this one waits for them. After its time only our user opens a doubt in a line (section 5), so an answer that
+    /// comes then closes nothing: the question stays, and his tap asks for the other one.
+    pub(super) fn ask_beside(&mut self, i: usize, later: Vec<(Change, Vec<Reading>)>, change: &Change, text: Option<(String, Translator)>) {
+        let id = &change.fact.id;
+        let wanted = self.lines[i].wanted.iter().find(|(fact, _)| fact == id).map(|(_, command)| command.clone());
+        let command = change.command_id.clone().or(wanted);
+        let by = if change.by == By::Tap || command.is_some() { By::User } else { By::Ears };
+        let is_grey = later.iter().any(|(far, _)| self.lines[i].fact(&far.fact.id).is_some_and(|fact| fact.state == State::NotChecked));
+        if is_grey && change.by == By::Answer && self.is_over(i) {
+            self.lines[i].picked.retain(|one| one != id);
+            return;
+        }
+        for (far, others) in later {
+            self.lines[i].waiting.retain(|one| one.id != far.fact.id);
+            self.ask_later(i, far, others, by, command.clone());
+        }
+        let shape = self.lines[i].shape();
+        self.put_into(i, &shape, change, text);
+    }
+
+    /// No ear may open a doubt in this line any more (section 5).
+    fn is_over(&self, i: usize) -> bool {
+        self.now.steady_ms > self.ended(i) + limit::HELD
+    }
+
+    /// Asks about a far number that stands in its line already. `by`: our user when he tapped or listened again beside it, with his command. For the
+    /// ears it is too late when the time of the line is over: what is grey stays grey then.
+    fn ask_later(&mut self, i: usize, far: Change, others: Vec<Reading>, by: By, command: Option<String>) {
+        let id = far.fact.id;
+        let Some(fact) = self.lines[i].fact(&id).cloned() else { return };
+        let is_open = matches!(fact.state, State::Held | State::Checking);
+        let is_his = by == By::User && !is_open && self.is_over(i);
+        if !is_open && ((!is_his && self.is_over(i)) || room_for_doubts(&self.lines[i].line) == 0) {
+            return;
+        }
+        let (by, command_id) = if is_his { (By::User, command) } else { (By::Ears, None) };
+        self.lines[i].older.extend(others.into_iter().map(|one| (id.clone(), one)));
+        let fact = Fact { tries: far.fact.tries, readings: far.fact.readings, ..fact };
+        self.put(i, &Change { command_id, ..Change::new(fact, State::Checking, by) }, None);
+        self.end_as_question(i, &id);
+    }
+
+    /// The numbers of line `i` are sure now, and maybe others than before. So the ones that were said after it are looked at again: "500" was near
+    /// to the 500 that one ear heard first, and is far away from the 5,000 that it was.
+    pub(super) fn look_again_after(&mut self, i: usize) {
+        for j in i + 1..self.lines.len() {
+            if self.lines[j].phase != Phase::Settled || self.is_over(j) {
+                continue;
+            }
+            let (line, asked) = (self.lines[j].line.clone(), self.lines[j].asked.clone());
+            for fact in line.facts.iter().filter(|fact| fact.state == State::Clear) {
+                if let Some((far, others)) = self.far_now(j, &line, &asked, &Change::new(fact.clone(), State::Clear, By::Ears)) {
+                    self.ask_later(j, far, others, By::Ears, None);
+                }
+            }
+        }
     }
 }
 
@@ -618,6 +692,79 @@ mod tests {
                 call.put(6_000 + late_by, "settled", late);
                 call.until(40_000);
                 assert!(numbers(&call, &two).iter().all(|number| number.1 != "clear"), "{text} {late_by} ms late: {:?}", numbers(&call, &two));
+            }
+        }
+    }
+
+    /// The older number was heard wrong at first, and so it was near to the one behind it. When it is put right, that one is looked at again.
+    #[test]
+    fn a_number_is_looked_at_again_when_the_older_one_is_put_right() {
+        for (lang, large, small) in [TALKS[0], ("ar", "الموقع بـ 5,000 ريال.", "يعني الموقع بـ 500 ريال."), ("ur", "ویب سائٹ 5,000 ریال کی ہے۔", "تو ویب سائٹ 500 ریال کی ہے۔")] {
+            for side in ["them", "me"] {
+                for by_tap in [false, true] {
+                    let mut call = Call::new();
+                    let one = end(&mut call, 2_000, "them", lang, small);
+                    let late = settled(&call, &one, large);
+                    let two = both(&mut call, 5_000, side, lang, small);
+                    assert_eq!(state_of(&call, &two), "clear", "{lang}");
+                    call.put(6_000, "settled", late);
+                    if by_tap {
+                        call.until(9_500);
+                        let fact = line(&call, &one)["facts"].as_array().unwrap().iter().find(|fact| fact["readings"].as_array().is_some_and(|readings| readings.len() > 1)).expect("a doubt").clone();
+                        let reading = fact["readings"].as_array().unwrap().iter().position(|one| one["value"].as_f64() == Some(5_000.0)).expect("an ear heard it");
+                        call.put(9_600, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": one, "fact_id": fact["id"], "reading": reading}}));
+                    } else {
+                        listened(&mut call, 7_500, &one, 5_000.0);
+                    }
+                    call.until(60_000);
+                    assert_eq!(numbers(&call, &one).pop().map(|(value, state, _)| (value, state)), Some((5_000.0, "clear".into())), "{lang}");
+                    assert_eq!(numbers(&call, &two), [(500.0, "ask".into(), vec![500.0, 5_000.0])], "{lang} by {side}, tapped {by_tap}");
+                }
+            }
+        }
+    }
+
+    /// He taps the end of a range that has a doubt, or the one who said it says that end again. Nobody has said anything about the other end.
+    #[test]
+    fn the_other_end_of_a_range_is_not_sure_by_a_tap_on_this_one() {
+        for (lang, [website, range, wrong, yes]) in [
+            ("en", ["The website is 1,000 riyals.", "The website is 50 riyals to 100 riyals.", "The website is 500 riyals to 100 riyals.", "Yes, 50 riyals."]),
+            ("ar", ["الموقع بـ 1,000 ريال.", "الموقع من 50 إلى 100 ريال.", "الموقع من 500 إلى 100 ريال.", "نعم، 50 ريال."]),
+            ("ur", ["ویب سائٹ 1,000 ریال کی ہے۔", "ویب سائٹ 50 سے 100 ریال کی ہے۔", "ویب سائٹ 500 سے 100 ریال کی ہے۔", "جی، 50 ریال۔"]),
+        ] {
+            // The tap comes in time for a question, because nobody can hear the line again, and long after it.
+            for tapped in [Some(9_000), Some(30_000), None] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", lang, website);
+                let two = end(&mut call, 6_000, "them", lang, range);
+                let two_ways = settled(&call, &two, wrong);
+                call.put(6_800, "settled", two_ways);
+                if tapped == Some(9_000) {
+                    call.put(7_500, "not_heard_again", json!({"line_id": two, "why": "no_ear"}));
+                }
+                let tap = |call: &mut Call, at: u64, k: usize| {
+                    call.until(at - 100);
+                    let fact = line(call, &two)["facts"][k]["id"].clone();
+                    call.put(at, "command", json!({"command": "fact.pick", "command_id": format!("k-{k}"), "call": "c_1", "data": {"line_id": two, "fact_id": fact, "reading": 0}}));
+                };
+                if let Some(at) = tapped {
+                    tap(&mut call, at, 0);
+                } else {
+                    call.until(15_000);
+                    both(&mut call, 17_000, "them", lang, yes);
+                }
+                call.until(90_000);
+                let states = |call: &Call| numbers(call, &two).into_iter().map(|(value, state, _)| (value, state)).collect::<Vec<_>>();
+                let both_are = |state: &str| vec![(50.0, state.to_string()), (100.0, state.to_string())];
+                if tapped.is_none() {
+                    // After its time nobody but our user opens a doubt in a line. So the answer closes nothing, and his tap asks.
+                    assert_eq!(states(&call), [(50.0, "ask".into()), (100.0, "not_checked".into())], "{lang}");
+                    tap(&mut call, 91_000, 0);
+                }
+                assert_eq!(states(&call), both_are("ask"), "{lang} {tapped:?}");
+                assert_eq!(numbers(&call, &two)[1].2, [100.0, 1_000.0], "{lang} {tapped:?}");
+                tap(&mut call, 95_000, 1);
+                assert_eq!(states(&call), both_are("clear"), "{lang} {tapped:?}");
             }
         }
     }

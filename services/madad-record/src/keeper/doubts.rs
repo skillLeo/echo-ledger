@@ -247,6 +247,7 @@ impl Keeper {
             }
         }
         self.ask_far(i, far);
+        self.look_again_after(i);
         self.ask_after_settled(i, changed);
         self.answered(i);
     }
@@ -920,10 +921,11 @@ impl Keeper {
             self.put_into(i, shape, &far, text);
             return self.end_as_question(i, &id);
         }
-        // What waited for this one is clear with it, and may be far away too.
-        let is_new = |fact: &&Fact| fact.id != id && fact.state == State::Clear && shape.line.facts.iter().any(|old| old.id == fact.id && old.state == State::Held);
-        let released: Vec<Change> = line.facts.iter().filter(is_new).map(|fact| Change::new(fact.clone(), State::Clear, change.by)).collect();
-        let later: Vec<_> = released.iter().filter_map(|one| self.far_later(i, &line, &asked, one)).collect();
+        // What waited for this one would be clear with it, and may be far away too. Then that is asked first, and this one waits for it.
+        let later = self.far_beside(i, shape, &line, &asked, change);
+        if !later.is_empty() {
+            return self.ask_beside(i, later, change, text);
+        }
         let Some(k) = line.facts.iter().position(|fact| fact.id == id) else { return };
         if change.fact.state == State::Ask {
             line.facts[k].question = Some(self.question(&line, &change.fact, &lang));
@@ -955,16 +957,12 @@ impl Keeper {
             entry.wanted.push((id.clone(), command));
         }
         self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
-        for (far, others) in later {
-            let id = far.fact.id;
-            let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Clear).cloned() else { continue };
-            self.lines[i].older.extend(others.into_iter().map(|one| (id.clone(), one)));
-            self.put(i, &Change::new(Fact { tries: far.fact.tries, readings: far.fact.readings, ..fact }, State::Checking, By::Ears), None);
-            self.end_as_question(i, &id);
-        }
         match change.fact.state {
             State::Ask => self.question_card(i, &id),
-            State::Clear => self.answered(i),
+            State::Clear => {
+                self.look_again_after(i);
+                self.answered(i);
+            }
             _ => {}
         }
     }
