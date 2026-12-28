@@ -264,11 +264,13 @@ async fn a_judge_does_not_choose_between_the_month_of_one_ear_and_that_of_a_stan
 #[tokio::test(start_paused = true)]
 async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
     let (mut wrong, mut with_both) = (Vec::new(), 0);
-    for (lang, judge, [own, bare, other], days) in [
-        ("en", "21", ["The offer stands until 21 August.", "The offer stands until 22.", "The offer stands until 22 August."], [21, 22]),
-        ("en", "14th", ["We leave on the 14th of August.", "We leave on the 15th.", "We leave on the 15th of August."], [14, 15]),
-        ("ar", "21", ["العرض لين 21 أغسطس ثابت.", "العرض لين 22 ثابت.", "العرض لين 22 أغسطس ثابت."], [21, 22]),
-        ("ur", "21", ["21 اگست تک دے دیں۔", "22 تک دے دیں۔", "22 اگست تک دے دیں۔"], [21, 22]),
+    // The question names both days in words, the one that was heard first in front.
+    let (en, ar, ur) = (["Twenty-one or twenty-two?", "Twenty-two or twenty-one?"], ["واحد وعشرون أو اثنان وعشرون؟", "اثنان وعشرون أو واحد وعشرون؟"], ["اکیس یا بائیس؟", "بائیس یا اکیس؟"]);
+    for (lang, judge, [own, bare, other], days, both) in [
+        ("en", "21", ["The offer stands until 21 August.", "The offer stands until 22.", "The offer stands until 22 August."], [21, 22], en),
+        ("en", "14th", ["We leave on the 14th of August.", "We leave on the 15th.", "We leave on the 15th of August."], [14, 15], ["Fourteen or fifteen?", "Fifteen or fourteen?"]),
+        ("ar", "21", ["العرض لين 21 أغسطس ثابت.", "العرض لين 22 ثابت.", "العرض لين 22 أغسطس ثابت."], [21, 22], ar),
+        ("ur", "21", ["21 اگست تک دے دیں۔", "22 تک دے دیں۔", "22 اگست تک دے دیں۔"], [21, 22], ur),
     ] {
         for (one, two) in [(own, bare), (bare, own)] {
             for ear2_ms in EAR2_MS {
@@ -279,7 +281,7 @@ async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
                         end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(is_it))
                     };
                     let [first, second] = days;
-                    let names_both = end.questions.iter().any(|text| [first, second].iter().all(|day| text.contains(&day.to_string())));
+                    let names_both = end.questions.iter().any(|text| both.contains(&text.as_str()));
                     with_both += usize::from(is_asked(second));
                     if !end.clear_months().is_empty() || !is_asked(first) || (is_asked(second) && !names_both) {
                         wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {who} {other}: {} {:?}", end.told(), end.questions));

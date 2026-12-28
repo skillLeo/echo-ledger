@@ -264,24 +264,68 @@ fn the_question_says_the_month_of_each_day() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Three readings, and two of them are whole dates: the question names these two, also when more ears have the day alone.
+/// What one reading says: its words, day, month, year, and how many ears heard it.
+type Heard = (&'static str, u32, Option<u32>, Option<u32>, u32);
+
+/// The question about these three readings, word for word.
+fn asks_so(rows: &[(&str, [Heard; 3], &str)]) {
+    let reading = |(text, day, month, year, ears): Heard| {
+        let mut value = json!({ "day": day });
+        for (part, number) in [("month", month), ("year", year)] {
+            if let Some(number) = number {
+                value[part] = json!(number);
+            }
+        }
+        Reading { kind: None, value: Some(value), unit: None, text: text.to_owned(), ears }
+    };
+    let mut wrong = Vec::new();
+    for (lang, heard, wanted) in rows {
+        let asked = question("date", &heard.map(reading), lang, "en").map(|asked| asked.text);
+        if asked.as_deref() != Some(*wanted) {
+            wrong.push(format!("{:?}: wanted {wanted}, got {asked:?}", heard.map(|one| one.0)));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Three readings, and two of them are whole dates: the question names these two, also when more ears have the day alone. Two days of one month are
+/// said in words, so that nobody can mix them up again. When the months differ, both stand there.
 #[test]
 fn the_question_names_the_whole_dates_that_somebody_wrote() {
-    let reading = |(text, day, month, ears): (&str, u32, Option<u32>, u32)| Reading {
-        kind: None,
-        value: Some(month.map_or_else(|| json!({ "day": day }), |month| json!({ "day": day, "month": month }))),
-        unit: None,
-        text: text.to_owned(),
-        ears,
-    };
-    for (lang, readings, wanted) in [
-        ("en", [("15 January", 15, Some(1), 1), ("the 15th", 15, None, 2), ("16 January", 16, Some(1), 1)], ["15", "16"]),
-        ("en", [("the 22nd", 22, None, 2), ("21 August", 21, Some(8), 1), ("22 August", 22, Some(8), 1)], ["21", "22"]),
-        ("ar", [("21 أغسطس", 21, Some(8), 1), ("يوم 21", 21, None, 2), ("22 أغسطس", 22, Some(8), 1)], ["21", "22"]),
-        ("ur", [("21 اگست", 21, Some(8), 1), ("21 تاریخ", 21, None, 2), ("22 اگست", 22, Some(8), 1)], ["21", "22"]),
-    ] {
-        let readings = readings.map(reading);
-        let asked = question("date", &readings, lang, "en").unwrap().text;
-        assert!(wanted.iter().all(|day| asked.contains(day)), "{lang}: {asked}");
-    }
+    asks_so(&[
+        ("en", [("15 January", 15, Some(1), None, 1), ("the 15th", 15, None, None, 2), ("16 January", 16, Some(1), None, 1)], "Fifteen or sixteen?"),
+        ("en", [("the 22nd", 22, None, None, 2), ("21 August", 21, Some(8), None, 1), ("22 August", 22, Some(8), None, 1)], "Twenty-one or twenty-two?"),
+        ("ar", [("21 أغسطس", 21, Some(8), None, 1), ("يوم 21", 21, None, None, 2), ("22 أغسطس", 22, Some(8), None, 1)], "واحد وعشرون أو اثنان وعشرون؟"),
+        ("ur", [("21 اگست", 21, Some(8), None, 1), ("21 تاریخ", 21, None, None, 2), ("22 اگست", 22, Some(8), None, 1)], "اکیس یا بائیس؟"),
+        ("en", [("21 August", 21, Some(8), None, 1), ("the 21st", 21, None, None, 2), ("21 September", 21, Some(9), None, 1)], "August or September?"),
+        ("ar", [("21 أغسطس", 21, Some(8), None, 1), ("يوم 21", 21, None, None, 2), ("21 سبتمبر", 21, Some(9), None, 1)], "أغسطس أو سبتمبر؟"),
+        ("ur", [("21 اگست", 21, Some(8), None, 1), ("21 تاریخ", 21, None, None, 2), ("21 ستمبر", 21, Some(9), None, 1)], "اگست یا ستمبر؟"),
+        ("en", [("21 August", 21, Some(8), None, 1), ("the 21st", 21, None, None, 2), ("22 September", 22, Some(9), None, 1)], "21 August or 22 September?"),
+        ("ar", [("21 أغسطس", 21, Some(8), None, 1), ("يوم 21", 21, None, None, 2), ("22 سبتمبر", 22, Some(9), None, 1)], "21 أغسطس أو 22 سبتمبر؟"),
+        ("ur", [("21 اگست", 21, Some(8), None, 1), ("21 تاریخ", 21, None, None, 2), ("22 ستمبر", 22, Some(9), None, 1)], "21 اگست یا 22 ستمبر؟"),
+    ]);
+}
+
+/// Two years: both stand in the question, also when the days or the months differ too, and when the first reading has no year and fits both of them.
+#[test]
+fn the_question_names_both_years() {
+    let (en, ar, ur) = (("21 August", 21, Some(8), None, 2), ("21 أغسطس", 21, Some(8), None, 2), ("21 اگست", 21, Some(8), None, 2));
+    let first: [Heard; 3] = [("21 August 2026", 21, Some(8), Some(2026), 1), ("21 أغسطس 2026", 21, Some(8), Some(2026), 1), ("21 اگست 2026", 21, Some(8), Some(2026), 1)];
+    let second: [Heard; 3] = [("21 August 2027", 21, Some(8), Some(2027), 1), ("21 أغسطس 2027", 21, Some(8), Some(2027), 1), ("21 اگست 2027", 21, Some(8), Some(2027), 1)];
+    let next_day: [Heard; 3] = [("22 August 2027", 22, Some(8), Some(2027), 1), ("22 أغسطس 2027", 22, Some(8), Some(2027), 1), ("22 اگست 2027", 22, Some(8), Some(2027), 1)];
+    let next_month: [Heard; 3] = [("21 September 2027", 21, Some(9), Some(2027), 1), ("21 سبتمبر 2027", 21, Some(9), Some(2027), 1), ("21 ستمبر 2027", 21, Some(9), Some(2027), 1)];
+    asks_so(&[
+        ("en", [first[0], en, second[0]], "21 August 2026 or 21 August 2027?"),
+        ("ar", [first[1], ar, second[1]], "21 أغسطس 2026 أو 21 أغسطس 2027؟"),
+        ("ur", [first[2], ur, second[2]], "21 اگست 2026 یا 21 اگست 2027؟"),
+        ("en", [en, first[0], second[0]], "21 August 2026 or 21 August 2027?"),
+        ("ar", [ar, first[1], second[1]], "21 أغسطس 2026 أو 21 أغسطس 2027؟"),
+        ("ur", [ur, first[2], second[2]], "21 اگست 2026 یا 21 اگست 2027؟"),
+        ("en", [first[0], en, next_day[0]], "21 August 2026 or 22 August 2027?"),
+        ("ar", [first[1], ar, next_day[1]], "21 أغسطس 2026 أو 22 أغسطس 2027؟"),
+        ("ur", [first[2], ur, next_day[2]], "21 اگست 2026 یا 22 اگست 2027؟"),
+        ("en", [first[0], en, next_month[0]], "21 August 2026 or 21 September 2027?"),
+        ("ar", [first[1], ar, next_month[1]], "21 أغسطس 2026 أو 21 سبتمبر 2027؟"),
+        ("ur", [first[2], ur, next_month[2]], "21 اگست 2026 یا 21 ستمبر 2027؟"),
+    ]);
 }
