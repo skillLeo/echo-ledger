@@ -74,6 +74,8 @@ pub struct Keeper {
     /// A model translates every finished line (`Input::Translates`), and how long a line waits for it.
     every_line: bool,
     every_line_ms: u64,
+    /// It did so at some time in this call: from then on a line says when a translation changed what the one before it said.
+    tells_changes: bool,
     /// What is looked for in every line and in its translation.
     names: NameList,
     /// The same as the app and the relay say it.
@@ -169,6 +171,8 @@ struct Entry {
     plain: Option<String>,
     /// How good the settled translation is.
     trust: translate::Trust,
+    /// The finished translation that the readers have.
+    read: Option<translate::Read>,
     /// While something of the line is open.
     work: Option<Box<Work>>,
 }
@@ -251,6 +255,7 @@ impl Keeper {
             settings,
             every_line: false,
             every_line_ms: translate::EVERY_MS,
+            tells_changes: false,
             names: NameList::new(&[]),
             listed: names::Listed::default(),
             spoken_to: SpokenTo::default(),
@@ -334,6 +339,7 @@ impl Keeper {
             Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
             Input::Translates(said) => {
                 self.every_line = said.every_line;
+                self.tells_changes |= said.every_line;
                 self.every_line_ms = said.within_ms.unwrap_or(translate::EVERY_MS).clamp(translate::LEAST_MS, translate::MOST_MS);
             }
             Input::Agreed(agreed) => self.agreed(agreed),
@@ -506,6 +512,9 @@ impl Keeper {
         };
         if entry.phase == Phase::Settled {
             self.take_back(i, &line, about.by);
+        }
+        if self.tells_changes {
+            self.tell_change(i, &mut line);
         }
         let entry = &mut self.lines[i];
         entry.highest = line.facts.iter().filter_map(|fact| number_of(&fact.id)).max().unwrap_or(0).max(entry.highest);

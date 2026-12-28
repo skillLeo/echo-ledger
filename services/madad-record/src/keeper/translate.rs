@@ -477,6 +477,17 @@ impl Entry {
     }
 }
 
+/// A finished translation as somebody read it.
+pub(super) struct Read {
+    /// The words of the line that it is made from, without an open question.
+    words: String,
+    /// The translation, without an open question and as it stood there.
+    plain: String,
+    text: String,
+    /// What stood there before it, if that said something else.
+    was: Option<String>,
+}
+
 impl Keeper {
     /// The language a line of this side is translated into, when the side spoke `side_lang` as it began. `None`: both sides speak
     /// the same one, so it has one row.
@@ -564,6 +575,34 @@ impl Keeper {
         (text, if entry.trust == Trust::Model { fit.with_a_mark() } else { fit })
     }
 
+    /// Whoever reads along may have said already what stood under this line. So when somebody else's translation of the same words says a
+    /// number, a day, a name or a "not" otherwise, the line keeps what stood there before, and every message after it says it too.
+    pub(super) fn tell_change(&mut self, i: usize, line: &mut Line) {
+        let entry = &self.lines[i];
+        let words = Entry::plain_line(line, &entry.asked).shown.text;
+        let lang = self.lang_of(line);
+        let Some(now) = line.translation.as_mut() else { return };
+        let before = entry.read.as_ref();
+        now.was = before.and_then(|before| before.was.clone());
+        if now.state != TranslationState::Settled || now.text.is_empty() {
+            return;
+        }
+        let plain = entry.plain.as_ref().unwrap_or(&now.text);
+        if before.is_some_and(|before| before.plain == *plain) {
+            // The words may be others now, or a question stands in it: that is no change of the translator.
+            return;
+        }
+        if let Some(before) = before.filter(|before| before.words == words) {
+            let said = madad_translate::Said { text: &words, lang: &lang };
+            if madad_translate::changed(said, &before.plain, plain, &now.lang, &self.names).is_some() {
+                now.was = Some(before.text.clone());
+            }
+        }
+        now.was.take_if(|was| *was == now.text);
+        let read = Read { words, plain: plain.clone(), text: now.text.clone(), was: now.was.clone() };
+        self.lines[i].read = Some(read);
+    }
+
     /// Writes the translation into the record of a line: where each fact stands in it, both readings of an open question,
     /// and, when it is settled, a mark at everything that does not fit. `is_whole`: it is a finished one, so of a moving one
     /// everything up to the first mistake may be called stable. Returns the text without the questions when there are any.
@@ -627,6 +666,7 @@ impl Keeper {
             stable: (!is_settled && stable > 0 && ends_word(&now, stable)).then_some(stable),
             doubt: if is_settled { doubts } else { Vec::new() },
             text: now,
+            was: None,
         });
         (!asked.is_empty()).then(|| text.to_string())
     }
@@ -635,7 +675,7 @@ impl Keeper {
     pub(super) fn translate_final(&self, line: &mut Line, ended_at: u64, live: &str, whole: Option<&str>) -> Translating {
         let Some(before) = line.translation.clone() else { return Translating::default() };
         let whole = whole.map(tidy).filter(|text| !text.is_empty() && units(text) <= MOST_UNITS);
-        let settled = |text: String| Translation { lang: before.lang.clone(), text, state: TranslationState::Settled, stable: None, doubt: Vec::new() };
+        let settled = |text: String| Translation { lang: before.lang.clone(), text, state: TranslationState::Settled, stable: None, doubt: Vec::new(), was: None };
         if live.is_empty() && whole.is_none() && is_same_language(&self.lang_of(line), &before.lang) {
             line.translation = Some(settled(String::new()));
             return Translating::default();

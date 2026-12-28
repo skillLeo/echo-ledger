@@ -390,7 +390,7 @@ impl Keeper {
             shown: Shown { text: String::new(), from: Ear::Ear1, names: false, corrected: false, stable: None },
             translation: self
                 .needs_translation(speaking.side, &speaking.side_lang, speaking.lang.as_deref())
-                .map(|lang| Translation { lang, text: String::new(), state: TranslationState::Moving, stable: None, doubt: Vec::new() }),
+                .map(|lang| Translation { lang, text: String::new(), state: TranslationState::Moving, stable: None, doubt: Vec::new(), was: None }),
             facts: Vec::new(),
         };
         let i = self.lines.len();
@@ -413,6 +413,7 @@ impl Keeper {
             was_cut: false,
             plain: None,
             trust: Trust::default(),
+            read: None,
             work: None,
         });
         speaking.line = Some(i);
@@ -741,6 +742,7 @@ impl Keeper {
         entry.work = None;
         entry.sounds = Vec::new();
         (entry.asked, entry.picked, entry.waiting, entry.rounds, entry.plain) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
+        entry.read = None;
         entry.line.facts = Vec::new();
         entry.line.shown.text = String::new();
         entry.line.heard = None;
