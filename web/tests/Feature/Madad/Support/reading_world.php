@@ -122,9 +122,10 @@ function readJobShut(Closure $do): array
     return $made;
 }
 
-/** A person with a file and nothing in it that was read or waits. */
+/** A person with a file and nothing in it that was read or waits. Every language is open for customers. */
 function readJobFile(array $project = []): array
 {
+    openLanguages();
     $w = readJobShut(fn (): array => factsWorld(project: $project));
     $w['session']->forceDelete();
     $w['client']->refresh(); // with what the database gives a new file

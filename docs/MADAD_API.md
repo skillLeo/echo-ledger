@@ -705,6 +705,7 @@ somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
 |---|---|
 | `kept` | `false`: a call that was only read, and nothing of it was kept. Then `reason` is `keep_nothing`, `state` is `ready` and every list is empty: the page says one sentence and shows nothing else |
 | `state` | `reading`: more may come, ask again in 10 seconds. `ready`: this is all. What is known already is there in both |
+| `reason` | beside `"kept": true` only `language`: the language of this call is not open for customers yet ([MADAD_OPEN.md](runbooks/MADAD_OPEN.md)), so nobody read it. The page says so, and never that nothing was agreed. Once the language is open the call is read in the night, and the field is gone |
 | `file` | the person or project the recording is in, or null. Without one nothing is read for facts, and the lists are empty |
 | `steps` | what was promised in this call and is not kept yet, by both sides: the earliest day first, those without a day last |
 | `open` | at most six: what was promised before this call and is not kept, by its day; then offers nobody answered |
@@ -1654,7 +1655,7 @@ Every answer is the whole state, so an app draws the screen from the last one:
   Calls that were stopped are in `price` and not in `failed`.
 - **`asked`:** calls wait that the person said yes to. Only then say "Reading earlier calls" and offer Stop: a call that ended just
   now is in `waiting` too, is read by itself, and is not stopped.
-- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached or is switched off); else `null`.
+- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached, is switched off, or the language of a call is not open yet); else `null`.
 - **`left_out`:** recordings that were uploaded or came through a link. Nobody knows their day, so they are not read.
 - **`questions`**, three at most: recordings with one channel and two voices. Until it is answered nothing in that call counts as
   agreed. One with `usd` 0 still waits and is read with the answer. The others were read already and are read once more, for the

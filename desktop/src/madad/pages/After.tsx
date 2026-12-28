@@ -92,7 +92,8 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
         <h2 id={`${id}-next`} ref={next} tabIndex={-1} className="mdp-big-title">{w("L.next")}</h2>
         {data.filing && data.filing.id !== kept && onKeep && <Keep lang={lang} filing={data.filing} onKeep={onKeep} onKept={setKept} heading={next} />}
         {data.reading && <p className="mdp-quiet" role="status">{w("after.reading", { assistant })}</p>}
-        {data.steps.length === 0 && (heard.length > 0 || !data.reading) && <p className="mdp-quiet">{w(heard.length > 0 ? "fact.noStepYet" : "after.noSteps")}</p>}
+        {data.notReady && <p className="mdp-quiet" role="status">{w("after.language", { assistant })}</p>}
+        {data.steps.length === 0 && (heard.length > 0 || !(data.reading || data.notReady)) && <p className="mdp-quiet">{w(heard.length > 0 ? "fact.noStepYet" : "after.noSteps")}</p>}
         <div className="mdp-list">
           {data.steps.map((s) => {
             const words = <span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{s.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{s.from}</Words></span></span>;
@@ -115,9 +116,10 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
           ))}
         </div>
       </section>
-      <section className="mdp-side" aria-labelledby={`${id}-card`}>
+      {/* Nobody read a call in a closed language: then nothing is said about a deal at all. */}
+      {!(data.notReady && card.state === "none" && data.learned.length === 0) && <section className="mdp-side" aria-labelledby={`${id}-card`}>
         <div className="mdp-head mdp-head--card"><h2 id={`${id}-card`} className="mdp-big-title">{w("L.cardT")}</h2>{card.state === "agreed" && <span className="mdp-quiet">{w("L.cardS")}</span>}</div>
-        {card.state === "none" ? <p className="mdp-quiet">{w(data.reading ? "before.notReadYet" : data.learned.length > 0 ? "after.noCard" : "after.nothingAgreed")}</p> : (
+        {card.state === "none" ? !data.notReady && <p className="mdp-quiet">{w(data.reading ? "before.notReadYet" : data.learned.length > 0 ? "after.noCard" : "after.nothingAgreed")}</p> : (
           <>
             <AgreementCard card={card} />
             {card.state === "agreed" ? (
@@ -134,7 +136,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
           </>
         )}
         {learned && data.learned.length > 0 && <div className="mdp-learned-inside"><LearnedCards lang={lang} learned={data.learned} onAnswer={learned.onAnswer} /></div>}
-      </section>
+      </section>}
     </div>
   );
 }

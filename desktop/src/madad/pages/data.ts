@@ -116,6 +116,8 @@ export interface AfterData {
   them: { /** The file's. Left out: the call is in none yet. */ id?: string; name: string } | null;
   /** The call is still being read, for some minutes after it ended. What is there already is shown. */
   reading: boolean;
+  /** The language of the call is not open for customers yet, so nobody read it: the page never says that there was nothing in it. */
+  notReady?: boolean;
   /** "Read only, keep nothing": there is nothing to show and never will be. */
   keptNothing?: boolean;
   /** What somebody has to do, and our user said so. */

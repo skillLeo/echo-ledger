@@ -11,8 +11,6 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
-use App\Services\Madad\LanguageSwitch;
-use App\Services\SettingsRepository;
 use Illuminate\Testing\TestResponse;
 
 /*
@@ -39,9 +37,7 @@ function callTicketsSetUp(): void
 function madadInCallsOn(): void
 {
     app(CallSwitch::class)->row()['at'] === null && app(CallSwitch::class)->set(true, 0);
-    foreach (array_keys(LanguageSwitch::KINDS) as $kind) {
-        app(SettingsRepository::class)->get("madad.open.{$kind}") === null && app(LanguageSwitch::class)->set($kind, true);
-    }
+    openLanguages();
 }
 
 /** A question of the relay to [$uri], signed with [$secret]. */

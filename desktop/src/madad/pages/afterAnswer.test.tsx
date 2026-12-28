@@ -53,6 +53,13 @@ describe("the server's answer about a call that ended", () => {
     expect(afterFrom({ ...none, kept: false, state: "ready" }, "en").keptNothing).toBe(true);
   });
 
+  it("was not read because its language is not open, and is not a call that kept nothing", () => {
+    const of = (more: Partial<AfterAnswer>) => { const page = afterFrom({ ...answer, ...more }, "en"); return [page.notReady, page.keptNothing, page.reading]; };
+    expect(of({ reason: "language" })).toEqual([true, undefined, false]);
+    expect(of({ kept: false, reason: "keep_nothing" })).toEqual([undefined, true, false]);
+    expect(of({})).toEqual([undefined, undefined, false]);
+  });
+
   it.each(["en", "ar", "ur"] as const)("leaves no place empty in %s", (lang) => {
     const page = afterFrom(answer, lang);
     for (const { text, from, ...more } of [...page.steps, ...page.open, ...page.learned]) expect(`${"topic" in more ? more.topic : ""}|${text}|${from}`).not.toMatch(/\{|undefined|before\.|after\./);

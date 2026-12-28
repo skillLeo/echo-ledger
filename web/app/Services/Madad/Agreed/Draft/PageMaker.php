@@ -18,6 +18,7 @@ use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\KeyFacts\Lists;
+use App\Services\Madad\LanguageSwitch;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
@@ -128,6 +129,9 @@ final class PageMaker
         }
         if ($draft->busy_at?->isAfter(now()->subMinutes(self::LOST_MINUTES))) {
             return self::SOON;
+        }
+        if (! $this->calls->mayRead($file, $owner, $session, $world['lines'])) {
+            return $this->fail($draft, LanguageSwitch::REASON); // also of a call that was read while its language was open
         }
         $wait = $this->untilRead($draft, $world, $transcript);
         if ($wait !== false) {

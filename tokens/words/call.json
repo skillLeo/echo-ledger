@@ -1294,6 +1294,12 @@
       "ur": "جسے آپ درست کہیں، وہ یہاں آئے گا۔",
       "note": "New text, not in the design: under Your next steps while only unchecked promises are there"
     },
+    "after.language": {
+      "en": "{assistant} can’t read calls in this language yet. Your recording is safe.",
+      "ar": "لا يستطيع {assistant} قراءة المكالمات بهذه اللغة بعد. تسجيلك محفوظ.",
+      "ur": "{assistant} ابھی اس زبان کی کالیں نہیں پڑھ سکتا۔ آپ کی ریکارڈنگ محفوظ ہے۔",
+      "note": "New text, not in the design: the language of this call is not open for customers yet"
+    },
     "after.noSteps": {
       "en": "No next steps from this call.",
       "ar": "لا توجد خطوات تالية من هذه المكالمة.",

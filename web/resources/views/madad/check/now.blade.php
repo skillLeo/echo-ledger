@@ -9,7 +9,7 @@
     $yes = (require resource_path('views/agreement/words.php'))[$language]['yes'];
     $price = $sheet === null ? null : array_find($check->lines(), static fn (array $line): bool => \App\Services\Madad\Checking\CheckPage::isReady($line) && isset($line['value']['money']));
     $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
-    $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money'][$reason] ?? 'fail_wait';
+    $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money', 'language' => 'fail_language'][$reason] ?? 'fail_wait';
 @endphp
 @extends('madad.check.frame', ['at' => 0, 'polls' => $state === 'waiting', 'sides' => $sheet !== null && $isReady])
 @section('page')

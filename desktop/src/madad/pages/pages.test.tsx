@@ -245,6 +245,14 @@ describe("after the call", () => {
     expect(container.textContent).not.toContain(word("after.nothingAgreed", "en"));
   });
 
+  it.each(["en", "ar", "ur"] as const)("says of a call in a language that is not open that nobody read it, and never that there was nothing, in %s", (lang) => {
+    const { container } = render(<After lang={lang} assistant="Madad" data={after(lang, "language")} goal="" onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} />);
+    expect(screen.getByRole("status").textContent).toBe(word("after.language", lang, { assistant: "Madad" }));
+    for (const guess of ["after.noSteps", "after.nothingAgreed", "after.noCard", "after.reading", "before.notReadYet"] as const) expect(container.textContent).not.toContain(word(guess, lang, { assistant: "Madad" }));
+    // What was promised before this call is still there.
+    expect(container.textContent).toContain(after(lang, "language").open[0].text);
+  });
+
   it("says once that a call which was only read left nothing, and offers nothing beside it", () => {
     const { container } = afterPage({ data: after("en", "kept-nothing"), goal: "Agree on the price" });
     expect(container.textContent).toBe(word("after.keptNothing", "en", { assistant: "Madad" }));

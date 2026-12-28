@@ -13,7 +13,6 @@ use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
 use App\Services\Madad\LanguageSwitch;
 use App\Services\SettingsRepository;
-use App\Services\Workspaces\ChangeSwitch;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -55,14 +54,6 @@ beforeEach(function (): void {
     callTicketsSetUp();
     openForCustomers('en', 'ar', 'ur', 'ar-en', 'ur-en');
 });
-
-/** From now on exactly these kinds of talk are open for customers. */
-function openForCustomers(string ...$kinds): void
-{
-    foreach (['en', 'ar', 'ur', 'ar-en', 'ur-en'] as $kind) {
-        app(SettingsRepository::class)->set("madad.open.{$kind}", in_array($kind, $kinds, true) ? ChangeSwitch::EVERYONE : ChangeSwitch::TEST);
-    }
-}
 
 /** Somebody with every flag on and the Pro plan, who is signed in. */
 function talkPerson(string $who, string $plan = 'pro'): Device

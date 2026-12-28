@@ -392,6 +392,14 @@ final class ProjectFacts
         ];
     }
 
+    /** Why this call still waits to be read, in a fixed word (wasRead); null: it does not wait, or it is only not its turn yet. */
+    public function whyItWaits(string $recordingId): ?string
+    {
+        $words = Transcript::query()->where(['capture_session_id' => $recordingId, 'kind' => TranscriptKind::Final])->select('id');
+
+        return $this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'state' => 'waiting'])->whereIn('transcript_id', $words)->value('reason');
+    }
+
     /**
      * Saves one fact. Its project, workspace and person are this door's; a row it points to must be of this project. A
      * deal takes the place of the one before it, or finds that a later one is there already (settle). A call may be read

@@ -6,6 +6,7 @@ namespace App\Services\Madad;
 
 use App\Exceptions\ApiError;
 use App\Models\User;
+use App\Services\Madad\Facts\Line;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiOff;
 use App\Services\Workspaces\ChangeSwitch;
@@ -15,7 +16,8 @@ use App\Stt\LanguageChoice;
 /**
  * Which kinds of talk are open for customers in calls (Admin › AI in calls): each of the five has its own quality number, so each
  * is opened alone. A call in which a side speaks a closed one gets no ticket (CallTicket) and no translated streams (FirstEar),
- * and a running one is named to the relay (CallsThatMustStop). Today's captions and the recording never ask it.
+ * and a running one is named to the relay (CallsThatMustStop). A finished one is not read for its file (Reading\CallReader) and says
+ * so (AfterCall). Today's captions and the recording never ask it.
  *
  * Each kind is one setting with the values of ChangeSwitch, and only "everyone" opens it: missing, broken or anything else is
  * closed. The owner and our test accounts are never asked: they have every language.
@@ -33,6 +35,17 @@ final class LanguageSwitch
 
     /** What can be heard in a call that is set to a language. English words come into Arabic and Urdu at any time, and nobody knows it before. */
     private const CAN_BE = ['en' => ['en'], 'ar' => ['ar', 'ar-en'], 'ur' => ['ur', 'ur-en']];
+
+    /** A language counts in a finished call from so many lines of a side on, and this part of them: an engine takes a name or a cough for any. */
+    private const LINES = 3;
+
+    private const PART = 0.1;
+
+    /** A line with fewer words ("okay, yes") says nothing about the language. */
+    private const WORDS = 3;
+
+    /** Any language that is none of ours. */
+    private const OTHER = 'other';
 
     private const SAVED = 'madad.open.';
 
@@ -76,9 +89,73 @@ final class LanguageSwitch
      */
     public function check(User $user, int $workspaceId, array $spoken): void
     {
-        if (! $this->isOpenFor($spoken) && ! $user->is_super_admin && ! TestWorkspaces::has($workspaceId)) {
+        if (! $this->mayHave($user, $workspaceId, $spoken)) {
             throw self::refusal();
         }
+    }
+
+    /**
+     * Whether a finished call of [$user] may be read for its file: by the languages its [$lines] are in, not by those of its
+     * tickets, because a call that went on in a closed language keeps the open ones of the ticket before.
+     *
+     * @param  list<Line>  $lines
+     */
+    public function mayRead(User $user, int $workspaceId, array $lines): bool
+    {
+        return $this->mayHave($user, $workspaceId, self::spokenIn($lines));
+    }
+
+    /**
+     * What each voice speaks in the [$lines] of a finished call: as in a call that runs, English among somebody's Arabic or Urdu
+     * is no language of its own.
+     *
+     * @param  list<Line>  $lines
+     * @return list<string|null>
+     */
+    private static function spokenIn(array $lines): array
+    {
+        $says = static fn (Line $line): int => (int) preg_match_all('/[\p{L}\p{M}\p{N}]+/u', $line->text);
+        $voices = [];
+        foreach (array_filter($lines, static fn (Line $line): bool => $says($line) >= self::WORDS) ?: $lines as $line) {
+            $voices[$line->speaker ?? ''][] = $line;
+        }
+        $spoken = [];
+        foreach ($voices as $of) {
+            $many = array_count_values(array_map(self::languageOf(...), $of));
+            $enough = array_filter($many, static fn (int $lines): bool => $lines >= self::LINES && $lines >= self::PART * count($of));
+            $languages = array_keys($enough ?: array_filter($many, static fn (int $lines): bool => $lines === max($many)));
+            $spoken = [...$spoken, ...(self::isOther($of) ? [self::OTHER] : (array_diff($languages, ['en']) ?: $languages))];
+        }
+
+        return $spoken === [] ? [null] : array_values(array_unique($spoken));
+    }
+
+    /** The letters decide: engines mix up Arabic, Urdu and Hindi, and Urdu can stand there in Latin letters. */
+    private static function languageOf(Line $line): string
+    {
+        $isOurs = preg_match('/[\p{Arabic}\p{Latin}]/u', $line->text) === 1 || preg_match('/\p{L}/u', $line->text) !== 1;
+
+        return $isOurs ? LanguageChoice::normalize($line->lang()) ?? self::OTHER : self::OTHER;
+    }
+
+    /**
+     * Whether the engine named another language than ours for most of these [$lines]: the letters do not tell French or Persian.
+     * It is wrong about single lines, so those count for nothing.
+     *
+     * @param  non-empty-list<Line>  $lines
+     */
+    private static function isOther(array $lines): bool
+    {
+        $others = array_filter($lines, static fn (Line $line): bool => ! in_array(strtolower(trim((string) $line->language)), ['', 'auto'], true)
+            && ! isset(self::CAN_BE[LanguageChoice::normalize($line->language) ?? '']));
+
+        return 2 * count($others) > count($lines);
+    }
+
+    /** @param  array<array-key, mixed>  $spoken */
+    private function mayHave(User $user, int $workspaceId, array $spoken): bool
+    {
+        return $user->is_super_admin || TestWorkspaces::has($workspaceId) || $this->isOpenFor($spoken);
     }
 
     /** The code of the switch for everybody (CallSwitch): at that one the apps hand the captions of a running call over at once. */

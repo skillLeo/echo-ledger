@@ -133,6 +133,7 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["page-after-reading", "moment=after&page=reading", 1440, 900],
   ["page-after-nothing", "moment=after&page=nothing", 1440, 900],
   ["page-after-kept-nothing", "moment=after&page=kept-nothing", 1440, 900],
+  ["page-after-language", "moment=after&page=language", 1440, 900],
   ["page-after-fix", "moment=after&page=agreed", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
   ["page-after-1024", "moment=after&page=agreed", 1024, 700],
   ["page-after-1024-at-200", "moment=after&page=agreed", 1024, 700, 2],
