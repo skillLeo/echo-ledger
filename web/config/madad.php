@@ -242,7 +242,8 @@ return [
         'least_found_percent' => 90,
         'counted_on' => '2026-12-27',
         // By the number of the card: [found, talks] for each kind of problem it warns about. Empty: never counted, so nobody knows
-        // that it is good enough. A check that is not here has no number and does not go by one.
+        // that it is good enough. A check that is not here has no number and does not go by one. The relay holds back 3 and 4 by itself
+        // too (SHOWS_EXTRA_WORK, SHOWS_DAYS_OFF): with a good number here those two have to go as well.
         'found' => [
             1 => ['another price than agreed' => [25, 32], 'our own yes to a new price' => [10, 32], 'a claim about the deal' => [25, 32]],
             2 => ['changed in the same call' => [25, 32]],

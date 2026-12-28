@@ -140,6 +140,34 @@ async fn a_check_that_is_off_for_this_person_shows_no_card_and_one_on_trial_says
     assert_eq!(door.ask(&agreed).await.expect("an answer")["answer"], "quiet");
 }
 
+/// The two kinds that the relay itself holds back, as people have it: extra work, and a day on which one side does not work.
+#[tokio::test]
+async fn a_kind_that_the_relay_holds_back_is_off_too_and_comes_for_a_person_of_our_trial() {
+    let knows = |asked: &Value| {
+        let mut look = total_of("t-website");
+        let includes = if asked.to_string().contains("mobile app.") { json!(["t-app"]) } else { json!([]) };
+        look["facts"] = asked["line"]["facts"].as_array().into_iter().flatten().map(|fact| json!({"f": fact["f"], "topic": "t-website", "is": "total", "use": "now", "better": "unknown", "covers": []})).collect();
+        look["includes"] = includes;
+        look
+    };
+    let door = Door::of(World::as_people_have_it(knows).await).await;
+    for (text, check) in [("The website is 5000 riyals with the mobile app.", 3), ("Let's go live with the website on Friday the 8th of January.", 4)] {
+        let mut asked = asks(text, &pack("p_james", 5_000));
+        for (quiet, trial, says) in [
+            (json!([1, 2, 3, 4, 6]), json!(null), ("off", None)),
+            // A relay that is built for the trial holds nothing back by itself.
+            (json!(null), json!(null), (if assist_relay::IS_TRIAL { "card" } else { "off" }, None)),
+            (json!(null), json!([1, 2, 3, 4, 6]), ("card", Some(true))),
+            (json!([check]), json!([1, 2, 3, 4, 6]), ("off", None)),
+        ] {
+            (asked["quiet"], asked["trial"]) = (quiet.clone(), trial.clone());
+            let tried = door.ask(&asked).await.expect("an answer");
+            assert_eq!((tried["answer"].as_str(), tried["card"]["trial"].as_bool()), (Some(says.0), says.1), "{text} {quiet} {trial}: {tried}");
+            assert_eq!(tried["card"]["check"].as_u64(), (says.0 == "card").then_some(check), "{tried}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn it_stays_quiet_where_a_call_would_and_asks_nobody_when_there_is_nothing_to_ask() {
     let door = Door::of(World::simple().await).await;

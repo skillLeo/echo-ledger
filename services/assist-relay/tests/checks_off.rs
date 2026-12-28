@@ -187,6 +187,43 @@ async fn a_card_of_a_kind_on_trial_says_so_and_nothing_else_changes() {
     assert_eq!(told(&play(Some(json!([1])), Some(json!([1]))).await), Vec::<String>::new(), "off is off for everybody");
 }
 
+/// Extra work and a day off are held back by the relay itself, whatever the ticket says: only for a person of our trial they come, and
+/// with the word. With the next ticket they are gone again.
+#[tokio::test]
+async fn the_kinds_that_the_relay_holds_back_come_only_for_the_people_of_our_trial() {
+    let knows = |asked: &Value| {
+        let mut look = total_of("t-website");
+        look["includes"] = json!(["t-app"]);
+        look["facts"] = asked["line"]["facts"].as_array().into_iter().flatten().map(|fact| json!({"f": fact["f"], "topic": "t-website", "is": "total", "use": "now", "better": "unknown", "covers": []})).collect();
+        look
+    };
+    let with_the_app = |n: u32| {
+        let mut line = price(n, 5_000, "clear", 1);
+        let text = "The website is 5,000 riyals with the mobile app.";
+        (line["heard"]["text"], line["shown"]["text"], line["facts"][0]["in_shown"]) = (json!(text), json!(text), json!([15, 27]));
+        line
+    };
+    let is_tried = |came: &[Value]| cards(came).iter().filter(|card| card["check"].is_u64()).map(|card| (card["check"].as_u64().unwrap_or_default(), card["trial"] == true)).collect::<Vec<_>>();
+    // A relay that is built for the trial holds nothing back by itself.
+    let plain = if assist_relay::IS_TRIAL { vec![(3, false)] } else { vec![] };
+    for (quiet, trial, shown) in [(None, None, plain.clone()), (Some(json!([3, 4])), None, vec![]), (None, Some(json!([4])), plain), (None, Some(json!([3, 4])), vec![(3, true)])] {
+        let world = World::as_people_have_it(knows).await;
+        world.files.has(&pack("p_james", 5_000));
+        let mut app = world.call(&CallClaims { quiet: quiet.clone(), trial: trial.clone(), ..james() }).await;
+        app.say("line.settled", json!({"line": with_the_app(1)})).await;
+        let (end, mut came) = (Instant::now() + AT_LAST, Vec::new());
+        while (world.model.times() == 0 || world.is_asked()) && Instant::now() < end {
+            came.extend(app.stay(Duration::from_millis(10)).await);
+        }
+        came.extend(app.stay(A_MOMENT * 2).await);
+        assert_eq!(is_tried(&came), shown, "{quiet:?} {trial:?}: {came:?}");
+
+        app.say("ticket", json!({"token": signed(&CallClaims { quiet: Some(json!([3, 4])), ..number(2, james()) })})).await;
+        let gone = told(&app.stay(A_MOMENT * 2).await);
+        assert_eq!(gone.iter().any(|told| told.contains(" goes: fact_changed")), !shown.is_empty(), "{gone:?}");
+    }
+}
+
 /// A line without a card means nothing while a kind of problem is not looked for: the app hears it at once and with each ticket that
 /// changes it, and says "Nothing to fix" only when it is true. No problem is behind a word that is explained, or behind a yes.
 #[tokio::test]

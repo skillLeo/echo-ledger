@@ -476,9 +476,14 @@ impl CallChecks {
     }
 
     /// The checks that this person has only as one of our trial. Said before [`Self::switch_off`], which can bring a card; one that is
-    /// open already stays as it is.
+    /// open already stays as it is, unless only a person of our trial has cards of its kind.
     pub fn try_out(&mut self, trial: Vec<u8>) {
+        if self.trial == trial {
+            return;
+        }
+        let out = self.checks.try_out(&trial);
         self.trial = trial;
+        self.take(out);
     }
 
     /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
@@ -493,6 +498,7 @@ impl CallChecks {
     fn know_nothing(&mut self) {
         self.checks = self.kit.checks();
         // Nothing is shown yet, so nothing goes.
+        self.checks.try_out(&self.trial);
         self.checks.switch_off(&self.off);
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
