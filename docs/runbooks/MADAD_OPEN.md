@@ -40,7 +40,13 @@ Taking back that day shuts it: the relay asks every 15 seconds, and when the web
 **OpenAI as the third ear** (`gpt-transcribe`) is built in and shut: the relay asks it when AssemblyAI is late, and in a
 doubt. **While Microsoft and AssemblyAI are shut it hears every line of the other side, and those of our user in which something can
 hurt.** So it opens behind AssemblyAI, or the privacy page says that it can hear every sentence. It costs 0.27 US dollars an hour of
-sound, and that is in the money of the call. It opens for everybody at once too, so only in this order:
+sound, and that is in the money of the call. It opens for everybody at once too, so only in this order, and only after these two:
+
+- **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers. Where it answered it was as good as Whisper
+  or better in numbers, dates, names and "not". But 25 of 227 pieces of Urdu readers came back in Hindi letters. The relay takes that as
+  no answer: while no other company is open, such a line is "not checked". First find out how it writes Urdu in Urdu letters.
+- **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
+  owner has to say yes to that.
 
 1. In OpenAI's console: sharing with OpenAI is off for our organisation, so nothing is used for training. **Our server cannot use a
    project made for Europe yet:** Keys for calls has no place to choose for OpenAI (`EngineKeys::COMPANIES`), so every key goes to
