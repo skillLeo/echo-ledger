@@ -241,9 +241,14 @@ fn every_window_has_one_capability_and_it_names_that_windows_commands() {
     }
     // A recording's own windows (recording-<id>, built as they open) share one capability, by their pattern.
     assert_eq!(holders.remove("recording-*"), Some(vec!["window-recording".to_owned()]), "{holders:?}");
-    for (label, _) in desktop_lib::privacy::KNOWN {
+    for (label, kind) in desktop_lib::privacy::KNOWN {
+        // The page after a call comes from the server: no command of the app answers it.
+        if kind == desktop_lib::privacy::Kind::Page {
+            assert_eq!(holders.get(label), None, "{label}");
+            continue;
+        }
         let expected = if label.starts_with("share-check-") { "window-share-check".to_owned() } else { format!("window-{label}") };
         assert_eq!(holders.get(label), Some(&vec![expected]), "{label}");
     }
-    assert_eq!(holders.len(), desktop_lib::privacy::KNOWN.len(), "{holders:?}");
+    assert_eq!(holders.len(), desktop_lib::privacy::KNOWN.len() - 1, "every window but that one: {holders:?}");
 }

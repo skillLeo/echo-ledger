@@ -6,10 +6,14 @@ namespace App\Http\Controllers\Madad;
 
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\InWindow;
+use App\Http\Middleware\OwnWindow;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Agreed\Draft\PrivateSubject;
 use App\Services\Madad\Agreed\Draft\Problem;
+use App\Services\Madad\Agreed\Draft\WhatNow;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
@@ -123,7 +127,7 @@ final class CheckPageController extends Controller
     {
         $with = http_build_query(array_diff_key($this->kept($request), ['see' => 0]));
 
-        return '/madad/pages/'.$pageId.'/send'.($with === '' ? '' : '?'.$with);
+        return (InWindow::call($request) === null ? '/madad' : OwnWindow::PATH).'/pages/'.$pageId.'/send'.($with === '' ? '' : '?'.$with);
     }
 
     /** The language of the owner: the one the address asks for, as "Send" does, because an account has no Arabic yet; else that of the account. */
@@ -142,7 +146,7 @@ final class CheckPageController extends Controller
 
     private function address(Request $request, CheckPage $check, string $route, string $line = ''): string
     {
-        return route('madad.'.$route, ['session' => $check->call->id, ...$this->kept($request)], false).(preg_match('/^[la][0-9a-f]{16}$/D', $line) === 1 ? '#line-'.$line : '');
+        return route(InWindow::route($request, $route), ['session' => $check->call->id, ...$this->kept($request)], false).(preg_match('/^[la][0-9a-f]{16}$/D', $line) === 1 ? '#line-'.$line : '');
     }
 
     /** A press that is saved: on to the page that shows it. A script gets its address as `open`, as "Send" gives it. */
@@ -161,7 +165,6 @@ final class CheckPageController extends Controller
 
     private function whatNow(Request $request, CheckPage $check, ?CannotCheck $no = null): Response
     {
-        $now = $check->draft['page']['now'] ?? ['', ''];
         $state = match (true) {
             $check->draft === null => 'none',
             $check->draft['state'] === 'waiting' && $check->draft['reason'] === 'who' => 'who',
@@ -171,6 +174,14 @@ final class CheckPageController extends Controller
         $month = $check->month();
         // Nothing was made because none was left, and now there are pages again: it begins as if nobody had asked.
         $state = $state === 'failed' && $check->draft['reason'] === 'month' && ! $month['is_full'] && ! $check->hasLines() ? 'none' : $state;
+        // What the words of the call say today, over what was written down with the page: they can have been corrected since. The draft
+        // keeps its own answer, because "look" makes every line a question also when the owner sends a summary of a private call.
+        // While they are written down again nobody knows, and no way is marked.
+        $now = ! in_array($state, ['ready', 'failed'], true) ? ['', ''] : match (PrivateSubject::isIn($check->call)) {
+            true => WhatNow::PRIVATE_SUBJECT,
+            null => ['', ''],
+            false => $check->draft['page']['now'] ?? ['', ''],
+        };
 
         return $this->show('now', $request, $check, $no, [
             'state' => $state,
@@ -183,7 +194,7 @@ final class CheckPageController extends Controller
             // In the language of the owner, as far as the page has it: this side is only for them.
             'sheet' => in_array($state, ['ready', 'failed'], true) && $check->hasLines() ? new CheckSheet($check, in_array($this->language($request), $check->languages(), true) ? $this->language($request) : $check->languages()[0]) : null,
             'old' => $check->isSent() ? null : $check->oldPoint(),
-            'sound' => $this->sound($check),
+            'sound' => $this->sound($request, $check),
             'voices' => $state === 'who' ? HeardSoFar::voices($check->call) : [],
         ]);
     }
@@ -216,16 +227,16 @@ final class CheckPageController extends Controller
             'amount' => static fn (int $coins, string $unit): string => PageMoney::isUnit($unit) ? PageFields::amount($coins, $unit) : '',
             'seen' => $check->isSent() ? null : $check->page()?->fingerprint(),
             'asks' => static fn (string $ask, string $language): string => Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, in_array($ask, [CheckPage::LOOK, CheckPage::CHANGED, CheckPage::BROKEN], true) ? 'ask_'.$ask : 'ask_look'),
-            'sound' => $this->sound($check),
+            'sound' => $this->sound($request, $check),
         ]);
     }
 
     /** The recording, for the minute beside a line; null when there is nothing to hear any more. */
-    private function sound(CheckPage $check): ?string
+    private function sound(Request $request, CheckPage $check): ?string
     {
         $primary = $check->call->primaryRecording;
 
-        return $primary?->isReady() === true && $check->call->audio_deleted_at === null ? route('admin.recordings.stream', ['recording' => $primary->id], false) : null;
+        return $primary?->isReady() === true && $check->call->audio_deleted_at === null ? (InWindow::call($request) === null ? route('admin.recordings.stream', ['recording' => $primary->id], false) : route('madad.window.calls.page.sound', ['session' => $check->call->id], false)) : null;
     }
 
     /** @param  array<string, mixed>  $with */
@@ -233,6 +244,7 @@ final class CheckPageController extends Controller
     {
         $language = $this->language($request);
         $kept = $this->kept($request);
+        $inWindow = InWindow::call($request) !== null;
 
         return response()->view('madad.check.'.$view, [
             'language' => $language,
@@ -242,12 +254,14 @@ final class CheckPageController extends Controller
             'them' => $check->them(),
             'canPress' => ConsoleAccess::full(),
             'project' => $check->file->name,
-            'recording' => CaptureSessionResource::getUrl('view', ['record' => $check->call->id], panel: 'app'),
-            'here' => static fn (string $route, array $more = []): string => route('madad.calls.page'.$route, ['session' => $check->call->id, ...array_diff_key($kept, $more), ...array_filter($more, static fn (mixed $is): bool => $is !== null)], false),
+            // In a window of the app the call stands behind it already, and nothing leads out of it.
+            'inWindow' => $inWindow,
+            'recording' => $inWindow ? OwnWindow::CLOSED : CaptureSessionResource::getUrl('view', ['record' => $check->call->id], panel: 'app'),
+            'here' => static fn (string $route, array $more = []): string => route(InWindow::route($request, 'calls.page'.$route), ['session' => $check->call->id, ...array_diff_key($kept, $more), ...array_filter($more, static fn (mixed $is): bool => $is !== null)], false),
             'send' => $check->pageId() === null ? null : $this->send($request, $check->pageId()),
             'clock' => ClientWorkspace::clock(...),
-            // An earlier call, at the moment that is quoted: what is said about it can be heard.
-            'moment' => static fn (string $call, int $ms): string => CaptureSessionResource::getUrl('view', ['record' => $call], panel: 'app').'?t='.$ms,
+            // An earlier call, at the moment that is quoted: what is said about it can be heard. A window has only its own call.
+            'moment' => $inWindow ? null : static fn (string $call, int $ms): string => CaptureSessionResource::getUrl('view', ['record' => $call], panel: 'app').'?t='.$ms,
             'day' => $this->day($request, $language),
             'no' => $no,
             ...$with,

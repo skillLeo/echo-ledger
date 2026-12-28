@@ -107,6 +107,11 @@ export function finished(lines: Iterable<StoredLine | undefined>): FinishedLine[
   return out;
 }
 
+/** Every word of the call as far as anybody heard it, also of a line that was cut off or is open: for the question whether the call is private.
+ *  What came back out of a loudspeaker was said by the other side already. */
+export const allSaid = (lines: readonly StoredLine[]): { text: string; lang: string | null }[] =>
+  lines.flatMap(({ record, gone }) => (gone || ("echo" in record && record.echo) ? [] : [{ text: record.shown.text, lang: record.lang ?? record.side_lang ?? null }]));
+
 /** The same call for the rules of the best way (best.ts). A sentence in which anything is open gives them no price and no day: an unsure "not"
  *  would turn it round. */
 export function saidIn(lines: readonly FinishedLine[], { task, country }: { task: boolean; country?: string }): CallSaid {

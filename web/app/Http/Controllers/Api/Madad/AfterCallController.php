@@ -8,7 +8,10 @@ use App\Http\Controllers\Controller;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\AfterCall;
+use App\Services\Madad\Agreed\Draft\PrivateSubject;
+use App\Services\Madad\PageSwitch;
 use App\Services\UnsavedCalls;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +24,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class AfterCallController extends Controller
 {
-    public function __invoke(Request $request, UnsavedCalls $unsaved, string $recording): JsonResponse
+    public function __invoke(Request $request, UnsavedCalls $unsaved, InterfaceFlags $flags, string $recording): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -32,7 +35,10 @@ final class AfterCallController extends Controller
         }
 
         // A call filed in somebody else's project is not read for facts, and shows none of that project.
-        return self::answer(AfterCall::of($call, $call->client_id === null ? null : Client::query()->whereKey($call->client_id)->where($own)->first()));
+        $page = AfterCall::of($call, $call->client_id === null ? null : Client::query()->whereKey($call->client_id)->where($own)->first());
+
+        // Only for "What now?". Null: its words are not written down yet, so nobody knows whether it is about something private.
+        return self::answer($flags->active(PageSwitch::FLAG, $device->user, $device->workspace_id) ? [...$page, 'private' => PrivateSubject::isIn($call)] : $page);
     }
 
     /** @param  array<string, mixed>  $page */

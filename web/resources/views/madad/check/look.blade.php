@@ -40,8 +40,8 @@
     .steps { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
     .steps ol { display: flex; align-items: center; min-width: 0; }
     .steps li { display: flex; align-items: center; gap: 9px; color: var(--t2); }
-    .steps li + li::before { content: ""; width: 14px; height: 1px; margin-inline-start: 9px; background: var(--line2); }
-    .steps li span { display: none; }
+    .steps li + li::before { content: ""; flex: 0 1 auto; width: 14px; height: 1px; margin-inline-start: 9px; background: var(--line2); }
+    .steps li span { display: none; overflow-wrap: normal; }
     .steps i, .making i { display: grid; place-content: center; flex: none; width: 28px; height: 28px; border: 1px solid var(--line2); border-radius: 50%; font-style: normal; font-weight: 600; font-size: .875rem; line-height: 1; }
     .steps .is i, .making .is i { border-color: var(--acc); background: var(--acc); color: var(--on); }
     .steps .is span { display: inline; color: var(--text); font-weight: 600; }

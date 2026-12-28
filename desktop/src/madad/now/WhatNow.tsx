@@ -66,7 +66,9 @@ export function Question({ lang, name, best, why, sample, isRead, reason, said, 
   const w = (key: Parameters<typeof say>[0], fill?: Record<string, string>) => say(key, lang, fill);
   // Signing is not built yet, so a call that it would suit gets the summary, and says why in the same words as the web.
   const suggests = best === "confirm" || best === "agreement";
-  const because = why === "private" ? null : w(`why.${why}`);
+  // A private call says it on "Keep it for me" itself.
+  const isPrivate = why === "private";
+  const because = isPrivate ? null : w(`why.${why}`);
   return (
     <section className="mdn-question" aria-labelledby={`${id}-title`}>
       <header>
@@ -84,7 +86,7 @@ export function Question({ lang, name, best, why, sample, isRead, reason, said, 
           <Because icon={<FrameIcon name="clock" />}>{w("soon")}</Because>
         </Way>
         <Way kind="small" icon={<Sign d={PLANE} />} title={w("copy")} about={w("copyAbout")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={() => onOpen(true)} />
-        <Way kind="small" icon={<FrameIcon name="folder" />} title={w("keep")} about={w("keepAbout")} isBest={best === "keep" && w("best")} onPress={onKeep} />
+        <Way kind="small" icon={<FrameIcon name="folder" />} title={w("keep")} about={w(isPrivate ? "why.private" : "keepAbout")} isBest={best === "keep" && w("best")} onPress={onKeep} />
       </div>
       {/* What came of a press counts more than what is still missing, and there is always one line of it at most. */}
       {reason ? <p id={`${id}-why`} className="mdn-lead" role="status">{reason}</p> : said && <p className="mdn-lead" data-bad={said.bad || undefined} role={said.bad ? "alert" : "status"}>{said.text}</p>}

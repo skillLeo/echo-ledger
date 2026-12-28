@@ -16,6 +16,8 @@ the setting first.
 |---|---|---|---|
 | `<card>.api.php` | `/api/madad/…` | `api.madad.…` | A signed-in app, with today's app locks (sign-in, suspension, app version, platform, 240 calls a minute) |
 | `<card>.web.php` | `/madad/…` | `madad.…` | A signed-in person in the browser, with the console's locks and 600 calls a minute |
+| `<card>.door.php` | `/madad/window` | `madad.door.…` | Whoever has a one-time address: the way into a window of the app ([AG-17](#ag-17)) |
+| `<card>.window.php` | `/madad/window/…` | `madad.window.…` | Whoever came through that door, for the one call they came for, with the locks of the web door in place of its sign-in |
 | `<card>.relay.php` | `/api/internal/madad/…` | `api.internal.madad.…` | The relay, by its signature ([API_ASSIST.md](API_ASSIST.md), "Internal") |
 | `<card>.public.php` | `/m/{token}…` | `public.madad.…` | Whoever has the link, without sign-in ("Pages opened by a link") |
 
@@ -50,7 +52,7 @@ A new public file is a decision: its name goes into `MADAD_PUBLIC_FILES` in `Mad
 
 A card changes only its own files and its own lines, so two cards never meet:
 
-1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`): paths and names without the prefix, as the
+1. `web/routes/madad/<card>.api.php` (or `.web.php`, `.relay.php`, `.public.php`, `.door.php`, `.window.php`): paths and names without the prefix, as the
    door adds it. One method for each address. Every app address names its right: `abilities:library:read` for one that only
    reads. One that is no GET needs a right to write, and answers a viewer of the workspace with 403, because they open
    things there and change nothing: `abilities:sessions:write` with `EnsureCanRecord::class.':ownContent'` for what belongs
@@ -702,6 +704,7 @@ somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
 | `kept` | `false`: a call that was only read, and nothing of it was kept. Then `reason` is `keep_nothing`, `state` is `ready` and every list is empty: the page says one sentence and shows nothing else |
 | `state` | `reading`: more may come, ask again in 10 seconds. `ready`: this is all. What is known already is there in both |
 | `file` | the person or project the recording is in, or null. Without one nothing is read for facts, and the lists are empty |
+| `private` | only with the flag `md_page` ([AG-17](#ag-17)). `true`: the call is about something that nobody sends on. `null`: its words are not written down yet, so nobody knows |
 | `steps` | what was promised in this call and is not kept yet, by both sides: the earliest day first, those without a day last |
 | `open` | at most six: what was promised before this call and is not kept, by its day; then offers nobody answered |
 | `learned` | at most five, one for each topic: first what somebody said yes to, then what both sides read back to each other, then other values, then the rest. An answer changes neither the order nor the place |
@@ -1729,6 +1732,45 @@ Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4
 - The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
   A name that is only similar, or the same one in another script, is not suggested: they may be two people.
 - A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.
+
+## AG-17
+
+### A call about something private
+
+A call about health, a court case, or bank codes and passwords gets "Keep it for me" marked and never a summary, in "What now?" on
+the web and in the call window. The person can still choose the summary. Code decides it from the words of the call and a table
+(`private_subjects` in `page_words.json`: English, Arabic, Urdu, Roman Urdu), and in doubt the call is private: so is one of which more than a
+fifth of the words are in a language that the table cannot read, a line with the number of a card or an account, also when
+it is read out in parts, one with a code beside its digits or within three lines of them, one with six digits that are no amount, and one that speaks of the family or
+comforts the other one. A table finds what is said plainly, not what is only hinted at. The server reads the finished words whenever the page is opened (`Agreed/Draft/PrivateSubject.php`), so a
+corrected call is judged anew, and while they are written down again no way is marked; the window reads the live lines with the same rules (`desktop/src/madad/now/private.ts`). One of the two is
+enough. A mistake becomes a row in `private_calls.json` first, which both read as their test.
+
+### Check and Send in a window of the app
+
+Behind `md_page`. The call window opens "Check" and "Send" of one call in a window of its own, so nobody has to sign in on the web
+first. When anything of it fails, the browser opens as before.
+
+**`POST /api/madad/calls/{session}/page-address`** (`sessions:write`, 20 a minute). The app makes a random proof, keeps it, and sends
+its SHA-256: `{"proof": "<64 hex digits>"}`. The answer: `{"page": "/madad/window#<secret>", "seconds": 60}`. 404: not their call, no
+file, another workspace, or the flag is off.
+
+1. The window opens that address at the person's own server. What stands behind "#" is sent to no server, so it is in no log.
+2. `GET /madad/window` is an empty page. Its script takes the secret out of the address, and `proof` and `how` from
+   `window.madadWindow`, which the app puts there, and sends them with `POST /madad/window`.
+3. The secret works once, for 60 seconds, and only with the proof. Any try uses it up. Only its hash is kept (`PagePass`). What
+   does not open says never why.
+   Somebody who has something to read on the web first (the notice about recording) gets no address, so the browser opens at once.
+4. The window gets one cookie, `echoledger_page`: only for `/madad/window`, gone with the window, and after 4 hours in any case. The person is
+   signed in nowhere: not on the web, and not for any other call. So it is not in their list of signed-in browsers (`WebSessions`), but "Sign out
+   the others" ends it too.
+5. Behind it are Check, Send, the two files and the sound of this one call (`AG-17.window.php`), by the controllers of the web. Each
+   request asks again whether the app that asked is still signed in (its token there, and not past its end), in this workspace, with this person in it (`InWindow`). At most
+   600 requests a minute, counted by person.
+
+No link leads out. The window is told to go by two addresses that have no page; the app acts when it is led there:
+`/madad/window/closed` (the person is done) and `/madad/window/over` (signed out, deleted, switched off, too late, or an error: the
+browser opens). `X-Frame-Options: DENY` stays on every page, as the window loads the page itself and never frames it.
 
 ## AG-02
 

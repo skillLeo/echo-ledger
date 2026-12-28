@@ -298,6 +298,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         app.listen_any("recording:state", move |event| {
             if hear(event.payload(), || wanted(&starts)) {
                 crate::privacy::call_window_private_again(&starts);
+                crate::madad::page_window::call_starts(&starts);
                 if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
                     goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
                 }
@@ -417,6 +418,11 @@ fn hear(payload: &str, wanted: impl FnOnce() -> bool) -> bool {
     let quietly = before == Recording::Off && heard.0 != Recording::Off && !wanted();
     note(if quietly { Event::Quietly(heard.0) } else { Event::Recording(heard.0) });
     before == Recording::Off && inner().call.recording != Recording::Off
+}
+
+/// Whether a call is recorded now, also a paused one.
+pub fn runs() -> bool {
+    inner().call.recording != Recording::Off
 }
 
 fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
@@ -1057,7 +1063,7 @@ pub async fn call_goal_set(window: WebviewWindow, call: Option<String>, text: St
 }
 
 /// Above ordinary windows, or only where the last click leaves it.
-fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
+pub fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
         mac::keep_on_top(window, on_top);

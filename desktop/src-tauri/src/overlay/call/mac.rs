@@ -9,7 +9,7 @@ use objc2_app_kit::{NSEventType, NSWindow, NSWindowButton, NSWindowCollectionBeh
 use tauri::utils::config::Color;
 use tauri::{Manager, Runtime, Theme, TitleBarStyle, WebviewWindow, WebviewWindowBuilder};
 
-use super::CALL;
+use super::{BAR, CALL};
 use crate::overlay::geometry::{MAC_FLOATING_LEVEL, MAC_OVERLAY_BEHAVIOUR, MAC_OVERLAY_LEVEL};
 
 /// The strip's colour in the dark and the light look: the page's top bar's, so that the two are one.
@@ -34,10 +34,10 @@ pub fn with_strip<'a, R: Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'
 /// says that the screen is shared stays in front of it, or among them when it is not kept on top; the small bar above
 /// everything, as the recording controls are.
 pub fn level(label: &str, on_top: bool) -> isize {
-    match (label == CALL, on_top) {
-        (false, _) => MAC_OVERLAY_LEVEL,
-        (true, true) => MAC_FLOATING_LEVEL,
-        (true, false) => 0,
+    match (label == BAR, on_top) {
+        (true, _) => MAC_OVERLAY_LEVEL,
+        (false, true) => MAC_FLOATING_LEVEL,
+        (false, false) => 0,
     }
 }
 
@@ -143,6 +143,7 @@ mod tests {
     fn the_large_window_stays_under_the_meeting_app_s_share_bar_and_the_small_bar_above_everything() {
         assert_eq!(level(CALL, true), 3);
         assert_eq!(level(CALL, false), 0, "not kept on top: among the ordinary windows");
-        assert_eq!([true, false].map(|on_top| level(super::super::BAR, on_top)), [25; 2]);
+        assert_eq!([true, false].map(|on_top| level(BAR, on_top)), [25; 2]);
+        assert_eq!([true, false].map(|on_top| level(crate::madad::page_window::PAGE, on_top)), [3, 0], "the page after a call goes back among them, too");
     }
 }

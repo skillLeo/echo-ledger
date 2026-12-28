@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use desktop_lib::overlay::{ASSIST, DICTATION, MIC_PROMPT, OVERLAY, PILL, REVIEW, WINDOWS};
-use desktop_lib::privacy::{CHECK_CONTROL, CHECK_TEST, GUIDED_CARD, KNOWN};
+use desktop_lib::privacy::{CHECK_CONTROL, CHECK_TEST, GUIDED_CARD, KNOWN, Kind};
 
 fn manifest_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -147,13 +147,15 @@ fn only_the_recording_capability_names_a_pattern_and_it_is_recording_windows_onl
 
 #[test]
 fn every_window_is_covered_by_exactly_one_capability() {
-    for (label, _) in KNOWN {
+    // The page after a call comes from the server: that window may ask the app for nothing, so no capability names it.
+    assert_eq!(KNOWN.iter().filter(|(_, kind)| *kind == Kind::Page).count(), 1);
+    for (label, kind) in KNOWN {
         let holders: Vec<String> = capability_files()
             .into_iter()
             .filter(|(_, c)| c["windows"].as_array().unwrap().iter().any(|w| w == label))
             .map(|(file, _)| file)
             .collect();
-        assert_eq!(holders.len(), 1, "{label}: {holders:?}");
+        assert_eq!(holders.len(), usize::from(kind != Kind::Page), "{label}: {holders:?}");
     }
 }
 

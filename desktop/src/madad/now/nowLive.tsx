@@ -15,9 +15,10 @@ import type { Proof } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView, StoredLine } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { agreedIn, finished, priceIn, saidIn } from "./heard";
+import { agreedIn, allSaid, finished, priceIn, saidIn } from "./heard";
 import { ASK, Heard, Question } from "./WhatNow";
 import { whatNow, type Best, type Why } from "./best";
+import { privateIn } from "./private";
 import { say } from "./words";
 
 export const PAGE_FLAG = "md_page";
@@ -114,9 +115,15 @@ function safely<T>(work: () => T): T | undefined {
     return undefined;
   }
 }
-/** What the rules say. Without them nothing is asked. */
-const bestOf = (lines: readonly StoredLine[], data: AfterData | null, country: string | undefined): { best: Best; why: Why } | undefined =>
-  safely(() => whatNow(saidIn(finished(lines), { task: Boolean(data?.steps.length || data?.heard?.length), country })));
+/** What the rules say. Without them nothing is asked. `isWorthIt`: there is something in the call that could be sent. A private one has that no
+ *  less than another, and its mark alone is no reason to ask. */
+const bestOf = (lines: readonly StoredLine[], data: AfterData | null, country: string | undefined): { best: Best; why: Why; isWorthIt: boolean } | undefined =>
+  safely(() => {
+    const said = saidIn(finished(lines), { task: Boolean(data?.steps.length || data?.heard?.length), country });
+    // The window heard it live, the server read the finished words: one of the two is enough.
+    const isPrivate = data?.isPrivate === true || privateIn(allSaid(lines)) !== null;
+    return { ...whatNow({ ...said, private: isPrivate }), isWorthIt: whatNow(said).best !== "none" };
+  });
 
 export function NowOf({ lang, call, them, over, keepsNothing, after, choices, onChange, onHear, children }: NowOfProps) {
   const id = useLineStore().callId();
@@ -132,7 +139,7 @@ export function NowOf({ lang, call, them, over, keepsNothing, after, choices, on
   const often = isOn ? safely(() => ({ name: say("ask", lang), options: ASK.map((value) => ({ value, label: say(`ask.${value}`, lang) })) })) : undefined;
   if (of === null || broken === of || data?.keptNothing || after?.isGone) return children({ asks: false, often, around: asItIs });
 
-  const asks = now !== undefined && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.best !== "none");
+  const asks = now !== undefined && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.isWorthIt);
   return children({
     asks,
     often,
@@ -165,12 +172,12 @@ interface PageProps extends Pick<NowOfProps, "lang" | "call" | "them" | "choices
 }
 /** The question or today's page, and what was heard beside it. All that they need is worked out here, inside the Guard. */
 function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHear, today, comes, onKeep }: PageProps) {
-  const [opened, setOpened] = useState<{ of: string; is: "busy" | "open" | "failed" | "wait" } | null>(null);
+  const [opened, setOpened] = useState<{ of: string; is: "busy" | "window" | "browser" | "failed" | "wait" } | null>(null);
   const points = useMemo(() => agreedIn(call, lines, lang), [call, lines, lang]);
   const is = opened?.of === of ? opened.is : null;
   const open = (copy: boolean) => {
     setOpened({ of, is: "busy" });
-    api.madadPageOpen(of, lang, copy).then(() => setOpened({ of, is: "open" }), (error: { code?: unknown } | null) => setOpened({ of, is: error?.code === "not_yet" ? "wait" : "failed" }));
+    api.madadPageOpen(of, lang, copy).then((is) => setOpened({ of, is }), (error: { code?: unknown } | null) => setOpened({ of, is: error?.code === "not_yet" ? "wait" : "failed" }));
   };
   // Without a file the server has no page for the call, and before the call is there nothing can be opened at all.
   const reason = data === null ? say("wait", lang) : data.them?.id === undefined ? say("noFile", lang) : null;
@@ -179,7 +186,7 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
       <div className="mdn-main">
         {best ? (
           <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
-            said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
+            said={is === "browser" || is === "window" ? { text: say(is === "window" ? "openedHere" : "opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
             onOpen={open} onKeep={onKeep} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
         ) : today}
       </div>

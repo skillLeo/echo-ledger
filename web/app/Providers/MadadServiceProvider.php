@@ -10,7 +10,9 @@ use App\Http\Middleware\EnsureMadadOpen;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
 use App\Http\Middleware\EnsureWorkspaceMember;
+use App\Http\Middleware\InWindow;
 use App\Http\Middleware\MadadPublicPage;
+use App\Http\Middleware\OwnWindow;
 use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\RefuseUnsavedCalls;
 use App\Http\Middleware\TouchDevice;
@@ -33,13 +35,16 @@ use App\Services\Madad\Sending\WaitingPages;
 use App\Services\Madad\Voice\ClaudeVoiceModel;
 use App\Services\Madad\Voice\VoiceModel;
 use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
@@ -63,6 +68,11 @@ final class MadadServiceProvider extends ServiceProvider
     public const DOORS = [
         'api' => ['prefix' => 'api/madad', 'as' => 'api.madad.', 'middleware' => [EnsureMadadOpen::class, 'api', 'auth:sanctum', EnsureNotSuspended::class,
             TouchDevice::class, RecordAppVersion::class, EnsurePlatformAvailable::class, RefuseUnsavedCalls::class, 'throttle:device']],
+        // Check and Send in a window of the app (AG-17): the door, for whoever has the address, and what is behind it, with the locks of the
+        // web's door, where InWindow stands in place of its sign-in. Before 'web', as their names begin like its own.
+        'door' => ['prefix' => 'madad/window', 'as' => 'madad.door.', 'middleware' => [EnsureMadadOpen::class, OwnWindow::class, 'web', 'throttle:console-media']],
+        'window' => ['prefix' => 'madad/window', 'as' => 'madad.window.', 'middleware' => [EnsureMadadOpen::class, OwnWindow::class, 'web', InWindow::class,
+            'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:madad-window']],
         'web' => ['prefix' => 'madad', 'as' => 'madad.', 'middleware' => [EnsureMadadOpen::class, 'web', 'auth:web', AuthenticateSession::class,
             'verified:filament.app.auth.email-verification.prompt', EnsureWorkspaceMember::class, EnsureConsoleAccess::class, AccountGate::class, 'throttle:console-media']],
         // The limit first: a flood of bad signatures is turned away before any of them is worked out.
@@ -81,6 +91,7 @@ final class MadadServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('madad-window', static fn (Request $request): Limit => Limit::perMinute(600)->by(InWindow::counts($request))); // as many as on the web
         Event::listen(ResponseReceived::class, [CompanyRoom::class, 'heard']); // the companies' "too many" also counts for calls
         // Calls and papers are read for facts once their words are there, or are other ones; each looks first whether Madad is open.
         Transcript::saved(ReadForFacts::wordsSaved(...));
@@ -111,7 +122,7 @@ final class MadadServiceProvider extends ServiceProvider
     {
         foreach (glob($folder.'/*.php') ?: [] as $file) {
             if (preg_match('/^([A-Z]{2}-\d{2}[a-z]?)\.('.implode('|', array_keys(self::DOORS)).')\.php$/', basename($file), $name) !== 1) {
-                throw new LogicException(basename($file).' is not named <card>.api.php, <card>.web.php, <card>.relay.php or <card>.public.php.');
+                throw new LogicException(basename($file).' is not named <card>.<kind>.php, with one of the kinds '.implode(', ', array_keys(self::DOORS)).'.');
             }
             $door = self::DOORS[$name[2]];
             Route::group(['middleware' => str_replace('{card}', $name[1], $door['middleware'])] + $door, $file);

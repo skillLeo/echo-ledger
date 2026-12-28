@@ -3670,7 +3670,7 @@ export const api = {
   /** "What now?" (md_page): how today's question about the recording of this call stands. Nothing is asked beside it. */
   madadWhatNow: (call: string) => invoke<"closing" | "asked" | "transcribe" | "audio" | "delete" | "gone">("madad_what_now", { call }),
   /** The page of this call for the other person, in the browser; `copy`: they are asked for no answer. `not_yet`: the server does not have the call yet. Nothing is sent by this. */
-  madadPageOpen: (call: string, lang: string, copy: boolean) => invoke<void>("madad_page_open", { call, lang, copy }),
+  madadPageOpen: (call: string, lang: string, copy: boolean) => invoke<"window" | "browser">("madad_page_open", { call, lang, copy }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
   /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */

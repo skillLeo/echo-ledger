@@ -86,7 +86,7 @@
                 @if (! $old['checked'])
                     <p class="t2">{{ $say('old_unchecked') }}</p>
                 @endif
-                <p><a class="minute" href="{{ $moment($old['call'], $old['start_ms']) }}" target="_blank" rel="noopener" aria-label="{{ $say('hear', ['time' => $clock($old['start_ms'])]) }}">@include('madad.check.icon', ['icon' => 'play'])<bdi>{{ $clock($old['start_ms']) }}</bdi></a></p>
+                <p>@include('madad.check.moment')</p>
                 <div class="acts">
                     @include('madad.check.press', ['do' => 'ask', 'id' => $old['id'], 'text' => $say('ask_for_day', ['person' => $first]), 'class' => 'btn main'])
                     @include('madad.check.press', ['do' => 'leave', 'id' => $old['id'], 'text' => $say('leave_out')])

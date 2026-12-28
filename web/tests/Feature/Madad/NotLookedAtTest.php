@@ -47,6 +47,12 @@ const STILL_WRONG = [
     ['ur-Latn', 'me: printer 1200 riyal ka hai.', '1200 riyal', 'printer', 'them: theek hai, manzoor hai. hamein nahi chahiye.'],
 ];
 
+/**
+ * A price to look for in a whole pack. The numbers of the workspace and of the person stand there too, and on MariaDB they count on from
+ * test to test: 770 was such a number one night. No row has a number with a fraction, and no id has a dot in it.
+ */
+const NO_ROW = 770.25;
+
 /** @return list<array{l: string, t: list<mixed>, c: list<list<mixed>>}> */
 function notLookedAtRows(): array
 {
@@ -158,12 +164,10 @@ it('speaks of a promise only with what somebody has looked at', function (Closur
 
 it('asks who made it, and takes only the hand of the person for a look', function (array $made, bool $isUsed) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
-    packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal'], ...$made]);
-    // An id is made of random letters and numbers, so "770" can stand in one by chance. Everything else is looked at.
-    $pack = (string) preg_replace('/"01[0-9a-z]{24}"/', '"id"', (string) json_encode(CallPack::of($file->fresh())));
+    packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy and a quarter off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => NO_ROW, 'unit' => 'riyal'], ...$made]);
+    $pack = (string) json_encode(CallPack::of($file->fresh()));
 
-    // As a number of its own: the id of a row holds any three digits by chance.
-    expect([preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', $pack) === 1, str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
+    expect([str_contains($pack, (string) NO_ROW), str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
 })->with([
     'read in a finished call' => [['made_by' => 'after_call'], false],
     'read in an old call' => [['made_by' => 'import'], false],
@@ -173,25 +177,24 @@ it('asks who made it, and takes only the hand of the person for a look', functio
     'not important to them' => [['verdict' => 'not_important'], false],
 ]);
 
-it('uses what the person says to it, in whatever order the taps come', function (Closure $taps, ?int $value) {
+it('uses what the person says to it, in whatever order the taps come', function (Closure $taps, int|float|null $value) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
-    $id = packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal']])->id;
+    $id = packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy and a quarter off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => NO_ROW, 'unit' => 'riyal']])->id;
     $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
     $taps($door, $id, fn (): ?string => $door->fix($id, '660 riyals', ['kind' => 'amount', 'value' => 660, 'unit' => 'riyal'], 'en'));
     $pack = CallPack::of($file->fresh());
 
     expect(array_column($pack['topics'], null, 'id')['discount']['last']['value']['value'] ?? null)->toBe($value)
-        // As a number of its own: the id of a row holds any three digits by chance.
-        ->and(preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', (string) json_encode($pack)))->toBe($value === 770 ? 1 : 0);
+        ->and(str_contains((string) json_encode($pack), (string) NO_ROW))->toBe($value === NO_ROW);
 })->with([
     'nothing yet' => [fn (ProjectFacts $door, string $id, Closure $fix) => null, null],
-    'Right, two times' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->confirm($id)], 770],
+    'Right, two times' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->confirm($id)], NO_ROW],
     'Fix' => [fn (ProjectFacts $door, string $id, Closure $fix) => $fix(), 660],
     'Fix, and a late Right to the old one' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$fix(), $door->confirm($id)], 660],
     'Right, then Fix' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $fix()], 660],
     'Not important' => [fn (ProjectFacts $door, string $id, Closure $fix) => $door->notImportant($id), null],
     'Right, then Not important' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->notImportant($id)], null],
-    'Not important, then Right' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->notImportant($id), $door->confirm($id)], 770],
+    'Not important, then Right' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->notImportant($id), $door->confirm($id)], NO_ROW],
 ]);
 
 /** What a reading of [$call] finds, through the door that the readers use. */
