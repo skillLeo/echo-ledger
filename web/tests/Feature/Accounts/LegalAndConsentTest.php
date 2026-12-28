@@ -8,6 +8,7 @@ use App\Filament\Pages\RecordingConsentNotice;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Support\CallSoundOnSite;
 use App\Support\RecordingConsent;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -85,8 +86,10 @@ it('says nothing of a call\'s sound on our own server while no call sends it the
     $this->travelTo('2027-01-15 09:00:00');
     app(SettingsRepository::class)->set('assemblyai.region', 'eu');
     // A switch that was on and is off again is off.
-    foreach ([fn () => null, fn () => app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, false, 0, [], [], 'off')] as $off) {
-        $off();
+    foreach ([[], CallSoundOnSite::SWITCHES] as $off) {
+        foreach ($off as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
         expect(privacyWords())->not->toContain('Calls that are checked')->not->toContain('the call window checks a call')
             ->toContain('the call\'s text, and a screen help picture, on their way to the engines above')
             ->toContain('or the live audio while captions, dictation or '.oldNameNow('Live Assist').' run; the vocabulary you added.')
@@ -94,10 +97,10 @@ it('says nothing of a call\'s sound on our own server while no call sends it the
     }
 });
 
-it('says that a checked call goes to our own server and to AssemblyAI, from the moment every line is heard for anybody', function (array $given) {
+it('says that a checked call goes to our own server and to AssemblyAI, from the moment a call can send its sound for anybody', function (string $flag, array $given) {
     $this->travelTo('2027-01-15 09:00:00');
     app(SettingsRepository::class)->set('assemblyai.region', 'eu');
-    app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, ...$given);
+    app(InterfaceFlags::class)->set($flag, ...$given);
     $page = privacyWords();
     $assist = oldNameNow('Live Assist');
 
@@ -108,12 +111,28 @@ it('says that a checked call goes to our own server and to AssemblyAI, from the 
         ->not->toContain('It keeps none of it')
         // The page changed on that day.
         ->toContain('Last changed January 15, 2027');
-})->with([
+})->with(['md_ear2', 'md_ear2_me', 'gt_doubt'])->with([
     'everyone' => [[true, 0, [], [], 'everyone']],
     'one person of the list' => [[false, 0, [], [7], 'off']],
     'one workspace of the list' => [[false, 0, [7], [], 'off']],
     'a part of the accounts' => [[false, 5, [], [], 'off']],
 ]);
+
+it('knows every switch with which a call sends its sound', function () {
+    // The rights that need a company that hears; all the others need a model and get text.
+    $hears = array_filter((array) config('madad.MA-04d.rights'), fn (array $needs): bool => in_array('engine', $needs['kinds'], true));
+
+    expect(array_values(array_diff(array_column($hears, 'flag'), CallSoundOnSite::SWITCHES)))->toBe([]);
+});
+
+it('keeps the day on which it began to say it, when a second switch follows', function () {
+    $this->travelTo('2027-01-15 09:00:00');
+    app(InterfaceFlags::class)->set('md_ear2', false, 0, [], [7], 'off');
+    $this->travelTo('2027-02-20 09:00:00');
+    app(InterfaceFlags::class)->set('md_ear2_me', false, 0, [], [7], 'off');
+
+    expect(privacyWords())->toContain('Last changed January 15, 2027');
+});
 
 it('says Europe only while all sound goes there', function () {
     app(SettingsRepository::class)->set('assemblyai.region', 'us');

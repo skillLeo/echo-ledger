@@ -12,23 +12,24 @@ use Illuminate\Support\Carbon;
 
 /**
  * What the Privacy Policy says about the sound of a checked call (resources/views/legal/privacy.blade.php): that our
- * own server gets it and AssemblyAI hears every line. It says so from the moment md_ear2_me is on for anybody, a list
- * included, and not one minute later: that switch lets the app send every line (`ears.mode` = all). md_ear2_me alone
- * sends nothing (App\Services\Madad\CallRights), so it goes on before md_ear2 and the page is always the first.
+ * own server gets it and AssemblyAI hears every line. It says so from the moment one of the switches that let an app
+ * send that sound (App\Services\Madad\CallRights) is on for anybody, a list included, and not one minute later. While
+ * md_ear2_me is off, less is sent than the page says, never more.
  */
 final class CallSoundOnSite
 {
+    /** The switches of the rights with which a call's sound leaves the app for our server: ear2, ear2_me and again. */
+    public const SWITCHES = [InterfaceFlags::MD_EAR2, InterfaceFlags::MD_EAR2_ME, InterfaceFlags::GT_DOUBT];
+
     public static function shown(): bool
     {
-        $rule = self::rule();
-
-        return $rule !== null && (InterfaceFlags::availabilityOf($rule) !== 'off' || $rule->percent > 0 || ($rule->workspace_ids ?? []) !== [] || ($rule->user_ids ?? []) !== []);
+        return self::given() !== [];
     }
 
-    /** The day the page began to say it, or its switch changed last: the page shows the day of its last change. */
+    /** The day the page began to say it (the switch that was given first), for the day of the page's last change. */
     public static function since(): ?Carbon
     {
-        return self::shown() ? self::rule()?->updated_at : null;
+        return collect(self::given())->map(fn (InterfaceFlag $rule): ?Carbon => $rule->updated_at)->filter()->min();
     }
 
     /** Whether the sound goes to AssemblyAI's servers in Europe: the one setting that says it for all our sound there. */
@@ -43,8 +44,12 @@ final class CallSoundOnSite
         return config('madad.MX-74.assemblyai_learning_off') === true;
     }
 
-    private static function rule(): ?InterfaceFlag
+    /** @return list<InterfaceFlag> those of SWITCHES that are on for anybody */
+    private static function given(): array
     {
-        return app(InterfaceFlags::class)->rules()[InterfaceFlags::MD_EAR2_ME] ?? null;
+        $rules = array_intersect_key(app(InterfaceFlags::class)->rules(), array_flip(self::SWITCHES));
+
+        return array_values(array_filter($rules, static fn (InterfaceFlag $rule): bool => InterfaceFlags::availabilityOf($rule) !== 'off'
+            || $rule->percent > 0 || ($rule->workspace_ids ?? []) !== [] || ($rule->user_ids ?? []) !== []));
     }
 }
