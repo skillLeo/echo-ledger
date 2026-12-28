@@ -49,7 +49,7 @@ class Mail(socketserver.StreamRequestHandler):
                 self.say("354 go on")
                 text = b""
                 while (part := self.rfile.readline()) != b".\r\n":
-                    text += part
+                    text += part[1:] if part.startswith(b"..") else part  # the sender doubles a dot that begins a line
                 number = len(list(FOLDER.glob("mail-*"))) + 1
                 (FOLDER / f"mail-{number}").write_bytes("\n".join(envelope).encode() + b"\n--\n" + text)
                 envelope = []  # the next mail on this connection has a receiver of its own

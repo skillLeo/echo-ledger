@@ -30,7 +30,7 @@ final class SttRefusalAlert extends Command
         $alert = $refusals->alert();
         $told = true;
         foreach (['no_credit' => AlarmKind::NoCredit, 'bad_key' => AlarmKind::BadKey] as $refusal => $kind) {
-            $key = Alarms::companyKey(SttProviderKey::AssemblyAi->value, $kind);
+            $key = Alarms::companyKey(SttProviderKey::AssemblyAi->value, $kind, 'live');
             if (! isset($alert['kinds'][$refusal])) {
                 ErrorAlerts::over($key);
 

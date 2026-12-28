@@ -291,6 +291,58 @@ describe('the server\'s own token request', function () {
             ->not->toContain('balance is negative')->not->toContain('top up')->not->toContain('API token missing');
     });
 
+    it('makes one mail of a refusal, with the cause that AssemblyAI gave, and says "over" only when it is', function (int $status, string $error, string $broken) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        User::factory()->create(['email' => 'owner@example.test', 'is_super_admin' => true]);
+        Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => $error], $status)]);
+        $token = Fx::token(Fx::device());
+        $ask = fn () => $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(502);
+
+        $ask();
+        foreach (range(1, 4) as $_) {
+            Artisan::call('stt:refusal-alert');
+            Artisan::call('echoledger:alarms');
+            $this->travel(15)->minutes();
+            $ask();
+        }
+
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: '.$broken);
+        expectThreeLines(alarmMails()[0]);
+    })->with([
+        'no credit, said with 400' => [400, 'Your current account balance is negative. Please top up.', 'AssemblyAI takes nothing more from us: the credit is used up.'],
+        'no credit, said with 403' => [403, 'Insufficient funds', 'AssemblyAI takes nothing more from us: the credit is used up.'],
+        'the key' => [401, 'Authentication error, API token missing/invalid', 'AssemblyAI does not accept our key.'],
+        'a no without a reason' => [403, 'Forbidden', 'AssemblyAI does not accept our key.'],
+    ]);
+
+    it('tells of Soniox too when it gives no key for a live stream, and that it is over with the next key', function (int $status, string $broken) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        $refuses = true;
+        Http::fake(['api.soniox.com/*' => function () use (&$refuses, $status) {
+            return $refuses ? Http::response(['message' => 'Account of Ali Khan'], $status) : Http::response(['api_key' => 'temp:k', 'expires_at' => now()->addMinutes(5)->toIso8601String()], 201);
+        }]);
+        $ask = fn () => $this->api(Fx::token(Fx::device()))->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en']);
+
+        $ask()->assertStatus(502);
+        $ask()->assertStatus(502);
+        // Nobody who waits for the translation waits for the mail.
+        expect(alarmMails())->toBe([]);
+        Artisan::call('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: '.$broken)
+            ->and(alarmMails()[0]['lines'][1])->toContain('live translation')->and(implode(' ', alarmMails()[0]['lines']))->not->toContain('Ali');
+        expectThreeLines(alarmMails()[0]);
+
+        $refuses = false;
+        $this->travel(11)->minutes();
+        $ask()->assertOk();
+        Artisan::call('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['lines'][1])->toBe('What the customer sees: It works again.');
+    })->with([
+        'no credit' => [402, 'Soniox takes nothing more from us: the credit is used up.'],
+        'the key' => [401, 'Soniox does not accept our key.'],
+    ]);
+
     it('still answers 502 provider_error when the count cannot be written', function () {
         Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => 'Insufficient funds'], 400)]);
         Schema::drop('stt_refusals');

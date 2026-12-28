@@ -34,7 +34,9 @@ table: `web/app/Services/Health/AlarmKind.php`. A problem that the table does no
   credit or key, PHP, a disk that fills up and calls that go wrong. With no address set, nobody hears of the others.
 - **The mail settings** must also stand in the web server's `.env` (`MAIL_…`): the ones from Admin › Settings are in the
   database, so without the others nobody hears that the database is down.
-- The open problems are kept in `storage/framework/alerts`, which a deploy does not empty. Leave
+- **A full disk** does not stop the mails: the open problems are kept in `storage/framework/alerts`, in a file whose room
+  is taken beforehand. When not even that can be written, one mail goes each full hour until it can.
+- A deploy does not empty that folder. Leave
   `ERROR_ALERT_CACHE_STORE` out of the `.env`: `file` would forget them at each deploy and tell everything again.
 
 ## The two servers watch each other

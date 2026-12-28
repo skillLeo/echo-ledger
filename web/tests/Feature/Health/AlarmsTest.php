@@ -7,6 +7,7 @@ use App\Services\Health\AlarmKind;
 use App\Services\Health\Alarms;
 use App\Services\Health\DeployPreflight;
 use App\Services\Health\ErrorAlerts;
+use App\Services\Health\ReservedFileStore;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\StreamingStarts;
@@ -349,6 +350,88 @@ it('lists the open problems for whoever repairs them, with the technical words t
     $this->artisan('echoledger:alarms')->expectsOutputToContain('No open problem')->assertSuccessful();
     ErrorAlerts::problem('backup', 'The backup did not finish', ['The bucket did not answer.'], AlarmKind::Backup);
     $this->artisan('echoledger:alarms')->expectsOutputToContain('The backup did not finish on echoledger.test')->expectsOutputToContain('The bucket did not answer.')->assertSuccessful();
+});
+
+describe('the memory of the alarms', function (): void {
+    beforeEach(function (): void {
+        $this->folder = sys_get_temp_dir().'/el-alarms-'.bin2hex(random_bytes(6));
+        config(['echoledger.alerts.cache_store' => 'alerts', 'cache.stores.alerts.path' => $this->folder]);
+    });
+
+    afterEach(fn () => File::deleteDirectory($this->folder));
+
+    it('takes its room on the disk with the first run and never asks for more, so a full disk stops no mail', function (): void {
+        $this->artisan('echoledger:alarms')->assertSuccessful();
+        $room = function (): array {
+            clearstatcache();
+
+            return array_map(static fn (string $file): array => array_intersect_key(stat($file), ['ino' => 0, 'size' => 0, 'blocks' => 0]), glob($this->folder.'/*'));
+        };
+        $before = $room();
+        expect(array_sum(array_column($before, 'blocks')) * 512)->toBeGreaterThanOrEqual(2 * ReservedFileStore::HALF);
+
+        config(['echoledger.alerts.per_hour' => 500]);
+        foreach (range(1, 210) as $i) {
+            ErrorAlerts::problem("some-{$i}", str_repeat('A long title ', 12), [str_repeat('x', 240), str_repeat('y', 240)], AlarmKind::Unknown, now: $i <= 3);
+        }
+        expect(alarmMails())->toHaveCount(3)->and(app(Alarms::class)->open())->toHaveCount(200);
+        ErrorAlerts::over('some-1');
+        expect(alarmMails())->toHaveCount(4)->and($room())->toBe($before);
+    });
+
+    it('still knows what was there when a write broke off', function (): void {
+        ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup);
+        $store = Cache::store('alerts');
+        $store->forever('one', 1);
+        $store->forever('two', 2);
+
+        // The newest half is spoilt: the one before is whole.
+        $text = (string) file_get_contents($this->folder.'/open-problems');
+        file_put_contents($this->folder.'/open-problems', str_replace('"two"', '"tw?"', $text));
+        expect($store->get('two'))->toBeNull()->and($store->get('one'))->toBe(1);
+        ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup);
+        expect(alarmMails())->toHaveCount(1);
+    });
+
+    it('keeps each thing as long as it was told to, and forgets it when asked', function (): void {
+        $store = Cache::store('alerts');
+        $store->put('row', ['ok' => false, 'times' => 2], 60);
+        $store->forever('kept', 'yes');
+        expect($store->get('row'))->toBe(['ok' => false, 'times' => 2])->and($store->increment('count'))->toBe(1)->and($store->increment('count', 2))->toBe(3);
+        $this->travel(61)->seconds();
+        expect($store->get('row'))->toBeNull()->and($store->get('kept'))->toBe('yes');
+        $store->forget('kept');
+        expect($store->get('kept'))->toBeNull()->and($store->get('count'))->toBe(3);
+        $store->flush();
+        expect($store->get('count'))->toBeNull();
+    });
+
+    it('lets one at a time change it', function (): void {
+        $first = Cache::store('alerts')->lock('alarms', 10);
+        $second = Cache::store('alerts')->lock('alarms', 10);
+        expect($first->get())->toBeTrue()->and($second->get())->toBeFalse();
+        $first->release();
+        expect($second->get())->toBeTrue();
+        $second->release();
+    });
+
+    it('mails each full hour when nothing can be kept at all', function (): void {
+        config(['cache.stores.alerts.path' => '/dev/null/alarms']);
+        $this->travelTo(now()->setTime(10, 59));
+        // Whoever meets a problem then does not wait for a file that cannot be made.
+        $began = hrtime(true);
+        ErrorAlerts::problem('backup', 'The backup did not finish', [], AlarmKind::Backup);
+        expect((hrtime(true) - $began) / 1e9)->toBeLessThan(1.0);
+        $this->artisan('echoledger:alarms')->assertFailed();
+        expect(alarmMails())->toBe([]);
+
+        foreach (range(1, 61) as $_) {
+            $this->travel(1)->minutes();
+            $this->artisan('echoledger:alarms')->assertFailed();
+        }
+        expect(alarmMails())->toHaveCount(2);
+        expectThreeLines(alarmMails()[0]);
+    });
 });
 
 it('never breaks what it is told by', function (): void {

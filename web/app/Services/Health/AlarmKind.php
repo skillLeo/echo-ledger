@@ -36,6 +36,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Jobs\UpdateLiveFactsJob;
 use App\Jobs\UpdateLiveSummaryJob;
 use App\Jobs\WriteSentencesJob;
+use App\Stt\Exceptions\ProviderRefused;
 use Illuminate\Database\LostConnectionDetector;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Mail\SendQueuedMailable;
@@ -221,6 +222,8 @@ enum AlarmKind: string
 
     public const TEXTS = 'the text of some recordings';
 
+    public const LIVE = 'live captions and live translation';
+
     /** A part of a company's address => its key in COMPANIES. */
     private const HOSTS = ['anthropic.com' => 'anthropic', 'assemblyai.com' => 'assemblyai', 'soniox.com' => 'soniox', 'elevenlabs.io' => 'elevenlabs',
         'groq.com' => 'groq', 'googleapis.com' => 'gemini', 'azure.com' => 'azure_mai', 'microsoft.com' => 'azure_mai'];
@@ -299,6 +302,13 @@ enum AlarmKind: string
             }
             if ($at instanceof TransportExceptionInterface) {
                 return ['mail', self::Mail, []];
+            }
+            if ($at instanceof ProviderRefused) {
+                // It has read the answer: AssemblyAI says "no credit" with more than one status. Over with stt:refusal-alert.
+                $company = SttProviderKey::AssemblyAi->value;
+                $kind = ['no_credit' => self::NoCredit, 'bad_key' => self::BadKey, 'too_many' => self::NoRoom][$at->kind] ?? null;
+
+                return $kind === null ? null : [Alarms::companyKey($company, $kind, $kind === self::NoRoom ? '' : 'live'), $kind, self::company($company)];
             }
             if ($at instanceof RequestException && ($kind = self::ofStatus($at->response->status())) !== null) {
                 $host = strtolower((string) $at->response->effectiveUri()?->getHost());

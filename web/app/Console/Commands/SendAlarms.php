@@ -22,13 +22,9 @@ final class SendAlarms extends Command
 
     public function handle(): int
     {
-        $open = ErrorAlerts::safely(static function (Alarms $alarms): array {
-            $alarms->sweep();
-
-            return $alarms->open();
-        });
+        $open = ErrorAlerts::safely(static fn (Alarms $alarms): ?array => $alarms->sweep() ? $alarms->open() : null);
         if ($open === null) {
-            $this->error('The open problems could not be read (storage/framework/alerts).');
+            $this->error('The open problems could not be kept or read: look at storage/framework/alerts and at the room on the disk.');
 
             return self::FAILURE;
         }

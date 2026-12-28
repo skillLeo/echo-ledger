@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -24,8 +25,8 @@ use Throwable;
  *
  * A webhook, where one is set, hears of the same two moments, with the technical words that a mail leaves out.
  *
- * Kept in files of their own (config/cache.php `alerts`), which work while the database is away and which a deploy does not
- * empty. `echoledger:alarms` runs every minute: it sends what waits (a mail that did not go, one past the hour's count, one of
+ * Kept in a file of their own (ReservedFileStore), which works while the database is away or the disk is full, and which a
+ * deploy does not empty. `echoledger:alarms` runs every minute: it sends what waits (a mail that did not go, one past the hour's count, one of
  * a place that must not wait for a mail) and ends what is quiet.
  *
  * @phpstan-type Problem array{kind: string, with: array<string, scalar>, title: string, lines: list<string>, number: string, since: int, seen: int, tried: int|null, told: int|null, ending: string|null, over: int|null, last: int|null}
@@ -55,14 +56,20 @@ final class Alarms
 
     private const LOCK = 'alarms:lock';
 
+    /** Written with each run of the minute: whether something can be kept at all. */
+    private const RUN = 'alarms:run';
+
     private const WORKS = 'works';
 
     private const QUIET = 'quiet';
 
-    /** The key of what [$kind] says of our account at [$company], the same wherever it is met. */
-    public static function companyKey(string $company, AlarmKind $kind): string
+    /**
+     * The key of what [$kind] says of our account at [$company], the same wherever it is met. [$part]: only what the customer
+     * has from it there (`live`, `texts`), which can stand still while the other goes on.
+     */
+    public static function companyKey(string $company, AlarmKind $kind, string $part = ''): string
     {
-        return "company:{$company}:{$kind->value}";
+        return "company:{$company}:{$kind->value}".($part === '' ? '' : ':'.$part);
     }
 
     /**
@@ -92,7 +99,7 @@ final class Alarms
             if ($problem === null || $problem['over'] !== null) {
                 $problem = ['kind' => $kind->value, 'with' => $with, 'title' => $title, 'lines' => $lines, 'number' => strtoupper(bin2hex(random_bytes(2))),
                     'since' => $at, 'seen' => $at, 'tried' => null, 'told' => null, 'ending' => null, 'over' => null, 'last' => $problem['last'] ?? null];
-                Log::warning('A problem of the server: '.($title !== '' ? $title : $kind->value), ['number' => $problem['number'], 'kind' => $kind->value]);
+                self::log(fn () => Log::warning('A problem of the server: '.($title !== '' ? $title : $kind->value), ['number' => $problem['number'], 'kind' => $kind->value]));
             }
             // Back before the mail that it is over went out: then it never was over.
             $problems[$key] = [...$problem, 'seen' => $at, 'ending' => null];
@@ -137,10 +144,16 @@ final class Alarms
         return $open;
     }
 
-    /** The run of each minute: ends what is over, and sends what waits. */
-    public function sweep(): void
+    /** The run of each minute: ends what is over, and sends what waits. False when nothing can be kept (withoutMemory). */
+    public function sweep(): bool
     {
         $now = now()->getTimestamp();
+        if (! $this->store()->forever(self::RUN, $now)) {
+            $this->withoutMemory();
+
+            return false;
+        }
+        $this->change(static fn (): null => null); // makes the file of the lock now, while there is room for one
         $works = [];
         foreach ($this->open() as $key => $problem) {
             $kind = AlarmKind::tryFrom($problem['kind']) ?? AlarmKind::Unknown;
@@ -162,6 +175,23 @@ final class Alarms
                 $problems = array_filter($problems, static fn (array $problem): bool => $problem['over'] === null || $problem['over'] >= $old);
             });
         }
+
+        return true;
+    }
+
+    /**
+     * Nothing can be kept, not even in the room taken beforehand: then nobody knows what was told, and one mail each full hour
+     * is better than none.
+     */
+    private function withoutMemory(): void
+    {
+        if (now()->minute !== 0) {
+            return;
+        }
+        $kind = self::works(AlarmKind::DiskFull) ? AlarmKind::Unknown : AlarmKind::DiskFull;
+        $words = $kind->words();
+        $this->send($kind, 'Problem: '.$words['subject'], [$words['broken'], $words['customer'], $words['we']],
+            'The alarms cannot be kept on '.ErrorAlerts::host(), ['Look at the folder storage/framework/alerts and at the room on the disk.', 'Until then this comes every hour.']);
     }
 
     /** Sends the mail that [$key] is broken, if it is due. True once somebody has been told, now or before. */
@@ -266,7 +296,7 @@ final class Alarms
                     Mail::raw($text, fn ($message) => $message->to($to)->subject($from.$subject));
                     $sent = true;
                 } catch (Throwable $e) {
-                    Log::error('The mail about a problem of the server could not be sent.', ['error' => $e::class]);
+                    self::log(fn () => Log::error('The mail about a problem of the server could not be sent.', ['error' => $e::class]));
                 }
             }
 
@@ -405,13 +435,23 @@ final class Alarms
         try {
             $before = $problems = $this->problems();
             $result = $change($problems);
-            if ($problems !== $before) {
-                $this->store()->forever(self::STATE, $problems);
+            if ($problems !== $before && ! $this->store()->forever(self::STATE, $problems)) {
+                // Told now and not kept, it would be told again and again.
+                throw new RuntimeException('The open problems could not be kept.');
             }
 
             return $result;
         } finally {
             $lock->release();
+        }
+    }
+
+    /** A log that cannot be written, on a full disk, never keeps a mail from going. */
+    private static function log(Closure $write): void
+    {
+        try {
+            $write();
+        } catch (Throwable) {
         }
     }
 

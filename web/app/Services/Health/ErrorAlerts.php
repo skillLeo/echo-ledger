@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Health;
 
 use Closure;
+use Illuminate\Http\Client\Response;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Str;
 use Throwable;
@@ -101,16 +102,33 @@ final class ErrorAlerts
     /** The same, met by the text of a recording: for the customer another thing than what company() is about. */
     public static function companyForTexts(string $company, AlarmKind $kind, string $why): void
     {
-        self::problem(Alarms::companyKey($company, $kind).':texts', AlarmKind::company($company)['company'].' for texts: '.str_replace('_', ' ', $kind->value),
+        self::problem(Alarms::companyKey($company, $kind, 'texts'), AlarmKind::company($company)['company'].' for texts: '.str_replace('_', ' ', $kind->value),
             [self::clean($why)], $kind, [...AlarmKind::company($company), 'does' => AlarmKind::TEXTS], now: false);
     }
 
     /** [$company] wrote the text of a recording: it takes our key and our credit again. */
     public static function companyWorksForTexts(string $company): void
     {
-        self::safely(static function (Alarms $alarms) use ($company): void {
+        self::companyWorks($company, 'texts');
+    }
+
+    /** What [$company] answered when we asked it for the key of a live stream: a no to our account is a problem, a yes ends it. */
+    public static function liveAnswer(string $company, Response $answer): void
+    {
+        if ($answer->successful()) {
+            self::companyWorks($company, 'live');
+        } elseif (($kind = AlarmKind::ofStatus($answer->status())) !== null) {
+            self::problem(Alarms::companyKey($company, $kind, 'live'), AlarmKind::company($company)['company'].' for live streams: '.str_replace('_', ' ', $kind->value),
+                ['It answered HTTP '.$answer->status().' when asked for the key of a live stream.'], $kind, [...AlarmKind::company($company), 'does' => AlarmKind::LIVE], now: false);
+        }
+    }
+
+    /** Our account at [$company] is fine again where [$part] is about; not when somebody was refused there in the last ten minutes. */
+    private static function companyWorks(string $company, string $part): void
+    {
+        self::safely(static function (Alarms $alarms) use ($company, $part): void {
             foreach ([AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
-                $alarms->over(Alarms::companyKey($company, $kind).':texts', now: false, notMetFor: 600);
+                $alarms->over(Alarms::companyKey($company, $kind, $part), now: false, notMetFor: 600);
             }
         });
     }

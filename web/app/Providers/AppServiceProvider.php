@@ -54,6 +54,7 @@ use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
+use App\Services\Health\ReservedFileStore;
 use App\Services\Health\ServerHealth;
 use App\Services\Health\Uptime;
 use App\Services\InterfaceFlags;
@@ -114,6 +115,7 @@ use Illuminate\Queue\Events\Looping;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -216,6 +218,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         self::useAppUrl($this->app);
+
+        // The alarms' own file (config/cache.php `alerts`).
+        Cache::extend('reserved-file', static fn ($app, array $config) => Cache::repository(new ReservedFileStore($config['path'])));
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
         // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner
