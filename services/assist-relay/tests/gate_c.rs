@@ -154,6 +154,8 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
             world.switch(|rows| rows["asks"]["answer"] = json!({"models": ["claude-opus-5-5"], "timeout_ms": 6_000, "most_asks": 10, "most_cents": 45}));
         } else if how.writes != Writes::Nothing {
             world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [assist_relay::checks::say::MODEL], "timeout_ms": 1_500, "most_asks": 1_000, "most_cents": 100}));
+        } else if std::env::var("GATE_KEEPS_LINES").is_ok_and(|word| word == "yes") {
+            world.switch(|rows| rows["asks"]["first_look"]["keeps_lines"] = json!(true));
         }
         let mut played = Vec::new();
         loop {

@@ -31,11 +31,40 @@ fn percent(value: u32) -> Value {
     json!({"kind": "percent", "value": value})
 }
 
-/// Both parts of what a model is asked.
+/// Both parts of what a model is asked. Whoever asks for the call in pieces gets the same one.
 fn question(checks: &Checks, id: &LookId) -> (Value, Value) {
     let question = checks.question(id).expect("it waits for its answer");
-    let read = |part: String| serde_json::from_str(&part).expect("JSON");
-    (read(question.file()), read(question.call()))
+    let read = |part: String| serde_json::from_str::<Value>(&part).expect("JSON");
+    let (call, mut in_pieces) = (read(question.call()), read(question.call_in_pieces().concat()));
+    let lines = in_pieces["lines"].as_array_mut().expect("lines");
+    lines.drain(..lines.len() - call["lines"].as_array().expect("lines").len());
+    assert_eq!(in_pieces, call);
+    (read(question.file()), call)
+}
+
+/// A model that keeps what it has read reads each line once: all but the last piece stands in front of the next question too.
+#[test]
+fn the_lines_in_pieces_only_grow_until_the_oldest_forty_go() {
+    let mut checks = open_call();
+    let (mut old, mut cuts): (Vec<String>, Vec<usize>) = (Vec::new(), Vec::new());
+    for before in 0..200 {
+        // A new thing comes up now and then: it stands behind the lines.
+        let id = asked(checks.line(&line(&format!("them-{before}"), 4_000 * before as u64, &format!("So the website is {} riyals?", 6_000 + before))).0);
+        let question = checks.question(&id).expect("it waits");
+        let mut pieces = question.call_in_pieces();
+        let new = pieces.pop().expect("what is new");
+        assert!(new.contains(&format!("{} riyals", 6_000 + before)) && new.starts_with(r#"],"in_this_call":["#), "{new}");
+        let lines = pieces.len() - 1;
+        assert!(lines == before || (40..80).contains(&lines), "{lines} of {before}");
+        if pieces.starts_with(&old) {
+            assert!(lines <= old.len(), "one line more");
+        } else {
+            cuts.push(before);
+        }
+        old = pieces;
+        checks.look(&id, Look::new(answer("question", &[("f1", if before % 7 == 0 { "t-app" } else { "t-website" })])));
+    }
+    assert_eq!(cuts, [80, 120, 160]);
 }
 
 #[test]

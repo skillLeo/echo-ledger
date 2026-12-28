@@ -69,6 +69,8 @@ pub(crate) enum Looked {
 pub struct LookQuestion {
     file: FilePart,
     call: CallPart,
+    /// The lines right before those of the call: only for a question in pieces.
+    older: Vec<AskedLine>,
 }
 
 /// The first part alone, before anybody has asked anything.
@@ -91,6 +93,18 @@ impl LookQuestion {
     pub fn call(&self) -> String {
         written(&self.call)
     }
+
+    /// The same as [`Self::call`] with the lines in front, so that a model can keep them too: pieces that are one JSON text together.
+    /// The first one has no line in it, then comes one for each line, and the last one is all that is new. What stands before the last
+    /// one stands letter for letter in front of the next question as well, as long as no line in it changes. For that the oldest
+    /// lines go in one step, [`LINES_BEFORE`] of them, and until then there are more than in [`Self::call`].
+    pub fn call_in_pieces(&self) -> Vec<String> {
+        let CallPart { in_this_call, lines, line, wishes } = &self.call;
+        let lines = self.older.iter().chain(lines).enumerate().map(|(at, line)| if at == 0 { written(line) } else { format!(",{}", written(line)) });
+        let new = written(&WithoutLines { in_this_call, line, wishes });
+        let new = format!("],{}", new.strip_prefix('{').unwrap_or_default());
+        std::iter::once(r#"{"lines":["#.to_owned()).chain(lines).chain([new]).collect()
+    }
 }
 
 fn written(part: &impl Serialize) -> String {
@@ -108,6 +122,14 @@ struct CallPart {
     /// The lines before it, the oldest first.
     lines: Vec<AskedLine>,
     line: NewLine,
+}
+
+#[derive(Serialize)]
+struct WithoutLines<'a> {
+    in_this_call: &'a [NewInCall],
+    line: &'a NewLine,
+    #[serde(skip_serializing_if = "<[AskedWish]>::is_empty")]
+    wishes: &'a [AskedWish],
 }
 
 #[derive(Serialize)]
@@ -167,9 +189,10 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
         value: known.value_now(topic, at).cloned(),
     });
     let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: seen.written(&seen.places[i]) });
-    let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE);
-    let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
-    lines.reverse();
+    let before = || known.lines[..at].iter().filter(|line| line.may_be_asked());
+    let kept = before().skip(first_kept(before().count()));
+    let mut older: Vec<AskedLine> = kept.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
+    let lines = older.split_off(older.len().saturating_sub(LINES_BEFORE));
     Some(LookQuestion {
         file: FilePart { topics: topics_of_file(known) },
         call: CallPart {
@@ -177,7 +200,14 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
             lines,
             line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
         },
+        older,
     })
+}
+
+/// With which of so many lines before it a question in pieces begins ([`LookQuestion::call_in_pieces`]): the same one for
+/// [`LINES_BEFORE`] questions, and never so late that fewer lines than that are left.
+fn first_kept(before: usize) -> usize {
+    (before / LINES_BEFORE).saturating_sub(1) * LINES_BEFORE
 }
 
 // ---- the answer
