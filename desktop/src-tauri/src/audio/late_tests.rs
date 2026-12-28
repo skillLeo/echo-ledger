@@ -203,7 +203,7 @@ impl Computer {
         let first = host.takes(opened);
         let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let (stopping, trying) = (stop.clone(), again.clone());
-        let watcher = std::thread::spawn(move || watch(host, supervisor, &stopping, &trying, &DeviceLog::default(), close));
+        let watcher = std::thread::spawn(move || watch(host, supervisor, &stopping, &trying, &DeviceLog::default(), |_| {}, close));
         Ok(Box::new(Backend { stop, again, watcher: Some(watcher), failure, empty_buffers: self.empty_buffers.clone() }))
     }
 }
@@ -837,6 +837,37 @@ fn a_start_ends_in_time_also_when_the_computer_does_not_say_its_devices_or_what_
         assert_eq!(failure(capture), None);
         capture.stop().unwrap().unwrap();
     }
+}
+
+/// A quit was called off or a call follows the next: the files of the first one are still being finished while the second one waits for
+/// the computer. The person presses Stop (`actions::stop_recording`): the second one is over, and the first one is kept whole.
+#[test]
+fn a_stop_beside_files_that_are_being_finished_ends_the_start_that_waits() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+    let first = begin(&capture, computer, dir.path()).unwrap().client_ref;
+    soon("the first one is heard", || capture.elapsed_ms() > 100);
+    let files = capture.detach().unwrap();
+    computer.now(Does::Hangs, Does::Hangs);
+    let begun = || computer.began.lock().unwrap().iter().sum::<usize>();
+    let before = begun();
+    std::thread::scope(|scope| {
+        let second = scope.spawn(|| {
+            let goes_on = capture.goes_on(None);
+            capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on))
+        });
+        soon("the second one waits", || begun() > before && capture.is_opening());
+        wait_ms(LIMIT.as_millis() as u64 * 6);
+        assert!(!second.is_finished(), "the person reads the question");
+        capture.end_opening();
+        assert!(quick("the end of the start", || second.join().unwrap()).is_err());
+    });
+    // Somebody allows it afterwards.
+    computer.now(Does::Opens, Does::Opens);
+    soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
+    assert!(!capture.is_recording() && !capture.is_opening());
+    let kept = files.finish().unwrap();
+    assert!(kept.info.client_ref == first && kept.output.duration_ms > 0);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "the second one left nothing");
 }
 
 /// Everybody said yes, the computer asks its own question, and then somebody says no in the call window. Whoever allows it in the

@@ -274,7 +274,7 @@ async fn start(app: &AppHandle, was: &Was) -> AppResult<bool> {
     *AGAIN.lock().unwrap_or_else(|p| p.into_inner()) = Some((was.clone(), None));
     let work = async {
         if was.mode == RecordingMode::Call {
-            return crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions).await;
+            return crate::actions::start_call_recording_with(app, &was.source, was.by_itself, was.captions).await.map(drop);
         }
         crate::actions::start_microphone_or_sound(app, was.mode, &was.source)?;
         // Only a call's start goes past the gate, which does this for it.

@@ -174,7 +174,7 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
         if in_sight(&state).is_some() {
             return Err(AppError::Message(crate::words::tr(crate::app_life::SAVING_REASON)));
         }
-        return start_call_recording_with(app, "other", false, true).await;
+        return start_call_recording_with(app, "other", false, true).await.map(drop);
     }
     start_captions(app).await?;
     crate::overlay::call::captions_asked_for();
@@ -798,8 +798,7 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     let stops = in_sight(&state).is_some();
     let meeting = if stops { None } else { state.detect.meeting().map(|m| m.app) };
     let plan = crate::call_guard::record_now(stops, meeting);
-    let notice = crate::call_guard::start_notice(&plan);
-    match plan {
+    match &plan {
         RecordNow::Stop => return stop_recording(app, false).await,
         RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
@@ -1227,10 +1226,21 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
     if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {
         return Ok(());
     }
-    if press(&state, Press::Stop, None) == Pressed::Finishes {
+    // A note is the person's own: the call that would have taken its place is over, and the note goes on. Before the press: that would
+    // note a Stop on the note, and a log-out that is called off would not begin it again.
+    if from_auto && in_sight(&state).is_some_and(|i| i.mode != RecordingMode::Call) {
         return Ok(());
     }
-    let auto = state.auto_started.load(Ordering::SeqCst);
+    let pressed = press(&state, Press::Stop, None);
+    // The person's Stop also ends a start that still waits for the computer, beside files that are being finished too. Now, and not
+    // with the capture below: it could get through before that, and would record after the Stop.
+    if !from_auto {
+        state.capture.end_opening();
+    }
+    if pressed == Pressed::Finishes {
+        return Ok(());
+    }
+    let auto = opens || state.auto_started.load(Ordering::SeqCst);
     let running = state.capture.info().map(|i| i.client_ref);
     let ended = match end_capture(app).await {
         Ok(Some((finished, session, provider))) => decide_finished(app, finished, session, provider, auto, true, None).map(drop),
@@ -4889,9 +4899,13 @@ mod pill_tests {
         let stop = body(code(), "pub async fn stop_recording(");
         assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
         // The end of the call never stops the note that the person began, and is known before anything is looked at.
-        let [over, waits, note, ends] = ["state.opening_by_itself.call_is_over();", "let opens = state.opening_by_itself.waits();", "if from_auto && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) {\n        return Ok(());", "end_capture(app).await"]
+        let [over, waits, note, pressed, ends] = ["state.opening_by_itself.call_is_over();", "let opens = state.opening_by_itself.waits();", "if from_auto && in_sight(&state).is_some_and(|i| i.mode != RecordingMode::Call) {\n        return Ok(());", "press(&state, Press::Stop, None)", "end_capture(app).await"]
             .map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
-        assert!(over < waits && waits < note && note < ends);
+        assert!(over < waits && waits < note && note < pressed && pressed < ends, "and no Stop is noted on that note");
+        // The person's Stop ends every start that waits, also when it is meant for files that are still being finished.
+        let [start_ends, files] = ["    if !from_auto {\n        state.capture.end_opening();\n    }\n", "    if pressed == Pressed::Finishes {\n        return Ok(());"].map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
+        assert!(pressed < start_ends && start_ends < files && files < ends);
+        assert!(stop.contains("let auto = opens || state.auto_started.load(Ordering::SeqCst);"));
         // Two can wait at a time (the watchdog's second try): when one of them is through, the other one still waits.
         let all = super::StartsByItself::default();
         let first = super::OpensByItself::now(&all);

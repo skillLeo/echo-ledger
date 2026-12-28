@@ -552,7 +552,7 @@ impl<S> Supervisor<S> {
 
 /// The thread of a recording's devices: looks ten times a second until `stop`, then closes what is open. `again`: the person asks for
 /// the other side once more (System Audio Recording allowed meanwhile).
-pub fn watch<H: CaptureHost>(mut host: H, mut supervisor: Supervisor<H::Stream>, stop: &AtomicBool, again: &AtomicBool, log: &DeviceLog, close: fn(H::Stream)) {
+pub fn watch<H: CaptureHost>(mut host: H, mut supervisor: Supervisor<H::Stream>, stop: &AtomicBool, again: &AtomicBool, log: &DeviceLog, mut tells: impl FnMut(Vec<Hole>), close: fn(H::Stream)) {
     while !stop.load(Ordering::SeqCst) {
         if again.swap(false, Ordering::SeqCst) && host.tries_again() {
             supervisor.restart(&mut host, Instant::now());
@@ -560,9 +560,13 @@ pub fn watch<H: CaptureHost>(mut host: H, mut supervisor: Supervisor<H::Stream>,
         for notice in supervisor.look(&mut host, Instant::now()) {
             log.push(notice);
         }
+        tells(supervisor.take_missing());
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Some(stream) = supervisor.take_stream() {
+    let stream = supervisor.take_stream();
+    // Before it closes: a device that hangs there is left behind, and the last hole would go with it.
+    tells(supervisor.take_missing());
+    if let Some(stream) = stream {
         close(stream);
     }
 }
@@ -1172,6 +1176,22 @@ mod tests {
         timed(&mut s, &mut host, t0, 80..92, 0, Some(79));
         s.take_stream();
         assert_eq!(s.take_missing().len(), 1);
+    }
+
+    #[test]
+    fn the_hole_that_the_stop_ends_is_told_before_the_stream_closes_which_may_hang() {
+        static TOLD: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        let (t0, mut host, mut s) = a_call();
+        timed(&mut s, &mut host, t0, 1..50, 0, None);
+        stop(&mut host);
+        host.counted.as_mut().unwrap().stop_ns = 1 + 49 * 100_000_000;
+        host.fail_open = true;
+        timed(&mut s, &mut host, t0, 50..54, 0, Some(49));
+        host.hears.clear_to_ns += 1_500_000_000;
+        s.missing.look(host.counted.unwrap(), Some(host.hears));
+        let over = AtomicBool::new(true);
+        watch(host, s, &over, &AtomicBool::new(false), &DeviceLog::default(), |holes| TOLD.lock().unwrap().extend(holes.iter().map(|_| "a hole")), |_| TOLD.lock().unwrap().push("closed"));
+        assert_eq!(*TOLD.lock().unwrap(), ["a hole", "closed"]);
     }
 
     #[test]

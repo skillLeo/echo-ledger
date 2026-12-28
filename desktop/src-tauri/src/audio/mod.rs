@@ -870,15 +870,20 @@ impl CaptureController {
     /// Stops the capture now and hands back what its writer still has to do ([`Stopping::finish`]): from here nothing
     /// records, and another recording may start at once (a call that starts during a voice note).
     pub fn detach(&self) -> Option<Stopping> {
-        let active = self.lock().take()?;
-        let Active { info, backend, keepalive, thread, clock, notes, capture_notes, .. } = active;
-        if let Some(mut backend) = backend {
-            backend.stop(); // drops the backend's senders
-            keep_missing(&info.client_ref, &clock, backend.as_mut());
+        let active = {
+            let mut guard = self.lock();
+            self.end_opening(); // a start or a resume that still opens the devices ends with it
+            guard.take()?
+        };
+        let Active { info, backend, keepalive, thread, clock, notes, mut capture_notes, mut joined, missing_from, .. } = active;
+        // It may have answered since the last look.
+        if joined == Joined::NotYet && backend.as_deref().is_some_and(has_answered) {
+            joined = Joined::Refused;
         }
         capture_notes.extend(missing_from.map(|(from_ms, _)| missing_note(from_ms, None)));
         if let Some(mut backend) = backend {
             backend.stop(); // every captured packet is in the channel now
+            keep_missing(&info.client_ref, &clock, backend.as_mut());
         }
         let _ = keepalive.send(end_marker()); // the recorder thread drains and finishes, whoever still has a sender
         let (markers, pauses) = notes.finish();
