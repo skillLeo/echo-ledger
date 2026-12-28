@@ -97,21 +97,23 @@ internal const val KNOWN_MS = 3_000L
 /** A name is no sentence. */
 private const val LETTERS = 100
 
-/** Under the line: the button for the tapped word, and after a tap on it the field. [listens]: something hears the names now. */
+/** Under the line: the button for the tapped word. */
 @Composable
-internal fun AddName(said: String, adds: NameAdds, listens: Boolean, writes: Boolean, write: () -> Unit, close: () -> Unit) {
+internal fun OfferName(said: String, write: () -> Unit) = Box(Modifier.padding(vertical = EchoTokens.Space.s4)) {
+    CallButton(CallLook.words.word("names.offer", "name" to own(said)), EchoIcons.Person, ButtonLook.SOFT, onClick = write)
+}
+
+/** Under all lines, where nothing moves it: the field after a tap on that button. [listens]: something hears the names now. */
+@Composable
+internal fun AddName(said: String, adds: NameAdds, listens: Boolean, modifier: Modifier = Modifier, close: () -> Unit) {
     val words = CallLook.words
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
-    Column(Modifier.fillMaxWidth().padding(vertical = EchoTokens.Space.s4), verticalArrangement = gap) {
-        when {
-            !writes -> CallButton(words.word("names.offer", "name" to own(said)), EchoIcons.Person, ButtonLook.SOFT, onClick = write)
-
-            adds.to == null -> {
-                Says(words.word("names.person"))
-                CallButton(words.word("after.cancel"), null, ButtonLook.LINED, onClick = close)
-            }
-
-            else -> NameField(said, adds.to, adds, listens, close)
+    Column(modifier.fillMaxWidth().padding(vertical = EchoTokens.Space.s8), verticalArrangement = gap) {
+        if (adds.to == null) {
+            Says(words.word("names.person"))
+            CallButton(words.word("after.cancel"), null, ButtonLook.LINED, onClick = close)
+        } else {
+            NameField(said, adds.to, adds, listens, close)
         }
     }
 }

@@ -26,9 +26,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,43 +61,42 @@ internal fun CaptionLines(
     names: NameAdds? = null
 ) {
     val list = rememberLazyListState()
-    // While a name is written the list ends at the line it ended at: one that comes under it would push the field away.
-    var until by remember { mutableStateOf<String?>(null) }
-    val shown = remember(lines, until) { lines.take(lines.indexOfLast { it.line.id == until } + 1).ifEmpty { lines }.asReversed() }
-    val newest = shown.firstOrNull()?.line?.id
+    val newest = lines.lastOrNull()?.line?.id
+    val shown = remember(lines) { lines.asReversed() }
     val seen = remember { Newest() }
+    // The word whose name is written now. Its field has its own place under the lines: they go on, and nothing pushes it away.
+    var said by remember { mutableStateOf<String?>(null) }
+    val adds = names?.takeIf { call?.state == "live" || call?.state == "paused" }
+    LaunchedEffect(adds == null) { if (adds == null) said = null }
     SideEffect {
         // The list keeps the line it was at when a new one comes under it. Here the new one is what is read.
         val wasAtNewest = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-        if (newest != seen.id && wasAtNewest && !seen.waits) list.requestScrollToItem(0)
+        if (newest != seen.id && wasAtNewest) list.requestScrollToItem(0)
         seen.id = newest
     }
-    // After it the newest line is read again.
-    val writes = { on: Boolean ->
-        if (on) seen.wasRead = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-        if (!on && seen.waits && seen.wasRead) list.requestScrollToItem(0)
-        seen.waits = on
-        until = if (on) newest else null
-    }
-    LazyColumn(
-        modifier,
-        state = list,
-        reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
-        verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
-    ) {
-        items(shown, key = { it.line.id }) {
-            CaptionLine(it, call, newest = it.line.id == newest, says = says, names = names, writes = writes)
+    Column(modifier) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            state = list,
+            reverseLayout = true,
+            contentPadding = PaddingValues(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
+        ) {
+            items(shown, key = { it.line.id }) {
+                CaptionLine(it, call, newest = it.line.id == newest, says = says, names = names, write = { word -> said = word })
+            }
+        }
+        val word = said
+        if (adds != null && word != null) {
+            key(word) {
+                AddName(word, adds, listens = call?.checks == "on", Modifier.padding(horizontal = EchoTokens.Space.s16)) { said = null }
+            }
         }
     }
 }
 
 private class Newest {
     var id: String? = null
-
-    /** A name is being written under one of the lines, and whether the newest line was read when that began. */
-    var waits = false
-    var wasRead = false
 }
 
 /**
@@ -112,8 +112,8 @@ internal fun CaptionLine(
     modifier: Modifier = Modifier,
     says: LineSays? = null,
     names: NameAdds? = null,
-    /** A name is being written under this line, or that is over. */
-    writes: (Boolean) -> Unit = {}
+    /** Our user wants to write this word as a name; empty when they reached it without a finger. */
+    write: (String) -> Unit = {}
 ) {
     val words = CallLook.words
     val line = remember(stored, words, call?.checks, call?.sides, newest) { paintLine(stored, words.code, call, old = !newest) }
@@ -121,13 +121,6 @@ internal fun CaptionLine(
     var open by remember(line.id) { mutableStateOf(false) }
     val adds = names?.takeIf { canAddName(stored, call) }
     var named by remember(line.id) { mutableStateOf<String?>(null) }
-    var writing by remember(line.id) { mutableStateOf(false) }
-    val write = { on: Boolean ->
-        writing = on
-        writes(on)
-    }
-    // Scrolled away, or the call is over: nobody writes under it any more.
-    DisposableEffect(line.id, adds == null) { onDispose { if (writing) write(false) } }
     val seen = if (line.gone) {
         Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }
     } else {
@@ -136,9 +129,7 @@ internal fun CaptionLine(
             if (adds != null) {
                 customActions = listOf(
                     CustomAccessibilityAction(words.word("names.empty")) {
-                        named = ""
-                        open = true
-                        write(true)
+                        write("")
                         true
                     }
                 )
@@ -152,20 +143,18 @@ internal fun CaptionLine(
     } else {
         { inTranslation, place ->
             val word = place?.let { stored.nameAt(inTranslation, it) }
-            if (!writing) {
-                open = word?.let { it != named || !open } ?: !open
-                named = word
-            }
+            open = word?.let { it != named || !open } ?: !open
+            named = word
         }
     }
     Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0)) {
         LineWords(line, stored, call, newest, seen.then(opens), press)
         val name = named.takeIf { adds != null }
-        if (says != null && open && (offers || name != null) && !writing) SayRight(stored, rights, call, says) { open = false }
-        if (adds != null && open && name != null) {
-            AddName(name, adds, listens = call?.checks == "on", writes = writing, write = { write(true) }) {
-                write(false)
+        if (says != null && open && (offers || name != null)) SayRight(stored, rights, call, says) { open = false }
+        if (open && name != null) {
+            OfferName(name) {
                 open = false
+                write(name)
             }
         }
     }

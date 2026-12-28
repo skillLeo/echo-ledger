@@ -219,10 +219,11 @@ class AddNameTest {
         val before = field().fetchSemanticsNode().positionInRoot
         show(*(1..12).map { line(it) }.toTypedArray())
         assertEquals(before, field().fetchSemanticsNode().positionInRoot)
-        assertEquals("the new ones wait", 1, compose.onAllNodes(reads(SAID)).fetchSemanticsNodes().size)
+        val drawn = compose.onAllNodes(reads(SAID)).fetchSemanticsNodes()
+        assertTrue("the captions go on: ${drawn.size}", drawn.size > 1)
+        assertTrue("over the field", drawn.all { it.positionInRoot.y < before.y })
         press(words("after.cancel"))
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
-        assertTrue("and are read after it", compose.onAllNodes(reads(SAID)).fetchSemanticsNodes().size > 1)
     }
 
     @Test
