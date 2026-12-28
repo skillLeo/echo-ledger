@@ -21,7 +21,8 @@ const lineOf = (n: number, change: Partial<FinishedLine> = {}): FinishedLine => 
 
 let now: number;
 const ask = vi.fn<Again["ask"]>();
-const again: Again = { ask, now: () => now };
+const right = vi.fn<Again["right"]>();
+const again: Again = { ask, right, now: () => now };
 
 /** A caption line with the button in its place. */
 function Drawn({ id, old, lang, pointed }: { id: string; old: boolean; lang: WindowLang; pointed?: boolean }) {
@@ -41,7 +42,7 @@ function show(lines: FinishedLine[], { state = {}, lang = "en", provider = true,
   for (const line of lines) send("line.settled", { line, changed: false });
   const all = <div className="mdb-box">{lines.map(({ id }, n) => <Drawn key={id} id={id} old={n < lines.length - 1} lang={lang} pointed={pointed} />)}</div>;
   render(<LineStoreProvider value={store}>{provider ? <AgainProvider value={older === undefined ? again : { ...again, older }}>{all}</AgainProvider> : all}</LineStoreProvider>);
-  return { send };
+  return { send, store };
 }
 const buttons = () => screen.queryAllByRole("button");
 
@@ -59,6 +60,7 @@ const press = (row: "big" | "small", letter: number) => fireEvent.click(document
 beforeEach(() => {
   now = 10_000;
   ask.mockReset();
+  right.mockReset();
   vi.useFakeTimers();
   Object.defineProperty(Range.prototype, "getClientRects", { value: letters, configurable: true });
 });
@@ -199,6 +201,156 @@ describe("a press on a word", () => {
     press("small", 11);
     expect(ask).not.toHaveBeenCalled();
     marked.mockRestore();
+  });
+});
+
+describe("a grey value in a line that was cut", () => {
+  const grey = (id: string, value: number, at: [number, number], inMeant: [number, number]) => ({ ...fact("not_checked"), id, value, in_heard: at, in_shown: at, in_translation: inMeant, readings: [{ value, text: `${value}%`, ears: 2 }] }) as unknown as FinishedLine["facts"][number];
+  const FIRST = grey("f1", 15, [10, 13], [11, 14]);
+  const text = "I pay 15% now, 50% later.";
+  const meant = "أدفع 15% الآن و50% لاحقًا.";
+  const TWO = [grey("f1", 15, [6, 9], [5, 8]), grey("f2", 50, [15, 18], [15, 18])];
+  const cutLine = (n: number, change: Partial<FinishedLine> = {}) => lineOf(n, { state: "not_checked", cut: true, facts: [FIRST], ...change });
+  const cutTwo = (n: number, change: Partial<FinishedLine> = {}) => cutLine(n, { heard: { text }, shown: { text, from: "ear1" }, translation: { lang: "ar", text: meant, state: "settled" }, facts: TWO, ...change });
+  const rights = () => [...document.querySelectorAll<HTMLElement>(".mdg-right")];
+  const seen = () => rights().filter((button) => button.dataset.seen !== undefined).map((button) => button.textContent);
+  const pinned = () => document.querySelector(".mdg-place")?.hasAttribute("data-pinned");
+
+  it.each(["en", "ar", "ur"] as const)("offers \"right\" beside \"listen again\" after a press on it, and one tap says it: %s", (lang) => {
+    show([cutLine(1)], { lang });
+    expect(pinned()).toBe(false);
+    press("small", 11);
+    expect([ask.mock.calls, right.mock.calls, pinned()]).toEqual([[], [], true]);
+    expect(buttons().map(({ textContent }) => textContent)).toEqual([word("again.ask", lang), word("again.right", lang, { value: "15%" })]);
+    fireEvent.click(rights()[0]);
+    expect(right).toHaveBeenCalledExactlyOnceWith("them-1", "f1");
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("stands beside \"Not checked\" under the newest line, in both rows, and hears that value again", () => {
+    show([cutLine(1)]);
+    expect(document.querySelector(".mdg-place[data-beside] > .mdg-note-room")).toHaveAttribute("data-words", word("line.notChecked", "en"));
+    press("big", 12);
+    expect(pinned()).toBe(true);
+    fireEvent.click(buttons()[0]);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [10, 13]);
+  });
+
+  it("is not offered in a line that was not cut", () => {
+    show([lineOf(1, { state: "not_checked", facts: [FIRST] }), lineOf(2)]);
+    expect(rights()).toEqual([]);
+    press("small", 11);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [10, 13]);
+  });
+
+  it("names the value that was pressed, and the other one after the first is clear, though the cut is gone by then", () => {
+    const { send } = show([cutTwo(1)]);
+    expect(seen()).toEqual(["Right: 15%"]);
+    press("small", 16);
+    expect(seen()).toEqual(["Right: 50%"]);
+    fireEvent.click(rights()[1]);
+    expect(right.mock.calls).toEqual([["them-1", "f2"]]);
+    const clear = { ...TWO[1], state: "clear" } as typeof FIRST;
+    send("fact.clear", { line: { ...cutTwo(1, { rev: 2, facts: [TWO[0], clear] }), cut: undefined }, fact_id: "f2", changed: false, by: "tap" });
+    expect(seen()).toEqual(["Right: 15%"]);
+    fireEvent.click(rights()[0]);
+    expect(right).toHaveBeenLastCalledWith("them-1", "f1");
+  });
+
+  it("means both ends of a range where one is pressed, also when it is heard again", () => {
+    const [low, high] = [{ ...TWO[0], range: { with: "f2", end: "low" } }, { ...TWO[1], range: { with: "f1", end: "high" } }] as FinishedLine["facts"];
+    show([cutTwo(1, { facts: [low, high] })]);
+    press("small", 16);
+    expect(seen()).toEqual(["Right: 15% – 50%"]);
+    fireEvent.click(buttons()[0]);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [6, 18]);
+  });
+
+  it("changes nothing when the line has just gone, or another ear heard another number, and the window did not draw it yet", () => {
+    for (const late of [["line.gone", { line_id: "them-1" }], ["fact.ask", { line: cutLine(1, { rev: 2, facts: [{ ...FIRST, state: "ask", readings: [{ value: 15, text: "15%", ears: 1 }, { value: 50, text: "50%", ears: 1 }] } as typeof FIRST] }), fact_id: "f1" }]] as const) {
+      const { store } = show([cutLine(1)]);
+      const [button] = rights();
+      store.push({ v: 1, seq: 3, type: late[0], call: CALL, at_ms: now, data: late[1] } as unknown as CallEvent);
+      expect(rights()).toEqual([button]);
+      fireEvent.click(button);
+      expect(right, late[0]).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(200));
+      expect(rights()).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("is said once: a second press waits until something answered, or nothing did for a while", () => {
+    show([cutLine(1)]);
+    fireEvent.click(rights()[0]);
+    fireEvent.click(rights()[0]);
+    expect(right).toHaveBeenCalledTimes(1);
+    expect(rights()[0]).toHaveAttribute("aria-busy", "true");
+    act(() => void vi.advanceTimersByTime(PRESS_AGAIN_MS));
+    fireEvent.click(rights()[0]);
+    expect(right).toHaveBeenCalledTimes(2);
+  });
+
+  it("can be said when the line cannot be heard again: its sound is gone, or nobody checks", () => {
+    now = 1000 + STILL_HEARD_MS + 1;
+    show([cutLine(1)]);
+    expect(buttons()).toEqual(rights());
+    press("small", 11);
+    expect([pinned(), ask.mock.calls]).toEqual([true, []]);
+    // Any other word would be heard again, and that is not possible now.
+    press("small", 7);
+    expect(ask).not.toHaveBeenCalled();
+    cleanup();
+    now = 10_000;
+    show([cutLine(1)], { state: { checks: "off" } });
+    expect(buttons()).toEqual(rights());
+    expect(rights()).toHaveLength(1);
+  });
+
+  it("a press anywhere else and Escape take the offer away again", () => {
+    show([cutLine(1)]);
+    for (const leave of [() => fireEvent.pointerDown(document.body), () => fireEvent.keyDown(document.body, { key: "Escape" })]) {
+      press("small", 11);
+      expect(pinned()).toBe(true);
+      leave();
+      expect(pinned()).toBe(false);
+    }
+  });
+
+  it("is reached with the arrows, and Tab still stops at \"listen again\", which makes nothing clear", () => {
+    show([lineOf(1), cutTwo(2)]);
+    expect(buttons().map((button) => button.tabIndex)).toEqual([-1, 0, -1, -1]);
+    buttons()[1].focus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rights()[1]);
+    expect(seen()).toEqual(["Right: 50%"]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(buttons()[1]);
+  });
+
+  it("finds the pressed place in an older line too, where a number and its word are kept together", () => {
+    const spoken = "I pay 5 thousand riyals now, 50% later.";
+    const price = { ...grey("f1", 5000, [6, 23], [5, 15]), kind: "amount", unit: "SAR", readings: [{ value: 5000, unit: "SAR", text: "5 thousand riyals", ears: 2 }] } as FinishedLine["facts"][number];
+    const mine = cutLine(1, { side: "me", heard: { text: spoken }, shown: { text: spoken, from: "ear1" }, translation: { lang: "ar", text: "أدفع 5 آلاف ريال الآن و50% لاحقًا.", state: "settled" }, facts: [price, grey("f2", 50, [29, 32], [23, 26])] });
+    show([mine, lineOf(2)]);
+    press("big", 30);
+    expect(seen()).toEqual(["Right: 50%"]);
+    // Any other word is heard again where it was said, not where the translation has a value.
+    press("big", 25);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [24, 27]);
+  });
+
+  it("goes away when the keyboard goes on to another line, and stays while it is in its own", () => {
+    show([cutLine(1), cutTwo(2)]);
+    const open = () => document.querySelectorAll("[data-pinned]").length;
+    act(() => rights()[2].focus());
+    expect(open()).toBe(1);
+    act(() => rights()[1].focus());
+    expect([open(), seen()[1]]).toEqual([1, "Right: 15%"]);
+    act(() => buttons()[0].focus());
+    expect(open()).toBe(0);
   });
 });
 

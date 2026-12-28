@@ -130,7 +130,7 @@ async function axe(page, side) {
 
 /** The button on the newest line that has one: seen when one points at the line, reached with the keyboard, and nothing moves. */
 async function button(page, name, moment, say, side) {
-  const lines = page.locator(`.mdb-column[data-list=${side}] .mdw-line:has(.mdg-again)`);
+  const lines = page.locator(`.mdb-column[data-list=${side}] .mdw-line:has(.mdg-again:not(.mdg-right))`);
   if ((await lines.count()) === 0) return say(moment, ["no line has it here"]);
   const line = lines.last();
   const before = await page.evaluate(places);
@@ -146,7 +146,7 @@ async function button(page, name, moment, say, side) {
   });
   if (!at) { hidden++; return say(`${moment} (the line is out of sight)`, []); }
   await page.mouse.move(at.x, at.y);
-  const seen = await line.locator(".mdg-again").evaluate((el) => {
+  const seen = await line.locator(".mdg-again:not(.mdg-right)").evaluate((el) => {
     const problems = [];
     if (getComputedStyle(el).opacity !== "1") problems.push("not seen when the line is pointed at");
     const b = el.getBoundingClientRect();
@@ -166,9 +166,9 @@ async function button(page, name, moment, say, side) {
   seen.push(...(await axe(page, side)));
   await page.mouse.move(2, 2);
   // The same line may have been asked a moment ago (the call goes by faster here): then it waits, as a person would have to.
-  await line.locator(".mdg-again:not([aria-busy])").waitFor({ state: "attached", timeout: 10_000 });
-  await line.locator(".mdg-again").focus();
-  const marked = await line.locator(".mdg-again").evaluate((el) => { const own = getComputedStyle(el); return own.opacity === "1" && own.outlineStyle !== "none"; });
+  await line.locator(".mdg-again:not(.mdg-right, [aria-busy])").waitFor({ state: "attached", timeout: 10_000 });
+  await line.locator(".mdg-again:not(.mdg-right)").focus();
+  const marked = await line.locator(".mdg-again:not(.mdg-right)").evaluate((el) => { const own = getComputedStyle(el); return own.opacity === "1" && own.outlineStyle !== "none"; });
   const wrong = [...seen, ...(marked ? [] : ["the keyboard is on it and nothing shows it"]), ...moved(before, await page.evaluate(places))];
   await page.keyboard.press("Enter");
   const asked = await page.evaluate(() => window.madadAsked?.splice(0) ?? []);

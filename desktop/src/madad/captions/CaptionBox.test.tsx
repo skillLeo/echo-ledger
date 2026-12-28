@@ -179,7 +179,7 @@ describe("from the last line to all of it", () => {
     const [ask, onWholeLine] = [vi.fn(), vi.fn()];
     // jsdom draws nothing: every word is where the press is.
     Object.defineProperty(Range.prototype, "getClientRects", { value: () => [{ left: 0, right: 100, top: 0, bottom: 20 }], configurable: true });
-    const it = open({ layout: "focus", onWholeLine }, talk, { ...call, state: "live", checks: "on" }, { ask, now: () => 10_000 });
+    const it = open({ layout: "focus", onWholeLine }, talk, { ...call, state: "live", checks: "on" }, { ask, right: vi.fn(), now: () => 10_000 });
     fireEvent.click(it.getByRole("button"));
     expect([ask.mock.calls, onWholeLine.mock.calls.length]).toEqual([[["them-4", undefined]], 0]);
     act(() => void vi.advanceTimersByTime(PRESS_AGAIN_MS));

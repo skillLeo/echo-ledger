@@ -137,6 +137,19 @@ describe("the contract's own examples", () => {
     expect(store.call()).toEqual({ state: example.snapshot.call, agreed: example.snapshot.agreed, whole: 70 });
   });
 
+  it("section 5: remembers that a line was cut after a tap took that away, for the values that still wait for theirs", () => {
+    const { store, say } = open();
+    const line = { ...example.finishedLine, id: "them-900", state: "not_checked", cut: true } as FinishedLine;
+    const { cut: _, ...whole } = line;
+    say("line.settled", { line, changed: false });
+    expect(store.line("them-900")!.wasCut).toBe(true);
+    say("fact.clear", { line: { ...whole, rev: line.rev + 1 }, fact_id: line.facts[0].id, changed: false, by: "tap" });
+    expect(store.line("them-900")!.record).not.toHaveProperty("cut");
+    expect(store.line("them-900")!.wasCut).toBe(true);
+    say("line.settled", { line: { ...whole, id: "them-901" }, changed: false });
+    expect(store.line("them-901")!.wasCut).toBeUndefined();
+  });
+
   it("section 3: a message without its content is skipped, and counts as received", () => {
     const { store, asked } = open();
     store.push({ v: 1, seq: 1180, type: "call.snapshot", call: "c_7f3k", at_ms: 259_000, data: example.snapshot });

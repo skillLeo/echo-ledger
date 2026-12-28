@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,7 +49,7 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
  * read an older one: then nothing moves under their finger.
  */
 @Composable
-internal fun CaptionLines(lines: List<StoredLine>, call: CallState?, modifier: Modifier = Modifier) {
+internal fun CaptionLines(lines: List<StoredLine>, call: CallState?, modifier: Modifier = Modifier, says: LineSays? = null) {
     val list = rememberLazyListState()
     val newest = lines.lastOrNull()?.line?.id
     val shown = remember(lines) { lines.asReversed() }
@@ -63,7 +67,7 @@ internal fun CaptionLines(lines: List<StoredLine>, call: CallState?, modifier: M
         contentPadding = PaddingValues(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
     ) {
-        items(shown, key = { it.line.id }) { CaptionLine(it, call, newest = it.line.id == newest) }
+        items(shown, key = { it.line.id }) { CaptionLine(it, call, newest = it.line.id == newest, says = says) }
     }
 }
 
@@ -71,10 +75,13 @@ private class Newest {
     var id: String? = null
 }
 
-/** One sentence. Theirs: their words small, yours below them big. Yours the other way round, moved in from the side. */
+/**
+ * One sentence. Theirs: their words small, yours below them big. Yours the other way round, moved in from the side. A tap on one
+ * that was cut off and has a grey value opens what our user can say about it ([SayRight]); the whole line takes it, a number alone
+ * is smaller than a finger.
+ */
 @Composable
-internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, modifier: Modifier = Modifier) {
-    val colors = CallLook.colors
+internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, modifier: Modifier = Modifier, says: LineSays? = null) {
     val words = CallLook.words
     val line = remember(stored, words, call?.checks, call?.sides, newest) { paintLine(stored, words.code, call, old = !newest) }
     val seen = if (line.gone) {
@@ -82,7 +89,21 @@ internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, 
     } else {
         Modifier.semantics(mergeDescendants = true) { }
     }
-    Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0).then(seen)) {
+    val rights = remember(stored, call, words) { rightsOf(stored, call, words) }
+    var open by remember(line.id) { mutableStateOf(false) }
+    val offers = says != null && rights.isNotEmpty()
+    val opens = if (offers) Modifier.clickable(onClickLabel = words.word("after.whatIsRight")) { open = !open } else Modifier
+    Column(modifier.fillMaxWidth().padding(start = if (line.mine) EchoTokens.Phone.callOwnIndent else EchoTokens.Space.s0)) {
+        LineWords(line, stored, call, newest, seen.then(opens))
+        if (says != null && offers && open) SayRight(stored, rights, call, says) { open = false }
+    }
+}
+
+@Composable
+private fun LineWords(line: PaintedLine, stored: StoredLine, call: CallState?, newest: Boolean, modifier: Modifier) {
+    val colors = CallLook.colors
+    val words = CallLook.words
+    Column(modifier.fillMaxWidth()) {
         // One microphone for everybody does not say who speaks.
         if (stored.line.side != BOTH) {
             val who = if (line.mine) words.word("L.you") else call?.sides?.them?.name ?: words.word("before.they")

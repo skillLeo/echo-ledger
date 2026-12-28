@@ -3407,6 +3407,12 @@
       "ar": "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: {n}",
       "ur": "شاید کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
       "note": "New text, not in the design: the same where nobody can say for sure how much is missing. The length is the longest it can be, never 1"
+    },
+    "again.right": {
+      "en": "Right: {value}",
+      "ar": "صحيح: {value}",
+      "ur": "درست: {value}",
+      "note": "New text, from the design's 'Right' (L.right). The person says that a grey number, name or 'not' of a line that was cut off was heard right. With a colon it fits every kind of value, and no word has to agree with it"
     }
   }
 }
