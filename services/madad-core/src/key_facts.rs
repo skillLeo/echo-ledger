@@ -52,9 +52,6 @@ pub enum Or {
     Said,
     /// "200 and 50 dirhams" is 250, or two prices.
     Two,
-    /// Behind a full stop, "3 thousand. 2 hundred went to the driver": the whole number, or a new sentence that begins with the second one. An ear that
-    /// writes no full stop has the whole number for both, so beside that one it is a question too.
-    Sentence,
 }
 
 /// "500 reels": films, or riyals.
@@ -646,10 +643,6 @@ pub struct Book {
     late_money_before: HashMap<String, HashSet<String>>,
     /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
     whole_price: HashSet<String>,
-    /// "I paid 2 crore. 10 lakh is left" are two numbers: "paid", what may stand behind the second one, and "left".
-    what_is_left: [HashSet<String>; 3],
-    /// "10 lakh hai" and "10 lakh ka hai" end the sentence, "10 lakh par maan" goes on with it: "hai", "ka", "par" and "maan".
-    goes_on: [HashSet<String>; 4],
     /// غيّر is "change it": what is changed, and what stands behind it.
     change_what: HashSet<String>,
     change_please: Phrases,
@@ -888,8 +881,6 @@ impl Book {
             late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
             late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
-            what_is_left: ["paid", "between", "words"].map(|k| folded(&u["what_is_left"][k])),
-            goes_on: ["words", "before_them", "on", "agrees"].map(|k| folded(&u["goes_on"][k])),
             change_what: folded(&m["change_it"]["what"]),
             change_please: Phrases::new(&Ordered::yes(&strings(&m["change_it"]["please"])), lang),
             change_to: folded(&m["change_it"]["to"]),
@@ -2269,18 +2260,6 @@ impl<'a> Reader<'a> {
                 (facts[n - 1].odd, facts[n].odd) = (true, true);
             }
         }
-        // the first piece may be a weak word: "for a thousand. Five hundred", بألف. خمسمية
-        for n in 0..facts.len() {
-            let start = facts[n].start;
-            let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
-            if let Some((uid, one)) = before.and_then(|a| Some((a.uid, self.cut_by_a_stop(a, &facts[n])?))) {
-                // `ones_apart` knows how "35. ألف" is written
-                if facts[n].pieces.as_ref().is_none_or(|known| !known.alone || known.or != Or::Nothing || known.value != one.value) {
-                    facts[n].pieces = Some(one);
-                }
-                facts[..=n].iter_mut().filter(|f| f.uid == uid || f.start == start).for_each(|f| f.odd = true);
-            }
-        }
     }
 
     /// Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure. Neither of them is
@@ -2290,70 +2269,6 @@ impl<'a> Reader<'a> {
         let is_number = a.kind == "number" && matches!(b.kind.as_str(), "number" | "amount") && first > last;
         let value = is_number.then(|| self.hundreds_unsaid(a, b, (last, first, end)).or_else(|| self.with_word_hundred(a, b, (last, first)))).flatten()?;
         Some(Pieces { at: (a.start, b.end), value, written: None, alone: false, or: Or::Said })
-    }
-
-    /// "2 crore. 10 lakh", "2 million. 500 thousand", "5,000. 600 riyals" and "5. thousand riyals": a full stop inside of one number, as an engine
-    /// writes a short break of the voice. Both ears hear the same break, so it is a question also when they wrote the same, with the whole number
-    /// first. A word or a coin between the two makes them two, and so does "I paid 2 crore. 10 lakh is left".
-    fn cut_by_a_stop(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
-        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
-        let is_sum = |f: &Fact| matches!(f.kind.as_str(), "number" | "amount") && !f.soft;
-        let gap = |n: usize| strip(&self.toks[n].gap);
-        // English and Urdu read "2 crore, 10 lakh" as one number already, and so does `two_or_one` with "2000، و800"
-        let is_comma = |gap: &str| self.lang == "ar" && matches!(gap, "," | "،") && !first_is_digit(self.word(last));
-        let is_stop = |gap: &str| !gap.is_empty() && gap.chars().all(|c| matches!(c, '.' | '…' | '۔')) || is_comma(gap);
-        let and = first == last + 2 && gap(first).is_empty() && self.look(last + 1).is_some_and(|k| k.kind == K::And);
-        if !is_sum(a) || !is_sum(b) || !(and || first == last + 1) || !is_stop(gap(last + 1)) {
-            return None;
-        }
-        let (x, y) = (a.value.num().filter(|x| is_int(*x))?, b.value.num().filter(|y| is_int(*y))?);
-        let its_word = self.look(first).filter(|k| k.kind == K::Scale && !k.and && !and && b.bare && (2.0..1000.0).contains(&x));
-        let value = match its_word {
-            Some(k) => x * k.v + y - k.v,
-            None => self.with_its_word(last, first, x, b).or_else(|| self.next_smaller(last, x, y, is_comma(gap(last + 1))).then_some(x + y))?,
-        };
-        if self.is_what_is_left(self.token_at(a.start)?, end + 1) {
-            return None;
-        }
-        let of_number = (first..=end).rev().find(|n| first_is_digit(self.word(*n)) || self.look(*n).is_some())?; // not its coin
-        // In English no sentence begins with "thousand riyals".
-        let or = if self.lang == "en" && its_word.is_some() || self.same_sentence(end + 1) { Or::Nothing } else { Or::Sentence };
-        let written = if its_word.is_some() { None } else { self.in_one_piece([last, first], value) };
-        Some(Pieces { at: (a.start, self.toks[of_number].end as i64), value, written, alone: true, or })
-    }
-
-    /// "2 crore 10. lakh": the ten has its word behind the full stop, and the reader may have read 2 crore 10 lakh already.
-    fn with_its_word(&self, last: usize, first: usize, x: f64, b: &Fact) -> Option<f64> {
-        let k = self.look(first).filter(|k| k.kind == K::Scale && !k.and && b.bare && first == last + 1 && b.value.num() == Some(k.v))?;
-        let ones = self.one_number(last).filter(|v| (1.0..100.0).contains(v) && x >= k.v)?;
-        let whole = if py_mod(x, 1000.0) == ones { x - ones + ones * k.v } else { x };
-        (py_mod(whole, k.v * 100.0) == ones * k.v).then_some(whole)
-    }
-
-    /// "I paid" right before the number that begins with word `begin`, and "is left" from word `n` on: nobody says "I paid 10 lakh is left".
-    fn is_what_is_left(&self, begin: usize, n: usize) -> bool {
-        let [paid, between, left] = &self.b.what_is_left;
-        let is = |list: &HashSet<String>, n: usize| !self.ends_part(n) && list.contains(self.word(n));
-        let at = (n..n + 2).find(|n| !is(between, *n)).unwrap_or(n + 2);
-        is(left, at) && (1..=3).take_while(|k| *k <= begin && !self.begins_part(begin + 1 - k)).any(|k| paid.contains(self.word(begin - k)))
-    }
-
-    /// The sentence ends in front of word `i`, or goes on with a word that never begins a new one.
-    fn same_sentence(&self, i: usize) -> bool {
-        let [words, before, on, agrees] = &self.b.goes_on;
-        let ends = |i: usize| self.toks.get(i).is_none_or(|t| t.gap.contains(['.', '!', '?', '؟', '۔', '…', '\n']));
-        let is = |list: &HashSet<String>, i: usize| !self.ends_part(i) && list.contains(self.word(i));
-        let verb = if is(before, i) { i + 1 } else { i };
-        ends(i) || is(words, verb) && ends(verb + 1) || is(on, i) && is(agrees, i + 1)
-    }
-
-    /// Whether `y` fits below the last word of `x`, which ends with word `last`: a lakh, thousands or five hundred behind a crore, fifty behind a
-    /// thousand. Behind a comma only what is not much smaller: "not thirty thousand, thirteen".
-    fn next_smaller(&self, last: usize, x: f64, y: f64, is_comma: bool) -> bool {
-        let of_word = || self.look(last).filter(|k| matches!(k.kind, K::Hundred | K::Hundreds | K::Scale | K::Dual | K::Joined)).map(|k| k.v);
-        let unit = if first_is_digit(self.word(last)) { Some(x).filter(|x| *x >= 1000.0) } else { of_word() };
-        let size = unit.and_then(|unit| [1e9, 1e7, 1e6, 1e5, 1e3, 1e2].into_iter().find(|size| unit >= *size && py_mod(x, *size) == 0.0));
-        size.is_some_and(|size| (if is_comma { (size / 10.0).min(1000.0) } else { 1.0 }..size).contains(&y))
     }
 
     /// "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. "In two thousand five fifty people came" is a year

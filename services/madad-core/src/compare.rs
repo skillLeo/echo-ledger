@@ -487,9 +487,8 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
-    let first_is_whole = |or: Or| matches!(or, Or::Nothing | Or::Sentence) && !keep;
-    in_one(&mut la, broken_a, first_is_whole);
-    in_one(&mut lb, broken_b, |or| !first_is_whole(or));
+    in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
+    in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
     with_point(&mut la, &lb, &|own, other| beside.touch(own, other));
     with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
     or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
@@ -575,7 +574,7 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
 /// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one
 /// of them says the whole number and the other one its words.
 fn or_of_two(a: Or, b: Or) -> Or {
-    if a == b { a } else { [Or::Said, Or::Sentence].into_iter().find(|or| a == *or || b == *or).unwrap_or(Or::Two) }
+    if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
 }
 
 /// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number, and as sure as
@@ -587,7 +586,7 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     for Broken { at, pieces: p, both, late, alike } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
-        let whole = both.map_or(!matches!(p.or, Or::Said | Or::Sentence), &is_whole);
+        let whole = both.map_or(p.or != Or::Said, &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
         f.late |= late;
         f.alike |= alike || first.alike; // the "with" stands before the first piece

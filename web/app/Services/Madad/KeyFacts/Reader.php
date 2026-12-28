@@ -497,91 +497,6 @@ final class Reader
     }
 
     /**
-     * "2 crore. 10 lakh", "2 million. 500 thousand", "5,000. 600 riyals" and "5. thousand riyals": a full stop inside of one number, as an engine
-     * writes a short break of the voice. A word or a coin between the two makes them two, and so does "I paid 2 crore. 10 lakh is left".
-     */
-    private function isCutByAStop(Fact $a, Fact $b): bool
-    {
-        [$x, $y] = [Text::number($a->value), Text::number($b->value)];
-        [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
-        $isSum = fn (Fact $f): bool => in_array($f->kind, ['number', 'amount'], true) && ! $f->soft;
-        if ($x === null || $y === null || $last === null || $first === null || $end === null || ! $isSum($a) || ! $isSum($b) || ! Text::isWhole($x) || ! Text::isWhole($y)) {
-            return false;
-        }
-        $and = $first === $last + 2 && $this->joined($first) && ($this->look($last + 1)[0] ?? '') === 'and';
-        // English and Urdu read "2 crore, 10 lakh" as one number already, and so do two ears with "2000، و800"
-        $gap = Text::strip($this->toks[$last + 1]->gap ?? '');
-        if (! ($and || $first === $last + 1) || (preg_match('/^[.…۔]+$/u', $gap) !== 1 && ! ($this->lang === 'ar' && in_array($gap, [',', '،'], true) && preg_match('/^[0-9]/', $this->toks[$last]->word) !== 1))) {
-            return false;
-        }
-        $k = $this->look($first);
-        $itsWord = ($k[0] ?? '') === 'scale' && ! $k[2] && ! $and && $b->bare && $x >= 2 && $x < 1000;
-        $isCut = $itsWord || $this->isWithItsWord($last, $first, $x, $b) || $this->isNextSmaller($last, $x, $y, in_array($gap, [',', '،'], true));
-
-        return $isCut && ! $this->isWhatIsLeft((int) $this->tokenAt($a->start), $end + 1);
-    }
-
-    /** "2 crore 10. lakh": the ten has its word behind the full stop, and the reader may have read 2 crore 10 lakh already. */
-    private function isWithItsWord(int $last, int $first, int|float $x, Fact $b): bool
-    {
-        [$k, $ones] = [$this->look($first), $this->oneNumber($last)];
-        if (($k[0] ?? '') !== 'scale' || $k[2] || ! $b->bare || $first !== $last + 1 || Text::number($b->value) != $k[1] || $ones === null || $ones < 1 || $ones >= 100 || $x < $k[1]) {
-            return false;
-        }
-        $whole = Text::mod($x, 1000) == $ones ? $x - $ones + $ones * $k[1] : $x;
-
-        return Text::mod($whole, $k[1] * 100) == $ones * $k[1];
-    }
-
-    /** "I paid" right before the number that begins with word [begin], and "is left" from word [n] on: nobody says "I paid 10 lakh is left". */
-    private function isWhatIsLeft(int $begin, int $n): bool
-    {
-        $is = fn (string $list, int $n): bool => ! $this->endsPart($n) && $this->b->has($list, $this->word($n));
-        for ($to = $n + 2; $n < $to && $is('left_between', $n); $n++);
-        if (! $is('left', $n)) {
-            return false;
-        }
-        for ($k = $begin - 1; $k >= max(0, $begin - 3) && ! $this->beginsPart($k + 1); $k--) {
-            if ($this->b->has('left_paid', $this->word($k))) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether [y] fits below the last word of [x], which ends with word [last]: a lakh, thousands or five hundred behind a crore, fifty behind a
-     * thousand. Behind a comma only what is not much smaller: "not thirty thousand, thirteen".
-     */
-    private function isNextSmaller(int $last, int|float $x, int|float $y, bool $isComma): bool
-    {
-        $k = $this->look($last);
-        $ofWord = in_array($k[0] ?? '', ['hundred', 'hundreds', 'scale', 'dual', 'joined'], true) ? $k[1] : null;
-        $unit = Text::startsWithDigit($this->word($last)) ? ($x >= 1000 ? $x : null) : $ofWord;
-        $size = $unit === null ? null : array_find([1e9, 1e7, 1e6, 1e5, 1e3, 1e2], fn (float $size): bool => $unit >= $size && Text::mod($x, $size) == 0);
-
-        return $size !== null && $y >= ($isComma ? min($size / 10, 1000) : 1) && $y < $size;
-    }
-
-    /**
-     * Neither piece of such a number is ever sure. The first one may be a weak word: بألف. خمسمية.
-     *
-     * @param  list<Fact>  $facts
-     * @param  list<Fact>  $weak
-     */
-    private function cutByAStop(array $facts, array $weak): void
-    {
-        foreach ($facts as $n => $b) {
-            foreach ([...($n > 0 ? [$facts[$n - 1]] : []), ...$weak] as $a) {
-                if ($a->start < $b->start && $this->isCutByAStop($a, $b)) {
-                    $a->odd = $b->odd = true;
-                }
-            }
-        }
-    }
-
-    /**
      * "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. In Arabic letters "five fifty" is 550 already. "In two
      * thousand five fifty people came" is a year and people.
      */
@@ -1508,7 +1423,6 @@ final class Reader
         }
         $this->lateMoney($facts);
         $this->neverTwo($facts);
-        $this->cutByAStop($facts, $weak);
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);

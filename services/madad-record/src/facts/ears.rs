@@ -3,14 +3,11 @@
 
 use madad_core::compare::{Doubt, limit_without_its_not, says_total, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
-use madad_core::glued::part;
 use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::{NameList, Written};
 use madad_core::settle::{self, NOT_SURE, State};
-use madad_core::text::{fold, tokens};
 use madad_core::value::num_str;
 
-use super::letters::same_word;
 use super::text::{Text, has_lists};
 use super::words::lists;
 use crate::input::HeardWord;
@@ -104,7 +101,7 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         second_lost: key_facts::wrong_script(ear2, lang),
         nothing: two.words.is_empty(),
         differs: settled.doubts.iter().filter_map(differs).collect(),
-        word: other_word(&settled, one, two, words, names),
+        word: settled.word.as_ref().and_then(differs),
         quiet: places(&settled, State::Held),
         clear: places(&settled, State::Clear),
         same_words: !first_lost && settled.alike >= 1.0,
@@ -112,26 +109,6 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         ones: settled.first,
         twos: settled.second,
     }
-}
-
-/// The ordinary word that the two ears heard in another way. The shared rules name one of them, the first. When that is one English word in
-/// two alphabets, the next one is looked for: it may be another word.
-fn other_word(settled: &settle::Settled, one: &Text, two: &Text, words: &[HeardWord], names: &NameList) -> Option<Differs> {
-    let mut word = settled.word.clone()?;
-    let mut taken: Vec<(i64, i64)> = settled.first.iter().map(|f| (f.start, f.end)).collect();
-    taken.extend(settled.doubts.iter().filter_map(|d| d.first.as_ref().map(|f| (f.start, f.end))));
-    let low = || not_sure(words).iter().flat_map(|(word, _)| tokens(&part(word, one.lang, Some(names)).text, one.lang)).map(|token| token.word).collect();
-    let mut unsure = None;
-    // "Present" and برسنت, "number" and نومبر: the reader knows one of them, "percent" and "November", so they are two words.
-    let is_known = |fact: &Core| fact.text.split_whitespace().any(|word| lists().is_small(word) || lists().months.contains_key(&fold(word, "ar")));
-    while let (Some(first), Some(second)) = (&word.first, &word.second)
-        && is_known(first) == is_known(second)
-        && same_word(&first.text, &second.text, one.lang)
-    {
-        taken.push((first.start, first.end));
-        word = settle::word_doubt(&one.read, &two.read, one.lang, unsure.get_or_insert_with(low), &taken)?;
-    }
-    differs(&word)
 }
 
 /// Where facts stand that need a second ear.

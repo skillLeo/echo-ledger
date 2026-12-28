@@ -639,68 +639,6 @@ fn two_ears_on_one_line() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), PAIRS.len(), wrong.join("\n"));
 }
 
-/// The engine of ear 1 writes an English word in Latin letters, the other one the same word in Arabic or Urdu letters. That is no other word,
-/// so nobody has to look at it, whichever ear wrote which.
-#[test]
-fn one_english_word_in_two_alphabets_is_one_word() {
-    let same: &[(&str, &str, &str, &str, &str)] = &[
-        ("ar", "نحتاج printer جديد للمكتب.", "نحتاج برينتر جديد للمكتب.", "printer", "برينتر"),
-        ("ar", "الـ catering علينا هذي المرة.", "الكيترينج علينا هذي المرة.", "catering", "الكيترينج"),
-        ("ar", "متى يوصل الـ contract حقنا؟", "متى يوصل الكونتراكت حقنا؟", "contract", "الكونتراكت"),
-        ("ar", "أرسل لي الـ presentation اليوم.", "أرسل لي البريزنتيشن اليوم.", "presentation", "البريزنتيشن"),
-        ("ur", "ہمیں discount چاہیے جناب۔", "ہمیں ڈسکاؤنٹ چاہیے جناب۔", "discount", "ڈسکاؤنٹ"),
-        ("ur", "کل delivery میں ملتے ہیں۔", "کل ڈلیوری میں ملتے ہیں۔", "delivery", "ڈلیوری"),
-    ];
-    let words = |settled: &Settled| short(settled).into_iter().filter(|row| row.contains(" word ")).collect::<Vec<_>>();
-    let mut wrong = Vec::new();
-    for (lang, one, other, latin, arabic) in same {
-        for (one, other, unsure) in [(one, other, latin), (other, one, arabic)] {
-            let settled = settle(lang, one, other, unsure);
-            if !words(&settled).is_empty() || settled.shown.text != **one {
-                wrong.push(format!("{lang} {one} / {other}: {:#?}", words(&settled)));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), same.len() * 2, wrong.join("\n"));
-}
-
-/// Another word in the other alphabet stays a doubt, also when most of its letters are the same.
-#[test]
-fn another_word_in_the_other_alphabet_stays_a_doubt() {
-    let others: &[(&str, &str, &str, &str)] = &[
-        ("ar", "نحتاج printer جديد للمكتب.", "نحتاج بارتنر جديد للمكتب.", "printer"),
-        ("ar", "نحتاج contract جديد للمكتب.", "نحتاج كونتراكتور جديد للمكتب.", "contract"),
-        ("ar", "نحتاج contact جديد للمكتب.", "نحتاج كونتراكت جديد للمكتب.", "contact"),
-        ("ar", "المكتب grab من السوق.", "المكتب قريب من السوق.", "grab"),
-        ("ar", "هذا bait كبير لكم.", "هذا بيت كبير لكم.", "bait"),
-        ("ar", "نحتاج printer جديد للمكتب.", "نحتاج بدون برينتر جديد للمكتب.", "printer"),
-        ("ur", "ہمیں discount چاہیے جناب۔", "ہمیں ڈاکومنٹ چاہیے جناب۔", "discount"),
-        ("ur", "کل meeting میں ملتے ہیں۔", "کل مارکیٹنگ میں ملتے ہیں۔", "meeting"),
-        // November, in debt, "percent", before, an instalment, and two people
-        ("ur", "ہمیں number میں چاہیے جناب۔", "ہمیں نومبر میں چاہیے جناب۔", "number"),
-        ("ar", "المكتب building من زمان.", "المكتب بالدين من زمان.", "building"),
-        ("ar", "نحتاج present في العقد الجديد.", "نحتاج برسنت في العقد الجديد.", "present"),
-        ("ar", "التسليم cable الخميس القادم.", "التسليم قبل الخميس القادم.", "cable"),
-        ("ar", "ندفع cost كل شهر للمكتب.", "ندفع قسط كل شهر للمكتب.", "cost"),
-        ("ar", "التسليم عند Majed في المكتب.", "التسليم عند مجيد في المكتب.", "Majed"),
-        // the same word, and too short to be sure of it
-        ("ar", "متى يوصل الـ invoice حقنا؟", "متى يوصل الإنفويس حقنا؟", "invoice"),
-        ("ur", "کل meeting میں ملتے ہیں۔", "کل میٹنگ میں ملتے ہیں۔", "meeting"),
-    ];
-    for (lang, one, other, unsure) in others {
-        let settled = settle(lang, one, other, unsure);
-        assert!(settled.facts.iter().any(|fact| fact.state != State::Clear), "{one} / {other}: {:#?}", short(&settled));
-    }
-}
-
-/// The line shows one doubt about its words. When the first of them is one word in two alphabets, the next one is looked at.
-#[test]
-fn behind_a_word_in_two_alphabets_another_word_is_still_a_doubt() {
-    let settled = settle("ar", "الـ printer حق المكتب عند الجار اليوم.", "البرينتر حق المكتب عند التاجر اليوم.", "printer الجار");
-    let rows = short(&settled);
-    assert!(rows.iter().any(|row| row.starts_with("held word الجار")), "{rows:#?}");
-}
-
 /// What the contract asks of every settled line, whatever the two ears heard.
 fn check_contract(line: &str, job_facts: &[Fact], settled: &Settled) {
     let text = &settled.shown.text;
