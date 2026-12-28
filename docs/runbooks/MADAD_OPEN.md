@@ -19,12 +19,12 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 | Company | What it does in a call | What is open | Line |
 |---|---|---|---|
 | Anthropic | checks, What to say, reading after the call | nothing: the privacy page says how long it keeps what it gets. **The release with that sentence has to be the one that is live** | none |
-| Groq | second ear | a higher limit, asked for in writing. Its paid plan hears 10 lines a minute and 100 a day, which one call of ten minutes uses up. Then the new numbers go into `MA-14a.limits`, and its line goes | `to_do`, `groq` |
+| Groq | nothing any more: OpenAI has its place | it stays closed. Its paid plan hears 10 lines a minute and 100 a day for all customers together, which one call of ten minutes uses up. With a higher limit in writing it could come back: its place in the relay's `[ears.row]`, its name in the two rights, its new numbers in `MA-14a.limits`, and its line in `to_do` gone | `engines_not_allowed`, the rights, `to_do`, `[ears.row]` |
 | Microsoft (`mai-2.5`, the first in the relay's list) | second ear | nobody has written down yet whether it trains on what it gets (`trains` is empty in its own print), so its row is not complete. Then a key for calls with its place | `web/resources/madad/engines.jsonl` |
 | Soniox | the translated captions, and it can hear a finished recording | its data processing terms have to be accepted in its console. **The translated captions do not wait for this line:** they run without it as soon as they are switched on (`FirstEar`). So accept the terms before section 4 | `to_do`, `soniox` |
 | AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed`. ElevenLabs also needs Settings, "ElevenLabs may hear customers", which is off | `engines_not_allowed` |
 
-**AssemblyAI as the second ear** is built in and shut: the relay asks it before Groq, and the two rights name it. It opens for
+**AssemblyAI as the second ear** is built in and shut: the relay asks it before OpenAI, and the two rights name it. It opens for
 everybody at once, so only in this order:
 
 1. The account is paid, and training is switched off there.
@@ -36,6 +36,34 @@ everybody at once, so only in this order:
 4. Its key in Keys for calls (a key of its own), and in Admin › Engines for calls the day training was switched off and its row on.
 
 Taking back that day shuts it: the relay asks every 15 seconds, and when the website is silent it forgets the old answer after 60.
+
+**OpenAI as the third ear** (`gpt-transcribe`) is built in and shut: the relay asks it when AssemblyAI is late, and in a
+doubt. **While Microsoft and AssemblyAI are shut it hears every line of the other side, and those of our user in which something can
+hurt.** So it opens behind AssemblyAI, or the privacy page says that it can hear every sentence. It costs 0.27 US dollars an hour of
+sound, and that is in the money of the call. It opens for everybody at once too, so only in this order. What we know of it:
+
+- **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers. Where it answered it was as good as Whisper
+  or better in numbers, dates, names and "not". But 25 of 227 pieces of Urdu readers came back in Hindi letters, although Urdu was asked
+  for, and a line in the request that asked for Urdu letters changed none of them. The relay takes that as no answer, without a fault of
+  the company: the line is asked further, and while no other company is open it is "not checked".
+  Writing such an answer in Urdu letters ourselves and letting it vote was built, and taken out again before the opening: a number, a
+  "not" or half a number that both ears lose could look sure.
+- **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
+  owner said yes to that on 28 December 2026. Until the answer is there the number is grey, never clear.
+
+1. In OpenAI's console: sharing with OpenAI is off for our organisation, so nothing is used for training. **Our server cannot use a
+   project made for Europe yet:** Keys for calls has no place to choose for OpenAI (`EngineKeys::COMPANIES`), so every key goes to
+   the usual address, and that one promises no country. A project in Europe needs a release of its own first, with the place, and with
+   the 10 in 100 more that it costs, which the money of a call does not count today.
+2. One release: the privacy page names OpenAI for sound, with the countries, and says Europe only after that release. In the same release `on_our_page` of its row
+   (`web/resources/madad/engines.jsonl` and `services/madad-engines`) becomes true, and its points in `to_do` and its name in
+   `engines_not_allowed` go.
+3. The copy of the relay's settings again, as above: an older copy still has Groq in the third place and OpenAI behind it or not
+   at all. That lets nobody in at Groq, because the website gives the relay no key of a closed company.
+4. A key of its own in Keys for calls, and its row on.
+
+Its model that decides a doubt (`gpt-6.3-astra`) is another matter: OpenAI may keep what it gets for up to 30 days. It has a row of
+its own, which stays off until the privacy page says that too.
 
 What follows from it, for the person Madad is open for:
 

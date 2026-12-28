@@ -34,7 +34,7 @@ import { EVERY_LINE as EVERY_LINE_MODEL } from './call.mjs';
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
-const SECOND_EAR = 'groq-whisper';
+const SECOND_EAR = 'gpt-transcribe';
 const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const ASLEEP = { at_ms: 12_400, ms: 60_000 };
 

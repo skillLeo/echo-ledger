@@ -232,6 +232,34 @@ async fn a_text_in_another_language_is_no_answer() {
     }
 }
 
+/// What comes back for this answer in a line of `language`, with these names in the call.
+async fn heard_in(language: &str, names: &[&str], text: &str, languages: &str) -> Result<Heard, EngineError> {
+    let vendor = PretendVendor::start().await;
+    let answer = format!(r#"{{"text": "{text}", "languages": {languages}, "logprobs": [{{"token": "x", "logprob": -0.2}}]}}"#);
+    vendor.on(ROUTE, Reply::json(&answer));
+    vendor.engine(ENGINE).hear(&clip(4_000), &Ask::new(language, &terms(names))).await
+}
+
+#[tokio::test]
+async fn an_answer_in_hindi_letters_is_empty_and_no_fault() {
+    // Whatever the vendor calls the language of its Hindi letters.
+    for languages in [r#"[{"code": "ur"}]"#, r#"[{"code": "hi"}]"#, r#"[{"code": "hi-IN"}]"#, "[]", "null"] {
+        for text in ["कीमत सत्तर हज़ार रुपये है।", "है ना", "قیمت सत्तर ہزار روپے ہے", "SAR ७०", "ठीक"] {
+            let heard = heard_in("ur-PK", &["کاظم"], text, languages).await.unwrap();
+            assert_eq!((heard.text.as_str(), heard.words.len(), heard.confidence), ("", 0, None), "{languages}: {text}");
+            assert!(heard.cost_micro_usd > 0, "it is paid all the same");
+        }
+    }
+    for (language, text) in [("ar", "सात हज़ार"), ("en", "seven हज़ार")] {
+        assert_eq!(heard_in(language, &[], text, "null").await.unwrap().text, "", "{text}");
+    }
+    let urdu = heard_in("ur", &[], "قیمت ستر ہزار روپے ہے۔", r#"[{"code": "ur"}]"#).await.unwrap();
+    assert_eq!(urdu.text, "قیمت ستر ہزار روپے ہے۔", "Urdu letters stay as they are");
+    // Another language stays a fault, as before.
+    assert_eq!(heard_in("ur", &[], "सत्तर", r#"[{"code": "mr"}]"#).await.err(), Some(EngineError::BadAnswer));
+    assert_eq!(heard_in("ar", &[], "सत्तर", r#"[{"code": "hi"}]"#).await.err(), Some(EngineError::BadAnswer));
+}
+
 #[tokio::test]
 async fn silence_is_an_answer_too() {
     for answer in [r#"{"text": "", "languages": [], "logprobs": []}"#, r#"{"text": "\n", "logprobs": null}"#, r#"{"text": ""}"#] {

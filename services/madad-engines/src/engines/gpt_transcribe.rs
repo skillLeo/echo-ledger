@@ -17,6 +17,10 @@
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
 //! - There is no field for verbatim text or for numbers as words, only a free `prompt`. The guide wants it for what the
 //!   sound is about, not for the task, so none is sent: numbers may come as digits, and filler words may be missing.
+//! - Urdu speech may come back in Hindi letters, and is called `ur` all the same: 25 of 227 lines of real speakers on 28 Dec 2026, although
+//!   only `ur` was asked for. A `prompt` that said "in Urdu letters" changed none of the 25. Such an answer is empty here: no vote, no Hindi
+//!   letter leaves this file, and it is no fault of the vendor. Letter by letter सत्तर, 70, would become ستتر, 77, and a list of words
+//!   never has every spelling, so a number that both ears lose could look sure.
 //! - Nothing to delete: for this path the vendor lists no training, no logs for abuse and no stored state.
 //! - The hosts `us` and `eu` need a project that may use them, and cost 10% more.
 //! - The file may have 25 MB. Raw sound is not among the formats, so the clip goes with a WAV header.
@@ -32,6 +36,7 @@ use crate::engine::{Answer, Call, Driver, Pending, lowest};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
+use crate::language::Language;
 use crate::price::{Price, Rate};
 use crate::privacy::{Deletes, Keeps, Privacy};
 use crate::quota::Quota;
@@ -167,6 +172,11 @@ impl From<Transcript> for Answer {
     }
 }
 
+/// Whether a letter or a sign of Hindi stands in it.
+fn has_hindi_letters(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{0900}'..='\u{097f}' | '\u{1cd0}'..='\u{1cff}' | '\u{a8e0}'..='\u{a8ff}'))
+}
+
 impl Driver for GptTranscribe {
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
@@ -181,8 +191,12 @@ impl Driver for GptTranscribe {
             // The vendor knows the format by the file's name and its content type.
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/v1/audio/transcriptions").multipart(form)).await?;
-            call.language.agrees(transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref()))?;
-            Ok(transcript.into())
+            // Urdu in Hindi letters may be called Hindi too. That is no other language, only other letters.
+            let is_in_hindi = has_hindi_letters(&transcript.text);
+            let is_urdu = is_in_hindi && call.language.code == "ur";
+            let named = transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref());
+            call.language.agrees(named.filter(|name| !(is_urdu && Language::new(name, false).code == "hi")))?;
+            Ok(if is_in_hindi { Answer::default() } else { transcript.into() })
         })
     }
 }

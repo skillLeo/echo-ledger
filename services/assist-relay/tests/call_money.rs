@@ -17,7 +17,7 @@ use madad_sound::Side;
 use serde_json::json;
 use tokio::time::timeout;
 
-use stage::{AGAIN, App, CALL, EAR2, Pretends, Relay, Says, Stage, claims, fails, relay, says};
+use stage::{AGAIN, App, CALL, EAR2, Pretends, Relay, Says, Stage, claims, fails, relay, relay_without_keys, says};
 
 const FOUR: &str = "We can deliver 4000 pieces in March.";
 const EIGHT: &str = "We can deliver 8000 pieces in March.";
@@ -69,7 +69,7 @@ fn spent(relay: &Relay) -> u64 {
 fn never_agrees(relay: &Relay) {
     relay.stage.does("mai-2.5", says(300, EIGHT));
     relay.stage.does(
-        "groq-whisper",
+        "gpt-transcribe",
         says(300, "We can deliver 80 pieces in March."),
     );
     relay.stage.judge_says(200, Says::CannotTell);
@@ -340,6 +340,30 @@ async fn another_persons_file_brings_no_second_amount() {
     assert_eq!(captions(&app), 30, "every line is there");
 }
 
+/// The third ear at OpenAI is paid by the second of sound: US$0.27 an hour of it, with no shortest length. All of it is in the money of the
+/// call, also a clip that came too late, and when that is used up nobody gets another one.
+#[tokio::test(start_paused = true)]
+async fn an_hour_of_sound_at_openai_takes_27_cents_from_the_money_of_the_call() {
+    let price = registry::info("gpt-transcribe").expect("an engine").price;
+    assert_eq!(price.sound_cost(3_600_000, 0), 270_000, "millionths of a US dollar for an hour");
+    assert_eq!(price.sound_cost(3_600_000, 0), 10 * price.sound_cost(360_000, 0));
+    let relay = relay_without_keys();
+    relay.keys(&["openai"]);
+    relay.stage.does("gpt-transcribe", says(300, FOUR));
+    let mut app = App::with(&relay, CALL, with_cents(Some(1), CALL)).await;
+    for _ in 0..60 {
+        app.line(FOUR, "en", "").await;
+        app.pass(7_000).await;
+    }
+    let clips = relay.stage.asked();
+    assert!(clips.iter().all(|asked| asked.engine == "gpt-transcribe"));
+    let sound: u64 = clips.iter().map(|asked| asked.clip_ms).sum();
+    let paid = sound * 270_000 / 3_600_000;
+    assert!((CENT * 9 / 10..=CENT).contains(&paid), "one cent is {CENT}, the clips cost {paid}");
+    assert_eq!(codes(&app), ["no_money"]);
+    assert_eq!(captions(&app), 60, "every line is there");
+}
+
 /// A judge costs up to 3.4 cents, and most of that comes back. Without the money for it the clips are still heard.
 #[tokio::test(start_paused = true)]
 async fn a_judge_is_asked_only_when_its_highest_price_fits() {
@@ -350,14 +374,14 @@ async fn a_judge_is_asked_only_when_its_highest_price_fits() {
             "I can pay fifty percent first.",
         );
         relay.stage.does("mai-2.5", says(600, fifty));
-        relay.stage.does("groq-whisper", says(700, fifteen));
+        relay.stage.does("gpt-transcribe", says(700, fifteen));
         relay.stage.judge_says(300, Says::Reading("fifteen"));
         let mut app = App::with(&relay, CALL, with_cents(Some(cents), CALL)).await;
         app.line(fifteen, "en", "").await;
         app.pass(10_000).await;
         assert_eq!(relay.stage.judged().len(), judged, "{cents} cents");
         let who = relay.stage.who();
-        assert!(who.contains(&"groq-whisper"), "{cents} cents: {who:?}");
+        assert!(who.contains(&"gpt-transcribe"), "{cents} cents: {who:?}");
         let (_, last) = app.states().last().expect("a state").clone();
         assert_eq!(last, if judged == 0 { "ask" } else { "clear" });
         assert_eq!(app.told, [], "{cents} cents");

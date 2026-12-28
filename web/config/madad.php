@@ -57,7 +57,11 @@ return [
             'assemblyai' => ['Our privacy page has to say that it keeps no live sound, once that is proven. The plan is paid, and since 28 December 2026 it may not train with new sound from us. Never promise that for older sound.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say again that live captions can go there.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
-            'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
+            'openai' => [
+                'Our privacy page has to name it for sound: it hears a line again that is in doubt or that another company was too late for, and every line while no other company is open. The page has to say in which countries that can happen.',
+                'It has to say in our own account that our sound is not used for training, and that is looked up there before the first customer.',
+                'Its model that decides a doubt keeps what it gets for up to 30 days. What our privacy page says about OpenAI for text has to say so too, or that model stays off.',
+            ],
             'echonova' => ['Only made-up voices for now. Take a paid plan there: only that one allows business use.', 'The owner has to say yes to sound going to Sweden.', 'Keep children\'s, health, bank and card data away from it, or agree on them in writing first.', 'Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
             'munsit' => ['It has to allow in writing that paying customers use it.', 'It has to say in writing that it does not train on what it gets.', 'It has to name in writing the call that deletes a clip.'],
         ],
@@ -89,13 +93,14 @@ return [
         'month_cents_all' => ['pro' => 1000],
         'tickets_per_minute' => 30,
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
-        // one of these companies (MA-14a).
+        // one of these companies (MA-14a). Groq is at none of them: it hears 100 lines a day for all customers together, and
+        // OpenAI has its place in the relay's list (services/assist-relay/config/relay.toml, [ears.row]).
         'rights' => [
-            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
+            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs'], 'kinds' => ['engine']],
             // The second ear hears every line of our user too, not only one with a number, a name or an unsure word (`ears.mode` = all in
-            // the plan). Off until the privacy page says so. Never at Groq: ten lines a minute are for the lines with a number.
+            // the plan). Off until the privacy page says so.
             'ear2_me' => ['flag' => 'md_ear2_me', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs'], 'kinds' => ['engine']],
-            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
+            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'gemini'], 'kinds' => ['engine', 'judge']],
             'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
@@ -104,9 +109,9 @@ return [
             // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
             'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
         ],
-        // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
-        // switch in our account is not set. Take one out only when all of that is done.
-        'engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'gemini', 'elevenlabs'],
+        // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, a switch in
+        // our account is not set, or the account has no room for customers (Groq). Take one out only when all of that is done.
+        'engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'gemini', 'elevenlabs', 'groq'],
     ],
 
     // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for

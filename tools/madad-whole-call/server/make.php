@@ -76,10 +76,14 @@ if (in_array('assemblyai-sync', $asked['ears'], true)) {
 } else {
     $companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
     $companies->savePlace('azure_mai', 'westeurope', null);
+}
+if (! in_array('assemblyai-sync', $asked['ears'], true) || in_array('gpt-transcribe', $asked['ears'], true)) {
     $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
 }
-if (! in_array('assemblyai-sync', $asked['ears'], true) || in_array('groq-whisper', $asked['ears'], true)) {
+// Also when the call does not name it: then nobody asks it, and its key is no reason to.
+if ($asked['ears'] !== ['assemblyai-sync']) {
     $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
+    $engines->set('groq-whisper', true, 4_000, $user->id);
 }
 foreach ($asked['ears'] as $engine) {
     $engines->set($engine, true, 4_000, $user->id);

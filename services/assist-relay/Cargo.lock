@@ -937,8 +937,11 @@ dependencies = [
 name = "madad-engines"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
+ "futures-util",
  "httpdate",
+ "log",
  "madad-core",
  "reqwest",
  "rustls",

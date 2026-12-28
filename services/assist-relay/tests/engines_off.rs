@@ -28,7 +28,7 @@ use hearing::{SECOND, Server};
 use stage::{AGAIN, App, EAR2, Relay, Says, relay, relay_without_keys, says};
 
 /// The row for English in relay.toml, without AssemblyAI: that one has a test of its own.
-const ROW: [&str; 4] = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"];
+const ROW: [&str; 3] = ["mai-2.5", "gpt-transcribe", "scribe-v3"];
 const JUDGES: [&str; 2] = ["gemini-3.8-flash", "gpt-6.3-astra"];
 const PLAIN: &str = "Good morning to all of you.";
 const PAUSED: &str = "Checks are paused. Captions continue.";
@@ -101,7 +101,7 @@ async fn each_engine_is_switched_off_in_a_call_nothing_stops_and_the_app_is_told
     }
     assert_eq!(relay.stage.who(), [] as [&str; 0]);
     assert_eq!(app.told, [("no_engine".to_owned(), PAUSED.to_owned())]);
-    assert_eq!(captions(&app), 7, "every line is there");
+    assert_eq!(captions(&app), ROW.len() + 3, "every line is there");
 
     server_says(&relay, rows(&ROW[1..2]));
     app.pass(2_000).await;
@@ -116,7 +116,7 @@ async fn each_engine_is_switched_off_in_a_call_nothing_stops_and_the_app_is_told
 async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(5_000, PLAIN));
-    relay.stage.does("groq-whisper", says(300, PLAIN));
+    relay.stage.does("gpt-transcribe", says(300, PLAIN));
     relay.stage.does("scribe-v3", says(300, PLAIN));
     server_says(&relay, rows(&ROW));
     let mut app = App::new(&relay, EAR2).await;
@@ -130,11 +130,11 @@ async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard
 }
 
 /// AssemblyAI learns from what it hears until the account says no. While the server does not say that this is done, no line
-/// goes there, also when its row is on and its key is here. Then it is asked before Groq, whose clips of a day are soon over,
-/// and Groq when it does not answer.
+/// goes there, also when its row is on and its key is here. Then it is asked before OpenAI, and OpenAI when it does not
+/// answer.
 #[tokio::test(start_paused = true)]
-async fn assemblyai_hears_a_line_only_once_its_training_is_off_and_then_before_whisper() {
-    const TWO: [&str; 2] = ["assemblyai-sync", "groq-whisper"];
+async fn assemblyai_hears_a_line_only_once_its_training_is_off_and_then_before_openai() {
+    const TWO: [&str; 2] = ["assemblyai-sync", "gpt-transcribe"];
     for (text, lang) in [
         ("أقدر أدفع سبعة آلاف ريال", "ar"),
         ("أقدر أدفع سبعة آلاف ريال بعد launch", "ar"),
@@ -147,10 +147,10 @@ async fn assemblyai_hears_a_line_only_once_its_training_is_off_and_then_before_w
             (true, TWO[1], &TWO[..]),
         ] {
             let relay = relay_without_keys();
-            relay.keys(&["assemblyai", "groq"]);
+            relay.keys(&["assemblyai", "openai"]);
             relay.stage.does(answers, says(400, text));
             let mut open = rows(&TWO);
-            open["companies"]["assemblyai"] = open["companies"]["groq"].clone();
+            open["companies"]["assemblyai"] = open["companies"]["openai"].clone();
             open["engines"][TWO[0]]["opted_out"] = json!(training_off);
             server_says(&relay, open);
             let mut app = App::new(&relay, EAR2).await;
@@ -240,7 +240,7 @@ async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
         relay
             .stage
             .does("mai-2.5", says(600, "I can pay fifty percent first."));
-        relay.stage.does("groq-whisper", says(700, fifteen));
+        relay.stage.does("gpt-transcribe", says(700, fifteen));
         relay.stage.judge_says(300, Says::Reading("fifteen"));
         server_says(&relay, rows(&everybody));
         let mut app = App::new(&relay, AGAIN).await;
@@ -269,7 +269,7 @@ async fn after_too_many_for_our_own_transcripts_no_clip_goes_there_until_the_wai
     let mut app = App::new(&relay, EAR2).await;
     app.line(PLAIN, "en", "").await;
     app.pass(3_000).await;
-    assert_eq!(relay.stage.who(), ["groq-whisper"], "another company");
+    assert_eq!(relay.stage.who(), ["gpt-transcribe"], "another company");
     app.pass(60_000).await;
     app.line(PLAIN, "en", "").await;
     app.pass(3_000).await;

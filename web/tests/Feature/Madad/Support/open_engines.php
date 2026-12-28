@@ -48,6 +48,10 @@ function openEngines(): void
     if (config('madad.MA-14a.engines') === resource_path('madad/engines.jsonl')) {
         pretendEngines();
         config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'elevenlabs']]);
+        // The real rights name no engine at Groq (EnginesTest, "the real rows"). The made-up one there is this list's second ear.
+        foreach (['ear2', 'again'] as $right) {
+            config(["madad.MA-04d.rights.{$right}.engines" => [...config("madad.MA-04d.rights.{$right}.engines"), 'groq']]);
+        }
     }
     app(SettingsRepository::class)->set(SettingsRepository::GEMINI_HEARS, true); // tools load this file too, without Pest's helpers
     $keys = app(EngineKeys::class);

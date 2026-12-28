@@ -6,18 +6,27 @@ mod stage;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use assist_relay::config::RelayConfig;
 use madad_engines::EngineError;
 use madad_sound::{Encoder, Format, Side};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use stage::{
-    AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_with, relay_without_keys, says,
-    voice,
+    AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_of, relay_with, relay_without_keys,
+    says, voice,
 };
 
 const FIFTEEN: &str = "I can pay fifteen percent first.";
 const FIFTY: &str = "I can pay fifty percent first.";
+/// A line for each row of relay.toml that has a language of its own, Urdu with English words beside them.
+const OF_EACH_ROW: [(&str, &str); 5] = [
+    ("أقدر أدفع سبعة آلاف ريال", "ar"),
+    ("أقدر أدفع سبعة آلاف ريال بعد launch", "ar"),
+    ("میں سات ہزار ریال دے سکتا ہوں", "ur"),
+    ("میں launch کے بعد سات ہزار ریال دے سکتا ہوں", "ur"),
+    ("I can pay seven thousand riyals", "en"),
+];
 
 // ---- One line ----
 
@@ -212,7 +221,7 @@ async fn the_last_price_of_the_line_before_is_no_question_in_this_one() {
 async fn a_late_engine_gets_help_after_900_ms_and_its_own_answer_can_still_open_a_doubt() {
     let relay = relay();
     relay.stage.does("mai-2.5", says(2_500, FIFTY));
-    relay.stage.does("groq-whisper", says(250, FIFTEEN));
+    relay.stage.does("gpt-transcribe", says(250, FIFTEEN));
     let mut app = App::new(&relay, EAR2).await;
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
@@ -236,7 +245,7 @@ async fn a_late_engine_gets_help_after_900_ms_and_its_own_answer_can_still_open_
             .contains("fifteen")
             || words != app.now_shown()["shown"]["text"]
     );
-    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -248,7 +257,7 @@ async fn an_engine_that_is_down_busy_or_has_a_refused_key_is_passed_over() {
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", fails(50, error));
-        relay.stage.does("groq-whisper", says(500, FIFTEEN));
+        relay.stage.does("gpt-transcribe", says(500, FIFTEEN));
         let mut app = App::new(&relay, EAR2).await;
         app.line(FIFTEEN, "en", "").await;
         app.pass(7_000).await;
@@ -262,16 +271,16 @@ async fn an_engine_that_is_down_busy_or_has_a_refused_key_is_passed_over() {
 async fn a_refused_key_is_not_tried_again_until_the_server_gives_another() {
     let relay = relay();
     relay.stage.does("mai-2.5", fails(50, EngineError::Auth));
-    relay.stage.does("groq-whisper", says(300, FIFTEEN));
+    relay.stage.does("gpt-transcribe", says(300, FIFTEEN));
     let mut app = App::new(&relay, EAR2).await;
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
-    assert_eq!(relay.stage.who(), ["groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["gpt-transcribe"]);
     relay.stage.does("mai-2.5", says(300, FIFTEEN));
-    relay.new_keys(&["azure_mai", "groq"], "b");
+    relay.new_keys(&["azure_mai", "openai"], "b");
     app.line(FIFTEEN, "en", "").await;
     app.pass(2_000).await;
     assert_eq!(relay.stage.who(), ["mai-2.5"]);
@@ -285,11 +294,11 @@ async fn when_nobody_can_hear_a_line_the_app_is_told_at_once() {
     app.pass(100).await;
     assert_eq!(app.no_clip, ["no_ear"], "no company has a key");
 
-    relay.keys(&["azure_mai", "groq"]);
+    relay.keys(&["azure_mai", "openai"]);
     app.line(FIFTEEN, "en", "").await;
     app.pass(300).await;
     assert_eq!(app.no_clip, ["no_ear", "no_ear"], "both are down");
-    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
     app.pass(8_000).await;
     assert_eq!(
         app.states().last().unwrap().1,
@@ -306,11 +315,11 @@ async fn words_in_the_wrong_letters_are_no_answer() {
         .does("mai-2.5", says(300, "मैं पहले पंद्रह फीसद दे सकता हूँ"));
     relay
         .stage
-        .does("groq-whisper", says(300, "میں پہلے پندرہ فیصد دے سکتا ہوں"));
+        .does("gpt-transcribe", says(300, "میں پہلے پندرہ فیصد دے سکتا ہوں"));
     let mut app = App::new(&relay, EAR2).await;
     app.line("میں پہلے پندرہ فیصد دے سکتا ہوں", "ur", "").await;
     app.pass(7_000).await;
-    assert_eq!(relay.stage.who(), ["mai-2.5", "groq-whisper"]);
+    assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
     assert_eq!(app.states().last().unwrap().1, "clear");
     assert_eq!(app.now_shown()["ear2"]["agrees"], true);
 }
@@ -318,16 +327,16 @@ async fn words_in_the_wrong_letters_are_no_answer() {
 #[tokio::test(start_paused = true)]
 async fn each_language_has_its_own_row() {
     for (text, lang, row) in [
-        ("أقدر أدفع سبعة آلاف ريال", "ar", ["mai-2.5", "groq-whisper"]),
+        ("أقدر أدفع سبعة آلاف ريال", "ar", ["mai-2.5", "gpt-transcribe"]),
         (
             "أقدر أدفع سبعة آلاف ريال بعد launch",
             "ar",
-            ["mai-2.5", "groq-whisper"],
+            ["mai-2.5", "gpt-transcribe"],
         ),
         (
             "میں سات ہزار ریال دے سکتا ہوں",
             "ur",
-            ["mai-2.5", "groq-whisper"],
+            ["mai-2.5", "gpt-transcribe"],
         ),
     ] {
         let relay = relay();
@@ -344,23 +353,48 @@ async fn each_language_has_its_own_row() {
     }
 }
 
-/// Until Microsoft has a key: Whisper large v3 at Groq hears every line of Arabic, Urdu and English, also with English words in it.
+/// The third place is OpenAI's in every language, and Groq is in no row: its account hears 100 clips a day for all customers together, on the
+/// paid plan too.
+#[test]
+fn every_row_has_openai_third_and_groq_nowhere() {
+    let row = RelayConfig::built_in().ears.row;
+    let mut languages: Vec<&str> = row.keys().map(String::as_str).collect();
+    languages.sort_unstable();
+    assert_eq!(languages, ["ar", "ar+en", "en", "other", "ur"]);
+    for (language, engines) in &row {
+        let hears_auto = language == "other";
+        let wanted: &[&str] = if hears_auto { &["mai-2.5", "gpt-transcribe"] } else { &["mai-2.5", "assemblyai-sync", "gpt-transcribe"] };
+        assert_eq!(engines[..wanted.len()], *wanted, "{language}");
+        assert!(!engines.iter().any(|id| id.contains("groq")), "{language}: {engines:?}");
+    }
+}
+
+/// A server whose only key for calls is Groq's: nobody gets the sound, and the app hears at once that there is no second ear.
 #[tokio::test(start_paused = true)]
-async fn whisper_is_the_second_ear_of_all_three_languages_while_the_first_one_has_no_key() {
-    for (text, lang) in [
-        ("أقدر أدفع سبعة آلاف ريال", "ar"),
-        ("أقدر أدفع سبعة آلاف ريال بعد launch", "ar"),
-        ("میں سات ہزار ریال دے سکتا ہوں", "ur"),
-        ("میں launch کے بعد سات ہزار ریال دے سکتا ہوں", "ur"),
-        ("I can pay seven thousand riyals", "en"),
-    ] {
+async fn groq_hears_no_line_even_when_it_is_the_only_company_with_a_key() {
+    for (text, lang) in OF_EACH_ROW {
         let relay = relay_without_keys();
-        relay.keys(&["groq", "openai", "elevenlabs", "echonova", "munsit"]);
-        relay.stage.does("groq-whisper", says(400, text));
+        relay.keys(&["groq"]);
+        relay.stage.does("groq-whisper", says(100, text));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(text, lang, "").await;
+        app.pass(9_000).await;
+        assert_eq!(relay.stage.who(), [] as [&str; 0], "{text}");
+        assert_eq!(app.no_clip, ["no_ear"], "{text}");
+    }
+}
+
+/// While neither Microsoft nor AssemblyAI has a key: OpenAI hears every line of Arabic, Urdu and English, also with English words in it.
+#[tokio::test(start_paused = true)]
+async fn openai_is_the_second_ear_of_all_three_languages_while_the_first_two_have_no_key() {
+    for (text, lang) in OF_EACH_ROW {
+        let relay = relay_without_keys();
+        relay.keys(&["openai", "groq", "elevenlabs", "echonova", "munsit"]);
+        relay.stage.does("gpt-transcribe", says(400, text));
         let mut app = App::new(&relay, EAR2).await;
         app.line(text, lang, "").await;
         app.pass(5_000).await;
-        assert_eq!(relay.stage.who(), ["groq-whisper"], "{text}");
+        assert_eq!(relay.stage.who(), ["gpt-transcribe"], "{text}");
         let shown = app.now_shown();
         assert_eq!(shown["ears"], 2, "{text}");
         assert_eq!(shown["ear2"]["agrees"], true, "{text}");
@@ -386,10 +420,10 @@ async fn without_a_second_ear_no_line_is_ever_red() {
     }
 }
 
-/// Whisper is the only one with a key, and Groq is full or slow. Nothing waits for it: the line stands at its usual time, no
+/// OpenAI is the only one with a key, and it is full or slow. Nothing waits for it: the line stands at its usual time, no
 /// price turns red, and what nobody else heard is "not checked". An answer that comes after all still counts.
 #[tokio::test(start_paused = true)]
-async fn a_call_waits_for_no_whisper_that_is_full_or_slow() {
+async fn a_call_waits_for_no_second_ear_that_is_full_or_slow() {
     let full = |retry_after| fails(50, EngineError::RateLimited { retry_after });
     let (seven, late) = ("I can pay seven thousand riyals.", 5_000);
     for (does, ends_as) in [
@@ -399,8 +433,8 @@ async fn a_call_waits_for_no_whisper_that_is_full_or_slow() {
         (says(late, "I can pay eleven thousand riyals."), "ask"),
     ] {
         let relay = relay_without_keys();
-        relay.keys(&["groq"]);
-        relay.stage.does("groq-whisper", does);
+        relay.keys(&["openai"]);
+        relay.stage.does("gpt-transcribe", does);
         let mut app = App::new(&relay, AGAIN).await;
         for n in 1..=3 {
             app.line(seven, "en", "").await;
@@ -859,9 +893,9 @@ async fn a_not_of_our_user_that_ear_1_lost_is_red() {
     }
 }
 
-/// Groq hears ten lines a minute. While the company before it is away, it hears our user's lines with a number, a name or an unsure word, and
-/// all of the other side, as ever. The rest of our user's lines go to the next company that has room, and without one they stay as ear 1
-/// wrote them.
+/// Groq hears ten lines a minute, and a relay whose own settings still name it keeps to that. While the company before it is away, it hears our
+/// user's lines with a number, a name or an unsure word, and all of the other side, as ever. The rest of our user's lines go to the next
+/// company that has room, and without one they stay as ear 1 wrote them.
 #[tokio::test(start_paused = true)]
 async fn a_company_with_little_room_gets_no_line_of_our_user_in_which_nothing_can_hurt() {
     const PLAIN: &str = "That sounds good to me.";
@@ -875,7 +909,9 @@ async fn a_company_with_little_room_gets_no_line_of_our_user_in_which_nothing_ca
             (&["azure_mai", "groq"] as &[&str], None),
             (&["azure_mai", "groq", "openai"], Some("gpt-transcribe")),
         ] {
-            let relay = relay_without_keys();
+            let relay = relay_of(|config| {
+                config.ears.row.insert("en".to_owned(), ["mai-2.5", "groq-whisper", "gpt-transcribe"].map(str::to_owned).to_vec());
+            });
             relay.keys(keys);
             relay.stage.does("mai-2.5", fails(100, EngineError::Network));
             relay.stage.does("groq-whisper", says(600, line));

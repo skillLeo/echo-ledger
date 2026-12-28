@@ -23,16 +23,21 @@ const CARD_WITHIN_MS = 1_200 + 300;
 /** From the end of a line until the text of the model for every line stands there, when the server says nothing else, and a busy machine. */
 const TRANSLATED_WITHIN_MS = 2_000;
 const BUSY_MS = 100;
+const GROQ = 'groq-whisper';
 /** So long after the last word of a line the first of two models may still take it back from the one that stood in for it (docs/MADAD_API.md). */
 const TAKEN_BACK_WITHIN_MS = 6_000;
 /** The number of the green card. */
 const BOTH_SAID_YES = 9;
 
+/** Millionths of a dollar for an hour of sound, at a company that takes each clip as long as it is. */
+const AN_HOUR = { 'gpt-transcribe': 270_000, 'assemblyai-sync': 300_000 };
+
 /**
  * What a company takes for a clip, in millionths of a dollar. Groq: 0.111 USD an hour, and at least 10 s
  * (console.groq.com/docs/model/whisper-large-v3). OpenAI: 0.27 USD an hour (developers.openai.com/api/docs/models/gpt-transcribe).
+ * AssemblyAI: 0.30 USD an hour (assemblyai.com/pricing).
  */
-export const priceOf = ({ engine, ms }) => (engine === 'gpt-transcribe' ? ms * 270_000 : Math.max(ms, 10_000) * 111_000) / 3_600_000;
+export const priceOf = ({ engine, ms }) => (AN_HOUR[engine] ? ms * AN_HOUR[engine] : Math.max(ms, 10_000) * 111_000) / 3_600_000;
 
 const sumOf = (rows, name) => rows.reduce((sum, row) => sum + Number(row[name]), 0);
 const seconds = (ms) => (ms === undefined ? '-' : (ms / 1000).toFixed(2));
@@ -466,6 +471,9 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   // A fault may close a company; else each takes what it is asked. The last question can be on its way when the call ends.
   const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && !(status === 101 || (status >= 200 && status < 300))).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
   if (!happens.length) add('every company answers', [...new Set(refused)], `${requests.length} requests`);
+
+  // The server has a key of Groq in such a call too, and everything else is open: it is the relay's row that leaves it out.
+  if (!call.ears.includes(GROQ)) add('Groq hears no line of a call', requests.filter(({ engine }) => engine === GROQ).map(({ engine }) => `${engine} was asked`), 'its key is there');
 
   const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ engine, clip }) => ({ ...clip, engine, line: lineOf(call, clip.loudest) }));
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
