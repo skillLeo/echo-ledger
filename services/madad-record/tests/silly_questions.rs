@@ -97,6 +97,20 @@ fn two_spellings_of_one_word_are_no_question() {
     ]);
 }
 
+/// "روز" behind a price may be "a day", and "في الشهر" may be "in the month": beside "روزانہ" and "شهريا" of the other ear they are no second ear, in
+/// whichever ear they stand. The same word in both ears is one.
+#[test]
+fn a_word_that_only_may_be_a_rate_is_no_second_ear() {
+    all_end_so(&[
+        row("ur", "کرایہ 300 درہم روزانہ ہے۔", "کرایہ تین سو درہم روز ہے", &[], &["روزانہ"]),
+        row("ur", "کرایہ 300 درہم روز ہے۔", "کرایہ تین سو درہم روزانہ ہے", &[], &["روز"]),
+        row("ar", "الإيجار 2,000 ريال شهريا.", "الإيجار ألفين ريال في الشهر.", &[], &["شهريا"]),
+        row("ur", "کرایہ 300 درہم روز ہے۔", "کرایہ تین سو درہم روز ہے", &[], &[]),
+        row("ur", "کرایہ 300 درہم روزانہ ہے۔", "کرایہ تین سو درہم روزانہ ہے", &[], &[]),
+        row("ar", "الإيجار 2,000 ريال في الشهر.", "الإيجار ألفين ريال في الشهر.", &[], &[]),
+    ]);
+}
+
 /// The other ear heard a part of the same date, so there is nothing to choose. What only one ear heard waits for one more, and is never sure.
 #[test]
 fn a_date_beside_a_part_of_itself_is_no_question_and_not_sure() {

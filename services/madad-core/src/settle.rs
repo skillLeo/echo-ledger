@@ -32,7 +32,7 @@ use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, two_ears_of};
 use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
-use crate::key_facts::{Fact, answer_at, book, every_nor, language, line, read, wrong_script};
+use crate::key_facts::{Fact, answer_at, book, every_nor, half_a_rate, language, line, read, wrong_script};
 use crate::names::{self, Change, NameList, Written};
 use crate::text::{Token, fold, slice, tokens, tokens_of, usual_word};
 use crate::value::Value;
@@ -501,7 +501,9 @@ fn settle_parted(
         let ear1 = if source == "ear1" { Some(f) } else { g };
         // "this one fifty" in both: only a text with "this one 50" says that no 150 is meant. And "reels" in both: no coin
         let guess = g.is_some_and(|g| f.with_one.is_some() && g.with_one.is_some() || f.late && g.late);
-        ear1.is_some_and(unsure) || unread(f) || f.odd || guess || g.map_or(!lined.alone.contains(&f.uid), |g| g.odd || g.unit.is_some() != f.unit.is_some())
+        // 300 درہم روزانہ of one ear and 300 درہم روز آنا of the other: a word that only may be a rate is no second ear for one that is
+        let differs = |g: &Fact| g.unit.is_some() != f.unit.is_some() || half_a_rate(f, g);
+        ear1.is_some_and(unsure) || unread(f) || f.odd || guess || g.map_or(!lined.alone.contains(&f.uid), |g| g.odd || differs(g))
     };
     let shown = match &named {
         Some((one, two)) => if source == "ear2" { two } else { one }.write(),

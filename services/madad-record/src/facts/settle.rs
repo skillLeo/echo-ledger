@@ -2,6 +2,7 @@
 
 use std::mem::take;
 
+use madad_core::key_facts::half_a_rate;
 use madad_core::names::{NameList, Written};
 use madad_core::text::fold;
 use serde_json::{Value, json};
@@ -812,9 +813,11 @@ impl Build<'_> {
         let piece = &pair.ones[i];
         // What stands on the screen tells the unit and the "about".
         let shown = if self.second { &pair.twos[j] } else { piece };
-        let quiet = self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(*q, piece.at));
+        let cores = piece.core.as_ref().zip(pair.twos[j].core.as_ref());
+        let is_half = cores.is_some_and(|(one, two)| half_a_rate(one, two));
+        let quiet = is_half || self.sounds.unsure(piece.at) || heard.quiet.iter().any(|q| overlap(*q, piece.at));
         let state = if quiet || shown.value.is_none() { State::Held } else { State::Clear };
-        let nobody = piece.core.as_ref().zip(pair.twos[j].core.as_ref()).is_some_and(|(one, two)| ears::nobody_says(one, two));
+        let nobody = is_half || cores.is_some_and(|(one, two)| ears::nobody_says(one, two));
         let both = reading(&pair.one, &pair.ones, i, if nobody { 1 } else { 2 });
         let mut fact = fact(shown, state, vec![both], self.sounds.of(piece.at));
         if self.second {

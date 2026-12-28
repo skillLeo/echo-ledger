@@ -183,6 +183,11 @@ impl Fact {
     }
 }
 
+/// Whether one of these two is a rate and the other only a word that may be one, by [`Fact::maybe`]. The same word in both ears is no doubt.
+pub fn half_a_rate(one: &Fact, two: &Fact) -> bool {
+    one.kind == "per" && two.kind == "per" && one.maybe != two.maybe
+}
+
 /// Equality of what was said: every field but the notes for the reader (`or_total`, `size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
 /// what stands beside it (`range`, `per`, `odd`, `with_one`, `or_else`) and the identity.
 impl PartialEq for Fact {
