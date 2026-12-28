@@ -84,6 +84,7 @@ async fn a_line_of_another_company_is_checked_by_assemblyai_as_before() {
         relay.stage.does("assemblyai-sync", says(400, FIFTEEN));
         let mut app = App::new(&relay, EAR2).await;
         app.live = live;
+        app.is_older = live.is_none();
         app.line(FIFTEEN, "en", "").await;
         app.pass(8_000).await;
         assert_eq!(relay.stage.who(), ["assemblyai-sync"], "{live:?}");
