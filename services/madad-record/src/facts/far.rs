@@ -15,7 +15,7 @@
 //!
 //! One thing is left out. "5,000 riyals, and 50% first" is an ordinary deal, and then a bare "fifty" is that percent. So a bare number from 20 to 100 is
 //! not compared with a price or a bare number that is exactly 100 times as large, once both ears have heard the same number with its percent, before it or
-//! in the same line. An ear that hears 50 for 500 or 500 for 5,000 loses one word or one zero, and that is asked as ever.
+//! in the same line. So does "15% or 50%?", as long as that is open. An ear that hears 50 for 500 or 500 for 5,000 loses one word or one zero, and that is asked as ever.
 //!
 //! Nothing else explains such a number away: not what it counts, not what else is named, and no answer. Only our user does,
 //! with a tap, and only in the line in which he taps.
@@ -186,10 +186,17 @@ pub fn may_be_ten_times_away(fact: &Fact, old: &[Fact]) -> bool {
     Number::of(fact).is_some_and(|new| old.iter().flat_map(numbers).any(|old| old.is_about_ten_times(&new)))
 }
 
-/// Whether both ears heard this number with its percent, and nobody heard another one there.
-pub fn says_percent(fact: &Fact, value: f64) -> bool {
-    let is_alike = fact.state == State::Clear && fact.ears.is_some_and(|ears| ears >= 2) && fact.readings.len() < 2;
-    fact.kind == "percent" && is_alike && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|said| (said - value).abs() < 1e-6)
+/// Whether both ears heard this number with its percent. Or they heard two percents, "15% or 50%?": both count as long as that is a question, and
+/// afterwards the one with which it ended. `is_picked`: an answer or a tap has ended it.
+pub fn says_percent(fact: &Fact, value: f64, is_picked: bool) -> bool {
+    let is_it = |said: &Option<Value>| said.as_ref().and_then(Value::as_f64).is_some_and(|said| (said - value).abs() < 1e-6);
+    let is_percent = |one: &Reading| one.kind.as_deref().unwrap_or(&fact.kind) == "percent" && one.value.as_ref().is_some_and(Value::is_number);
+    let are_percents = fact.readings.len() > 1 && fact.readings.iter().all(is_percent);
+    match fact.state {
+        State::Clear if fact.kind == "percent" && is_it(&fact.value) => (fact.readings.len() < 2 && fact.ears.is_some_and(|ears| ears >= 2)) || (is_picked && are_percents),
+        State::Ask => are_percents && fact.readings.iter().any(|one| is_it(&one.value)),
+        _ => false,
+    }
 }
 
 /// Whether number `k` of line `at` is ten times away from another one that was said before it in this call. `older`: the lines before it by their

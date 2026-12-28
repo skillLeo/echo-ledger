@@ -303,7 +303,8 @@ fact:  held ─► clear
   that is said later answers that. An ordinary question of the same side stays open too, for our user to tap, when a number that is asked in this way
   stands in its line, in the answer or between them.
   One thing is left out: a bare number from 20 to 100 beside a price or a bare number exactly 100 times as large, "fifty" and 5,000, when both ears heard
-  the same number with its percent before it or in its line. "5,000 riyals, 50% first" is an ordinary deal.
+  the same number with its percent before it or in its line, or one of them did and "15% or 50%?" is still open or ended with it. "5,000 riyals, 50% first"
+  is an ordinary deal.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.
