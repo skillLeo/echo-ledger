@@ -141,7 +141,7 @@ private fun NameField(said: String, to: String, adds: NameAdds, listens: Boolean
         }
         Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
             Sign(EchoIcons.Check, CallLook.colors.app.success)
-            Says(words.word(if (listens && known.inCall) "names.known" else "names.listed", "name" to own(known.name)))
+            Says(words.word(if (listens) "names.known" else "names.listed", "name" to own(known.name)))
         }
         return
     }
