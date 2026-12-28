@@ -63,8 +63,17 @@ impl Keeper {
             // More open numbers than a line may have: it is not checked, and that is a mark too.
             let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Held).cloned() else { continue };
             self.put(i, &Change::new(Fact { tries: Some(1), ..fact }, State::Checking, By::Ears), None);
-            self.end_try(i, &id, false);
+            self.end_as_question(i, &id);
         }
+    }
+
+    /// Ends the check of a far number. It never goes back to "clear as before": that would look for a far number again, without an end.
+    pub(super) fn end_as_question(&mut self, i: usize, id: &str) {
+        let doubt = self.lines[i].work.as_mut().and_then(|work| work.doubts.iter_mut().find(|doubt| doubt.id == *id));
+        if let Some(doubt) = doubt {
+            doubt.before = State::Held;
+        }
+        self.end_try(i, id, false);
     }
 
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
@@ -90,7 +99,7 @@ impl Keeper {
         let others = change.fact.readings.iter().filter(|one| **one != own && one.value != last.value).cloned();
         let readings: Vec<Reading> = std::iter::once(own.clone()).chain(std::iter::once(last.clone())).chain(others).collect();
         let fact = Fact { state: State::Checking, tries: Some(change.fact.tries.unwrap_or(1).max(1)), readings, ..change.fact.clone() };
-        Some((Change { fact, by: By::Ears, ..change.clone() }, Some(last).filter(|_| !was_heard)))
+        Some((Change { fact, by: By::Ears, ..change.clone() }, (!was_heard).then_some(last)))
     }
 }
 
@@ -255,6 +264,37 @@ mod tests {
             let two = both(&mut call, 24_000, "them", "en", then);
             assert_eq!(numbers(&call, &two), [(wanted[0], "ask".to_string(), wanted.to_vec())], "{then}");
         }
+    }
+
+    /// A number is clear although an ear heard the other one, that other one becomes the last number later, and then our user wants to hear it
+    /// again. "Clear as before" is no answer to a far number: it would be looked at again, without an end.
+    #[test]
+    fn a_clear_number_that_becomes_far_and_is_heard_again_ends_as_a_question() {
+        let mut call = Call::new();
+        let two_ways = |call: &mut Call, at: u64, side: &str, one: &str, other: &str| {
+            let id = end(call, at, side, "en", one);
+            let settled = settled(call, &id, other);
+            call.put(at + 800, "settled", settled);
+            id
+        };
+        let open = |call: &Call, id: &str| line(call, id)["facts"].as_array().unwrap().iter().find(|fact| ["ask", "checking"].contains(&fact["state"].as_str().unwrap())).cloned();
+        let one = two_ways(&mut call, 2_000, "them", "The website is 500 riyals.", "The website is 5,000 riyals.");
+        call.until(20_000);
+        let two = two_ways(&mut call, 24_000, "me", "So the website is 500 riyals.", "So the website is 5,000 riyals.");
+        // Whoever listens again hears 500 too.
+        let mut fact = open(&call, &two).expect("a doubt");
+        (fact["state"], fact["ears"], fact["readings"][0]["ears"]) = ("clear".into(), 2.into(), 2.into());
+        let text = line(&call, &two)["shown"]["text"].clone();
+        call.put(26_000, "fact", json!({"line_id": two, "made_from": text, "round": 1, "by": "listen_again", "fact": fact}));
+        assert_eq!(numbers(&call, &two), [(500.0, "clear".to_string(), vec![500.0, 5_000.0])]);
+        // Our user says that the first line was 5,000.
+        let asked = open(&call, &one).expect("a question");
+        call.put(28_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": one, "fact_id": asked["id"], "reading": 1}}));
+        assert_eq!(numbers(&call, &one)[0].0, 5_000.0);
+        let place = line(&call, &two)["facts"].as_array().unwrap().iter().find(|fact| fact["kind"] == "amount").unwrap()["in_shown"].clone();
+        call.put(30_000, "command", json!({"command": "line.listen_again", "command_id": "k-2", "call": "c_1", "data": {"line_id": two, "at": place}}));
+        call.until(90_000);
+        assert_eq!(numbers(&call, &two), [(500.0, "ask".to_string(), vec![500.0, 5_000.0])]);
     }
 
     /// A tap puts the older number into this line, so it stands in the language of this line.

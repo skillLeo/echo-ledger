@@ -918,7 +918,7 @@ impl Keeper {
         if let Some((far, last)) = self.far_later(i, &line, &asked, change) {
             self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
             self.put_into(i, shape, &far, text);
-            return self.end_try(i, &id, false);
+            return self.end_as_question(i, &id);
         }
         // What waited for this one is clear with it, and may be far away too.
         let is_new = |fact: &&Fact| fact.id != id && fact.state == State::Clear && shape.line.facts.iter().any(|old| old.id == fact.id && old.state == State::Held);
@@ -960,7 +960,7 @@ impl Keeper {
             let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Clear).cloned() else { continue };
             self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
             self.put(i, &Change::new(Fact { tries: far.fact.tries, readings: far.fact.readings, ..fact }, State::Checking, By::Ears), None);
-            self.end_try(i, &id, false);
+            self.end_as_question(i, &id);
         }
         match change.fact.state {
             State::Ask => self.question_card(i, &id),

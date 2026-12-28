@@ -163,6 +163,9 @@ impl Far<'_> {
     }
 }
 
+/// How many times it is, how many lines back, and the older number with its reading.
+type Older<'a> = (f64, usize, &'a Fact, &'a Reading);
+
 /// The last number for the same thing, when number `k` of the line is far away from it. `before`: the lines before it, the newest first.
 pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option<Reading> {
     let fact = line.facts.get(k)?;
@@ -179,8 +182,8 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
     }
     let has_money = |old: &Fact| fact.unit.is_some() || old.unit.is_some();
     let mine = words_beside(&line, fact);
-    let mut digits_of: Option<(f64, usize, &Fact, &Reading)> = None;
-    let mut word_of: Option<(usize, (f64, usize, &Fact, &Reading))> = None;
+    let mut digits_of: Option<Older> = None;
+    let mut word_of: Option<(usize, Older)> = None;
     let mut is_said_before = false;
     for (n, old_line) in before.iter().enumerate() {
         // The last number of a line is the last one that was said.
@@ -218,7 +221,7 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
     }
     let by_digits = digits_of.filter(|(far, ..)| *far >= FAR.0 && !is_said_before);
     let by_word = word_of.filter(|(far, ..)| *far <= FAR.1);
-    let is_meant = |(times, n, old, _): &(f64, usize, &Fact, &Reading)| {
+    let is_meant = |(times, n, old, _): &Older| {
         let far = Far { times: *times, new: (&line, fact, &mine), old: (*old, words_beside(&before[*n], old)) };
         let mut close = std::iter::once(&line).chain(&before[..before.len().min(LINES_OF_A_COUNT)]).chain(before.iter().skip(*n).take(2));
         close.any(|line| line.facts.iter().any(|other| far.is_explained_by(line, other)))
