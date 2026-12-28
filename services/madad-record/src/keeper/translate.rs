@@ -12,7 +12,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts::{self, InTranslation};
-use crate::input::{NotTranslated, OwnTranslation, Relay, Translated};
+use crate::input::{NotTranslated, OwnTranslation, Relay, SpokenAs, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -641,9 +641,11 @@ impl Keeper {
         let entry = &self.lines[i];
         let from = entry.line.lang.clone();
         let line_id = entry.line.id.clone();
+        let side = entry.line.side;
         let (Some(to), true) = (entry.line.translation.as_ref().map(|translation| translation.lang.clone()), self.relay == Relay::On) else { return false };
         let until = self.now.steady_ms + ANSWER_MS;
         let late = until.min(self.ended(i) + limit::HELD);
+        let [said_by, said_to] = self.spoken_in(side, &to);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return false };
         if translating.was_asked_for(&text) || translating.is_last {
             return translating.was_asked_for(&text);
@@ -651,7 +653,7 @@ impl Keeper {
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
         let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
             true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,
@@ -666,6 +668,32 @@ impl Keeper {
         translating.asked = Some((job.clone(), until));
         self.hand_out(Job::Translate(job));
         true
+    }
+
+    /// Whether the one who says a line of this side and the one it is said to are a woman or a man, as far as our user has said it. English
+    /// has no such forms, so nothing of it leaves this computer for a translation into it.
+    fn spoken_in(&self, side: Side, to: &str) -> [Option<SpokenAs>; 2] {
+        if is_same_language("en", to) {
+            return [None, None];
+        }
+        let (me, them) = (self.spoken_to.me, self.them_spoken_to());
+        match side {
+            Side::Me => [me, them],
+            Side::Them => [them, me],
+            _ => [None, None],
+        }
+    }
+
+    /// Nobody of another file, and of more people only the one whose name the call has.
+    fn them_spoken_to(&self) -> Option<SpokenAs> {
+        let said = &self.spoken_to;
+        let same = |one: &str, other: &str| one.trim().to_lowercase() == other.trim().to_lowercase();
+        let person = match said.people.as_slice() {
+            _ if said.file_id.is_none() || said.file_id != self.state.file_id => None,
+            [only] => Some(only),
+            people => self.state.sides.them.name.as_ref().and_then(|name| people.iter().find(|person| same(&person.name, name))),
+        };
+        person.and_then(|person| person.spoken_to_as)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.

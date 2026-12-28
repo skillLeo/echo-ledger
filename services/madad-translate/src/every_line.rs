@@ -12,7 +12,7 @@ use madad_core::names::{NameIn, NameList};
 use serde_json::Value;
 
 use crate::lang::Lang;
-use crate::request::{language, plain, rows_of};
+use crate::request::{Who, has_forms, language, plain, rows_of, sides};
 
 /// How many lines before this one it sees.
 pub const EVERY_LINE_BEFORE: usize = 6;
@@ -36,6 +36,8 @@ pub struct Question {
     into: Vec<(String, String)>,
     /// It also wants to know who is spoken to, and of both whether that is a man or a woman.
     to_whom: bool,
+    /// What another one is told as well when our user has said that of one of them.
+    when_known: Option<String>,
     /// What stands in front of the examples, and they.
     examples: Option<(String, Vec<Example>)>,
     /// What stands behind all of it.
@@ -95,7 +97,7 @@ impl Question {
         ours!("../data/every_line_question_long.json")
     }
 
-    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"to_whom"`, `"examples"` and `"last"` when it has them. `None`: a part is
+    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"to_whom"`, `"when_known"`, `"examples"` and `"last"` when it has them. `None`: a part is
     /// missing, or it is far too long.
     pub fn read(question: &Value) -> Option<Self> {
         let whole = |text: &Value| {
@@ -113,23 +115,28 @@ impl Question {
             Value::Null => None,
             examples => Some((examples["about"].as_str()?.to_string(), examples["rows"].as_array()?.iter().map(Example::read).collect::<Option<Vec<_>>>()?)),
         };
-        let last = match &question["last"] {
-            Value::Null => None,
-            last => Some(last.as_str().filter(|words| !words.trim().is_empty())?.to_string()),
+        let more = |words: &Value| match words {
+            Value::Null => Some(None),
+            words => Some(Some(words.as_str().filter(|words| !words.trim().is_empty())?.to_string())),
         };
-        let words = [Some(&text), into_english.as_ref(), last.as_ref()].into_iter().flatten().chain(into.iter().map(|(_, words)| words));
+        let (when_known, last) = (more(&question["when_known"])?, more(&question["last"])?);
+        let words = [Some(&text), into_english.as_ref(), when_known.as_ref(), last.as_ref()].into_iter().flatten().chain(into.iter().map(|(_, words)| words));
         let in_rows = examples.iter().flat_map(|(about, rows)| std::iter::once(about).chain(rows.iter().flat_map(|row| [&row.en, &row.ar_said, &row.ar, &row.ur])));
         let letters = words.chain(in_rows).map(|words| words.chars().count()).sum::<usize>();
-        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, into_english, into, to_whom: question["to_whom"] == true, examples, last })
+        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, into_english, into, to_whom: question["to_whom"] == true, when_known, examples, last })
     }
 
-    /// Whether [`text`] has to say who is spoken to.
-    pub fn asks_to_whom(&self) -> bool {
-        self.to_whom
+    /// Whether [`text`] has to say who is spoken to, and whether the two are men or women. `is_known`: our user has said it of one of them.
+    pub fn asks_who_they_are(&self, to: &str, is_known: bool) -> bool {
+        self.to_whom || self.more_when_known(to, is_known).is_some()
     }
 
-    /// The part that is the same for every line of one side.
-    pub fn instruction(&self, from: &str, to: &str) -> String {
+    fn more_when_known(&self, to: &str, is_known: bool) -> Option<&str> {
+        self.when_known.as_deref().filter(|_| is_known && !self.to_whom && has_forms(to))
+    }
+
+    /// The part that is the same for every line of one side. `is_known`: as for [`Self::asks_who_they_are`].
+    pub fn instruction(&self, from: &str, to: &str, is_known: bool) -> String {
         let row = |lang: &str| self.into.iter().find(|(of, _)| Lang::of(of).is_some() && Lang::of(of) == Lang::of(lang));
         let into = row(to).map_or_else(|| language(to), |(_, words)| words.clone());
         let text = self.into_english.as_ref().filter(|_| Lang::of(to) == Some(Lang::En)).unwrap_or(&self.text);
@@ -139,14 +146,15 @@ impl Question {
             Some(format!("\n\n{about}\n{}", rows.join("\n")))
         });
         let last = self.last.as_ref().map(|last| format!("\n\n{last}"));
-        told + &examples.unwrap_or_default() + &last.unwrap_or_default()
+        let known = self.more_when_known(to, is_known).map(|more| format!("\n{more}"));
+        told + &known.unwrap_or_default() + &examples.unwrap_or_default() + &last.unwrap_or_default()
     }
 }
 
-/// The part of this line. `to_whom`: who is spoken to, for a question that wants to know it ([`Question::asks_to_whom`]); then it is also
-/// said that nobody knows yet whether the two are men or women. `before`: the lines before it, the oldest first; only the last
-/// [`EVERY_LINE_BEFORE`] are taken.
-pub fn text(line: Said<'_>, to_whom: Option<&str>, before: &[Said<'_>], names: &[NameIn]) -> String {
+/// The part of this line. `to_whom`: who is spoken to, for a question that wants to know it ([`Question::asks_who_they_are`]); then it is
+/// also said of both whether that is a man or a woman, or that nobody knows it. `before`: the lines before it, the oldest first; only the
+/// last [`EVERY_LINE_BEFORE`] are taken.
+pub fn text(who: Who<'_>, line: &str, to_whom: Option<Who<'_>>, before: &[Said<'_>], names: &[NameIn]) -> String {
     let last = &before[before.len().saturating_sub(EVERY_LINE_BEFORE)..];
     let before: Vec<String> = last.iter().map(|said| format!("{}: {}", plain(said.by), plain(said.text))).collect();
     let mut out = String::new();
@@ -155,11 +163,8 @@ pub fn text(line: Said<'_>, to_whom: Option<&str>, before: &[Said<'_>], names: &
             out += &format!("<{tag}>\n{}\n</{tag}>\n", rows.join("\n"));
         }
     }
-    let who = match to_whom {
-        Some(to) => format!("<speaker>{}, not known</speaker>\n<to>{}, not known</to>", plain(line.by), plain(to)),
-        None => format!("<speaker>{}</speaker>", plain(line.by)),
-    };
-    out + &format!("{who}\n<line>\n{}\n</line>", plain(line.text))
+    let who = to_whom.map_or_else(|| format!("<speaker>{}</speaker>", plain(who.by)), |to| sides(who, to));
+    out + &format!("{who}\n<line>\n{}\n</line>", plain(line))
 }
 
 // ---- its answer

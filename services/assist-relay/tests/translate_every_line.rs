@@ -432,6 +432,49 @@ async fn the_long_question_is_the_measured_one_in_every_direction() {
     }
 }
 
+/// Our user has said of both people whether they are a man or a woman: every model is told so in all six directions, and none for a
+/// translation into English, which has no such forms.
+#[tokio::test]
+async fn a_man_and_a_woman_are_told_apart_in_every_direction() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([MODEL, DOUBTFUL]));
+    for (n, (from, to)) in (1..).zip([("ar", "en"), ("en", "ar"), ("en", "ur"), ("ur", "en"), ("ar", "ur"), ("ur", "ar")]) {
+        let job = |n, every_line, forms: Value| {
+            let mut job = json!({"line_id": format!("them-{n}"), "text": LINE, "from": from, "to": to, "keep": [], "every_line": every_line});
+            job.as_object_mut().unwrap().extend(forms.as_object().unwrap().clone());
+            serde_json::from_value::<Translate>(job).expect("a job")
+        };
+        // The app sends no form for English. Should one come, it goes to nobody.
+        let known = json!({"said_by": "him", "said_to": "her"});
+        call.ask(job(n, true, known.clone()));
+        let _ = (call.next().await, call.next().await);
+        let short = companies.asked().last().unwrap().clone();
+        let long = companies.inside.doubtful.lock().unwrap().last().unwrap().clone();
+        call.ask(job(n + 10, false, known));
+        call.next().await;
+        let doubtful = companies.inside.doubtful.lock().unwrap().last().unwrap().clone();
+        let words = |question: &Value| question["messages"][0]["content"][0]["text"].as_str().unwrap().to_owned();
+        let (short, told) = (short["input"].as_str().unwrap().to_owned(), short["instructions"].as_str().unwrap().to_owned());
+        if to == "en" {
+            for text in [&short, &told, &words(&doubtful)] {
+                assert!(!text.contains("a man") && !text.contains("a woman"), "{from}-{to}: {text}");
+            }
+            continue;
+        }
+        for text in [&short, &words(&long)] {
+            assert!(text.contains("<speaker>the other person, a man</speaker>\n<to>our user, a woman</to>"), "{from}-{to}: {text}");
+        }
+        assert!(told.contains("whether that is a man or a woman: choose the verbs"), "{from}-{to}: {told}");
+        assert!(words(&doubtful).contains("<speaker>a man</speaker>\n<to>a woman</to>"), "{from}-{to}");
+    }
+    // Only one of the two is known, and a word that this relay does not know counts as not said.
+    let one = json!({"line_id": "me-40", "text": "Yes, I will do it myself.", "from": "en", "to": "ur", "keep": [], "every_line": true, "said_by": "her", "said_to": "both"});
+    call.ask(serde_json::from_value(one).expect("a job"));
+    let _ = (call.next().await, call.next().await);
+    assert!(companies.asked().last().unwrap()["input"].as_str().unwrap().contains("a woman</speaker>\n<to>our user, not known</to>"));
+}
+
 /// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.
 #[tokio::test]
 async fn the_question_may_be_another_text_of_the_server() {

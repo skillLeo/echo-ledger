@@ -1263,6 +1263,10 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
   after five faults of the company in a row it asks nothing for this call for 30 s.
 - A line that is only "yes", "okay", "thank you" or a greeting has its translation at once, without a model.
 - The text is not checked here: the app compares the numbers, the names, every "not" and every yes by code before it shows it.
+- `said_by` and `said_to` of the job, each `her` or `him`: how the one who says the line and the one it is said to are spoken to. "I will do
+  it" is another word for a man and for a woman in Arabic and Urdu. The app sends them only when our user has said it on their own page or on
+  the page of the person this call is with, and never for a translation into English. Left out, or another word: not said, and then the
+  question is the one from before, letter by letter. They stand in the question as "a man" or "a woman" and nowhere else, in no log either.
 - The same job again, after a break for example, is not a second question. A job with other words for the same line takes the
   place of the one before, `line.gone` ends it, and nothing more is said of either.
 
@@ -1283,8 +1287,9 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, and is read again for a twentieth of its price. What was
   written and read stands in the line about its money.
 - What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
-  and the names that are said in these seven. The long question also says who is spoken to, and that nobody knows whether the two are men
-  or women. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
+  and the names that are said in these seven. The long question also says who is spoken to, and of both whether that is a man or a woman, or
+  that nobody knows it. The short one does so only when our user has said it of one of them (`when_known` in its file). Never whose call it
+  is, a real name for a speaker, a brief, a fact or a rule. The request
   to OpenAI says `store: false`.
 - Each model has four places and faults of its own, and both together one switch and one set of limits. So a company that is down or slow
   holds up neither the doubtful lines nor the other model, and the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The

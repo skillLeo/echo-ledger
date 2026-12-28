@@ -13,10 +13,11 @@
 use std::sync::{Mutex, PoisonError};
 
 use madad_core::names::NameIn;
+use madad_record::input::SpokenAs;
 use madad_record::output::Translate;
 use madad_sound::Side;
 use madad_translate::every_line::{Question, Said, text};
-use madad_translate::tidy;
+use madad_translate::{Who, tidy};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -108,12 +109,17 @@ impl Named {
     /// What the model is told, and the line with what stands around it. `side`: who said the line, when this relay knows it.
     pub(super) fn asks(&self, job: &Translate, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) -> (String, String) {
         let before: Vec<Said<'_>> = before.iter().map(|(side, text)| Said { by: by(Some(*side)), text }).collect();
-        let to_whom = self.question.asks_to_whom().then(|| match side {
-            Some(Side::Me) => by(Some(Side::Them)),
-            Some(Side::Them) => by(Some(Side::Me)),
-            None => "the other one",
+        let is_known = job.said_by.is_some() || job.said_to.is_some();
+        let to_whom = self.question.asks_who_they_are(&job.to, is_known).then(|| {
+            let other = match side {
+                Some(Side::Me) => by(Some(Side::Them)),
+                Some(Side::Them) => by(Some(Side::Me)),
+                None => "the other one",
+            };
+            Who { by: other, is: job.said_to.map(is) }
         });
-        (self.question.instruction(from, &job.to), text(Said { by: by(side), text: &job.text }, to_whom, &before, names))
+        let speaker = Who { by: by(side), is: job.said_by.map(is) };
+        (self.question.instruction(from, &job.to, is_known), text(speaker, &job.text, to_whom, &before, names))
     }
 }
 
@@ -135,6 +141,14 @@ fn by(side: Option<Side>) -> &'static str {
         Some(Side::Me) => "our user",
         Some(Side::Them) => "the other person",
         None => "one of the two",
+    }
+}
+
+/// What our user has said of one of the two, in words.
+pub(super) fn is(form: SpokenAs) -> &'static str {
+    match form {
+        SpokenAs::Her => "a woman",
+        SpokenAs::Him => "a man",
     }
 }
 

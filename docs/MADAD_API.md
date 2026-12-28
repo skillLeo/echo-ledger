@@ -1302,7 +1302,8 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
   what `<line>` is. It may also have `text_into_english` (another text for a translation into English), `to_whom: true` (it also wants to
-  know who is spoken to) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it, and `last`, which
+  know who is spoken to, and of both whether that is a man or a woman), `when_known` (what one without `to_whom` is told as well when our
+  user has said that of one of them) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it, and `last`, which
   stands behind all of it.
   All together have 6,000 letters at the most. The relay's own two have the same shape
   (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is

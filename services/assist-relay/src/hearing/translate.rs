@@ -45,7 +45,7 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
-use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Way};
+use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Way, is};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
@@ -917,7 +917,8 @@ impl Translations {
         let request = Request::new(&job.text, from, &job.to)
             .before(before)
             .names(names)
-            .keep(&keep);
+            .keep(&keep)
+            .spoken(job.said_by.map(is), job.said_to.map(is));
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);

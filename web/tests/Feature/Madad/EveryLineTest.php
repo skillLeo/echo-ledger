@@ -139,7 +139,7 @@ it('gives the relay another question from a file, letter for letter', function (
             '', '[]', 'no JSON', json_encode(['text' => $other['text']]), json_encode(['text' => $other['text'], 'into' => []]), json_encode(['text' => $other['text'], 'into' => ['ar' => ' ']]),
             json_encode(['text' => 7, 'into' => $other['into']]), json_encode(['text' => str_replace('<line>', '', $other['text']), 'into' => $other['into']]),
             json_encode(['text' => str_replace('{into}', '', $other['text']), 'into' => $other['into']]), json_encode(['text' => $other['text'].str_repeat('a', 6_000), 'into' => $other['into']]),
-            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
+            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'when_known' => 7]), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
             json_encode([...$other, 'examples' => ['about' => str_repeat('a', 6_000), 'rows' => []]]),
         ];
         foreach ($wrong as $n => $text) {
