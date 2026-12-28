@@ -201,31 +201,45 @@ it('leaves out the summary, the facts and the hints that were written since the 
         ->and($report['qa'][0]['hint']['text'])->toBe('OWN hint');
 });
 
-it('leaves out the next call when the computer\'s clock was set between the two', function (int $ahead) {
+it('leaves out the next call when the computer\'s clock was set between the two', function (int $ahead, int $long) {
     $device = assistPerson('pro');
     $session = ownSession($device);
-    ownRecording($device, 603 + $ahead, 605);
-    ownLines($session, 'OWN', 0, ownTalk(0, 600));
-    ownLines($session, 'OTHER', 603, ownTalk(0, 900));
+    ownRecording($device, $long + 3 + $ahead, $long + 5);
+    ownLines($session, 'OWN', 0, ownTalk(0, $long));
+    ownLines($session, 'OTHER', $long + 3, ownTalk(0, 900));
+    $session->forceFill(['summary' => 'OTHER summary', 'summary_at' => ownAt($long + 500), 'facts' => ['OTHER fact'], 'facts_at' => ownAt($long + 500)])->save();
 
-    $input = ownEnd($this->api(Fx::token($device)), $session, 1510);
+    $input = ownEnd($this->api(Fx::token($device)), $session, $long + 910);
 
-    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(60);
-})->with(['an hour ahead' => [3600], 'five minutes back' => [-300]]);
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(intdiv($long, 10));
+})->with(['an hour ahead' => [3600, 600], 'five minutes back' => [-300, 600], 'an hour back' => [-3600, 600], 'an hour back, after a call of 40 seconds' => [-3600, 40]]);
 
-it('leaves out the next call, whose captions opened late, when nothing of its own was heard before', function () {
+it('leaves out the next call when the recording of its own call is gone', function () {
     $device = assistPerson('pro');
     $session = ownSession($device);
-    // Its own captions opened after 500 seconds, the next call's after 300.
-    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->capture_session_id)->firstOrFail()->forceFill(['created_at' => ownAt(500)])->save();
+    $session->forceFill(['capture_session_id' => null])->save();
+    ownRecording($device, 43, 44);
+    ownLines($session, 'OWN', 0, ownTalk(0, 40));
+    ownLines($session, 'OTHER', 43, ownTalk(0, 600));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 650);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(4);
+});
+
+it('leaves out the next call, whose captions opened late, when nothing of its own was heard before', function (int $ahead, int $known) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    // Its own captions opened after 500 seconds, on a computer whose clock stands ahead.
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->capture_session_id)->firstOrFail()->forceFill(['created_at' => ownAt(500), 'started_at' => ownAt($ahead)])->save();
     $session->forceFill(['started_at' => ownAt(500)])->save();
-    ownRecording($device, 603, 900);
-    ownLines($session, 'OTHER', 603, ownTalk(300, 600));
+    ownRecording($device, 603 + $ahead, $known);
+    ownLines($session, 'OTHER', 603, ownTalk($known - 603, 600));
 
     $input = ownEnd($this->api(Fx::token($device)), $session, 1210);
 
     expect(ownText($session, $input))->not->toContain('OTHER')->and($session->fresh()->report['turns'])->toBe(0);
-});
+})->with(['the clock is right' => [0, 903], 'three minutes ahead' => [180, 663]]);
 
 it('leaves out what was written since the next call was known, also when no line of it was stored or it came late', function (array $lines) {
     $device = assistPerson('pro');
@@ -363,8 +377,12 @@ describe('uses every line of its own call', function () {
             ownLines($s, 'OWN', 0, ownTalk(0, 60));
             ownLines($s, 'OWN', 900, [[58, 66, 2], [57, 64, 5], ...ownTalk(70, 200)]);
         }, 1110, 21],
+        'an earlier recording made while the computer\'s clock stood ahead' => [function (AssistSession $s, Device $device): void {
+            ownRecording($device, 60, -120);
+            ownLines($s, 'OWN', 0, ownTalk(0, 500));
+        }, 510, 50],
         'an older recording that was sent to the server meanwhile' => [function (AssistSession $s, Device $device): void {
-            ownRecording($device, -3600, 120);
+            ownRecording($device, -3600, 120)->forceFill(['ended_at' => ownAt(-3000)])->saveQuietly();
             ownLines($s, 'OWN', 0, ownTalk(0, 60));
             ownLines($s, 'OWN', 300, ownTalk(60, 200));
         }, 510, 20],

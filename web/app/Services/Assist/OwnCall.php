@@ -9,6 +9,8 @@ use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\CaptureSession;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -51,7 +53,11 @@ final class OwnCall
         $all = $session->turns()->orderBy('id')->get()->toBase();
         [$own, $until] = $session->practice || $session->platform !== 'desktop' ? [$all, null] : self::split($session, $all);
 
-        return new self($own->sortBy([['start_ms', 'asc'], ['end_ms', 'asc'], ['id', 'asc']])->values(), $all->count(), $session, $until);
+        // Each number is read once: a long call has thousands of lines.
+        $order = $own->map(fn (AssistTurn $turn): array => [$turn->start_ms, $turn->end_ms, $turn->id])->all();
+        asort($order);
+
+        return new self(collect(array_keys($order))->map(fn (int $i): AssistTurn => $own[$i]), $all->count(), $session, $until);
     }
 
     /** The summary written during the call, unless the next call may be in it. */
@@ -109,23 +115,27 @@ final class OwnCall
     {
         $recording = $session->capture_session_id === null ? null
             : CaptureSession::query()->withoutGlobalScopes()->find($session->capture_session_id, ['id', 'started_at', 'created_at']);
-        $next = $recording === null || $session->device_id === null ? null : self::next($session->device_id, $recording);
+        // When each line came, and when the clock of its recording began at the latest (Unix seconds). A long call has thousands.
+        $times = $all->map(function (AssistTurn $turn): array {
+            $came = (int) $turn->created_at?->getTimestamp();
+
+            return [$came, $came - intdiv($turn->end_ms, 1000)];
+        });
         // Its own clock began at the latest when the server first heard of its recording, of the session, or of a line.
-        $first = min($session->started_at->getTimestamp(), $recording?->created_at?->getTimestamp() ?? PHP_INT_MAX);
-        if ($recording === null || $next === null) {
-            return self::splitByTheClockAlone($all, $first);
+        $heard = $session->started_at->getTimestamp();
+        $first = min($heard, $recording?->created_at?->getTimestamp() ?? $heard);
+        $start = $recording?->started_at->getTimestamp() ?? $heard;
+        $next = self::next($session, $first, $start);
+        if ($next === null) {
+            return self::splitByTheClockAlone($all, $times, $first);
         }
         [$known, $nextStart] = $next;
-        $before = $all->filter(fn (AssistTurn $turn): bool => self::times($turn)[0] < $known);
-        // No line tells when its clock began: then the computer's own time counts too, the earlier the safer.
-        $first = min($first, $before->min(fn (AssistTurn $turn): int => self::times($turn)[1]) ?? $recording->started_at->getTimestamp());
+        $before = $times->filter(fn (array $time): bool => $time[0] < $known);
+        $first = min($first, $before->min(fn (array $time): int => $time[1]) ?? $first);
         // The computer's clock may have been set in between: the next recording began before the server knew it, in any case.
-        $nextClock = min($first + $nextStart - $recording->started_at->getTimestamp(), $known);
-        $own = $all->filter(function (AssistTurn $turn) use ($known, $nextClock): bool {
-            [$came, $began] = self::times($turn);
-
-            return $came < $known || $began < $nextClock - self::LATE_SECONDS;
-        });
+        // When no line came before, nothing tells when its own clock began, and no later line can be told from the next call's.
+        $nextClock = $before->isEmpty() ? PHP_INT_MIN : min($first + $nextStart - $start, $known) - self::LATE_SECONDS;
+        $own = $all->filter(fn (AssistTurn $turn, int $i): bool => $times[$i][0] < $known || $times[$i][1] < $nextClock);
 
         // Never the session's end instead: the session of an app that went silent is ended back in time.
         return [$own, $known];
@@ -136,14 +146,15 @@ final class OwnCall
      * on a clock that began after the last line before it, is of that one, and so is all that follows on such a clock.
      *
      * @param  Collection<int, AssistTurn>  $all
+     * @param  Collection<int, array{0: int, 1: int}>  $times
      * @return array{0: Collection<int, AssistTurn>, 1: int|null}
      */
-    private static function splitByTheClockAlone(Collection $all, int $first): array
+    private static function splitByTheClockAlone(Collection $all, Collection $times, int $first): array
     {
         $since = null;
         $latestStart = $lastEnd = 0;
-        $own = $all->filter(function (AssistTurn $turn) use (&$first, &$since, &$latestStart, &$lastEnd): bool {
-            [, $began] = self::times($turn);
+        $own = $all->filter(function (AssistTurn $turn, int $i) use ($times, &$first, &$since, &$latestStart, &$lastEnd): bool {
+            $began = $times[$i][1];
             $goesBack = $turn->end_ms + self::FAR_BACK_MS <= $latestStart && $began >= $first + intdiv($lastEnd, 1000) - self::SLACK_SECONDS;
             if ($since === null ? $goesBack : $began >= $since - self::SLACK_SECONDS) {
                 $since = min($since ?? $began, $began);
@@ -160,23 +171,24 @@ final class OwnCall
         return [$own, $since === null ? null : $since - self::SLACK_SECONDS];
     }
 
-    /** @return array{0: int, 1: int} when [$turn] came, and when the clock of its recording began at the latest (Unix seconds) */
-    private static function times(AssistTurn $turn): array
-    {
-        $came = (int) $turn->created_at?->getTimestamp();
-
-        return [$came, $came - intdiv($turn->end_ms, 1000)];
-    }
-
     /**
-     * The recordings of the device after [$recording], no files brought in: when the server first knew one, and the first
-     * start of one on the computer's clock (Unix seconds).
+     * The recordings of the session's device that the server heard of after its own, no files brought in: when it first
+     * knew one, and the first start of one on the computer's clock (Unix seconds). That clock may have been set since, so
+     * it only tells an older recording that was sent late: one that was over before its own began.
      *
+     * @param  int  $heard  when the server first heard of its own recording
+     * @param  int  $start  when its own began on the computer's clock
      * @return array{0: int, 1: int}|null
      */
-    private static function next(string $deviceId, CaptureSession $recording): ?array
+    private static function next(AssistSession $session, int $heard, int $start): ?array
     {
-        $later = CaptureSession::query()->withoutGlobalScopes()->where('device_id', $deviceId)->where('started_at', '>', $recording->started_at)->whereNull('origin');
+        if ($session->device_id === null) {
+            return null;
+        }
+        $later = CaptureSession::query()->withoutGlobalScopes()->where('device_id', $session->device_id)->whereNull('origin')
+            ->when($session->capture_session_id !== null, fn (Builder $q) => $q->where('id', '!=', $session->capture_session_id))
+            ->where('created_at', '>=', Carbon::createFromTimestamp($heard))
+            ->where(fn (Builder $q) => $q->whereNull('ended_at')->orWhere('ended_at', '>', Carbon::createFromTimestamp($start)));
         $known = (clone $later)->orderBy('created_at')->first(['id', 'created_at']);
         $began = (clone $later)->orderBy('started_at')->first(['id', 'started_at']);
 
