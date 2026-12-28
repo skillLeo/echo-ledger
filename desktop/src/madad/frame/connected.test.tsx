@@ -78,7 +78,7 @@ describe("the parts that the call window's pages load", () => {
   });
 
   it("says on the small bar what the recording does, also after the window failed while paused", () => {
-    const says = (paused: boolean, why: "closed" | "failed") => {
+    const says = (paused: boolean, why: "closed" | "failed" | "away") => {
       const { unmount } = render(<SmallBar news={{ paused, why }} onOpen={() => {}} />);
       const text = screen.getByRole("status").textContent;
       unmount();
@@ -88,6 +88,8 @@ describe("the parts that the call window's pages load", () => {
     expect(says(true, "closed")).toBe("Window closed. Recording is paused.");
     expect(says(false, "failed")).toBe("Recording continues. Open the window again to see the captions.");
     expect(says(true, "failed")).toBe("Window closed. Recording is paused.");
+    // The window is on its way: nothing has to be pressed for it.
+    expect(says(false, "away")).toBe("Recording continues. Captions are back in a moment.");
   });
 });
 

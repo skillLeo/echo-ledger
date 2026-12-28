@@ -2607,7 +2607,8 @@ export interface CallFacts {
 /** The small bar's words: the recording goes on or is paused, and why the window is not there. */
 export interface CallBarNews {
   paused: boolean;
-  why: "closed" | "failed";
+  /** "away": the window is asked for and its page is on its way, the first time or after it was lost. */
+  why: "closed" | "failed" | "away";
 }
 
 /** "Read only, keep nothing" (read_only/shown.rs `Facts`). No word of the call and nothing about who it is with. */

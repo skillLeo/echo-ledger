@@ -98,7 +98,7 @@ pub struct Bar {
 }
 
 impl Bar {
-    pub const fn new() -> Self {
+    pub const fn unbuilt() -> Self {
         Self { page: BarPage::Unbuilt, falls: 0 }
     }
 
@@ -348,7 +348,7 @@ mod tests {
     /// A small bar whose page is lost `after` it was loaded, again and again for `long`; None: it never draws. When it was loaded.
     fn bar_loads(after: Option<Duration>, long: Duration) -> Vec<u64> {
         let (t, mut at, mut loads, mut lost) = (Instant::now(), Duration::ZERO, vec![], after);
-        let mut bar = Bar::new();
+        let mut bar = Bar::unbuilt();
         bar.built(t);
         if after.is_some() {
             bar.drawn(t);
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(healthy, (1..=10).map(|n| n * 60).collect::<Vec<_>>(), "at once each time");
         // A death that is told twice, or of a page that waits already, moves nothing.
         let t = Instant::now();
-        let mut bar = Bar::new();
+        let mut bar = Bar::unbuilt();
         bar.built(t);
         bar.drawn(t);
         bar.gone(t);
@@ -399,7 +399,7 @@ mod tests {
         assert!(loads.last().unwrap() > &(3 * 3600 - 106), "never given up: nothing else says then that the recording goes on");
         // It drew in the end: left alone.
         let t = Instant::now();
-        let mut bar = Bar::new();
+        let mut bar = Bar::unbuilt();
         bar.built(t);
         bar.drawn(t + ms(44_000));
         assert!((1..=3 * 3600).all(|s| !bar.tick(t + ms(44_000) + Duration::from_secs(s))));
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn a_small_bar_whose_window_is_gone_is_built_when_it_may_and_never_loaded() {
         let t = Instant::now();
-        let mut bar = Bar::new();
+        let mut bar = Bar::unbuilt();
         assert!(bar.may_build(t), "a call starts");
         bar.built(t);
         bar.drawn(t);
@@ -419,7 +419,7 @@ mod tests {
         bar.gone(t + ms(5_000));
         assert!(!bar.may_build(t + ms(14_750)) && bar.may_build(t + ms(15_000)));
         // The next call's bar begins anew.
-        assert!(Bar::new().may_build(t + ms(5_000)));
+        assert!(Bar::unbuilt().may_build(t + ms(5_000)));
     }
 
     #[test]

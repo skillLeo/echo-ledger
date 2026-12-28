@@ -165,7 +165,7 @@ pub fn wait_for_calm<R: Runtime>(app: &AppHandle<R>) {
             let (answer, answered) = std::sync::mpsc::channel();
             let asked = Instant::now();
             // No answer at all: the app is ending.
-            if app.run_on_main_thread(move || drop(answer.send(()))).is_err() || answered.recv().is_err() {
+            if app.run_on_main_thread(move || { let _ = answer.send(()); }).is_err() || answered.recv().is_err() {
                 break;
             }
             slowest = slowest.max(asked.elapsed());

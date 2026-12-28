@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, DONE, FIRST, full, grown, healthy, heldSound, heldStill, holes, itself, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, stoodAfter, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -47,6 +47,46 @@ test("typing: another program that came to the front is named, and ours is a fai
   }
   assert.equal(typing(ended, typed()).result, "FAILED", "nobody saw which one it was");
   assert.equal(typing({ code: 12, lines: [...lines.slice(0, 2), { at: 5_000, text: "smoke test: call window failed: a gap" }] }, typed({ at: 1_970, to: "WindowsTerminal" })).result, "FAILED");
+});
+
+test("itself: the app goes on, the window or its small bar is there within a minute, and the recording is whole", () => {
+  assert.match('[echoledger] smoke test:   "Open again" is pressed now', DONE);
+  assert.match("[echoledger] smoke test:   the browser process under the windows was ended now", DONE);
+  const line = (second, more) => ({ at: 1_000 * second, text: `[echoledger] smoke test: stands ${JSON.stringify({ shows: "window", drawn: true, visible: true, bar: false, ...more })}` });
+  const rows = (from, to, more) => Array.from({ length: to - from }, (_, i) => line(from + i, more));
+  const away = { drawn: false, visible: false };
+  // Pressed at 10 s: the bar stays until the window is there, at 18 s.
+  const lines = [...rows(0, 10, { shows: "bar", bar: true, ...away }), ...rows(11, 18, { bar: true, ...away }), ...rows(18, 60)];
+  assert.deepEqual(stoodAfter(lines, { at: 10_000, end: 60_000 }), { there: 1_000, window: 8_000, silent: 1_000, bare: 0, built: 0, late: 0 });
+  // Nothing at all for a while, then the bar, and never the window.
+  const bar = [...rows(11, 40, { ...away }), ...rows(40, 100, { bar: true, ...away })];
+  assert.deepEqual(stoodAfter(bar, { at: 10_000, end: 100_000 }), { there: 30_000, window: null, silent: 1_000, bare: 0, built: 0, late: 0 });
+  // There, and gone again at the end: that is not there.
+  assert.equal(stoodAfter([...rows(11, 20), ...rows(20, 30, away)], { at: 10_000, end: 30_000 }).there, null);
+  // It stands still, for good or for a while: the end of the watching counts too.
+  assert.equal(stoodAfter(rows(11, 14), { at: 10_000, end: 200_000 }).silent, 187_000);
+  assert.equal(stoodAfter([...rows(11, 14), ...rows(60, 70)], { at: 10_000, end: 70_000 }).silent, 47_000);
+  assert.equal(stoodAfter([], { at: 10_000, end: 90_000 }).there, null);
+  assert.equal(stoodAfter([], { at: 10_000, end: 90_000 }).silent, 80_000);
+  const waits = stoodAfter([...rows(11, 14, { drawn: false }), { at: 12_000, text: "[echoledger] the call window's page does not come back by loading it: its window is built anew, the recording goes on" }, ...rows(14, 20)], { at: 10_000, end: 20_000 });
+  assert.deepEqual([waits.bare, waits.built], [3, 1]);
+
+  const good = { how: "again", round: 1, there: 1_000, window: 8_000, silent: 1_100, bare: 0, built: 0, late: 0, recording: "[echoledger] smoke test: ok: the recording ran through it all, 150.0 s without a gap" };
+  assert.equal(itself([good, { ...good, round: 2 }], { kept: true }).result, "passed");
+  assert.match(itself([{ ...good, window: null, late: 2 }]).words, /^all 1 rounds: again 1: there after 1\.0 s, the window not, the longest silence 1\.1 s, 2 times a window was not built in time$/);
+  const bad = (more, options) => itself([good, { ...good, round: 2, ...more }], options);
+  assert.match(bad({ silent: 61_000 }).words, /^1 of 2 rounds: .* again 2: THE APP SAID NOTHING for 61\.0 s/);
+  assert.equal(bad({ silent: 25_000 }).result, "passed", "the building of a window may take 20 s, and then it goes on");
+  assert.match(bad({ there: 61_000 }).words, /neither the window nor the small bar for 61\.0 s/);
+  assert.match(bad({ there: null }).words, /neither the window nor the small bar is there/);
+  for (const recording of [null, "[echoledger] smoke test: call window failed: the recording has a gap"]) assert.match(bad({ recording }).words, /the recording is not whole/);
+  for (const more of [{ built: 1 }, { bare: 1 }]) {
+    assert.equal(bad(more, { kept: true }).result, "FAILED");
+    assert.equal(bad(more).result, "passed", "without its browser process it has to be built");
+  }
+  // One round that was not measured is no pass, and neither is none.
+  assert.equal(itself([good, { how: "again", round: 2, words: "the window did not stand" }]).result, "not measured");
+  assert.equal(itself([]).result, "not measured");
 });
 
 test("back: when the window is there again with every line, and what is said when it is not", () => {
@@ -1246,10 +1286,13 @@ test("nothing of this starts on anybody's own computer", () => {
     if (!script.startsWith("screen-")) continue;
     assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The (whole )?screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
   }
-  // The one picture that is kept is of the place where the call window stands, with the lines that the app made up itself.
+  // The one picture that is kept is of the place where the call window or its small bar stands, with the lines that the app made up
+  // itself: a window of the app's own process that is on the screen and on top, and of no place that somebody names.
   const windows = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
   const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
   assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
+  assert.ok(keep.includes("Keep(int pid, bool bar, string file)") && keep.includes("Own(pid, bar, out call);"));
+  assert.match(windows, /if \(process != pid \|\| !IsWindowVisible\(window\) \|\| \(GetWindowLong\(window, -20\) & 8\) == 0 \|\| /);
   assert.ok(keep.includes("new Bitmap(call.Width, call.Height,") && keep.includes("Take(picture, call.Location);") && keep.includes(".Save("));
   // As much of the screen as the picture is large, from there on, and nothing else copies the screen.
   assert.ok(windows.includes("BitBlt(to, 0, 0, picture.Width, picture.Height, screen, from.X, from.Y,"));
