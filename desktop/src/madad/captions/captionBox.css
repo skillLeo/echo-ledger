@@ -27,17 +27,19 @@
    keeps it: there it also decides how the edges of the letters look. */
 [data-platform="macos"] .mdb-page > .mdw-lines { will-change: auto; }
 /* A line above those that are seen (stayPut.ts). All its words stay where they are, for whoever copies them or listens to the
-   screen, and so does "Listen again" for the arrow keys: it has its name, but nothing in it is drawn. The line is a plain block
-   as high as before. With places and layers of their own these lines took a fifth of the browser's work for each new word, and
-   with content-visibility WebKit looks in every frame whether each of them is seen by now. */
+   screen, and so do "Listen again" and "Add a name" for the arrow keys: they have their names, but nothing in them is drawn. The
+   line is a plain block as high as before. With places and layers of their own these lines took a fifth of the browser's work for
+   each new word, and with content-visibility WebKit looks in every frame whether each of them is seen by now. */
 :is(.mdw-line, .mdb-row)[data-far], [data-far] > .mdw-line { contain: none; }
 :is(.mdw-line[data-far], [data-far] > .mdw-line) { --mdw-rows: var(--el-call-caption-rows-them); position: static; display: flow-root; }
 :is(.mdw-line--me[data-far], [data-far] > .mdw-line) { --mdw-rows: var(--el-call-caption-rows-me); }
 :is(.mdw-line[data-far], [data-far] > .mdw-line) > :is(.mdw-small, .mdw-big):not(:first-child) { margin-block-start: var(--mdw-rows); }
-[data-far] .mdg-place { position: static; block-size: 0; }
-/* One px, not nothing: a screen reader may pass over what has no size. */
-[data-far] .mdg-again { inline-size: 1px; block-size: 1px; margin: 0; padding: 0; opacity: 1; }
-[data-far] .mdg-again > * { display: none; }
+/* Blocks here too: as a flex box with two buttons in each line it takes a twelfth more work for every word. */
+[data-far] .mdg-place { display: block; position: static; block-size: 0; }
+/* One px, not nothing: a screen reader may pass over what has no size. Nothing of again.css that hides a button may stay: what is
+   cut off has a layer too. */
+:is(.mdw-line, .mdb-row)[data-far] .mdg-place :is(.mdg-again, .mdg-name) { display: block; position: static; inline-size: 1px; block-size: 1px; margin: 0; padding: 0; overflow: visible; clip-path: none; opacity: 1; }
+[data-far] :is(.mdg-again, .mdg-name) > * { display: none; }
 /* A row that gets longer goes up, and the row under it stands still (stayPut.ts). Until it has gone up, its new words lie
    behind the one that stands: they come out from under its ground. */
 [data-covers] :is(.mdw-top, .mdw-small, .mdw-big) + :is(.mdw-small, .mdw-big) { position: relative; background: var(--mdb-ground); }

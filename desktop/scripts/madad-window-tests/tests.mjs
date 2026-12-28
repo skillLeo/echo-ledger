@@ -376,14 +376,17 @@ export const TESTS = [
           const moved = plain.flatMap((line, i) => (as[i] === were[i] ? [] : [`"${line.textContent.slice(0, 40)}": ${as[i]}, else ${were[i]}`]));
           const nameless = plain.flatMap((line) => [...line.querySelectorAll("button")]).filter((button) => !button.getAttribute("aria-label")).length;
           // What the browser looks at one by one, whatever is in it: a place of its own, a picture of its own, a part that may be drawn or not.
-          const own = (el) => { const its = getComputedStyle(el); return its.position !== "static" || its.opacity !== "1" || its.contentVisibility === "auto"; };
-          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.length - plain.length, moved, nameless, costly: plain.filter((line) => [line, ...line.querySelectorAll(".mdg-place, .mdg-again")].some(own)).length };
+          const own = (el) => { const its = getComputedStyle(el); return its.position !== "static" || its.opacity !== "1" || its.contentVisibility === "auto" || its.clipPath !== "none" || its.overflow !== "visible"; };
+          const flex = plain.filter((line) => [...line.querySelectorAll(".mdg-place")].some((place) => /flex|grid/.test(getComputedStyle(place).display))).length;
+          const names = plain.filter((line) => line.querySelector(".mdg-name")).length;
+          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.length - plain.length, moved, nameless, names, flex, costly: plain.filter((line) => [line, ...line.querySelectorAll(".mdg-place, .mdg-again, .mdg-name")].some(own)).length };
         }));
         counted.push({ minute, sides });
       }
       const [first, later] = counted.map(({ sides }) => sides);
       need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
-      for (const [i, { lines, seen, whole, hangs, display, ownPicture, moved, nameless, costly }] of later.entries()) {
+      need(later.every(({ names }) => names > 0), "lines above from which a name can be added");
+      for (const [i, { lines, seen, whole, hangs, display, ownPicture, moved, nameless, flex, costly }] of later.entries()) {
         const side = i ? "them" : "me";
         for (const rule of hangs) problems.push(`${side}: "${rule}" hangs a line on the one before it: for each that comes or goes Chromium takes several times as long to put the lines in their places`);
         if (/flex|grid/.test(display)) problems.push(`${side}: the lines stand in a ${display} box, and the browser looks at each of them for every word`);
@@ -392,6 +395,7 @@ export const TESTS = [
         for (const one of moved.slice(0, 3)) problems.push(`${side}: a line above stands elsewhere than when it is seen: ${one}`);
         if (nameless) problems.push(`${side}: ${nameless} buttons of the lines above have no name for a screen reader`);
         if (costly) problems.push(`${side}: ${costly} of the lines above have a place or a picture of their own, and the browser looks at each of them for every word`);
+        if (flex) problems.push(`${side}: in ${flex} of the lines above the buttons stand in a flex box, and the browser has more to do for every word`);
         // A window may show a line or two more at one moment than at another.
         if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
       }
