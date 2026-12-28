@@ -1,8 +1,13 @@
 package com.echoledger.mobile.madad
 
 import android.app.Application
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -22,6 +28,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,6 +62,9 @@ class AddNameTest {
     private var now by mutableStateOf(CallNow(live))
     private var to by mutableStateOf<String?>("p_1")
     private var isThere = false
+
+    /** The height of the help and the bar under the captions, in dp. */
+    private var under by mutableStateOf(0)
 
     private fun at(text: String, part: String) = text.indexOf(part).let { listOf(it, it + part.length) }
 
@@ -94,7 +107,10 @@ class AddNameTest {
             )
             key(language) {
                 CallTheme(language, dark = true) {
-                    CaptionLines(now.lines, now.state, Modifier.fillMaxSize(), LineSays({ }, { 101_000L }), names)
+                    Column(Modifier.fillMaxSize()) {
+                        CaptionLines(now.lines, now.state, Modifier.weight(1f).fillMaxWidth(), LineSays({ }, { 101_000L }), names)
+                        Spacer(Modifier.height(under.dp))
+                    }
                 }
             }
         }
@@ -113,8 +129,9 @@ class AddNameTest {
     }
 
     /** A finger on a word of the captions, by the place where it is drawn. */
-    private fun finger(word: String, row: String) {
-        val node = compose.onAllNodes(reads(row), useUnmergedTree = true).onFirst()
+    private fun finger(word: String, row: String) = finger(word, compose.onAllNodes(reads(row), useUnmergedTree = true).onFirst())
+
+    private fun finger(word: String, node: SemanticsNodeInteraction) {
         val laid = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
         val text = laid.single().layoutInput.text.text
@@ -224,6 +241,38 @@ class AddNameTest {
         assertTrue("over the field", drawn.all { it.positionInRoot.y < before.y })
         press(words("after.cancel"))
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `the field and its buttons stand over the keyboard, and the newest line is still seen`() {
+        val screen = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val dp = compose.activity.resources.displayMetrics.density
+        // The keyboard is higher than what stands under the captions, and lower, and then it is gone.
+        for ((bar, keys) in listOf(0 to 300, 120 to 300, 245 to 300, 245 to 200, 245 to 0)) {
+            under = bar
+            show(*(1..12).map { line(it) }.toTypedArray())
+            press(offered())
+            val high = Insets.of(0, 0, 0, (keys * dp).toInt())
+            val keyboard = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), high).build()
+            compose.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(screen, keyboard) }
+            compose.waitForIdle()
+            val at = "$bar dp under it, $keys dp of keyboard"
+            val end = screen.height - maxOf(bar, keys) * dp
+            val adds = compose.onAllNodes(reads(words("names.add")) and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot
+            assertTrue("$at: Add ends at ${adds.bottom}, the free place at $end", adds.bottom <= end + 1 && adds.height > 0)
+            assertTrue("$at: no hole over the keyboard", adds.bottom > end - 40 * dp)
+            val newest = compose.onAllNodes(reads(SAID)).fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
+            assertTrue("$at: the newest line is read", newest > 0 && newest <= field().fetchSemanticsNode().boundsInRoot.top)
+            press(words("after.cancel"))
+        }
+    }
+
+    /** Taps a word of the newest line, and gives the text of the button that offers it. */
+    private fun offered(): String {
+        val lines = compose.onAllNodes(reads(SAID), useUnmergedTree = true)
+        val newest = lines.fetchSemanticsNodes().withIndex().maxBy { it.value.positionInRoot.y }.index
+        finger("Orbitalis", lines[newest])
+        return offer("Orbitalis")
     }
 
     @Test

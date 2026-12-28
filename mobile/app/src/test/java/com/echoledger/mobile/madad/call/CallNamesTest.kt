@@ -3,7 +3,10 @@ package com.echoledger.mobile.madad.call
 import com.echoledger.mobile.madad.NameAdded
 import com.echoledger.mobile.net.ApiException
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -43,6 +46,19 @@ class CallNamesTest {
         assertEquals(NameAdded.Not("names.over"), names.add("p_1", "Zentrix"))
         assertEquals(emptyList<Any>(), sent)
         assertEquals(0, tickets)
+    }
+
+    @Test
+    fun `a name that has gone out is finished, also when the field is closed meanwhile`() = runTest {
+        val server = CompletableDeferred<String>()
+        answer = { server.await() }
+        val field = launch { names.add("p_1", "Zentrix") }
+        yield()
+        field.cancel()
+        server.complete("Zentrix")
+        field.join()
+        assertEquals(listOf("p_1" to "Zentrix"), sent)
+        assertEquals("the relay reads the file again", 1, tickets)
     }
 
     @Test
