@@ -114,6 +114,8 @@ struct OfTranslator {
     /// The limit at which there was nothing left for the first model.
     over_at: Option<u64>,
     booked: Vec<(i64, u64)>,
+    /// Booked so shortly before the newest ticket that nobody knows whether its cents count it.
+    not_sure: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,14 +151,26 @@ impl OfTranslator {
         !self.is_between && !is_heard && self.limit_of(true) > self.limit_of(false)
     }
 
+    fn a_lot(&self) -> u64 {
+        self.most[usize::from(self.is_between)] / A_LOT
+    }
+
     fn is_over(&self) -> bool {
-        let a_lot = self.most[usize::from(self.is_between)] / A_LOT;
-        self.over_at.is_some_and(|at| self.limit() <= at.saturating_add(a_lot))
+        self.over_at.is_some_and(|at| self.limit() <= at.saturating_add(self.a_lot()))
+    }
+
+    /// The limit with which the first model ends. When the server was away, it books a lot at once, and a ticket a moment later may count it
+    /// already: then the next one can bring the first model back, and until that one comes it only waits. No money is spent on it.
+    fn limit_of_its_end(&self) -> u64 {
+        let (at, limit) = (usize::from(self.is_between), self.limit());
+        let next = self.until[at].saturating_add(self.not_sure).min(self.most[at]);
+        if next > limit.saturating_add(self.a_lot()) { next } else { limit }
     }
 
     fn ticket(&mut self, given: TranslatorCents, at: i64) {
         let sure = |(booked, _): &&(i64, u64)| *booked < at.saturating_sub(LEEWAY_SECS);
         let paid: u64 = self.booked.iter().filter(sure).map(|(_, cost)| cost).sum();
+        self.not_sure = self.booked.iter().map(|(_, cost)| cost).sum::<u64>().saturating_sub(paid);
         for (i, cents) in [given.cents, given.ar_ur.max(given.cents)].into_iter().enumerate() {
             let given = cents.saturating_mul(CENT);
             self.until[i] = given.saturating_add(paid);
@@ -180,16 +194,15 @@ impl OfTranslator {
         if price == 0 || (ends && self.is_over()) {
             return false;
         }
-        let limit = self.limit();
         let (cents, part) = FOR_THE_SECOND;
-        let limit = limit - if payer == Payer::First { cents.min(limit / part) } else { 0 };
-        let fits = self.used.saturating_add(price) <= limit;
+        let of = |limit: u64| limit - if payer == Payer::First { cents.min(limit / part) } else { 0 };
+        let fits = self.used.saturating_add(price) <= of(self.limit());
         if fits {
             self.used += price;
             self.aside += price;
-        } else if ends && !self.may_be_between() && self.used.saturating_sub(self.aside).saturating_add(price) > limit {
+        } else if ends && !self.may_be_between() && self.used.saturating_sub(self.aside).saturating_add(price) > of(self.limit_of_its_end()) {
             // Also when all that is set aside comes back.
-            self.over_at = Some(self.limit());
+            self.over_at = Some(self.limit_of_its_end());
         }
         fits
     }
