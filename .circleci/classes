@@ -1,0 +1,4 @@
+com.echoledger.mobile.recording.RecordingServiceTest
+com.echoledger.mobile.captions.*
+com.echoledger.mobile.net.SttCapacityTest
+com.echoledger.mobile.testsupport.*
