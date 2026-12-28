@@ -1,0 +1,275 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SessionStatus;
+use App\Models\AssistPrep;
+use App\Models\AssistSession;
+use App\Models\AssistSuggestion;
+use App\Models\AssistTurn;
+use App\Models\CaptureSession;
+use App\Models\Device;
+use App\Services\Assist\AssistReport;
+use Illuminate\Support\Carbon;
+use Tests\Feature\Security\Support\ApiClient;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/Support/assist_helpers.php';
+
+uses(ApiClient::class);
+
+/*
+ * A Call Assistant session holds its own call alone. Computer apps up to 2.3.1 sent the first words of the next call
+ * into the session of the call before, while its files were still being written, and all of a call that took over from a
+ * voice note. Such lines stay stored, and nothing made from the session uses them: not the report, its follow-up
+ * message and the project's memory (all written from what the model reads), nor an answer to a question about it.
+ *
+ * Here "A" says OWN words and "B", the next call, says OTHER words. Times are seconds.
+ */
+
+beforeEach(function (): void {
+    assistRelaySetUp();
+    Carbon::setTestNow('2026-12-01 09:00:00');
+});
+
+afterEach(fn () => Carbon::setTestNow());
+
+/** The second [$seconds] after 09:00:00, when recording A began. */
+function ownAt(int $seconds): Carbon
+{
+    return Carbon::parse('2026-12-01 09:00:00')->addSeconds($seconds);
+}
+
+/** A running session of [$device]'s on recording A, with a prep of a project. */
+function ownSession(Device $device, string $platform = 'desktop', bool $practice = false): AssistSession
+{
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'client_id' => Fx::client($device->user, 'Acme')->id,
+        'meeting_type' => 'existing_client', 'title' => 'Acme check-in', 'hint_level' => 'outline', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'done']);
+
+    return AssistSession::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id,
+        'assist_prep_id' => $practice ? null : $prep->id, 'capture_session_id' => $practice ? null : ownRecording($device, 0, 0)->id, 'mode' => 'fast', 'plan' => 'pro',
+        'practice' => $practice, 'platform' => $platform, 'status' => 'active', 'started_at' => ownAt(1)]);
+}
+
+/** A recording of [$device]'s that began at [$began]; the server heard of it at [$opened]. */
+function ownRecording(Device $device, int $began, int $opened): CaptureSession
+{
+    $recording = Fx::session($device->user, $device, ['status' => SessionStatus::Recording, 'started_at' => ownAt($began), 'ended_at' => null, 'duration_ms' => null]);
+    $recording->forceFill(['created_at' => ownAt($opened)])->saveQuietly();
+
+    return $recording;
+}
+
+/**
+ * Lines of the recording that began at [$clock], each [from, to, seconds until it came]: both sides in turn, stored in
+ * the order given here.
+ *
+ * @param  list<array{0: int, 1: int, 2: int}>  $lines
+ */
+function ownLines(AssistSession $session, string $words, int $clock, array $lines): void
+{
+    foreach ($lines as [$from, $to, $late]) {
+        $n = AssistTurn::query()->count() + 1;
+        $turn = new AssistTurn(['assist_session_id' => $session->id, 'client_ref' => ($n % 2 ? 'o-' : 'm-').$n, 'channel' => $n % 2 ? 'other' : 'me',
+            'start_ms' => $from * 1000, 'end_ms' => $to * 1000, 'text' => "{$words} line at {$from}?", 'is_question' => $n % 2 === 1]);
+        $turn->forceFill(['created_at' => ownAt($clock + $to + $late)])->save();
+    }
+}
+
+/** @return list<array{0: int, 1: int, 2: int}> a line every 10 seconds from [$from] to [$to], each a few seconds late */
+function ownTalk(int $from, int $to): array
+{
+    return array_map(fn (int $s): array => [$s, $s + 8, 1 + intdiv($s, 10) % 5], range($from, $to - 10, 10));
+}
+
+/** Ends [$session] at [$at] through the app's own request and gives what the model read, or null when it read nothing. */
+function ownEnd(object $api, AssistSession $session, int $at): ?array
+{
+    $ai = fakeAssistReportAi();
+    Carbon::setTestNow(ownAt($at));
+    $api->postJson("/api/assist/sessions/{$session->id}/end")->assertOk();
+
+    return $ai->inputs[0] ?? null;
+}
+
+/** Everything of [$session] that a person can read, or the model read, as one text. */
+function ownText(AssistSession $session, ?array $input): string
+{
+    return (string) json_encode([$input, $session->fresh()->report], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+}
+
+it('leaves out the next call\'s first words that came while the files of a long call were written', function (bool $isKept) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    if ($isKept) {
+        ownRecording($device, 1804, 1805);
+    }
+    ownLines($session, 'OWN', 0, ownTalk(0, 1800));
+    ownLines($session, 'OTHER', 1804, [[1, 4, 2], [5, 9, 2]]);
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 1816);
+    $report = $session->fresh()->report;
+
+    expect(ownText($session, $input))->not->toContain('OTHER')
+        ->and($input['transcript'])->toHaveCount(180)
+        ->and($report['turns'])->toBe(180)
+        ->and($report['qa'][0]['question'])->toBe('OWN line at 0?')
+        // Kept as they came, only not used.
+        ->and($session->turns()->count())->toBe(182);
+})->with(['the server knows the next recording' => true, 'it was deleted for good since' => false]);
+
+it('leaves out the next call after a call of only 40 seconds', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 43, 44);
+    ownLines($session, 'OWN', 0, ownTalk(0, 40));
+    ownLines($session, 'OTHER', 43, [[1, 4, 2], [5, 9, 2]]);
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 56);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(4);
+});
+
+it('leaves out all of a call that took over from a voice note, also past the length of the note', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 301, 302);
+    ownLines($session, 'OWN', 0, ownTalk(0, 300));
+    ownLines($session, 'OTHER', 301, ownTalk(0, 1200));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 1510);
+
+    expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(30);
+});
+
+it('uses nothing when only the next call was heard: nothing was said in its own', function (int $ahead) {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->capture_session_id)->update(['started_at' => ownAt($ahead)]);
+    ownRecording($device, 20 + $ahead, 21);
+    ownLines($session, 'OTHER', 20, ownTalk(0, 60));
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 90);
+
+    expect($input)->toBeNull()
+        ->and(ownText($session, null))->not->toContain('OTHER')
+        ->and($session->fresh()->report)->toMatchArray(['turns' => 0, 'qa' => [], 'action_items' => [], 'follow_up' => null]);
+})->with(['the computer\'s clock is right' => 0, 'it is 3 minutes ahead' => 180, 'it is 3 minutes behind' => -180]);
+
+it('leaves out the summary, the facts and the hints that were written since the next call spoke', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 604, [[1, 4, 2], [5, 9, 2]]);
+    $session->forceFill(['summary' => 'OTHER summary', 'summary_at' => ownAt(611), 'facts' => ['OTHER fact'], 'facts_at' => ownAt(612)])->save();
+    foreach ([['s-own', 'o-1', 'OWN hint', 12], ['s-other', 'o-61', 'OTHER hint', 611], ['s-asked', null, 'OTHER asked by hand', 613]] as [$id, $turn, $text, $at]) {
+        (new AssistSuggestion(['assist_session_id' => $session->id, 'suggestion_id' => $id, 'turn_id' => $turn, 'kind' => 'answer', 'mode' => 'fast', 'text' => $text]))
+            ->forceFill(['created_at' => ownAt($at)])->save();
+    }
+
+    $input = ownEnd($this->api(Fx::token($device)), $session, 616);
+    $report = $session->fresh()->report;
+
+    expect(ownText($session, $input))->not->toContain('OTHER')
+        ->and($input)->toMatchArray(['facts' => [], 'running_summary' => null])
+        ->and($report)->toMatchArray(['facts' => [], 'running_summary' => null])
+        ->and(array_column($report['suggestions'], 'id'))->toBe(['s-own'])
+        ->and($report['qa'][0]['hint']['text'])->toBe('OWN hint');
+});
+
+it('keeps the summary and the facts written before the next call spoke', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 604, [[1, 4, 2]]);
+    $session->forceFill(['summary' => 'OWN summary', 'summary_at' => ownAt(540), 'facts' => ['OWN fact'], 'facts_at' => ownAt(580)])->save();
+
+    expect(ownEnd($this->api(Fx::token($device)), $session, 616))->toMatchArray(['facts' => ['OWN fact'], 'running_summary' => 'OWN summary']);
+});
+
+it('answers a question about the session from its own call alone', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 604, [[1, 4, 2], [5, 9, 2]]);
+    $session->forceFill(['summary' => 'OTHER summary', 'summary_at' => ownAt(611), 'facts' => ['OTHER fact'], 'facts_at' => ownAt(612)])->save();
+    $ai = fakeAssistAskAi();
+    Carbon::setTestNow(ownAt(616));
+
+    $answer = $this->api(Fx::token($device))->postJson("/api/assist/sessions/{$session->id}/ask", ['question' => 'What was said?'])->assertOk()->json();
+
+    expect(json_encode([$ai->inputs, $answer], JSON_THROW_ON_ERROR))->not->toContain('OTHER')->and($ai->inputs[0]['lines'])->toHaveCount(60);
+});
+
+it('does not bring the next call\'s words back from a report made before', function () {
+    config(['assist.report.max_runs' => 0]);
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    ownLines($session, 'OTHER', 604, [[1, 4, 2]]);
+    $session->forceFill(['status' => 'ended', 'ended_at' => ownAt(616)])->save();
+
+    $again = app(AssistReport::class)->make($session->fresh(), ['turns' => 61, 'summary' => 'OTHER summary', 'promises' => ['OTHER promise'], 'memory_added' => 0]);
+
+    expect(json_encode($again, JSON_THROW_ON_ERROR))->not->toContain('OTHER')->and($again['turns'])->toBe(60);
+});
+
+describe('uses every line of its own call', function () {
+    it('whatever its lines went through', function (Closure $lines, int $end, int $count) {
+        $device = assistPerson('pro');
+        $session = ownSession($device);
+        $session->forceFill(['summary' => 'OWN summary', 'summary_at' => ownAt($end), 'facts' => ['OWN fact'], 'facts_at' => ownAt($end)])->save();
+        $lines($session, $device);
+
+        $input = ownEnd($this->api(Fx::token($device)), $session, $end + 3);
+
+        expect($input['transcript'])->toHaveCount($count)
+            ->and($input)->toMatchArray(['facts' => ['OWN fact'], 'running_summary' => 'OWN summary'])
+            ->and($session->fresh()->report['turns'])->toBe($count);
+    })->with([
+        'both sides at once, a long line that ends late' => [fn (AssistSession $s) => ownLines($s, 'OWN', 0, [...ownTalk(0, 300), [250, 304, 1], [296, 299, 7]]), 310, 32],
+        'a second copy of its first line that came late' => [fn (AssistSession $s) => ownLines($s, 'OWN', 0, [[1, 2, 1], [3, 5, 1], [9, 11, 1], [1, 2, 11], ...ownTalk(20, 60)]), 75, 8],
+        'a file brought in during the call, with a later date' => [function (AssistSession $s, Device $device): void {
+            ownRecording($device, 5, 6)->forceFill(['origin' => CaptureSession::ORIGIN_IMPORTED])->saveQuietly();
+            ownLines($s, 'OWN', 0, ownTalk(10, 60));
+        }, 75, 5],
+        'lines that waited 3 minutes for the internet' => [fn (AssistSession $s) => ownLines($s, 'OWN', 0, [...ownTalk(0, 600), [400, 408, 200], [410, 418, 192], ...ownTalk(610, 700)]), 710, 71],
+        'a pause longer than the call before it' => [function (AssistSession $s): void {
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownLines($s, 'OWN', 900, [[58, 66, 2], [57, 64, 5], ...ownTalk(70, 200)]);
+        }, 1110, 21],
+        'an older recording that was sent to the server meanwhile' => [function (AssistSession $s, Device $device): void {
+            ownRecording($device, -3600, 120);
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownLines($s, 'OWN', 300, ownTalk(60, 200));
+        }, 510, 20],
+        'the next call began, and the last lines still came' => [function (AssistSession $s, Device $device): void {
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownRecording($device, 63, 64);
+            ownLines($s, 'OWN', 0, [[58, 61, 6], [55, 60, 8]]);
+        }, 75, 8],
+        'a call of another device at the same time' => [function (AssistSession $s, Device $device): void {
+            ownRecording(Fx::device($device->user), 30, 31);
+            ownLines($s, 'OWN', 0, ownTalk(0, 60));
+            ownLines($s, 'OWN', 300, ownTalk(60, 200));
+        }, 510, 20],
+    ]);
+
+    it('on a phone, whose lines start at 0 again when captions open again in the same call', function () {
+        $device = assistPerson('pro');
+        $session = ownSession($device, 'android');
+        ownLines($session, 'OWN', 0, ownTalk(0, 300));
+        ownLines($session, 'OWN', 310, ownTalk(0, 200));
+
+        expect(ownEnd($this->api(Fx::token($device)), $session, 520)['transcript'])->toHaveCount(50);
+    });
+
+    it('in Practice, where the questions have a clock of their own', function () {
+        $device = assistPerson('pro');
+        $session = ownSession($device, 'desktop', practice: true);
+        ownLines($session, 'OWN', 0, ownTalk(0, 100));
+        ownLines($session, 'OWN', 110, ownTalk(0, 100));
+
+        expect(ownEnd($this->api(Fx::token($device)), $session, 220)['transcript'])->toHaveCount(20);
+    });
+});

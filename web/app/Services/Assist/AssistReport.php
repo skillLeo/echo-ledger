@@ -57,15 +57,17 @@ final class AssistReport
      */
     public function make(AssistSession $session, ?array $previous): array
     {
-        /** @var Collection<int, AssistTurn> $turns */
-        $turns = $session->turns()->orderBy('start_ms')->orderBy('end_ms')->orderBy('id')->get()->values();
-        /** @var Collection<int, AssistSuggestion> $suggestions */
-        $suggestions = $session->suggestions()->orderBy('id')->get();
+        // Its own call alone: never the words of the next one that an older computer app sent into it.
+        $own = OwnCall::of($session);
+        $turns = $own->turns;
+        $suggestions = $own->suggestions();
+        $summary = $own->summary();
+        $previous = $own->before($previous);
         $prep = $session->prep;
         $qa = $this->pairs($session, $turns, $suggestions);
         $coaching = self::coaching($turns);
 
-        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $turns, $qa, $previous);
+        [$ai, $words, $isNew] = $this->words($session, $prep instanceof AssistPrep ? $prep : null, $own, $qa, $previous);
         foreach ($qa as $i => $item) {
             $verdict = $words['qa'][$item['index']] ?? null;
             // An unanswered question is missed whatever the model says.
@@ -91,7 +93,7 @@ final class AssistReport
             'turns' => $turns->count(),
             'ai' => $ai,
             // The summary written during the call stands in for one that is missing: it is checked like it.
-            'summary' => $words['summary'] !== '' ? $words['summary'] : ($session->summary === null ? null : $sign($session->summary)),
+            'summary' => $words['summary'] !== '' ? $words['summary'] : ($summary === null ? null : $sign($summary)),
             'summary_translation' => $words['summary_translation'],
             'qa' => $qa,
             'mistakes' => $words['mistakes'],
@@ -110,8 +112,8 @@ final class AssistReport
                 ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
                     $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
                 : null,
-            'facts' => array_map(fn (mixed $fact): mixed => is_string($fact) ? $sign($fact) : $fact, $session->facts ?? []),
-            'running_summary' => $session->summary === null ? null : $sign($session->summary),
+            'facts' => array_map(fn (mixed $fact): mixed => is_string($fact) ? $sign($fact) : $fact, $own->facts()),
+            'running_summary' => $summary === null ? null : $sign($summary),
             // Since L1: every suggestion shown and what was done with it.
             'suggestions' => $suggestions->filter(fn (AssistSuggestion $s): bool => $s->text !== null)
                 ->map(fn (AssistSuggestion $s): array => [
@@ -256,13 +258,13 @@ final class AssistReport
      * The model's part: asked, taken from the report before, or left out with the reason. A report is made again when the
      * relay posts something late: what the model wrote before stays when it cannot be asked then, or has no answer.
      *
-     * @param  Collection<int, AssistTurn>  $turns
      * @param  list<array<string, mixed>>  $qa
      * @param  array<string, mixed>|null  $previous
      * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: bool} the last one: the model wrote it now
      */
-    private function words(AssistSession $session, ?AssistPrep $prep, Collection $turns, array $qa, ?array $previous): array
+    private function words(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa, ?array $previous): array
     {
+        $turns = $own->turns;
         // Every run reserved, settled or left behind by a job that died: counted from the usage rows, never the report.
         $runs = self::runs($session);
         if (! $turns->contains('channel', 'me')) {
@@ -281,7 +283,7 @@ final class AssistReport
         if (AiRest::on()) {
             return self::without('skipped', AiRest::REASON, $runs, $previous);
         }
-        $input = $this->input($session, $prep, $turns, $qa);
+        $input = $this->input($session, $prep, $own, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
         // person's row locked (AssistBudget), so an Ask at the same moment cannot spend it too.
         $prompt = $this->ai->promptText($input);
@@ -484,13 +486,12 @@ final class AssistReport
     /**
      * What the model reads.
      *
-     * @param  Collection<int, AssistTurn>  $turns
      * @param  list<array<string, mixed>>  $qa
      * @return array<string, mixed>
      */
-    private function input(AssistSession $session, ?AssistPrep $prep, Collection $turns, array $qa): array
+    private function input(AssistSession $session, ?AssistPrep $prep, OwnCall $own, array $qa): array
     {
-        $lines = $turns->map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text))->all();
+        $lines = $own->turns->map(fn (AssistTurn $t): string => sprintf('[%s] %s: %s', self::clock($t->start_ms), $t->channel === 'me' ? 'Me' : 'Them', $t->text))->all();
         $budget = (int) config('assist.report.transcript_chars', 60000);
         if (mb_strlen(implode("\n", $lines)) > $budget) {
             // The start and the end of a long call: what it was about, and how it ended.
@@ -527,8 +528,8 @@ final class AssistReport
             'questions' => array_map(fn (array $row): array => [
                 'index' => $row['index'], 'question' => $row['question'], 'answer' => $row['answer'], 'hint' => $row['hint']['text'] ?? null,
             ], $qa),
-            'facts' => $session->facts ?? [],
-            'running_summary' => $session->summary,
+            'facts' => $own->facts(),
+            'running_summary' => $own->summary(),
             'transcript' => $lines,
             'translate_to' => $prep instanceof AssistPrep && $prep->language_help !== 'off' ? $prep->language_help : null,
             'follow_up_wanted' => FollowUpDraft::wanted($prep, $session->practice),
