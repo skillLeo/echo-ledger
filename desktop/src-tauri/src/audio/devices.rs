@@ -847,13 +847,13 @@ mod tests {
     fn a_microphone_that_gives_nothing_is_said_within_ten_seconds_until_sound_comes() {
         let t0 = Instant::now();
         let mut status = DeviceStatus::default();
-        assert_eq!(silent_looks(&mut status, t0, 1..=20, 0), (5..=20).collect::<Vec<_>>(), "from 5 s on, one line that stays");
+        assert_eq!(silent_looks(&mut status, t0, 1..=20, 0), (5..=20).collect::<Vec<u64>>(), "from 5 s on, one line that stays");
         let note = status.note(at(t0, 20)).unwrap();
         assert_eq!(note, DeviceNote { text: "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.".into(), short: Some("Check mic".into()), warning: true, device: Some("mic"), followed: false, name: None });
         // Sound comes: it goes by itself. It stops again: again within ten seconds of the last packet.
         status.look_at_mic(Some(20), at(t0, 21));
         assert_eq!(status.note(at(t0, 21)), None);
-        assert_eq!(silent_looks(&mut status, t0, 22..=30, 21), (26..=30).collect::<Vec<_>>());
+        assert_eq!(silent_looks(&mut status, t0, 22..=30, 21), (26..=30).collect::<Vec<u64>>());
         // Paused, or nobody can tell: no line.
         status.look_at_mic(None, at(t0, 31));
         assert_eq!(status.note(at(t0, 31)), None);
@@ -871,10 +871,10 @@ mod tests {
         status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("USB mic".into()) }, at(t0, 10));
         assert_eq!(status.note(at(t0, 10)).unwrap().text, "Microphone changed to USB mic. Still recording.");
         let stood = silent_looks(&mut status, t0, 11..=30, 0);
-        assert_eq!(stood, (15..=30).collect::<Vec<_>>(), "gone at the change, back once, and it stays");
+        assert_eq!(stood, (15..=30).collect::<Vec<u64>>(), "gone at the change, back once, and it stays");
         // The speakers change meanwhile: no new chance for the microphone, and the voice is missing still.
         status.apply(&DeviceNotice::Moved { channel: Channel::System, name: Some("TV".into()) }, at(t0, 31));
-        assert_eq!(silent_looks(&mut status, t0, 31..=35, 0), (31..=35).collect::<Vec<_>>());
+        assert_eq!(silent_looks(&mut status, t0, 31..=35, 0), (31..=35).collect::<Vec<u64>>());
         // One that works: only its news.
         status.apply(&DeviceNotice::Moved { channel: Channel::Mic, name: Some("Built-in".into()) }, at(t0, 36));
         for second in 36..=60 {
@@ -889,13 +889,13 @@ mod tests {
         // Lost: its own line, however long it gives nothing. Back: it has its ten seconds.
         let mut lost = DeviceStatus::default();
         lost.apply(&DeviceNotice::Lost { channel: Channel::Mic }, at(t0, 3));
-        assert_eq!(silent_looks(&mut lost, t0, 4..=30, 0), []);
+        assert!(silent_looks(&mut lost, t0, 4..=30, 0).is_empty());
         assert_eq!(lost.note(at(t0, 30)).unwrap().text, NO_MICROPHONE);
         lost.apply(&DeviceNotice::Back { channel: Channel::Mic, name: None }, at(t0, 31));
         assert_eq!(silent_looks(&mut lost, t0, 31..=37, 0), [36, 37]);
         // Slept for an hour: Windows' clock went on, and the first look comes before the first packet.
         let mut slept = DeviceStatus::default();
-        assert_eq!(silent_looks(&mut slept, t0, 1..=2, 0), []);
+        assert!(silent_looks(&mut slept, t0, 1..=2, 0).is_empty());
         assert_eq!(silent_looks(&mut slept, t0, 3_602..=3_608, 2), [3_607, 3_608], "counted from the wake");
         // Windows sends nothing of the other side while nobody speaks there: the line does not become another one.
         let mut call = DeviceStatus::default();
