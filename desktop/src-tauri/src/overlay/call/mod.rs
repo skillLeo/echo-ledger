@@ -202,6 +202,8 @@ struct Inner {
     moved: Option<Instant>,
     /// Whether a running call's captions stand in this window, as last looked at ([`captions_stand`]). None: none are on.
     holds: Option<bool>,
+    /// The window was given up, as last looked at ([`newly_given_up`]).
+    failed: bool,
 }
 
 static INNER: Mutex<Inner> = Mutex::new(Inner {
@@ -228,6 +230,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     on_top: true,
     moved: None,
     holds: None,
+    failed: false,
 });
 /// Something was noted: the task looks at it at once.
 static NEWS: Notify = Notify::const_new();
@@ -331,19 +334,34 @@ fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
 
 /// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
 /// good or come back in the middle of a call, and the captions window then takes the lines over or gives them back.
+///
+/// On Windows a window that is given up says how busy the computer is, and the captions window may have to be built in that
+/// moment. From then on it is calm first, and the building of every window has an end (`page_life::has_waited`).
 fn place_captions(app: &AppHandle) {
     let Some(state) = app.try_state::<crate::AppState>() else { return };
     let on = state.stream.captions_on() && state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call);
-    let own = {
+    let (own, gave_up) = {
         let mut inner = inner();
-        let holds = draws_captions(inner.on, inner.fresh, inner.call.shows);
+        let shows = inner.call.shows;
+        let gave_up = newly_given_up(&mut inner.failed, shows);
+        let holds = draws_captions(inner.on, inner.fresh, shows);
         let (now, own) = captions_stand(inner.holds, on, holds);
         inner.holds = now;
-        own
+        (own, gave_up)
     };
+    if gave_up && cfg!(windows) {
+        crate::page_life::wait_for_calm(app);
+    }
     if let Some(own) = own {
         super::set_overlay_visible(app, super::OVERLAY, own);
     }
+}
+
+/// Whether the window was given up since it was last looked at, in whichever way (pure): said once for each time.
+fn newly_given_up(was: &mut bool, shows: Shows) -> bool {
+    let is = shows == Shows::Bar(state::Why::Failed);
+    let was = std::mem::replace(was, is);
+    is && !was
 }
 
 /// What is remembered of where the captions stand, and whether their own window comes (true) or goes (false) for it (pure).
@@ -665,25 +683,29 @@ fn note_front<R: Runtime>(window: &WebviewWindow<R>) {
     }
 }
 
-/// Builds one of the two, hidden, at its place. It is never focused and never takes the keyboard by itself.
-fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
-    {
-        // Before the build: its page may say that it has drawn while the build still runs.
-        let (mut inner, now) = (inner(), Instant::now());
-        inner.ended = false;
-        if label == CALL {
-            match inner.watch.as_mut() {
-                Some(watch) => watch.built_again(now),
-                None => inner.watch = Some(Watch::new(now)),
-            }
-            inner.drawn.0 = false;
-            inner.loading = true;
-        } else {
-            inner.bar.built(now);
+/// The building of one of the two begins now. Noted before it: its page may say that it has drawn while the build still runs.
+fn begins(label: &str) {
+    let (mut inner, now) = (inner(), Instant::now());
+    inner.ended = false;
+    if label == CALL {
+        match inner.watch.as_mut() {
+            Some(watch) => watch.built_again(now),
+            None => inner.watch = Some(Watch::new(now)),
         }
+        inner.drawn.0 = false;
+        inner.loading = true;
+    } else {
+        inner.bar.built(now);
     }
+}
+
+/// Builds one of the two, hidden, at its place. It is never focused and never takes the keyboard by itself. On Windows it may
+/// not be begun, because another window had no answer just before: then nothing is noted, nothing has failed, and
+/// [`may_build`] has it asked for again when the computer is calm.
+fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let window = {
+        begins(label);
         let (app, label) = (app.clone(), label.to_string());
         let (on_main, on_top) = (app.clone(), inner().on_top);
         super::macos::build_on_main_as_panel(&on_main, move || {
@@ -702,10 +724,18 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     #[cfg(windows)]
     let window = {
         let label = label.to_string();
-        limit::on_main(app, move |app| build_window(app, &label)).unwrap_or(Err(tauri::Error::FailedToReceiveMessage))?
+        let built = limit::on_main(app, move |app| {
+            begins(&label);
+            build_window(app, &label)
+        });
+        let Some(built) = built else { return Ok(()) };
+        built?
     };
     #[cfg(not(any(target_os = "macos", windows)))]
-    let window = build_window(app, label)?;
+    let window = {
+        begins(label);
+        build_window(app, label)?
+    };
     let _ = super::styles::click_through(&window, true);
     #[cfg(windows)]
     watch_process(&window);
@@ -1566,7 +1596,7 @@ mod tests {
         let look = body("fn look_at_page<");
         assert!(look.find("crate::page_life::wait_for_calm(app);").unwrap() < look.find("take_down(&window);").unwrap(), "{look}");
         let build = body("fn build<");
-        assert!(build.contains("limit::on_main(app, move |app| build_window(app, &label))"), "{build}");
+        assert!(build.contains("limit::on_main(app, move |app| {\n            begins(&label);\n            build_window(app, &label)\n        })"), "{build}");
         // One that was not built in time: the next one waits for the calm too.
         let limit = include_str!("limit.rs");
         let on_main = &limit[limit.find("pub fn on_main<").unwrap()..limit.find("/// Lets go of the timer").unwrap()];
@@ -1574,6 +1604,85 @@ mod tests {
         assert!(on_main.contains("if matches!(built, Some(Err(_))) {\n            crate::page_life::wait_for_calm(&on_main);"), "{on_main}");
         // What the pages say goes on where the wait ends, and nobody has to press anything for it.
         assert!(body("pub fn may_build(").contains("NEWS.notify_one();"));
+    }
+
+    /// A build that waited for the main thread while another window had no answer there was never begun
+    /// (`limit::on_main`: None). It is no failure of this window, and whoever ends the wait asks for it again.
+    #[test]
+    fn a_window_that_was_not_begun_has_failed_nothing_and_is_asked_for_again() {
+        let code = include_str!("mod.rs");
+        let code = &code[..code.find("#[cfg(test)]\nmod tests").unwrap()];
+        let body = |head: &str| {
+            let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        let build = body("fn build<");
+        // Not begun is not an error: `carry_out` counts only those.
+        assert!(build.contains("let Some(built) = built else { return Ok(()) };\n        built?"), "{build}");
+        assert!(!build.contains("limit::on_main(app, move |app| build_window(app, &label)).unwrap_or("), "{build}");
+        // What a build notes of its page is noted as it begins, on every system, and nothing before.
+        assert_eq!(build.matches("begins(").count(), 3, "a Mac's, Windows' and any other system's: {build}");
+        for noted in ["inner.ended = false", "built_again(", "inner.bar.built(", "inner.loading = true"] {
+            assert!(!build.contains(noted) && body("fn begins(").contains(noted), "{noted}");
+        }
+    }
+
+    /// The computer is so busy that no window has an answer: each try holds the main thread for 20 s, and after each it is calm
+    /// for 3 s. The app's three other windows are tried three times each beside the small bar. When the bar is tried, in
+    /// seconds after the browser process ended; `counted`: also what was never begun counts as its failure.
+    fn bar_is_tried(counted: bool, long: u64) -> Vec<u64> {
+        let (t, secs) = (Instant::now(), Duration::from_secs);
+        let (mut bar, mut others, mut tries) = (Bar::unbuilt(), 9, vec![]);
+        bar.built(t);
+        bar.drawn(t);
+        bar.gone(t);
+        // Calm for the first time; each round is one try, or a second in which nobody asks.
+        let mut at = 3;
+        while at < long {
+            if bar.may_build(t + secs(at)) {
+                tries.push(at);
+                bar.built(t + secs(at));
+                bar.gone(t + secs(at + 20));
+            } else if others > 0 {
+                others -= 1;
+                // The bar's turn comes meanwhile: it is asked for, and stands behind the one that has no answer.
+                if counted && (at..at + 20).any(|now| bar.may_build(t + secs(now))) {
+                    bar.built(t + secs(at + 20));
+                    bar.gone(t + secs(at + 20));
+                }
+            } else {
+                at += 1;
+                continue;
+            }
+            at += 23;
+        }
+        tries
+    }
+
+    #[test]
+    fn the_small_bar_does_not_wait_minutes_for_what_other_windows_failed() {
+        assert_eq!(bar_is_tried(false, 120), [3, 49, 95], "its own three tries in the first two minutes");
+        assert!(bar_is_tried(true, 200).len() < 2, "what it was before: one try, and then nothing for minutes");
+    }
+
+    /// The computer is at its busiest as the window is given up, and the captions window takes its lines over in that moment.
+    /// To build it there and without an end is the freeze of 27 December 2026: it is calm first, and the building has an end.
+    #[test]
+    fn the_captions_window_that_takes_over_waits_for_the_calm() {
+        let code = include_str!("mod.rs");
+        let place = &code[code.find("fn place_captions(").unwrap()..];
+        let place = &place[..place.find("\n}\n").unwrap()];
+        let calm = place.find("if gave_up && cfg!(windows) {\n        crate::page_life::wait_for_calm(app);\n    }");
+        assert!(calm.is_some() && calm < place.find("super::set_overlay_visible(app, super::OVERLAY, own);"), "{place}");
+        assert!(place.contains("let shows = inner.call.shows;\n        let gave_up = newly_given_up(&mut inner.failed, shows);"), "whichever way it was given up: {place}");
+        // Once for each time it is given up, however often it is looked at, and again after a press on "Open again".
+        let mut was = false;
+        let looks = [Shows::Window, Shows::Bar(Why::Failed), Shows::Bar(Why::Failed), Shows::Window, Shows::Bar(Why::Failed), Shows::Nothing, Shows::Bar(Why::Closed), Shows::Bar(Why::NotWanted)];
+        assert_eq!(looks.map(|shows| super::newly_given_up(&mut was, shows)), [false, true, false, false, true, false, false, false]);
+        // The wait is what gives the building of every other window its end.
+        let calm = include_str!("../../page_life.rs");
+        let calm = &calm[calm.find("pub fn wait_for_calm<").unwrap()..];
+        assert!(calm.find("WAITED.store(true").unwrap() < calm.find("std::thread::spawn(").unwrap());
     }
 
     /// Every try to build it fails after 20 s, and 3 s later the computer is calm again: how often it is tried in half an hour.

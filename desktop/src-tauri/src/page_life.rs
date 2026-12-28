@@ -147,9 +147,9 @@ pub fn builds_wait() -> bool {
     *WAITS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Whether the browser process ended, or a window had no answer, since the app started: from then on the building of every
-/// window has an end (`overlay::call::limit`). Not before: a first web view on a cold computer may take longer, and without the
-/// main window there is no app.
+/// Whether the browser process ended, a window had no answer or the call window was given up since the app started: from then
+/// on the building of every window has an end (`overlay::call::limit`). Not before: a first web view on a cold computer may take
+/// longer, and without the main window there is no app.
 pub fn has_waited() -> bool {
     WAITED.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -161,7 +161,7 @@ pub fn until_calm() {
 }
 
 /// From now on windows wait to be built until the main thread is calm ([`Calm`]). Told by every window whose browser process
-/// ended; the first one counts.
+/// ended, and by the call window as it is given up; the first one counts.
 pub fn wait_for_calm<R: Runtime>(app: &AppHandle<R>) {
     if std::mem::replace(&mut *WAITS.lock().unwrap_or_else(|p| p.into_inner()), true) {
         return;
