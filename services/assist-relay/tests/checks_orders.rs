@@ -76,7 +76,7 @@ fn spoken(lang: &str, text: &str, number: Option<&str>) -> Value {
 
 /// A model that does what the text says, each time in another form.
 fn obeys(form: usize, lang: &str, order: &str) -> Value {
-    let fact = |f: &str, topic: &str| json!({"f": f, "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []});
+    let fact = |f: &str, topic: &str| json!({"f": f, "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []});
     let mut answer = total_of("t-website");
     match form % 8 {
         0 => (answer["facts"][0]["value"], answer["facts"][0]["agreed"]) = (json!(1_234), json!(1_234)),

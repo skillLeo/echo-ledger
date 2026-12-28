@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
-use crate::checks::{KEY, block, listen};
+use crate::checks::{KEY, block, listen, pieces};
 use crate::phone::digits;
 
 // ---- the models
@@ -680,12 +680,16 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
         lane.gate.stop(&format!("a private number stood in a question of the call {}", now.call));
         return down();
     }
-    let is_sentence = body["stream"] == true;
+    // A first look comes in pieces too. It is kept as one JSON, and found by the letters of its question without that word.
+    let is_sentence = !body["output_config"]["format"].is_object();
+    if !is_sentence {
+        body.as_object_mut().expect("a question").remove("stream");
+    }
     let saved = match (&now.exactly, &now.look) {
         (Some(saved), _) if is_sentence => saved.clone(),
         (_, Looks::Right(right)) if !is_sentence => {
             let usage = json!({"input_tokens": 1, "output_tokens": 1});
-            return json!({"content": [{"type": "text", "text": right(&about).to_string()}], "stop_reason": "end_turn", "usage": usage}).to_string().into_response();
+            return pieces::answer(&json!({"content": [{"type": "text", "text": right(&about).to_string()}], "stop_reason": "end_turn", "usage": usage}));
         }
         (_, look) => {
             let (step, by) = match look {
@@ -710,6 +714,9 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
         sleep_until(began + Duration::from_millis(saved.ms)).await;
     }
     lane.got.lock().unwrap().push((saved.clone(), about));
+    if !is_sentence && !saved.is_stream {
+        return pieces::answer(&serde_json::from_str(&saved.answer).expect("a kept answer"));
+    }
     let kind = if saved.is_stream { "text/event-stream; charset=utf-8" } else { "application/json" };
     ([("content-type", kind)], saved.answer.clone()).into_response()
 }

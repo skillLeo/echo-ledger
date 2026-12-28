@@ -16,7 +16,7 @@ mod testing;
 mod translate;
 
 /// How important a card is: the lowest number goes first. For whoever shows one card without a call.
-pub use cards::rank as rank_of_card;
+pub use cards::{LEFT_AWAY, rank as rank_of_card, rank_of_check};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
