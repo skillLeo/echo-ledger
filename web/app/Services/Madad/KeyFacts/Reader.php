@@ -3338,9 +3338,10 @@ final class Reader
             $k++;
         }
         $unit = isset($this->toks[$k]) && Text::strip($this->toks[$k]->gap) !== '/' ? $this->durationAt($k) : null;
-        // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 may be both, and 5000 يوم واحد is for one day, so they ask
+        // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 and ألف يوم 25 may be both, and 5000 يوم واحد is
+        // for one day, so they ask
         $which = $unit !== null && $this->saysWhichDay($k, $facts);
-        if ($unit !== null && (! $which || $value < 1000 || $this->isOneAlone($k + 1))) {
+        if ($unit !== null && (! $which || $value < 1000 || ($bare && $single) || $this->isOneAlone($k + 1))) {
             $half = $this->partAnd($k + $unit[1]); // ساعة ونص
 
             return [
@@ -3473,7 +3474,8 @@ final class Reader
         }
         $next = $n['next'];
         $month = $this->monthBehind($next);
-        if ($month === null && ($this->toks[$next]->gap ?? '') === ' ') { // يوم خمسة ثلاثة: the 5th of March
+        // يوم خمسة ثلاثة: the 5th of March. يوم 25 الاثنين is Monday the 25th, and not February
+        if ($month === null && ($this->toks[$next]->gap ?? '') === ' ' && $this->at('weekday', $next) === null) {
             $m = $this->number($next);
             $month = $m !== null && self::isHour($m['value']) && ! $this->unitAt($m['next']) && ! $this->thingAfter($m['next'] - 1) ? [Text::str($m['value']), $m['next']] : null;
         }

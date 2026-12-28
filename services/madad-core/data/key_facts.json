@@ -35867,6 +35867,98 @@
    {
     "lang": "ar",
     "means": "date",
+    "text": "5000 ريال يوم 25 الاثنين",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 ريال يوم خمسة وعشرين الاثنين",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 ريال يوم واحد وعشرين الاثنين",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "21",
+      null
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 ريال يوم الخامس والعشرين الاثنين",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
     "text": "يوم الثاني ندفع 5000 ريال",
     "clear": [
      [
@@ -36279,6 +36371,25 @@
    {
     "lang": "ar",
     "means": "asks",
+    "text": "ندفع ألف يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
     "text": "5000 يوم واحد",
     "clear": [],
     "asks": [
@@ -36541,6 +36652,19 @@
      [
       "number",
       25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "length",
+    "text": "خصم يوم واحد وعشرين بالمية",
+    "clear": [
+     [
+      "percent",
+      21,
       null
      ]
     ],
@@ -38714,14 +38838,14 @@
     "text": "on the {} 5000 dollars",
     "clear": [
      [
-      "amount",
-      5000,
-      "dollar"
-     ],
-     [
       "date",
       "{}",
       null
+     ],
+     [
+      "amount",
+      5000,
+      "dollar"
      ]
     ]
    }
@@ -38772,6 +38896,66 @@
       "amount",
       5000,
       "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال اليوم",
+    "second": "ندفع 5000 ريال باليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال اليوم",
+    "second": "ندفع 5000 ريال كل يوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "5000 يوم 25",
+    "second": "5000 في اليوم",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "5000 يوم 25",
+    "second": "5000 اليوم",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "5000 في اليوم",
+    "second": "5000 اليوم",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
      ]
     ]
    },

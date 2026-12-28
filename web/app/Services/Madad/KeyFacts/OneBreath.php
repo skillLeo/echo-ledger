@@ -1092,10 +1092,15 @@ trait OneBreath
         });
     }
 
-    /** يوم واحد is one day, and يوم واحد وعشرين the 21st. */
+    /** يوم واحد is one day, and يوم واحد وعشرين the 21st; in يوم واحد وعشرين بالمية nobody knows what the one belongs to. */
     private function isOneAlone(int $n): bool
     {
-        return $this->word($n) === 'واحد' && ($this->number($n)['value'] ?? 1) == 1;
+        if ($this->word($n) !== 'واحد') {
+            return false;
+        }
+        ['value' => $value, 'next' => $next] = $this->number($n) ?? ['value' => 1, 'next' => $n + 1];
+
+        return $value == 1 || ($this->joined($next) && ($this->unitAt($next) || $this->isSize($next) || $this->thingAfter($next - 1)));
     }
 
     /**

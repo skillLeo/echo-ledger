@@ -3892,9 +3892,9 @@ impl<'a> Reader<'a> {
             // يوم twenty seventh of January: the seventh belongs to the twenty
             && self.ordinal(i + 1).is_none_or(|(_, next)| next <= n.next)
         {
-            // يوم خمسة ثلاثة: the 5th of March
+            // يوم خمسة ثلاثة: the 5th of March. يوم 25 الاثنين is Monday the 25th, and not February
             let bare = |j: usize| {
-                let m = self.number(j).filter(|m| is_int(m.value) && (1.0..=12.0).contains(&m.value) && t[j].gap == " " && !self.unit_at(m.next) && !self.thing_after(m.next - 1))?;
+                let m = self.number(j).filter(|m| b.weekday.at(t, j, false).is_none() && is_int(m.value) && (1.0..=12.0).contains(&m.value) && t[j].gap == " " && !self.unit_at(m.next) && !self.thing_after(m.next - 1))?;
                 Some((num_str(m.value), m.next))
             };
             let day_end = if matches!(self.word(n.next), "st" | "nd" | "rd" | "th") { n.next + 1 } else { n.next };
@@ -4074,9 +4074,10 @@ impl<'a> Reader<'a> {
                 k += 1;
             }
             let hit = if k < t.len() && strip(&t[k].gap) != "/" { self.duration_at(k) } else { None };
-            // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 may be both, and 5000 يوم واحد is for one day, so they ask
+            // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 and ألف يوم 25 may be both, and 5000 يوم واحد is for one
+            // day, so they ask
             let which = hit.is_some() && self.says_which_day(k, out);
-            if let Some((unit, hn)) = hit.filter(|_| !which || value < 1000.0 || self.is_one_alone(k + 1)) {
+            if let Some((unit, hn)) = hit.filter(|_| !which || value < 1000.0 || bare && single || self.is_one_alone(k + 1)) {
                 let mut f = Fact::new("duration", value, Some(&unit.name())).with_also(&also);
                 f.odd = which;
                 f.soft = value == 1.0 || couple;

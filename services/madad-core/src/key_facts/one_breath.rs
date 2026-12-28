@@ -275,9 +275,10 @@ impl Reader<'_> {
         (n + 1..=n + words).all(|k| self.near(k)).then_some(words)
     }
 
-    /// يوم واحد is one day, and يوم واحد وعشرين the 21st.
+    /// يوم واحد is one day, and يوم واحد وعشرين the 21st; in يوم واحد وعشرين بالمية nobody knows what the one belongs to.
     pub(super) fn is_one_alone(&self, n: usize) -> bool {
-        self.word(n) == "واحد" && self.number(n).is_none_or(|n| n.value == 1.0)
+        let counted = |next: usize| self.near(next) && (self.unit_at(next) || self.is_size(next) || self.thing_after(next - 1));
+        self.word(n) == "واحد" && self.number(n).is_none_or(|n| n.value == 1.0 || counted(n.next))
     }
 
     /// "5000 day 25", 5000 يوم 25, 5000 دن 25: a day of the month stands right behind the word "day" at `k`, which then says which day it is and not how many.

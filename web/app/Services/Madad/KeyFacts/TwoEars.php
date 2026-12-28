@@ -167,11 +167,12 @@ final class TwoEars
 
     /**
      * في اليوم of one ear and في اليوم الخامس of the other: a price a day, or the fifth. The one asks as the other does. Where the other ear has no "on",
-     * اليوم 25 مارس, only the price a day asks: today may be the 25th.
+     * اليوم 25 مارس, only the price a day asks: today may be the 25th. And اليوم of one ear and في اليوم of the other, 5000 today or 5000 a day: both ask.
      */
     private function onADay(bool $first, Line $own, Line $other): void
     {
-        foreach ($other->days === [] ? [] : $own->of(['per', 'day']) as $f) {
+        $pers = array_map($other->span(...), array_values(array_filter($other->of(['per']), static fn (Fact $g): bool => $g->value === 'day')));
+        foreach ($other->days === [] && $pers === [] ? [] : $own->of(['per', 'day']) as $f) {
             $last = $own->span($f)[1] - 1;
             $word = $own->toks[$last]->word ?? '';
             if (! str_ends_with($word, 'ليوم') && ($f->kind !== 'per' || $word !== 'يوم')) { // كل يوم of one ear and كل يوم 25 of the other
@@ -181,6 +182,7 @@ final class TwoEars
             foreach ($other->days as $k => $on) {
                 $f->odd = $f->odd || (($on || $f->kind === 'per') && $from <= $k && $k < $to);
             }
+            $f->odd = $f->odd || ($f->kind === 'day' && array_any($pers, static fn (array $g): bool => $g[0] < $to && $from < $g[1]));
         }
     }
 
