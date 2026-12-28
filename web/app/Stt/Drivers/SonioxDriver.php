@@ -102,6 +102,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         // The shortest expiry that works: the key only opens the stream (SonioxFallback::KEY_SECONDS).
         $expires = now()->addSeconds(SonioxFallback::KEY_SECONDS);
         $grants = [];
+        $asked = microtime(true);
         foreach ($request->channels as $channel) {
             // Since 2.0.0-by the key opens one stream, and Soniox ends that stream at the grant's length itself (an app
             // that ignored `max_session_seconds` could otherwise stream up to Soniox's 300 minutes on it).
@@ -109,7 +110,13 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             if ($request->maxSessionSeconds !== null) {
                 $body['max_session_duration_seconds'] = max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $request->maxSessionSeconds));
             }
-            $answer = $this->http()->timeout(10)->post('/v1/auth/temporary-api-key', $body);
+            $http = $this->http()->timeout(10);
+            if ($request->keyWithinSeconds !== null) {
+                // Another engine waits to take this start: what one key took is not there for the next.
+                $left = max(1, $request->keyWithinSeconds - (int) floor(microtime(true) - $asked));
+                $http = $http->connectTimeout($left)->timeout($left);
+            }
+            $answer = $http->post('/v1/auth/temporary-api-key', $body);
             ErrorAlerts::liveAnswer(SttProviderKey::Soniox->value, $answer);
             $answer = $answer->throw()->json();
             $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
