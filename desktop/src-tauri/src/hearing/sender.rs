@@ -351,11 +351,14 @@ impl Task {
     }
 
     /// The language of the call is not open. Waits until something else has to stand in the ticket than in the one that was
-    /// refused, or it may have been opened, and forgets the ticket that is there; `None` once the app stopped it.
+    /// refused, or it may have been opened, and forgets the ticket that is there; `None` once the app stopped it. What was said
+    /// until then was in a closed language: the relay never gets that sound, not even its last seconds.
     async fn may_be_open(&mut self) -> Option<()> {
         self.grant = None;
         let (mut wanted, refused, again) = (self.wanted.clone(), self.has, self.policy.open_again);
-        self.meanwhile(async move { drop(tokio::time::timeout(again, wanted.wait_for(|now| *now != refused)).await) }).await
+        let waited = self.meanwhile(async move { drop(tokio::time::timeout(again, wanted.wait_for(|now| *now != refused)).await) }).await;
+        self.lines.iter_mut().for_each(Line::forget);
+        waited
     }
 
     /// Does `work` while the sound goes on coming in; `None` once the app stopped it.
