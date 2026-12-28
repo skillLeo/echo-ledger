@@ -4,7 +4,9 @@
 //!   and of the phone (`Devanagari.kt`).
 //! - [`for_a_vote`] is for a second ear, whose words decide whether a number is sure. Letter by letter is not good enough there:
 //!   सत्तर, 70, becomes ستتر, which is 77, and न, "not", a letter that nobody reads. So the words of `data/hindi_words.json` come first,
-//!   and an answer in which a number, a "not", a day or a name of the call is still open says nothing at all.
+//!   and an answer in which a number, a "not", a day or a name of the call is still open says nothing at all. No list has every spelling:
+//!   where ear 1 has lost a number word too, "fifty" in a spelling that nobody knows would make both ears agree on a thousand. So a word
+//!   that nobody knows may not stand where a number is counted, whatever it is (`is_a_number_open`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -12,9 +14,9 @@ use std::sync::OnceLock;
 use serde_json::Value as J;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::data::{number_words, strings};
+use crate::data::{as_heard, number_words, strings};
 use crate::names::sounds;
-use crate::text::{arabic_letters, fold};
+use crate::text::{Token, arabic_letters, fold, tokens};
 
 /// `data/hindi_words.json`: Urdu words, each with the ways an engine writes it in Hindi letters.
 pub const HINDI_WORDS: &str = include_str!("../data/hindi_words.json");
@@ -25,8 +27,11 @@ const NO_VOWEL: char = '\u{094d}';
 /// The two signs for a vowel through the nose.
 const NASAL: char = '\u{0902}';
 const NASAL_TOO: char = '\u{0901}';
-/// So many letters of a word that may have lost their dot are tried in every way.
-const DOTS_TRIED: usize = 5;
+/// ऑ inside a word, for English words: नॉट is ناٹ, and letter by letter نوٹ.
+const OPEN_O: char = '\u{0949}';
+const LONG_A: char = '\u{093e}';
+/// So many letters of a word that may be another one are tried in every way.
+const LETTERS_TRIED: usize = 6;
 
 /// Whether a letter or a sign of Hindi stands in it.
 pub fn has_hindi_letters(text: &str) -> bool {
@@ -42,6 +47,7 @@ pub fn for_a_vote(text: &str, names: &[String]) -> Option<String> {
     let (words, names) = (words(), Names::new(names));
     let mut urdu = String::with_capacity(text.len());
     let mut hindi = String::new();
+    let mut unknown = Vec::new();
     // One sign more than there is, so that the last word ends as well.
     for c in text.chars().map(Some).chain([None]) {
         if let Some(c) = c.filter(|c| is_in_a_word(*c) || (is_a_joiner(*c) && !hindi.is_empty())) {
@@ -49,14 +55,35 @@ pub fn for_a_vote(text: &str, names: &[String]) -> Option<String> {
             continue;
         }
         if !hindi.is_empty() {
-            urdu.push_str(&words.write(&hindi, &names)?);
+            let word = words.write(&hindi, &names)?;
+            let start = urdu.chars().count();
+            urdu.push_str(&word.urdu);
+            if !word.is_known {
+                unknown.push(Unknown { start, end: urdu.chars().count(), like_a_number: word.like_a_number });
+            }
             hindi.clear();
         }
         if let Some(c) = c {
             urdu.push_str(&in_urdu_letters(c.encode_utf8(&mut [0; 4])));
         }
     }
-    (!has_hindi_letters(&urdu)).then_some(urdu)
+    (!has_hindi_letters(&urdu) && !words.is_a_number_open(&urdu, &unknown)).then_some(urdu)
+}
+
+/// A word that is not in the list, by its characters in the Urdu text.
+struct Unknown {
+    start: usize,
+    end: usize,
+    like_a_number: bool,
+}
+
+/// One word in Urdu letters.
+struct Written {
+    urdu: String,
+    /// The list has it. Else it was written letter by letter.
+    is_known: bool,
+    /// It sounds a little like a number, however short it is.
+    like_a_number: bool,
 }
 
 /// The letters and signs that make a word: no digit, no full stop.
@@ -73,11 +100,21 @@ fn is_a_joiner(c: char) -> bool {
 struct HindiWords {
     /// By [`one_way`] of the Hindi word.
     urdu: HashMap<String, String>,
-    /// Words that are a "not" or something else, in the same writing.
+    /// Words that are a fact or something else, in the same writing.
     open: HashSet<String>,
-    /// [`rough`] of the numbers of three consonants and more: what looks like one and is none of `urdu` is a number that nobody knows.
-    like_a_number: HashSet<String>,
-    /// What the app reads as a number, a "not", a day of the week or a month, folded.
+    /// [`rough`] of every number, "not", day and month of `urdu`, with and without its ह (उनहत्तर, उनत्तर).
+    like_a_fact: HashSet<String>,
+    read: Read,
+}
+
+/// What the app reads in Urdu letters (`data/number_words.json`), folded.
+struct Read {
+    numbers: HashSet<String>,
+    /// A hundred, a thousand: the number in front of it is counted by it.
+    scales: HashSet<String>,
+    /// Money and percent.
+    units: HashSet<String>,
+    /// Numbers, "not", days of the week and months.
     facts: HashSet<String>,
 }
 
@@ -85,14 +122,13 @@ fn words() -> &'static HindiWords {
     static WORDS: OnceLock<HindiWords> = OnceLock::new();
     WORDS.get_or_init(|| {
         let lists: J = serde_json::from_str(HINDI_WORDS).expect("data/hindi_words.json is valid JSON");
-        let facts = words_of_facts();
         let open = strings(&lists["open"]).iter().map(|hindi| one_way(hindi)).collect();
-        let mut words = HindiWords { urdu: HashMap::new(), open, like_a_number: HashSet::new(), facts };
-        for (list, carries) in [("facts", true), ("ordinary", false)] {
+        let mut words = HindiWords { urdu: HashMap::new(), open, like_a_fact: HashSet::new(), read: Read::new() };
+        for list in ["facts", "ordinary"] {
             for (urdu, written) in lists[list].as_object().into_iter().flatten() {
                 for hindi in strings(written) {
-                    if carries && words.facts.contains(&fold(urdu, "ur")) && consonants(&hindi) > 2 {
-                        words.like_a_number.insert(rough(&hindi));
+                    if list == "facts" && words.read.is_a_fact(urdu) {
+                        words.like_a_fact.extend(rough(&hindi));
                     }
                     words.urdu.insert(one_way(&hindi), urdu.clone());
                 }
@@ -102,37 +138,79 @@ fn words() -> &'static HindiWords {
     })
 }
 
-/// The words in `data/number_words.json` that a word written letter by letter must not turn into.
-fn words_of_facts() -> HashSet<String> {
-    let lists = number_words();
-    let numbers = &lists["numbers"]["ur"];
-    let mut all: Vec<String> = Vec::new();
-    for list in ["value", "scale", "prefix_part", "before_scale", "ordinal"] {
-        all.extend(numbers[list].as_object().into_iter().flatten().map(|(word, _)| word.clone()));
+impl Read {
+    fn new() -> Self {
+        let lists = number_words();
+        let numbers = &lists["numbers"]["ur"];
+        let folded = |words: Vec<String>| words.iter().map(|word| fold(word, "ur")).collect::<HashSet<_>>();
+        let keys = |list: &str| numbers[list].as_object().into_iter().flatten().map(|(word, _)| word.clone()).collect::<Vec<_>>();
+        let each = |lists: &J| lists.as_object().into_iter().flatten().flat_map(|(_, words)| strings(words)).collect::<Vec<_>>();
+        let scales = folded([keys("scale"), strings(&numbers["hundred"])].concat());
+        let mut all = folded(["value", "prefix_part", "before_scale", "ordinal"].map(keys).concat());
+        all.extend(folded(["half", "quarter"].map(|list| strings(&numbers[list])).concat()));
+        all.extend(scales.iter().cloned());
+        let mut facts = folded(strings(&lists["meaning"]["negation"]["ur"]));
+        facts.extend(folded([each(&lists["when"]["weekday"]), each(&lists["when"]["month"])].concat()));
+        facts.extend(all.iter().cloned());
+        let units = &lists["units"];
+        let small = units["small_money"].as_object().into_iter().flatten().flat_map(|(_, coin)| strings(&coin["words"])).collect();
+        // Of "Saudi riyal" the last word stands behind the number and what nobody knows.
+        let units = [strings(&units["percent"]), each(&units["currency"]), small].concat();
+        let units = units.iter().filter_map(|unit| unit.split_whitespace().next_back()).map(str::to_owned).collect();
+        Read { numbers: all, scales, units: folded(units), facts }
     }
-    for list in ["hundred", "half", "quarter"] {
-        all.extend(strings(&numbers[list]));
+
+    /// Whether the app reads a number, a "not", a day of the week or a month in this word.
+    fn is_a_fact(&self, urdu: &str) -> bool {
+        let word = fold(urdu, "ur");
+        let usual = || as_heard("ur").and_then(|words| words.get(&word)).is_some_and(|usual| self.facts.contains(&usual.folded));
+        self.facts.contains(&word) || usual()
     }
-    all.extend(strings(&lists["meaning"]["negation"]["ur"]));
-    for list in ["weekday", "month"] {
-        all.extend(lists["when"][list].as_object().into_iter().flatten().flat_map(|(_, words)| strings(words)));
+
+    fn is_a_number(&self, token: &Token) -> bool {
+        self.numbers.contains(&token.word) || token.word.chars().any(char::is_numeric)
     }
-    all.iter().map(|word| fold(word, "ur")).collect()
 }
 
 impl HindiWords {
     /// One Hindi word in Urdu letters. `None`: it may be another number, "not", day or name than its letters say.
-    fn write(&self, hindi: &str, names: &Names) -> Option<String> {
+    fn write(&self, hindi: &str, names: &Names) -> Option<Written> {
         let written = one_way(hindi);
         if let Some(urdu) = self.urdu.get(&written) {
-            return Some(urdu.clone());
+            return Some(Written { urdu: urdu.clone(), is_known: true, like_a_number: false });
         }
         let urdu = in_urdu_letters(&once(hindi));
+        let sounds: Vec<String> = rough(hindi).into_iter().filter(|sounds| self.like_a_fact.contains(sounds)).collect();
+        // A short word sounds like a number too often. It counts only beside a number.
+        let is_long = |sounds: &String| sounds.chars().filter(|c| is_a_consonant(*c)).count() > 2;
+        let others = other_readings(hindi);
         let is_open = self.open.contains(&written)
-            || self.facts.contains(&fold(&urdu, "ur"))
-            || consonants(hindi) > 2 && self.like_a_number.contains(&rough(hindi))
-            || names.may_stand_for(hindi, &urdu);
-        (!is_open).then_some(urdu)
+            || self.read.is_a_fact(&urdu)
+            || sounds.iter().any(is_long)
+            || others.iter().any(|other| self.read.is_a_fact(other))
+            || names.may_stand_for(&urdu, &others);
+        (!is_open).then_some(Written { urdu, is_known: false, like_a_number: !sounds.is_empty() })
+    }
+
+    /// Whether a word that nobody knows stands where a number is counted: in front of a hundred or a thousand, between a number and its
+    /// money or percent, or behind a number when it sounds like one itself (एक सौ बिस).
+    fn is_a_number_open(&self, urdu: &str, unknown: &[Unknown]) -> bool {
+        if unknown.is_empty() {
+            return false;
+        }
+        let tokens = tokens(urdu, "ur");
+        let unknown: Vec<Option<&Unknown>> = tokens.iter().map(|token| unknown.iter().find(|word| word.start < token.end && token.start < word.end)).collect();
+        (1..tokens.len()).any(|at| {
+            let word = &tokens[at].word;
+            if unknown[at].is_some_and(|word| word.like_a_number) && self.read.is_a_number(&tokens[at - 1]) {
+                return true;
+            }
+            if unknown[at - 1].is_none() {
+                return false;
+            }
+            let number = (0..at).rev().find(|place| unknown[*place].is_none());
+            self.read.scales.contains(word) || self.read.units.contains(word) && number.is_some_and(|place| self.read.is_a_number(&tokens[place]))
+        })
     }
 }
 
@@ -181,19 +259,42 @@ fn with_breath(c: char) -> Option<char> {
     pairs.iter().find(|(plain, _)| *plain == c).map(|(_, breath)| *breath)
 }
 
-fn consonants(hindi: &str) -> usize {
-    once(hindi).chars().filter(|c| is_a_consonant(*c)).count()
-}
-
-/// The sounds of a word without what engines often write in another way: long and short vowels, doubled consonants, dots, the nose.
-fn rough(hindi: &str) -> String {
+/// The sounds of a word without what engines often write in another way: long and short vowels, doubled consonants, dots, the nose, breath.
+/// The second one is without its ह.
+fn rough(hindi: &str) -> [String; 2] {
+    let without_breath = |c: char| ('क'..='भ').find(|plain| with_breath(*plain) == Some(c)).unwrap_or(c);
     let sound = |c: char| match c {
         'इ' | 'ई' | 'ए' | 'ऐ' | '\u{093f}' | '\u{0940}' | '\u{0947}' | '\u{0948}' => Some('i'),
         'उ' | 'ऊ' | 'ओ' | 'औ' | '\u{0941}' | '\u{0942}' | '\u{0949}'..='\u{094c}' => Some('u'),
-        'अ' | 'आ' | '\u{093e}' => Some('a'),
-        c => is_a_consonant(c).then_some(c),
+        'अ' | 'आ' | LONG_A => Some('a'),
+        c => is_a_consonant(c).then(|| without_breath(c)),
     };
-    once(hindi).chars().filter_map(sound).collect()
+    let sounds: String = once(hindi).chars().filter_map(sound).collect();
+    let without_h = sounds.replace('ह', "");
+    [sounds, without_h]
+}
+
+/// What else the word may be in Urdu letters: engines leave out the dots, and फिफ्टी is ففٹی, काजिम Kajim or Kazim.
+fn other_readings(hindi: &str) -> Vec<String> {
+    let signs: Vec<char> = once(hindi).chars().collect();
+    let may_be_another = |at: &usize| match signs[*at] {
+        'क' | 'ख' | 'ग' | 'ज' | 'फ' | 'ड' | 'ढ' => signs.get(at + 1) != Some(&DOT),
+        c => c == OPEN_O,
+    };
+    let open: Vec<usize> = (0..signs.len()).filter(may_be_another).take(LETTERS_TRIED).collect();
+    let reading = |ways: usize| {
+        let mut other = String::new();
+        for (at, sign) in signs.iter().enumerate() {
+            let is_other = open.iter().position(|place| *place == at).is_some_and(|bit| (ways >> bit) & 1 == 1);
+            match (is_other, *sign) {
+                (true, OPEN_O) => other.push(LONG_A),
+                (true, sign) => other.extend([sign, DOT]),
+                (false, sign) => other.push(sign),
+            }
+        }
+        in_urdu_letters(&other)
+    };
+    (1..1_usize << open.len()).map(reading).collect()
 }
 
 /// The words of the names of a call, for somebody who only hears them.
@@ -213,26 +314,14 @@ impl Names {
         }
     }
 
-    /// Whether a name may stand here although these letters say another word: engines leave out the dots, and काजिम is Kajim or Kazim.
-    /// `urdu`: the word as its letters say it.
-    fn may_stand_for(&self, hindi: &str, urdu: &str) -> bool {
+    /// Whether a name may stand here although the letters say another word (`urdu`). `others`: what else they may be.
+    fn may_stand_for(&self, urdu: &str, others: &[String]) -> bool {
         if self.alike.is_empty() && self.sounds.is_empty() {
             return false;
         }
-        let signs: Vec<char> = once(hindi).chars().collect();
-        let without_a_dot = |at: &usize| matches!(signs[*at], 'क' | 'ख' | 'ग' | 'ज' | 'फ' | 'ड' | 'ढ') && signs.get(at + 1) != Some(&DOT);
-        let open: Vec<usize> = (0..signs.len()).filter(without_a_dot).take(DOTS_TRIED).collect();
         let own = (heard_alike(urdu), sounds(urdu));
-        (1..1_usize << open.len()).any(|dots| {
-            let mut with_dots = String::new();
-            for (at, sign) in signs.iter().enumerate() {
-                with_dots.push(*sign);
-                if open.iter().position(|place| *place == at).is_some_and(|bit| (dots >> bit) & 1 == 1) {
-                    with_dots.push(DOT);
-                }
-            }
-            let other = in_urdu_letters(&with_dots);
-            let (alike, sounds) = (heard_alike(&other), sounds(&other));
+        others.iter().any(|other| {
+            let (alike, sounds) = (heard_alike(other), sounds(other));
             alike != own.0 && self.alike.contains(&alike) || sounds != own.1 && self.sounds.contains(&sounds)
         })
     }

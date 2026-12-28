@@ -85,6 +85,65 @@ fn a_number_in_a_spelling_that_nobody_knows_never_becomes_another_number() {
     assert!(tried > 150, "{tried}");
 }
 
+/// How the price of the line stands when ear 1 heard this and the second ear wrote that.
+fn price_with(ear1: &str, ear2: &str) -> Option<State> {
+    let line = settle(ear1, Some(ear2), "ur", &[], None, None);
+    let is_price = |fact: &madad_core::key_facts::Fact| matches!(fact.kind.as_str(), "amount" | "number" | "percent");
+    line.facts.iter().find(|fact| fact.ear1.as_ref().is_some_and(is_price)).map(|fact| fact.state)
+}
+
+/// 50,000 was said, ear 1 lost the "fifty", and the second ear wrote it in letters that nobody knows: both would have heard a thousand.
+#[test]
+fn a_number_that_both_ears_lost_is_never_clear() {
+    let spellings = "फिफ्टी फ़िफ़्टी फिफ्टीन फोर्टी फॉर्टी फोर्टीन फाइव फोर फॉर सिक्स सिक्सटी सेवन सेवंटी एट एटी नाइन नाइंटी टेन टू थ्री थर्टी ट्वेंटी ट्वेल्व इलेवन वन हंड्रेड \
+                     उनत्तर इकत्तर पचत्तर सतत्तर अठत्तर चौपन बहात्तर इग्यारह दश पाच आट छे तिन चर बिस तिस";
+    for word in spellings.split_whitespace() {
+        if let Some(line) = vote(&format!("कीमत {word} हज़ार रुपये है")) {
+            assert_ne!(price_with("قیمت ہزار روپے ہے", &line), Some(State::Clear), "{word}: {line}");
+        }
+    }
+    assert_eq!(price_with("قیمت ہزار روپے ہے", "قیمت ہزار روپے ہے"), Some(State::Clear), "it would be clear without the word");
+    assert_eq!(vote("कीमत एक सौ बिस"), None, "a hundred and something");
+}
+
+/// Words that nobody ever said: whatever stands where a number is counted, the list has it or there is no vote.
+#[test]
+fn a_word_that_nobody_knows_never_stands_where_a_number_is_counted() {
+    let plain = |word: &str| word.chars().filter(|c| *c != '\u{093c}').map(|c| if c == 'ँ' { 'ं' } else { c }).collect::<String>();
+    let known: std::collections::HashSet<String> = words("facts").iter().chain(&words("ordinary")).map(|(_, hindi)| plain(hindi)).collect();
+    let syllables: Vec<String> = "कखगचजटडतदनपफबमयरलवशसह".chars().flat_map(|c| ["", "ा", "ि", "ी", "ो", "ॉ"].map(|vowel| format!("{c}{vowel}"))).collect();
+    let seconds = ["", "र", "टी", "ना", "स"];
+    let mut votes = 0;
+    for word in syllables.iter().flat_map(|first| seconds.map(|second| format!("{first}{second}"))) {
+        for line in [format!("कीमत {word} हज़ार रुपये है"), format!("कीमत {word} सौ रुपये है"), format!("कीमत चार सौ {word} रुपये है"), format!("قیمت {word} ہزار روپے ہے")] {
+            if let Some(urdu) = vote(&line) {
+                votes += 1;
+                assert!(known.contains(&word), "{line}: {urdu}");
+            }
+        }
+    }
+    assert!(votes > 20, "words of the list still vote: {votes}");
+}
+
+#[test]
+fn english_numbers_days_and_nots_are_heard_too() {
+    for (hindi, number) in [("फिफ्टी", 50.0), ("फ़िफ़्टी", 50.0), ("फिफ्टीन", 15.0), ("फोर्टी", 40.0), ("फॉर्टीन", 14.0), ("फाइव", 5.0), ("ट्वेंटी", 20.0), ("सेवंटी", 70.0), ("एटी", 80.0)] {
+        let line = vote(&format!("कीमत {hindi} हज़ार रुपये है")).expect(hindi);
+        assert_eq!(said_numbers(&line, Some("ur")), [number * 1_000.0], "{hindi}: {line}");
+    }
+    for (hindi, kind) in [("यह नॉट possible है", "not"), ("यह कैनॉट है", "not"), ("डजंट वर्क", "not"), ("फ्राइडे को आना", "weekday"), ("ट्यूज़डे को आना", "weekday")] {
+        let line = vote(hindi).expect(hindi);
+        assert!(facts(&line).iter().any(|fact| fact.0 == kind), "{hindi}: {line}");
+    }
+}
+
+#[test]
+fn everyday_words_beside_a_number_still_vote() {
+    for hindi in ["मैंने हज़ार रुपये दिए", "मुझे सौ रुपये दो", "कई हज़ार लोग आए", "सात हज़ार आदमी आए", "दो सौ किलो चावल", "सात हज़ार सऊदी रियाल", "सात हज़ार रियाल के साथ", "पंद्रह दिन में", "वो तीन बजे आएगा"] {
+        assert!(vote(hindi).is_some(), "{hindi}");
+    }
+}
+
 #[test]
 fn a_not_stays_a_not() {
     for (hindi, urdu) in [("मैं नहीं आऊँगा", "نہیں"), ("न जाना", "نہ"), ("मत भेजना", "مت"), ("बग़ैर रसीद", "بغیر"), ("बिना रसीद", "بغیر")] {
@@ -102,6 +161,8 @@ fn a_word_that_may_be_a_number_a_day_or_a_not_gives_no_vote() {
         ("नो प्रॉब्लम", "نو is 9"),
         ("वो सो हज़ार", "سو is 100"),
         ("पैर में दर्द", "پیر is Monday"),
+        ("फॉर", "four, or for"),
+        ("फोर", "four without its dot"),
         ("सतर हज़ार", "70 with a letter too few"),
         ("ॐ", "a sign that has no Urdu letter"),
     ] {

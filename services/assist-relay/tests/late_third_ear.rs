@@ -4,7 +4,6 @@
 mod checks;
 mod common;
 mod hearing;
-mod paper;
 mod stage;
 
 use std::time::Duration;
