@@ -159,7 +159,7 @@
         <p>The website and the console use only the cookies they need: one that keeps you signed in, one against forged requests, ones that remember the language and the currency you chose on the website, and one that recognises browsers you have signed in from, so we can warn you of a sign-in from a new one. There are no advertising or tracking cookies.</p>
 
         <h2>Children</h2>
-        <p>@brand is not for children. You must be 18 or older to use @brand.</p>
+        <p>@brand is not for children. You must be 18 or older to use it.</p>
 
         <h2>Questions</h2>
         <p>Write to <a href="mailto:{{ $email }}">{{ $email }}</a> about anything in this policy or about your data, or by post to {{ $company }}, {{ \App\Support\Company::addressLine() }}. When this policy changes, the date above changes and signed-in people are told in the app.</p>

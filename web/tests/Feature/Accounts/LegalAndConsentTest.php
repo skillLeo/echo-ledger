@@ -26,12 +26,15 @@ it('serves the final Terms and Privacy Policy, phone-sized, without signing in',
     'privacy' => ['/privacy', 'Privacy Policy'],
 ]);
 
-it('is for people of 18 and over, in the same words in the Terms and the Privacy Policy', function (string $url) {
+it('is for people of 18 and over, in the Terms and in the Privacy Policy', function (string $url, string $sentence) {
     $page = (string) preg_replace('/\s+/', ' ', (string) $this->get($url)->assertOk()->assertSee('Last changed December 28, 2026')->getContent());
 
-    expect($page)->toContain('You must be 18 or older to use EchoLedger.')
+    expect($page)->toContain($sentence)
         ->not->toContain('13 years')->not->toContain('under 18')->not->toContain('guardian')->not->toContain('parent');
-})->with(['/terms', '/privacy']);
+})->with([
+    'terms' => ['/terms', 'You must be 18 or older to use EchoLedger.'],
+    'privacy' => ['/privacy', 'EchoLedger is not for children. You must be 18 or older to use it.'],
+]);
 
 it('lists every processor of recordings and what each receives', function () {
     $page = (string) $this->get('/privacy')->getContent();

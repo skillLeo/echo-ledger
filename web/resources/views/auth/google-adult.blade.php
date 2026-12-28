@@ -10,7 +10,7 @@
         <form method="post" action="{{ route('auth.google.adult.store') }}" class="card">
             @csrf
             <p style="margin: 0;">{!! __('New account for :email', ['email' => '<strong>'.e($email).'</strong>']) !!}</p>
-            <label class="check"><input type="checkbox" name="adult" value="1" required autofocus> <span>{{ __('I am 18 or older') }}</span></label>
+            <label class="check"><input type="checkbox" name="adult" value="1" required> <span>{{ __('I am 18 or older') }}</span></label>
             @if (! empty($error))
                 <p class="error" role="alert">{{ $error }}</p>
             @endif
