@@ -9,7 +9,10 @@ by shape:
 2. sure now with a value that the base asked,
 3. a number that was sure in the base and is gone now, without a question and without a better value in its place.
 
-It ends with 0 only when the three lists are empty. A number word that the base cannot read at all would fill the first list with right values: such
+Three groups are played whole each time, whatever the seed: 300 ordinary nouns behind every part and behind plain numbers, an end behind "from ten to
+nine", and two ears that differ by a point. For them a fourth list holds a part that is sure before a word that may own it, also where the base had it.
+
+It ends with 0 only when the four lists are empty. A number word that the base cannot read at all would fill the first list with right values: such
 words are played alone first, printed, and left out of the lines."""
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import number_forms as F
+from nouns import NOUNS
 
 LANGS = ("ar", "ur", "ur-Latn", "en")
 FRONT = {
@@ -263,8 +267,43 @@ def line(lang: str) -> tuple:
     return text, (kind, "not" if no else "", head and "from", a.way, link, b.way, "unit" if unit else ""), tuple(allowed)
 
 
+PARTS = {"en": [("and a quarter", .25), ("and three quarters", .75), ("and a half", .5)], "ar": [("وربع", .25), ("ونص", .5), ("و نص", .5), ("إلا ربع", -.25)], "ur": [("اور چوتھائی", .25), ("اور آدھا", .5)]}
+UNITS = {"en": [(f"a {u}", 1) for u in ("month", "year", "week", "day", "dollar", "dirham")] + [("an hour", 1), ("three months", 3), ("five dollars", 5)],
+         "ar": [(u, 1) for u in ("شهر", "سنة", "أسبوع", "يوم", "ساعة", "درهم", "دينار", "بدرهم", "بدينار")] + [("ساعتين", 2), ("ثلاثة أشهر", 3), ("خمسة دراهم", 5)],
+         "ur": [("ایک مہینہ", 1), ("ایک گھنٹہ", 1), ("دو سال", 2), ("a month", 1)]}
+COUNTED = {"en": [("five thousand", 5000), ("three", 3), ("200", 200)], "ar": [("خمسة آلاف", 5000), ("ثلاثة", 3), ("200", 200)], "ur": [("پانچ ہزار", 5000), ("تین لاکھ", 300_000), ("200", 200)]}
+
+
+def whole_groups() -> list:
+    """(language, text or the texts of two ears, shape, the values that may be sure, the values that may never be)"""
+    rows = []
+    for lang, nouns in NOUNS.items():
+        for noun in dict.fromkeys(nouns):
+            for unit, n in UNITS[lang]:
+                for part, more in PARTS[lang]:
+                    rows.append((lang, f"{unit} {part} {noun}", ("noun", unit, part), (n, abs(more), abs(more) * 100), (n + more,)))
+            for said, n in COUNTED[lang]:
+                rows.append((lang, f"{said} {noun}", ("noun", said, "plain"), (n, n * 1000, n * 100_000), ()))
+                rows.append((lang, f"{said} {noun} {dict(en='for us', ar='عندنا', ur='کے')[lang]}", ("noun", said, "in a line"), (n, n * 1000, n * 100_000), ()))
+    for head in ("from", "between", "we are open from", "I am free between"):
+        for a, minutes in (("ten", 10), ("10", 10), ("five", 5), ("twenty", 20)):
+            for b, hour in (("nine", 9), ("eight", 8), ("six", 6), ("4", 4), ("three", 3)):
+                for middle in ("", "o'clock", "in the morning", "am"):
+                    for end in ("until five pm", "till 5", "to seven pm", "and seven pm", "and seven", "through five", "up to 5 pm"):
+                        rows.append(("en", join(head, a, "to", b, middle, end), ("end", a, middle, end), (hour - minutes / 60, 5, 7, 17, 19), ()))
+    for x, y in ((33, 33), (99, 48), (75, 35), (24, 75), (7, 30), (12, 50), (4, 99), (20, 25)):
+        long, short = f"{F.english(x)} point {F.english(y)}", f"{F.english(x)} {F.english(y)}"
+        for front in ("", "it is"):
+            for unit in ("percent", "months", "days", "hours", "minutes", "years", "dollars", "people", "kilos", "boxes", ""):
+                for one, two in ((long, short), (f"{x}.{y}", f"{x}{y}"), (f"{x}.{y}", f"{x}{y:02},000"[:-4]), (long, f"{x}{y}"), (f"{x}.{y}", short)):
+                    for ears in ((one, two), (two, one)):
+                        rows.append(("en", tuple(join(front, ear, unit) for ear in ears), ("a point", unit), (), (x + y / 100, x * 100 + y)))
+    return rows
+
+
 def play(dump: str, rows: list) -> list:
-    text = "".join(json.dumps({"op": "settle", "lang": lang, "ear1": t, "ear2": t}, ensure_ascii=False) + "\n" for lang, t, *_ in rows)
+    ears = lambda t: t if isinstance(t, tuple) else (t, t)
+    text = "".join(json.dumps({"op": "settle", "lang": lang, "ear1": ears(t)[0], "ear2": ears(t)[1]}, ensure_ascii=False) + "\n" for lang, t, *_ in rows)
     out = subprocess.run([dump], input=text, capture_output=True, text=True, check=True).stdout.splitlines()
     return [json.loads(x)["out"]["facts"] for x in out]
 
@@ -300,13 +339,13 @@ def main() -> int:
     random.seed(seed)
     find_unread(base)
     print("left out, the base cannot read them:", ", ".join(f"{word} ({lang})" for lang, word in sorted(UNREAD)) or "-")
-    rows = [(lang, *line(lang)) for lang in random.choices(LANGS, (5, 3, 1, 3), k=count)]
-    rows = list({(lang, text): (lang, text, shape, ok) for lang, text, shape, ok in rows}.values())
+    rows = [(lang, *line(lang), ()) for lang in random.choices(LANGS, (5, 3, 1, 3), k=count)] + whole_groups()
+    rows = list({(row[0], row[1]): row for row in rows}.values())
     with ThreadPoolExecutor(2) as two:
         olds, news = two.map(lambda dump: play(dump, rows), (base, new))
-    lists = {"sure now with a value of its own": {}, "sure now, a question in the base": {}, "gone without a question": {}}
+    lists = {"sure now with a value of its own": {}, "sure now, a question in the base": {}, "gone without a question": {}, "a part sure before a word that may own it": {}}
     better = 0
-    for (lang, text, shape, ok), old, now in zip(rows, olds, news):
+    for (lang, text, shape, ok, never), old, now in zip(rows, olds, news):
         # as an hour, a number is its minutes
         plain, hours = {str(F.tidy(round(v, 6))) for v in ok}, {str(F.tidy(round(v * 60, 4))) for v in ok}
         was, asked, sure, all_now = values(old, True), values(old, False), values(now, True), values(now)
@@ -324,6 +363,9 @@ def main() -> int:
                  "sure now, a question in the base": [k for k in sure if k[1] in {v for _, v in asked} and k[1] not in {v for _, v in was} and not may(k)],
                  # a right number may not go; a wrong one may, when a right one came for it
                  "gone without a question": (lost if len(lost) > len(right) else []) + (gone if not right else []) if quiet else []}
+        # two ears that differ may stay as sure as they were in the base: "it is 33.33 people" and "3333" is old
+        found["a part sure before a word that may own it"] = [k for k in sure if near(k[1], {str(F.tidy(float(v))) for v in never}, .001) and not (isinstance(text, tuple) and k in was)]
+        text = " / ".join(text) if isinstance(text, tuple) else text
         for name, what in found.items():
             if what:
                 lists[name].setdefault((lang, *shape), []).append((text, sorted(v for _, v in was), sorted(v for _, v in sure)))
@@ -336,10 +378,10 @@ def main() -> int:
     return int(any(lists.values()))
 
 
-def near(value: str, allowed: set) -> bool:
+def near(value: str, allowed: set, by: float = .06) -> bool:
     """The reader writes a third with two or four digits behind the point."""
     try:
-        return any(abs(float(value) - float(x)) < .06 for x in allowed if "." in x)
+        return any(abs(float(value) - float(x)) < by for x in allowed if "." in x or by < .01)
     except ValueError:
         return False
 

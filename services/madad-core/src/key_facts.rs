@@ -4411,16 +4411,17 @@ impl<'a> Reader<'a> {
         if j >= t.len() {
             return None;
         }
-        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a year and a quarter million dollars"
-        let goes_on = |n: usize| self.word(n) == "of" || self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Scale)) || self.b.percent.at(t, n, false).is_some();
+        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a month and a quarter deposit"
+        let is_coin = self.b.currency.at(t, j, false).is_some();
+        let has = |n: usize| self.part_ends(n) || is_coin && !self.owns_the_part(n);
         let a_part = |n: usize| match [self.word(n), self.word(n + 1), self.word(n + 2)] {
             ["and", "a", "half"] => Some(0.5),
-            ["and", "a", "quarter"] if !goes_on(n + 3) => Some(0.25),
-            ["and", "three", "quarters"] if !goes_on(n + 3) => Some(0.75),
+            ["and", "a", "quarter"] if has(n + 3) => Some(0.25),
+            ["and", "three", "quarters"] if has(n + 3) => Some(0.75),
             _ => None,
         };
-        // السعر بدرهم ونص
-        let with_in = || self.b.currency.at(t, j, true).filter(|_| self.lang == "ar" && self.word(j).starts_with('ب') && !self.word(j).starts_with("بال"));
+        // السعر بدرهم ونص, and not بدرهم وربع مليون
+        let with_in = || self.b.currency.at(t, j, true).filter(|(_, n)| !self.owns_the_part(j + n + 1) && self.lang == "ar" && self.word(j).starts_with('ب') && !self.word(j).starts_with("بال"));
         if let Some((unit, hn)) = self.b.currency.at(t, j, false).or_else(with_in) {
             // السعر ريال ونص, "a dollar and a half". A number word that nobody could read is no "one"
             let part = self.and_a_part(j + hn).map(|part| (1.0 + part, j + hn + 1));

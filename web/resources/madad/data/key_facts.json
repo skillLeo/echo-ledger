@@ -22167,14 +22167,14 @@
    "facts": [
     [
      "amount",
-     2500,
+     1000,
      "rupee"
     ]
    ],
    "never_clear": [
     true
    ],
-   "note": "two and a half, or the dye costs a thousand"
+   "note": "the dye costs a thousand, or two and a half thousand: asks"
   },
   {
    "id": "R1710",
@@ -22785,14 +22785,14 @@
    "facts": [
     [
      "amount",
-     250000,
+     100000,
      "rupee"
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
-   "note": "another spelling of two and a half"
+   "note": "perhaps two and a half lakh, and the word is also a decade: asks"
   },
   {
    "id": "R1746",
@@ -26665,6 +26665,528 @@
     true
    ],
    "note": "behind a question about \"less\" the piece with its \"and\" asks too"
+  },
+  {
+   "id": "R1931",
+   "lang": "en",
+   "text": "The first payment is a month and a quarter deposit",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ],
+    [
+     "percent",
+     25,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the quarter may be the deposit's: both stay, and both ask"
+  },
+  {
+   "id": "R1932",
+   "lang": "en",
+   "text": "The lease is a year and a quarter payment",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ],
+    [
+     "percent",
+     25,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1933",
+   "lang": "en",
+   "text": "The first payment is a month and three quarters deposit",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ],
+    [
+     "percent",
+     75,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same with three quarters"
+  },
+  {
+   "id": "R1934",
+   "lang": "en",
+   "text": "a month and a half deposit",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a month and a half, or half of the deposit"
+  },
+  {
+   "id": "R1935",
+   "lang": "en",
+   "text": "a month and a quarter on signing",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ],
+    [
+     "percent",
+     25,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "a quarter on signing, or a month and a quarter"
+  },
+  {
+   "id": "R1936",
+   "lang": "en",
+   "text": "It took a year and a quarter for the flat",
+   "facts": [
+    [
+     "duration",
+     1.25,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "\"for\" may stand behind it: a year and a quarter"
+  },
+  {
+   "id": "R1937",
+   "lang": "en",
+   "text": "An hour and a quarter hour break",
+   "facts": [
+    [
+     "duration",
+     1,
+     "hour"
+    ],
+    [
+     "duration",
+     0.25,
+     "hour"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "an hour, and a quarter of an hour"
+  },
+  {
+   "id": "R1938",
+   "lang": "en",
+   "text": "a dollar and a quarter pound burger",
+   "facts": [
+    [
+     "amount",
+     0.25,
+     "pound"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the dollar is not read, so the quarter pound asks"
+  },
+  {
+   "id": "R1939",
+   "lang": "en",
+   "text": "a dollar and three quarters is fine for us",
+   "facts": [
+    [
+     "amount",
+     1.75,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same: no sure 0.75"
+  },
+  {
+   "id": "R1940",
+   "lang": "en",
+   "text": "a year and a half million dollars",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "year"
+    ],
+    [
+     "amount",
+     1000000,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "a million and a half, or half a million: both ask"
+  },
+  {
+   "id": "R1941",
+   "lang": "ar",
+   "text": "شهر ونص إيجار",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a month and a half, or half of the rent"
+  },
+  {
+   "id": "R1942",
+   "lang": "ar",
+   "text": "ثلاثة دراهم وربع الكمية",
+   "facts": [
+    [
+     "amount",
+     3.25,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a quarter of the amount may be meant"
+  },
+  {
+   "id": "R1943",
+   "lang": "ar",
+   "text": "السعر بدرهم وربع مليون",
+   "facts": [
+    [
+     "number",
+     250000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a quarter of a million, and no 1.25 dirhams"
+  },
+  {
+   "id": "R1944",
+   "lang": "ar",
+   "text": "درهم وربع مليون",
+   "facts": [
+    [
+     "amount",
+     1.25,
+     "dirham"
+    ],
+    [
+     "number",
+     1000000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same without its \"in\""
+  },
+  {
+   "id": "R1945",
+   "lang": "en",
+   "text": "We are open from ten to nine until five pm",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    false
+   ],
+   "note": "8:50, or ten and nine: an end stands behind it"
+  },
+  {
+   "id": "R1946",
+   "lang": "en",
+   "text": "We are open from ten to eight in the morning until 5 pm",
+   "facts": [
+    [
+     "time",
+     600,
+     null
+    ],
+    [
+     "time",
+     480,
+     "am"
+    ],
+    [
+     "time",
+     300,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    false
+   ],
+   "note": "the same with a part of the day"
+  },
+  {
+   "id": "R1947",
+   "lang": "en",
+   "text": "I am free between ten to six and seven pm",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ],
+    [
+     "time",
+     420,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    false
+   ],
+   "note": "the same behind \"between\""
+  },
+  {
+   "id": "R1948",
+   "lang": "en",
+   "text": "We are open from ten to six",
+   "facts": [
+    [
+     "number",
+     10,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "nothing stands behind it: two hours"
+  },
+  {
+   "id": "R1949",
+   "lang": "ur",
+   "text": "پانچ ہزار ڈائی کے",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the word is also \"dye\": 5,000 as it stands"
+  },
+  {
+   "id": "R1950",
+   "lang": "ur",
+   "text": "پانچ ہزار دھائی کے",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "also \"decade\""
+  },
+  {
+   "id": "R1951",
+   "lang": "ur",
+   "text": "دھائی سو روپے",
+   "facts": [
+    [
+     "amount",
+     100,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "perhaps 250, so the hundred asks"
+  },
+  {
+   "id": "R1952",
+   "lang": "en",
+   "text": "Do not pass the buck 5 times",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     5,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "no sure five dollars"
+  },
+  {
+   "id": "R1953",
+   "lang": "en",
+   "text": "We have two quid pro quo deals",
+   "facts": [
+    [
+     "amount",
+     2,
+     "pound"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "no sure two pounds"
+  },
+  {
+   "id": "R1954",
+   "lang": "en",
+   "text": "It is ten quid",
+   "facts": [
+    [
+     "amount",
+     10,
+     "pound"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "ten pounds"
+  },
+  {
+   "id": "R1955",
+   "lang": "ar",
+   "text": "شفت الوحدة الصبح",
+   "facts": [
+    [
+     "time",
+     60,
+     "am"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the flat, or one o'clock"
+  },
+  {
+   "id": "R1956",
+   "lang": "ar",
+   "text": "نلتقي الساعة الوحدة الظهر",
+   "facts": [
+    [
+     "time",
+     60,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one o'clock"
+  },
+  {
+   "id": "R1957",
+   "lang": "ar",
+   "text": "السعر بدينار وربع الكمية",
+   "facts": [
+    [
+     "amount",
+     1.25,
+     "dinar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1.25, or a dinar and a quarter of the amount"
   },
   {
    "id": "R1652",

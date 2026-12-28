@@ -3584,19 +3584,20 @@ final class Reader
         $more = $this->b->has('never_one', $this->word($a ? $i + 1 : $i));
         $first = $this->word($a ? $i + 1 : $i);
         $isIn = $this->lang === 'ar' && str_starts_with($first, 'ب') && ! str_starts_with($first, 'بال'); // السعر بدرهم ونص
-        $coin = $this->at('currency', $a ? $i + 1 : $i) ?? ($isIn ? $this->at('currency', $a ? $i + 1 : $i, true) : null);
+        $in = $isIn ? $this->at('currency', $a ? $i + 1 : $i, true) : null; // not بدرهم وربع مليون
+        $coin = $this->at('currency', $a ? $i + 1 : $i) ?? ($in !== null && ! $this->ownsThePart(($a ? $i + 1 : $i) + $in[1] + 1) ? $in : null);
         $hit = $coin ?? $this->at('duration', $a ? $i + 1 : $i);
         if ($hit === null) {
             return null;
         }
         $next = ($a ? $i + 1 : $i) + $hit[1];
         $half = $this->partAnd($next);
-        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a year and a quarter million dollars"
-        $goesOn = fn (int $n): bool => $this->word($n) === 'of' || in_array($this->look($n)[0] ?? '', ['hundred', 'scale'], true) || $this->at('percent', $n) !== null;
+        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a month and a quarter deposit"
+        $has = fn (int $n): bool => $this->partEnds($n) || ($coin !== null && ! $this->ownsThePart($n));
         $said = $half !== null || ! $a ? null : match (implode(' ', [$this->word($next), $this->word($next + 1), $this->word($next + 2)])) {
             'and a half' => 0.5,
-            'and a quarter' => $goesOn($next + 3) ? null : 0.25,
-            'and three quarters' => $goesOn($next + 3) ? null : 0.75,
+            'and a quarter' => $has($next + 3) ? 0.25 : null,
+            'and three quarters' => $has($next + 3) ? 0.75 : null,
             default => null,
         };
         if ($coin !== null && (($half === null && $said === null) || ($this->isUnknownBefore($i) && $this->looksLikeNumber($this->word($i - 1))))) {

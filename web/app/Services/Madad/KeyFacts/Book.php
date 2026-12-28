@@ -376,7 +376,7 @@ final class Book
             'breath_near_dedh' => $all($d['one_breath']['near_dedh']),
             'breath_sau' => $all($d['one_breath']['sau']),
             'breath_near_quarter' => $all($d['one_breath']['near_quarter']),
-            'breath_dye' => $all($d['one_breath']['dye']),
+            'breath_behind_part' => $all($d['one_breath']['behind_part']),
             'breath_second_price' => $all($d['one_breath']['second_price']),
             'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
             'not' => $all($both($m['negation'])),

@@ -7,7 +7,7 @@ use madad_core::value::Value;
 /// The number of each ear at the only number of the line, and whether it is clear.
 fn numbers(ear1: &str, ear2: &str, lang: &str) -> (bool, Option<f64>, Option<f64>) {
     let settled = settle(ear1, Some(ear2), lang, &[], None, None);
-    let counts = |kind: &str| matches!(kind, "amount" | "number");
+    let counts = |kind: &str| matches!(kind, "amount" | "number" | "percent" | "duration");
     let found: Vec<_> = settled.facts.iter().filter(|row| row.ear1.as_ref().or(row.ear2.as_ref()).is_some_and(|f| counts(&f.kind))).collect();
     let [row] = found.as_slice() else { panic!("one number in {ear1} / {ear2}: {}", found.len()) };
     let value = |f: &Option<madad_core::key_facts::Fact>| f.as_ref().and_then(|f| match f.value {
@@ -61,6 +61,12 @@ fn the_two_ears_differ_in_it_and_nobody_takes_one_of_them() {
     assert_eq!(numbers("The price is seven thirty.", "The price is 7.30.", "en"), (false, Some(730.0), Some(7.3)));
     assert_eq!(numbers("It costs 9.50 dollars.", "It costs nine fifty dollars.", "en"), (false, Some(9.5), Some(950.0)));
     assert_eq!(numbers("The price is seven thirty.", "The price is 730.", "en"), (true, Some(730.0), Some(730.0)));
+    // not only a price: a percent, a length and what is counted ask too, whichever ear was first
+    for unit in ["percent", "months", "days", "dollars", "people"] {
+        let (long, short) = (format!("It is thirty three point thirty three {unit}."), format!("It is thirty three thirty three {unit}."));
+        assert_eq!(numbers(&long, &short, "en"), (false, Some(33.33), Some(3_333.0)), "{unit}");
+        assert_eq!(numbers(&short, &long, "en"), (false, Some(3_333.0), Some(33.33)), "{unit}");
+    }
     for (lang, words, dots, whole, small) in [
         ("en", "The price is one twenty.", "The price is 1.20.", 120.0, 1.2),
         ("en", "It costs two fifty dollars.", "It costs 2.50 dollars.", 250.0, 2.5),

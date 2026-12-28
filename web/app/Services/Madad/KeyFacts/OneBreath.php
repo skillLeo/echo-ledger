@@ -57,6 +57,50 @@ trait OneBreath
         return $this->joined($n + 1) && ($this->b->has('breath_whole', $this->word($n + 1)) || $this->word($n + 1) === 'of');
     }
 
+    /**
+     * Behind "a month and a quarter" stands at word [$n] nothing, a stop, or a word of a short list, and no word about paying. Then the quarter
+     * is the month's. Before every other word nobody knows whose it is: "a month and a quarter deposit", بدرهم وربع مليون.
+     */
+    private function partEnds(int $n): bool
+    {
+        if (! isset($this->toks[$n]) || preg_match('/[.,;:!?،؛؟۔…]/u', $this->toks[$n]->gap) === 1) {
+            return true;
+        }
+        if (! $this->joined($n) || ! $this->b->has('breath_behind_part', $this->word($n))) {
+            return false;
+        }
+        for ($k = $n; $k < $n + 4 && $this->joined($k); $k++) {
+            if ($this->at('payment', $k) !== null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The word behind "a dollar and a quarter" has the quarter for sure: "of the rest", "million", "pound", "percent". Before another word the
+     * one and a quarter stays, and asks: without it nothing of the price would be left.
+     */
+    private function ownsThePart(int $n): bool
+    {
+        return $this->word($n) === 'of' || in_array($this->look($n)[0] ?? '', ['hundred', 'scale'], true)
+            || array_any(['percent', 'currency', 'duration'], fn (string $table): bool => $this->at($table, $n) !== null);
+    }
+
+    /** Where the unit of a fact stands before the part at its end [$to]: درهم ونص, "a month and three quarters". Null in "one and a half". */
+    private function isPartOfUnit(int $from, int $to): bool
+    {
+        $k = $to - 1;
+        if (! ($this->look($to)[2] ?? false)) {
+            while ($k > $from && (self::small($this->word($k)) || $this->isAnd($k) || $this->oneNumber($k) == 3)) {
+                $k--;
+            }
+        }
+
+        return in_array($this->look($to)[0] ?? '', ['half', 'quarter', 'part'], true) && $k >= $from && $this->look($k) === null;
+    }
+
     /** The number that word [$n] is, also as an English word in other letters. */
     private function anyNumber(int $n): int|float|null
     {
@@ -519,6 +563,16 @@ trait OneBreath
                 array_push($odd, $n, $six);
             }
         }
+        // "from ten to nine until five": ten minutes before nine, because the end stands behind it
+        $isFrom = $from > 0 && ($this->b->has('range_from', $this->word($from - 1)) || isset(Lists::all()->between[$this->word($from - 1)]));
+        if ($isTo && $six !== null && $isFrom && in_array($this->oneNumber($to), [5, 10]) && in_array($f->kind, ['number', 'duration', 'time'], true)) {
+            for ($k = $to + 2; ($over[$k] ?? null) === $six; $k++);
+            $k += str_starts_with($this->word($k), "o'clock") ? 1 : 0;
+            $hour = $this->isAnd($k) ? $this->anyNumber($k + 1) : null;
+            if ($this->b->has('to', $this->word($k)) || $this->b->has('range', $this->word($k)) || in_array($this->word($k), ['through', 'up'], true) || ($hour !== null && $hour >= 1 && $hour <= 12)) {
+                array_push($odd, $n, $six);
+            }
+        }
         // the same behind a "one" that is no fact
         $one = $from > 0 && ! isset($over[$from - 1]) && $this->joined($from) ? $this->oneNumber($from - 1) : null;
         if ($one !== null && $one >= 1 && $one <= 12 && ! ($this->look($from)[2] ?? false) && $this->isHourAndMinutes($one, $from - 1, $from, $f, $to)) {
@@ -657,9 +711,10 @@ trait OneBreath
                 array_push($odd, $n, $over[$to + 2] ?? null);
             }
         }
-        // "a dirham and a quarter بعدين": the coin before it was not read
+        // "a dirham and a quarter بعدين", "a dollar and a quarter pound burger": the coin before it was not read
         $a = $from > 0 && self::small($this->word($from - 1)) ? $from - 1 : $from;
-        if ($f->kind === 'percent' && $this->toks[$to]->latin && $this->isPaidPart($from) && $a > 1 && array_all(range($a - 1, $from), fn (int $k): bool => $this->joined($k)) && $this->isAnd($a - 1)
+        $ofPart = $f->kind === 'percent' || (in_array($f->kind, ['amount', 'number'], true) && $v < 1);
+        if ($ofPart && $this->toks[$to]->latin && $this->isPaidPart($from) && $a > 1 && array_all(range($a - 1, $from), fn (int $k): bool => $this->joined($k)) && $this->isAnd($a - 1)
             && $kind($a - 2) === null && ($this->at('currency', $a - 2) !== null || $this->at('duration', $a - 2) !== null)) {
             $odd[] = $n;
         }
@@ -672,7 +727,16 @@ trait OneBreath
         if ($ar && $f->kind === 'amount' && $this->joined($from + 1) && str_starts_with($this->word($from + 1), 'ب') && $kind($from + 1) === 'amount' && $over[$from + 1] !== $n) {
             $odd[] = $n;
         }
-        if ($counts && $this->b->has('breath_dye', $this->word($from))) {
+        // "a month and a half deposit", درهم وربع مليون: the part stands in the fact behind its unit, and it may belong to the next word
+        if ($unit && $this->isPartOfUnit($from, $to) && ! $this->partEnds($to + 1)) {
+            array_push($odd, $n, in_array($this->look($to + 1)[0] ?? '', ['scale', 'hundred'], true) ? $over[$to + 1] ?? null : null);
+        }
+        // "pass the buck 5 times", "two quid pro quo deals": the word is a coin only behind "a" and in "ten quid"
+        $noCoin = fn (int $k): bool => ($this->word($k) === 'buck' && ! ($k > 0 && (self::small($this->word($k - 1)) || $this->word($k - 1) === 'one')))
+            || ($this->word($k) === 'quid' && $this->word($k + 1) === 'pro');
+        // نلتقي الوحدة مساء is one o'clock, and in شفت الوحدة الصبح it is the flat
+        $theUnit = fn (int $k): bool => str_ends_with($this->word($k), 'الوحده') && ! ($k > 0 && str_contains($this->word($k - 1), 'ساع'));
+        if (($f->kind === 'amount' && array_any(range($from, $to), $noCoin)) || ($ar && $f->kind === 'time' && array_any(range($from, $to), $theUnit))) {
             $odd[] = $n;
         }
         // "thirty odd thousand": the two are one number. "Three double zero": the zeros are lost
