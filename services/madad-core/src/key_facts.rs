@@ -2848,8 +2848,13 @@ impl<'a> Reader<'a> {
             return None;
         }
         // پانچ ہزار روپے روز, روز کے, روز کا: a price for each day. پیر کے روز, on Monday, does not stand right behind a price; روز بروز is "day by day",
-        // and روز مرہ "everyday"
-        let daily = self.lang.starts_with("ur") && matches!(self.word(i), "روز" | "roz") && !matches!(self.word(i + 1), "بروز" | "مره" | "baroz" | "marra");
+        // روز مرہ "everyday", روز اول "the first day" and روز جمعہ "on Friday". Without a coin 10 روز are ten days, and 5000 روز may be both: it asks
+        let coin = last.kind != "number";
+        let daily = self.lang.starts_with("ur")
+            && matches!(self.word(i), "روز" | "roz")
+            && !matches!(self.word(i + 1), "بروز" | "مره" | "اول" | "baroz" | "marra" | "awwal" | "awal")
+            && self.b.weekday.at(&self.toks, i + 1, false).is_none()
+            && (coin || last.value.num().is_some_and(|v| v >= 1000.0));
         let (per, n) = if daily { ("day".to_string(), 1) } else { self.b.per_after_amount.at(&self.toks, i, false).map(|(per, n)| (per.name(), n))? };
         let next = i + n;
         let not = self.b.per_not_before.contains(self.word(next)) && !(daily && matches!(self.word(next), "كي" | "كا" | "ke" | "ka" | "kay"));
@@ -2858,7 +2863,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let mut f = Fact::new("per", per, None);
-        (f.maybe, f.odd) = (true, counted);
+        (f.maybe, f.odd) = (true, counted || daily && !coin);
         Some((Some(f), next))
     }
 
@@ -4074,10 +4079,10 @@ impl<'a> Reader<'a> {
                 k += 1;
             }
             let hit = if k < t.len() && strip(&t[k].gap) != "/" { self.duration_at(k) } else { None };
-            // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 and ألف يوم 25 may be both, and 5000 يوم واحد is for one
+            // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25, ألف يوم 25 and مدة العقد 1000 يوم 20 may be both, and 5000 يوم واحد is for one
             // day, so they ask
             let which = hit.is_some() && self.says_which_day(k, out);
-            if let Some((unit, hn)) = hit.filter(|_| !which || value < 1000.0 || bare && single || self.is_one_alone(k + 1)) {
+            if let Some((unit, hn)) = hit.filter(|_| !which || value < 1000.0 || bare && single || self.is_one_alone(k + 1) || self.may_count_days(i, k, out)) {
                 let mut f = Fact::new("duration", value, Some(&unit.name())).with_also(&also);
                 f.odd = which;
                 f.soft = value == 1.0 || couple;

@@ -36761,6 +36761,615 @@
     "asks": []
    },
    {
+    "lang": "ar",
+    "means": "asks",
+    "text": "مدة العقد 1000 يوم 20 منها إجازة",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "الضمان ألفين يوم 10 منها على الصيانة",
+    "clear": [
+     [
+      "number",
+      10,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      2000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "عندنا 2000 يوم 30 خلصت",
+    "clear": [
+     [
+      "number",
+      30,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      2000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "مدة المشروع 1000 يوم 25 للصب",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "مدة العقد 1000 يوم 20",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "1000 يوم 20 منها إجازة",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع عن 1000 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 1000 يوم 20 منها إجازة",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع لمدة 1000 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "الإيجار 5000 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "ندفع 5000 يوم 25 للمقاول",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "السعر 5000 يوم 25 إن شاء الله",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25 إن شاء الله",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "طيب 5000 يوم 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "بخمسة آلاف يوم 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "ندفع بعد التسليم 5000 يوم 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25 الظهر",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "الكهرباء 5000 يوم الخامس والعشرين",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "خلصنا العقد. 5000 يوم 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "باليوم $25",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "USD"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "باليوم 25 دولار أمريكي",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "USD"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "باليوم 25 دولار",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "اليوم $25",
+    "clear": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "USD"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "دس روز کے بعد پیسے دیں گے",
+    "clear": [
+     [
+      "number",
+      10,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "10 روز کے اندر",
+    "clear": [
+     [
+      "number",
+      10,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "15 روز کی چھٹی",
+    "clear": [
+     [
+      "number",
+      15,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "30 روز کی وارنٹی",
+    "clear": [
+     [
+      "number",
+      30,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "3 روز کا کام ہے",
+    "clear": [
+     [
+      "number",
+      3,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "5 roz ke andar",
+    "clear": [
+     [
+      "number",
+      5,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "none",
+    "text": "5000 روپے روز اول سے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 روپے روز جمعہ کو",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "5000 روز",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "معاہدہ 1000 دن 20 چھٹی کے",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "وارنٹی 2000 دن 10 سروس کے",
+    "clear": [
+     [
+      "number",
+      10,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      2000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "ہمارے پاس 2000 دن 30 گزر گئے",
+    "clear": [
+     [
+      "number",
+      30,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      2000,
+      "day"
+     ]
+    ]
+   },
+   {
     "lang": "ur",
     "means": "date",
     "text": "5000 25 تاریخ",
@@ -37018,24 +37627,6 @@
       "amount",
       5000,
       "rupee"
-     ],
-     [
-      "per",
-      "day",
-      null
-     ]
-    ],
-    "asks": []
-   },
-   {
-    "lang": "ur",
-    "means": "per",
-    "text": "5000 روز",
-    "clear": [
-     [
-      "number",
-      5000,
-      null
      ],
      [
       "per",
@@ -37411,7 +38002,7 @@
    {
     "lang": "en",
     "means": "date",
-    "text": "5000 days 25",
+    "text": "We pay 5000 day 25",
     "clear": [
      [
       "number",
@@ -37512,6 +38103,191 @@
       "day"
      ]
     ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "5000 days 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "The contract is 1000 days 20 of them holidays",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "The warranty is 2000 days 10 for service",
+    "clear": [
+     [
+      "number",
+      10,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      2000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "1000 days 25 for the concrete",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "We pay on day 25 $5000",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "amount",
+      25,
+      "USD"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "We pay per day $25",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "USD"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "every day $20",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      20,
+      "USD"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "each day €30",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      30,
+      "EUR"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "per day SAR 25",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "SAR"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "per day 25 dollars",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "dollar"
+     ]
+    ],
+    "asks": []
    },
    {
     "lang": "en",

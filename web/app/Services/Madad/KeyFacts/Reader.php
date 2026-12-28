@@ -1987,8 +1987,12 @@ final class Reader
             return null;
         }
         // پانچ ہزار روپے روز, روز کے, روز کا: a price for each day. پیر کے روز, on Monday, does not stand right behind a price;
-        // روز بروز is "day by day", and روز مرہ "everyday"
-        $daily = str_starts_with($this->lang, 'ur') && in_array($this->word($i), ['روز', 'roz'], true) && ! in_array($this->word($i + 1), ['بروز', 'مره', 'baroz', 'marra'], true);
+        // روز بروز is "day by day", روز مرہ "everyday", روز اول "the first day" and روز جمعہ "on Friday". Without a coin 10 روز are ten days, and
+        // 5000 روز may be both: it asks
+        $coin = $last->kind !== 'number';
+        $daily = str_starts_with($this->lang, 'ur') && in_array($this->word($i), ['روز', 'roz'], true)
+            && ! in_array($this->word($i + 1), ['بروز', 'مره', 'اول', 'baroz', 'marra', 'awwal', 'awal'], true)
+            && $this->at('weekday', $i + 1) === null && ($coin || (Text::number($last->value) ?? 0) >= 1000);
         $hit = $daily ? ['day', 1] : $this->at('per_after_amount', $i);
         $next = $i + ($hit[1] ?? 0);
         $not = $this->b->has('per_not_before', $this->word($next)) && ! ($daily && in_array($this->word($next), ['كي', 'كا', 'ke', 'ka', 'kay'], true));
@@ -1999,7 +2003,7 @@ final class Reader
             return $this->word($i) === 'لليوم' && $this->isDayOfMonth($next, $facts) ? [new Fact('per', $hit[0], maybe: true, odd: true), $next] : null;
         }
 
-        return [new Fact('per', $hit[0], maybe: true), $next];
+        return [new Fact('per', $hit[0], maybe: true, odd: $daily && ! $coin), $next];
     }
 
     /** @return Got */
@@ -3338,10 +3342,10 @@ final class Reader
             $k++;
         }
         $unit = isset($this->toks[$k]) && Text::strip($this->toks[$k]->gap) !== '/' ? $this->durationAt($k) : null;
-        // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25 and ألف يوم 25 may be both, and 5000 يوم واحد is
-        // for one day, so they ask
+        // 5000 يوم 25 is 5,000 on the 25th and no 5,000 days; 30 يوم 25, ألف يوم 25 and مدة العقد 1000 يوم 20 may be both, and
+        // 5000 يوم واحد is for one day, so they ask
         $which = $unit !== null && $this->saysWhichDay($k, $facts);
-        if ($unit !== null && (! $which || $value < 1000 || ($bare && $single) || $this->isOneAlone($k + 1))) {
+        if ($unit !== null && (! $which || $value < 1000 || ($bare && $single) || $this->isOneAlone($k + 1) || $this->mayCountDays($i, $k, $facts))) {
             $half = $this->partAnd($k + $unit[1]); // ساعة ونص
 
             return [
