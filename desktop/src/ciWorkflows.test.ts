@@ -647,6 +647,7 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
       ["Clippy", "env.NIGHT != 'true'"],
       ["Speed", "env.NIGHT != 'true'"],
       ["Three hours", "env.NIGHT != 'true'"],
+      ["Twenty thousand texts", "env.NIGHT != 'true'"],
       ["Ten thousand random runs", "env.NIGHT == 'true'"],
     ]);
   });
@@ -759,7 +760,7 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     expect(crates).toContain("ALL: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/madad/ci-') }}");
     expect(crates).toContain("group: ${{ fromJSON(needs.find.outputs.groups) }}");
     const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text) && step.name !== "Ten thousand random runs");
-    expect(cargo).toHaveLength(4);
+    expect(cargo).toHaveLength(5);
     for (const step of cargo) expect(step.text, step.name).toContain("run: bash .github/scripts/each-crate.sh ");
   });
 });

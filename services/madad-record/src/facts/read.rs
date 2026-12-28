@@ -190,7 +190,13 @@ fn said_twice(text: &Text, found: &mut Vec<Piece>) {
 
 /// Grows every place to whole words. Two facts of one written word ("four-five thousand") meet at the sign between them.
 fn whole_words(text: &Text, found: &mut [Piece]) {
-    let before: Vec<Span> = found.iter().map(|p| text.with_marks(p.at)).collect();
+    let mut before: Vec<Span> = found.iter().map(|p| text.with_marks(p.at)).collect();
+    // A mark belongs to the letter before it, also where the shared rules begin the next fact with it: "9,000\u{64b}بعد المغرب".
+    for k in 1..before.len() {
+        if before[k].0 < before[k - 1].1 && before[k - 1].1 < before[k].1 {
+            before[k].0 = before[k - 1].1;
+        }
+    }
     for (k, piece) in found.iter_mut().enumerate() {
         let (from, to) = text.whole(piece.at);
         let from = if k > 0 && from < before[k - 1].1 { before[k].0 } else { from };

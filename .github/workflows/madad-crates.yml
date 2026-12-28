@@ -139,6 +139,11 @@ jobs:
         if: ${{ !cancelled() && env.NIGHT != 'true' }}
         run: bash .github/scripts/each-crate.sh --with tests/long.rs cargo test --locked --release --test long -- --nocapture
 
+      # The step "Tests" is a debug build and plays 300 of these texts of any kind, a release build plays them all, on every core.
+      - name: Twenty thousand texts
+        if: ${{ !cancelled() && env.NIGHT != 'true' }}
+        run: bash .github/scripts/each-crate.sh --with tests/facts_any_text.rs cargo test --locked --release --test facts_any_text no_text_makes_it_panic
+
       # The run's number is there for the test as a seed, so a night can be repeated. A renamed test is red, not "0 passed".
       - name: Ten thousand random runs
         if: ${{ env.NIGHT == 'true' }}

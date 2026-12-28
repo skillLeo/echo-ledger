@@ -266,11 +266,12 @@ fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, mut heard: Heard, n
     for (i, j) in &outcome.both {
         build.agreed(*i, *j, heard);
     }
-    for (one, two) in &outcome.open {
-        build.open(*one, *two);
-    }
+    // Before the doubts: a "not" that only ear 2 heard at the words of such a fact ("a week") is one more reading of it, and no second fact there.
     for i in &outcome.alone {
         build.alone(*i, heard);
+    }
+    for (one, two) in &outcome.open {
+        build.open(*one, *two);
     }
     for (one, k) in build.facts.iter_mut().filter_map(|b| b.one.map(|i| (&mut b.fact, old[i]))) {
         if let Some(k) = k {
