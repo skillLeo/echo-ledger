@@ -13,14 +13,16 @@ use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
 use desktop_lib::error::AppError;
 use desktop_lib::net::api::EarSide;
+use desktop_lib::net::models::Grant;
 use desktop_lib::stt::heard::{Became, Ear, Ears, Languages, Recording, Told, ask_again_after, in_urdu_letters, is_the_other_side, wanted};
 use desktop_lib::stt::protocol::{HeardWord, SonioxLines, SttEvent, TRANSLATION_WAIT, TurnWords, parse_assemblyai, parse_elevenlabs};
-use desktop_lib::stt::seam::{Said, Seams, Words};
+use desktop_lib::stt::seam::{Said, Seams, Treat, Words};
+use desktop_lib::stt::stream::Protocol;
 use desktop_lib::stt::{caption_event, shown_events};
 use desktop_lib::ui_flags::UiFlags;
 use madad_record::input::{End, GoneReason, Relay, Words as LineSoFar};
 use madad_record::record::Side;
-use madad_record::{Input, Keeper, Now, Out, Settings};
+use madad_record::{Input, Job, Keeper, Now, Out, Settings};
 use serde_json::{Value, json};
 use speech::{ARABIC, Dice, ENGLISH, URDU, names, speech, text};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -1031,6 +1033,30 @@ fn a_long_turn_of_assemblyai_is_cut_and_its_end_written_anew_says_no_word_twice(
         let whole = [words[first].start_ms.unwrap(), words[last].end_ms.unwrap()];
         assert!(record.ends.iter().any(|end| end.start_ms <= whole[0] && whole[1] <= end.end_ms), "{} is cut in two", text(&words[first..=last]));
     }
+}
+
+/// When Soniox is full, the server's grant is one of AssemblyAI, and AssemblyAI is an engine of the second ear too. The relay knows from the
+/// job whose words a line has, and lets nobody hear their own words again.
+#[test]
+fn the_job_for_the_second_ear_says_whose_stream_wrote_the_line() {
+    let said = |protocol: Option<&str>| {
+        let grant = Grant { protocol: protocol.map(str::to_string), ..Grant::default() };
+        let ears = Arc::new(Ears::default());
+        let mut told = ears.listen();
+        let ear = ears.start("rec", false).ear_of(Channel::System, 0, Protocol::from_grant(&grant).map(Protocol::engine));
+        let caption = CaptionEvent::Final { speaker: String::new(), channel: 1, text: "We can pay fifteen percent first.".into(), start_ms: 10, end_ms: 1_900 };
+        let part = ear.part(Some(&caption), 1_900).unwrap();
+        ear.became(part, &Treat::Whole, &Became::default(), false, Instant::now());
+        let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
+            "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}});
+        let (mut keeper, _) = Keeper::new("c_1", Now { steady_ms: 0, rec_ms: 0 }, serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: false });
+        let outs = keeper.take(Now { steady_ms: 2_000, rec_ms: 2_000 }, told.try_recv().unwrap().input);
+        outs.into_iter().find_map(|out| if let Out::Do(Job::SecondEar(job)) = out { Some(job.ear1) } else { None }).expect("a job for the second ear")
+    };
+    for (protocol, name) in [("soniox_rt_header", "soniox"), ("soniox_rt", "soniox"), ("assemblyai_v3", "assemblyai"), ("elevenlabs_realtime", "elevenlabs")] {
+        assert_eq!(said(Some(protocol)).as_deref(), Some(name), "{protocol}");
+    }
+    assert_eq!((said(Some("somebody_new")), said(None)), (None, None), "nobody guesses it");
 }
 
 #[test]

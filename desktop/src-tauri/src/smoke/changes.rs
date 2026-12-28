@@ -55,6 +55,7 @@ fn end(side: Side, ear_line: u64, start_ms: u64, text: String, lang: &str) -> In
         cut: false,
         sound: None,
         translation: None,
+        ear1: None,
     })
 }
 

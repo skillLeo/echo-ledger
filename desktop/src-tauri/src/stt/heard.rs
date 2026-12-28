@@ -8,8 +8,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use madad_core::names::NameList;
-use madad_ear::AsCaption;
 use madad_ear::heard as ear;
+use madad_ear::{AsCaption, Engine};
 use madad_ear::line_sound::LineSounds;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -243,7 +243,17 @@ impl Recording {
 
     /// The ears on the stream of `channel` in run `run`.
     pub fn ear(&self, channel: Channel, run: u64) -> Ear {
+        self.ear_of(channel, run, None)
+    }
+
+    /// The same on a stream of `engine`: each line says whose engine wrote it, and that company never counts as its second ear.
+    /// `None`: nobody knows it, and nothing is said.
+    pub fn ear_of(&self, channel: Channel, run: u64, engine: Option<Engine>) -> Ear {
         let hears = self.ears.lock().ears.ear(&self.of, channel, run);
+        let hears = match engine {
+            Some(engine) => hears.written_by(engine),
+            None => hears,
+        };
         Ear { of: self.clone(), channel, hears: Mutex::new(hears) }
     }
 

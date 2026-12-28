@@ -142,6 +142,8 @@ struct Entry {
     ear_line: u64,
     /// The parts of one line of ear 1 have the same one, and no other line has it: ear 1's numbers may begin again.
     whole: u64,
+    /// Whose engine wrote it live ([`crate::input::Words::ear1`]).
+    ear1: Option<String>,
     phase: Phase,
     /// When its words came, on the steady clock, if a break held them up until it had to be settled already. Else 0.
     held_up: u64,

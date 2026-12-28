@@ -486,6 +486,7 @@ impl Unplay<'_> {
             cut: line.cut,
             sound: line.sound,
             translation: whole.map(|translation| translation.text.clone()),
+            ear1: None,
         }
     }
 
@@ -587,6 +588,7 @@ pub fn words_of(line: &Line) -> Words {
         dialect: line.dialect.clone(),
         speaker: line.speaker.clone(),
         translation: live,
+        ear1: None,
     }
 }
 

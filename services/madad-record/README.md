@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.17.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.18.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -29,11 +29,13 @@ user, app ────┘
 ## What ear 1 sends
 
 `ear_line` is its own number of the line: the same in everything it says about this line, and a higher one for each new line of the
-side. One line of a side is open at a time. `words` are all words of the line so far, at most a few times a second:
+side. One line of a side is open at a time. `words` are all words of the line so far, at most a few times a second. `ear1` says whose
+engine writes them (`soniox`, `assemblyai`, `elevenlabs`, two of them with a `+` when the captions changed in the middle of the line); an
+app that does not know it leaves it out:
 
 ```json
 {"in": "words", "data": {"side": "them", "ear_line": 2, "start_ms": 20400, "fixed": ["I", "can", "pay"], "moving": ["fifteen"], "lang": "en",
- "translation": {"fixed": ["أستطيع"], "moving": ["الدفع"]}}}
+ "translation": {"fixed": ["أستطيع"], "moving": ["الدفع"]}, "ear1": "soniox"}}
 ```
 
 What an engine does not say stays out: a word without its times gets its share of the time around it, a word without `conf` is neither
@@ -42,7 +44,7 @@ sure nor unsure:
 ```json
 {"in": "end", "data": {"side": "them", "ear_line": 2, "start_ms": 20400, "end_ms": 21700, "text": "I can pay fifteen percent first.",
  "words": [{"text": "I", "start_ms": 20400, "end_ms": 20520, "conf": 0.99}, {"text": "can"}, {"text": "pay"}, {"text": "fifteen", "conf": 0.71},
-  {"text": "percent", "conf": 0.98}, {"text": "first.", "conf": 0.97}], "lang": "en", "echo": false}}
+  {"text": "percent", "conf": 0.98}, {"text": "first.", "conf": 0.97}], "lang": "en", "echo": false, "ear1": "soniox"}}
 ```
 
 Its own translation comes with the `end` (`translation`) or after it. Then it says which words it was made from, and it goes under the line
@@ -236,13 +238,13 @@ read with them and every translation is held against them. A translation that st
 ## What the relay gets
 
 Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word
-is in them:
+is in them. A job about hearing says whose engine wrote the line live, when the app has said it: that company is no second ear for it.
 
 ```json
 {"do": "second_ear", "data": {"line_id": "them-2", "side": "them", "start_ms": 20400, "end_ms": 23800, "lang": "en",
  "heard": "I can pay fifteen percent first.",
  "words": [{"text": "I", "start_ms": 20400, "end_ms": 20520, "conf": 0.99}, {"text": "fifteen", "start_ms": 21300, "end_ms": 21700, "conf": 0.71}],
- "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15, "state": "held", "ears": 1, "tries": 0, "in_heard": [10, 25], "in_shown": [10, 25], "sound": [21300, 22100]}]}}
+ "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15, "state": "held", "ears": 1, "tries": 0, "in_heard": [10, 25], "in_shown": [10, 25], "sound": [21300, 22100]}], "ear1": "soniox"}}
 ```
 
 Our user wants something heard again (`round` 2 and more; news of an older round is dropped). There is one job for each fact in the
@@ -253,7 +255,7 @@ kind `word`: the chosen words, or the least sure word of the line:
 {"do": "listen_again", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "side": "them", "lang": "en", "sound": [21300, 22100],
  "shown": "I can pay fifty percent first.",
  "fact": {"id": "them-2/f1", "kind": "percent", "value": 50, "state": "checking", "ears": 3, "tries": 1, "in_heard": [10, 25], "in_shown": [10, 23],
-  "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
+  "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}, "ear1": "soniox"}}
 ```
 
 Or it is over here:

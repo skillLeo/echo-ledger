@@ -41,6 +41,17 @@ pub enum Engine {
     ElevenLabs,
 }
 
+impl Engine {
+    /// The company, as the relay names the family of its engines: whoever wrote a line live is no second ear for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Soniox => "soniox",
+            Self::AssemblyAi => "assemblyai",
+            Self::ElevenLabs => "elevenlabs",
+        }
+    }
+}
+
 enum Reads {
     Soniox(Box<SonioxLines>),
     AssemblyAi(TurnWords),
@@ -150,7 +161,7 @@ impl FirstEar {
 
     /// The stream `run` of `channel` was opened.
     pub fn opened(&mut self, channel: Channel, run: u64, engine: Engine) {
-        let ear = self.ears.ear(&self.now, channel, run);
+        let ear = self.ears.ear(&self.now, channel, run).written_by(engine);
         self.streams.push(Stream { channel, run, ear, reads: Reads::new(engine), moved_on: false });
     }
 

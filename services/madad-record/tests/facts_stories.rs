@@ -89,6 +89,7 @@ fn the_stories() {
             heard: text.into(),
             words: Vec::new(),
             facts: facts.into_iter().enumerate().map(|(k, f)| Fact { id: format!("x/f{}", k + 1), ..f }).collect(),
+            ear1: None,
         };
         let ear2 = Ear2Words { text: line["ear2"].as_str().unwrap().into(), lang: None, words: Vec::new(), ms: 500 };
         differ("settled", line, &line["settled"], &with_ear2(&job, &ear2, &names).facts, &mut out);

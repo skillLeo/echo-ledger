@@ -1300,6 +1300,7 @@ impl Keeper {
             sound: fact.sound.unwrap_or(whole),
             shown: line.shown.text.clone(),
             fact,
+            ear1: entry.ear1.clone(),
         };
         self.hand_out(Job::ListenAgain(job));
     }

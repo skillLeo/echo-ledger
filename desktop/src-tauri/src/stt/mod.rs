@@ -664,7 +664,9 @@ impl RunSpec {
                 waiting.moves_on();
                 options = options.with_audio_gate(waiting.gate()).with_another(self.another_engine(&run, index, &granted, &usage, waiting));
             }
-            let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
+            // A stream of a call stays with its engine to its end (`fresh_grant`); a run that takes over has ears of its own.
+            let engine = stream::Protocol::from_grant(&grant).map(stream::Protocol::engine);
+            let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear_of(channel, run.serial, engine)));
             let hear = {
                 let (app, spec, run, ear) = (app.clone(), self.clone(), run.clone(), ear.clone());
                 let event_probe = probe.clone();
@@ -1926,6 +1928,7 @@ mod tests {
         let of = |name: &str| code[code.find(name).unwrap()..].split("\n    }\n").next().unwrap();
         assert!(of("fn spawn_run(").contains("if news == handover::StartNews::All {\n                            crate::madad::others_hear();"));
         assert!(of("fn took_over(&self, next: &handover::Run)").ends_with("        crate::madad::others_hear();"));
+        assert!(of("fn spawn_run(").contains("heard.ear_of(channel, run.serial, engine)"), "its lines say whose they are");
         assert!(of("fn fresh_grant(").contains("run.translates.store(next.translated, Ordering::SeqCst);"), "another token may be one for plain captions");
         let names = of("pub fn names_languages(&self, recording: &str)");
         assert!(names.contains("filter(|live| live.is_of(recording))?.hearing()?.names_languages()"), "{names}");

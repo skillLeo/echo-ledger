@@ -124,7 +124,7 @@ pub fn job(text: &str, lang: &str, words: Vec<HeardWord>, names: &NameList) -> S
         }
     }
     let (line_id, heard) = ("them-1".to_string(), text.to_string());
-    SecondEar { line_id, side: Side::Them, start_ms: 10_000, end_ms: 14_000, lang: Some(lang.into()), heard, words, facts }
+    SecondEar { line_id, side: Side::Them, start_ms: 10_000, end_ms: 14_000, lang: Some(lang.into()), heard, words, facts, ear1: None }
 }
 
 pub fn ear2(text: &str) -> Ear2Words {
