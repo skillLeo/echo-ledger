@@ -16,8 +16,11 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
  *
- * @phpstan-type OnLine array{mark?: string, value?: Value, who?: string, label?: array<string, string>, text?: array<string, string>, done?: list<string>, out?: bool, new?: bool}
- * @phpstan-type Added array{id: string, group: string, from: string, who?: string, label?: array<string, string>, text?: array<string, string>, value?: Value, asks?: string}
+ * `written`: by label or text, the language that was written for the owner to go with their own words. `together`: the questions of the
+ * line that were answered with one tap.
+ *
+ * @phpstan-type OnLine array{mark?: string, value?: Value, who?: string, label?: array<string, string>, text?: array<string, string>, written?: array<string, string>, done?: list<string>, together?: list<string>, out?: bool, new?: bool}
+ * @phpstan-type Added array{id: string, group: string, from: string, who?: string, label?: array<string, string>, text?: array<string, string>, value?: Value, written?: array<string, string>, asks?: string}
  * @phpstan-type Typed array<string, string|array<string, string>>
  * @phpstan-type Work array{lines?: array<string, OnLine>, added?: list<Added>, left?: list<string>, them?: string, open?: array{what: string, typed: Typed}, page?: array{id: string, seen: string}}
  */

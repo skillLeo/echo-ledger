@@ -63,10 +63,10 @@ final readonly class Point
     /**
      * The point as PointGate asks for it, with the words of a line in one language; null: none are written yet.
      *
-     * @return array{lang: string, text: string|null, value: Value, proof: non-empty-list<array{0: string, 1: string}>, both_yes: bool, accepted: bool, beside: list<array{0: string, 1: string}>}
+     * @return array{lang: string, text: string|null, value: Value, proof: non-empty-list<array{0: string, 1: string}>, both_yes: bool, accepted: bool, beside: list<array{0: string, 1: string}>, options: list<Value>}
      */
     public function asked(?string $text, string $lang): array
     {
-        return ['lang' => $lang, 'text' => $text, 'value' => array_diff_key($this->value, ['of' => 0]), 'proof' => $this->proof, 'both_yes' => $this->needsYes, 'accepted' => $this->accepted, 'beside' => [$this->beside]];
+        return ['lang' => $lang, 'text' => $text, 'value' => array_diff_key($this->value, ['of' => 0]), 'proof' => $this->proof, 'both_yes' => $this->needsYes, 'accepted' => $this->accepted, 'beside' => [$this->beside], 'options' => $this->options];
     }
 }

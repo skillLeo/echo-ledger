@@ -71,15 +71,21 @@ final class PretendPageWriter implements PageWriter
     }
 }
 
-/** Finds every line right, but for those with a word of [$different], and misses what [$missing] says. */
+/** Finds every line right, but for those with a word of [$different] or [$wrong], and misses what [$missing] says. */
 final class PretendSecondReader implements SecondReader
 {
     use PretendPageModel;
 
-    /** @var list<string> */
+    /** @var list<string> words of the quotes of which it is not sure */
     public array $different = [];
 
-    /** @var list<array{line: string, quote: string}> */
+    /** @var list<string> words of the quotes that it calls wrong */
+    public array $wrong = [];
+
+    /** @var list<string> words of the quotes of lines whose two languages it does not call the same */
+    public array $apart = [];
+
+    /** @var list<array{line: string, quote: string, kind?: string, agreed?: bool, words?: array{label: string, text: string}}> */
     public array $missing = [];
 
     public ?string $work = 'website, app or software';
@@ -87,11 +93,12 @@ final class PretendSecondReader implements SecondReader
     /** @var list<string> */
     public array $talked = ['content'];
 
-    public function check(array $shown, array $call, array $forgotten, Closure $pay): array
+    public function check(array $shown, array $call, array $forgotten, string $language, Closure $pay): array
     {
         $this->paid(ClaudeSecondReader::MODEL, $shown, $pay);
+        $has = static fn (array $words): array => array_map(static fn (array $line): bool => array_any($words, static fn (string $word): bool => str_contains($line['quotes'][0], $word)), array_column($shown, null, 'id'));
 
-        return ['same' => array_map(fn (array $line): bool => ! array_any($this->different, static fn (string $word): bool => str_contains($line['quotes'][0], $word)), array_column($shown, null, 'id')),
+        return ['same' => array_map(static fn (bool $is): bool => ! $is, $has([...$this->different, ...$this->wrong])), 'both' => array_map(static fn (bool $is): bool => ! $is, $has($this->apart)), 'wrong' => array_keys(array_filter($has($this->wrong))),
             'missing' => $this->missing, 'work' => $this->work, 'talked' => $this->talked];
     }
 }

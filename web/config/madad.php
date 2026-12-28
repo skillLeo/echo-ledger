@@ -80,7 +80,7 @@ return [
         'after_call_question' => ['most' => 55, 'usual' => 10],
         // What one person's month may cost: the checks during calls.
         'month_cents' => 300,
-        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, sentences.
+        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, pages, sentences.
         'month_cents_all' => ['pro' => 1000],
         'tickets_per_minute' => 30,
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at

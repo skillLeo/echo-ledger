@@ -126,7 +126,7 @@ final class SameName
             }
 
             return $row;
-        }, [...json_decode((string) file_get_contents(resource_path('madad/data/names.json')), true, 512, JSON_THROW_ON_ERROR)['never_the_same'], ...self::NEAR]);
+        }, [...json_decode((string) file_get_contents(dirname(__DIR__, 4).'/resources/madad/data/names.json'), true, 512, JSON_THROW_ON_ERROR)['never_the_same'], ...self::NEAR]);
         [$ones, $others] = [array_flip(self::words($one)), array_flip(self::words($other))];
         foreach ($rows as $row) {
             [$here, $there] = [array_intersect_key($row, $ones), array_intersect_key($row, $others)];

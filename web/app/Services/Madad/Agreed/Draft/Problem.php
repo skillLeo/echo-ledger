@@ -32,6 +32,7 @@ enum Problem: string
     case NotForPage = 'stop it is no point for a page';
     case TooMany = 'stop there is no room for it';
     case Missing = 'stop it was said and no line holds it';
+    case NotAgreed = 'stop nobody said yes to it';
     case TwoReadings = 'ask two readings of the amount';
     case WhichMoney = 'ask which money was meant';
     case About = 'ask they said about';
@@ -45,11 +46,25 @@ enum Problem: string
     case TwoAnswers = 'ask two answers in the call';
     case OfWhat = 'ask a part of which price';
     case Who = 'ask who does it';
+    case Agreed = 'ask is this agreed';
+    case Fits = 'ask do these words fit';
+    case Differs = 'ask is the not or the if right';
+    case BothLanguages = 'ask do both languages say the same';
 
     /** It may not stand on the page at all. */
     public function stops(): bool
     {
         return str_starts_with($this->value, 'stop ');
+    }
+
+    /**
+     * Code finds another "not" or "if" in the written words than in the quote. It can be the words, and it can be our own reading:
+     * "ما" is a "not", and in "after I see it" it is none. So a second reader has to say that both mean the same, and then the owner is
+     * asked (Differs). Without that such words stand nowhere.
+     */
+    public function isDoubt(): bool
+    {
+        return in_array($this, [self::LostNot, self::NewNot, self::LostIf, self::NewIf], true);
     }
 
     /**
@@ -76,6 +91,7 @@ enum Problem: string
             self::NotForPage => ['It does not belong on a page like this.', 'لا مكان له في صفحة كهذه.', 'یہ ایسے صفحے کی بات نہیں۔'],
             self::TooMany => ['The page is full.', 'الصفحة ممتلئة.', 'صفحہ بھر گیا ہے۔'],
             self::Missing => ['It was said in the call and stands in no line.', 'قيل في المكالمة ولا يوجد في أي سطر.', 'یہ کال میں کہا گیا مگر کسی سطر میں نہیں۔'],
+            self::NotAgreed => ['Only one of you said this. Madad found no yes to it.', 'قاله أحدكما فقط، ولم يجد مدد موافقة عليه.', 'یہ صرف ایک نے کہا تھا، مدد کو اس پر ہاں نہیں ملی۔'],
             self::TwoReadings => ['This amount can be read in two ways. Is it right?', 'يمكن قراءة هذا المبلغ بطريقتين. هل هو صحيح؟', 'یہ رقم دو طرح پڑھی جا سکتی ہے۔ کیا یہ درست ہے؟'],
             self::WhichMoney => ['Which money did you mean?', 'أي عملة قصدتما؟', 'کون سی کرنسی مراد تھی؟'],
             self::About => ['You said “about”. Is this the exact number?', 'قيل «تقريبًا». هل هذا هو الرقم بالضبط؟', '"تقریباً" کہا گیا تھا۔ کیا یہی درست رقم ہے؟'],
@@ -88,6 +104,10 @@ enum Problem: string
             self::OneSide => ['Only one of you said this. Is it agreed?', 'قاله أحدكما فقط. هل اتفقتما عليه؟', 'یہ صرف ایک نے کہا تھا۔ کیا یہ طے ہے؟'],
             self::TwoAnswers => ['There are two answers in the call. Which one is right?', 'في المكالمة جوابان. أيهما الصحيح؟', 'کال میں دو جواب ہیں۔ کون سا درست ہے؟'],
             self::OfWhat => ['A part of which price?', 'جزء من أي سعر؟', 'کس قیمت کا حصہ؟'],
+            self::Agreed => ['Madad is not sure here. Is this agreed?', 'مدد غير متأكد هنا. هل اتفقتما على هذا؟', 'مدد کو یہاں یقین نہیں۔ کیا یہ طے ہے؟'],
+            self::Fits => ['Do these words say what was said?', 'هل تقول هذه الكلمات ما قيل فعلًا؟', 'کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
+            self::Differs => ['A “not” or an “if” may be different here. Do these words say what was said?', 'قد يختلف النفي أو الشرط هنا. هل تقول هذه الكلمات ما قيل فعلًا؟', 'یہاں "نہیں" یا "اگر" مختلف ہو سکتا ہے۔ کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
+            self::BothLanguages => ['Do both languages say the same here?', 'هل تقول اللغتان الشيء نفسه هنا؟', 'کیا یہاں دونوں زبانوں میں ایک ہی بات لکھی ہے؟'],
             self::Who => ['Who does this?', 'من سيقوم بهذا؟', 'یہ کون کرے گا؟'],
         };
 

@@ -172,6 +172,14 @@ final class DayOnPage
                 array_push($out, $call->modify("-{$days} days"), $call->modify("+{$days} days"));
             }
         }
+        // "Monday the fourteenth", said in October about a feast in December: the next two days on which both are right.
+        $weekday = array_find($group, static fn (Fact $fact): bool => $fact->kind === 'weekday');
+        $number = array_find($group, static fn (Fact $fact): bool => $fact->kind === 'number' || ($fact->kind === 'date' && ! str_contains((string) $fact->value, '-')));
+        if ($weekday !== null && $number !== null) {
+            $both = array_filter(array_map(static fn (int $n): ?DateTimeImmutable => self::ofMonth($call->modify('first day of this month')->modify("+{$n} months"), (int) $number->value), range(0, 11)),
+                static fn (?DateTimeImmutable $day): bool => $day !== null && $day >= $call && strcasecmp($day->format('l'), (string) $weekday->value) === 0);
+            array_push($out, ...array_slice(array_values($both), 0, 2));
+        }
 
         return array_map(static fn (DateTimeImmutable $day): string => $day->format('Y-m-d'), array_values(array_filter($out)));
     }
