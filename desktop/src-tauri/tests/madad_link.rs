@@ -939,6 +939,31 @@ async fn a_language_that_is_opened_meanwhile_brings_the_checks() {
     until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
 }
 
+/// The owner closes the language while the call runs: the server names the call to the relay, which ends the connection as for a
+/// ticket that is over (docs/MADAD_API.md, MX-42). The window says why, and the captions go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_is_closed_meanwhile_takes_the_checks_and_says_why() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(500), ..quick() });
+    stage.records(0, |recorded| recorded.speaks = Some("ur".into()));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    relay.says(json!({"type": "checks", "state": "stopped"}));
+    relay.goes(4401);
+    until("the reason", || stage.window.state()["checks_why"] == "language").await;
+    assert_eq!((stage.window.state()["checks"].clone(), stage.window.state()["captions"].clone()), (json!("paused"), json!("on")));
+    app.records(2_000, 4_000).await;
+    until("one more question", || lock(&app.asked).len() >= 3).await;
+    assert_eq!((relay.connections(), stage.window.state()["checks_why"].clone()), (1, json!("language")), "it is not tried without a ticket");
+
+    // And opens it again.
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    until("the checks again", || stage.window.state()["checks"] == "on" && stage.window.state().get("checks_why").is_none()).await;
+    assert_eq!(relay.connections(), 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_ticket_is_asked_for_before_the_server_knows_the_call() {
     let relay = Relay::start().await;

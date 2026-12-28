@@ -1411,6 +1411,10 @@ keeps the languages of its newest ticket (`madad_calls.langs`). When one of them
 the checks within 20 seconds; the translated streams end as in MM-14d. When the language of a call becomes an open one, the next
 ticket is given. `POST /api/stt/token` and the recording never ask this switch.
 
+After this no the computer app sends no sound and no words of the call to the relay. It asks for a ticket again as soon as the
+languages of the call change, and every 10 minutes because the language may be open by then. The sound that came in until then is
+thrown away, and a new connection gets none of the lines before. The window says it once and calmly (`checks_why: language`, docs/MADAD_CONTRACT.md) and the captions go on.
+
 Into which language a call is translated is not asked. What Madad reads after a call is not asked yet either.
 
 ## MM-01b
