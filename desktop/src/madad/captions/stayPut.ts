@@ -4,7 +4,6 @@
 // whole line needs less room than before, the newest one keeps the rest below its words. When the reader has scrolled up,
 // the first row they see stays in its place, and only what lies below a row that gets longer makes room for it, once.
 import type { LineList, PageWindow } from "../store/lineList";
-import { HAND_MS } from "../store/soon";
 
 /** How everything goes to its place: quick to start, soft to stop. */
 const MOVE_MS = 180;
@@ -18,6 +17,8 @@ const NEAR = 24;
 /** Lines kept ready above and below those that are seen, and how many more come at once. */
 const READY = 10;
 const STEP = 25;
+/** So long after the wheel, a finger or a key the box may still begin to move because of it. */
+const HAND_MS = 1000;
 /** In a view that does not scroll nothing stands nearer to the top than this. */
 const EDGE = 12;
 
@@ -221,13 +222,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     filled.forEach(dress);
   }
 
-  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line,
-   *  so a line with one stays as it is. */
+  /** At the end, and nothing moves: says which lines stand above those that are seen. A note hangs on the place of its line, and
+   *  "Right: 15%" has its name only from what is drawn in it, so a line with one of them stays as it is. */
   function markFar() {
     const upTo = shown.ids.indexOf(places[places.length - 1]?.id);
     for (let i = 0; i < upTo; i++) {
       const line = lines.get(shown.ids[i])?.el;
-      if (!line || far.has(line) || line.querySelector(".mdw-note")) continue;
+      if (!line || far.has(line) || line.querySelector(".mdw-note, .mdg-right")) continue;
       far.add(line);
       line.setAttribute("data-far", "");
     }
@@ -562,7 +563,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       if (el) {
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
-        // It may have a note now.
+        // It may have a note now, or be of another height.
         if (far.delete(el)) el.removeAttribute("data-far");
         lines.set(id, { el, isBig });
         fresh.add(id);

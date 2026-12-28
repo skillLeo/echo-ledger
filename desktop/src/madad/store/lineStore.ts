@@ -7,7 +7,6 @@ import { DOUBTS, doubtOf, type Doubt } from "./doubt";
 import type { Agreed, CallEvent, CallState, CheckCard, HiddenCard, LineRecord, Message, Payloads, Say, TextRange } from "./events";
 import { createLineList, type LineList } from "./lineList";
 import { newWords } from "./newWords";
-import { soon } from "./soon";
 
 /** At most so many paints in any second. */
 export const PAINTS = 12;
@@ -73,14 +72,11 @@ export interface Clock {
   later(run: () => void, ms: number): void;
   /** Runs once before the next paint, with the time of that frame. A hidden window has no frames. */
   frame(run: (now: number) => void): void;
-  /** Runs once right after what goes on now, or with the next paint if that comes first. No: this is not the time for it, and it takes the frame. */
-  soon?(run: () => void): boolean;
 }
 export const browserClock: Clock = {
   now: () => performance.now(),
   later: (run, ms) => void setTimeout(run, ms),
   frame: (run) => void requestAnimationFrame(run),
-  soon,
 };
 /** One frame of a 60 Hz screen: a timer hands over to the frames this long before the next paint is due. */
 const FRAME_MS = 17;
@@ -413,13 +409,13 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       const next = nextPaint(paints);
       const left = next - clock.now();
       if (left > FRAME_MS) later(wait, left - FRAME_MS);
-      else if (left > 0 || !clock.soon?.(() => void (stopped || paint(clock.now())))) clock.frame((now) => void (stopped || (now < next ? wait() : paint(now))));
+      else clock.frame((now) => void (stopped || (now < next ? wait() : paint(now))));
     };
     wait();
   }
 
   return {
-    /** Takes a message as it comes; the page is told at once (soon.ts) or with the next paint. A message of another call starts empty. */
+    /** Takes a message as it comes; the page is told with the next paint. A message of another call starts empty. */
     push(message: CallEvent) {
       if (message.call !== callId) startEmpty(message.call);
       if (message.type === "call.snapshot") read(() => takePart(message));
