@@ -85,11 +85,12 @@ impl Keeper {
         let is_decided = !entry.older.is_empty() && (entry.older.iter().all(|(of, _)| of != id) || entry.older.iter().any(|(of, older)| of == id && older.value == reading.value));
         // A line with a far number is sure long after it was said, every number of it. So it answers for nothing but itself.
         let is_late = !self.lines[i].older.is_empty();
-        // And until then nobody knows whether it would have been the answer, with another reading. So this one may be for a third thing.
+        // It says one of the readings, and would have been the answer or not. So whatever comes behind it may be for another thing, and when one number
+        // is held back the other one is too.
         let readings = entry.fact(id).map_or(&[][..], |question| &question.readings);
-        let is_another = |fact: &Fact| fact.value != reading.value && readings.iter().any(|one| one.value == fact.value);
+        let is_one_of_them = |fact: &Fact| readings.iter().any(|one| one.value == fact.value);
         let mut waiting = self.lines[k + 1..].iter().filter(|later| later.line.side == entry.line.side && !later.older.is_empty());
-        is_decided || is_late || waiting.any(|later| later.line.facts.iter().any(is_another))
+        is_decided || is_late || waiting.any(|later| later.line.facts.iter().any(is_one_of_them))
     }
 
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
@@ -477,6 +478,31 @@ mod tests {
                 call.until(120_000);
                 assert_eq!(state_of(&call, &id), "ask", "{lang} tapped: {is_tapped}");
             }
+        }
+    }
+
+    /// The website is 300 or 3,000. The far line asks about 3,000 for the hosting. Whichever of the two numbers comes behind it, it may be for the one
+    /// or for the other: no line lets one of them through after another one was held back.
+    #[test]
+    fn behind_a_far_line_neither_number_closes_the_question() {
+        for (lang, [mine, website, wrong, far, right, hosting]) in [
+            ("en", ["The hosting is 300 riyals.", "The website is 300 riyals.", "The website is 3,000 riyals.", "Did you say 3,000 riyals for the hosting?", "Okay, 300 riyals.", "The hosting is 3,000 riyals."]),
+            ("ar", ["الاستضافة بـ 300 ريال.", "الموقع بـ 300 ريال.", "الموقع بـ 3,000 ريال.", "قلت 3,000 ريال حق الاستضافة؟", "تمام، 300 ريال.", "الاستضافة بـ 3,000 ريال."]),
+            ("ur", ["ہوسٹنگ 300 ریال کی ہے۔", "ویب سائٹ 300 ریال کی ہے۔", "ویب سائٹ 3,000 ریال کی ہے۔", "کیا آپ نے ہوسٹنگ کے 3,000 ریال کہا؟", "ٹھیک ہے، 300 ریال۔", "ہوسٹنگ 3,000 ریال کی ہے۔"]),
+        ] {
+            let mut call = Call::new();
+            let id = end(&mut call, 6_000, "them", lang, website);
+            let two_ways = settled(&call, &id, wrong);
+            call.put(6_800, "settled", two_ways);
+            call.until(15_000);
+            assert_eq!(state_of(&call, &id), "ask", "{lang}");
+            both(&mut call, 17_000, "me", lang, mine);
+            let three = both(&mut call, 21_000, "them", lang, far);
+            assert_eq!(state_of(&call, &three), "ask", "{lang}");
+            both(&mut call, 25_000, "them", lang, right);
+            both(&mut call, 29_000, "them", lang, hosting);
+            call.until(120_000);
+            assert_eq!(state_of(&call, &id), "ask", "{lang}");
         }
     }
 
