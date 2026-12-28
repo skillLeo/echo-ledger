@@ -1,0 +1,70 @@
+# Only for a measurement on the branch madad/MX-96, taken away again before it is joined: the step "EchoLedger Test beside
+# EchoLedger" of Desktop (Windows) alone, on Windows 11 on Arm, with the kept Arm64 test build of an earlier run. Once as the
+# script was, twice as it is now; beside it the program's holders and EchoLedger's processes are written down all the time.
+name: Desktop (beside trial)
+
+on:
+  push:
+    branches: ['ci/uninstall-*']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  beside:
+    name: Beside, ${{ matrix.script }}
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [as it was, now, now once more]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+          path: now
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: 1895d54fe497910ffe8c45789d2035511666a215
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+          path: before
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-arm64
+          path: installer
+          run-id: 52261357201
+          github-token: ${{ github.token }}
+      - name: EchoLedger Test beside EchoLedger
+        shell: pwsh
+        env:
+          FROM: ${{ matrix.script == 'as it was' && 'before' || 'now' }}
+        run: |
+          New-Item -ItemType Directory -Path released | Out-Null
+          Invoke-WebRequest -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Windows-Setup.exe" -OutFile released/EchoLedger-Windows-Setup.exe -MaximumRetryCount 3 -RetryIntervalSec 5
+          @'
+          param($Scripts, $Out)
+          . "$Scripts/holders-windows.ps1"
+          $exe = Join-Path $env:LOCALAPPDATA 'EchoLedger\echoledger-desktop.exe'
+          $last = ''
+          while ($true) {
+            $by = (Holders $exe) -join ' | '
+            $all = @(Get-Process -Name 'echoledger*', 'uninstall', 'Un*', 'xtac*' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName)" }) -join ', '
+            $now = "held by: $by -- running: $all"
+            if ($now -ne $last) { "$(Get-Date -Format 'HH:mm:ss.fff')  $now" >> $Out; $last = $now }
+            Start-Sleep -Milliseconds 50
+          }
+          '@ > watch.ps1
+          $out = Join-Path $PWD 'watched.txt'
+          $watch = Start-Process pwsh -ArgumentList '-NoProfile', '-File', (Join-Path $PWD 'watch.ps1'), (Join-Path $PWD 'now/desktop/scripts'), $out -PassThru
+          $test = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          try {
+            & "./$env:FROM/desktop/scripts/side-by-side-windows.ps1" -Real (Resolve-Path released/EchoLedger-Windows-Setup.exe).Path -Test $test.FullName | ForEach-Object { "$(Get-Date -Format 'HH:mm:ss.fff')  $_" }
+          } finally {
+            "$(Get-Date -Format 'HH:mm:ss.fff')  ended"
+            $watch.Kill()
+            Get-Content $out
+          }
