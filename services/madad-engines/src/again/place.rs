@@ -176,7 +176,9 @@ impl<'a> Sameness<'a> {
 
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
         if !is_words(one) && !is_words(two) {
-            return same(one, two) && !two_prices(one, two);
+            // "روز" behind a price may be "a day": no vote for the "daily" that somebody else wrote.
+            let is_half = one.kind == "per" && two.kind == "per" && one.maybe != two.maybe;
+            return same(one, two) && !two_prices(one, two) && !is_half;
         }
         is_words(one) && is_words(two) && (folded(one, self.lang) == folded(two, self.lang) || (!self.letters && spelled_alike(one, two, self.lang)))
     }

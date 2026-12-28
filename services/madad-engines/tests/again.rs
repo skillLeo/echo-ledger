@@ -1202,6 +1202,40 @@ fn without_a_second_ear_a_month_needs_two_engines_too() {
     }
 }
 
+/// "روز آنا" behind a price may be "روزانہ", and "في الشهر" may be "in the month". Such a word is no vote for the sure rate of the other ear, in
+/// whichever ear it stands: a second engine has to write the sure one. The lists have no such word in English, so nothing changes there.
+#[test]
+fn a_word_that_only_may_be_a_rate_is_no_vote_for_one_that_is() {
+    let rate = |line: &str, lang: &str| madad_core::key_facts::read(line, Some(lang)).into_iter().find(|fact| fact.kind == "per").unwrap_or_else(|| panic!("no rate in {line}"));
+    let mut wrong = Vec::new();
+    for (lang, sure, maybe, is_maybe) in [
+        ("ur", "کرایہ 300 درہم روزانہ ہے۔", "کرایہ 300 درہم روز آنا ہے۔", true),
+        ("ur", "کرایہ 300 درہم روزانہ ہے۔", "کرایہ 300 درہم روز ہے۔", true),
+        ("ar", "الإيجار 2,000 ريال شهريا.", "الإيجار 2,000 ريال في الشهر.", true),
+        ("en", "The rent is 2,000 riyals monthly.", "The rent is 2,000 riyals a month.", false),
+    ] {
+        assert_eq!((rate(sure, lang).maybe, rate(maybe, lang).maybe), (false, is_maybe), "{sure} / {maybe}");
+        for (one, two) in [(sure, maybe), (maybe, sure)] {
+            let run = |third: Says| {
+                let line = place(lang, sure, "?");
+                let ear = |ear: &Ear, text: &str| Ear { text: text.to_owned(), fact: None, ..ear.clone() };
+                let line = Place { ear1: ear(&line.ear1, one), ear2: line.ear2.as_ref().map(|own| ear(own, two)), ..line };
+                let place = Place { sounds_alike: false, ..line.at(&Doubt::new("per", Some(rate(one, lang)), Some(rate(two, lang)))) };
+                Bench::new().engine("mai-2.5", [(400, Says::Fails(EngineError::Network))]).engine("gpt-transcribe", [(500, third)]).listen(&place).0.news.state
+            };
+            let alone = run(Says::Fails(EngineError::Network));
+            if (alone == State::Clear) == is_maybe {
+                wrong.push(format!("{one} / {two}: {alone:?} with nobody else"));
+            }
+            let second = run(words(sure));
+            if second != State::Clear {
+                wrong.push(format!("{one} / {two}: {second:?} although a second engine wrote {sure}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The doubt is about the day, and the month is heard by two: "the 15th" is a vote for "15 January". When only one of them has the month, nobody
 /// has confirmed it, and it must not get lost either.
 #[test]
