@@ -3186,6 +3186,9 @@ export const api = {
   peopleList: () => invoke<unknown>("people_list"),
   person: (id: string) => invoke<unknown>("person_get", { id }),
   personLabel: (id: string, kind: string | null) => invoke<unknown>("person_label", { id, kind }),
+  personSpeak: (id: string) => invoke<unknown>("person_speak", { id }),
+  /** `her`, `him`, or null: not said. */
+  setPersonSpeak: (id: string, name: string, form: string | null) => invoke<unknown>("person_speak_set", { id, name, form }),
   personWhere: (id: string) => invoke<unknown>("person_where", { id }),
   setPersonWhere: (id: string, country: string | null, city: string | null) => invoke<unknown>("person_where_set", { id, country, city }),
   personRules: (id: string) => invoke<unknown>("person_rules", { id }),

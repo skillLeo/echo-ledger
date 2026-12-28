@@ -1354,6 +1354,8 @@ pub fn run() {
             people::people_list,
             people::person_get,
             people::person_label,
+            people::person_speak,
+            people::person_speak_set,
             people::person_where,
             people::person_where_set,
             people::person_rules,

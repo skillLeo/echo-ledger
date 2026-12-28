@@ -310,6 +310,9 @@ fn picked() -> MutexGuard<'static, Picked> {
 pub fn opens(app: &AppHandle, call: &str) {
     let recording = hear::recording_of(call);
     let waits = picked().take(recording.as_deref());
+    if waits.is_none() && let Some(recording) = recording {
+        super::speak::look(app, recording, None);
+    }
     if let Some((file, turn)) = waits {
         let (app, call) = (app.clone(), call.to_owned());
         // Asked from the worker itself, while it opens the record. Somebody picked in the call itself: the older one is not given any more.
@@ -333,7 +336,10 @@ fn give(app: &AppHandle, picked: &mut Picked, call: String, file: Option<String>
                 eprintln!("[echoledger] who the call is with could not be written down yet: {e}");
             }
             let app = app.clone();
-            tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording, move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
+            tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording.clone(), move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
+        }
+        if file.is_some() {
+            super::speak::look(app, recording, file.clone());
         }
     }
     super::pick(call, file);

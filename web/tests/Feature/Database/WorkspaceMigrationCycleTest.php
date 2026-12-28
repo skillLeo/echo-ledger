@@ -3141,6 +3141,25 @@ it('adds how a person is spoken to, empty for each project there is, and takes i
     expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
 });
 
+/** How Arabic and Urdu speak of our user: nobody was asked before. */
+const CYCLE_OURS_SPOKEN_TO = '2027_03_25_000001_our_user_is_spoken_to_in_their_form';
+
+it('adds how our user is spoken of, not said for each account there is, and takes it away again keeping the account', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_OURS_SPOKEN_TO)]);
+    expect($schema->hasColumn('users', 'spoken_to_as'))->toBeFalse();
+    $db->table('users')->insert(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('users')->value('spoken_to_as'))->toBeNull();
+    $db->table('users')->update(['spoken_to_as' => 'her']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_OURS_SPOKEN_TO)]);
+    expect($schema->hasColumn('users', 'spoken_to_as'))->toBeFalse()->and($db->table('users')->pluck('name')->all())->toBe(['Nida Shah']);
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
