@@ -198,7 +198,7 @@ async fn a_line_and_then(relay: &Relay, ms: u64) -> (App, Old) {
 
 fn two_hear(relay: &Relay, words: &'static str) {
     relay.stage.does("mai-2.5", says(700, words));
-    relay.stage.does("groq-whisper", says(700, words));
+    relay.stage.does("gpt-transcribe", says(700, words));
 }
 
 // ---- What comes of it ----
@@ -280,7 +280,7 @@ async fn what_is_said_now_is_no_next_line_of_an_older_one() {
     app.runs_on(3_000).await;
     let fact = app.state_of(&line).await;
     assert_eq!(fact["state"], "not_checked", "{fact}");
-    assert!(relay.stage.asked().iter().any(|asked| asked.engine == "groq-whisper"), "another company listened");
+    assert!(relay.stage.asked().iter().any(|asked| asked.engine == "gpt-transcribe"), "another company listened");
 }
 
 #[tokio::test(start_paused = true)]
@@ -641,7 +641,7 @@ async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
     relay.stage.does("mai-2.5", says(2_000, SIX));
-    relay.stage.does("groq-whisper", says(2_000, SIX));
+    relay.stage.does("gpt-transcribe", says(2_000, SIX));
     let sound = line.sound();
     app.announces(&line, sound).await;
     let held = relay.calls.held_bytes();
@@ -668,7 +668,7 @@ async fn a_pause_of_the_checks_ends_it_while_an_engine_still_listens() {
     let relay = relay();
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
     relay.stage.does("mai-2.5", says(3_000, SIX));
-    relay.stage.does("groq-whisper", says(3_000, SIX));
+    relay.stage.does("gpt-transcribe", says(3_000, SIX));
     let sound = line.sound();
     app.announces(&line, sound).await;
     app.pass(10).await;
@@ -736,7 +736,7 @@ async fn a_hundred_taps_stay_inside_the_limits_and_the_call_goes_on() {
     let (mut app, line) = a_line_and_then(&relay, 100_000).await;
     relay.stage.does("mai-2.5", says(300, SIX));
     relay.stage.does(
-        "groq-whisper",
+        "gpt-transcribe",
         fails(300, madad_engines::EngineError::Network),
     );
     let mut heard = 0;

@@ -211,10 +211,10 @@ describe('what a ticket says', function (): void {
         callChecksFor($this->device, []);
         askTicket($this->device, runningCall($this->device))->assertForbidden()->assertJsonPath('code', 'turned_off');
 
-        // Groq hears ten lines a minute: these lines would take them from those with a number in them.
+        // Whoever hears the lines with a number has room for these too: a company with ten lines a minute, as Groq, hears no call at all.
         callChecksFor($this->device);
-        expect(config('madad.MA-04d.rights.ear2.engines'))->toContain('groq')
-            ->and(config('madad.MA-04d.rights.ear2_me.engines'))->toBe(array_values(array_diff(config('madad.MA-04d.rights.ear2.engines'), ['groq'])));
+        $real = (require config_path('madad.php'))['MA-04d']['rights'];
+        expect($real['ear2_me']['engines'])->toBe($real['ear2']['engines'])->not->toContain('groq');
         foreach (config('madad.MA-04d.rights.ear2_me.engines') as $company) {
             expect(config("madad.MA-14a.limits.{$company}.a_minute") ?? 100)->toBeGreaterThanOrEqual(100, $company);
         }

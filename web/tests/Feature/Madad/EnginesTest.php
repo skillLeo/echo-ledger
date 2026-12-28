@@ -305,6 +305,41 @@ describe('the real rows', function (): void {
             ->and(config('madad.MA-14a.limits.groq'))->toMatchArray(['a_minute' => 10, 'a_day' => 100]);
     });
 
+    // Its paid plan hears 100 lines a day for all customers together. OpenAI has its place (services/assist-relay/config/relay.toml, `[ears.row]`).
+    it('of Groq hear no call of a customer: it is closed, and no right names it, also when nothing is left to do there', function (): void {
+        foreach (config('madad.MA-04d.rights') as $right => $needs) {
+            expect($needs['engines'])->not->toContain('groq', $right);
+        }
+        app(EngineKeys::class)->saveKey('groq', 'pretend-key-of-groq-for-calls', null);
+        switchEngine('groq-whisper', true);
+        config(['madad.MA-14a.to_do' => array_diff_key(config('madad.MA-14a.to_do'), ['groq' => true])]);
+        // The relay gets no key of it either: a copy of the relay's settings from before still has it in its list, and it stays silent there.
+        expect($this->engines->missing('groq-whisper'))->toBe(['allowed'])->and(app(EngineKeys::class)->give())->not->toHaveKey('groq');
+
+        // Off the closed list too it is open, and still nobody's second ear: the rights do not know it.
+        config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['groq']))]);
+        expect($this->engines->missing('groq-whisper'))->toBe([])->and(app(CallRights::class)->withEngine(['ear2', 'ear2_me', 'again']))->toBe([]);
+    });
+
+    it('of OpenAI are a second ear only once all of it is done, and our privacy page names it', function (): void {
+        $ears = fn (): array => app(CallRights::class)->withEngine(['ear2', 'again']);
+        app(EngineKeys::class)->saveKey('openai', 'pretend-key-of-openai-for-calls', null);
+        switchEngine('gpt-transcribe', true);
+        [$closed, $toDo] = [config('madad.MA-04d.engines_not_allowed'), config('madad.MA-14a.to_do')];
+        $isDone = [array_values(array_diff($closed, ['openai'])), array_diff_key($toDo, ['openai' => true])];
+
+        // As it is today, and with only one of the two done in the settings.
+        foreach ([[$closed, $toDo], [$isDone[0], $toDo], [$closed, $isDone[1]]] as [$list, $points]) {
+            config(['madad.MA-04d.engines_not_allowed' => $list, 'madad.MA-14a.to_do' => $points]);
+            expect($this->engines->missing('gpt-transcribe'))->toContain('allowed')->and($ears())->toBe([]);
+        }
+        expect(implode(' ', $toDo['openai']))->toContain('for sound')->toContain('for text')->toContain('30 days');
+
+        // Both done: its own row says that the privacy page does not name it yet, and that alone keeps it shut.
+        config(['madad.MA-04d.engines_not_allowed' => $isDone[0], 'madad.MA-14a.to_do' => $isDone[1]]);
+        expect($this->engines->missing('gpt-transcribe'))->not->toContain('allowed')->not->toBe([])->and($ears())->toBe([]);
+    });
+
     it('of AssemblyAI are a second ear only once all of it is done: it is off the closed list, its points are done, and training is off', function (): void {
         $ears = fn (): array => app(CallRights::class)->withEngine(['ear2', 'again']);
         app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);

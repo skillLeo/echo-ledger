@@ -60,4 +60,5 @@ test('a call with the usual grants has a stream for every quarter of an hour, an
 test('each company has its own price for a clip', () => {
   assert.equal(Math.round(priceOf({ engine: 'groq-whisper', ms: 3_000 })), 308, 'at least 10 s');
   assert.equal(Math.round(priceOf({ engine: 'gpt-transcribe', ms: 3_000 })), 225);
+  assert.equal(Math.round(priceOf({ engine: 'assemblyai-sync', ms: 3_000 })), 250);
 });

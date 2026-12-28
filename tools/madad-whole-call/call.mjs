@@ -31,8 +31,8 @@ export const isEveryLine = ({ method, body }) => method === 'POST' && body.inclu
 export const ASKS_LOOK = 'You help a program that follows a business call between ME (our user) and THEM (the other side).';
 /** Whether a company was asked what a line of the call is about. */
 export const isLook = ({ method, body }) => method === 'POST' && body.includes(ASKS_LOOK);
-/** The engines that hear a line again, when the call names none: the one we have a key for. */
-const EARS = ['groq-whisper'];
+/** The engines that hear a line again, when the call names none: the third of each row of the relay, asked while the first two are not open. */
+const EARS = ['gpt-transcribe'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
 const MORE_OF_THE_CALL_MS = 2_000;
 /** Where the number of a line begins, also as the first word of a sentence. */

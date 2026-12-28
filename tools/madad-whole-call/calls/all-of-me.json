@@ -8,7 +8,7 @@
   "names": [
     { "id": "n-shop", "kind": "company", "forms": ["Corner Shop"] }
   ],
-  "ears": ["groq-whisper", "gpt-transcribe"],
+  "ears": ["assemblyai-sync", "gpt-transcribe"],
   "all_of_me": true,
   "starts_ms": 1500,
   "pause_ms": 1600,
@@ -16,7 +16,7 @@
   "lines": [
     { "side": "them", "ms": 2400, "text": "Good morning, can we go through the offer?", "translated": "صباح الخير، هل نراجع العرض؟" },
     { "side": "me", "ms": 2100, "text": "That is good news for both of us." },
-    { "side": "me", "ms": 2000, "text": "We will and send the papers.", "hears": { "groq-whisper": "We will not send the papers.", "gpt-transcribe": "We will not send the papers." }, "needs_two": true, "ends": { "as": "ask", "readings": [null, "not"] } },
+    { "side": "me", "ms": 2000, "text": "We will and send the papers.", "hears": { "assemblyai-sync": "We will not send the papers.", "gpt-transcribe": "We will not send the papers." }, "needs_two": true, "ends": { "as": "ask", "readings": [null, "not"] } },
     { "side": "them", "ms": 2500, "text": "The first order is four thousand riyals.", "translated": "الطلب الأول 4,000 ريال." },
     { "side": "me", "ms": 1900, "text": "Fine, we can do that for you." },
     { "side": "me", "ms": 2600, "text": "Understood, I will send it on Sunday." },

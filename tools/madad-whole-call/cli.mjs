@@ -19,7 +19,7 @@ import { companiesOf, mostUsdOf, OF_A_STAND, translatesOf } from './way-out.mjs'
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
   'that all is done at Groq that our side still has to do there, with a paid plan (tools/madad-whole-call/server/start.php)',
-  'that OpenAI may hear a line again, in the calls "doubts-…": today it may not, and with Groq alone no doubt changes a number',
+  'that OpenAI may hear a line again, and AssemblyAI before it in the calls "doubts-…": today neither may, and one of them alone changes no number',
   'the key an engine sends: the relay gets one from the server, but its test door sends a made-up one of its own',
   'the app asking for its two live streams, and telling the names of the call: its own code needs a window',
   'a window: a file takes its messages',
