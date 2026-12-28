@@ -17,7 +17,7 @@ const PACKAGE = 'echoledger-desktop';
 // finds a new one.
 export const SHARING = [
   'e2e_server', 'flac_streaming', 'madad_apart', 'madad_filing', 'madad_piece', 'panics', 'practice_no_file', 'private_sound',
-  'screen_look_leaves_nothing',
+  'screen_look_leaves_nothing', 'soniox_first',
 ];
 // And files with a test that fails alone, because a test beside it sets something up: in api_client the TLS provider.
 // Such a new one shows itself: it is red in its part.

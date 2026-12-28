@@ -16,6 +16,7 @@ use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -61,6 +62,11 @@ final class SonioxFallback
     /** The longest a start waits when Soniox gave no key (it may be back sooner than the next minute). */
     public const KEY_RETRY_SECONDS = 5;
 
+    /** After Soniox gave no key, so long no start goes to it that another engine can take (SonioxFirst). */
+    private const NO_KEY_SECONDS = 60;
+
+    private const NO_KEY = 'soniox:gave-no-key';
+
     public function __construct(
         private readonly CredentialVault $vault,
         private readonly FallbackStarts $starts,
@@ -74,8 +80,9 @@ final class SonioxFallback
      * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count). [$routed]: the
      * server chose Soniox itself (LanguageRouter::live: AssemblyAI has no key here, or does not hear the language; or its
      * European server gave no key), so there is no start of AssemblyAI's to show a ticket for; the limits are the same.
+     * [$first]: Soniox is the first engine of this start's language (SonioxFirst), told apart in the log only.
      */
-    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked, bool $routed = false): StreamingGrant|int
+    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked, bool $routed = false, bool $first = false): StreamingGrant|int
     {
         $sessions = count($request->channels);
         $start = $this->starts->admit($device, $sessions, $busyFor, ! $routed);
@@ -96,6 +103,7 @@ final class SonioxFallback
             if (! ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof NoTemporaryKey)) {
                 throw $e;
             }
+            Cache::put(self::NO_KEY, true, self::NO_KEY_SECONDS);
             // Soniox gave no key: the start waits its turn (the app keeps "Starting…"), a little. Counts only.
             Log::warning('Live sessions held back: the fallback engine gave no streaming key', ['use_case' => $request->useCase->value,
                 'sessions' => $sessions, 'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
@@ -103,10 +111,21 @@ final class SonioxFallback
             return max(1, min($busyFor, self::KEY_RETRY_SECONDS));
         }
         // Counts only: never a key, a session or anything said.
-        Log::info('Live sessions streamed on the fallback engine: '.($routed ? 'the live engine has no key, not this language, or gave no answer' : 'the live engine is busy this minute'), ['use_case' => $request->useCase->value,
+        $why = match (true) {
+            $first => 'it is the first one for this language',
+            $routed => 'the live engine has no key, not this language, or gave no answer',
+            default => 'the live engine is busy this minute',
+        };
+        Log::info('Live sessions streamed on the fallback engine: '.$why, ['use_case' => $request->useCase->value,
             'sessions' => $sessions, 'asked' => $asked]);
 
         return $grant;
+    }
+
+    /** Whether Soniox gave no key a moment ago: a start that has another engine doesn't wait for it again. */
+    public static function gaveNoKeyLately(): bool
+    {
+        return Cache::has(self::NO_KEY);
     }
 
     /**

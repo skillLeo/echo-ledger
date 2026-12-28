@@ -2013,11 +2013,14 @@ class RecordingService : LifecycleService() {
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
         val secondEngine = session.capacity.fallback()
+        // What is said while the server chooses an engine, which may take its time: its answer says whether that is needed.
+        val fromTheAsk = !session.noRoom && session.soundWaits()
         val given = captionTicket(session, clientId, secondEngine, refusedBy = session.capacity.refused(), keepsSound = true) {
             lifecycleScope.launch { startCaptions(session, clientId) }
             null
-        } ?: return
-        val token = given.token
+        }
+        if (fromTheAsk && !session.noRoom && run == session.captionsRun && given?.token?.keepsSound != true) session.soundWaitsNoMore()
+        val token = (given ?: return).token
         // A token with no stream for this phone opens nothing; one that names a grant is reported at 0 ms (API 2.0.0-bx).
         if (token.mode != "cloud") {
             session.reportUnopened(token)
@@ -2027,7 +2030,7 @@ class RecordingService : LifecycleService() {
             session.reportUnopened(token)
             return
         }
-        session.capacity.granted(token.provider, token.otherEngine)
+        session.capacity.granted(token.provider, token.otherEngine, token.fallsBack)
         session.provider = token.provider
         val set = ++session.streamSet
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
@@ -3098,10 +3101,12 @@ class RecordingService : LifecycleService() {
         /** No engine had room for the first streams: what each side says meanwhile, in memory only. */
         private val waiting = ConcurrentHashMap<Int, HeldSound>()
 
-        /** From here on the sound of a side without a stream waits. */
-        fun soundWaits() {
+        /** From here on the sound of a side without a stream waits; true when it did not before. */
+        fun soundWaits(): Boolean {
             val sides = if (channels == 2) listOf(1, 2) else listOf(1)
-            for (side in sides) if (streamers[side] == null) waiting.putIfAbsent(side, HeldSound())
+            var begins = false
+            for (side in sides) if (streamers[side] == null) begins = (waiting.putIfAbsent(side, HeldSound()) == null) || begins
+            return begins
         }
 
         fun waitedSound(channel: Int): ByteArray = waiting.remove(channel)?.take() ?: ByteArray(0)

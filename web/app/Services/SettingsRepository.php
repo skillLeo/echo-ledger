@@ -57,6 +57,8 @@ final class SettingsRepository
         self::ELEVENLABS_HEARS => false,
         // Changes that start with our own test account: off | test | everyone.
         ChangeSwitch::RIYALS => ChangeSwitch::OFF,
+        ChangeSwitch::LIVE_URDU => ChangeSwitch::OFF,
+        ChangeSwitch::LIVE_ARABIC => ChangeSwitch::OFF,
         'elevenlabs.model_id' => 'scribe_v2',
         'elevenlabs.realtime_model_id' => 'scribe_v2_realtime',
         'soniox.async_model' => 'stt-async-v6',          // docs: soniox.com/docs/stt/models (2026-12-25)

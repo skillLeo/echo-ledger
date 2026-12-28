@@ -33,7 +33,7 @@ class SttStreamer(
     client: OkHttpClient = client(),
     private val terms: AssistTerms.Listener? = null,
     private val onEnd: (SttCapacity.End) -> Unit = {},
-    private val openTimeoutMs: Long = OPEN_TIMEOUT_MS,
+    private val openTimeoutMs: Long = if (grant.fallsBack) FALLS_BACK_AFTER_MS else OPEN_TIMEOUT_MS,
     private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS,
     /** Every message of the provider as it came, before [onEvent] says what captions make of it. Nobody asks: null. */
     private val onRaw: ((String) -> Unit)? = null,
@@ -449,6 +449,9 @@ class SttStreamer(
 
         /** A stream the provider hasn't started this long after it was asked for is a dropped one (the desktop's). */
         const val OPEN_TIMEOUT_MS = 20_000L
+
+        /** The same for a stream with another engine behind it, as the desktop's `FALLS_BACK_AFTER`. */
+        const val FALLS_BACK_AFTER_MS = 10_000L
 
         /** A keepalive goes after this long with nothing sent (the desktop's KEEPALIVE_AFTER; Soniox ends at 20 s). */
         const val KEEPALIVE_AFTER_MS = 10_000L
