@@ -306,9 +306,12 @@ pub fn read(toks: &[Token], tail: &str, lang: &str) -> Option<Said> {
     let says = |values: &[Short]| found.iter().any(|(value, ..)| values.contains(value));
     let is_both = says(&[Short::No, Short::GoesOn]) && says(&[Short::Yes, Short::WhyNot]);
     let first = |is: &dyn Fn(Short) -> bool| found.iter().find(|(value, is_plain, _)| !is_plain && is(*value));
-    let any_no = || found.iter().find(|(value, ..)| is_both && matches!(value, Short::No | Short::GoesOn));
-    let (value, _, at) = first(&|value| value == Short::Ask).or_else(|| first(&|value| value != Short::GoesOn)).or_else(|| first(&|_| true)).or_else(any_no)?;
+    let any = |no: Short| found.iter().find(|(value, ..)| is_both && *value == no);
+    let any_no = || any(Short::No).or_else(|| any(Short::GoesOn));
+    let (value, is_plain, at) = first(&|value| value == Short::Ask).or_else(|| first(&|value| value != Short::GoesOn)).or_else(|| first(&|_| true)).or_else(any_no)?;
     let value = match value {
+        // "Okay, thank you. No, that is all": two answers to two things, and the no counts.
+        Short::No if *is_plain => Short::No,
         _ if is_both => Short::Ask,
         // "Sure. I mean, why not."
         Short::WhyNot if says(&[Short::Yes]) => Short::Yes,

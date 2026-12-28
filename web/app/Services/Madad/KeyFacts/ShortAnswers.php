@@ -201,11 +201,13 @@ final class ShortAnswers
         $isBoth = array_intersect([self::NO, self::GOES_ON], $values) !== [] && array_intersect([self::YES, self::WHY_NOT], $values) !== [];
         $one = array_find($found, static fn (array $said): bool => $said[0] === self::ASK && ! $said[1]) ?? array_find($found, static fn (array $said): bool => ! $said[1] && $said[0] !== self::GOES_ON)
             ?? array_find($found, static fn (array $said): bool => ! $said[1])
-            ?? ($isBoth ? array_find($found, static fn (array $said): bool => in_array($said[0], [self::NO, self::GOES_ON], true)) : null);
+            ?? ($isBoth ? array_find($found, static fn (array $said): bool => $said[0] === self::NO) ?? array_find($found, static fn (array $said): bool => $said[0] === self::GOES_ON) : null);
         if ($one === null) {
             return null;
         }
         $value = match (true) {
+            // "Okay, thank you. No, that is all": two answers to two things, and the no counts.
+            $one[0] === self::NO && $one[1] => self::NO,
             $isBoth => self::ASK,
             // "Sure. I mean, why not."
             $one[0] === self::WHY_NOT && in_array(self::YES, $values, true) => self::YES,

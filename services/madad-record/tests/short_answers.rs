@@ -161,6 +161,42 @@ fn a_yes_keeps_its_place_before_a_sentence_with_a_not() {
     }
 }
 
+/// A yes to one thing and a plain no to another, in two parts of one line: the no counts, and nobody is asked. A "but" behind it makes no "not yet"
+/// of it, because that would be half a yes to a price they refused.
+#[test]
+fn a_plain_no_in_another_part_of_the_line_stays_a_no() {
+    let mut wrong = Vec::new();
+    for (lang, text) in [
+        ("en", "Okay, thank you. No, that is all."),
+        ("en", "Yeah, the meeting is on Monday. No, nothing else."),
+        ("en", "Okay, bring it. No, no."),
+        ("en", "Okay, I see. No, but thank you."),
+        ("ar", "تمام، وصلني العرض. لا، بس شكرًا."),
+        ("ur", "ٹھیک ہے، میں نے دیکھ لیا۔ نہیں، لیکن شکریہ۔"),
+        ("ur", "جی ہاں، لا دیں، نہیں نہیں۔"),
+    ] {
+        let facts = both(text, text, lang);
+        let one = answer(&facts);
+        if says(one) != Some("no") || facts.iter().any(|fact| fact.state == State::Checking) {
+            wrong.push(format!("{lang}: {text}: {:?}", facts.iter().map(|fact| format!("{} {} {:?}", state(fact), fact.kind, fact.value)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// "Okay, no, but thank you": what nobody can know stays a question, also with a "but" behind it.
+#[test]
+fn a_but_behind_an_unclear_answer_is_no_not_yet() {
+    let mut wrong = Vec::new();
+    for (lang, text) in [("en", "Okay, no, but thank you."), ("en", "Okay, I see. Absolutely not coming, but thank you."), ("ar", "تمام، لا، بس شكرًا."), ("ur", "ٹھیک ہے، نہیں، لیکن شکریہ۔")] {
+        let facts = both(text, text, lang);
+        if !answer(&facts).is_some_and(|one| one.state == State::Checking && says(Some(one)) != Some("not yet")) {
+            wrong.push(format!("{lang}: {text}: {:?}", facts.iter().map(|fact| format!("{} {} {:?}", state(fact), fact.kind, fact.value)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// "No. Problem is the price." and "absolutely not an issue": no line of the table that holds no yes ever shows one, and none of them is asked
 /// "Yes or no?" only because a sentence goes on behind its "not".
 #[test]

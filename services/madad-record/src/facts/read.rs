@@ -239,7 +239,8 @@ fn answer(text: &Text) -> Option<Piece> {
             Short::Yes => Some(not_yet(words).unwrap_or(("yes", at))),
             // Only its "not" stays, a fact of its own.
             Short::GoesOn => None,
-            Short::Ask | Short::WhyNot => match not_yet(words) {
+            // "Why not, but" is half a yes. "Okay, no, but thank you" may be none: it stays a question.
+            Short::Ask | Short::WhyNot => match not_yet(words).filter(|_| said == Short::WhyNot) {
                 Some(one) => Some(one),
                 None => {
                     let is_in = |(k, answer, n): &(usize, Answer, usize)| answer.value == "no" && *k < words.1 && words.0 < k + n;
