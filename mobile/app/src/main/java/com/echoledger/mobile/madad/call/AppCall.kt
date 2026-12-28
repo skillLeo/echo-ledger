@@ -260,11 +260,11 @@ internal class AppCall(
 
         override fun names(json: String) = talk.names(json)
 
+        override fun knowsMore() = relay.wantsAnother()
+
         override fun isWith(file: String?) {
             if (picked.pick(file)) relay.wantsAnother()
         }
-
-        override fun knowsMore() = relay.wantsAnother()
 
         override fun stop() = relay.stop()
 

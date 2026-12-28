@@ -309,11 +309,11 @@ class CallChecksTest {
 
         override fun names(json: String) = Unit
 
-        override fun isWith(file: String?) = Unit
-
         override fun knowsMore() {
             told += "more"
         }
+
+        override fun isWith(file: String?) = Unit
 
         override fun stop() = Unit
 
