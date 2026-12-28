@@ -41,6 +41,7 @@ import com.echoledger.mobile.madad.CaptionLines
 import com.echoledger.mobile.madad.CheckCard
 import com.echoledger.mobile.madad.Edge
 import com.echoledger.mobile.madad.Letters
+import com.echoledger.mobile.madad.NameAdds
 import com.echoledger.mobile.madad.SignButton
 import com.echoledger.mobile.madad.WithWhom
 import com.echoledger.mobile.madad.Word
@@ -65,7 +66,9 @@ internal class CallBubble(
     val tap: (PillEvent) -> Unit,
     val mark: () -> Unit,
     /** Who the call can be with; null: it is not asked here. */
-    val people: CallPeople? = null
+    val people: CallPeople? = null,
+    /** "Add this name" on a word of the captions; null: it is not offered here. */
+    val names: CallNames? = null
 )
 
 /** What the bubble's window knows. */
@@ -129,8 +132,10 @@ internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, actions: CallActio
     if (people != null) Asked(people, picker != null, runs, window)
     val around = CallAround(window.hidden, ASSISTANT, window.elapsedMs, person = now.state?.fileId?.let { list?.names?.get(it) })
     if (window.full) {
+        val file = now.state?.fileId
+        val names = remember(bubble.names, file, runs) { bubble.names?.takeIf { runs }?.let { NameAdds(file, it::add, window.typing) } }
         Column(Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)) {
-            CallScreen(now, around, send, Modifier.weight(1f), picker)
+            CallScreen(now, around, send, Modifier.weight(1f), picker, names)
             if (window.stopAgain) Warned(CallLook.words.word("phone.stopAgain"))
         }
         return

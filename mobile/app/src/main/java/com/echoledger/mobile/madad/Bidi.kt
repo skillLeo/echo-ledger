@@ -11,6 +11,9 @@ internal class DrawnRow(val text: String, val runs: List<IntRange>, private val 
     /** The place in [text] of a place in the row's own text. */
     fun place(own: Int): Int = at?.get(own.coerceIn(0, at.size - 1)) ?: own
 
+    /** The place in the row's own text of a place in [text]. A mark that nobody sees belongs to the letter before it. */
+    fun own(drawn: Int): Int = at?.indexOfLast { it <= drawn }?.coerceAtLeast(0) ?: drawn
+
     /** [text], where no line ends inside "5:20 PM" or "+971 50 123 4567". A long name of several words may still break. */
     fun unbroken(): String {
         val short = runs.filter { run -> run.last - run.first < SHORT && run.any { text[it].isDigit() } }
