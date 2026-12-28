@@ -68,12 +68,13 @@ final class SendAlarms extends Command
 
     private function ownAccount(): int
     {
-        if (app(MailSettings::class)->customersHaveTheirOwn()) {
+        $own = app(MailSettings::class)->customersHaveTheirOwn();
+        if ($own === true) {
             $this->line('The mails to customers have an account of their own.');
 
             return self::SUCCESS;
         }
-        $this->error('The mails to customers would come from the mailbox of the alarms. First fill in the mail server and the From address in Admin, Settings, Email. Nothing was changed.');
+        $this->error($own === null ? 'The database does not answer, so nobody can see whether the mails to customers have an account of their own. Nothing was changed. Try again later.' : 'The mails to customers would come from the mailbox of the alarms. First fill in the mail server and the From address in Admin, Settings, Email. Nothing was changed.');
 
         return self::FAILURE;
     }

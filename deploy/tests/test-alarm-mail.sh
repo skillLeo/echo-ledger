@@ -22,9 +22,12 @@ cat >"$T/bin/ssh" <<'SH'
 printf '%s\n' "$*" >>"$T/ssh.log"
 for last; do :; done
 if [ -e "$T/lives-on" ]; then
-  # A real server does not notice that ssh was ended here: its command goes on, and nobody reads what it says.
+  # A real server does not notice that ssh was ended here: its command goes on, and nobody reads what it says. ssh itself is
+  # gone at once, so only the reader stands in front.
   input=$(cat)
-  printf '%s\n' "$input" | python3 -c 'import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid(); os.execvp("sh", ["sh", "-c", sys.argv[1]])' "$last; touch $T/far-done" 2>&1 | cat
+  rm -f "$T/out"; mkfifo "$T/out"
+  printf '%s\n' "$input" | python3 -c 'import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.setsid(); os.execvp("sh", ["sh", "-c", sys.argv[1]])' "$last; touch $T/far-done" >"$T/out" 2>&1 &
+  cat "$T/out"
   exit 255
 fi
 ( for _ in 1 2 3 4 5 6; do ps -axww -o args; sleep 0.05; done ) 2>/dev/null | grep -v smtp-sink.py >>"$T/ps.log" &
@@ -40,7 +43,7 @@ case "$*" in
   "artisan echoledger:alarms --own-account") [ ! -e "$T/no-own-account" ] || { echo "The mails to customers have no account of their own."; exit 1; } ;;
   "artisan config:cache") echo cached >>"$T/cached.log" ;;
   "artisan echoledger:alarms --test-mail")
-    [ ! -e "$T/lives-on" ] || sleep 1.5
+    [ ! -e "$T/lives-on" ] || { touch "$T/hangs"; sleep "$(cat "$T/lives-on")"; }
     [ ! -e "$T/web-refuses" ] || { echo "The mail server said no."; exit 1; }
     "$REAL_PHP" -r 'require $argv[1]."/web/vendor/autoload.php"; echo json_encode(Dotenv\Dotenv::parse(file_get_contents(".env")));' "$ROOT" >"$T/read.json"
     # As the real command: without a recipient it sends nothing.
@@ -136,7 +139,7 @@ ok "the web server is not touched, and it says why" '[ $code = 1 ] && cmp -s "$T
 
 echo "== Ctrl-C while a server tries the test mail, and the server goes on alone"
 far_done() { for _ in $(seq 60); do [ -e "$T/far-done" ] && return; sleep 0.1; done; echo "the far side never ended"; }
-fresh; touch "$T/lives-on" "$T/web-refuses"; STOP_AT="The web server:" types wrong-one wrong-one; code=$?; far_done; rm -f "$T/web-refuses" "$T/far-done"
+fresh; echo 1.5 >"$T/lives-on"; touch "$T/web-refuses"; STOP_AT="The web server:" types wrong-one wrong-one; code=$?; far_done; rm -f "$T/web-refuses" "$T/far-done"
 ok "the web server puts its old file back, and nothing is left" '[ $code = 1 ] && untouched && no_rest'
 ok "it says what may have changed" 'grep -q "Stopped. Start the command again" "$T/screen"'
 fresh; cp "$T/lib/website-watch.sh" "$T/watch.real"; printf '#!/bin/sh\nsleep 1.5\nexec bash "%s/deploy/vps/ops/website-watch.sh" "$@"\n' "$root" >"$T/lib/website-watch.sh"
@@ -145,6 +148,22 @@ STOP_AT="The server in Malaysia:" types wrong-one wrong-one; far_done; mv "$T/co
 ok "the server in Malaysia does the same" 'untouched && no_rest'
 fresh; STOP_AT="password of the mailbox: " types "" ""
 ok "Ctrl-C before that: nothing was changed, and it says so" 'untouched && [ ! -e "$T/ssh.log" ] && grep -q "Stopped. Nothing was changed" "$T/screen"'
+
+echo "== a second start while the first one still hangs on a server"
+fresh; echo 6 >"$T/lives-on"; rm -f "$T/hangs"; STOP_AT="The web server:" types wrong-one wrong-one
+for _ in $(seq 60); do [ -e "$T/hangs" ] && break; sleep 0.1; done
+rm "$T/lives-on"; types "$PASSWORD" "$PASSWORD"; code=$?; touch "$T/web-refuses"; cp "$T/screen" "$T/screen.second"; far_done; rm -f "$T/web-refuses" "$T/far-done"
+ok "it does not say Done, but that the first one still runs" '[ $code = 1 ] && ! grep -q "^Done" "$T/screen.second" && grep -q "still runs" "$T/screen.second"'
+ok "the first one then puts the old file back" 'cmp -s "$T/app/.env" "$T/env.was" && no_rest'
+types "$PASSWORD" "$PASSWORD"; code=$?
+ok "after that it works" '[ $code = 0 ] && [ "$(read_env MAIL_PASSWORD)" = "$PASSWORD" ] && grep -q "^MAIL_MAILER=smtp" "$T/app/.env" && no_rest'
+fresh; ln -s $$ "$T/etc/alert.env.lock"; types "$PASSWORD" "$PASSWORD"; code=$?
+ok "the server in Malaysia waits for the first one too" '[ $code = 1 ] && cmp -s "$T/etc/alert.env" "$T/alert.was" && grep -q "still runs" "$T/screen" && [ -L "$T/etc/alert.env.lock" ]'
+rm "$T/etc/alert.env.lock"
+sh -c 'exit 0' & gone=$!; wait "$gone"
+fresh; ln -s "$gone" "$T/etc/alert.env.lock"; ln -s "$gone" "$T/app/.env.alarm-mail.lock"; types "$PASSWORD" "$PASSWORD"; code=$?
+ok "one that was killed long ago stops nobody" '[ $code = 0 ] && [ "$(read_alert ALERT_MAIL_PASSWORD)" = "$PASSWORD" ] && no_rest'
+rm -f "$T/etc/alert.env.lock" "$T/app/.env.alarm-mail.lock"
 
 echo "== two passwords that differ, and none"
 fresh; types "$PASSWORD" other; code=$?

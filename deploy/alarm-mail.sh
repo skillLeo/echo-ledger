@@ -40,10 +40,16 @@ cd "$DIR" && [ -f .env ] && [ -f artisan ] || { echo "The app is not in $DIR."; 
 # Else every mail to a customer would come from the mailbox of the alarms.
 "$PHP" artisan echoledger:alarms --own-account </dev/null || exit 1
 env=$(readlink -f .env) && [ -f "$env" ] || { echo "The .env of the app could not be found."; exit 1; }
-old=$env.before-alarm-mail.$$ new=$env.alarm-mail.$$ changed=
+old=$env.before-alarm-mail.$$ new=$env.alarm-mail.$$ lock=$env.alarm-mail.lock changed=
 # What the app reads is the cached settings, when there are any.
 again() { [ ! -f bootstrap/cache/config.php ] || "$PHP" artisan config:cache </dev/null >/dev/null 2>&1; }
-leave() { trap - EXIT; [ -z "$changed" ] || { mv -f "$old" "$env" && again; }; rm -f "$old" "$new"; }
+leave() { trap - EXIT; [ -z "$changed" ] || { mv -f "$old" "$env" && again; }; rm -f "$old" "$new" "$lock"; }
+# A start that was stopped with Ctrl-C can go on here until its test mail ends, and then puts its old file back: over what a
+# second start wrote. The lock is a link that names the start it belongs to; one that is gone holds up nobody.
+ln -sn $$ "$lock" 2>/dev/null || {
+  first=$(readlink "$lock") && kill -0 "$first" 2>/dev/null && { echo "An earlier start of this command still runs here. Nothing was changed. Wait five minutes, then start again."; exit 1; }
+  rm -f "$lock" && ln -sn $$ "$lock" || exit 1
+}
 trap leave EXIT; trap 'exit 1' HUP INT TERM
 cp -p "$env" "$old" && cp -p "$env" "$new" || exit 1
 quoted=$(printf '%s' "$password" | sed 's/[\\"$]/\\&/g')
@@ -66,8 +72,14 @@ watch=${OPS_LIB:-/usr/local/lib/echoledger-ops}/website-watch.sh
 [ -f "$FILE" ] && [ -x "$watch" ] || { echo "The watch is not on this server yet: run harden.sh first."; exit 1; }
 etc=${FILE%/*}
 FILE=$(readlink -f "$FILE") || exit 1
-old=$FILE.before.$$ new=$FILE.new.$$ changed=
-leave() { trap - EXIT; [ -z "$changed" ] || mv -f "$old" "$FILE"; rm -f "$old" "$new"; }
+old=$FILE.before.$$ new=$FILE.new.$$ lock=$FILE.lock changed=
+leave() { trap - EXIT; [ -z "$changed" ] || mv -f "$old" "$FILE"; rm -f "$old" "$new" "$lock"; }
+# A start that was stopped with Ctrl-C can go on here until its test mail ends, and then puts its old file back: over what a
+# second start wrote. The lock is a link that names the start it belongs to; one that is gone holds up nobody.
+ln -sn $$ "$lock" 2>/dev/null || {
+  first=$(readlink "$lock") && kill -0 "$first" 2>/dev/null && { echo "An earlier start of this command still runs here. Nothing was changed. Wait five minutes, then start again."; exit 1; }
+  rm -f "$lock" && ln -sn $$ "$lock" || exit 1
+}
 trap leave EXIT; trap 'exit 1' HUP INT TERM
 cp -p "$FILE" "$old" && cp -p "$FILE" "$new" || exit 1
 quoted=$(printf '%s' "$password" | sed "s/'/'\\\\''/g")

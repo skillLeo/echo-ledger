@@ -238,7 +238,7 @@ final class ProviderCopyEraser
             return;
         }
         // Not $e itself: a refused request's message repeats what the company answered.
-        ErrorAlerts::companyRefused($provider, $e, "A copy at {$provider} was not deleted; it is tried again: ".self::reason($e));
+        ErrorAlerts::companyRefused($provider, 'copy', $e, "A copy at {$provider} was not deleted; it is tried again: ".self::reason($e));
     }
 
     /** Queues the copy $transcript's job left, if any, before another job takes the transcript over. */

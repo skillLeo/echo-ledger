@@ -556,6 +556,13 @@ describe('the test mail', function (): void {
         expect($this->sent)->toBe([]);
     })->with([[[], true], [['mail.host' => ''], false], [['mail.from_address' => null], false]]);
 
+    it('does not blame the settings when it is the database that is away', function (): void {
+        $before = config('database.default');
+        config(['database.connections.away' => ['driver' => 'sqlite', 'database' => '/no/such/folder/db.sqlite'], 'database.default' => 'away']);
+        $this->artisan('echoledger:alarms', ['--own-account' => true])->expectsOutputToContain('The database does not answer')->doesntExpectOutputToContain('Admin, Settings, Email')->assertFailed()->run();
+        config(['database.default' => $before]);
+    });
+
     it('fails without the password in the answer when the mail server says no', function (): void {
         ($this->env)('smtp');
         Event::listen(MessageSending::class, fn () => throw new TransportException('Failed to authenticate with "Pa55-word" 535'));

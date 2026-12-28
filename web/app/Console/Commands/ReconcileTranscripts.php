@@ -74,7 +74,7 @@ final class ReconcileTranscripts extends Command
                     $failed = self::failUnread($transcript, $e, $store);
                     // After the recording went on: a mail takes as long as the mail server does. Not $e itself: its message can
                     // repeat what the company answered.
-                    ErrorAlerts::companyRefused($provider->value, $e, "A result at {$provider->value} could not be read: ".ProviderCopyEraser::reason($e));
+                    ErrorAlerts::companyRefused($provider->value, 'result', $e, "A result at {$provider->value} could not be read: ".ProviderCopyEraser::reason($e));
                     if (! $failed) {
                         return; // asked again on the next run
                     }

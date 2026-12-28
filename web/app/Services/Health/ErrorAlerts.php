@@ -31,13 +31,13 @@ final class ErrorAlerts
     /** Set while an alarm is being sent: an error in sending it is never sent again (no loop). */
     private static bool $sending = false;
 
-    /** @var WeakMap<Throwable, true>|null the errors of queued jobs: failedJob() tells of a job, once it failed for good */
-    private static ?WeakMap $ofJobs = null;
+    /** @var WeakMap<Throwable, true>|null errors told of elsewhere: a queued job's by failedJob(), a company's by companyRefused() */
+    private static ?WeakMap $elsewhere = null;
 
     /** From the exception handler: an error the app reported. */
     public static function exception(Throwable $e): void
     {
-        if (isset(self::$ofJobs[$e])) {
+        if (isset(self::$elsewhere[$e])) {
             return;
         }
         self::safely(static function (Alarms $alarms) use ($e): void {
@@ -51,8 +51,8 @@ final class ErrorAlerts
     /** From the queue: a job's try did not work. The error is the job's: whether it is told of is said when the job gives up. */
     public static function jobError(Throwable $e): void
     {
-        self::$ofJobs ??= new WeakMap;
-        self::$ofJobs[$e] = true;
+        self::$elsewhere ??= new WeakMap;
+        self::$elsewhere[$e] = true;
     }
 
     /** From the queue: a job that failed for good (its last try). */
@@ -106,13 +106,18 @@ final class ErrorAlerts
     /**
      * [$company] refused with [$e] what we asked it for outside of a job: a result that is ready, or the delete of a copy.
      * No credit or no key is our account's: that is the one problem (company()), and the log has the rest. Anything else is an
-     * error like others, also "too many at once", which is over at the next try. [$what] says it without the company's words.
+     * error like others, also "too many at once", which is over at the next try. [$thing] is what we asked for, in one word:
+     * each at each company is a problem of its own. [$what] says it without the company's words.
      */
-    public static function companyRefused(string $company, Throwable $e, string $what): void
+    public static function companyRefused(string $company, string $thing, Throwable $e, string $what): void
     {
         $kind = $e instanceof RequestException ? AlarmKind::ofStatus($e->response->status()) : null;
         if (! in_array($kind, [AlarmKind::NoCredit, AlarmKind::BadKey], true)) {
-            report(new RuntimeException($what));
+            // The place in the code is the same for all of them, so exception() would take them for one problem.
+            $error = new RuntimeException($what);
+            self::jobError($error);
+            report($error);
+            self::problem("refused:{$company}:{$thing}", class_basename($error), [self::clean($what)]);
 
             return;
         }

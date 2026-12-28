@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Setting;
 use App\Support\Brand;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Message;
@@ -203,10 +204,15 @@ final class MailSettings
 
     /**
      * Whether the mails to customers go out through a server and a sender of Settings → Email. Else they would take the
-     * account of the .env file, which on the live server is the alarms' own.
+     * account of the .env file, which on the live server is the alarms' own. Null: the database does not say.
      */
-    public function customersHaveTheirOwn(): bool
+    public function customersHaveTheirOwn(): ?bool
     {
+        try {
+            Setting::query()->exists();
+        } catch (Throwable) {
+            return null; // the settings would read as if none were saved
+        }
         $settings = (new SettingsRepository)->all();
 
         return filled($settings['mail.host'] ?? null) && filled($settings['mail.from_address'] ?? null);

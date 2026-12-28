@@ -126,6 +126,25 @@ it('tells the owner once, in one mail, that an engine has no credit for us when 
     expectThreeLines(alarmMails()[0]);
 })->with(ENGINES_THAT_ANSWER_LATER);
 
+it('tells of each thing that went wrong at an engine, not only of the first one', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 361);
+    $this->answer = 500;
+
+    ($this->reconcile)();
+
+    // Its result could not be read, and its copy could not be deleted: two things to look at.
+    expect(ErrorAlerts::isOpen("refused:{$engine}:result"))->toBeTrue()->and(ErrorAlerts::isOpen("refused:{$engine}:copy"))->toBeTrue()
+        ->and(alarmMails())->toHaveCount(2);
+    foreach (alarmMails() as $mail) {
+        expectThreeLines($mail);
+    }
+    // The same at another engine is one more.
+    $other = $engine === 'soniox' ? 'assemblyai' : 'soniox';
+    ErrorAlerts::companyRefused($other, 'result', new RuntimeException('any'), "A result at {$other} could not be read.");
+    expect(alarmMails())->toHaveCount(3);
+})->with(ENGINES_THAT_ANSWER_LATER);
+
 it('says nothing of our account when an engine is only busy while a result is read', function (string $engine) {
     config(['echoledger.alerts.email' => 'owner@example.test']);
     ($this->taken)($engine, 11);
