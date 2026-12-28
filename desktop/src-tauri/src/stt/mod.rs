@@ -1187,8 +1187,10 @@ impl LiveCaptions {
     }
 
     /// The server gives the call `recording` its translated streams again: its captions go on in one at once, in the language they
-    /// are in, when the stream that hears now translates nothing. If it can't be opened, that one goes on.
+    /// are in, when the stream that hears then translates nothing. If it can't be opened, that one goes on. After a press on the
+    /// language button the stream opens anew by itself, so that comes first.
     pub async fn translates_again(&self, recording: &str) {
+        tokio::time::sleep(shared::LANGUAGE_SETTLE * 2).await;
         let is_plain = |run: &handover::Run| !run.translates.load(Ordering::SeqCst);
         let now = {
             let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
