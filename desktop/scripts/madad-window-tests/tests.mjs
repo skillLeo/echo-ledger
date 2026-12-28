@@ -389,7 +389,10 @@ export const TESTS = [
     number: 15,
     name: "Three thousand times and words that came and went: the page keeps none of them",
     alone: true,
-    not: { chromium: "this is about what WebKit keeps of a text; test 10 watches the memory of both" },
+    not: {
+      chromium: "this is about what WebKit keeps of a text; test 10 watches the memory of both",
+      ...(process.platform !== "darwin" && { webkit: "only a Mac says what the page's process needs" }),
+    },
     async run({ open, make, memoryOf }) {
       const { page, call } = await open({ call: make("three-hours") });
       // The app's styles and nothing else on the page: only the texts can add to its memory then.
@@ -412,10 +415,10 @@ export const TESTS = [
       await draw(TEXTS.many);
       const end = await memoryOf(page);
       await call.close();
-      need(process.platform !== "darwin" || Number.isFinite(end.mb - start.mb), "the memory before and after the texts");
       const more = end.mb - start.mb;
+      need(Number.isFinite(more), "the memory before and after the texts");
       const problems = [];
-      if (process.platform === "darwin" && more > TEXTS.mb) problems.push(`the page needs ${more.toFixed(1)} MB more after ${TEXTS.many} texts that are gone, ${TEXTS.mb} are allowed`);
+      if (more > TEXTS.mb) problems.push(`the page needs ${more.toFixed(1)} MB more after ${TEXTS.many} texts that are gone, ${TEXTS.mb} are allowed`);
       return { problems, number: `${start.mb.toFixed(0)} MB, after ${TEXTS.many} texts ${end.mb.toFixed(0)} MB`, samples: [start, end] };
     },
   },
