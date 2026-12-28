@@ -242,6 +242,15 @@ pub fn place(clock: &Mutex<EngineClock>, event: &mut SttEvent) {
     lock(clock).place(event);
 }
 
+/// Every time that `event` has, as pairs of a start and an end.
+pub fn each_time(event: &mut SttEvent, mut place: impl FnMut(&mut Option<u64>, &mut Option<u64>)) {
+    match event {
+        SttEvent::Line(line) => line.words.iter_mut().for_each(|word| place(&mut word.start_ms, &mut word.end_ms)),
+        SttEvent::Final { start_ms, end_ms, .. } => place(start_ms, end_ms),
+        _ => {}
+    }
+}
+
 fn lock(clock: &Mutex<EngineClock>) -> std::sync::MutexGuard<'_, EngineClock> {
     clock.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -289,11 +298,7 @@ impl EngineClock {
     }
 
     fn place(&self, event: &mut SttEvent) {
-        match event {
-            SttEvent::Line(line) => line.words.iter_mut().for_each(|word| self.place_one(&mut word.start_ms, &mut word.end_ms)),
-            SttEvent::Final { start_ms, end_ms, .. } => self.place_one(start_ms, end_ms),
-            _ => {}
-        }
+        each_time(event, |start, end| self.place_one(start, end));
     }
 
     /// A word that begins or ends right beside a gap is on the side where most of it is.

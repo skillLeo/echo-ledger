@@ -23,6 +23,7 @@ use super::protocol::{
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
 use super::resume::{Due, NOT_RESUMED_ERROR, Read, Resume, ResumeTiming, Resumed};
+use super::handover::Timeline;
 use super::sounds::{self, Sounds};
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
@@ -90,23 +91,31 @@ impl SessionUsage {
 }
 
 /// When a socket opened (API 2.0.0-bx): set at its successful connect, so its run's checkpoints read how long it has
-/// streamed while it is still open (`super::RunUsage`).
+/// streamed while it is still open (`super::RunUsage`). And what its words are timed by.
 #[derive(Debug, Default)]
-pub struct OpenClock(std::sync::OnceLock<std::time::Instant>);
+pub struct OpenClock {
+    opened: std::sync::OnceLock<std::time::Instant>,
+    timeline: Option<std::sync::Arc<Timeline>>,
+}
 
 impl OpenClock {
+    /// Of a socket whose words lie on `timeline`: they leave it with the times that they have in the recording.
+    pub fn on(timeline: std::sync::Arc<Timeline>) -> Self {
+        Self { timeline: Some(timeline), ..Self::default() }
+    }
+
     pub fn opened_at(&self, at: std::time::Instant) {
-        let _ = self.0.set(at);
+        let _ = self.opened.set(at);
     }
 
     /// The socket's [`SessionUsage::open_ms`] as it would be now; none before it opened.
     pub fn open_ms(&self) -> Option<u64> {
-        self.0.get().map(|at| (at.elapsed().as_millis() as u64).max(1))
+        self.opened.get().map(|at| (at.elapsed().as_millis() as u64).max(1))
     }
 
     /// When it opened; none before it did.
     pub fn opened(&self) -> Option<std::time::Instant> {
-        self.0.get().copied()
+        self.opened.get().copied()
     }
 }
 
@@ -346,10 +355,15 @@ pub async fn run_session_into(
     }
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
-        // The engine times its words by the sound it got; they leave here timed by the sound the run was given.
+        // The engine times its words by the sound it got; they leave here timed by the sound the run was given, and that by the
+        // recording, when sound came late.
         let (started, clock, answered) = (started.clone(), sounds.clock(), answered.clone());
+        let timeline = options.clock.as_ref().and_then(|clock| clock.timeline.clone());
         move |mut event: SttEvent| {
             sounds::place(&clock, &mut event);
+            if let Some(timeline) = &timeline {
+                timeline.place(&mut event);
+            }
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
             }
