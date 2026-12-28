@@ -382,12 +382,13 @@ async fn a_small_word_is_not_lost_on_the_way_when_ear_1_wrote_no_number() {
     crosses(&LOST, (900..2_700).step_by(100), 100, 200).await;
 }
 
-/// Who listens again cannot decide, or takes ear 1's number: the question is the same, and our user can say the number with the small word too.
+/// Who listens again cannot decide: the question knows the number with the small word too. When they hear ear 1's number, a "sawa" is still asked. A "subah"
+/// is not: it counts only before the number that would be clear, and the votes say four lakh.
 #[tokio::test(start_paused = true)]
 async fn the_question_knows_the_number_with_the_small_word_whoever_wins() {
     let (own, plain) = ("کیا آپ چار لاکھ روپے دیں گے؟", "کیا آپ تین لاکھ روپے دیں گے؟");
     let mut wrong = Vec::new();
-    for late in ["کیا آپ صبح تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟"] {
+    for (late, is_morning) in [("کیا آپ صبح تین لاکھ روپے دیں گے؟", true), ("کیا آپ سوا تین لاکھ روپے دیں گے؟", false)] {
         for (again, judge) in [(plain, Says::A), (plain, Says::CannotTell), (own, Says::CannotTell)] {
             for first in [1_200, 1_500, 1_700, 1_900] {
                 let relay = relay();
@@ -398,8 +399,13 @@ async fn the_question_knows_the_number_with_the_small_word_whoever_wins() {
                 relay.stage.judge_says(300, judge);
                 let what = format!("{late}, then {again}, {first}");
                 let end = end(&plays(&relay, AGAIN, own, "ur").await, &what);
-                if end.state == "ask" && end.values != [300_000.0, 325_000.0, 400_000.0] {
-                    wrong.push(format!("{what}: {} {:?}", end.state, end.values));
+                let is_right = if is_morning && again == own {
+                    end.state == "clear" && end.clear.last() == Some(&400_000.0)
+                } else {
+                    end.state == "ask" && end.values == [300_000.0, 325_000.0, 400_000.0]
+                };
+                if !is_right {
+                    wrong.push(format!("{what}, {judge:?}: {} {:?}, clear {:?}", end.state, end.values, end.clear));
                 }
             }
         }
