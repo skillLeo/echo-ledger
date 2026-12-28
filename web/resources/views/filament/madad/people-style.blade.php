@@ -150,6 +150,7 @@
     .el-pp .pp-deal { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; align-items: start; gap: var(--space-6); }
     .el-pp .pp-deal-main { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
     .el-pp .pp-deal h2 { margin-bottom: var(--space-3); font-size: 1rem; font-weight: 600; }
+    .el-pp .pp-deal-main h2 + p { margin-bottom: var(--space-3); }
     .el-pp .pp-deal-icon svg { width: 1.25rem; height: 1.25rem; }
     .el-pp .pp-row[data-signed] { border-color: var(--success); }
     .el-pp .pp-deal-things { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
