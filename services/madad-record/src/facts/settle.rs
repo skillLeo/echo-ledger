@@ -3,6 +3,7 @@
 use std::mem::take;
 
 use madad_core::names::{NameList, Written};
+use madad_core::text::fold;
 use serde_json::{Value, json};
 
 use super::ears::{self, Differs, Heard, Said, Together};
@@ -13,6 +14,11 @@ use super::{Ear2Words, HeardLine, value};
 use crate::input::Settled;
 use crate::output::SecondEar;
 use crate::record::{Ear, Ear2, Fact, Reading, State};
+
+/// What an ear writes for a word when it hears it badly, and what is something else in another line: "يوم الأربعة وعشرين" is the 24th, and
+/// "جمعہ کے روز آنا" is "come on Friday". So no list has them: they are read only beside the right word of ear 1. Language, kind and value of that
+/// word, and the two words of ear 2.
+const MISSPELT: [(&str, &str, &str, [&str; 2]); 2] = [("ar", "weekday", "wednesday", ["يوم", "الأربعة"]), ("ur", "per", "day", ["روز", "آنا"])];
 
 /// One ear's side of something the ears do not agree on.
 #[derive(Clone, Copy, PartialEq)]
@@ -414,6 +420,15 @@ impl Pair<'_> {
                 alone.extend(said);
             }
         }
+        for (i, is_free) in left.iter_mut().enumerate().filter(|(_, is_free)| **is_free) {
+            let Some(there) = self.misspelt(i) else { continue };
+            let of_it: Vec<usize> = (0..self.twos.len()).filter(|j| overlap(self.two.words_at(self.twos[*j].at), there)).collect();
+            if of_it.iter().all(|j| right[*j]) {
+                *is_free = false;
+                of_it.iter().for_each(|j| right[*j] = false);
+                alone.push(i);
+            }
+        }
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
         // Nobody has to choose between a date and a part of it. The other ear has not heard all of it, so it waits for one more ear and is not sure.
@@ -646,6 +661,25 @@ impl Pair<'_> {
             }
             open.push((one, two));
         }
+    }
+
+    /// Where ear 2 has the [`MISSPELT`] words of this fact of ear 1. Not when they are a part of something longer ("الأربعة عشر"), when a number
+    /// goes on behind them, or behind "کے", where the second word is a verb.
+    fn misspelt(&self, i: usize) -> Option<(usize, usize)> {
+        let (piece, two) = (&self.ones[i], &self.two);
+        let of_it = |(lang, kind, value, _): &&(&str, &str, &str, [&str; 2])| *lang == two.lang && piece.kind == *kind && piece.value == Some(json!(value));
+        let (lang, _, _, wrong) = MISSPELT.iter().find(of_it)?;
+        let wrong = wrong.map(|word| fold(word, lang));
+        let here = self.one.words_at(piece.at);
+        let is_free = |(from, to): (usize, usize)| {
+            let is_longer = |other: &Piece| {
+                let at = two.words_at(other.at);
+                overlap(at, (from, to)) && (at.0 < from || at.1 > to) || at.0 == to && other.number().is_some()
+            };
+            !self.twos.iter().any(is_longer) && !(from > 0 && two.words[from - 1].word == fold("کے", lang))
+        };
+        let places = (0..two.words.len().saturating_sub(1)).filter(|k| (0..2).all(|n| two.words[k + n].word == wrong[n])).map(|k| (k, k + 2));
+        places.filter(|there| self.there.faces(here, *there)).find(|there| is_free(*there))
     }
 
     /// Ear 1 has "17 May", and what ear 2 wrote there says only the 17, or only May: it lost the other word.
