@@ -14,34 +14,99 @@ const LONGEST: usize = 40;
 /// Whether these are the same words, one side in Latin letters and the other in Arabic ones.
 pub(super) fn same_word(one: &str, two: &str) -> bool {
     let (latin, arabic) = if one.chars().any(|c| c.is_ascii_alphabetic()) { (one, two) } else { (two, one) };
-    let (Some(latin), Some(arabic)) = (words_of(latin, true), words_of(arabic, false)) else { return false };
-    let sounds: Vec<Sounds> = latin.iter().map(|word| Sounds::of(word)).collect();
-    if latin.is_empty() || sounds.iter().map(|word| word.consonants).sum::<usize>() < CONSONANTS {
-        return false;
-    }
-    // "Make-up" is two words in one alphabet and one in the other.
-    let is_whole = || sounds.iter().fold(Some(vec![0]), |from, word| word.ends(from?, &arabic.concat())).is_some_and(|ends| ends.contains(&arabic.concat().len()));
-    if latin.len() == arabic.len() {
-        sounds.iter().zip(&arabic).all(|(word, arabic)| word.ends(vec![0], arabic).is_some_and(|ends| ends.contains(&arabic.len())))
-    } else {
-        is_whole()
-    }
+    let (Some(latin), Some(arabic)) = (words_of(latin, true).and_then(before_latin), words_of(arabic, false)) else { return false };
+    // بالانس is "balance", and it begins like "with the".
+    before_arabic(&arabic).iter().any(|(before, arabic)| before.joined == latin.0.joined && is_same(&latin, (before, arabic)))
 }
 
-/// The words, without the "the" of Arabic: it stands before an English word too, "الـ printer". `None`: other letters or a digit stand
-/// between them.
-fn words_of(text: &str, latin: bool) -> Option<Vec<Vec<char>>> {
+fn is_same((before, latin): &(Before, Vec<Word>), (there, arabic): (&Before, &[Word])) -> bool {
+    if latin.is_empty() && arabic.is_empty() {
+        return before.the && there.the;
+    }
+    let sounds: Vec<Sounds> = latin.iter().map(|word| Sounds::of(word)).collect();
+    if sounds.iter().map(|word| word.consonants).sum::<usize>() < CONSONANTS {
+        return false;
+    }
+    if latin.len() == arabic.len() {
+        return sounds.iter().zip(arabic).all(|(word, arabic)| word.ends(vec![0], arabic).is_some_and(|ends| ends.contains(&arabic.len())));
+    }
+    // "Make-up" is two words in one alphabet and one in the other.
+    let arabic = arabic.concat();
+    let ends = sounds.iter().try_fold(vec![0], |from, word| word.ends(from, &arabic));
+    ends.is_some_and(|ends| ends.contains(&arabic.len()))
+}
+
+type Word = Vec<char>;
+
+/// What Arabic writes in one piece with a word, before it: also when the word itself is in Latin letters, "والـ client".
+#[derive(Default)]
+struct Before {
+    /// "And", "for" or "with": و, ل, ب.
+    joined: Option<char>,
+    the: bool,
+}
+
+const FORMS: [(&[char], Option<char>, bool); 7] = [
+    (&['و', 'ا', 'ل'], Some('و'), true),
+    (&['ب', 'ا', 'ل'], Some('ب'), true),
+    (&['ل', 'ل'], Some('ل'), true),
+    (&['ا', 'ل'], None, true),
+    (&['و'], Some('و'), false),
+    (&['ب'], Some('ب'), false),
+    (&['ل'], Some('ل'), false),
+];
+
+/// The words of a text. `None`: other letters, a digit or an apostrophe stand between them, and "I'll" is no الـ. Before Latin letters Arabic
+/// ones may stand.
+fn words_of(text: &str, latin: bool) -> Option<Vec<Word>> {
+    if text.contains(['\'', '’']) {
+        return None;
+    }
     let text = fold(text, "ar").replace('\u{0640}', "");
-    let mut words: Vec<Vec<char>> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(|word| word.chars().collect()).collect();
-    if let Some(first) = words.first_mut()
-        && first.starts_with(&['ا', 'ل'])
-    {
-        first.drain(..2);
+    let words: Vec<Word> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(|word| word.chars().collect()).collect();
+    let is_arabic = |c: &char| !c.is_ascii() && c.is_alphabetic();
+    let own = |n: usize, word: &Word| if latin && n == 0 { word.iter().take_while(|c| is_arabic(c)).count() } else { 0 };
+    let is_right = |c: &char| if latin { c.is_ascii_lowercase() } else { is_arabic(c) };
+    let is_short = words.iter().map(Vec::len).sum::<usize>() <= LONGEST;
+    (is_short && words.iter().enumerate().all(|(n, word)| word[own(n, word)..].iter().all(is_right))).then_some(words)
+}
+
+/// All that is Arabic beside Latin letters stands before the word. An engine also writes ال as "the" or "El" among English words. `None`:
+/// something else stands there, or nothing is in Latin letters.
+fn before_latin(mut words: Vec<Word>) -> Option<(Before, Vec<Word>)> {
+    if !words.iter().flatten().any(char::is_ascii_lowercase) {
+        return None;
+    }
+    let mut before = Before::default();
+    if let Some(first) = words.first_mut() {
+        let own = first.iter().take_while(|c| !c.is_ascii()).count();
+        if let Some((_, joined, the)) = FORMS.iter().find(|(letters, ..)| first[..own] == **letters) {
+            first.drain(..own);
+            before = Before { joined: *joined, the: *the };
+        } else if matches!(first.iter().collect::<String>().as_str(), "the" | "el" | "al") {
+            first.clear();
+            before.the = true;
+        }
     }
     words.retain(|word| !word.is_empty());
-    let is_right = |c: &char| if latin { c.is_ascii_lowercase() } else { !c.is_ascii() && c.is_alphabetic() };
-    let is_short = words.iter().map(Vec::len).sum::<usize>() <= LONGEST;
-    (is_short && words.iter().flatten().all(is_right)).then_some(words)
+    words.iter().flatten().all(char::is_ascii_lowercase).then_some((before, words))
+}
+
+/// In a word of Arabic letters nobody knows whether they begin the word or stand before it, so it is looked at both ways. A single letter is
+/// only ever a part of the word: وبرينتر is "and printer", and not "printer". And ال alone is always the "the".
+fn before_arabic(words: &[Word]) -> Vec<(Before, Vec<Word>)> {
+    let Some(first) = words.first() else { return Vec::new() };
+    let mut all = Vec::new();
+    if !first.starts_with(&['ا', 'ل']) {
+        all.push((Before::default(), words.to_vec()));
+    }
+    for (letters, joined, the) in FORMS.iter().filter(|(letters, _, the)| *the && first.starts_with(letters)) {
+        let mut rest = words.to_vec();
+        rest[0].drain(..letters.len());
+        rest.retain(|word| !word.is_empty());
+        all.push((Before { joined: *joined, the: *the }, rest));
+    }
+    all
 }
 
 /// What an English word sounds like: for each sound, how the Arabic alphabet may write it.
@@ -98,7 +163,8 @@ impl Sounds {
         let letters: String = word[at..end].iter().collect();
         // "Rate", and the "ation" of "installation": the a is a long e there.
         let is_long = matches!((word.get(end), word.get(end + 1), word.get(end + 2)), (Some(c), Some('e'), None | Some('s' | 'd' | 'r')) if !is_vowel(*c))
-            || word[end..].starts_with(&['t', 'i', 'o', 'n']);
+            || word[end..].starts_with(&['t', 'i', 'o', 'n'])
+            || word[end..] == ['n', 'g', 'e'];
         self.ways.push(match letters.as_str() {
             _ if is_first => match letters.as_str() {
                 "a" => &["ا", "اي"],
@@ -121,8 +187,9 @@ impl Sounds {
             "i" | "y" => &["", "ي", "اي"],
             "o" => &["", "و", "ا"],
             "u" => &["", "و", "ا", "يو"],
-            "ee" | "ea" | "ie" | "ei" | "ey" => &["", "ي"],
-            "ai" | "ay" => &["ي", "اي"],
+            "ee" | "ea" | "ei" | "ey" => &["", "ي"],
+            "ie" => &["", "ي", "اي"],
+            "ai" | "ay" => &["ي", "اي", "يي"],
             "oo" | "ou" | "ow" | "au" | "aw" | "oa" => &["و", "او", "ا"],
             "oi" | "oy" => &["وي", "واي"],
             _ => &["ي", "و", "ا", "يا", "يو", "وا"],
@@ -145,7 +212,7 @@ impl Sounds {
         const S: &[&str] = &["س", "ص"];
         const K: &[&str] = &["ك", "ق"];
         const SH: &[&str] = &["ش"];
-        const CH: &[&str] = &["تش", "چ"];
+        const CH: &[&str] = &["تش", "چ", "ش"]; // Arabic has no letter for it
         const N: &[&str] = &["ن"];
         const G: &[&str] = &["ج", "غ", "ق", "ك", "گ"];
         const R: &[&str] = &["ر", "ڑ"];
@@ -161,6 +228,17 @@ impl Sounds {
         }
         if begins("ng") && is_last(2) {
             return say(&["نج", "نغ", "نق", "نك", "نگ", "ن"], 2);
+        }
+        // "Sign", "designer", and "signal"
+        if at > 0 && begins("gn") {
+            return say(&["ن", "جن", "غن", "قن", "گن"], 2);
+        }
+        // "Furnished" ends like a t.
+        if rest == ['d'] && word.ends_with(&['e', 'd']) {
+            return say(&["د", "ڈ", "ت", "ٹ"], 1);
+        }
+        if begins("ture") && is_last(4) {
+            return say(&["تشر", "تشير", "چر"], 4);
         }
         if at == 0 && (begins("kn") || begins("wr")) {
             return say(if begins("kn") { N } else { R }, 2);
@@ -221,6 +299,11 @@ mod tests {
             ("discount", "ڈسکاؤنٹ"), ("discount", "ديسكاونت"), ("meeting", "میٹنگ"), ("delivery", "ڈلیوری"), ("delivery", "ديليفري"), ("service", "سروس"),
             ("contract", "كونتراكت"), ("budget", "بجٹ"), ("budget", "بدجت"), ("location", "لوكيشن"), ("taxi", "تاكسي"), ("manager", "مانجر"), ("sample", "سامبل"),
             ("make-up", "ميك أب"), ("make-up", "ميكاب"), ("الـ printer", "البرينتر"), ("security guard", "سكيورتي جارد"), ("license", "لايسنس"), ("quality", "كواليتي"),
+            // An "and" or a "for" of Arabic is one piece with the word, and both ears have it.
+            ("balance", "بالانس"), ("الـ balance", "البالانس"), ("wallet", "والت"), ("والـ client", "والكلاينت"), ("للprinter", "للبرينتر"), ("بالـ invoice", "بالإنفويس"),
+            // The Arabic "the" as an engine writes it among English words.
+            ("El printer", "البرينتر"), ("The printer", "البرينتر"), ("الـ", "The"),
+            ("designer", "ديزاينر"), ("signature", "سيجنتشر"), ("furnished", "فرنيشت"), ("exchange", "ایکسچینج"), ("chairs", "چیئرز"), ("chairman", "شيرمان"), ("chairman", "تشيرمان"), ("supplier", "سبلاير"),
         ];
         let wrong: Vec<_> = same.iter().filter(|(latin, arabic)| !same_word(latin, arabic) || !same_word(arabic, latin)).collect();
         assert!(wrong.is_empty(), "{wrong:?}");
@@ -233,6 +316,11 @@ mod tests {
             ("meeting", "مارکیٹنگ"), ("printer", "ما برينتر"), ("printer", "بدون برينتر"), ("manager", "مدير"), ("sample", "سهل"), ("order", "أكثر"), ("cancel", "كل سنة"),
             ("late", "لا"), ("fifteen", "فيفتي"), ("thirty", "ثيرتين"), ("minimum", "ماكسيمم"), ("export", "إمبورت"), ("5 printers", "برينترز"), ("printer", "partner"), ("", ""),
             ("printer", ""), ("ال", "ال"),
+            // One ear has an "and", a "for" or a "with" more.
+            ("printer", "وبرينتر"), ("والـ printer", "البرينتر"), ("للprinter", "بالبرينتر"), ("والـ printer", "للبرينتر"), ("and", "الـ"), ("a", "الـ"), ("signal", "ساينر"), ("هالprinter", "برينتر"), ("هالـ printer", "البرينتر"),
+            // The "the" of Arabic became an English word or a part of one: that is wrong on the screen.
+            ("I'll printer", "البرينتر"), ("Elprinter", "البرينتر"), ("Elvira", "الفيرا"),
+            ("برينتر", "برينتر"),
         ];
         let wrong: Vec<_> = others.iter().filter(|(latin, arabic)| same_word(latin, arabic) || same_word(arabic, latin)).collect();
         assert!(wrong.is_empty(), "{wrong:?}");
