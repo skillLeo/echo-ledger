@@ -12,7 +12,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 */
 
 it('adds the languages of a call, empty for the calls that are there, and takes only them away again', function (): void {
-    $migration = require database_path('migrations/2027_03_26_000001_a_call_remembers_its_languages.php');
+    $migration = require database_path('migrations/2027_03_29_000001_a_call_remembers_its_languages.php');
     $columns = Schema::getColumnListing('madad_calls');
     $migration->down();
     expect(array_values(array_diff($columns, Schema::getColumnListing('madad_calls'))))->toBe(['langs']);
