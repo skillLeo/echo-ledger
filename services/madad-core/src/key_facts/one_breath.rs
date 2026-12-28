@@ -85,6 +85,8 @@ const A_DAY: [&str; 5] = ["يوم", "day", "days", "دن", "din"];
 const PAYS: [&str; 18] = ["دفع", "سعر", "مبلغ", "قسط", "عطيك", "نحول", "احول", "تحويل", "سدد", "قيمت", "رقم", "اداييگي", "pay", "paid", "price", "cost", "transfer", "instal"];
 const LASTS: [&str; 14] = ["ايام", "تنفيذ", "مده", "فتره", "مهله", "ضمان", "ضمانت", "مدت", "وارنٹي", "گارنٹي", "period", "duration", "warranty", "guarantee"];
 const LASTS_BESIDE: [&str; 14] = ["عن", "علي", "في", "كل", "خلال", "بعد", "قبل", "باقي", "for", "in", "after", "within", "every", "each"];
+/// Small words between في اليوم and its number: حوالي 80.
+const ABOUT: [&str; 9] = ["حوالي", "تقريبا", "بحدود", "حدود", "نحو", "قرابه", "من", "ب", "بس"];
 /// The coins that people write in front of a price.
 const CODES: [&str; 12] = ["sar", "aed", "usd", "eur", "gbp", "pkr", "qar", "kwd", "bhd", "omr", "inr", "rs"];
 /// "Of them" behind the small number: 1000 يوم 20 منها إجازة.
@@ -270,7 +272,10 @@ impl Reader<'_> {
 
     /// A number stands right behind في اليوم and counts nothing that the line names: العامل في اليوم 80 may be the price a day.
     fn is_bare_number(&self, n: usize) -> bool {
-        let n = n + usize::from(self.word(n) == "الواحد");
+        let mut n = n + usize::from(self.word(n) == "الواحد");
+        while self.near(n) && ABOUT.contains(&self.word(n)) {
+            n += 1; // حوالي 80, من 80 إلى 90, بـ 80
+        }
         let counted = |k: usize| self.part_of_day(k).is_some() || self.near(k) && (self.unit_at(k) || self.is_size(k) || self.thing_after(k - 1));
         self.near(n) && self.number(n).is_some_and(|d| !counted(d.next))
     }
@@ -279,7 +284,9 @@ impl Reader<'_> {
     fn is_that_day(&self, last: usize, g: &Fact) -> bool {
         let at = last + 1 + usize::from(self.word(last + 1) == "the");
         let (Some(from), Some(to)) = (self.token_at(g.start), self.token_at(g.end - 1)) else { return false };
-        let on = self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "se" | "tak");
+        // Monday to Friday, Monday - Friday, پیر تا جمعہ
+        let dash = self.toks.get(to + 1).is_some_and(|t| matches!(t.gap.trim(), "-" | "–" | "—"));
+        let on = dash || self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "تا" | "se" | "tak" | "ta");
         matches!(g.kind.as_str(), "date" | "weekday") && (from == last + 1 || from == at) && (last + 1..=at).all(|k| self.near(k)) && !on
     }
 

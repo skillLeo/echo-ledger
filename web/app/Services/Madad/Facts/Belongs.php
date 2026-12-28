@@ -60,11 +60,33 @@ final class Belongs
             }
         }
         $all = [...$mine, ...$open];
+        if (self::isOneDayOfTwoPrices($here, $fact, in_array('day', $all, true))) {
+            return Refusal::Doubt;
+        }
         if ($all === [] || in_array(null, $all, true)) {
             return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * Two prices in the sentence and only one "a day", «المجموع 500 ريال وكل يوم 50 ريال»: whose it is nobody can tell. So neither the price that it
+     * belongs to ([$isADay]) nor the one right behind it is sure. The second may have lost its coin: «المجموع 500 ريال كل يوم 50».
+     */
+    private static function isOneDayOfTwoPrices(Span $here, Fact $fact, bool $isADay): bool
+    {
+        $line = $here->line;
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $days = array_values(array_filter(self::pers($sentence), static fn (array $per): bool => $per[2] === 'day'));
+        if (count($days) !== 1) {
+            return false;
+        }
+        $isBehind = static fn (Fact $f): bool => $f->start >= $days[0][1] && Nearby::words($line, $days[0][1], $f->start) === 0;
+        $prices = array_filter($line->facts(), static fn (Fact $f): bool => $sentence->holds($f->start, $f->end)
+            && ($f->kind === 'amount' || ($f->kind === 'number' && $isBehind($f) && Nearby::words($line, $f->end, $sentence->to) === 0)));
+
+        return count($prices) > 1 && ($isADay || $isBehind($fact));
     }
 
     /**

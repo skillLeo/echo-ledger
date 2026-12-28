@@ -22,6 +22,9 @@ trait OneBreath
 
     private const LASTS_BESIDE = ['عن', 'علي', 'في', 'كل', 'خلال', 'بعد', 'قبل', 'باقي', 'for', 'in', 'after', 'within', 'every', 'each'];
 
+    /** Small words between في اليوم and its number: حوالي 80. */
+    private const ABOUT = ['حوالي', 'تقريبا', 'بحدود', 'حدود', 'نحو', 'قرابه', 'من', 'ب', 'بس'];
+
     /** The coins that people write in front of a price. */
     private const CODES = ['sar', 'aed', 'usd', 'eur', 'gbp', 'pkr', 'qar', 'kwd', 'bhd', 'omr', 'inr', 'rs'];
 
@@ -1079,6 +1082,7 @@ trait OneBreath
     private function isBareNumber(int $n): bool
     {
         $n += $this->word($n) === 'الواحد' ? 1 : 0;
+        for (; $this->joined($n) && in_array($this->word($n), self::ABOUT, true); $n++); // حوالي 80, من 80 إلى 90, بـ 80
         $next = $this->joined($n) ? $this->number($n)['next'] ?? null : null;
 
         return $next !== null && $this->partOfDay($next) === null
@@ -1093,7 +1097,9 @@ trait OneBreath
         if ($from === null || $to === null || ! in_array($day->kind, ['date', 'weekday'], true) || ! in_array($from, [$last + 1, $at], true)) {
             return false;
         }
-        $isOn = $this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'se', 'tak'], true);
+        // Monday to Friday, Monday - Friday, پیر تا جمعہ
+        $isOn = in_array(trim($this->toks[$to + 1]->gap ?? ''), ['-', '–', '—'], true)
+            || ($this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'تا', 'se', 'tak', 'ta'], true));
 
         return array_all(range($last + 1, $at), $this->joined(...)) && ! $isOn;
     }

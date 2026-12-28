@@ -2306,5 +2306,19 @@
 {"w": "a count before the day is no price, and the price behind it is said without a day", "l": "ar", "t": ["them: نوصل 5 في اليوم 50 ريال"], "c": [["L1", "50 ريال", "price"]], "x": "offered amount 50 riyal"},
 {"w": "every Friday or every 25th, and no price a day: it asks", "l": "en", "t": ["them: We pay 5000 dollars every day Friday"], "c": [["L1", "5000 dollars", "price"]], "x": "-"},
 {"w": "every Friday or every 25th, and no price a day: it asks", "l": "en", "t": ["them: We pay 5000 dollars per day the 25th"], "c": [["L1", "5000 dollars", "price"]], "x": "-"},
-{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ur", "t": ["them: ہم 5000 روپے فی دن 15 تاریخ"], "c": [["L1", "5000 روپے", "price"]], "x": "-"}
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ur", "t": ["them: ہم 5000 روپے فی دن 15 تاریخ"], "c": [["L1", "5000 روپے", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال وكل يوم 50 ريال"], "c": [["L1", "500 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال وكل يوم 50 ريال"], "c": [["L1", "50 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال كل يوم 50 ريال"], "c": [["L1", "500 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال كل يوم 50 ريال"], "c": [["L1", "50 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال في اليوم 50 ريال"], "c": [["L1", "500 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال في اليوم 50 ريال"], "c": [["L1", "50 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ar", "t": ["them: المجموع 500 ريال كل يوم 50"], "c": [["L1", "500 ريال", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "en", "t": ["them: The total is 500 dollars every day 50 dollars"], "c": [["L1", "500 dollars", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "en", "t": ["them: The total is 500 dollars and per day 50 dollars"], "c": [["L1", "500 dollars", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ur", "t": ["them: کل 500 روپے فی دن 50 روپے"], "c": [["L1", "500 روپے", "price"]], "x": "-"},
+{"w": "two prices and one a day: nobody can tell whose it is", "l": "ur", "t": ["them: کل 500 روپے اور روزانہ 50 روپے"], "c": [["L1", "500 روپے", "price"]], "x": "-"},
+{"w": "a price a day", "l": "ar", "t": ["them: العمل 500 ريال في اليوم والتوصيل 50 ريال في اليوم"], "c": [["L1", "500 ريال", "price"]], "x": "offered amount 500 riyal per day"},
+{"w": "a price a day", "l": "en", "t": ["them: It is 500 dollars per day. Delivery is 50 dollars"], "c": [["L1", "500 dollars", "price"]], "x": "offered amount 500 dollar per day"},
+{"w": "a price a day", "l": "ar", "t": ["them: ندفع 5000 ريال كل يوم 25 عامل"], "c": [["L1", "5000 ريال", "price"]], "x": "offered amount 5000 riyal per day"}
 ]
