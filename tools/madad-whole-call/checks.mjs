@@ -159,6 +159,9 @@ export function stoodStill(times) {
   return times.length ? `the app stood still ${times.map(([at_ms, ms]) => `for ${seconds(ms)} s at second ${seconds(at_ms)}`).join(', ')}` : 'the app never stood still';
 }
 
+/** The words of a call that may stand in no log. */
+export const wordsIn = (call) => [...call.lines.flatMap((line) => [line.text, line.translated, line.by_first, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule?.text].filter(Boolean);
+
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
 export function everywhere({ call, bytes, report, server, folder, secrets, starts = startsOf(call.duration_ms), asleep, heard = [], own = [] }) {
   const checks = [];
@@ -183,7 +186,7 @@ export function everywhere({ call, bytes, report, server, folder, secrets, start
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
 
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule?.text].filter(Boolean);
+  const words = wordsIn(call);
   const logs = [folder, ...own].flatMap((one) => [...filesIn(join(one, 'logs')), ...filesIn(join(one, 'server/logs'))]).map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
   const found = logs.flatMap(({ path, text }) => [
     ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),

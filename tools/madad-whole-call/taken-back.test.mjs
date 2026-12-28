@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answersOf, EVERY_LINE, readCall } from './call.mjs';
-import { finishedOf, readsOf } from './checks.mjs';
+import { finishedOf, readsOf, wordsIn } from './checks.mjs';
 import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const LATE = 'every-line-two-late';
@@ -93,4 +93,12 @@ test('a text that is sent once more is no new one, and a line has only its own',
   const again = { ...second, at_ms: second.at_ms + 300, type: 'line.settled' };
   assert.deepEqual(finishedOf([live, second, again, first], 'them-1').map(({ text }) => text), [line.by_openai, line.by_first]);
   assert.deepEqual(finishedOf([live, second, first], 'them-3'), [], 'of another line');
+});
+
+test('what the late first model writes is looked for in every log', () => {
+  for (const name of [LATE, WRONG, TOO_LATE]) {
+    const words = wordsIn(readCall(FAULTS[name].of, FAULTS[name]));
+    for (const line of theirsOf(name)) assert.ok([line.text, line.translated, line.by_first].every((text) => words.includes(text)), `${name}, line ${line.n}`);
+  }
+  assert.ok(wordsIn(readCall('ten-lines')).every((text) => typeof text === 'string' && text), 'a call without such a text has no empty word');
 });
