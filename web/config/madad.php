@@ -78,8 +78,6 @@ return [
         'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]])
             + filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
         'look_cents' => filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
-        // The look for problems asks with the lines of the call where the company keeps them (docs/MADAD_API.md).
-        'look_keeps_lines' => filter_var(env('MADAD_LOOK_KEEPS_LINES', false), FILTER_VALIDATE_BOOL),
         // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
         // questions of about 10 cents, and each one leaves only when its highest price is free.
         'after_call_cents' => 85,

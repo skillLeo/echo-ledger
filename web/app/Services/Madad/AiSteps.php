@@ -142,7 +142,7 @@ final class AiSteps
     /**
      * What the relay may ask now, by kind. What is not named is off.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, keeps_cents?: int, keeps_lines?: true, fast?: true}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, keeps_cents?: int, fast?: true}>
      */
     public function give(): array
     {
@@ -159,9 +159,6 @@ final class AiSteps
             // Only on a server for our own trial: the look has money of its own in the ticket, and so much of it is for the rest.
             $kept = $this->isOn('after_call') ? (int) config('madad.MA-04d.after_call_cents') : 0;
             $give[self::LOOK]['keeps_cents'] = max(0, (int) config('madad.MA-04d.ticket_cents') - $own - $kept);
-        }
-        if (isset($give[self::LOOK]) && config('madad.MA-04d.look_keeps_lines')) {
-            $give[self::LOOK]['keeps_lines'] = true;
         }
 
         return [...$give, ...$this->everyLine()];

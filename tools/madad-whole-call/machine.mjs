@@ -183,7 +183,7 @@ const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
 /** A machine that stays: in each call the look for problems has 6 dollars of its own, and everything else has 10 (web/config/madad.php). */
 const STANDS_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '1000', MADAD_LOOK_CENTS: '600' };
 /** What whoever starts such a machine may say otherwise, in the settings of the start. */
-const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', 'MADAD_LOOK_KEEPS_LINES', ...Object.keys(STANDS_MONEY)];
+const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', ...Object.keys(STANDS_MONEY)];
 
 export class Machine {
   #programs = new Map();

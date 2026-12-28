@@ -47,10 +47,6 @@ it('gives the look money of its own on a test server, and changes nothing withou
     'no number' => ['six', null, [110, 150, 0]], 'empty' => ['', null, [110, 150, 0]], 'nothing' => ['0', null, [110, 150, 0]], 'too much' => ['100000', null, [110, 150, 0]],
 ]);
 
-it('keeps the lines at the company only when the setting says yes', function (?string $said, bool $keeps): void {
-    expect(lookMoneyWith($said === null ? [] : ['MADAD_LOOK_KEEPS_LINES' => $said])['MA-04d']['look_keeps_lines'])->toBe($keeps);
-})->with(['no word' => [null, false], 'true' => ['true', true], 'false' => ['false', false], 'a slip' => ['maybe', false]]);
-
 describe('what the relay hears of it', function (): void {
     beforeEach(function (): void {
         assistRelaySetUp();
@@ -65,17 +61,6 @@ describe('what the relay hears of it', function (): void {
 
     it('is a row as before without the setting', function (): void {
         expect(($this->look)())->toBe(['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => 110]);
-    });
-
-    it('asks with the lines where the company keeps them only when the server says so', function (): void {
-        expect(($this->look)())->not->toHaveKey('keeps_lines');
-
-        config(['madad.MA-04d.look_keeps_lines' => true]);
-        expect(($this->look)()['keeps_lines'])->toBeTrue()
-            ->and(collect($this->steps->give())->except('first_look')->contains(fn (array $row): bool => isset($row['keeps_lines'])))->toBeFalse();
-
-        $this->steps->set('first_look', false, 5000, 1000, 110, 1);
-        expect($this->steps->give())->not->toHaveKey('first_look');
     });
 
     it('says how much of the call is for everything else, also when a part is kept for the reading after it', function (): void {

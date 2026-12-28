@@ -67,7 +67,7 @@ else if (process.argv[2] !== '-S') {
   const parts = [];
   process.stdin.on('data', (part) => parts.push(part)).on('end', () => {
     const { ears, password } = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null, money: ['MADAD_LOOK_CENTS', 'MADAD_CALL_CENTS', 'MADAD_TRANSLATES_CENTS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_LOOK_KEEPS_LINES'].map((name) => process.env[name] ?? null) }));
+    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null, money: ['MADAD_LOOK_CENTS', 'MADAD_CALL_CENTS', 'MADAD_TRANSLATES_CENTS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS'].map((name) => process.env[name] ?? null) }));
     console.log(${JSON.stringify(paired)});
   });
 }
@@ -136,8 +136,8 @@ test('the server of a machine that stays knows what a call may cost there, and w
     return money;
   };
   // The look for problems has 6 dollars of its own in each call, and nobody has to say so.
-  assert.deepEqual(await got({}), ['600', '1000', '400', null, null, null]);
-  const said = { MADAD_LOOK_CENTS: '100', MADAD_CALL_CENTS: '300', MADAD_TRANSLATES_CENTS: '150', MADAD_TRANSLATES: 'claude-sonnet-5-6,gpt-6-luna', MADAD_TRANSLATES_MS: '2500', MADAD_LOOK_KEEPS_LINES: 'true' };
+  assert.deepEqual(await got({}), ['600', '1000', '400', null, null]);
+  const said = { MADAD_LOOK_CENTS: '100', MADAD_CALL_CENTS: '300', MADAD_TRANSLATES_CENTS: '150', MADAD_TRANSLATES: 'claude-sonnet-5-6,gpt-6-luna', MADAD_TRANSLATES_MS: '2500' };
   assert.deepEqual(await got(said), Object.values(said));
 });
 

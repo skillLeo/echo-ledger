@@ -175,31 +175,17 @@ fn most_of(body: &Bytes, most_tokens: u32) -> Usage {
 }
 
 /// The whole request. Nothing that changes from line to line stands before the cache mark.
-///
-/// `call`: one JSON text, whole or in pieces ([`LookQuestion::call_in_pieces`]). With `keeps_lines` there are two marks more: behind
-/// the instruction, which is the same for all customers, and behind the last line before the new one.
-fn body(file: &str, call: &[String], keeps_lines: bool, most_tokens: u32) -> Bytes {
+fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
     // Inside JSON a "<" stands only in a text, so no word of a stranger can end its block.
-    let safe = |json: &str| json.replace('<', "\\u003c");
-    let block = |text: String, is_kept: bool| {
-        let mut block = json!({"type": "text", "text": text});
-        if is_kept {
-            block["cache_control"] = json!({"type": "ephemeral"});
-        }
-        block
-    };
-    let new = call.len().saturating_sub(1);
-    let pieces = call.iter().enumerate().map(|(at, piece)| {
-        let (begin, end) = (if at == 0 { "<call>\n" } else { "" }, if at == new { format!("\n</call>\n\n{TASK}") } else { String::new() });
-        // The first piece has no line in it, and the last one is what is new.
-        block(format!("{begin}{}{end}", safe(piece)), keeps_lines && at > 0 && at + 1 == new)
-    });
-    let content: Vec<Value> = std::iter::once(block(format!("<file>\n{}\n</file>", safe(file)), true)).chain(pieces).collect();
+    let block = |name: &str, json: &str| format!("<{name}>\n{}\n</{name}>", json.replace('<', "\\u003c"));
     json!({
         "model": MODEL,
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": form()}},
-        "system": [block(INSTRUCTION.to_owned(), keeps_lines)],
-        "messages": [{"role": "user", "content": content}],
+        "system": [{"type": "text", "text": INSTRUCTION}],
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": block("file", file), "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": format!("{}\n\n{TASK}", block("call", call))},
+        ]}],
         "max_tokens": most_tokens,
         // Its first words say what was read. So a question that is stopped has its price too.
         "stream": true,
@@ -777,18 +763,17 @@ impl Looks {
     fn send(&mut self, at: usize) -> Result<(), WhyNot> {
         let Waiting { over, state, .. } = &self.questions[at];
         let State::Waits(question) = state else { return Ok(()) };
-        let file = Arc::from(question.file());
-        let call = if self.asker.door().keeps_lines(Kind::FirstLook) { question.call_in_pieces() } else { vec![question.call()] };
-        let language = serde_json::from_str::<Asked>(&call.concat()).map_or_else(|_| row_of("", false), |asked| row_of(&asked.line.lang, false));
+        let (file, call) = (Arc::from(question.file()), question.call());
+        let language = serde_json::from_str::<Asked>(&call).map_or_else(|_| row_of("", false), |asked| row_of(&asked.line.lang, false));
         let asking = self.request(Kind::FirstLook, language, &file, &call, MOST_TOKENS, over.deadline())?;
         self.counts.sent += 1;
         self.questions[at].state = State::Sent { file, language, at: Instant::now(), asking };
         Ok(())
     }
 
-    fn request(&self, kind: Kind, language: &'static str, file: &Arc<str>, call: &[String], most_tokens: u32, until: Instant) -> Result<Asking, WhyNot> {
+    fn request(&self, kind: Kind, language: &'static str, file: &Arc<str>, call: &str, most_tokens: u32, until: Instant) -> Result<Asking, WhyNot> {
         let key = self.look.key().ok_or(WhyNot::NoKey)?;
-        let body = body(file, call, self.asker.door().keeps_lines(Kind::FirstLook), most_tokens);
+        let body = body(file, call, most_tokens);
         let most = most_of(&body, most_tokens);
         let leave = self.asker.open(Question { kind, model: MODEL, language, most, until })?;
         let priced = Priced::default();
@@ -838,11 +823,10 @@ impl Looks {
             } else {
                 let (file, language) = (kept.file.clone(), kept.language);
                 let wait = self.asker.door().time(Kind::KeepWarm, MODEL).unwrap_or(KEEP_WAITS).min(KEEP_WAITS);
-                let nothing_new = [NOTHING_NEW.to_owned()];
-                let first_look = most_of(&body(&file, &nothing_new, false, MOST_TOKENS), MOST_TOKENS);
+                let first_look = most_of(&body(&file, NOTHING_NEW, MOST_TOKENS), MOST_TOKENS);
                 // It is kept for the next line. When no line may be asked about any more, the file does not leave for nothing.
                 let is_needed = self.asker.could_ask(Kind::FirstLook, MODEL, &first_look);
-                let asking = is_needed.then(|| self.request(Kind::KeepWarm, language, &file, &nothing_new, 1, Instant::now() + wait));
+                let asking = is_needed.then(|| self.request(Kind::KeepWarm, language, &file, NOTHING_NEW, 1, Instant::now() + wait));
                 // Without leave for it the file goes out of the cache. The next question writes it anew.
                 let Some(Ok(asking)) = asking else {
                     self.kept = None;
