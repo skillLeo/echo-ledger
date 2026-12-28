@@ -281,7 +281,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "assistant", title: "Call Assistant", page: null, root: "App", kind: "page",
     keywords: ["live assist", "assistant", "screen help", "look at screen", "show on my phone"], ru: ["assistant", "screen help", "phone"], ur: ["اسسٹنٹ", "اسکرین مدد", "فون"] },
   { id: "assistant.screen_help", title: "Screen help", page: "assistant", kind: "switch", requires: { screenHelp: true },
-    description: "Call Assistant sends a picture of a window only when you press Look at screen, Look closer or Help me now. It is saved only if you press Keep.",
+    description: "Call Assistant sends a picture of a window only when you press Look at screen, Look closer, Help me now or a button under its answer. It is saved only if you press Keep.",
     keywords: ["look at screen", "explain code", "screen help"], ru: ["screen dekho"], ur: ["اسکرین دیکھیں"] },
   { id: "assistant.screen_target", title: "Looks at", page: "assistant", kind: "choice", requires: { screenHelp: true },
     options: opts(["auto", "Automatic", true], ["meeting", "The meeting window"], ["mine", "My screen"], ["ask", "Ask me each call"]),

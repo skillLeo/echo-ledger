@@ -112,7 +112,7 @@ export const HELP_KEYS_TAKEN = "Help me now keys are taken. Pick others in Setti
 export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. The picture is saved only if you press Keep.";
 
 /** The one line wherever screen help appears (V23-18). */
-export const ONE_LINE = ":name sends a picture of the window only when you press Look at screen, Look closer or Help me now. It is saved only if you press Keep.";
+export const ONE_LINE = ":name sends a picture of the window only when you press Look at screen, Look closer, Help me now or a button under its answer. It is saved only if you press Keep.";
 /** The first-time sheet's three lines (the owner's plan D9: no warning line, in interviews too). */
 export const SHEET_LINES = [
   "Press Look at screen and EchoLedger takes one picture of the window you choose, then helps you explain it.",

@@ -21,15 +21,28 @@ final class CallSoundOnSite
     /** The switches of the rights with which a call's sound leaves the app for our server: ear2, ear2_me and again. */
     public const SWITCHES = [InterfaceFlags::MD_EAR2, InterfaceFlags::MD_EAR2_ME, InterfaceFlags::GT_DOUBT];
 
+    /** The setting that holds the day of changedOn(). */
+    private const CHANGED_ON = 'privacy.call_sound_changed_on';
+
     public static function shown(): bool
     {
         return self::given() !== [];
     }
 
-    /** The day the page began to say it (the switch that was given first), for the day of the page's last change. */
-    public static function since(): ?Carbon
+    /** The last day on which the page began or stopped to say it, for the day of the page's last change; null: never. */
+    public static function changedOn(): ?Carbon
     {
-        return collect(self::given())->map(fn (InterfaceFlag $rule): ?Carbon => $rule->updated_at)->filter()->min();
+        $day = app(SettingsRepository::class)->get(self::CHANGED_ON);
+
+        return is_string($day) ? Carbon::parse($day) : null;
+    }
+
+    /** Keeps today as that day when a change of the switches (InterfaceFlags::set()) made the page say more or less than [$before]. */
+    public static function remember(bool $before): void
+    {
+        if (self::shown() !== $before) {
+            app(SettingsRepository::class)->set(self::CHANGED_ON, today()->toDateString());
+        }
     }
 
     /** Whether the sound goes to AssemblyAI's servers in Europe: the one setting that says it for all our sound there. */

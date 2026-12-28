@@ -12,7 +12,7 @@
     // The sound of a checked call: said from the moment a call can send it (CallSoundOnSite), and the date with it.
     $callSound = \App\Support\CallSoundOnSite::shown();
     $text = \Illuminate\Support\Carbon::parse('2026-12-28');
-    $changed = \App\Support\CallSoundOnSite::since()?->max($text) ?? $text;
+    $changed = \App\Support\CallSoundOnSite::changedOn()?->max($text) ?? $text;
 @endphp
 
 @section('content')
@@ -115,7 +115,7 @@
         <p>{{ $assist }} can look at your screen during a call when you ask it to. This is what happens:</p>
         <ul>
             <li><strong>What is sent:</strong> one picture: on a computer, of one window, the one named on the card (never an app you keep out of screen shares); on Android, of your whole screen. Your question, the last 30 seconds of the call's text and your preparation notes go with it. If you connect a project folder, the text of the files it needs to answer goes too.</li>
-            <li><strong>When:</strong> only when you press Look at screen (or its shortcut), Look closer or Help me now. While screen help is on, the desktop app looks at the window once a second, in memory on your computer, only to notice when it changes; none of that leaves your computer. On Android, the phone asks for your permission each time.</li>
+            <li><strong>When:</strong> only when you press Look at screen (or its shortcut), Look closer or Help me now. The buttons that change an answer, such as Go deeper, send the same picture once more. While screen help is on, the desktop app looks at the window once a second, in memory on your computer, only to notice when it changes; none of that leaves your computer. On Android, the phone asks for your permission each time.</li>
             <li><strong>Where it goes:</strong> through our {{ $assist }} server to Anthropic, which writes the answer. Anthropic does not use it to train its models.</li>
             <li><strong>What is kept:</strong> The picture is saved only if you press Keep: on a computer with your recording, on Android in the phone's Screenshots folder. Our server has it in memory only while the answer is written, and the app for 5 minutes after you send it. Anthropic deletes it within 30 days, or keeps it for up to 2 years if its safety system finds a break of its rules. On a computer, the app never sends a test or exam page that it recognises, and it asks you first if the picture, your question or the folder's files look like they hold a password or a secret key. On Android the app cannot check the picture, so it asks you before it sends the first one of each call, and again when your OK is more than 10 minutes old.</li>
         </ul>

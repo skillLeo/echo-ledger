@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\InterfaceFlag;
 use App\Models\User;
+use App\Support\CallSoundOnSite;
 use App\Support\FlagScope;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Pennant\Feature;
@@ -419,6 +420,7 @@ final class InterfaceFlags
         if ($availability === 'opt_in' && ! self::hasOptIn($flag)) {
             $availability = 'off';
         }
+        $said = CallSoundOnSite::shown();
         InterfaceFlag::query()->updateOrCreate(['flag' => $flag], [
             'everyone' => $availability === 'everyone',
             'availability' => $availability,
@@ -427,6 +429,8 @@ final class InterfaceFlags
             'user_ids' => array_values(array_unique(array_map('intval', $userIds))),
         ]);
         $this->forget();
+        // The privacy page follows three of these switches: the day it changed is kept with the change.
+        CallSoundOnSite::remember($said);
     }
 
     /** Sets [$user]'s "Switch back to classic" (2.0.0-a): true is the design "classic", false no choice. */

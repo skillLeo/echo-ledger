@@ -65,7 +65,7 @@ it('says what screen help sends from a computer and from Android, what is kept o
 
     expect($help[1] ?? '')
         ->toContain('one picture: on a computer, of one window, the one named on the card (never an app you keep out of screen shares); on Android, of your whole screen.')
-        ->toContain('only when you press Look at screen (or its shortcut), Look closer or Help me now.')
+        ->toContain('only when you press Look at screen (or its shortcut), Look closer or Help me now. The buttons that change an answer, such as Go deeper, send the same picture once more.')
         ->toContain('The picture is saved only if you press Keep: on a computer with your recording, on Android in the phone\'s Screenshots folder.')
         ->toContain('Our server has it in memory only while the answer is written, and the app for 5 minutes after you send it.')
         ->toContain('Anthropic deletes it within 30 days, or keeps it for up to 2 years if its safety system finds a break of its rules.')
@@ -125,13 +125,20 @@ it('knows every switch with which a call sends its sound', function () {
     expect(array_values(array_diff(array_column($hears, 'flag'), CallSoundOnSite::SWITCHES)))->toBe([]);
 });
 
-it('keeps the day on which it began to say it, when a second switch follows', function () {
-    $this->travelTo('2027-01-15 09:00:00');
-    app(InterfaceFlags::class)->set('md_ear2', false, 0, [], [7], 'off');
-    $this->travelTo('2027-02-20 09:00:00');
-    app(InterfaceFlags::class)->set('md_ear2_me', false, 0, [], [7], 'off');
-
-    expect(privacyWords())->toContain('Last changed January 15, 2027');
+it('shows the day on which its words really changed: the first person, never the second one, and the day it was off again', function () {
+    foreach ([
+        ['2027-01-15', 'md_ear2', [7], 'January 15, 2027'],
+        ['2027-02-20', 'md_ear2', [7, 8], 'January 15, 2027'],
+        ['2027-02-21', 'md_ear2_me', [7], 'January 15, 2027'],
+        ['2027-03-01', 'md_ear2', [], 'January 15, 2027'],
+        ['2027-03-10', 'md_ear2_me', [], 'March 10, 2027'],
+        ['2027-03-11', 'md_check', [7], 'March 10, 2027'],
+    ] as [$day, $flag, $people, $shown]) {
+        $this->travelTo("{$day} 09:00:00");
+        app(InterfaceFlags::class)->set($flag, false, 0, [], $people, 'off');
+        $this->travelTo('2027-05-01 09:00:00');
+        expect(privacyWords())->toContain("Last changed {$shown}");
+    }
 });
 
 it('says Europe only while all sound goes there', function () {
