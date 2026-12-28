@@ -311,9 +311,9 @@ final class TwoLanguages
         $words = Text::tokens($text, $lang);
         if ($lang === 'ur') {
             $next = array_find($words, static fn (Token $word): bool => $word->start >= $fact->end);
-            $sums = array_merge(...array_values(array_filter(Book::data()['when']['kal_total'], is_array(...))));
+            $isSum = static fn (string $word): bool => Book::for('ur')->has('total_always', $word) || Book::for('ur')->has('total_before_number', $word);
 
-            return $next !== null && trim($next->text) !== '' && preg_match('/^کل$/u', $fact->text) === 1 && in_array($next->word, array_map(static fn (string $sum): string => Text::fold($sum, 'ur'), $sums), true);
+            return $next !== null && trim($next->text) !== '' && preg_match('/^کل$/u', $fact->text) === 1 && $isSum($next->word);
         }
 
         return $lang === 'ar' && preg_match('/^[وبل]?اليوم$/u', $fact->text) === 1 && array_any(Text::tokens($other, $otherLang), static fn (Token $word): bool => in_array($word->text, ['day', 'Day', 'دن'], true));
