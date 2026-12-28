@@ -84,6 +84,12 @@ describe('the paid measurement of a page', { skip: canRun ? false : 'the package
     assert.match(text, /^Sealed: [0-9a-f]{64}$/m);
     assert.match(text, /calls +1\n/);
     assert.match(text, /one tap +\d+\n/);
+    // What its owner has to do: every tap, how much that is in one call, and what went to the list because nobody said yes.
+    const [taps, middle, most, talk] = [/^taps +(\d+)$/m, /^taps, a call +middle (\d+\.\d), most \d+$/m, /^taps, a call +middle \d+\.\d, most (\d+)$/m, /^nobody said yes +(\d+)$/m].map((one) => Number(text.match(one)?.[1]));
+    assert.deepEqual([middle, most], [taps, taps], text);
+    assert.ok(taps >= Number(text.match(/^questions +(\d+)$/m)[1]) && talk === 0, text);
+    assert.match(text, /^lines with a question, a call +middle \d+\.\d, most \d+$/m);
+    assert.match(text, /^agreed, only there +0$/m);
     assert.doesNotMatch(text, /short-en|left out:|LOOK|\.json/);
   });
   test('counts which lines in two languages the second reader holds back, and that a yes of it is no cover', async () => {

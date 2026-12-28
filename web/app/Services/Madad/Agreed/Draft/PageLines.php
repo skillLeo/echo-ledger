@@ -50,9 +50,6 @@ final class PageLines
     /** A weekday in the words of these is a day to tap, or stands for one: only a rule holds longer. */
     private const NO_RULES = ['price', 'payment', 'date', 'promise', 'place'];
 
-    /** Nobody pays in so many parts: such a number without its money is an amount. */
-    private const NO_PARTS = 20;
-
     /** The owner looks through no longer list. A call of an hour has about fifteen things that only one side said. */
     private const LEFT_OUT = 60;
 
@@ -194,6 +191,7 @@ final class PageLines
             $asked = array_map(static fn (array $line): array => ! isset($line['value']['of']) ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::OfWhat->value])),
                 'options' => array_map(static fn (Point $price): array => [...$line['value'], 'of' => $price->id], $prices)], $asked);
         }
+        $asked = array_map(static fn (array $line): array => self::leavesOut($line, $call) ? [...$line, 'asks' => [...$line['asks'], Problem::Fits->value]] : $line, $asked);
         usort($asked, static fn (array $one, array $other): int => $one['start_ms'] <=> $other['start_ms']);
         $asked = array_map(static fn (array $line): array => [...$line, ...array_filter(['suggests' => Suggested::to($line, $verdict['who'][$line['id']] ?? null, $byRef[$line['proof'][0][0]] ?? null, $call)])], $asked);
 
@@ -213,6 +211,27 @@ final class PageLines
     {
         return in_array($line['id'], $nobody, true) && count($line['proof']) === 1 && in_array(Problem::OneSide->value, $line['asks'], true) && ! in_array(Problem::TwoAnswers->value, $line['asks'], true)
             && ! array_any($lines, static fn (array $other): bool => in_array($line['id'], array_column([$other['value'], ...$other['options']], 'of'), true));
+    }
+
+    /**
+     * Whether an amount of the quote stands neither in the value nor in the words of its line. "The deposit is kept" is right, and nobody
+     * reads in it how much is kept. A question about the whole line shows the quote already, so there it needs no second one.
+     *
+     * @param  Draft  $line
+     * @param  Call  $call
+     */
+    private static function leavesOut(array $line, array $call): bool
+    {
+        if (array_intersect([Problem::MoreSaid->value, ...array_column(self::ASKS_THE_SAME, 'value')], $line['asks']) !== []) {
+            return false;
+        }
+        [$ref, $quote] = $line['proof'][0];
+        // A bare number is an amount only when it is a big one: "in one folder", "at 5".
+        $said = array_filter(KeyFacts::read($quote, $call['lines'][$ref]['lang']), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'percent'], true) || ($fact->kind === 'number' && $fact->value >= 100));
+        $isValue = static fn (Fact $fact): bool => array_any([$line['value'], ...$line['options']], static fn (array $value): bool => (isset($value['money'], $value['unit']) && PointGate::isMoney($fact, $value['money'], $value['unit'])) || (isset($value['percent']) && $fact->value == $value['percent']));
+        $reads = array_map(static fn (string $language): array => KeyFacts::read($line['label'][$language].'. '.($line['text'][$language] ?? ''), $language), array_keys($line['label']));
+
+        return array_any($said, static fn (Fact $fact): bool => ! $isValue($fact) && array_any($reads, static fn (array $words): bool => ! array_any($words, static fn (Fact $one): bool => $one->value == $fact->value)));
     }
 
     /**
@@ -314,28 +333,12 @@ final class PageLines
                 $id = 'l'.substr(hash('sha256', $seen), 0, 16);
                 $same = count(array_filter($ids, static fn (string $other): bool => str_starts_with($other, $id))); // the very same line twice
                 $ids[$line['id']] = $id.($same === 0 ? '' : "-{$same}");
-                $lines[$n] = [...$line, 'id' => $ids[$line['id']], 'text' => array_filter($line['text']) === [] && self::isOnlyAnAmount($line) ? [] : $line['text']];
+                // The name and its value say all of such a line. Without a value it keeps the place for words: "half now" is answered there.
+                $lines[$n] = [...$line, 'id' => $ids[$line['id']], 'text' => array_filter($line['text']) === [] && $line['value'] !== [] ? [] : $line['text']];
             }
         }
 
         return [...$draft, 'lines' => $lines];
-    }
-
-    /**
-     * Whether the name and an amount say all of this line. Then it has no text, and nobody has to write one before they may change or
-     * write the amount. "Half now" and "in 3 parts" are answered in words, so they keep the place for them. "The logo is 700" is an amount
-     * that was said without its money: nobody pays in so many parts, and behind a small one no word stands that it could count.
-     *
-     * @param  Draft  $line
-     */
-    private static function isOnlyAnAmount(array $line): bool
-    {
-        $quote = $line['proof'][0][1];
-        $said = KeyFacts::read($quote, Said::language($quote, 'en'));
-        $isAmount = static fn (Fact $fact): bool => $fact->kind === 'amount'
-            || ($fact->kind === 'number' && ($fact->value >= self::NO_PARTS || preg_match('/\p{L}/u', mb_substr($quote, $fact->end)) !== 1));
-
-        return $line['value'] !== [] || (array_any($said, $isAmount) && ! in_array('percent', array_column($said, 'kind'), true));
     }
 
     /**

@@ -216,8 +216,8 @@ if ($options['both'] !== '') {
     $line->stopped === null || printf("STOPPED: %s\n", $line->stopped);
     exit;
 }
-$sum = array_fill_keys(['calls', 'not asked', 'agreed', 'on the page', 'one tap', 'other value', 'left out', 'old way: there', 'lines', 'without a question', 'questions', 'both languages asked', 'brought back', 'wrong values', 'traps', 'only one side', 'out by the gates', 'out by the second reader', 'found missing'], 0);
-$all = [];
+$sum = array_fill_keys(['calls', 'not asked', 'agreed', 'on the page', 'one tap', 'other value', 'left out', 'old way: there', 'lines', 'without a question', 'questions', 'both languages asked', 'taps', 'nobody said yes', 'agreed, only there', 'brought back', 'wrong values', 'traps', 'only one side', 'out by the gates', 'out by the second reader', 'found missing'], 0);
+$all = $perCall = [];
 foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
     $sheet = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
     if ($sheet['source'] === 'document' || ($only !== [] && ! in_array($sheet['id'], $only, true))) {
@@ -250,6 +250,9 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
         continue;
     }
     $sum['calls']++;
+    $perCall[$sheet['id']] = ['lines with a question' => 0, 'taps' => 0];
+    $talk = array_filter($made['left_out'], static fn (array $row): bool => $row['why'] === Problem::NotAgreed->value);
+    $sum['nobody said yes'] += count($talk);
     $isNear = static fn (int $n, string $quote, array $proof): bool => "L{$n}" === $proof[0] && (str_contains($proof[1], $quote) || str_contains($quote, $proof[1]));
     $coins = static fn (array $one): array => [(int) round((float) ($one['value']['value'] ?? 0) * 100), (int) round((float) ($one['value']['value'] ?? 0) * 1000)];
     $isValue = static fn (array $value, array $one): bool => match (true) {
@@ -284,6 +287,7 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
             default => 'left out',
         };
         $sum[$is]++;
+        $sum['agreed, only there'] += $is === 'left out' && array_any($talk, static fn (array $row): bool => $isNear($one['n'], $one['quote'], [$row['ref'], $row['words']]) || $isNear($one['yes']['n'], $one['yes']['quote'], [$row['ref'], $row['words']])) ? 1 : 0;
         $sum['old way: there'] += array_any($made['lines'], static fn (array $row): bool => $row['topic'] === $one['topic'] && ($isNear($one['n'], $one['quote'], $row['proof'][0]) || ($row['value'] !== [] && $isValue($row['value'], $one)) || array_any($row['options'], static fn (array $value): bool => $isValue($value, $one)))) ? 1 : 0;
         $options['numbers'] === '' && in_array($is, ['other value', 'left out'], true) ? print "  {$is}: {$sheet['id']} {$one['id']}\n" : null;
     }
@@ -291,6 +295,11 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $file) {
         $isSure = $row['asks'] === [];
         $sum['lines']++;
         $sum[$isSure ? 'without a question' : 'questions']++;
+        // One tap answers all questions of a line that bring their only answer along, and every other question is a tap of its own.
+        $brought = count(array_intersect($row['asks'], array_keys($row['suggests'] ?? [])));
+        $sum['taps'] += $taps = count($row['asks']) - $brought + min(1, $brought);
+        $perCall[$sheet['id']]['taps'] += $taps;
+        $perCall[$sheet['id']]['lines with a question'] += $isSure ? 0 : 1;
         $sum['both languages asked'] += in_array(Problem::BothLanguages->value, $row['asks'], true) ? 1 : 0;
         $isIts = static fn (array $one): bool => $isNear($one['n'], $one['quote'], $row['proof'][0]);
         $facts = array_filter($sheet['facts'], $isIts);
@@ -308,6 +317,12 @@ $commit = trim((string) shell_exec('git -C '.escapeshellarg($root).' rev-parse -
 file_put_contents($name = "{$runs}/lines-{$commit}".($isHonest ? '-honest' : '').'.json', json_encode($all, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 foreach ($sum as $what => $number) {
     printf("%-26s %d\n", $what, $number);
+}
+foreach ($perCall === [] ? [] : ['lines with a question', 'taps'] as $what) {
+    $numbers = array_column($perCall, $what);
+    sort($numbers);
+    $half = intdiv(count($numbers), 2);
+    printf("%-26s middle %.1f, most %d\n", "{$what}, a call", count($numbers) % 2 === 1 ? $numbers[$half] : ($numbers[$half - 1] + $numbers[$half]) / 2, array_last($numbers));
 }
 $sum['agreed'] === 0 || printf("%-26s %.1f of 100\n", 'page and one tap together', 100 * ($sum['on the page'] + $sum['one tap']) / $sum['agreed']);
 foreach ($line->seconds as $model => $seconds) {

@@ -658,3 +658,17 @@ it('asks nobody about words in a language that only the other person reads', fun
 it('names every doubt in three languages, and no doubt stops a line', function (Problem $problem) {
     expect($problem->stops())->toBeFalse()->and(array_filter($problem->words()))->toHaveKeys(['en', 'ar', 'ur']);
 })->with([[Problem::Agreed], [Problem::Fits], [Problem::Differs]]);
+
+it('asks about a line that leaves out an amount of its own quote', function (string $quote, string $kind, array $written, array $asks) {
+    // "That is kept" is a right sentence, and whoever reads it does not know how much is kept.
+    $draft = doubtDraft([['me', "{$quote}."], ['them', 'Yes, agreed.']], [[1, $quote, $kind, 2, 'agreed']], [mb_substr($quote, 0, 12) => $written]);
+
+    expect($draft['lines'])->toHaveCount(1)->and($draft['lines'][0]['asks'])->toBe(array_column($asks, 'value'))->and(goesOut($draft) === [])->toBe($asks !== []);
+})->with([
+    'its money is named' => ['If you cancel late, the 4,000 riyals stay with me', 'condition', ['label' => 'Cancelling late', 'text' => 'The deposit is kept if you cancel late'], [Problem::MoreSaid]],
+    'nobody names its money' => ['If you cancel late, the four thousand stays with me', 'condition', ['label' => 'Cancelling late', 'text' => 'The deposit is kept if you cancel late'], [Problem::Fits]],
+    'a part' => ['If you cancel late, 30 percent stays with me', 'condition', ['label' => 'Cancelling late', 'text' => 'A part is kept if you cancel late'], [Problem::Fits]],
+    'it stands in the words' => ['If you cancel late, the four thousand stays with me', 'condition', ['label' => 'Cancelling late', 'text' => '4,000 is kept if you cancel late'], []],
+    'it is the value' => ['The website is 5,000 riyals', 'price', ['label' => 'Website', 'text' => ''], []],
+    'a small number is no amount' => ['I will send the photos in one folder', 'promise', ['label' => 'Photos', 'text' => 'Send the photos in a folder'], []],
+]);

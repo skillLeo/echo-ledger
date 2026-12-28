@@ -93,7 +93,43 @@ it('lets the owner write nothing but the amount when the price was said without 
     checkPress($w, 'edit', $line['id'], ['why' => 'said', 'label' => ['en' => 'Logo'], 'money' => '700', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
 
     expect(checkDid($w)['lines'][$line['id']]['value'])->toBe(['money' => 70000, 'unit' => 'SAR']);
-})->with(['a number' => 'The logo is 700', 'in words' => 'The logo is seven hundred', 'to pay now' => 'You pay 700 now', 'a small one' => 'The logo is 15', 'for several' => 'The logo is 700 for 3 sizes']);
+})->with(['a number' => 'The logo is 700', 'in words' => 'The logo is seven hundred', 'to pay now' => 'You pay 700 now', 'a small one' => 'The logo is 15', 'for several' => 'The logo is 700 for 3 sizes',
+    'a small one to pay now' => 'You pay 15 now', 'a small one, and more words' => 'The logo is 15 with the colours']);
+
+it('keeps the place for words on every price without an amount, whatever was said', function (string $said, string $text) {
+    $this->second->missing = [['line' => 'L5', 'quote' => $said, 'kind' => 'payment', 'agreed' => true, 'words' => ['label' => 'Payment', 'text' => '']]];
+    $w = doubtWorld([...DRAFT_CALL, ['Me', "{$said}."], ['Client', 'Yes, agreed.']]);
+    $line = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['label'] === ['en' => 'Payment']);
+    checkOpen($w, '?edit='.$line['id'])->assertOk()->assertSee('name="text[en]"', false)->assertSee('name="money"', false);
+    // Neither words nor an amount: the line would say nothing.
+    checkPress($w, 'edit', $line['id'], ['why' => 'said', 'label' => ['en' => 'Payment'], 'text' => ['en' => ' '], 'money' => '', 'unit' => 'SAR'])->assertStatus(422);
+    checkPress($w, 'edit', $line['id'], ['why' => 'said', 'label' => ['en' => 'Payment'], 'text' => ['en' => $text], 'money' => '', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'][$line['id']]['text'])->toBe(['en' => $text]);
+})->with(['many parts' => ['You pay it in 24 parts', 'In 24 parts'], 'only an amount' => ['You pay 700 now', 'Now, all of it'], 'a small amount' => ['You pay 15 now', 'Now, all of it']]);
+
+it('sends the amount alone when the words stayed empty, in both languages and without a question to anybody', function () {
+    $this->second->missing = [['line' => 'L5', 'quote' => 'The logo is 700', 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']]];
+    $w = doubtWorld([...DRAFT_CALL, ['Me', 'The logo is 700.'], ['Client', 'Yes, agreed.']], ['en', 'ar']);
+    $logo = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['label'] === ['en' => 'Logo']);
+    checkPress($w, 'edit', $logo['id'], ['why' => 'said', 'label' => ['en' => 'Logo', 'ar' => 'الشعار'], 'text' => ['en' => '', 'ar' => ''], 'money' => '700', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+    foreach ($logo['asks'] as $ask) {
+        in_array($ask, checkDid($w)['lines'][$logo['id']]['done'] ?? [], true) ? null : checkPress($w, 'yes', $logo['id'], ['ask' => $ask])->assertStatus(303);
+    }
+    checkNext($w)->assertStatus(303);
+    $made = array_find(checkMade($w)['points'], static fn (array $one): bool => $one['id'] === $logo['id']);
+
+    expect($made['value'])->toBe(['money' => 70000, 'unit' => 'SAR'])->and($made['text'] ?? [])->toBe([])->and(checkDid($w)['lines'][$logo['id']]['written'] ?? [])->toBe([]);
+});
+
+it('takes a price out that keeps neither a day nor words', function () {
+    $this->second->missing = [['line' => 'L5', 'quote' => 'The visit is on Friday', 'kind' => 'date', 'agreed' => true, 'words' => ['label' => 'Visit', 'text' => '']]];
+    $w = doubtWorld([...DRAFT_CALL, ['Me', 'The visit is on Friday.'], ['Client', 'Yes, agreed.']]);
+    $line = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['label'] === ['en' => 'Visit']);
+    checkPress($w, 'no_day', $line['id'], ['ask' => Problem::TwoDays->value])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'][$line['id']]['out'] ?? false)->toBeTrue();
+});
 
 it('lets the owner write another amount on a price that has only its name', function () {
     $w = doubtWorld(DRAFT_CALL);

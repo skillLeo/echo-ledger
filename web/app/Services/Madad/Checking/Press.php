@@ -96,7 +96,7 @@ final class Press
             }
             $value = [...array_diff_key($line['value'], ['date' => 0, 'time' => 0]), ...($day === null ? [] : ['date' => $day, ...self::ownTime($check, $line)])];
             // "Go live" without a day says nothing. It is taken out, where its owner sees it, and never left as half a line.
-            $isEmpty = $value === [] && $line['group'] === 'price_dates' && $line['text'] === [];
+            $isEmpty = $value === [] && $line['group'] === 'price_dates' && array_filter($line['text']) === [];
             $change = ['value' => $value, ...($isEmpty ? ['out' => true] : [])];
         } elseif ($do === 'who') {
             $who = $typed['who'] ?? null;
@@ -239,8 +239,10 @@ final class Press
     private static function edited(CheckPage $check, array $work, array $line, array $typed, array $both): array
     {
         $label = $line['label'] === [] ? [] : self::words($check, $typed['label'] ?? $line['label'], $line['label'], 'label', $both);
-        $text = $line['text'] === [] ? [] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $value = self::value($line['value'], $typed, $line['group'] === 'price_dates' && $line['text'] === []);
+        // Its name and an amount or a day say a price. Its place for words was empty, and it may stay so when one of them is typed.
+        $isEnough = $line['group'] === 'price_dates' && $value !== [] && ! self::hasWords($line['text']) && ! self::hasWords($typed['text'] ?? []);
+        $text = $line['text'] === [] || $isEnough ? [] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $who = $line['who'] !== null || $line['group'] === 'tasks' ? self::who($typed['who'] ?? $line['who'], $line['group'] === 'tasks' && $line['who'] !== null) : null;
         // Which words are not the owner's own: how those speak to the person is still asked about.
         $written = array_filter([...$line['written'], ...($label === $line['label'] ? [] : ['label' => $both['label'] ?? '']), ...($text === $line['text'] ? [] : ['text' => $both['text'] ?? ''])]);
@@ -322,6 +324,12 @@ final class Press
     }
 
     // ---- What somebody typed ------------------------------------------------------------------------------------------
+
+    private static function hasWords(mixed $by): bool
+    {
+        // An empty field of a form comes as null.
+        return $by !== null && (! is_array($by) || array_any($by, static fn (mixed $text): bool => $text !== null && (! is_string($text) || trim(mb_scrub($text)) !== '')));
+    }
 
     /**
      * Words by language. When only one language was written anew and nobody wrote the other one to go with it, that one would still
