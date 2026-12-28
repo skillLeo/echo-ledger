@@ -437,8 +437,10 @@ fn ones_in_front_of_the_thousands_are_never_added() {
                 call.until(30_000);
                 let line = call.now();
                 let clear: Vec<u64> = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["state"] == "clear" && fact["kind"] == "amount").filter_map(|fact| fact["value"].as_u64()).collect();
-                let wanted: &[u64] = if one == two { &[tens * 1_000] } else { &[] };
-                assert_eq!(clear, wanted, "{one} / {two}, at {heard_at}: {line}");
+                // behind every one of them it may be one number, so no price is clear, also when both ears wrote the same; both numbers stay as they stand
+                assert!(clear.is_empty(), "{one} / {two}, at {heard_at}: {line}");
+                let said: Vec<u64> = line["facts"].as_array().expect("facts").iter().filter_map(|fact| fact["value"].as_u64()).collect();
+                assert!(one != two || said.contains(&ones) && said.contains(&(tens * 1_000)) && !said.contains(&(sum * 1_000)), "{one} / {two}, at {heard_at}: {line}");
             }
         }
     }

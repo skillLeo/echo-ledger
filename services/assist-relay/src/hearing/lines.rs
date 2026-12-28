@@ -16,7 +16,8 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, AROUND_MS, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Chosen, Cleared, Known, Of, Open, Wrote};
+use super::compare::LineBefore;
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -70,6 +71,8 @@ pub(super) enum Heard {
     Gone(String),
     /// The line, and the facts in it that are open.
     Open(Line, Vec<Open>),
+    /// The line, and a number of it that has become clear.
+    Clear(Line, Box<Cleared>),
     /// The names of this call.
     Names(Names),
     /// Hear this line again.
@@ -96,6 +99,7 @@ impl std::fmt::Debug for Heard {
             Heard::Line(_) => "Line",
             Heard::Gone(_) => "Gone",
             Heard::Open(..) => "Open",
+            Heard::Clear(..) => "Clear",
             Heard::Names(names) => return std::fmt::Debug::fmt(names, f),
             Heard::SecondEar(_) => "SecondEar",
             Heard::Translate(_) => "Translate",
@@ -378,6 +382,14 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
                     .collect()
             })
         })?,
+        "fact.clear" => {
+            let heard = sent_line(message)?;
+            let sent = parse::<With<DoubtData>>(message).ok().map(|sent| sent.data);
+            match (heard, sent.and_then(|sent| again::clear_now(sent.line, &sent.fact_id, sent.by))) {
+                (Heard::Line(line), Some(cleared)) => Heard::Clear(line, Box::new(cleared)),
+                (heard, _) => heard,
+            }
+        }
         kind if kind.starts_with("fact.") => sent_line(message)?,
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
@@ -653,6 +665,8 @@ struct Kept {
     known: Known,
     /// The line as the app settled it, while facts of it wait for the second engine.
     early: Option<Box<record::Line>>,
+    /// The numbers of it that our user has chosen.
+    chosen: Vec<Chosen>,
     /// When it came.
     since: Instant,
 }
@@ -664,7 +678,8 @@ impl Kept {
             _ => 0,
         };
         let early = self.early.as_deref().map_or(0, again::bytes);
-        self.line.heard.len() + self.known.bytes() + results + early
+        let chosen: usize = self.chosen.iter().map(Chosen::bytes).sum();
+        self.line.heard.len() + self.known.bytes() + results + early + chosen
     }
 }
 
@@ -786,6 +801,17 @@ impl Lines {
         Some(last.into_iter().map(|line| (line.side, line.heard.as_str())).collect())
     }
 
+    /// The same person's line before this one. One that was taken back has no words any more, but its place is still known.
+    /// `None`: they had not spoken yet, or this relay does not know that line.
+    pub(super) fn line_before(&self, id: &str) -> Option<LineBefore> {
+        let this = &self.0.iter().find(|kept| kept.line.id == id)?.line;
+        let lines = self.0.iter().map(|kept| &kept.line);
+        let before =
+            lines.filter(|line| line.side == this.side && line.start_ms < this.start_ms);
+        let last = before.max_by_key(|line| line.start_ms)?;
+        Some(LineBefore::new(last.end_ms, &last.heard))
+    }
+
     /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
     /// One that was taken back is none, and one that began when the longest clip of this line was over has nothing of what was heard in that clip.
     pub(super) fn after(&self, id: &str, now: Instant) -> Option<String> {
@@ -822,8 +848,9 @@ impl Lines {
         self.fit();
     }
 
-    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
-    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    /// The app settled this line. When there is an answer of a second engine that the app may not have had yet, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet. And the numbers that only the second one wrote a
+    /// "subah" before.
     pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
         let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
@@ -842,13 +869,43 @@ impl Lines {
                     .take(),
             )
         };
-        let open = results
-            .iter()
-            .filter_map(data)
-            .flat_map(|data| self.both_heard(&id, &data))
-            .collect();
+        let mut open = self.mornings_of_ear2(&id);
+        open.extend(results.iter().filter_map(data).flat_map(|data| self.both_heard(&id, &data)));
         self.fit();
         open
+    }
+
+    /// A number of this line is clear now ([`again::clear_now`]). An engine may have written a "subah" before it while the app was saying so.
+    pub(super) fn is_clear(&mut self, cleared: Cleared) -> Vec<Open> {
+        let id = cleared.line.id.clone();
+        let Some(kept) = self.find(&id).filter(|kept| kept.work != Work::Gone) else {
+            return Vec::new();
+        };
+        if let Some(chosen) = cleared.chosen() {
+            // The last tap counts. A line has no more facts than that.
+            kept.chosen.retain(|old| old.id != chosen.id);
+            kept.chosen.truncate(MAX_FACTS - 1);
+            kept.chosen.push(chosen);
+        }
+        kept.early = Some(Box::new(cleared.after(kept.early.as_deref())));
+        let open = self.mornings_of_ear2(&id);
+        self.fit();
+        open
+    }
+
+    /// Our user is not asked again about a number that they have chosen, when another ear wrote that very number ([`again::leave_chosen`]).
+    pub(super) fn leave_chosen(&mut self, id: &str, data: &mut Value, wrote: &str) {
+        if let Some(Kept { line, known, chosen, .. }) = self.find(id).filter(|kept| !kept.chosen.is_empty()) {
+            again::leave_chosen(data, chosen, wrote, &Of::new(line, known));
+        }
+    }
+
+    /// First of all: behind a "subah" both numbers are asked, however surely both ears heard the one ([`again::mornings_of_ear2`]).
+    pub(super) fn mornings_of_ear2(&mut self, id: &str) -> Vec<Open> {
+        let Some(Kept { line, known, early: Some(early), .. }) = self.find(id) else {
+            return Vec::new();
+        };
+        again::mornings_of_ear2(early, &Of::new(line, known))
     }
 
     /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
@@ -930,6 +987,7 @@ impl Lines {
             work,
             known: Known::default(),
             early: None,
+            chosen: Vec::new(),
             since,
         });
         self.fit();
@@ -965,7 +1023,7 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
-        /// `off`: no model looks at the lines now. Missing means on.
+        /// `off`: no model looks at the lines now, or a check that finds problems is off for this person. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         looks: Option<&'static str>,
         /// What the checks have of the file of this call. Missing means that no file is open here.
@@ -1540,6 +1598,34 @@ mod tests {
             Some(words(&["them-1", "them-2", "me-1", "me-3"]))
         );
         assert_eq!(before(&lines, "me-2"), None);
+    }
+
+    #[test]
+    fn the_line_before_is_the_last_one_of_the_same_person() {
+        let mut lines = Lines::default();
+        let now = Instant::now();
+        let mut keep = |id: &str, start_ms: u64| {
+            let line = Line {
+                id: id.to_owned(),
+                side: if id.starts_with("me") { Side::Me } else { Side::Them },
+                rev: 1,
+                start_ms,
+                end_ms: start_ms + 500,
+                lang: None,
+                heard: format!("words of {id}"),
+            };
+            lines.keep(line, now);
+        };
+        for (id, start_ms) in [("them-1", 1_000), ("them-2", 2_000), ("me-1", 3_000), ("them-3", 4_000)] {
+            keep(id, start_ms);
+        }
+        let line = |end_ms: u64, words: &str| Some(LineBefore::new(end_ms, words));
+        assert_eq!(lines.line_before("them-3"), line(2_500, "words of them-2"));
+        assert_eq!(lines.line_before("me-1"), None, "they had not spoken yet");
+        assert_eq!(lines.line_before("them-1"), None);
+        assert_eq!(lines.line_before("them-9"), None, "nobody knows that line");
+        lines.remove("them-2");
+        assert_eq!(lines.line_before("them-3"), line(2_500, ""), "taken back, but it was said there");
     }
 
     #[test]

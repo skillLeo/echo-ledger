@@ -26,6 +26,7 @@ import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
+import com.echoledger.mobile.madad.people.SpeakAnswer
 import com.echoledger.mobile.madad.relay.CallNews as RelayNews
 import com.echoledger.mobile.madad.relay.CallRelay
 import com.echoledger.mobile.madad.relay.Choice
@@ -37,6 +38,7 @@ import com.echoledger.mobile.madad.relay.ServerTickets
 import com.echoledger.mobile.madad.sound.CallSound
 import com.echoledger.mobile.madad.sound.SoundTap
 import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.LastLinesWorker
 import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttCapacity
@@ -44,6 +46,8 @@ import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.recording.Pcm
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /** What a call needs of the server and of the captions of before. */
@@ -105,6 +109,21 @@ internal class AppCall(
     }
 
     override fun forget() = lastLines.forget(host.recording)
+
+    override fun spokenTo(file: String?, take: (String) -> Unit) {
+        scope.launch {
+            for (wait in ASK_AGAIN_MS + null) {
+                try {
+                    val api = host.api() ?: return@launch
+                    return@launch take(SpokenTo.input(file, if (file == null) SpeakAnswer(api.account().spokenToAs) else api.speak(file)))
+                } catch (e: IOException) {
+                    // An older server, or no right to it: it stays not said.
+                    if (e is ApiException && e.status in 400..499) return@launch
+                }
+                delay(wait ?: return@launch)
+            }
+        }
+    }
 
     override fun card() = CardSender(AppCards(), ShareDoor(context), CallTexts.of(context), SystemClock::elapsedRealtime)
 
@@ -274,5 +293,10 @@ internal class AppCall(
             sound.stop()
             relay.leave()
         }
+    }
+
+    companion object {
+        /** When the server could not be reached, how the two are spoken to is asked for again after so long. */
+        private val ASK_AGAIN_MS = listOf(3_000L, 20_000L, 60_000L)
     }
 }

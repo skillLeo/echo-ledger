@@ -84,6 +84,7 @@ use Laravel\Passport\HasApiTokens;
  * @property Carbon|null $recovery_codes_generated_at since 2.0.0-l: when the two-step recovery codes were last made (any path)
  * @property array<string, mixed>|null $email_restore since 2.0.0-l: the open "Put my address back" window (EmailChange), encrypted
  * @property int|null $avatar_version since 2.0.0-l: the profile picture's version (App\Services\Accounts\Avatars); null = initials
+ * @property string|null $spoken_to_as how Arabic and Urdu speak of the person: her or him; null = not said (App\Services\Madad\SpeakTo)
  * @property int|null $avatar_color since 2.0.0-r §6 (BE-06): the initials' colour the person chose, 0 to 7; null = their id's (avatarColor())
  * @property int $used_bytes what the person's recordings, screens, files and Trash take (STO-B, App\Services\Storage\StorageMeter)
  * @property Carbon|null $storage_counted_at when used_bytes was last counted

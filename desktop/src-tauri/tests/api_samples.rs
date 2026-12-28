@@ -29,6 +29,7 @@ fn the_desktop_reads_every_real_answer_it_has_a_model_for() {
     reads::<AccountDto>("account", &mut failures);
     reads::<AccountExport>("account_export", &mut failures);
     reads::<SttTokenResponse>("stt_token", &mut failures);
+    reads::<SttTokenResponse>("stt_token_soniox_first", &mut failures);
     reads::<LiveTranslateToken>("live_translate_token", &mut failures);
     reads::<CreateSessionResponse>("session_open", &mut failures);
     reads::<CreateSessionResponse>("session_finish", &mut failures);
@@ -174,4 +175,13 @@ fn every_feature_reaches_the_page_in_the_registry_order_the_server_sends() {
     let mut on_wire = in_text.clone();
     on_wire.sort_by_key(|k| wire.find(&format!("\"{k}\":{{")).unwrap_or(usize::MAX));
     assert_eq!(on_wire, in_text, "the page gets them in the same order");
+}
+
+#[test]
+fn an_answer_with_soniox_first_says_who_stands_behind_it_since_2_0_0_dc() {
+    let first: SttTokenResponse = serde_json::from_str(&sample("stt_token_soniox_first")).unwrap();
+    assert_eq!((first.provider.as_deref(), first.falls_back, first.keeps_sound), (Some("soniox"), true, true));
+    assert_eq!(first.grants.len(), 2);
+    let today: SttTokenResponse = serde_json::from_str(&sample("stt_token")).unwrap();
+    assert!(!today.falls_back && !today.keeps_sound);
 }

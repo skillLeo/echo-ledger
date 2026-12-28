@@ -12,7 +12,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts::{self, InTranslation};
-use crate::input::{NotTranslated, OwnTranslation, Relay, Translated};
+use crate::input::{NotTranslated, OwnTranslation, Relay, SpokenAs, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -124,8 +124,11 @@ enum Verdict {
 pub struct Translating {
     every: Every,
     answers: Answers,
-    /// The words that the models for every line were asked about, and until when a late answer may still take the place of a mark.
+    /// The words that the models for every line were asked about, and until when a late answer may still take the place of a mark, or that of
+    /// the model that stood in for the first one.
     late: Option<(String, u64)>,
+    /// The relay went away before anybody else was asked about the mark of the one that stood in. So long that is still done when it is back.
+    owed: Option<u64>,
     /// It was asked although nothing was wrong with what ear 1 wrote, and that is held back so long.
     is_extra: bool,
     /// Ear 1's own live translation, to compare a model's text with.
@@ -172,6 +175,54 @@ pub struct Pending {
     pub until: u64,
 }
 
+/// Whether two names are the very same one, titles included: only capital letters and the spaces around it do not count, and in a number only
+/// the digits do. The server compares them alike (App\Services\Madad\SpeakTo), and both are held to tests/same_name.json.
+fn is_same_name(one: &str, other: &str) -> bool {
+    trimmed(one).to_lowercase() == trimmed(other).to_lowercase() || number_in(one).is_some_and(|number| number_in(other) == Some(number))
+}
+
+/// Without the spaces around it, as the server has it.
+fn trimmed(name: &str) -> &str {
+    name.trim_matches([' ', '\n', '\r', '\t', '\u{b}', '\0'])
+}
+
+fn words_in(name: &str) -> impl Iterator<Item = &str> {
+    let is_between = |c: char| {
+        (c.is_ascii() && !c.is_ascii_alphanumeric())
+            || matches!(c, '\u{a0}' | '\u{b7}' | '\u{200e}' | '\u{200f}' | '\u{2013}' | '\u{2014}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    name.split(is_between).filter(|word| !word.is_empty())
+}
+
+fn is_digits(word: &str) -> bool {
+    word.chars().all(|c| matches!(c, '0'..='9' | '٠'..='٩' | '۰'..='۹'))
+}
+
+/// The digits of a number that somebody calls from, or of a meeting. Fewer than seven can be what somebody is called ("786").
+fn number_in(name: &str) -> Option<String> {
+    let all: String = words_in(name).collect();
+    (is_digits(&all) && all.chars().count() > 6).then_some(all)
+}
+
+/// What an unknown caller or a meeting has where others have a name. No word is here that is the name of a person, a firm or a group by
+/// itself ("Daily", "Google", "Team"). The server has the same words.
+const NO_NAMES: [&str; 20] = [
+    "meeting", "meetings", "sync", "standup", "kickoff", "weekly", "monthly", "review", "planning", "interview", "incoming",
+    "outgoing", "missed", "unknown", "caller", "number", "private", "اجتماع", "الاجتماع", "میٹنگ",
+];
+
+/// Whether what a call has for the other side is no person's name: nothing, a number, a code of Google Meet or Zoom, or a title made only
+/// of [`NO_NAMES`] and digits. Everything else may name somebody. The server decides alike, and both are held to tests/same_name.json.
+fn names_nobody(name: &str) -> bool {
+    let name = trimmed(name);
+    let parts: Vec<&str> = name.split('-').collect();
+    let is_code = parts.iter().map(|part| part.len()).eq([3, 4, 3]) && parts.iter().all(|part| part.chars().all(|c| c.is_ascii_lowercase()));
+    let lower = name.to_lowercase();
+    let is_known = |word: &str| NO_NAMES.contains(&word);
+    let is_title = lower == "zoom meeting" || (words_in(&lower).any(is_known) && words_in(&lower).all(|word| is_known(word) || is_digits(word)));
+    name.is_empty() || is_code || is_title || number_in(name).is_some()
+}
+
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
 fn has_two_of_a_kind(line: &Line) -> bool {
     const KINDS: [&[&str]; 5] = [&["amount", "number"], &["percent"], &["date", "weekday", "month", "day"], &["time"], &["duration"]];
@@ -184,7 +235,7 @@ impl Translating {
         let pending = self.pending.as_ref().map(|pending| pending.until);
         let asked = self.asked.as_ref().map(|(_, until)| *until);
         let late = self.late.as_ref().map(|(_, until)| *until);
-        [pending, asked, late, self.until.filter(|_| is_moving)].into_iter().flatten().min()
+        [pending, asked, late, self.owed, self.until.filter(|_| is_moving)].into_iter().flatten().min()
     }
 
     fn was_asked_for(&self, text: &str) -> bool {
@@ -203,7 +254,7 @@ impl Translating {
     }
 
     fn forget_every(&mut self) {
-        (self.every, self.is_extra, self.answers, self.late) = (Every::Not, false, Answers::default(), None);
+        (self.every, self.is_extra, self.answers, self.late, self.owed) = (Every::Not, false, Answers::default(), None, None);
     }
 
     /// Nobody waits any more for the models for every line.
@@ -441,7 +492,8 @@ impl Keeper {
     /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it. It ends as
     /// the line does, like every other translation: "Okay." is "تمام." and "ٹھیک ہے۔".
     fn ready(&self, line: &Line, to: &str) -> Option<String> {
-        let text = madad_translate::ready(&line.shown.text, &self.lang_of(line), to)?;
+        let is_her = self.spoken_in(line.side, to).map(|form| form == Some(SpokenAs::Her));
+        let text = madad_translate::ready_for(&line.shown.text, &self.lang_of(line), to, is_her)?;
         let end = match line.shown.text.trim_end().chars().next_back() {
             _ if !text.ends_with(char::is_alphanumeric) => "", // "How are you?" has its own
             Some('.' | '۔') if is_same_language(to, "ur") => "۔",
@@ -641,9 +693,11 @@ impl Keeper {
         let entry = &self.lines[i];
         let from = entry.line.lang.clone();
         let line_id = entry.line.id.clone();
+        let side = entry.line.side;
         let (Some(to), true) = (entry.line.translation.as_ref().map(|translation| translation.lang.clone()), self.relay == Relay::On) else { return false };
         let until = self.now.steady_ms + ANSWER_MS;
         let late = until.min(self.ended(i) + limit::HELD);
+        let [said_by, said_to] = self.spoken_in(side, &to);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return false };
         if translating.was_asked_for(&text) || translating.is_last {
             return translating.was_asked_for(&text);
@@ -651,7 +705,7 @@ impl Keeper {
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
         let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
             true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,
@@ -668,11 +722,46 @@ impl Keeper {
         true
     }
 
+    /// Whether the one who says a line of this side and the one it is said to are a woman or a man, as far as our user has said it. English
+    /// has no such forms, so nothing of it leaves this computer for a translation into it.
+    fn spoken_in(&self, side: Side, to: &str) -> [Option<SpokenAs>; 2] {
+        if is_same_language("en", to) {
+            return [None, None];
+        }
+        let (me, them) = (self.spoken_to.me, self.them_spoken_to());
+        match side {
+            Side::Me => [me, them],
+            Side::Them => [them, me],
+            _ => [None, None],
+        }
+    }
+
+    /// Nobody of another file. Of this one, which our user picked, it is the person whose very name the call has, also when nobody else is in
+    /// it: another caller is somebody else. A call that names nobody is with the one person of the file, when that one has a name: whoever
+    /// stands there as a number is not another number. With more people nobody can tell.
+    fn them_spoken_to(&self) -> Option<SpokenAs> {
+        let said = &self.spoken_to;
+        if said.file_id.is_none() || said.file_id != self.state.file_id {
+            return None;
+        }
+        let name = self.state.sides.them.name.as_deref().unwrap_or_default();
+        let person = said.people.iter().find(|person| is_same_name(&person.name, name)).or(match said.people.as_slice() {
+            [only] if names_nobody(name) && !names_nobody(&only.name) => Some(only),
+            _ => None,
+        });
+        person.and_then(|person| person.spoken_to_as)
+    }
+
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.
     pub(super) fn ask_model_again(&mut self, i: usize) {
         let asked = self.lines[i].work.as_ref().and_then(|work| work.translating.asked.as_ref());
-        let Some((job, _)) = asked.cloned() else { return };
-        self.hand_out(Job::Translate(job));
+        if let Some((job, _)) = asked.cloned() {
+            return self.hand_out(Job::Translate(job));
+        }
+        let owed = self.lines[i].work.as_mut().and_then(|work| work.translating.owed.take());
+        if owed.is_some() && self.lines[i].trust == Trust::Model {
+            self.ask_another(i);
+        }
     }
 
     /// The translation inside `line.settled`. `changed`: ear 2's words were taken, so the old one is about other words.
@@ -882,7 +971,10 @@ impl Keeper {
         if said.every_line {
             match self.asked_every(&said.line_id, said.made_from.as_deref().unwrap_or_default()) {
                 Some(i) => self.no_more_of_every(i),
-                None => self.counts.late += 1,
+                None => {
+                    self.counts.late += 1;
+                    self.first_is_over(&said.line_id, said.made_from.as_deref().unwrap_or_default());
+                }
             }
             return;
         }
@@ -927,6 +1019,9 @@ impl Keeper {
         let Some(i) = self.asked_every(&said.line_id, &said.made_from) else {
             if !self.late_answer(said, &text, &made_from) {
                 self.counts.late += 1;
+                if !said.stands_in {
+                    self.first_is_over(&said.line_id, &said.made_from);
+                }
             }
             return;
         };
@@ -1030,7 +1125,8 @@ impl Keeper {
         let translating = self.lines[i].work.as_mut().map(|work| &mut work.translating)?;
         let (text, _) = translating.answers.texts[who].clone()?;
         translating.close_every();
-        translating.late = None;
+        // The line is the first model's: while the other one only stands in for it, its answer is still waited for.
+        translating.late.take_if(|_| who == 0);
         translating.was_marked |= is_own_wrong;
         self.counts.every_line.taken += 1;
         self.counts.every_line.stood_in += who as u64;
@@ -1040,6 +1136,12 @@ impl Keeper {
     /// This model's text takes its place with the mark. Of 800 hard lines our check did not like 221, and at least 151 of them were right:
     /// ear 1's one was wrong more often (28 December 2026).
     fn mark_every(&mut self, i: usize, line: &mut Line, asked: &[Asked], who: usize) {
+        self.write_marked(i, line, asked, who);
+        self.counts.every_line.marked += 1;
+        self.counts.every_line.stood_in += who as u64;
+    }
+
+    fn write_marked(&mut self, i: usize, line: &mut Line, asked: &[Asked], who: usize) {
         let plain = Entry::plain_line(line, asked);
         let Some(to) = line.translation.as_ref().map(|translation| translation.lang.clone()) else { return };
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
@@ -1056,14 +1158,17 @@ impl Keeper {
         let fit = Fit { is_alone: fit.words == Words::Possible, ..fit }.with_a_mark();
         self.lines[i].plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);
         self.lines[i].trust = Trust::Model;
-        self.counts.every_line.marked += 1;
-        self.counts.every_line.stood_in += who as u64;
     }
 
     /// The model's text stands there with a mark. When ear 1 has no right one either, and no second model has written one, the engine for
     /// doubtful lines is asked, as it is without the switch.
+    /// Not while the first model is still at work on a line in which the other one stood in: its answer is there sooner, and the line would
+    /// change a second time.
     fn ask_another(&mut self, i: usize) {
         let entry = &self.lines[i];
+        if self.stood_in(i).is_some() && entry.work.as_ref().is_some_and(|work| work.translating.answers.more && work.translating.late.is_some()) {
+            return;
+        }
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let Some(to) = entry.line.translation.as_ref().map(|translation| translation.lang.clone()) else { return };
         let Some(translating) = entry.work.as_ref().map(|work| &work.translating) else { return };
@@ -1131,13 +1236,42 @@ impl Keeper {
         }
     }
 
-    /// An answer after the time of its line. It takes only the place of one that has a mark or is not whole, and only when it is right: two
-    /// that are both right for our check say the same numbers, days, names and "not". `false`: nobody can use it.
+    /// Nothing comes any more from the first model, whose line has the text of the other one: when that has a mark, a third one is asked now.
+    fn first_is_over(&mut self, line_id: &str, made_from: &str) {
+        let Some(i) = self.by_id.get(line_id).copied() else { return };
+        let late = self.lines[i].work.as_mut().and_then(|work| work.translating.late.take_if(|(words, _)| *words == tidy(made_from)));
+        if late.is_some() && self.lines[i].trust == Trust::Model {
+            self.ask_another(i);
+        }
+    }
+
+    /// The text of the one that stood in has a mark, and nobody was asked about it yet, because the first model may still answer.
+    fn owes_another(&self, i: usize) -> bool {
+        let is_waiting = self.lines[i].work.as_ref().is_some_and(|work| work.translating.late.is_some() && work.translating.asked.is_none());
+        is_waiting && self.lines[i].trust == Trust::Model && self.stood_in(i).is_some()
+    }
+
+    /// The text of the model that stood in, when it stands there and the first one, whose line it is, has not answered yet.
+    fn stood_in(&self, i: usize) -> Option<&str> {
+        let entry = &self.lines[i];
+        match &entry.work.as_ref()?.translating.answers.texts {
+            [None, Some((text, _))] => Some(text.as_str()).filter(|text| *text == entry.plain_translation()),
+            _ => None,
+        }
+    }
+
+    /// An answer after the time of its line. A right one takes the place of one that has a mark or is not whole. The first model also takes its
+    /// line back from the one that stood in for it: from a good text only with one that is right as well, and from one with a mark with
+    /// whatever it has, as if both had been in time. When our user has decided about something in the line, only a right one still takes the
+    /// place of a mark. All of that once: after it nobody is waited for. `false`: nobody can use it.
     fn late_answer(&mut self, said: &Translated, text: &str, made_from: &str) -> bool {
         let Some(i) = self.by_id.get(&said.line_id).copied() else { return false };
         let entry = &self.lines[i];
         let is_asked = entry.work.as_ref().and_then(|work| work.translating.late.as_ref()).is_some_and(|(words, until)| words == made_from && self.now.steady_ms <= *until);
-        let is_open = entry.phase == Phase::Settled && !matches!(entry.trust, Trust::Right | Trust::Kept);
+        let is_good = matches!(entry.trust, Trust::Right | Trust::Kept);
+        let stood_in = self.stood_in(i).filter(|_| !said.stands_in && entry.picked.is_empty()).map(str::to_string);
+        let is_open = entry.phase == Phase::Settled && (!is_good || stood_in.is_some());
+        let is_third_asked = entry.work.as_ref().is_some_and(|work| work.translating.asked.is_some());
         let plain = Entry::plain_line(&entry.line, &entry.asked);
         let Some(to) = entry.line.translation.as_ref().map(|translation| translation.lang.clone()) else { return false };
         if !is_asked || !is_open || plain.shown.text != made_from || !self.is_translation(i, made_from, text) {
@@ -1148,14 +1282,36 @@ impl Keeper {
             Worth::Wait => !has_two_of_a_kind(&plain),
             Worth::Mark | Worth::Own => false,
         };
-        if is_right {
-            if let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) {
-                (translating.late, translating.asked) = (None, None);
-            }
-            self.counts.every_line.after += 1;
-            self.take_translation(i, text, Translator::Second, plain.shown.text);
+        // Beside what ear 1 wrote it may still get a mark, and a good text never gives way to that.
+        let has_mark = || {
+            let fit = self.compare_new(i, &plain, text, &to, Translator::Second);
+            fit.words == Words::Wrong || !fit.doubts.is_empty()
+        };
+        // Of two good ones that say the opposite about who pays, nobody knows which one is right: the mark says so.
+        let is_opposite = is_good && stood_in.as_ref().is_some_and(|other| madad_translate::turns_round(other, text, &to));
+        let marked = match is_right {
+            true if is_opposite => Some(1),
+            true if is_good && has_mark() => return false,
+            true => None,
+            // A third one is asked already after a break of the relay: with one more mark in between, the line would change twice.
+            false if stood_in.is_some() && !is_good && !is_third_asked => Some(0),
+            false => return false,
+        };
+        if let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) {
+            (translating.late, translating.asked, translating.owed, translating.answers.more) = (None, None, None, false);
+            translating.answers.texts[usize::from(said.stands_in)] = Some((text.to_string(), said.by.clone()));
         }
-        is_right
+        self.counts.every_line.after += 1;
+        match marked {
+            Some(who) => {
+                let (mut line, asked) = (self.lines[i].line.clone(), self.lines[i].asked.clone());
+                self.write_marked(i, &mut line, &asked, who);
+                self.track(i);
+                self.send_line(i, "line.translation", line, About::default());
+            }
+            None => self.take_translation(i, text, Translator::Second, plain.shown.text),
+        }
+        true
     }
 
     /// Ear 1's whole translation came while the model is at work. It is shown, but nobody is told that it stays.
@@ -1175,7 +1331,14 @@ impl Keeper {
 
     /// Nobody waits for it any more: the relay is away, or the call is over. An answer that is there counts as at the end of its time.
     pub(super) fn leave_every(&mut self, i: usize) {
+        let (now, is_owed) = (self.now.steady_ms, self.owes_another(i));
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
+        if is_owed || translating.owed.is_some() {
+            // Its answer may be lost with the connection. A third one is asked when the relay is back.
+            translating.answers.more = false;
+            translating.owed.get_or_insert(now + ANSWER_MS);
+            return;
+        }
         translating.late = None;
         if !translating.is_held() {
             return;
@@ -1327,9 +1490,14 @@ impl Keeper {
                 self.look_at_every(i);
             }
         }
+        let mut late = None;
         if let Some(work) = &mut self.lines[i].work {
             work.translating.asked.take_if(|(_, until)| *until <= now);
-            work.translating.late.take_if(|(_, until)| *until <= now);
+            work.translating.owed.take_if(|until| *until <= now);
+            late = work.translating.late.take_if(|(_, until)| *until <= now);
+        }
+        if late.is_some() && self.lines[i].trust == Trust::Model {
+            self.ask_another(i);
         }
         if is_over {
             self.settle_translation(i, false);
@@ -1349,6 +1517,9 @@ impl Keeper {
 
     /// Settles a translation that is still moving, with what is there. `for_good`: the call is over.
     pub(super) fn settle_translation(&mut self, i: usize, for_good: bool) {
+        if let Some(work) = self.lines[i].work.as_mut().filter(|_| for_good) {
+            (work.translating.late, work.translating.owed) = (None, None);
+        }
         let entry = &self.lines[i];
         let Some(translation) = entry.line.translation.as_ref().filter(|translation| translation.state == TranslationState::Moving) else { return };
         let Some(work) = entry.work.as_deref().filter(|_| entry.phase == Phase::Settled) else { return };

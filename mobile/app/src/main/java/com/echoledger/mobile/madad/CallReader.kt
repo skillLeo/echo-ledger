@@ -31,6 +31,11 @@ data class StoredLine(
     val line: CallLine,
     /** Taken back. It keeps its place, unpainted, until the next new line comes, so nothing moves twice. */
     val gone: Boolean = false,
+    /**
+     * Only a part of what was said. The first tap takes `cut` out of the record, but every other value in the line still needs its
+     * own (docs/MADAD_CONTRACT.md section 5), so it is remembered here. A screen that opens later knows only what the record says.
+     */
+    val wasCut: Boolean = false,
     /** By fact: the colour of the open card or of the deal. */
     val marks: Map<String, CallMark> = emptyMap(),
     val moments: List<Moment> = emptyList()
@@ -234,7 +239,8 @@ class CallReader(
         // A moment goes on in the next record, but a place belongs to one exact text.
         val before = mine?.stored
         val still = before?.moments.orEmpty().filter { it !is Moment.Soft || line.shown.text == before?.line?.shown?.text }
-        val stored = StoredLine(line, marks = marked[line.id].orEmpty(), moments = still + moments)
+        val wasCut = line.cut || before?.wasCut == true
+        val stored = StoredLine(line, wasCut = wasCut, marks = marked[line.id].orEmpty(), moments = still + moments)
         if (mine != null) {
             mine.stored = stored
             return true

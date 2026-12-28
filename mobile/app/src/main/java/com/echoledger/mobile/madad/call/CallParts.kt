@@ -126,6 +126,12 @@ internal interface CallParts {
     /** The recording is deleted: nothing of [lines] stays. */
     fun forget() = Unit
 
+    /**
+     * How the two people are spoken to in Arabic and Urdu, as our user has said it: asked of the server beside the call, which
+     * never waits for it. [take] gets it as the rules take it, or never. [file]: who the call is with; null: our user alone.
+     */
+    fun spokenTo(file: String?, take: (String) -> Unit) = Unit
+
     /** What sends the card of an agreement. Null: nobody can from here. */
     fun card(): CardSender? = null
 }

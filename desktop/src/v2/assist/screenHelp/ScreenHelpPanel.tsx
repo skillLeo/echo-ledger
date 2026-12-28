@@ -1,6 +1,6 @@
 // Screen help on the Call Assistant card (wireframe 7.7, V23-18). Only while screen help is on for this call: a row
 // with [Look at screen] and, beside it, what it looks at with Change. A press shows at once the line to say while it
-// looks, then the last look's line (its small picture, what and when, Not kept, Keep and Look closer) and the answer:
+// looks, then the last look's line (its small picture, what and when, Not saved, Keep and Look closer) and the answer:
 // Say in large type with its ⟦key words⟧ tinted, Code in monospace blocks (left to right, language, Copy, 14 lines then
 // Show all, and a line to check it before running it), a change laid out as steps for the person, and the chips that
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
@@ -266,7 +266,7 @@ function AnswerView({ answer, state, changes, actions, onAgain, working, chips }
   );
 }
 
-/** The last look: its small picture (larger on a press), what and when, Not kept or Kept, Keep when it can, Look closer. */
+/** The last look: its small picture (larger on a press), what and when, Not saved or Kept, Keep when it can, Look closer. */
 function LookedLine({ state, actions }: { state: ScreenHelpState; actions: ScreenHelpActions }) {
   const [large, setLarge] = useState(false);
   const looked = state.looked;
@@ -281,7 +281,7 @@ function LookedLine({ state, actions }: { state: ScreenHelpState; actions: Scree
           </button>
         )}
         <span className="el-caption el-sh__looked-words">
-          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi>{!looked.kept && <> · <span className="el-sh__nowrap">{t("Not kept")}</span></>}
+          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi>{!looked.kept && <> · <span className="el-sh__nowrap">{t("Not saved")}</span></>}
         </span>
         {/* Keep's place at the row's end: Keep, busy while the recording stores it, then Kept in its place. Look closer
             stays last, greyed while a look runs, so a second click never lands on something else. */}
@@ -309,7 +309,7 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
         <span className="el-sh__spacer" />
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => actions.onCopy(copyAllText(list))}>{t("Copy all")}</Button>
       </div>
-      <p className="el-caption">{t("Only on this computer, until you close the card.")}</p>
+      <p className="el-caption">{t("We don't save these answers. They stay here until you close the card.")}</p>
       <ol className="el-sh__after">
         {list.map((a) => (
           <li key={a.suggestion_id}>

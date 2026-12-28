@@ -19,8 +19,8 @@ export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | un
   if (!card || privacy === "private") return card;
   // The message says `private` itself; a rule in it is enough as well.
   if (!card.private && card.check !== 6 && !card.proof?.some((proof) => proof.kind === "rule")) return card;
-  const { id, check, level, title_key } = card;
-  return { id, check, level, title_key, private: true };
+  const { id, check, level, title_key, trial } = card;
+  return { id, check, level, title_key, private: true, ...(trial && { trial }) };
 }
 
 /** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed, each point

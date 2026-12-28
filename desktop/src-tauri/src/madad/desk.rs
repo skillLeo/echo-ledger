@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use madad_record::input::{Break, Input, Relay};
+use madad_record::input::{Break, Input, Relay, SpokenTo};
 use madad_record::keeper::{Keeper, Now, Settings};
 use madad_record::output::{Message, Out};
 use madad_record::record::{CallState, Captions, Checks, Moment, Side};
@@ -200,6 +200,8 @@ struct Call {
     broke_at: Option<u64>,
     /// Words that are in no record.
     left_out: u64,
+    /// How its people are spoken to, for a record that begins again.
+    spoken_to: SpokenTo,
 }
 
 impl Call {
@@ -300,6 +302,7 @@ impl Desk {
             Order::Heard(told) => self.heard(time, told),
             Order::Recorded(recorded, at) => self.recorded(time, recorded, at),
             Order::Command(command) => self.give(time, What::Input(Input::Command(command))),
+            Order::SpokenTo { recording, said } => self.spoken_to(time, &recording, said),
             Order::Follow {
                 label,
                 from,
@@ -445,6 +448,7 @@ impl Desk {
             newest: None,
             broke_at: None,
             left_out: 0,
+            spoken_to: SpokenTo::default(),
         });
         self.open(time);
     }
@@ -477,11 +481,24 @@ impl Desk {
             }) {
                 Ok((record, given)) => {
                     call.record = Some(record);
-                    return self.hand_on(given);
+                    let said = call.spoken_to.clone();
+                    self.hand_on(given);
+                    if said.me.is_some() || said.file_id.is_some() {
+                        self.give(time, What::Input(Input::SpokenTo(said)));
+                    }
+                    return;
                 }
                 Err(broke) => call.broke(&broke),
             }
         }
+    }
+
+    /// What is said of our user alone leaves the person of the call as they are known.
+    fn spoken_to(&mut self, time: Time, recording: &str, said: SpokenTo) {
+        let Some(call) = self.call.as_mut().filter(|call| &*call.recorded.recording == recording) else { return };
+        call.spoken_to = if said.file_id.is_none() { SpokenTo { me: said.me, ..std::mem::take(&mut call.spoken_to) } } else { said };
+        let said = call.spoken_to.clone();
+        self.give(time, What::Input(Input::SpokenTo(said)));
     }
 
     /// Tells the record what changed about the recording.

@@ -366,23 +366,104 @@ export const TESTS = [
           // A rule that hangs a line on the one before it, or on its place among them ("a + b", ":first-child").
           const rules = (from) => [...from].flatMap((rule) => [...(rule.selectorText ? [rule.selectorText] : []), ...(rule.cssRules ? rules(rule.cssRules) : [])]);
           const hangs = [...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)).filter((rule) => /[+~]|:(first|last|only|nth)-/.test(rule) && [...box.querySelectorAll(".mdw-lines > *")].some((line) => line.matches(rule)));
-          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.filter((line) => line.querySelector(".mdg-again")?.checkVisibility({ contentVisibilityAuto: true })).length };
+          // The lines above are plain blocks. As high as they are when somebody scrolls up to them, or everything would jump.
+          const plain = lines.filter((line) => line.closest("[data-far]"));
+          const places = () => plain.map((line) => [line, ...line.querySelectorAll(".mdw-top, .mdw-small, .mdw-big")].map((part) => { const at = part.getBoundingClientRect(); return [at.top, at.height, at.left, at.width].map((px) => Math.round(px * 10) / 10).join(" "); }).join(", "));
+          const [marked, as] = [plain.map((line) => line.closest("[data-far]")), places()];
+          for (const one of marked) one.removeAttribute("data-far");
+          const were = places();
+          for (const one of marked) one.setAttribute("data-far", "");
+          const moved = plain.flatMap((line, i) => (as[i] === were[i] ? [] : [`"${line.textContent.slice(0, 40)}": ${as[i]}, else ${were[i]}`]));
+          const nameless = plain.flatMap((line) => [...line.querySelectorAll("button")]).filter((button) => !button.getAttribute("aria-label")).length;
+          // What the browser looks at one by one, whatever is in it: a place of its own, a picture of its own, a part that may be drawn or not.
+          const own = (el) => { const its = getComputedStyle(el); return its.position !== "static" || its.opacity !== "1" || its.contentVisibility === "auto" || its.clipPath !== "none" || its.overflow !== "visible"; };
+          const flex = plain.filter((line) => [...line.querySelectorAll(".mdg-place")].some((place) => /flex|grid/.test(getComputedStyle(place).display))).length;
+          const names = lines.filter((line) => line.querySelector(".mdg-name")).length;
+          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.length - plain.length, moved, nameless, names, flex, costly: plain.filter((line) => [line, ...line.querySelectorAll(".mdg-place, .mdg-again, .mdg-name")].some(own)).length };
         }));
         counted.push({ minute, sides });
       }
       const [first, later] = counted.map(({ sides }) => sides);
       need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
-      for (const [i, { lines, seen, whole, hangs, display, ownPicture }] of later.entries()) {
+      need(later.every(({ names, seen }) => names > seen), "more lines from which a name can be added than are seen");
+      for (const [i, { lines, seen, whole, hangs, display, ownPicture, moved, nameless, flex, costly }] of later.entries()) {
         const side = i ? "them" : "me";
         for (const rule of hangs) problems.push(`${side}: "${rule}" hangs a line on the one before it: for each that comes or goes Chromium takes several times as long to put the lines in their places`);
         if (/flex|grid/.test(display)) problems.push(`${side}: the lines stand in a ${display} box, and the browser looks at each of them for every word`);
         if (engine === "webkit" && ownPicture) problems.push(`${side}: the list has a picture of its own, as high as all its lines, and every word is drawn into it`);
         if (whole < seen || whole === lines) problems.push(`${side}: ${whole} of the ${lines} lines of the page are drawn with all they have, ${seen} are seen`);
+        for (const one of moved.slice(0, 3)) problems.push(`${side}: a line above stands elsewhere than when it is seen: ${one}`);
+        if (nameless) problems.push(`${side}: ${nameless} buttons of the lines above have no name for a screen reader`);
+        if (costly) problems.push(`${side}: ${costly} of the lines above have a place or a picture of their own, and the browser looks at each of them for every word`);
+        if (flex) problems.push(`${side}: in ${flex} of the lines above the buttons stand in a flex box, and the browser has more to do for every word`);
         // A window may show a line or two more at one moment than at another.
         if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
       }
       await call.close();
       return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, whole }) => `${whole} of ${lines} with all they have, ${seen} seen`).join(" and ")}`).join("; ") };
+    },
+  },
+  {
+    number: 16,
+    name: "Four thousand lines that came and went: the page keeps nothing of how they looked",
+    alone: true,
+    not: {
+      chromium: "this is about the finished styles that WebKit keeps; test 10 watches the memory of both",
+      ...(process.platform !== "darwin" && { webkit: "only a Mac says what the page's process needs" }),
+    },
+    async run({ open, make, memoryOf }) {
+      const { page, call } = await open({ call: make("three-hours") });
+      await call.play(6 * 60_000, 400);
+      await caughtUp(page, call);
+      // The box with its real lines and the app's styles, and no script behind it: only lines come and go.
+      const held = await page.evaluate(() => ({
+        styles: [...document.styleSheets].map(({ href }) => href).filter(Boolean),
+        root: Object.entries({ ...document.documentElement.dataset }),
+        box: document.querySelector(".mdw.mdb")?.outerHTML,
+      }));
+      need(held.styles.length && held.box, "the app's styles and the box with the captions");
+      await page.setContent(`<!doctype html><html>${held.styles.map((href) => `<link rel="stylesheet" href="${href}">`).join("")}<body style="display: flex; block-size: 100vh">${held.box}`, { waitUntil: "load" });
+      await page.evaluate((root) => { for (const [name, value] of root) document.documentElement.dataset[name] = value; }, held.root);
+      // The same words each time, so that nothing but the looks of the new lines can stay behind.
+      const pass = (many) => page.evaluate(async (many) => {
+        const lists = [...document.querySelectorAll(".mdw-lines")];
+        window.madeOf ??= lists.map((list) => [...list.children].slice(-12).map((line) => line.outerHTML));
+        for (let gone = 0; gone < many;) {
+          for (const [i, list] of lists.entries()) for (const html of window.madeOf[i]) {
+            list.insertAdjacentHTML("beforeend", html);
+            // A row keeps its height when its words get fewer (stayPut.ts), and no two have the same one.
+            for (const row of list.lastElementChild.querySelectorAll(".mdw-small, .mdw-big")) row.style.minBlockSize = `${20 + (window.rowsSoFar = (window.rowsSoFar ?? 0) + 1) / 1000}px`;
+            list.firstElementChild.remove();
+            gone++;
+          }
+          await new Promise(requestAnimationFrame);
+        }
+        return document.querySelectorAll(".mdw-line .mdw-big").length;
+      }, many);
+      // WebKit clears the looks that only one line ever had a minute after there are a hundred of them. What is there after that stays.
+      // It clears while it works, so the rows that are there go on moving a little, as they do in a call.
+      const settled = async () => {
+        await page.requestGC();
+        await page.evaluate(async (frames) => {
+          const rows = [...document.querySelectorAll(".mdw-small, .mdw-big")];
+          for (let i = 0; i < frames; i++) {
+            for (const row of rows) row.style.transform = i % 2 ? "" : "translateY(1px)";
+            await new Promise(requestAnimationFrame);
+          }
+        }, LINES.moves);
+        await page.waitForTimeout(LINES.sweep);
+        return memoryOf(page);
+      };
+      need((await pass(800)) > 24, "lines of the call");
+      const start = await settled();
+      await pass(LINES.many);
+      const end = await settled();
+      await call.close();
+      const more = end.mb - start.mb;
+      need(Number.isFinite(more), "the memory before and after the lines");
+      const problems = [];
+      if (more > LINES.mb) problems.push(`the page needs ${more.toFixed(1)} MB more after ${LINES.many} lines that are gone, ${LINES.mb} are allowed`);
+      return { problems, number: `${start.mb.toFixed(0)} MB, after ${LINES.many} lines ${end.mb.toFixed(0)} MB`, samples: [start, end] };
     },
   },
   {
@@ -438,6 +519,10 @@ export const TESTS = [
     },
   },
 ];
+
+/** Lines that come and go, and how much memory may stay behind. As long as the lines handed down values of their own it was 33 MB.
+ *  `sweep`: a little longer than WebKit waits before it clears. */
+const LINES = { many: 4000, mb: 10, sweep: 65_000, moves: 400 };
 
 /**
  * What a page may grow in an hour. The words of three hours are kept on purpose, so that one can scroll back to them: 1.5 MB an

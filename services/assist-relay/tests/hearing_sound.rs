@@ -885,6 +885,11 @@ async fn the_app_hears_whether_all_lines_of_our_user_go_to_the_second_ear() {
     assert_eq!(app.next().await["rights"], json!(["ear2"]));
 }
 
+/// The relay says at once that nobody hears this line, so the app waits for nobody.
+fn nobody_hears(line_id: &str) -> Value {
+    result("c_1", line_id, json!({"no_clip": "no_ear"}))
+}
+
 #[tokio::test(start_paused = true)]
 async fn each_right_that_is_missing_is_a_no_to_what_it_stands_for() {
     for missing in Right::ALL {
@@ -903,11 +908,14 @@ async fn each_right_that_is_missing_is_a_no_to_what_it_stands_for() {
         app.state("live", "on").await;
         app.sounds(Side::Them, 0, 2_000).await;
         app.finish("them-1", 500, 1_500).await;
-        let results = app.stay(SECOND * 5).await.len();
-        let clips = if missing == Right::Ear2 { 0 } else { 1 };
+        let results = app.stay(SECOND * 5).await;
+        let (clips, wanted) = match missing {
+            Right::Ear2 => (0, nobody_hears("them-1")),
+            _ => (1, heard_again("c_1", "them-1")),
+        };
         assert_eq!(
             (results, relay.engine.got().len()),
-            (clips, clips),
+            (vec![wanted], clips),
             "{missing:?}"
         );
     }
@@ -927,7 +935,10 @@ async fn without_a_right_that_needs_sound_none_is_kept_and_the_app_hears_it_once
         let message = "The checks are not part of this plan.";
         assert_eq!(
             seen,
-            [json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message})]
+            [
+                json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message}),
+                nobody_hears("them-1")
+            ]
         );
         // The checks look back at the line, and what was agreed is found in its text. That is all this call keeps.
         let text = if rights.contains(&"agreed") { 1_000 } else { 0 };
@@ -1907,7 +1918,10 @@ async fn a_right_that_was_taken_away_stays_away_until_a_newer_ticket_comes() {
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(
         app.stay(SECOND * 5).await,
-        [json!({"type": "ticket", "call": "c_1", "rights": left, "sound": true})],
+        [
+            json!({"type": "ticket", "call": "c_1", "rights": left, "sound": true}),
+            nobody_hears("them-1")
+        ],
         "said once, and nothing is heard any more"
     );
     // The same ticket still names it, over this connection and over a new one.
@@ -1919,7 +1933,7 @@ async fn a_right_that_was_taken_away_stays_away_until_a_newer_ticket_comes() {
     app.state("live", "on").await;
     app.job("second_ear", second_ear("them-1", 1_000, 3_000))
         .await;
-    assert_eq!(app.stay(SECOND * 5).await, Vec::<Value>::new());
+    assert_eq!(app.stay(SECOND * 5).await, [nobody_hears("them-1")]);
     assert_eq!(relay.engine.got().len(), 0);
 
     app.say("ticket", json!({"token": signed(&number(2, first))}))

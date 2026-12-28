@@ -763,6 +763,8 @@ struct Joined {
     states: Vec<Value>,
     /// The kinds of the messages about cards and sentences.
     checks: Vec<&'static str>,
+    /// The newest card, as the window gets it.
+    card: Value,
     jobs: usize,
     /// The newest line, and the jobs for a translation as the relay reads them.
     line: Value,
@@ -774,7 +776,7 @@ impl Joined {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (keeper, first) = Keeper::new("c_1", Now { steady_ms: 0, rec_ms: 0 }, serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: true });
-        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), jobs: 0, line: Value::Null, translate: Vec::new() };
+        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), card: Value::Null, jobs: 0, line: Value::Null, translate: Vec::new() };
         joined.take(first);
         joined.ready(READY);
         joined
@@ -789,7 +791,12 @@ impl Joined {
             self.way.give(now, &out);
             match out {
                 Out::Send(message) if message.kind == "call.state" => self.states.push(serde_json::from_str::<Value>(&message.json).unwrap()["data"].take()),
-                Out::Send(message) if message.kind.starts_with("check.") || message.kind.starts_with("say.") => self.checks.push(message.kind),
+                Out::Send(message) if message.kind.starts_with("check.") || message.kind.starts_with("say.") => {
+                    self.checks.push(message.kind);
+                    if message.kind == "check.card" {
+                        self.card = serde_json::from_str::<Value>(&message.json).unwrap()["data"]["card"].take();
+                    }
+                }
                 Out::Send(message) => {
                     let line = serde_json::from_str::<Value>(&message.json).unwrap()["data"]["line"].take();
                     if line.is_object() {
@@ -961,6 +968,26 @@ fn a_card_and_a_sentence_of_the_relay_come_into_the_window_and_leave_it() {
     call.relay(&json!({"type": "result", "call": "c_1", "of": "say", "data": say}).to_string());
     call.relay(&json!({"type": "result", "call": "c_1", "of": "say_gone", "data": {"id": "say-1", "reason": "closed"}}).to_string());
     assert_eq!(call.checks[2..], ["say.text", "say.gone"]);
+}
+
+/// The word "test" on a card is written by the relay alone: the record hands it on, and puts it on no other card.
+#[test]
+fn a_card_that_is_only_tried_says_so_in_the_window() {
+    for trial in [None, Some(true)] {
+        let mut call = Joined::new();
+        let text = "We can pay 4,500 on Friday.";
+        call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": text, "lang": "en"}}));
+        let settled = json!({"shown": {"text": text, "from": "ear1"}, "ears": 2, "facts": []});
+        call.relay(&json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": text, "of": "ear2", "data": settled}).to_string());
+        let mut item = json!({"id": "card-1", "check": 5, "level": "amber", "title_key": "check.promise", "why": {"line_id": "them-1"},
+            "proof": [{"kind": "user", "text": "x", "at": "2026-12-01"}]});
+        if let Some(trial) = trial {
+            item["trial"] = json!(trial);
+        }
+        let card = json!({"made_from": [{"line_id": "them-1", "text": text}], "item": item});
+        call.relay(&json!({"type": "result", "call": "c_1", "of": "card", "data": card}).to_string());
+        assert_eq!((call.card["id"].as_str(), call.card.get("trial").and_then(Value::as_bool)), (Some("card-1"), trial));
+    }
 }
 
 /// The whole way of a translation: the record gives the job, the relay answers, and the line has it. When the first one may have

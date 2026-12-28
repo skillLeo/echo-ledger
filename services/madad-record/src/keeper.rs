@@ -25,7 +25,7 @@ use madad_core::names::NameList;
 use serde::Serialize;
 
 use crate::facts;
-use crate::input::{EarsMode, Input, Relay};
+use crate::input::{EarsMode, Input, Relay, SpokenTo};
 use crate::json;
 use crate::output::{Job, Message, Out};
 use crate::record::{CallState, Checks, ChecksWhy, Fact, Line, Moment, Pack, PackState, Side, Sides, State};
@@ -78,6 +78,8 @@ pub struct Keeper {
     names: NameList,
     /// The same as the app and the relay say it.
     listed: names::Listed,
+    /// How the people of this call are spoken to.
+    spoken_to: SpokenTo,
 
     now: Now,
     /// Where the recording stood still, and for how long.
@@ -251,6 +253,7 @@ impl Keeper {
             every_line_ms: translate::EVERY_MS,
             names: NameList::new(&[]),
             listed: names::Listed::default(),
+            spoken_to: SpokenTo::default(),
             now,
             pauses: Vec::new(),
             ahead: now.steady_ms.saturating_sub(now.rec_ms),
@@ -308,6 +311,7 @@ impl Keeper {
         match input {
             Input::Call(change) => self.change_call(change),
             Input::Names(names) => self.own_names(names),
+            Input::SpokenTo(said) => self.spoken_to = said,
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
             Input::End(end) => self.end(end),
@@ -612,7 +616,7 @@ pub struct EveryLine {
     pub refused: u64,
     /// Of `taken` and `marked`: the second model stood in for the first.
     pub stood_in: u64,
-    /// An answer after the time that took the place of a line with a mark.
+    /// An answer after the time that changed what stood there: a text with a mark, or that of the model that had stood in.
     pub after: u64,
     /// The relay said that nothing comes, or it went away. Why, the relay counts.
     pub nobody: u64,

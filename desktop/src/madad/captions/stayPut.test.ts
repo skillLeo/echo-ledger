@@ -25,6 +25,8 @@ interface Drawn {
   /** The heights that its rows were drawn with. */
   heights: string;
   isBig: boolean;
+  /** What else hangs under it, by its class. */
+  under?: string;
 }
 /** The height of the words of a line, or of each of its rows, while it is the newest. Nothing: it was taken back. */
 type Words = number | number[] | undefined;
@@ -151,6 +153,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   function make(id: string): Drawn {
     const el = element({
       querySelectorAll: (which: string) => (which.includes("*") ? line.parts : rowsOf(line)).map((part) => part.el),
+      querySelector: (which: string) => line.parts.find((part) => part.el.matches(which))?.el ?? (line.under && which.split(", ").includes(line.under) ? element({}) : null),
       getBoundingClientRect: () => rect(layout().topOf(line), lineHeight(line)),
     });
     const line: Drawn = { el, parts: [], heights: "", isBig: false };
@@ -258,6 +261,13 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     },
     /** What stands under the newest line goes down by so much, and the line is drawn again. */
     async under(by: number) { noteDown = by; version++; commit(); await drawn(); },
+    /** An older line gets a note, or a button with words in it, and is drawn again. */
+    async hangs(id: string, under?: string) {
+      const line = here.get(id)!;
+      line.under = under;
+      stay.drawn(id, line.el, line.isBig);
+      await drawn();
+    },
     async letters(by: number) { size = by; version++; stay.resized(); await drawn(); },
     /** This face has come, and every row has another height with it. The browser says nothing. */
     async face(n: number, by: number) { size = by; version++; come[n](); await drawn(); },
@@ -279,7 +289,7 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     look: () => at,
     fit: () => fit,
     ids: () => room.ids,
-    /** The lines in the page that are drawn with all they have, and those far above. */
+    /** The lines in the page that are drawn with all they have, and those above that are plain blocks. */
     near: () => room.ids.filter((id) => !here.get(id)!.el.hasAttribute("data-far")),
     far: () => room.ids.filter((id) => here.get(id)!.el.hasAttribute("data-far")),
     /** Where each row that is seen begins, from the top of the box: `l9` for the first one of a line, `l9 row 2`, `l9 note`. */
@@ -923,7 +933,6 @@ describe("only the reader's hand leaves the newest words", () => {
 });
 
 describe("a long call costs a new word no more than a short one", () => {
-  const READY = 10;
   async function after(lines: number, more: Setup = {}) {
     const it = column(more);
     // What was said long ago stands there at once, the last thirty come one after the other.
@@ -936,11 +945,11 @@ describe("a long call costs a new word no more than a short one", () => {
   }
   const seenLines = (it: Column) => [...it.seen().keys()].filter((id) => !id.includes(" "));
 
-  it("only the lines that are seen and ten above them are drawn with all they have, after 30 lines and after 3,000", async () => {
+  it("only the lines that are seen are drawn with all they have, after 30 lines and after 3,000", async () => {
     const [short, long] = [await after(30), await after(3000)];
     expect(long.ids().length).toBe(60);
     expect(long.near().length).toBe(short.near().length);
-    for (const it of [short, long]) expect(it.near()).toEqual(it.ids().slice(-READY - seenLines(it).length));
+    for (const it of [short, long]) expect(it.near()).toEqual(it.ids().slice(-seenLines(it).length));
     // One more word, and one more line: still as many.
     await long.say({ l3000: 100 });
     await long.say({ l3001: 80 });
@@ -957,6 +966,33 @@ describe("a long call costs a new word no more than a short one", () => {
     it.frames(REST);
     await it.say({ l41: 80 });
     expect(it.far().length).toBe(before.length + 1);
+  });
+
+  it.each([".mdw-note", ".mdg-right"])("a line above with something that hangs on its place, or has its name only from its words, stays as it is: %s", async (what) => {
+    const it = await after(40);
+    const [one, other] = it.far();
+    await it.hangs(one, what);
+    await it.say({ l40: 100 });
+    it.frames(REST);
+    await it.say({ l40: 100 });
+    expect(it.near()).toContain(one);
+    expect(it.far()).toContain(other);
+    // It is gone again: a plain block like the others.
+    await it.hangs(one);
+    await it.say({ l40: 100 });
+    expect(it.far()).toContain(one);
+  });
+
+  it.each([
+    ["the window gets higher", (it: Column) => it.tall(900)],
+    ["the letters get smaller", (it: Column) => it.letters(0.5)],
+  ])("lines above that come into sight without scrolling have all they have again, also when nobody speaks: %s", async (_, change) => {
+    const it = await after(40);
+    const before = seenLines(it);
+    await change(it);
+    it.frames(REST);
+    expect(seenLines(it).length).toBeGreaterThan(before.length + 2);
+    expect(it.near()).toEqual(it.ids().slice(-seenLines(it).length));
   });
 
   it("whoever scrolls up has every line with all it has, and back at the end the far ones are told again", async () => {

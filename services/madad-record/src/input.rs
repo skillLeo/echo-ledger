@@ -5,7 +5,7 @@
 //! A result says which exact text it was made from. If that text has changed since, the keeper drops the result, so a
 //! late answer can never put an old number back on the screen.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use serde_json::{Map, Value};
 
@@ -23,6 +23,8 @@ pub enum Input {
     Call(Map<String, Value>),
     /// The names of this call, as the user writes them. Before the first words, and again when the file changes.
     Names(Vec<Name>),
+    /// How the two people are spoken to, as our user has said it. When a call begins, and again when the file changes.
+    SpokenTo(SpokenTo),
     /// The relay is there, is away, or came back without this call. `checks` in `call.state` follows by itself: `paused` while it
     /// is away, unless the user switched the checks off.
     Relay(Relay),
@@ -104,6 +106,39 @@ pub struct Name {
     pub kind: Option<String>,
     /// The way the user writes it first, then its other forms (Arabic, Urdu, English).
     pub forms: Vec<String>,
+}
+
+/// As to a woman or as to a man: Arabic and Urdu need it ("I will do it" is another word). Only our user says it, and nobody guesses it.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpokenAs {
+    Her,
+    Him,
+}
+
+/// A form in a message. Left out, `null` and a word that is not known here: not said.
+pub(crate) fn form<'de, D: Deserializer<'de>>(from: D) -> Result<Option<SpokenAs>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).ok())
+}
+
+/// What our user has said of themselves and of the people of one file. It stands in no message to a window: it goes along with a line that
+/// is translated ([`crate::output::Translate`]), and with no line of another file.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SpokenTo {
+    #[serde(default)]
+    pub file_id: Option<String>,
+    #[serde(default, deserialize_with = "form")]
+    pub me: Option<SpokenAs>,
+    /// One, or each person of a company.
+    #[serde(default)]
+    pub people: Vec<Person>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    #[serde(default, deserialize_with = "form")]
+    pub spoken_to_as: Option<SpokenAs>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

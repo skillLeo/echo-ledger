@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.14.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.17.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -143,7 +143,12 @@ Then each finished line goes out as a job to translate with `"every_line": true`
 `moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the last
 word of the line, `end_ms` (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
 share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, or
-when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. Two models may be
+asked at the same moment (`stands_in`, `more`). The line is the first one's: when the time is over and only the other one has answered, that text
+stands there, and until 6 s after the last word the first one still takes its place: a text without a mark only with a right one, a text
+with a mark with whatever it has. When the two say the opposite about who pays, the text stays and gets the mark. A line changes like this
+once. When our user has decided about something in it, a text without a mark stays, and a mark gives way only to a right text. A third model
+is asked about a mark only when nothing comes of the first one, or when the relay was away meanwhile and is back. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
 for older words is dropped.
 
 ```json
@@ -155,6 +160,21 @@ for older words is dropped.
 ```
 
 `Counts::every_line` says how many were asked, taken, late, refused by these checks, and came to nothing at the relay.
+
+Arabic and Urdu have other words for a man and a woman. The app says what our user has said of themselves and of the people of the
+file; nobody guesses it, and null is "not said". Only the app may say it:
+
+```json
+{"in": "spoken_to", "data": {"file_id": "p_1", "me": "her", "people": [{"name": "James", "spoken_to_as": "him"}]}}
+```
+
+A job to translate into one of these languages then says `said_by` and `said_to`, `her` or `him`, each only when it is known. The people
+count only while `file_id` is the file of the call. The other side is the one whose very name the call shows for them, titles included, also when
+nobody else is in the file: "Mr. Khan" is not "Mrs. Khan", and "Sara" is not "Sara Khan". Capital letters and the spaces around a name do
+not count. In a number only the digits count. A call that names nobody is with the one person of the file, when that one has a name and
+is not a number too: the call has no name for the other side, a number, a code of Google Meet or Zoom, or a title made only of words such
+as "weekly sync". What can be a person, a firm or a group ("Daily", "Google", "Team", "786") names somebody. With more people in the file, and with any other name, nothing is said of
+them. The server decides alike; both are held to `tests/same_name.json`. `me` counts in every call. It is in no message, no snapshot and no saved record.
 
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 

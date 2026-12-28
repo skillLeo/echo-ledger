@@ -10,15 +10,20 @@
 //!
 //! A hole in pieces has whole moments too: it is over after a while of clear sound, as for the repair ([`Counted::is_in_pieces`]).
 //!
+//! Between the first sign of trouble and the listener that proves it there may be a while in which nobody listened, because the
+//! listener came late or the one before it was bad. How much is missing there is not known. Then the hole begins at that sign, and it
+//! is told as one that may be there ([`Hole::maybe`]): never with a length that is too short. While a good listener hears nothing they
+//! are quiet, and that sign moves along with it: nothing is missing in a quiet that was listened to.
+//!
 //! So a hole that nobody can prove is not told: nothing but zeros in both taps, or while no second tap listens (a side that turned
-//! to zeros without a jump, `sound_stops`), and the first moments after the recording broke while the other side was quiet.
+//! to zeros without a jump, `sound_stops`).
 //! All times are nanoseconds awake (`mach_absolute_time`), as the blocks have them.
 //! This only counts. It opens nothing, closes nothing and changes nothing in a recording.
 
 use std::sync::{Mutex, MutexGuard};
 
 use super::notes::{MAX_MARKERS, MAX_NOTE_CHARS, MAX_TAG_CHARS, clean};
-use super::sound_stops::{AHEAD_MS, Counted, HEARD_MS, LASTS_MS, PAUSE_NS, SURE_FOR, WHOLE_MS};
+use super::sound_stops::{AHEAD_MS, Counted, HEARD_MS, LASTS_MS, LONGEST_BLOCK_MS, PAUSE_NS, SURE_FOR, WHOLE_MS};
 use crate::net::models::MarkerDto;
 
 const MS: u64 = 1_000_000;
@@ -28,6 +33,9 @@ pub const TOLD_FROM_MS: u64 = 1_000;
 const OPENING_NS: u64 = 5_000 * MS;
 /// They spoke when the sound stood still: heard at most so long before.
 const RIGHT_BEFORE_NS: u64 = 500 * MS;
+const SURE_NS: u64 = SURE_FOR.as_millis() as u64 * MS;
+/// A listener whose last block is so much older than the recording's hears nothing any more.
+const DEAD_NS: u64 = 1_000 * MS;
 /// The end of one block and the beginning of a stop right after it are not known more exactly.
 const SAME_NS: u64 = 5 * MS;
 
@@ -38,6 +46,8 @@ pub struct Hole {
     pub to_ns: u64,
     /// Some of it is there, a piece of each block; else nothing at all.
     pub in_pieces: bool,
+    /// Nobody listened for a part of it, so it is not known whether anything is missing there: it is as long as it can be.
+    pub maybe: bool,
 }
 
 impl Hole {
@@ -67,13 +77,36 @@ pub struct MissingSound {
     /// Up to where the two signs were seen.
     broken_ns: u64,
     beside_ns: u64,
+    /// Since the recording was last heard whole, or they were heard to be quiet. And where nobody listened before such a quiet.
+    sign: Option<Sign>,
+    before: Vec<Hole>,
+    /// The last look: the recording's last block, and since when there is a listener that nothing has happened to.
+    looked: (u64, Option<u64>),
+    /// How much the listener has heard, and up to when that became more.
+    heard: (u64, u64),
     found: Vec<Hole>,
+}
+
+/// Something is wrong with the recording since it was last heard whole: its sound stood still or came in pieces, or a hole was proven.
+#[derive(Clone, Copy, Debug)]
+struct Sign {
+    from_ns: u64,
+    /// Up to here it is known what is missing.
+    known_ns: u64,
+    /// This stream had a hole since.
+    is_told: bool,
 }
 
 impl MissingSound {
     /// One look, with what [`super::sound_stops::Mending::look`] gets.
     pub fn look(&mut self, ours: Counted, beside: Option<Counted>) {
         if ours.first_ns == 0 {
+            return;
+        }
+        if ours.block_ms > LONGEST_BLOCK_MS {
+            // Nothing is compared there, as for the repair. What went on is over, and what comes later begins here.
+            self.ends();
+            (self.clear_ns, self.whole_ns) = (ours.last_ns, ours.last_ns);
             return;
         }
         if std::mem::take(&mut self.opened)
@@ -84,17 +117,90 @@ impl MissingSound {
                 self.ends();
             }
         }
+        let is_good = |theirs: &Counted| theirs.stops == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
+        let ear = beside.filter(is_good).map(|theirs| theirs.first_ns);
+        self.looked = (ours.last_ns, ear);
+        let (heard_ms, listened) = beside.map_or((0, 0), |theirs| (theirs.clear_ms, theirs.last_ns));
+        if heard_ms != self.heard.0 {
+            self.heard = (heard_ms, listened);
+        }
         self.is_in_pieces(&ours, beside);
         self.is_heard(&ours);
+        self.has_sign(&ours);
         if self.stop_ns == 0 && ours.stop_ns + SAME_NS > self.whole_ns {
             self.stop_ns = ours.stop_ns;
         }
         if let Some(theirs) = beside {
             self.is_heard_beside(&ours, &theirs);
         }
+        if let Some(ear) = ear.filter(|ear| self.hole.is_none() && listened > self.heard.1.max(*ear) + SURE_NS) {
+            self.was_quiet(ear, listened);
+        }
         // They have said nothing for a while, or the new stream is whole and they are quiet.
-        if self.last_ns().is_some_and(|last| ours.last_ns > last + PAUSE_NS) {
-            self.ends();
+        if let Some(last) = self.last_ns()
+            && ours.last_ns > last + PAUSE_NS
+        {
+            self.is_over(last, true);
+        }
+    }
+
+    fn has_sign(&mut self, ours: &Counted) {
+        for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
+            if to_ns > 0 && to_ns + SAME_NS > self.whole_ns {
+                let sign = self.sign.get_or_insert(Sign { from_ns, known_ns: to_ns, is_told: false });
+                // Between two that stand further apart than a pause nobody knows it. And a stop alone says nothing.
+                if to_ns > from_ns && from_ns <= sign.known_ns + PAUSE_NS {
+                    sign.known_ns = sign.known_ns.max(to_ns);
+                }
+            }
+        }
+    }
+
+    /// A good listener is there since `ear`, and up to `now` it heard nothing for longer than between two words: what may be missing was
+    /// before it came.
+    fn was_quiet(&mut self, ear: u64, now: u64) {
+        let sign = self.is_wrong();
+        let dark = |from_ns: u64| Hole { from_ns, to_ns: ear, in_pieces: false, maybe: true };
+        if sign.is_told && ear > sign.known_ns + PAUSE_NS {
+            self.found.push(dark(sign.from_ns));
+        } else {
+            let from_ns = if sign.is_told { sign.known_ns } else { sign.from_ns };
+            self.before.extend((ear > from_ns).then_some(dark(from_ns)));
+        }
+        self.sign = Some(Sign { from_ns: now, known_ns: now, ..sign });
+    }
+
+    /// Since when something may be missing. Without a sign: since the recording's last sound.
+    fn is_wrong(&self) -> Sign {
+        self.sign.unwrap_or(Sign { from_ns: self.clear_ns, known_ns: self.clear_ns, is_told: false })
+    }
+
+    /// The hole that goes on was just found. When they spoke already as the listener came, or when there was none, nobody knows since
+    /// when: then it begins at the first sign.
+    fn begins(&mut self, from: u64) {
+        if let Some(ear) = self.looked.1.filter(|ear| from > ear + SURE_NS) {
+            return self.was_quiet(ear, from);
+        }
+        let sign_ns = self.is_wrong().from_ns;
+        // They spoke until the stop and soon after it: that is no question.
+        if let Some(hole) = self.hole.as_mut().filter(|hole| hole.from_ns > sign_ns + SAME_NS) {
+            (hole.from_ns, hole.maybe) = (sign_ns, true);
+        }
+    }
+
+    /// The recording was not heard whole up to here since a hole was told, and for a while nobody listened.
+    fn was_dark(&mut self, to: u64) {
+        let sign = self.sign.take();
+        if self.hole.is_some() {
+            return;
+        }
+        self.before.clear();
+        if let Some(sign) = sign.filter(|sign| sign.is_told) {
+            let to = self.looked.1.map_or(to, |ear| ear.max(sign.known_ns).min(to));
+            // They may have paused.
+            if to > sign.known_ns + PAUSE_NS {
+                self.found.push(Hole { from_ns: sign.from_ns, to_ns: to, in_pieces: true, maybe: true });
+            }
         }
     }
 
@@ -106,15 +212,16 @@ impl MissingSound {
             if since > 0 {
                 let back_ns = *self.back_ns.get_or_insert(ours.clear_from_ns);
                 if since >= WHOLE_MS && !ours.is_in_pieces() {
-                    self.is_over(self.anew_ns.unwrap_or(back_ns));
+                    self.is_over(self.anew_ns.unwrap_or(back_ns), false);
                 }
             }
         } else if has_more {
-            self.is_over(self.anew_ns.unwrap_or(ours.clear_from_ns));
+            self.is_over(self.anew_ns.unwrap_or(ours.clear_from_ns), false);
         }
         if has_more {
             self.clear_ns = ours.clear_to_ns;
             if !ours.is_in_pieces() {
+                self.was_dark(ours.clear_from_ns);
                 (self.whole_ns, self.stop_ns) = (ours.clear_to_ns, 0);
             }
         }
@@ -162,10 +269,11 @@ impl MissingSound {
         // They spoke until the sound stood still, and soon after it: the hole began there, before anybody listened.
         let spoke = clear_ns > 0 && self.stop_ns + SAME_NS > clear_ns && self.stop_ns.saturating_sub(clear_ns) <= RIGHT_BEFORE_NS;
         let begins = if spoke && from.saturating_sub(self.stop_ns) <= PAUSE_NS { from.min(self.stop_ns) } else { from };
-        if self.hole.is_none() {
+        let is_new = self.hole.is_none();
+        if is_new {
             self.sure_ns = from.max(clear_ns);
         }
-        let hole = self.hole.get_or_insert(Hole { from_ns: begins.max(clear_ns), to_ns: to, in_pieces });
+        let hole = self.hole.get_or_insert(Hole { from_ns: begins.max(clear_ns), to_ns: to, in_pieces, maybe: false });
         if in_pieces {
             // The listener came later than the first pieces.
             (hole.from_ns, self.sure_ns) = (hole.from_ns.min(from.max(clear_ns)), self.sure_ns.min(from.max(clear_ns)));
@@ -173,21 +281,42 @@ impl MissingSound {
         (hole.to_ns, hole.in_pieces) = (hole.to_ns.max(to), hole.in_pieces || in_pieces);
         // An opening in between has not helped.
         self.anew_ns = None;
+        if is_new {
+            self.begins(from);
+        }
     }
 
     fn last_ns(&self) -> Option<u64> {
         self.hole.map(|hole| hole.to_ns.max(self.anew_ns.unwrap_or(0)))
     }
 
-    fn is_over(&mut self, at_ns: u64) {
+    /// `is_late`: long after that the recording still had nothing.
+    fn is_over(&mut self, at_ns: u64, is_late: bool) {
+        // A listener that is only ahead of the recording says nothing about the time before. A recording that was closed without them does.
+        let is_anew = self.anew_ns.is_some();
+        let is_sure = is_late || is_anew || at_ns.saturating_sub(self.sure_ns) >= SURE_NS;
         (self.anew_ns, self.seen, self.back_ns) = (None, None, None);
         if let Some(hole) = self.hole.take() {
-            // A listener that is only ahead of the recording says nothing about the time before.
-            let is_sure = at_ns.saturating_sub(self.sure_ns) >= SURE_FOR.as_nanos() as u64;
-            let hole = Hole { from_ns: if is_sure { hole.from_ns } else { self.sure_ns }, to_ns: at_ns, ..hole };
-            if hole.ms() >= TOLD_FROM_MS {
-                self.found.push(hole);
+            let before = if is_sure { std::mem::take(&mut self.before) } else { Vec::new() };
+            let mut hole = Hole { from_ns: if is_sure { hole.from_ns } else { self.sure_ns }, to_ns: at_ns, ..hole };
+            if is_sure {
+                // Of a new stream nothing is known yet.
+                let sign = self.sign.filter(|_| !is_anew).unwrap_or(Sign { from_ns: at_ns, known_ns: at_ns, is_told: false });
+                self.sign = Some(Sign { known_ns: sign.known_ns.max(at_ns), is_told: !is_anew, ..sign });
             }
+            if let Some(last) = before.last().filter(|last| last.ms().max(hole.ms()) < TOLD_FROM_MS && hole.from_ns <= last.to_ns + PAUSE_NS) {
+                // Each of them is too short to be told, both together are not.
+                (hole.from_ns, hole.maybe) = (last.from_ns, true);
+            }
+            self.found.extend(before.into_iter().chain([hole]).filter(|hole| hole.ms() >= TOLD_FROM_MS));
+        }
+    }
+
+    /// The recording closes to open anew: the listener has heard what it has not. When that was no hole yet, it came just now.
+    pub fn opens_anew(&mut self) {
+        if self.hole.is_none() {
+            let last = self.looked.0;
+            self.is_lost(last.saturating_sub(SURE_NS), last, false);
         }
     }
 
@@ -201,8 +330,9 @@ impl MissingSound {
     /// The hole that goes on ends where it is known to be: the recording stops or pauses, or nobody has spoken for a while.
     pub fn ends(&mut self) {
         if let Some(last) = self.last_ns() {
-            self.is_over(last);
+            self.is_over(last, false);
         }
+        self.was_dark(self.looked.0);
     }
 
     /// The holes that are over and were not told yet, the oldest first.
@@ -216,12 +346,15 @@ impl MissingSound {
 pub struct Missing {
     pub from_ms: u64,
     pub to_ms: u64,
+    /// [`Hole::maybe`].
+    pub maybe: bool,
 }
 
 impl Missing {
-    /// Its length as it is told.
+    /// Its length as it is told. One that is only as long as it can be is never told too short.
     pub fn seconds(&self) -> u64 {
-        (self.to_ms.saturating_sub(self.from_ms) + 500) / 1_000
+        let ms = self.to_ms.saturating_sub(self.from_ms);
+        if self.maybe { ms.div_ceil(1_000).max(2) } else { (ms + 500) / 1_000 }
     }
 }
 
@@ -248,6 +381,8 @@ pub fn keep(recording: &str, hole: Missing) {
         kept.len() - 1
     });
     let holes = &mut kept[at].1;
+    // What was told of a place before more was known about it.
+    holes.retain(|old| old.from_ms < hole.from_ms || old.to_ms > hole.to_ms);
     holes.push(hole);
     if holes.len() > MOST
         && let Some((shortest, _)) = holes.iter().enumerate().min_by_key(|(_, hole)| hole.to_ms.saturating_sub(hole.from_ms))
@@ -256,20 +391,24 @@ pub fn keep(recording: &str, hole: Missing) {
     }
 }
 
-/// `missing.mark`, `missing.soundOne` and `missing.sound` of tokens/words/call.json, in the languages of the call window.
-const SAID: [(&str, [&str; 3]); 3] = [
-    ("en", ["Sound missing", "The computer’s sound was missing for 1 second", "The computer’s sound was missing for {n} seconds"]),
-    ("ar", ["صوت مفقود", "غاب صوت الكمبيوتر لمدة ثانية واحدة", "غاب صوت الكمبيوتر. عدد الثواني: {n}"]),
-    ("ur", ["آواز غائب", "کمپیوٹر کی آواز 1 سیکنڈ تک غائب رہی", "کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی"]),
+/// `missing.mark`, `missing.soundOne`, `missing.sound` and `missing.maybe` of tokens/words/call.json, in the languages of the call
+/// window.
+const SAID: [(&str, [&str; 4]); 3] = [
+    ("en", ["Sound missing", "The computer’s sound was missing for 1 second", "The computer’s sound was missing for {n} seconds", "The computer’s sound may be missing for up to {n} seconds"]),
+    ("ar", ["صوت مفقود", "غاب صوت الكمبيوتر لمدة ثانية واحدة", "غاب صوت الكمبيوتر. عدد الثواني: {n}", "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: {n}"]),
+    ("ur", ["آواز غائب", "کمپیوٹر کی آواز 1 سیکنڈ تک غائب رہی", "کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی", "شاید کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی"]),
 ];
 
 /// The bookmarks of a recording with one more at each of its holes, in time order: what it is, and its length. The person's own
 /// go first when there are too many.
 pub fn bookmarked(mut markers: Vec<MarkerDto>, holes: &[Missing], language: &str) -> Vec<MarkerDto> {
-    let (_, [tag, one, many]) = SAID.iter().find(|(of, _)| *of == language).unwrap_or(&SAID[0]);
+    let (_, [tag, one, many, maybe]) = SAID.iter().find(|(of, _)| *of == language).unwrap_or(&SAID[0]);
     let room = MAX_MARKERS.saturating_sub(markers.len());
     markers.extend(holes.iter().take(room).map(|hole| {
-        let note = if hole.seconds() == 1 { one.to_string() } else { many.replace("{n}", &hole.seconds().to_string()) };
+        let note = match hole.seconds() {
+            1 => one.to_string(),
+            n => if hole.maybe { maybe } else { many }.replace("{n}", &n.to_string()),
+        };
         MarkerDto { at_ms: hole.from_ms, tag: clean(Some(tag), MAX_TAG_CHARS), note: clean(Some(&note), MAX_NOTE_CHARS) }
     }));
     markers.sort_by_key(|marker| marker.at_ms);
@@ -314,6 +453,8 @@ mod tests {
         theirs: &'a dyn Fn(u64, u64) -> Tap,
         /// When the sound stands still for 40 ms, for every device.
         stops: &'a [u64],
+        /// How long the sound stands still at each of them, in ms.
+        stands: u64,
         /// And for the first listener alone.
         alone: Option<u64>,
         /// The listener answers so long after it was asked for; `None`: never.
@@ -322,9 +463,11 @@ mod tests {
         later: i64,
         /// Nothing of ours opens: only the holes are looked at.
         mends: bool,
+        /// So many frames are in a block of the recording and of the listener.
+        frames: u64,
     }
 
-    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], alone: None, answers: Some(300), later: 0, mends: true };
+    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], stands: 40, alone: None, answers: Some(300), later: 0, mends: true, frames: BLOCK };
 
     /// Words of 300 ms and pauses of 100.
     fn talks(ms: u64) -> f32 {
@@ -340,6 +483,8 @@ mod tests {
     struct Came {
         /// From when to when, in ms, and whether in pieces.
         holes: Vec<(u64, u64, bool)>,
+        /// Of each of them whether it only may be missing.
+        maybe: Vec<bool>,
         opened: usize,
         /// When it was opened anew, in ms.
         anew: Vec<u64>,
@@ -349,11 +494,11 @@ mod tests {
     impl Mac<'_> {
         fn block(&self, tap: Tap, from_frame: u64) -> Vec<f32> {
             let there = match tap {
-                Whole => 0..BLOCK as usize,
+                Whole => 0..self.frames as usize,
                 Zeros => 0..0,
                 Piece(from, to) => from..to,
             };
-            let (mut block, mut n) = (vec![0.0; BLOCK as usize], there.start);
+            let (mut block, mut n) = (vec![0.0; self.frames as usize], there.start);
             // What has one level is copied in one piece from the wave of that level: these tests are hours of sound.
             while n < there.end {
                 let frame = from_frame + n as u64;
@@ -365,7 +510,7 @@ mod tests {
                 if level != 0.0 {
                     WAVES.with_borrow_mut(|waves| {
                         let known = waves.iter().position(|(of, _)| *of == level).unwrap_or_else(|| {
-                            waves.push((level, (0..97 + BLOCK).map(|n| level * ((n % 97) as f32 / 48.0 - 1.0)).collect()));
+                            waves.push((level, (0..97 + 4_096).map(|n| level * ((n % 97) as f32 / 48.0 - 1.0)).collect()));
                             waves.len() - 1
                         });
                         block[n..to].copy_from_slice(&waves[known].1[(frame % 97) as usize..][..to - n]);
@@ -385,31 +530,40 @@ mod tests {
             missing.new_stream();
             let mut stream = (0, Counts::new(RATE), 0);
             let mut beside: Option<(u64, Counts, u64)> = None;
-            let (mut frame, mut jumped, mut listeners, mut found, mut anew) = (0, 0, 0, Vec::new(), Vec::new());
+            let (mut frame, mut jumped, mut listeners, mut anew) = (0, 0, 0, Vec::new());
+            let mut found = Vec::<Hole>::new();
+            // As `keep` does it.
+            let mut tells = |holes: Vec<Hole>| {
+                for hole in holes {
+                    found.retain(|old| old.from_ns < hole.from_ns || old.to_ns > hole.to_ns);
+                    found.push(hole);
+                }
+            };
             for look in 1..=seconds * 10 {
                 while frame < look * 4_800 {
                     let ms = frame / 48;
-                    if self.stops.iter().any(|stop| (ms.saturating_sub(10)..=ms).contains(stop)) && jumped + 100 < ms.max(100) {
-                        (jumped, frame) = (ms, frame + 1_920);
+                    if self.stops.iter().any(|stop| (ms.saturating_sub(self.frames / 48)..=ms).contains(stop)) && jumped + 100 < ms.max(100) {
+                        (jumped, frame) = (ms, frame + self.stands * 48);
                     }
                     let ms = frame / 48;
                     let (number, counts, from) = &stream;
                     if ms >= *from {
                         let late = frame.saturating_sub(self.later.max(0) as u64 * 48);
-                        counts.block(Some(frame as f64), frames_ns(frame), BLOCK as usize, &self.block((self.ours)(ms, *number), late));
+                        counts.block(Some(frame as f64), frames_ns(frame), self.frames as usize, &self.block((self.ours)(ms, *number), late));
                     }
                     if let Some((number, counts, _)) = beside.as_ref().filter(|(.., from)| ms >= *from) {
                         let late = frame.saturating_sub(self.later.min(0).unsigned_abs() * 48);
                         let alone = if *number == 1 && self.alone.is_some_and(|stop| ms >= stop) { 1_920 } else { 0 };
-                        counts.block(Some((frame + alone) as f64), frames_ns(frame), BLOCK as usize, &self.block((self.theirs)(ms, *number), late));
+                        counts.block(Some((frame + alone) as f64), frames_ns(frame), self.frames as usize, &self.block((self.theirs)(ms, *number), late));
                     }
-                    frame += BLOCK;
+                    frame += self.frames;
                 }
                 let now = t0 + Duration::from_millis(look * 100);
                 let (ours, theirs) = (stream.1.so_far(), beside.as_ref().map(|(_, counts, _)| counts.so_far()).filter(|theirs| theirs.first_ns > 0));
                 missing.look(ours, theirs);
                 if let Some(broken) = mending.look(ours, theirs, now).filter(|_| self.mends) {
                     mending.opens_anew(broken, ours);
+                    missing.opens_anew();
                     mending.new_stream(true, now);
                     missing.new_stream();
                     anew.push(look * 100);
@@ -419,12 +573,12 @@ mod tests {
                     listeners += u64::from(mending.listener().is_some());
                     beside = mending.listener().map(|number| (number, Counts::new(RATE), self.answers.map_or(u64::MAX, |after| look * 100 + after)));
                 }
-                found.extend(missing.take());
+                tells(missing.take());
             }
             missing.ends();
-            found.extend(missing.take());
+            tells(missing.take());
             let ms = |ns: u64| (ns - BEGAN) / MS;
-            Came { holes: found.iter().map(|hole| (ms(hole.from_ns), ms(hole.to_ns), hole.in_pieces)).collect(), opened: stream.0, anew, listeners }
+            Came { holes: found.iter().map(|hole| (ms(hole.from_ns), ms(hole.to_ns), hole.in_pieces)).collect(), maybe: found.iter().map(|hole| hole.maybe).collect(), opened: stream.0, anew, listeners }
         }
     }
 
@@ -547,6 +701,47 @@ mod tests {
         }
     }
 
+    /// What a recording and a listener have counted, looked at ten times a second for forty seconds: all marks in ms. The recording comes in
+    /// pieces from the 20th to the 22nd second, then as nothing at all, and is whole from the 30th on. They speak until the 22nd.
+    fn beside_pieces(change: impl Fn(u64, &mut Counted, &mut Counted)) -> Vec<(u64, u64, bool)> {
+        let ms = |ms: u64| 1 + ms * MS;
+        let (mut missing, mut told) = (MissingSound::default(), Vec::new());
+        for now in (10_100..40_000).step_by(100) {
+            let (before, again) = (now.min(20_000), now.max(30_000));
+            let mut ours = Counted { first_ns: 1, last_ns: ms(now), clear_from_ns: ms(10_000), clear_to_ns: ms(before), clear_ms: before, since_pieces_ms: before, ..Counted::default() };
+            if now > 20_000 {
+                (ours.broken_from_ns, ours.broken_to_ns, ours.since_pieces_ms) = (ms(20_000), ms(now.min(22_000)), again - 30_000);
+                ours.clear_ms += again - 30_000;
+            }
+            if now > 30_000 {
+                (ours.clear_from_ns, ours.clear_to_ns) = (ms(30_000), ms(now));
+            }
+            let mut theirs = Counted { first_ns: ms(22_200), last_ns: ms(now), ..Counted::default() };
+            change(now, &mut ours, &mut theirs);
+            missing.look(ours, (now >= 22_200).then_some(theirs));
+            told.extend(missing.take());
+        }
+        missing.ends();
+        told.extend(missing.take());
+        told.iter().map(|hole| (hole.from_ns / MS, hole.to_ns / MS, hole.maybe)).collect()
+    }
+
+    #[test]
+    fn only_a_listener_that_nothing_has_happened_to_says_that_they_were_quiet() {
+        let pieces = (20_000, 22_000, false);
+        assert_eq!(beside_pieces(|_, _, _| {}), [pieces], "a good one heard nothing: they were quiet");
+        type Changes = fn(u64, &mut Counted, &mut Counted);
+        let bad: [(&str, Changes); 4] = [
+            ("its own sound stood still", |now, _, theirs| theirs.stops = u64::from(now > 22_300)),
+            ("it came in pieces itself", |now, _, theirs| theirs.broken_to_ns = if now > 22_300 { theirs.first_ns } else { 0 }),
+            ("it is dead", |now, _, theirs| theirs.last_ns = 1 + now.min(23_000) * MS),
+            ("the sound stood still for both", |now, ours, _| ours.stop_ns = if now > 24_000 { 1 + 24_000 * MS } else { 0 }),
+        ];
+        for (why, how) in bad {
+            assert_eq!(beside_pieces(how), [pieces, (20_000, 30_000, true)], "{why}");
+        }
+    }
+
     #[test]
     fn a_short_stretch_at_another_place_does_not_make_a_hole_longer() {
         // In pieces from 20 to 22 s. Then a buzzer whose gaps wander: each stretch is another one and lasts 0.4 s.
@@ -560,7 +755,7 @@ mod tests {
             missing.look(Counted { first_ns: 1, last_ns: ms(now), broken_from_ns: from, broken_to_ns: to, ..clear }, None);
         }
         missing.ends();
-        assert_eq!(missing.take(), [Hole { from_ns: ms(20_000), to_ns: ms(21_900), in_pieces: true }]);
+        assert_eq!(missing.take(), [Hole { from_ns: ms(20_000), to_ns: ms(21_900), in_pieces: true, maybe: false }]);
     }
 
     #[test]
@@ -641,7 +836,39 @@ mod tests {
                     }
                 }
             }
+            // In blocks of each length that a device was seen with.
+            for (frames, later) in [1_024, 2_048, 4_096].into_iter().flat_map(|frames| [-100, 0, 128].map(|later| (frames, later))) {
+                for stops in [&[][..], &often[..], &[15_700]] {
+                    let came = Mac { speaks, stops, stands: 200, later, frames, ..HEALTHY }.records(40);
+                    assert_eq!((came.holes.len(), came.opened), (0, 0), "{name}, {later} ms, {} stops, blocks of {frames}: {came:?}", stops.len());
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_side_in_blocks_too_long_to_compare_is_told_nothing_about() {
+        for (frames, compared) in [(512, true), (1_024, true), (2_048, true), (4_096, false)] {
+            for tap in [Zeros, Piece(0, frames as usize / 2)] {
+                let came = Mac { ours: &|ms, stream| if ms >= 20_000 && stream == 0 { tap } else { Whole }, stops: &[20_000], stands: 200, answers: Some(600), frames, ..HEALTHY }.records(60);
+                assert_eq!((came.opened, came.holes.is_empty()), (usize::from(compared), !compared), "{frames}, {tap:?}: {came:?}");
+            }
+        }
+        // What went on before them is over, and what comes after them begins there: heard until the 10th second, a stop at the 12th, long
+        // blocks from the 15th to the 300th, and then nothing, while they speak.
+        let (ms, mut missing) = (|ms: u64| 1 + ms * MS, MissingSound::default());
+        missing.new_stream();
+        for now in (100..=303_000).step_by(100) {
+            let heard = now.min(10_000);
+            let block_ms = if (15_000..300_000).contains(&now) { 85 } else { 10 };
+            let ours = Counted { first_ns: 1, last_ns: ms(now), block_ms, clear_from_ns: 1, clear_to_ns: ms(heard), clear_ms: heard, since_pieces_ms: heard, stop_ns: if now > 12_000 { ms(12_000) } else { 0 }, ..Counted::default() };
+            let spoken = now.saturating_sub(300_400);
+            let theirs = Counted { first_ns: ms(300_400), last_ns: ms(now), block_ms: 10, clear_ms: spoken, lasting_ms: spoken, clear_from_ns: ms(300_400), clear_to_ns: ms(now), ..Counted::default() };
+            missing.look(ours, (now > 300_400).then_some(theirs));
+        }
+        missing.ends();
+        let told: Vec<_> = missing.take().iter().map(|hole| (hole.from_ns / MS, hole.to_ns / MS)).collect();
+        assert_eq!(told, [(299_900, 303_000)]);
     }
 
     #[test]
@@ -735,23 +962,35 @@ mod tests {
             missing.look(broken, None);
             missing.new_stream();
             missing.look(ours(24_000 + away, 24_300 + away), None);
-            assert_eq!(missing.take(), [Hole { from_ns: ms(20_000), to_ns: ms(to), in_pieces: true }], "{away}");
+            assert_eq!(missing.take(), [Hole { from_ns: ms(20_000), to_ns: ms(to), in_pieces: true, maybe: false }], "{away}");
         }
     }
 
     #[test]
     fn a_recording_keeps_its_own_holes_and_of_very_many_the_longest() {
-        let hole = |from_ms: u64, ms: u64| Missing { from_ms, to_ms: from_ms + ms };
+        let hole = |from_ms: u64, ms: u64| Missing { from_ms, to_ms: from_ms + ms, maybe: false };
         keep("missing-a", hole(5_000, 1_000));
         keep("missing-b", hole(9_000, 8_000));
         (1..=MOST as u64).for_each(|n| keep("missing-a", hole(n * 10_000, 2_000)));
         assert_eq!((of("missing-a").len(), of("missing-a")[0], of("missing-b"), of("missing-c")), (MOST, hole(10_000, 2_000), vec![hole(9_000, 8_000)], Vec::new()));
+        // More is known about a place that was told already: one mark, not two. One that only touches it stays.
+        keep("missing-b", hole(8_000, 10_000));
+        keep("missing-b", hole(17_000, 3_000));
+        assert_eq!(of("missing-b"), [hole(8_000, 10_000), hole(17_000, 3_000)]);
+    }
+
+    #[test]
+    fn a_mark_that_is_not_sure_of_its_length_is_never_told_too_short() {
+        let told = |ms: u64| [false, true].map(|maybe| Missing { from_ms: 7_000, to_ms: 7_000 + ms, maybe }.seconds());
+        assert_eq!([1_000, 1_499, 2_000, 2_001, 8_400].map(told), [[1, 2], [1, 2], [2, 2], [2, 3], [8, 9]]);
+        let all = bookmarked(Vec::new(), &[Missing { from_ms: 5_000, to_ms: 6_200, maybe: true }], "en");
+        assert_eq!(all[0].note.as_deref(), Some("The computer’s sound may be missing for up to 2 seconds"));
     }
 
     #[test]
     fn a_hole_is_a_bookmark_with_its_length_and_never_takes_the_place_of_one_of_the_person() {
         let mark = |at_ms: u64| MarkerDto { at_ms, tag: Some("Budget".into()), note: None };
-        let holes = [Missing { from_ms: 5_000, to_ms: 13_400 }, Missing { from_ms: 90_000, to_ms: 91_499 }];
+        let holes = [Missing { from_ms: 5_000, to_ms: 13_400, maybe: false }, Missing { from_ms: 90_000, to_ms: 91_499, maybe: false }];
         let all = bookmarked(vec![mark(1_000), mark(20_000)], &holes, "en");
         let (eight, one) = ("The computer’s sound was missing for 8 seconds", "The computer’s sound was missing for 1 second");
         assert_eq!(all.iter().map(|m| (m.at_ms, m.note.as_deref())).collect::<Vec<_>>(), [(1_000, None), (5_000, Some(eight)), (20_000, None), (90_000, Some(one))]);
@@ -766,13 +1005,15 @@ mod tests {
     fn a_bookmark_says_what_the_call_window_says_in_its_three_languages() {
         let words: serde_json::Value = serde_json::from_str(include_str!("../../../../tokens/words/call.json")).unwrap();
         for (language, texts) in SAID {
-            assert_eq!(["missing.mark", "missing.soundOne", "missing.sound"].map(|key| words["words"][key][language].as_str().unwrap()), texts, "{language}");
-            assert!(texts[0].chars().count() <= MAX_TAG_CHARS && texts[2].chars().count() + 8 <= MAX_NOTE_CHARS);
-            let hole = Missing { from_ms: 0, to_ms: 12_000 };
-            let said = bookmarked(Vec::new(), &[hole], language)[0].note.clone().unwrap();
-            assert!(said.contains("12") && !said.contains('{'), "{said}");
+            assert_eq!(["missing.mark", "missing.soundOne", "missing.sound", "missing.maybe"].map(|key| words["words"][key][language].as_str().unwrap()), texts, "{language}");
+            assert!(texts[0].chars().count() <= MAX_TAG_CHARS && texts[2..].iter().all(|text| text.chars().count() + 8 <= MAX_NOTE_CHARS));
+            // One that may be missing is told a second too long, never too short, and never as one second.
+            for (ms, maybe, text, n) in [(12_000, false, texts[2], "12"), (12_400, false, texts[2], "12"), (12_400, true, texts[3], "13"), (1_000, true, texts[3], "2"), (1_400, false, texts[1], "")] {
+                let said = bookmarked(Vec::new(), &[Missing { from_ms: 0, to_ms: ms, maybe }], language)[0].note.clone();
+                assert_eq!(said, Some(text.replace("{n}", n)));
+            }
         }
-        let hole = [Missing { from_ms: 0, to_ms: 2_000 }];
+        let hole = [Missing { from_ms: 0, to_ms: 2_000, maybe: false }];
         assert_eq!(bookmarked(Vec::new(), &hole, "fr"), bookmarked(Vec::new(), &hole, "en"));
     }
 
@@ -839,7 +1080,8 @@ mod tests {
 
     #[test]
     fn the_listener_stays_until_the_side_was_whole_for_half_a_minute() {
-        for (again, listeners) in [(5_000, 1), (28_000, 1), (32_000, 2), (60_000, 2)] {
+        // Of their talk about seven tenths are clear sound: half a minute of that is 42 seconds.
+        for (again, listeners) in [(5_000, 1), (28_000, 1), (40_000, 1), (44_000, 2), (60_000, 2)] {
             let tap = |ms: u64, _| if [20_000, 20_000 + again].iter().any(|from| (*from..from + 200).contains(&ms)) { MEASURED } else { Whole };
             let came = Mac { speaks: &talks, ours: &tap, ..HEALTHY }.records(100);
             assert_eq!((came.listeners, came.opened), (listeners, 0), "again after {again} ms");
@@ -848,6 +1090,108 @@ mod tests {
         let both = |ms: u64| if ms % 1_300 < 600 { MEASURED } else { Whole };
         let came = Mac { speaks: &talks, ours: &|ms, _| both(ms), theirs: &|ms, _| both(ms), ..HEALTHY }.records(300);
         assert!(came.opened == 0 && (8..=14).contains(&came.listeners), "{came:?}");
+    }
+
+    #[test]
+    fn a_side_that_turns_to_nothing_before_the_listener_answers_is_opened_anew_and_told() {
+        // Half a second in pieces, whole for a second and a half, then nothing at all. The listener needs three seconds and more.
+        for (answers, opens) in [(300, 22_000..23_000), (2_700, 22_000..24_500), (3_200, 23_000..25_000), (6_000, 25_000..28_000), (9_500, 29_000..31_500)] {
+            let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if (20_000..20_500).contains(&ms) { MEASURED } else if ms < 22_000 { Whole } else { Zeros };
+            let came = Mac { ours: &ours, answers: Some(answers), ..HEALTHY }.records(106);
+            assert!(came.opened == 1 && opens.contains(&came.anew[0]), "{answers}: {came:?}");
+            if answers == 300 {
+                assert!(came.holes.is_empty() && came.anew[0] + 100 < 23_000, "back in less than a second: {came:?}");
+                continue;
+            }
+            one_hole(&came, 22_000, came.anew[0] + 100, 60);
+            assert_eq!(came.maybe, [true], "nobody listened as it began: {answers}: {came:?}");
+        }
+        // Pieces every eight seconds, too few for an opening, and from the 32nd second on nothing.
+        let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if ms >= 32_000 { Zeros } else if ms >= 16_000 && ms % 8_000 < 200 { MEASURED } else { Whole };
+        for answers in [300, 3_200] {
+            let came = Mac { ours: &ours, answers: Some(answers), ..HEALTHY }.records(120);
+            assert!(came.opened == 1 && (32_000..33_000).contains(&came.anew[0]), "{answers}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_missing_after_a_stop_is_told_however_long_the_sound_stood_still() {
+        // As measured on macOS 26 (real-51): the sound stood still for so long, and the second tap answered 0.6 s later.
+        for stands in [123, 211, 468, 1_500, 2_500, 4_073, 8_000] {
+            let came = Mac { ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole }, stops: &[20_000], stands, answers: Some(500), ..HEALTHY }.records(60);
+            let again = 20_000 + stands;
+            assert!(came.opened == 1 && (again + 900..again + 1_500).contains(&came.anew[0]), "{stands}: {came:?}");
+            // They may have paused in a longer one: nobody knows.
+            one_hole(&came, 20_000, came.anew[0] + 100, 60);
+            assert_eq!(came.maybe, [stands >= 1_500], "{stands}: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_quiet_that_a_listener_heard_is_never_told_as_missing() {
+        // They are quiet for five minutes. A stop that breaks nothing, and later one that does.
+        let quiet = |ms: u64| if (20_000..320_000).contains(&ms) { 0.0 } else { 0.3 };
+        for (first, second) in [(30_000, 310_000), (30_000, 319_800), (200_000, 230_000)] {
+            let came = Mac { speaks: &quiet, ours: &|ms, stream| if ms >= second && stream == 0 { Zeros } else { Whole }, stops: &[first, second], ..HEALTHY }.records(340);
+            assert!(came.opened == 1 && came.anew[0] < 321_500, "{came:?}");
+            assert!(came.holes.iter().all(|(from, to, _)| *from >= 319_700 && *to < 321_700), "{first}, {second}: {came:?}");
+        }
+        // The hole before the quiet keeps its own length, also when the sound stands still for four seconds in the quiet.
+        let quiet = |ms: u64| if (26_000..330_000).contains(&ms) { 0.0 } else { 0.3 };
+        for stands in [40, 4_000] {
+            let came = Mac { speaks: &quiet, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole }, stops: &[20_000, 310_000], stands, answers: Some(600), ..HEALTHY }.records(340);
+            assert!(came.opened == 1 && came.anew[0] <= 25_500, "{came:?}");
+            one_hole(&came, 20_000, came.anew[0] + 100, 60);
+        }
+    }
+
+    #[test]
+    fn a_new_stream_that_opens_in_a_quiet_says_nothing_about_the_time_before_it() {
+        // Heard until the 20th second, another device from the 100th on, whose tap is broken. They speak again after five minutes.
+        let (ms, mut missing, mut told) = (|ms: u64| 1 + ms * MS, MissingSound::default(), Vec::new());
+        missing.new_stream();
+        for now in (100..=330_000).step_by(100) {
+            let ours = if now < 100_000 {
+                Counted { first_ns: 1, last_ns: ms(now), clear_from_ns: 1, clear_to_ns: ms(now.min(20_000)), clear_ms: now.min(20_000), since_pieces_ms: now.min(20_000), ..Counted::default() }
+            } else {
+                Counted { first_ns: ms(100_000), last_ns: ms(now), ..Counted::default() }
+            };
+            if now == 100_000 {
+                missing.new_stream();
+            }
+            let spoken = now.saturating_sub(320_000);
+            let theirs = Counted { first_ns: ms(101_500), last_ns: ms(now), clear_ms: spoken, lasting_ms: spoken, clear_from_ns: ms(320_000), clear_to_ns: ms(now), ..Counted::default() };
+            let theirs = if spoken == 0 { Counted { clear_from_ns: 0, clear_to_ns: 0, ..theirs } } else { theirs };
+            missing.look(ours, (now >= 101_500).then_some(theirs));
+            told.extend(missing.take());
+        }
+        missing.ends();
+        told.extend(missing.take());
+        let told: Vec<_> = told.iter().map(|hole| (hole.from_ns / MS, hole.to_ns / MS, hole.maybe)).collect();
+        assert_eq!(told, [(100_000, 101_500, true), (320_000, 330_000, false)]);
+    }
+
+    #[test]
+    fn a_side_that_dies_in_a_quiet_is_opened_anew_within_a_second_of_their_next_word() {
+        // Some pieces, and they are quiet from the 24th second to the 52nd, or for ten minutes. The tap dies in between.
+        for (dies, again) in [(45_000, 52_000), (30_000, 52_000), (300_000, 624_000)] {
+            let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if (20_000..20_500).contains(&ms) { MEASURED } else if ms < dies { Whole } else { Zeros };
+            let came = Mac { speaks: &|ms| if (24_000..again).contains(&ms) { 0.0 } else { 0.3 }, ours: &ours, ..HEALTHY }.records(again / 1_000 + 30);
+            assert!(came.opened == 1 && (again..again + 900).contains(&came.anew[0]) && came.listeners == 1 && came.holes.is_empty(), "{came:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_listener_left_a_hole_is_told_from_the_first_pieces_to_the_opening() {
+        // Both taps come in pieces every four seconds, until no listener is left. Then the recording breaks: pieces, and nothing.
+        let bad = |ms: u64| (20_000..60_000).contains(&ms) && ms % 4_000 < 300;
+        for pieces in [500, 3_000] {
+            let ours = |ms: u64, stream: usize| if stream > 0 { Whole } else if bad(ms) || (63_000..63_000 + pieces).contains(&ms) { MEASURED } else if ms < 63_000 { Whole } else { Zeros };
+            let came = Mac { ours: &ours, theirs: &|ms, _| if bad(ms) { MEASURED } else { Whole }, answers: Some(3_200), ..HEALTHY }.records(140);
+            assert_eq!(came.opened, 1, "{came:?}");
+            one_hole(&came, 63_000, came.anew[0] + 100, 60);
+            assert_eq!(came.maybe, [came.anew[0] > 66_000], "{came:?}");
+        }
     }
 
     #[test]

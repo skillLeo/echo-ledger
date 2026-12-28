@@ -117,11 +117,17 @@ pub struct ScreensStatus {
     pub on_server: bool,
 }
 
+/// How long the end of a recording waits for the screen that is just being written. The capture of its sound stops only after that,
+/// and this thread asks the computer things that may never be answered (Screen Recording, the windows).
+const ENDS_WITHIN: Duration = Duration::from_secs(3);
+
 /// Wakes the capture thread early (stop).
 #[derive(Default)]
 struct Wake {
     stop: Mutex<bool>,
     signal: Condvar,
+    /// Nobody waits for the thread any more: its recording is over, and the next one may run.
+    left: AtomicBool,
 }
 
 impl Wake {
@@ -142,6 +148,10 @@ impl Wake {
 
     fn stopped(&self) -> bool {
         *self.stop.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn is_left(&self) -> bool {
+        self.left.load(Ordering::SeqCst)
     }
 }
 
@@ -309,6 +319,17 @@ struct Running {
     recording: String,
     wake: Arc<Wake>,
     thread: JoinHandle<()>,
+}
+
+impl Running {
+    /// Waits up to `within` for the thread, which was told to stop. One that hangs is left behind: it keeps no screen any more and
+    /// leaves `live` to the next recording.
+    fn end(self, live: &Live, within: Duration) {
+        let hung = self.wake.clone();
+        crate::audio::in_time::ends_within([self.thread], within);
+        hung.left.store(true, Ordering::SeqCst);
+        *lock(&live.pill) = None;
+    }
 }
 
 /// Screen moments of the app: the key, what the server and the plan said, and the capture of the running recording.
@@ -621,13 +642,14 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     }
 }
 
-/// The recording ended: the capture stops (a screen being written is finished first). Returns the recording whose
+/// The recording ended: the capture stops (a screen being written is finished first, when the computer lets it: [`ENDS_WITHIN`]). Returns the recording whose
 /// capture ran.
 pub async fn on_recording_ended(app: &AppHandle) -> Option<String> {
     let running = lock(&app.state::<crate::AppState>().screens.running).take()?;
     running.wake.stop();
     let recording = running.recording.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || running.thread.join()).await;
+    let live = app.state::<crate::AppState>().screens.live.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || running.end(&live, ENDS_WITHIN)).await;
     Some(recording)
 }
 
@@ -765,6 +787,10 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
         let asked = live.manual.load(Ordering::SeqCst);
         let sample = sampler.tick_asked(facts, &wanted, clock.elapsed().as_millis() as u64, &live.words, &live.manual);
+        // It hung there, and the end of its recording did not wait for it.
+        if wake.is_left() {
+            break;
+        }
         if press_missed(asked, live.manual.load(Ordering::SeqCst), &sample) {
             let _ = app.emit(MISSED_EVENT, serde_json::json!({ "text": missed_words(&sample) }));
         }
@@ -818,6 +844,11 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
             && !wake.stopped()
         {
             match encode::encode_kept(&frame.bgra, frame.width, frame.height, frame.stride) {
+                // Its recording may be sent or deleted already: nothing is added to it any more.
+                Ok(_) if wake.is_left() => {
+                    eprintln!("[echoledger] a screen was ready only after the end of its recording; it is not kept");
+                    break;
+                }
                 Ok(encoded) if encoded.webp.len() <= encode::MAX_BYTES => {
                     let added = store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now());
                     if let Ok(stored) = added.as_ref()
@@ -837,11 +868,18 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
                             if let Err(e) = store.mark_repeat(recording, &stored.file, repeat_of.as_deref().unwrap_or_default()) {
                                 eprintln!("[echoledger] marking a repeated screen: {e}");
                             }
+                            if wake.is_left() {
+                                break;
+                            }
                             if trigger == detect::Trigger::Manual {
                                 let _ = app.emit(CAPTURED_EVENT, serde_json::json!({ "count": live.count.load(Ordering::SeqCst) }));
                             }
                         }
                         Ok(stored) => {
+                            // Stored for its own recording; the count and the pill are the next one's already.
+                            if wake.is_left() {
+                                break;
+                            }
                             base = print.map(|print| (print, stored.file));
                             let count = live.count.fetch_add(1, Ordering::SeqCst) + 1;
                             // "Capture screen now" kept it: the pill flashes to confirm.
@@ -862,10 +900,15 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
                 }
             }
         }
+        if wake.is_left() {
+            break;
+        }
         show(Some(ScreensPill { on: held.is_none(), reason: held, count: live.count.load(Ordering::SeqCst) }));
     }
     drop(sampler);
-    show(None);
+    if !wake.is_left() {
+        show(None);
+    }
     // A picture screen help gave too late for this recording's last sample is never kept in another one (a newer
     // recording's own stays).
     let left = live.take_given(recording);
@@ -1239,6 +1282,53 @@ mod tests {
         // And the next call is on again, though the last one was turned off.
         s.live.begin(true, ScreensDuring::Calls);
         assert!(screens_on(&s));
+    }
+
+    #[test]
+    fn the_end_of_a_recording_never_waits_long_for_a_screen_that_the_computer_does_not_answer_about() {
+        // macOS says nothing about Screen Recording, so this thread hangs in its look. The sound stops only after this wait: without
+        // an end to it the microphone went on recording after the person's Stop.
+        let s = screens();
+        let pill = || Some(ScreensPill { on: true, reason: None, count: 1 });
+        let (answers, asks) = std::sync::mpsc::channel::<()>();
+        let (wake, over) = (Arc::new(Wake::default()), Arc::new(AtomicBool::new(false)));
+        let thread = {
+            let over = over.clone();
+            std::thread::spawn(move || {
+                let _ = asks.recv();
+                over.store(true, Ordering::SeqCst);
+            })
+        };
+        *lock(&s.live.pill) = pill();
+        wake.stop();
+        Running { recording: "rec-1".into(), wake: wake.clone(), thread }.end(&s.live, Duration::from_millis(50));
+        assert!(!over.load(Ordering::SeqCst), "it still hangs, and the end went on");
+        assert!(wake.is_left() && s.live.pill.lock().unwrap().is_none());
+        drop(answers);
+
+        // One that is only writing its last screen is waited for.
+        let (wake, over) = (Arc::new(Wake::default()), Arc::new(AtomicBool::new(false)));
+        let thread = {
+            let (wake, over) = (wake.clone(), over.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                over.store(!wake.is_left(), Ordering::SeqCst);
+            })
+        };
+        wake.stop();
+        Running { recording: "rec-2".into(), wake, thread }.end(&s.live, Duration::from_secs(600));
+        assert!(over.load(Ordering::SeqCst), "written before the end goes on");
+
+        let code = include_str!("mod.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert!(code.contains("spawn_blocking(move || running.end(&live, ENDS_WITHIN)).await;") && !code.contains(".join()"));
+        assert_eq!(ENDS_WITHIN, Duration::from_secs(3), "the person pressed Stop and is still heard");
+        // Left behind, it keeps no screen of a recording that may be sent or deleted already, and the pill, its count and its flash
+        // are the next one's, also when its last screen was just being stored.
+        let body = &code[code.find("fn capture_loop(").unwrap()..];
+        let mut at = 0;
+        for next in ["sampler.tick_asked(", "if wake.is_left() {\n            break;\n        }", "show(None);\n                continue;", "encode::encode_kept(", "Ok(_) if wake.is_left() => {\n                    eprintln!(\"[echoledger] a screen was ready only after the end of its recording; it is not kept\");\n                    break;", "store.add(", "store.mark_repeat(", "if wake.is_left() {\n                                break;", "app.emit(CAPTURED_EVENT", "if wake.is_left() {\n                                break;", "live.count.fetch_add(", "app.emit(CAPTURED_EVENT", "if wake.is_left() {\n            break;\n        }\n        show(Some(", "drop(sampler);", "if !wake.is_left() {\n        show(None);\n    }"] {
+            at += body[at..].find(next).unwrap_or_else(|| panic!("{next}")) + next.len();
+        }
     }
 
     #[test]

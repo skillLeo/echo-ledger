@@ -84,6 +84,13 @@
     <string name="md_pe_them">The other side</string>
     <string name="md_pe_you">You</string>
 
+    <!-- Whether the person is a man or a woman, for Arabic and Urdu -->
+    <string name="md_pe_form_ask">Is %1$s a man or a woman?</string>
+    <string name="md_pe_form_him">Man</string>
+    <string name="md_pe_form_her">Woman</string>
+    <string name="md_pe_form_none">Not said</string>
+    <string name="md_pe_form_why">Arabic and Urdu have different words for each.</string>
+
     <!-- One fact and its proof -->
     <string name="md_pe_proof">Show the proof</string>
     <string name="md_pe_hear">Hear it</string>
@@ -168,6 +175,7 @@
     <!-- Teach Madad: what did not work -->
     <string name="md_pe_why_offline">You are offline. This was not saved.</string>
     <string name="md_pe_why_not_checked">Madad could not look at it just now. Try again in a minute.</string>
+    <string name="md_pe_why_kind_off">This kind of warning is turned off for now.</string>
     <string name="md_pe_why_often">That was a lot in a short time. Try again later.</string>
     <string name="md_pe_why_off">This is turned off for now.</string>
     <string name="md_pe_why_plan">Your plan does not have this.</string>

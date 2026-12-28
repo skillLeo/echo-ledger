@@ -4,7 +4,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CallChoices } from "../adjust/choices";
 import { BothYes } from "../agreed/BothYes"; // not from "../agreed": that also loads the sending of a card
-import { CheckCardView, type CheckCardViewProps, pointFrom, SayCard, sentenceOf, titleOf } from "../cards";
+import { CheckCardView, type CheckCardViewProps, pointFrom, SayCard, sentenceOf, titleOf, trialOf } from "../cards";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { Hold } from "../frame/FrameView";
 import { PopUp } from "../frame/PopUp";
@@ -226,7 +226,7 @@ export function CallStrip(props: CallStripProps) {
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
   const told = [
-    places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
+    places.check && card ? [titleOf(card, lang, around.name), trialOf(card, lang), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
     places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "",
     places.say && usedUp(call.state) ? word("strip.usedUp", lang) : "",
     places.check && checksUsedUp(call.state) ? word("strip.checksUsedUp", lang) : "",

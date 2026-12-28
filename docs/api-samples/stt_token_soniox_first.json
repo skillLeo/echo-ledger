@@ -1,0 +1,68 @@
+{
+    "provider": "soniox",
+    "mode": "cloud",
+    "expires_at": "2026-12-28T03:59:08+00:00",
+    "keyterms": [],
+    "grants": [
+        {
+            "channel": "me",
+            "transport": "websocket",
+            "protocol": "soniox_rt_header",
+            "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+            "redeem_by": "2026-12-28T03:59:08+00:00",
+            "max_session_seconds": 10800,
+            "audio": {
+                "encoding": "pcm_s16le",
+                "sample_rate": 16000,
+                "channels": 1,
+                "frame_ms": 50
+            },
+            "init_messages": [
+                {
+                    "model": "stt-rt-v6",
+                    "audio_format": "pcm_s16le",
+                    "sample_rate": 16000,
+                    "num_channels": 1,
+                    "enable_endpoint_detection": true,
+                    "language_hints": [
+                        "ar",
+                        "en"
+                    ]
+                }
+            ],
+            "api_key": "tmp_key"
+        },
+        {
+            "channel": "client",
+            "transport": "websocket",
+            "protocol": "soniox_rt_header",
+            "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+            "redeem_by": "2026-12-28T03:59:08+00:00",
+            "max_session_seconds": 10800,
+            "audio": {
+                "encoding": "pcm_s16le",
+                "sample_rate": 16000,
+                "channels": 1,
+                "frame_ms": 50
+            },
+            "init_messages": [
+                {
+                    "model": "stt-rt-v6",
+                    "audio_format": "pcm_s16le",
+                    "sample_rate": 16000,
+                    "num_channels": 1,
+                    "enable_endpoint_detection": true,
+                    "language_hints": [
+                        "ar",
+                        "en"
+                    ]
+                }
+            ],
+            "api_key": "tmp_key"
+        }
+    ],
+    "grant_id": "01kxsamplegrant0000000000b",
+    "other_engine": true,
+    "falls_back": true,
+    "keeps_sound": true
+}

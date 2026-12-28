@@ -817,6 +817,29 @@ async fn the_person_our_user_picks_stands_in_the_next_ticket_at_once() {
     assert_eq!(stage.window.state()["checks"], "on");
 }
 
+/// "Add this name": the server knows more of the file, and only a new ticket tells the relay so. The person is not named again, the
+/// connection stays, and neither the sound nor a caption waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_that_was_added_brings_a_new_ticket_over_the_same_connection() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    stage.picks(Some("p_james")).await;
+    until("the ticket with the person", || relay.line().takes && !relay.line().of("ticket").is_empty()).await;
+    let (tickets, asked) = (relay.line().of("ticket").len(), lock(&app.people).len());
+
+    stage.calls.knows_more("rec-1");
+    until("a newer ticket", || relay.line().of("ticket").len() == tickets + 1).await;
+    assert_eq!(lock(&app.people)[asked..], [Person::AsBefore], "who the call is with stays as the server has it");
+    assert_eq!((relay.connections(), stage.window.state()["checks"].clone()), (1, json!("on")));
+
+    // Of a call that is not the one that runs: nothing.
+    stage.calls.knows_more("rec-0");
+    a_moment().await;
+    assert_eq!(relay.line().of("ticket").len(), tickets + 1);
+}
+
 /// Each pick is told once. The tickets after it leave the person as the server has him: the call may have been moved to another
 /// one on the website since.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

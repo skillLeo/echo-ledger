@@ -40,7 +40,8 @@ final class TrySentence
 
     public const MAX_LETTERS = 300;
 
-    public const ANSWERS = ['card', 'quiet', 'not_checked'];
+    /** `off`: only a check that is off for this person had something to say. */
+    public const ANSWERS = ['card', 'quiet', 'not_checked', 'off'];
 
     /** The relay asks its model at most twice, 1.2 seconds each. */
     private const TIMEOUT_SECONDS = 6;
@@ -57,6 +58,7 @@ final class TrySentence
         private readonly RelaySecret $secret,
         private readonly SettingsRepository $settings,
         private readonly Spending $spending,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /** @return array{answer: string, card: array<string, mixed>|null} */
@@ -69,7 +71,7 @@ final class TrySentence
         }
         $host = $this->host();
         self::count((int) $user->id);
-        $answer = $this->send($host, $this->body($file, $user, $text));
+        $answer = $this->send($host, $this->body($file, $device, $text));
         if ($answer['micro_usd'] > 0) {
             self::book($device, $answer['micro_usd']);
         }
@@ -99,8 +101,7 @@ final class TrySentence
     private function host(): string
     {
         $host = $this->relay->host();
-        $report = $host === null ? null : ($this->relay->recent() ?? $this->relay->check());
-        if ($host === null || ! ($report['ok'] ?? false) || ! in_array(CallTicket::RELAY_FEATURE, $report['features'] ?? [], true)) {
+        if ($host === null || ! CallTicket::takesCalls($this->relay->recent() ?? $this->relay->check())) {
             throw self::unavailable();
         }
 
@@ -121,8 +122,9 @@ final class TrySentence
         }
     }
 
-    private function body(Client $file, User $user, string $text): string
+    private function body(Client $file, Device $device, string $text): string
     {
+        $user = $device->user;
         $zone = $this->settings->timezoneFor($user);
         $pack = CallPack::of($file);
 
@@ -133,6 +135,8 @@ final class TrySentence
             'me' => array_filter(['lang' => $user->preferredLocale(), 'tz' => $zone, 'country' => self::countryOf($zone)]),
             // The relay takes the language from the words.
             'them' => ['lang' => 'en', ...array_filter(array_intersect_key($pack['them'] ?? [], ['tz' => 0, 'country' => 0, 'city' => 0]))],
+            // As in the ticket of a call: a check that is off for this person shows no card here either.
+            ...$this->switches->told($user, (int) $device->workspace_id),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 

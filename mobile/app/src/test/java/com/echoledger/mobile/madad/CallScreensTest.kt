@@ -290,6 +290,61 @@ class CallScreensTest {
         assertEquals(message, sent.single().message("c_1", "k-1"))
     }
 
+    /** The line of [line] with its price grey, as both ears heard it, and [cut] off or not. */
+    private fun grey(id: String, cut: Boolean = true, start: Long = 100_000): StoredLine {
+        val one = line(id, "not_checked", start = start)
+        val price = one.facts.single().copy(readings = listOf(Fact.Reading(JsonPrimitive(4000), "riyal", text = "4,000 ريال")))
+        return StoredLine(one.copy(cut = cut, facts = listOf(price)), wasCut = cut)
+    }
+
+    private fun right(value: String) = words("again.right", "value" to value)
+
+    @Test
+    fun `a tap on the grey number of a cut line offers that it is right beside hearing it again`() {
+        for (code in listOf("ur", "ar", "en")) {
+            sent.clear()
+            val value = SavedCall.words(code).value(CallValue("amount", JsonPrimitive(4000), "riyal"))!!
+            if (code == "ur") show(CallNow(live, lines = listOf(grey("them-1")))) else language = code
+            compose.waitForIdle()
+            assertFalse("nothing is offered before the tap, $code", has(right(value)) || has(words("again.ask")))
+            tap("4,000")
+            assertEquals("the tap on the line sends nothing, $code", emptyList<CallCommand>(), sent)
+            assertTrue(code, has(right(value)) && has(words("again.ask")))
+            tap(right(value))
+            val data = """{"line_id":"them-1","fact_id":"them-1/f1","reading":0}"""
+            val pick = """{"v":1,"command":"fact.pick","command_id":"k-1","call":"c_1","data":$data}"""
+            assertEquals(pick, sent.single().message("c_1", "k-1"))
+            tap(words("again.ask"))
+            val again = """{"v":1,"command":"line.listen_again","command_id":"k-2","call":"c_1","data":{"line_id":"them-1"}}"""
+            assertEquals(again, sent.last().message("c_1", "k-2"))
+            assertFalse("the offer goes with it, $code", has(right(value)))
+        }
+    }
+
+    @Test
+    fun `a line that was not cut offers nothing, and neither does one that has gone`() {
+        show(CallNow(live, lines = listOf(grey("them-1", cut = false))))
+        assertTrue(compose.onAllNodes(reads("4,000") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        val cut = grey("them-2")
+        now = CallNow(live, lines = listOf(cut))
+        compose.waitForIdle()
+        tap("4,000")
+        assertTrue(has(words("again.ask")))
+        now = CallNow(live, lines = listOf(cut.copy(gone = true)))
+        compose.waitForIdle()
+        assertFalse(has(words("again.ask")))
+        assertTrue(compose.onAllNodes(reads("4,000") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        assertEquals(emptyList<CallCommand>(), sent)
+    }
+
+    @Test
+    fun `a line whose sound is gone can still be right, and is not heard again`() {
+        show(CallNow(live, lines = listOf(grey("them-1", start = 128_000L - STILL_HEARD_MS - 1))))
+        tap("4,000")
+        assertTrue(has(words("again.right", "value" to "")))
+        assertFalse(has(words("again.ask")))
+    }
+
     @Test
     fun `under a warning the sentence to say and its meaning are seen without a scroll`() {
         show(SavedCall.at("ur", SavedCall.PRICE))

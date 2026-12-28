@@ -18,7 +18,8 @@ use App\Stt\KeytermPolicy;
  *
  * An engine takes only so many, so they stand in the order in which they are likely to be said: the people of the file, who
  * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's own rules move no
- * name: the order would tell that there is one.
+ * name: the order would tell that there is one. A name that our user added in a call ("Add this name") stands right behind the
+ * first of them, in that call and in every later one: some engines take only ten.
  *
  * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
  * "Noura · my sister"), and no code can tell that from the name of a company.
@@ -34,6 +35,9 @@ final class PackNames
 
     /** So many contacts stand at the head. A project with more has a list of people, and most of them are not in the call. */
     private const FIRST_CONTACTS = 20;
+
+    /** So many of the names that our user added in a call stand near the front, the newest first, behind so many others. */
+    private const ADDED = 5;
 
     /** Who spoke in so many of the last calls stands before the others. */
     private const LAST_CALLS = 3;
@@ -70,7 +74,26 @@ final class PackNames
         $said = array_map(self::plain(...), $promised);
         $isPromised = static fn (?array $name): bool => array_filter(self::words($name ?? []), static fn (string $word): bool => array_filter($said, static fn (string $text): bool => str_contains($text, self::plain($word))) !== []) !== [];
 
-        return self::once([...$names, ...array_filter($later, $isPromised), ...$later], $forms);
+        return self::addedAhead($file, self::once([...$names, ...array_filter($later, $isPromised), ...$later], $forms));
+    }
+
+    /**
+     * A name that was added in a call and is a contact too stays that contact, it only stands further ahead.
+     *
+     * @param  list<Name>  $all
+     * @return list<Name>
+     */
+    private static function addedAhead(Client $file, array $all): array
+    {
+        $ahead = [];
+        foreach ($file->keyterms()->whereNotNull('added_in_call_at')->latest('added_in_call_at')->latest('id')->limit(self::ADDED)->get() as $term) {
+            $words = self::folded(self::name('', 'product', $term->term) ?? []);
+            $place = array_find_key($all, static fn (array $name): bool => array_intersect($words, self::folded($name)) !== []);
+            $ahead += $place === null ? [] : [$place => $all[$place]];
+        }
+        $others = array_values(array_diff_key($all, $ahead));
+
+        return [...array_slice($others, 0, self::ADDED), ...array_values($ahead), ...array_slice($others, self::ADDED)];
     }
 
     /**

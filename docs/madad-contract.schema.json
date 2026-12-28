@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.14.0",
+  "title": "Madad contract 1.17.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -436,6 +436,7 @@
         "vars": {"type": "object"},
         "proof": {"type": "array", "items": {"$ref": "#/$defs/proof"}},
         "private": {"type": "boolean"},
+        "trial": {"const": true},
         "file_id": {"$ref": "#/$defs/id"},
         "why": {"$ref": "#/$defs/why"},
         "since_ms": {"$ref": "#/$defs/ms"}
@@ -768,7 +769,7 @@
         "checks_why": {"description": "Only beside paused. used_up: this call has had as many as it may, until they are on again. language: there are none for the language of this call yet, until they are on again.", "enum": ["used_up", "language"]},
         "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
         "sentences_why": {"description": "Only beside off. used_up: this call has had as many as it may, until it ends.", "enum": ["used_up"]},
-        "looks": {"description": "off: no model looks at the lines now, and only the plainest prices are compared. Missing means on.", "enum": ["on", "off"]},
+        "looks": {"description": "off: not every problem would be found now, because no model looks at the lines or a check is off for this person. Missing means on.", "enum": ["on", "off"]},
         "wall": {"$ref": "#/$defs/moment"},
         "level": {"$ref": "#/$defs/level"},
         "sides": {
@@ -791,7 +792,12 @@
           "items": {
             "type": "object",
             "required": ["side", "start_ms", "end_ms"],
-            "properties": {"side": {"enum": ["me", "them", "both"]}, "start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}}
+            "properties": {
+              "side": {"enum": ["me", "them", "both"]},
+              "start_ms": {"$ref": "#/$defs/ms"},
+              "end_ms": {"$ref": "#/$defs/ms"},
+              "maybe": {"type": "boolean", "description": "For a part of it nobody can say whether anything is missing: it is as long as it can be. Missing means: it is."}
+            }
           }
         },
         "message_key": {"$ref": "#/$defs/id"},

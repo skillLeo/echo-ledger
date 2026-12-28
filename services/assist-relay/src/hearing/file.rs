@@ -170,6 +170,7 @@ mod tests {
             file_v: file.map(|(_, version)| version),
             pack_v: None,
             quiet: None,
+            trial: None,
         }
     }
 

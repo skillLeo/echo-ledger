@@ -27,6 +27,7 @@ use super::pack::{Brought, Whose, names};
 use super::run::{CallChecks, Kit, Say};
 use super::used::Kinds;
 use crate::hearing::money::Money;
+use crate::hearing::ticket::cards_in;
 
 pub const PATH: &str = "/v1/madad/try";
 /// A pack has at most 256 KiB (docs/MADAD_PACK.md). The rest is room for the sentence and the two sides.
@@ -58,6 +59,9 @@ struct Asked<'a> {
     wall: String,
     me: SideOf,
     them: SideOf,
+    /// The checks that are off for this person and those that they have only as one of our trial, as in the ticket of a call.
+    quiet: Option<Value>,
+    trial: Option<Value>,
 }
 
 /// Why there is no answer at all.
@@ -75,6 +79,8 @@ pub enum Answer {
     Card,
     /// It was looked at, and there is nothing to say about it.
     Quiet,
+    /// Only a check that is switched off for this person had something to say. A call shows nothing then, but all is not well.
+    Off,
     /// The model gave no answer that can be used. In a call it would stay quiet; here our user hears why.
     NotChecked,
 }
@@ -111,23 +117,27 @@ pub(crate) async fn sentence(kit: &Arc<Kit>, asked: &[u8]) -> Result<Tried, NoTr
         let pack = Pack::read(asked.pack.get()).map_err(|_| NoTry::Unreadable)?;
         let once = once(kit, &asked, &line, pack).await;
         micro_usd += once.micro_usd;
-        if once.card.is_some() || once.is_sure {
-            let answer = if once.card.is_some() { Answer::Card } else { Answer::Quiet };
-            return Ok(Tried { answer, card: once.card, micro_usd });
-        }
+        let answer = match &once.card {
+            Some(_) => Answer::Card,
+            None if once.is_hidden => Answer::Off,
+            None if once.is_sure => Answer::Quiet,
+            None => continue,
+        };
+        return Ok(Tried { answer, card: once.card, micro_usd });
     }
     Ok(Tried { answer: Answer::NotChecked, card: None, micro_usd })
 }
 
 struct Once {
     card: Option<Value>,
+    is_hidden: bool,
     is_sure: bool,
     micro_usd: u64,
 }
 
 /// A call of one line.
 async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Once {
-    let money = Money::of(MOST_CENTS);
+    let money = Money::of_one_question(MOST_CENTS);
     let whose = Whose { call: NO_CALL.into(), person: String::new(), workspace: String::new() };
     let mut checks = CallChecks::new(kit.clone(), whose, money.clone(), Kinds::default());
     let file_id = pack.file_id().to_owned();
@@ -135,6 +145,8 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     let state = json!({"contract": CONTRACT, "state": "live", "captions": "on", "checks": "on", "wall": asked.wall, "level": "needed",
                        "file_id": file_id, "sides": {"me": asked.me, "them": them}});
     let now = Instant::now();
+    checks.try_out(cards_in(asked.trial.as_ref()));
+    checks.switch_off(cards_in(asked.quiet.as_ref()));
     checks.allow(true);
     checks.message(&message("call.state", &state), 0, now);
     checks.file(Some(&file_id));
@@ -153,10 +165,10 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     }
     // One line may bring several. This is the one that the app would show first.
     let card = cards.into_iter().min_by_key(rank_of_card).and_then(|card| serde_json::to_value(card).ok());
-    let is_sure = !checks.is_asking() && checks.is_sure();
+    let (is_hidden, is_sure) = (checks.hid_a_card(), !checks.is_asking() && checks.is_sure());
     // A question that is still on its way is paid when it is dropped.
     drop(checks);
-    Once { card, is_sure, micro_usd: money.used() }
+    Once { card, is_hidden, is_sure, micro_usd: money.used() }
 }
 
 fn message(kind: &str, data: &Value) -> Vec<u8> {

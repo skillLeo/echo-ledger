@@ -89,7 +89,7 @@
 /* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
 .el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__looked-words { flex: 1 1 0; min-inline-size: 0; }
-/* "Not kept" never breaks across two lines. */
+/* "Not saved" never breaks across two lines. */
 .el-sh__nowrap { white-space: nowrap; }
 /* Look closer while a look runs: greyed, and still seen on the dark card. */
 .el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }

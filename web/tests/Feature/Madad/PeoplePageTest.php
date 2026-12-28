@@ -13,6 +13,7 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\SpeakTo;
 use App\Services\Madad\Where;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
@@ -194,6 +195,22 @@ it('changes the label and the name, and asks once where the person is', function
     $page->callAction('where', ['place' => 'SA/london'])->assertHasActionErrors(['place']);
     $page->call('takeAway');
     expect(Where::of($this->file))->toBeNull();
+});
+
+it('asks of each of its people whether they are a man or a woman, and takes the answer and its end', function (): void {
+    $asked = Client::factory()->create(['user_id' => $this->person->id, 'name' => "O'Neil & Sons", 'kind' => 'client']);
+    $asked->contacts()->create(['name' => "Sara O'Neil", 'language' => 'ar']);
+    $page = Livewire::test(Person::class, ['project' => $asked->id]);
+    expect(peoplePageWords($page->html()))->toContain("Is Sara O'Neil a man or a woman?")->toContain('Arabic and Urdu have different words for each.');
+    $page->call('speakOf', "Sara O'Neil", 'her');
+    expect(peoplePageWords($page->html()))->toContain("Sara O'Neil : Woman")->not->toContain('have different words for each')
+        ->and(SpeakTo::people($asked->refresh()))->toBe([['name' => "Sara O'Neil", 'spoken_to_as' => 'her']]);
+    $page->call('speakOf', 'Somebody else', 'him')->call('speakOf', "Sara O'Neil", null);
+    expect(SpeakTo::people($asked->refresh()))->toBe([['name' => "Sara O'Neil", 'spoken_to_as' => null]]);
+    $page->call('speakOf', "Sara O'Neil", 'both')->assertStatus(404);
+
+    $team = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Website', 'kind' => 'project']);
+    expect(peoplePageWords(Livewire::test(Person::class, ['project' => $team->id])->html()))->not->toContain('man or a woman');
 });
 
 it('takes a yes only for the place it had asked about', function (): void {

@@ -25,7 +25,7 @@
 //!
 //! No word of the call, no name and no key is in a log line, an error or a `Debug` text.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -36,16 +36,17 @@ use axum::body::Bytes;
 use futures_util::future::BoxFuture;
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameIn;
+use madad_record::input::SpokenAs;
 use madad_record::output::Translate;
 use madad_sound::Side;
-use madad_translate::{Request, ready, tidy};
+use madad_translate::{Request, ready_for, tidy};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
-use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Way};
+use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Team, Way, is};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
@@ -65,7 +66,8 @@ pub const TRANSLATION: &str = "translation";
 /// The longest wait for one line. The reader has the live translation until then, and after it nobody waits.
 pub const IN_TIME: Duration = Duration::from_millis(3_000);
 /// So long the answer of a model for every line may still come: the app waits less for it, and later uses it only in the place of a
-/// text with a mark, until 6 s after the last word. The engine that hears calls a line finished about 0.9 s after that word.
+/// text with a mark, or of the one that stood in for the first model, until 6 s after the last word. The engine that hears calls a line
+/// finished about 0.9 s after that word.
 pub const LATE: Duration = Duration::from_millis(5_000);
 /// Lines of one call that are with the model at the same moment, and lines that wait or are there.
 pub const AT_ONCE: usize = 4;
@@ -235,8 +237,8 @@ impl Reply {
     }
 }
 
-/// Which model a line goes to. Each of the two has its own switch, places, faults and money. Two of the same company share its key and
-/// its room.
+/// Which model a line goes to. The doubtful lines and every line have a switch and money each, and each model has places and faults of its
+/// own there. Two of the same company share its key and its room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum To {
     /// The one for a doubtful line: `first` or `again` of relay.toml.
@@ -327,8 +329,8 @@ struct EveryLine {
     /// OpenAI's address and key, for a model of theirs.
     base: String,
     key: Shared<Option<Secret>>,
-    /// The one for every line, and the one that stands in for it.
-    named: Shared<Vec<Named>>,
+    /// Who translates which line.
+    team: Shared<Team>,
     http: reqwest::Client,
     /// When the connection for each model was opened before a call needed it.
     opened: Mutex<Vec<(&'static str, Instant)>>,
@@ -358,7 +360,7 @@ impl Translator {
                 is_built: TRANSLATES_EVERY_LINE,
                 base: OPENAI_BASE_URL.to_owned(),
                 key: Shared::new(None),
-                named: Shared::new(Vec::new()),
+                team: Shared::new(Team::default()),
                 http: http::client_that_stays(),
                 opened: Mutex::new(Vec::new()),
             },
@@ -398,9 +400,8 @@ impl Translator {
         let has_room = |way: Way| rows.share(way.company()).is_some();
         let row = rows.asks.get(TRANSLATION).cloned();
         self.row.set(row.filter(|_| has_room(Way::Anthropic)));
-        let mut named = rows.asks.get(EVERY_LINE).map(|row| Named::all(row, |model| self.provider(model))).unwrap_or_default();
-        named.retain(|named| has_room(named.way));
-        self.every_line.named.set(named);
+        let team = rows.asks.get(EVERY_LINE).map(|row| Team::of(row, |model| self.provider(model), has_room));
+        self.every_line.team.set(team.unwrap_or_default());
     }
 
     /// Whose model this is. The server's list of models may leave it out.
@@ -412,18 +413,18 @@ impl Translator {
     /// How long a line may wait for the model that the server names, in ms. The app waits as long. `None`: it names none.
     pub(super) fn every_line_ms(&self) -> Option<u64> {
         let most = u64::try_from(IN_TIME.as_millis()).unwrap_or(u64::MAX);
-        self.named().first().map(|named| named.row.timeout_ms.min(most))
+        self.team().all().next().map(|named| named.row.timeout_ms.min(most))
     }
 
-    fn named(&self) -> Vec<Named> {
-        if self.every_line.is_built { (*self.every_line.named.get()).clone() } else { Vec::new() }
+    fn team(&self) -> Arc<Team> {
+        if self.every_line.is_built { self.every_line.team.get() } else { Arc::default() }
     }
 
     /// Opens the connections to the companies of the models for every line, when a call begins that may use them: the first question on
     /// a new one took 2 to 4 seconds (27 December 2026), and by then the line has its translation. Nothing of the call goes along, it
     /// costs nothing, and whether it works nobody waits to hear.
     fn open_every_line(&self) {
-        for named in self.named() {
+        for named in self.team().all() {
             self.open_way(named.way, named.model);
         }
     }
@@ -452,9 +453,9 @@ impl Translator {
     fn row(&self, to: To, model: &str) -> Option<Row> {
         let row = match to {
             To::Doubtful => (*self.row.get()).clone(),
-            To::EveryLine | To::StandIn => self.named().into_iter().find(|named| named.to() == to).map(|named| named.row),
+            To::EveryLine | To::StandIn => self.team().all().find(|named| named.model == model).map(|named| named.row.clone()),
         };
-        row.filter(|row| row.models.iter().any(|name| name == model))
+        row.filter(|row| to != To::Doubtful || row.models.iter().any(|name| name == model))
     }
 
     fn base(&self, way: Way) -> &str {
@@ -761,8 +762,8 @@ pub struct Translations {
     translator: Arc<Translator>,
     asker: Asker,
     doubtful: Gate,
-    every_line: Gate,
-    stand_in: Gate,
+    /// By the model: the same one may be the first for one direction, and stand in for another.
+    every_line: HashMap<&'static str, Gate>,
     /// In the order in which they were asked.
     open: Vec<Open>,
     ended: VecDeque<Done>,
@@ -793,7 +794,7 @@ impl fmt::Debug for Translations {
         f.debug_struct("Translations")
             .field("open", &self.open.len())
             .field("used", &self.asker.used.so_far())
-            .field("faults", &(self.doubtful.faults, self.every_line.faults, self.stand_in.faults))
+            .field("faults", &(self.doubtful.faults, self.every_line.values().map(|gate| gate.faults).sum::<u32>()))
             .finish_non_exhaustive()
     }
 }
@@ -833,8 +834,7 @@ impl Translations {
                 used,
             },
             doubtful: Gate::default(),
-            every_line: Gate::default(),
-            stand_in: Gate::default(),
+            every_line: HashMap::new(),
             open: Vec::new(),
             ended: VecDeque::new(),
             kept: VecDeque::new(),
@@ -852,14 +852,14 @@ impl Translations {
         self.put(job, |all, job, from| vec![(To::Doubtful, all.start(job, from, before, names))]);
     }
 
-    /// The same for a job with `every_line`, which goes to the model that the server names, and at the same moment to the one that stands
-    /// in for it, when it names two. `side`: who said the line, and `before`
+    /// The same for a job with `every_line`, which goes to the model that the server names for its direction, and at the same moment to the
+    /// one that stands in for it, when it names two. `side`: who said the line, and `before`
     /// also says it of each line before it.
     pub fn ask_every_line(&mut self, job: Translate, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) {
         self.put(job, |all, job, from| all.start_every_line(job, from, side, before, names));
     }
 
-    fn put(&mut self, job: Translate, start: impl FnOnce(&Self, &Translate, &str) -> Vec<(To, Result<Started, WhyNot>)>) {
+    fn put(&mut self, job: Translate, start: impl FnOnce(&mut Self, &Translate, &str) -> Vec<(To, Result<Started, WhyNot>)>) {
         let kept = self.kept.iter().filter(|(kept, ..)| is_same(kept, &job));
         let kept: Vec<Kept> = kept.cloned().collect();
         let is_open = self.open.iter().any(|open| is_same(&open.job, &job));
@@ -879,7 +879,8 @@ impl Translations {
             .from
             .clone()
             .unwrap_or_else(|| guess_lang(&job.text).to_owned());
-        if let Some(text) = ready(&job.text, &from, &job.to) {
+        let is_her = [job.said_by, job.said_to].map(|form| form == Some(SpokenAs::Her));
+        if let Some(text) = ready_for(&job.text, &from, &job.to, is_her) {
             let to = if job.every_line { To::EveryLine } else { To::Doubtful };
             return self.end((job, to), Ok(text.to_owned()), None);
         }
@@ -898,7 +899,7 @@ impl Translations {
     }
 
     fn start(
-        &self,
+        &mut self,
         job: &Translate,
         from: &str,
         before: &[&str],
@@ -917,7 +918,8 @@ impl Translations {
         let request = Request::new(&job.text, from, &job.to)
             .before(before)
             .names(names)
-            .keep(&keep);
+            .keep(&keep)
+            .spoken(job.said_by.map(is), job.said_to.map(is));
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
@@ -925,21 +927,22 @@ impl Translations {
     }
 
     fn start_every_line(
-        &self,
+        &mut self,
         job: &Translate,
         from: &str,
         side: Option<Side>,
         before: &[(Side, &str)],
         names: &[NameIn],
     ) -> Vec<(To, Result<Started, WhyNot>)> {
-        let named = self.translator.named();
+        let team = self.translator.team();
+        let named = team.for_line(from, &job.to);
         if named.is_empty() {
             return vec![(To::EveryLine, Err(WhyNot::Off))];
         }
         named.iter().map(|named| (named.to(), self.start_named(named, job, named.asks(job, from, side, before, names), from))).collect()
     }
 
-    fn start_named(&self, named: &Named, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
+    fn start_named(&mut self, named: &Named, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
         let Named { way, model, .. } = *named;
         let (body, output_tokens) = match way {
             Way::Anthropic => {
@@ -956,7 +959,7 @@ impl Translations {
 
     /// Puts a question in the row of those that go to this model.
     fn leave(
-        &self,
+        &mut self,
         (to, way): (To, Way),
         model: &'static str,
         from: &str,
@@ -964,11 +967,8 @@ impl Translations {
         output_tokens: u32,
         in_time_ms: u64,
     ) -> Result<Started, WhyNot> {
-        let gate = match to {
-            To::Doubtful => &self.doubtful,
-            To::EveryLine => &self.every_line,
-            To::StandIn => &self.stand_in,
-        };
+        let gate = self.gate(to, model);
+        let places = gate.places.clone();
         if gate.closed_until.is_some_and(|until| Instant::now() < until) {
             return Err(WhyNot::Paused);
         }
@@ -997,11 +997,7 @@ impl Translations {
             body: body.into(),
             until,
         };
-        let (translator, asker, places) = (
-            self.translator.clone(),
-            self.asker.clone(),
-            gate.places.clone(),
-        );
+        let (translator, asker) = (self.translator.clone(), self.asker.clone());
         let asking = Box::pin(async move {
             // Its time may be over before it has a place. Then it never left, and that is no fault of the company.
             let Ok(_place) = timeout_at(until, places.acquire_owned()).await else {
@@ -1028,7 +1024,7 @@ impl Translations {
         while self.ended.is_empty() && at < self.open.len() {
             if let Poll::Ready(end) = self.open[at].asking.as_mut().poll(cx) {
                 let Open { job, to, by, .. } = self.open.remove(at);
-                let answer = self.learn(to, end);
+                let answer = self.learn(to, by, end);
                 let by = answer.is_ok().then_some(by);
                 self.end((job, to), answer, by);
             } else {
@@ -1041,13 +1037,16 @@ impl Translations {
         Poll::Ready(done)
     }
 
-    /// After five faults in a row the call asks nothing for a while, and then one more is enough for the next pause.
-    fn learn(&mut self, to: To, end: End) -> Result<String, WhyNot> {
-        let gate = match to {
+    fn gate(&mut self, to: To, model: &'static str) -> &mut Gate {
+        match to {
             To::Doubtful => &mut self.doubtful,
-            To::EveryLine => &mut self.every_line,
-            To::StandIn => &mut self.stand_in,
-        };
+            To::EveryLine | To::StandIn => self.every_line.entry(model).or_default(),
+        }
+    }
+
+    /// After five faults in a row the call asks nothing for a while, and then one more is enough for the next pause.
+    fn learn(&mut self, to: To, model: &'static str, end: End) -> Result<String, WhyNot> {
+        let gate = self.gate(to, model);
         let (faults, answer) = match end {
             End::Text(text) => (0, Ok(text)),
             End::NoText(why) => (0, Err(why)),

@@ -20,12 +20,12 @@ fn main() -> ExitCode {
         Err(error) => {
             // A JSON line like every other start failure (DEPLOY.md's journal check finds them all as one event), at
             // the level RELAY_LOG asks for even when another setting is the wrong one.
-            assist_relay::logging::init(&std::env::var("RELAY_LOG").unwrap_or_default());
+            begin_the_log(&std::env::var("RELAY_LOG").unwrap_or_default());
             tracing::error!(event = "startup_failed", reason = %error);
             return ExitCode::from(2);
         }
     };
-    assist_relay::logging::init(&settings.log);
+    begin_the_log(&settings.log);
     let runtime = match assist_relay::runtime() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -34,6 +34,14 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(run(settings))
+}
+
+/// The first line of all says when this relay is the owner's trial, so that nobody takes it for the one of our customers.
+fn begin_the_log(level: &str) {
+    assist_relay::logging::init(level);
+    if assist_relay::IS_TRIAL {
+        tracing::warn!(event = "trial_relay", note = "built with MADAD_ALL_ON: it shows cards that are not for customers, never use it for them");
+    }
 }
 
 async fn run(settings: Settings) -> ExitCode {

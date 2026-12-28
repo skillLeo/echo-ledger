@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 import { CLIENT_FILE_TYPES, fileExtension, whyNotAdded } from "../../views/main/ClientWorkspace";
 import { whereAnswer } from "../../madad/pages/beforeAnswer";
 import { calledName } from "../../madad/pages/entries";
-import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading } from "./answers";
+import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading, type SpeakAnswer } from "./answers";
 import { PeopleError, whyOf, WHYS, type PeopleSource, type Rating, type RuleDraft, type TryAnswer, type Why } from "./data";
 import { oldFrom, type OldAnswer } from "./oldAnswer";
 import { triedFrom, type About, type Tried } from "./tried";
@@ -58,9 +58,11 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
   return {
     list,
     person: async (id) => {
-      const [answer, where, rules] = await Promise.all([page(id), part<PlaceAnswer>(api.personWhere(id)), part<{ data: RuleAnswer[] }>(api.personRules(id))]);
+      const [answer, where, rules, speak] = await Promise.all([
+        page(id), part<PlaceAnswer>(api.personWhere(id)), part<{ data: RuleAnswer[] }>(api.personRules(id)), part<SpeakAnswer>(api.personSpeak(id)),
+      ]);
       known.set(id, { name: calledName(answer.project), rules: rules?.data.map((rule) => rule.id) ?? [] });
-      return personFrom(answer, where, rules?.data ?? null, words);
+      return personFrom(answer, where, rules?.data ?? null, words, speak);
     },
     teaching: async (id) => {
       const [answer, { loose }] = await Promise.all([page(id), list()]);
@@ -77,6 +79,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
     rename: async (id, name) => { await asked(api.updateClient(id, { name })); onChanged(); },
     setLabel: (id, label) => asked(api.personLabel(id, label)),
     setWhere: (id, place) => { const { country, city } = whereAnswer(place === null ? "skip" : { place }); return asked(api.setPersonWhere(id, country, city ?? null)); },
+    setForm: (id, name, form) => asked(api.setPersonSpeak(id, name, form)),
     file: async (ids, to) => {
       const move = async (target: string | null) => { await asked(api.bulkSessions(ids, "move", target)); onChanged(); };
       await move(to);

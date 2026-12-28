@@ -9,6 +9,8 @@ import com.echoledger.mobile.madad.keeper.KeeperAnswer
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.madad.people.SpeakAnswer
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -387,6 +389,35 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `how the two are spoken to is asked once for each person, and a late answer about somebody else is not used`() {
+        val told = CopyOnWriteArrayList<String>()
+        val play = play(rules = { PicksAndBreaks(told = told) })
+        play.settle()
+        assertEquals("nobody picked yet: our user alone", listOf<String?>(null), play.spokenTo.map { it.first })
+        play.call.send(CallCommand.pickFile("p_1"))
+        play.settle()
+        assertEquals(listOf(null, "p_1"), play.spokenTo.map { it.first })
+        play.spokenTo[0].second(SpokenTo.input(null, SpeakAnswer("her")))
+        play.settle()
+        assertTrue("it is older than the pick", told.isEmpty())
+        val sara = SpokenTo.input("p_1", SpeakAnswer("him", listOf(SpeakAnswer.Person("Sara", "her"), SpeakAnswer.Person("Omar"))))
+        assertEquals(
+            """{"in":"spoken_to","data":{"file_id":"p_1","me":"him","people":[{"name":"Sara","spoken_to_as":"her"},{"name":"Omar","spoken_to_as":null}]}}""",
+            sara
+        )
+        play.spokenTo[1].second(sara)
+        play.settle()
+        assertEquals(listOf(sara), told.toList())
+        // The record breaks: the new one knows it without asking again.
+        play.ears.single().heard.words(1, "break")
+        // It is told after it has begun, so behind what was waiting already.
+        until("the new record knows it") { told.size == 2 }
+        play.settle()
+        assertEquals(listOf(sara, sara), told.toList())
+        assertEquals(2, play.spokenTo.size)
+    }
+
+    @Test
     fun `another language gets new streams, and the same one changes nothing`() {
         val play = play()
         play.call.language("ur")
@@ -419,8 +450,10 @@ class CheckedCallTest {
     }
 
     /** As [Breaks], and it takes a pick. */
-    private class PicksAndBreaks(private val breaks: Breaks = Breaks()) : CallRecord by breaks {
+    private class PicksAndBreaks(private val breaks: Breaks = Breaks(), private val told: MutableList<String> = mutableListOf()) :
+        CallRecord by breaks {
         override fun app(at: CallTime, input: String): KeeperAnswer {
+            if ("spoken_to" in input) told += input
             if ("file.pick" !in input) return breaks.app(at, input)
             val state = """{"v":1,"seq":2,"type":"call.state","call":"c","at_ms":0,"data":{"state":"live","file_id":"p_1"}}"""
             return KeeperAnswer.Given(listOf(KeptMessage(2, "call.state", state)), null)

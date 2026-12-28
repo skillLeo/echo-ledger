@@ -689,6 +689,13 @@ EchoLedger shortcut already uses Help me now's keys, the card says **Help me now
 Settings.** For example, while a JetBrains editor such as IntelliJ IDEA or Android Studio is open, Ctrl+Alt+H (⌃⌥H on a
 Mac) is left to it.
 
+**Look at screen on the phone (coming soon, with screen help).** Once it reaches your account: Android asks you each
+time, then EchoLedger takes one picture of your whole screen. It goes through our server to the company that writes the
+answer, which deletes it within 30 days, or within 2 years if its safety system finds a break of its rules. The app
+forgets it after 5 minutes. It is saved on your phone, in Screenshots, only if you press **Keep**. The phone can't check
+the picture for passwords, keys or test pages, so it asks before it sends the first one of each call, and again when
+your OK is more than 10 minutes old.
+
 ## 7. Bookmarks
 
 A bookmark marks an important moment so you can find it later.

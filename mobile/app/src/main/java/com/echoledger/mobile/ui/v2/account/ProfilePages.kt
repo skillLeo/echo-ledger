@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,9 +43,11 @@ import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
+import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoStatus
@@ -94,7 +98,9 @@ fun ProfilePage(
     /** Back from Email came here: its row is focused again. */
     emailFocused: Boolean = false,
     /** The plan, for a team workspace's name, role and seats when the account doesn't say. */
-    plan: PlanState? = null
+    plan: PlanState? = null,
+    /** Asks whether the person is a man or a woman, for Arabic and Urdu. */
+    forms: Boolean = false
 ) {
     val context = LocalContext.current
     val res = context.resources
@@ -242,6 +248,7 @@ fun ProfilePage(
                 onClick = onEmail
             )
         }
+        if (forms) ManOrWomanRow(account, onChanged, Modifier.highlightedIf(highlight == "profile.spoken_to_as"))
         // The team workspace and the day the account began, as on the computer: facts, not settings, so no taps.
         val workspace = ProfileFacts.workspaceLine(res, account, plan)
         val since = ProfileFacts.since(account, screenLocale())
@@ -249,6 +256,52 @@ fun ProfilePage(
             EchoGroupCard {
                 workspace?.let { EchoSettingRow(stringResource(R.string.v2_acct_workspace), value = it) }
                 since?.let { EchoSettingRow(stringResource(R.string.v2_acct_since), value = it) }
+            }
+        }
+    }
+}
+
+@StringRes
+private fun formWord(form: String?): Int = when (form) {
+    "him" -> R.string.v2_acct_form_him
+    "her" -> R.string.v2_acct_form_her
+    else -> R.string.v2_acct_form_none
+}
+
+/** A man, a woman, or not said: Arabic and Urdu have other words for each. Nobody but the person says it. */
+@Composable
+private fun ManOrWomanRow(account: AccountDto, onChanged: (AccountDto) -> Unit, modifier: Modifier = Modifier) {
+    val res = LocalContext.current.resources
+    val actions = accountActions()
+    val say = rememberSay()
+    val scope = rememberCoroutineScope()
+    var open by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    EchoGroupCard(modifier) {
+        EchoSettingRow(
+            stringResource(R.string.v2_acct_form),
+            value = stringResource(formWord(account.spokenToAs)),
+            subtitle = stringResource(R.string.v2_acct_form_why),
+            onClick = { open = true }
+        )
+    }
+    if (!open) return
+    EchoBottomSheet(onDismiss = { open = false }, title = stringResource(R.string.v2_acct_form)) {
+        Column(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)) {
+            listOf("him", "her", null).forEach { form ->
+                EchoRadio(form == account.spokenToAs, {
+                    open = false
+                    if (form != account.spokenToAs && !saving) {
+                        saving = true
+                        scope.launch {
+                            when (val r = actions.sayForm(form)) {
+                                is AccountResult.Done -> onChanged(r.value)
+                                is AccountResult.Failed -> say(AccountWords.problem(res, r.problem))
+                            }
+                            saving = false
+                        }
+                    }
+                }, stringResource(formWord(form)))
             }
         }
     }

@@ -26,6 +26,7 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\DialectHint;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -52,6 +53,7 @@ use Throwable;
  * and a JSON schema (`segments: [{start_s, end_s, text}]`), and then deleted, whatever happened (Google would keep it
  * for 48 hours). Without ffmpeg each side is sent whole. Hindi letters are handled by the usual script check (the
  * transcript runs once more as Urdu, then such lines are flagged). Synchronous: the job stores the result directly.
+ * No sound goes to Google while Gemini may not hear customers (assertMayHear); what was left there is still deleted.
  */
 final class GeminiDriver implements ClipTranscriber, SttProvider
 {
@@ -152,8 +154,17 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
         throw new UnsupportedFeature('Gemini writes final transcripts only.');
     }
 
+    /** The last door: whoever chose this engine, no sound passes while its switch is off. The next engine takes it then. */
+    private function assertMayHear(): void
+    {
+        if (! $this->settings->mayHear($this->key())) {
+            throw new ProviderNotConfigured('Google Gemini may not hear customers: Admin → Settings → Google Gemini.');
+        }
+    }
+
     public function submitFinal(FinalJobRequest $request): SubmitResult
     {
+        $this->assertMayHear();
         $key = $this->vault->require('gemini', 'api_key');
         $language = LanguageChoice::normalize($request->language);
         $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), false);
@@ -293,6 +304,7 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
      */
     public function transcribeClip(string $path, float $seconds, ?string $language): array
     {
+        $this->assertMayHear();
         $key = $this->vault->require('gemini', 'api_key');
         $mime = str_ends_with($path, '.wav') ? 'audio/wav' : 'audio/flac';
         $answer = $this->transcribe($key, ['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => $seconds, 'keep_from' => 0.0], LanguageChoice::normalize($language), []);

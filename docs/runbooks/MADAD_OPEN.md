@@ -101,6 +101,15 @@ The five languages under that first row stay closed: they are for customers, and
 language without them. An account in the list of step 8 that is neither counts as a customer. Its calls have today's captions, and
 its window says that the language is not ready yet, until the language is open (section 6).
 
+**The kinds of warning that are not good enough yet** are off by themselves, no hand is needed: a check that found fewer than 90 of 100
+problems in our test talks, or was never counted (`MX-43` in `web/config/madad.php`; the share stands on Admin › Usage › Checks: how often
+are they wrong?). Whoever has to see them with the word "test" on each card goes into the list of the flag `madad_trial`, one by one. It has
+no "everyone".
+
+**The owner's trial relay is another one.** A relay built with `MADAD_ALL_ON` shows cards that are not for customers. It says `trial_relay`
+in its first log line and lists `trial` in `/healthz`, and the website gives no ticket for it. The relay of this page must list no `trial`.
+Only the server of the trial has `MADAD_ALL_ON=true` in its own settings, never the live one.
+
 `md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
 own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
 today's way within a minute.
@@ -130,6 +139,7 @@ Not the same as section 4 with "everyone". Before it, all of this is true:
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).
+- `madad_trial` holds only people of ours, and `/healthz` of the relay lists no `trial`.
 
 Then open the languages that are good enough, each one alone: Admin › AI in calls, under the first row. All five are closed until
 the owner opens them there. English needs only "English". A call in Arabic or Urdu may turn to English at any moment, so it needs

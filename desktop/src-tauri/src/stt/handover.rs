@@ -27,8 +27,11 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{oneshot, watch};
 
 use super::one_stream::{HandoverTiming, SetStarts, handover};
+use super::protocol::SttEvent;
 use super::seam::Seams;
+use super::sounds::each_time;
 use super::stream::{OpenClock, voiced};
+use crate::audio::timeline::Ahead;
 use crate::audio::types::Channel;
 
 /// Bytes of 16 kHz 16-bit mono audio in one millisecond.
@@ -46,16 +49,74 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Where one socket's words sit on the recording's timeline: the recording's time at its first audio (ms), and the
 /// instant that audio began (untimed words count from there). A run that takes over gets its own when the audio moves.
+///
+/// The audio itself can be ahead of the recording ([`Ahead`]: sound that a busy computer held up). The words' times are put
+/// right where they leave the socket ([`Self::place`]), so that everybody counts them from [`Self::get`] and has the time in the
+/// recording.
 #[derive(Debug)]
-pub struct Timeline(Mutex<(u64, Instant)>);
+pub struct Timeline(Mutex<Place>);
+
+#[derive(Debug)]
+struct Place {
+    /// Where its first audio stands in all the audio of its side, and the instant that began.
+    audio: (u64, Instant),
+    /// The same in the recording: what its words are counted from.
+    recording: (u64, Instant),
+    ahead: Arc<Ahead>,
+}
+
+impl Place {
+    /// No word is said before it: its first sound, or late sound right behind the silence it begins with.
+    fn begins(&mut self) {
+        let (base_ms, start) = self.audio;
+        let said_ms = self.ahead.said_ms(Some(base_ms), Some(base_ms)).0.unwrap_or(base_ms);
+        let sooner = Duration::from_millis(base_ms - said_ms);
+        self.recording = (said_ms, start.checked_sub(sooner).unwrap_or(start));
+    }
+}
 
 impl Timeline {
     pub fn new(base_ms: u64, start: Instant) -> Arc<Self> {
-        Arc::new(Self(Mutex::new((base_ms, start))))
+        Arc::new(Self(Mutex::new(Place { audio: (base_ms, start), recording: (base_ms, start), ahead: Arc::default() })))
     }
 
+    /// What the times of its words count from. Asked for a word after [`Self::place`], for then the two belong together.
     pub fn get(&self) -> (u64, Instant) {
-        *lock(&self.0)
+        lock(&self.0).recording
+    }
+
+    /// The times of what its socket said, by the audio it was given, become times of the recording (counted from
+    /// [`Self::get`] both before and after).
+    pub fn place(&self, event: &mut SttEvent) {
+        let mut place = lock(&self.0);
+        place.begins();
+        let (base_ms, said_ms) = (place.audio.0, place.recording.0);
+        each_time(event, |start, end| {
+            let heard = |ms: Option<u64>| ms.map(|ms| base_ms + ms);
+            let (from, to) = place.ahead.said_ms(heard(*start), heard(*end));
+            let count = |ms: Option<u64>| ms.map(|ms| ms.saturating_sub(said_ms));
+            (*start, *end) = (count(from), count(to));
+        });
+    }
+
+    /// How far its audio is ahead of the recording, for whoever gives it.
+    pub fn ahead(&self) -> Arc<Ahead> {
+        lock(&self.0).ahead.clone()
+    }
+
+    /// Its audio is of a side that says so by `ahead`.
+    pub fn is_ahead_by(&self, ahead: Arc<Ahead>) {
+        lock(&self.0).ahead = ahead;
+    }
+
+    /// The audio moves here from `old`, which was given so many bytes of it.
+    fn takes_over(&self, old: &Self, bytes_to_old: u64, now: Instant) {
+        let (base_ms, ahead) = {
+            let old = lock(&old.0);
+            (old.audio.0, old.ahead.clone())
+        };
+        self.is_ahead_by(ahead);
+        self.set(next_base(base_ms, bytes_to_old), now);
     }
 
     /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for, or `behind_ms`
@@ -68,7 +129,9 @@ impl Timeline {
     /// From here on (before the first word): what a run that takes over gets when the audio moves, and one that gets kept
     /// sound first (`kept`).
     pub fn set(&self, base_ms: u64, start: Instant) {
-        *lock(&self.0) = (base_ms, start);
+        let mut place = lock(&self.0);
+        place.audio = (base_ms, start);
+        place.begins();
     }
 }
 
@@ -250,8 +313,7 @@ impl Forward {
     fn move_now(&mut self, now: Instant) {
         let Some(switch) = self.pending.take() else { return };
         (switch.on_move)(now);
-        let (base, _) = self.timeline.get();
-        switch.timeline.set(next_base(base, self.given), now);
+        switch.timeline.takes_over(&self.timeline, self.given, now);
         let around = Arc::new(Around::default());
         for (at, bytes) in &self.recent {
             if now.saturating_duration_since(*at) < AROUND {
@@ -382,7 +444,7 @@ impl Socket {
         let socket = Self {
             channel,
             limit: AtomicU64::new(limit.unwrap_or(0)),
-            clock: Arc::new(OpenClock::default()),
+            clock: Arc::new(OpenClock::on(timeline.clone())),
             input: Mutex::new(Some(input)),
             timeline,
             stop,
@@ -783,7 +845,6 @@ mod tests {
     use super::*;
     use crate::net::models::{AudioSpec, Grant, UsageReport};
     use crate::net::uploader::{UsageSink, UsageStep};
-    use crate::stt::protocol::SttEvent;
     use crate::stt::stream::SessionOptions;
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -1230,6 +1291,77 @@ mod tests {
 
     fn finals(steps: &Mutex<Vec<UsageStep>>) -> Vec<UsageReport> {
         lock(steps).iter().filter_map(|step| if let UsageStep::Final(report, _) = step { Some(report.clone()) } else { None }).collect()
+    }
+
+    /// What a final with these times is on the recording, as a caption has it.
+    fn final_on(timeline: &Timeline, start: u64, end: u64) -> (u64, u64) {
+        let mut event = SttEvent::Final { text: String::new(), start_ms: Some(start), end_ms: Some(end) };
+        timeline.place(&mut event);
+        let SttEvent::Final { start_ms, end_ms, .. } = event else { unreachable!() };
+        let base = timeline.get().0;
+        (base + start_ms.unwrap(), base + end_ms.unwrap())
+    }
+
+    #[test]
+    fn words_of_audio_that_is_ahead_have_the_times_of_the_recording() {
+        let start = Instant::now();
+        let timeline = Timeline::new(10_000, start);
+        assert_eq!(final_on(&timeline, 100, 400), (10_100, 10_400), "nothing was late");
+        assert_eq!(timeline.get(), (10_000, start));
+        // Silence up to 10.7 s of the audio, and behind it what was said from 9.9 s on: before this run's first moment.
+        timeline.ahead().is(10_700 * 16, 800 * 16);
+        assert_eq!(final_on(&timeline, 700, 1_100), (9_900, 10_300));
+        assert_eq!(final_on(&timeline, 9_000, 9_400), (18_200, 18_600));
+        // A line without times stands where it arrives, as before: later by as much as it counts from sooner.
+        let (base, began) = timeline.get();
+        assert_eq!((base, start - began), (9_900, Duration::from_millis(100)));
+        let words = [(700, 1_000), (1_050, 1_400)].map(|(from, to)| crate::stt::protocol::HeardWord { start_ms: Some(from), end_ms: Some(to), ..Default::default() });
+        let mut line = SttEvent::Line(Box::new(crate::stt::protocol::HeardLine { words: words.into(), ..Default::default() }));
+        timeline.place(&mut line);
+        let SttEvent::Line(line) = line else { unreachable!() };
+        assert_eq!(line.words.iter().map(|word| (base + word.start_ms.unwrap(), base + word.end_ms.unwrap())).collect::<Vec<_>>(), [(9_900, 10_200), (10_250, 10_600)]);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_takes_over_audio_that_is_ahead_has_the_right_times_from_its_first_word_on() {
+        let start = Instant::now();
+        let ((old_tx, _old), (new_tx, _new)) = (unbounded_channel(), unbounded_channel());
+        let (old, new) = (Timeline::new(0, start), Timeline::new(0, start));
+        // The far side is 0.7 s ahead from its second second on.
+        old.ahead().is(1_000 * 16, 700 * 16);
+        let (input, link) = relay(old_tx, old.clone());
+        for _ in 0..100 {
+            input.send(chunk(0, 320)).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let moved = link.switch(new_tx, Instant::now(), new.clone(), |_| {}).await.unwrap();
+        // It was given 2 s, which is 1.3 s of the recording.
+        assert_eq!(new.get().0, 1_300);
+        assert_eq!(moved.at - new.get().1, Duration::from_millis(700));
+        assert_eq!(final_on(&new, 0, 400), (1_300, 1_700), "a word right at its beginning");
+        assert_eq!(final_on(&old, 1_500, 1_900), (800, 1_200), "the last words of the one before");
+        // The side is given back 0.5 s later on: both hear of it.
+        old.ahead().is(5_000 * 16, 200 * 16);
+        assert_eq!(final_on(&new, 3_100, 3_500), (4_900, 5_300));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_real_stream_of_audio_that_is_ahead_says_its_words_at_the_times_of_the_recording() {
+        let (port, _) = assemblyai(Some(Duration::from_millis(20)), None).await;
+        let (told, sink) = (Arc::new(Mutex::new(Told::default())), UsageSink::new(Duration::from_secs(30), |_| {}));
+        let run = open_run(Chain::new(), true, port, 60, "G", &told, &sink);
+        let timeline = run.sockets[0].timeline.clone();
+        timeline.set(5_000, Instant::now());
+        timeline.ahead().is(5_000 * 16, 700 * 16);
+        let input = run.sockets[0].take_input().unwrap();
+        for _ in 0..50 {
+            input.send(chunk(1_000, 320)).unwrap();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        run.stop();
+        tokio::time::timeout(Duration::from_secs(5), run.until_all_ended()).await.expect("it ends");
+        // The engine says 100 ms for its last turn.
+        assert_eq!(lock(&told).finals, [(0, 4_400)]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

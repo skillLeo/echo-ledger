@@ -240,7 +240,7 @@ pub fn run(run: u64, headphones: bool, on_level: impl Fn([f32; 2])) -> Result<Se
             signal = [false, false];
         }
     }
-    let (empty, failed) = (backend.system_empty_buffers() > 0, backend.system_failure().is_some());
+    let (empty, failed) = (backend.system_empty_buffers() > 0, backend.system_failure().is_some_and(|why| why != crate::audio::types::NOT_YET));
     backend.stop();
     on_level([0.0, 0.0]);
     Ok(tally.result(cfg!(target_os = "macos"), empty, failed, headphones, stopped(run)))

@@ -64,12 +64,16 @@ class ScreenHelpWordsTest : AppTest() {
     fun `the questions before sending are the desktop's, and the one line says how the phone differs`() {
         val en = AppWords.resources(app, "en")
         assertEquals("Couldn't check this screen for passwords or keys. Send it anyway?", en.getString(R.string.sh_unread))
-        assertEquals("Screen help is off on test and exam pages.", en.getString(R.string.sh_test_page))
+        assertEquals(
+            "Screen help isn't for tests and exams. Your question names one, so nothing was sent.",
+            en.getString(R.string.sh_test_page)
+        )
         val oneLine = en.getString(R.string.sh_one_line, "Call Assistant")
-        assertTrue(oneLine, oneLine.startsWith("Call Assistant looks only when you press Look at screen."))
-        assertTrue(oneLine, oneLine.contains("can't check a picture for passwords or keys"))
-        assertTrue(oneLine, oneLine.contains("asks before the first look of each call, and again once your OK is over 10 minutes old."))
-        assertTrue(oneLine, oneLine.endsWith("Nothing is kept unless you press Keep."))
+        assertTrue(oneLine, oneLine.startsWith("Call Assistant looks only when you press Look at screen or Look closer."))
+        assertTrue(oneLine, oneLine.contains("can't check a picture for passwords, keys or test pages"))
+        assertTrue(oneLine, oneLine.contains("asks before it sends the first one of each call, and again once your OK is over"))
+        assertTrue(oneLine, oneLine.contains("once your OK is over 10 minutes old."))
+        assertTrue(oneLine, oneLine.endsWith("The picture is saved on your phone only if you press Keep."))
         val ur = AppWords.resources(app, "ur")
         val urdu = ur.getString(R.string.sh_one_line, "کال اسسٹنٹ")
         assertTrue(urdu, urdu.contains("اجازت 10 منٹ سے زیادہ پرانی"))
@@ -89,6 +93,41 @@ class ScreenHelpWordsTest : AppTest() {
             }
         }
         assertTrue(sheet[2].contains("password managers"))
+        // What happens to the picture: who has it, for how long, and that only Keep saves it.
+        assertEquals(
+            "The picture goes through our server to the company that writes the answer, which deletes it within 30 days, " +
+                "or later if its safety check flags it. It's saved on your phone only if you press Keep.",
+            sheet[1]
+        )
+        assertEquals("Not saved", en.getString(R.string.sh_not_kept))
+        assertEquals("We don't save these answers. They stay here until you close the card.", en.getString(R.string.sh_after_line))
+    }
+
+    /** Urdu has no capital letters: a button inside a sentence is quoted, in the words the button itself shows. */
+    @Test
+    fun `in Urdu a button's name inside a sentence stands in quotation marks`() {
+        val en = AppWords.resources(app, "en")
+        val ur = AppWords.resources(app, "ur")
+        val buttons = listOf(R.string.sh_look, R.string.sh_look_closer, R.string.sh_keep)
+        val sentences = listOf(
+            R.string.sh_sheet_line1,
+            R.string.sh_sheet_line2,
+            R.string.sh_one_line,
+            R.string.sh_code_frame_invalid,
+            R.string.sh_code_frame_skipped,
+            R.string.sh_code_nothing
+        )
+        var named = 0
+        for (sentence in sentences) {
+            val english = en.getString(sentence, "Call Assistant")
+            val urdu = ur.getString(sentence, "کال اسسٹنٹ")
+            assertFalse(english, english.contains("Nothing is kept", true))
+            for (button in buttons.filter { english.contains(en.getString(it)) }) {
+                named++
+                assertTrue(urdu, urdu.contains("“${ur.getString(button)}”"))
+            }
+        }
+        assertEquals(8, named)
     }
 
     /**

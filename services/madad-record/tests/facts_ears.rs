@@ -747,6 +747,29 @@ fn a_late_ear_opens_a_doubt_on_a_fact_of_one_ear() {
     assert!(agreed.facts.iter().all(|f| state(f) == "clear"));
 }
 
+/// What may be two numbers is a doubt with both of them, and not with one of them two times, however late the other ear answers and whichever letters it has.
+#[test]
+fn a_late_ear_names_both_numbers_where_one_line_may_be_two() {
+    let names = names();
+    for (line, lang, other, wanted) in [
+        ("آپ تین لاکھ روپے دیں گے", "ur", "آپ صبح تین لاکھ روپے دیں گے", [300_000.0, 325_000.0]),
+        ("آپ صبح تین لاکھ روپے دیں گے", "ur", "آپ تین لاکھ روپے دیں گے", [300_000.0, 325_000.0]),
+        ("aap subah teen lakh rupay dein ge", "ur-Latn", "آپ صبح تین لاکھ روپے دیں گے", [300_000.0, 325_000.0]),
+        ("aap teen lakh rupay dein ge", "ur-Latn", "آپ صبح تین لاکھ روپے دیں گے", [300_000.0, 325_000.0]),
+        ("aap subah teen lakh rupay dein ge", "ur-Latn", "آپ تین لاکھ روپے دیں گے", [300_000.0, 325_000.0]),
+        ("آپ صبح تین لاکھ روپے دیں گے", "ur", "aap subah teen lakh rupay dein ge", [300_000.0, 325_000.0]),
+        ("السعر 2,004 درهم اليوم", "ar", "السعر 2,004 درهم اليوم", [2_004.0, 2_250.0]),
+    ] {
+        let mut job = job(line, lang, words(line, &[]), &names);
+        job.facts = alone(&HeardLine { words: &job.words, ..heard(line, lang) }, job.facts);
+        for settled in [with_ear2(&job, &ear2(other), &names), with_late_ear2(&job, &ear2(other), &names)] {
+            let fact = settled.facts.iter().find(|fact| fact.kind == "amount").unwrap_or_else(|| panic!("{line}: no amount"));
+            let values = fact.readings.iter().filter_map(|one| one.value.as_ref()?.as_f64()).collect::<Vec<_>>();
+            assert_eq!((state(fact), &*values), ("checking", &wanted[..]), "{line} / {other}: {:?}", short(&settled));
+        }
+    }
+}
+
 #[test]
 fn a_missing_confidence_is_neither_sure_nor_unsure() {
     let names = names();

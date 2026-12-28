@@ -1,0 +1,104 @@
+// The first of two models is late: what anybody reads of a line as finished, played with the messages of a call in short. Each mistake
+// that the check must find is made once.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { answersOf, EVERY_LINE, readCall } from './call.mjs';
+import { finishedOf, readsOf, wordsIn } from './checks.mjs';
+import { ALL_FAULTS, FAULTS } from './faults.mjs';
+
+const LATE = 'every-line-two-late';
+const WRONG = 'every-line-two-late-wrong';
+const TOO_LATE = 'every-line-two-too-late';
+const SECOND = 'claude-sonnet-5-6';
+/** From the last word of a line: its end, the text of the second model at the end of the time, and that of the first one. */
+const [FINAL_MS, IN_TIME_MS, BACK_MS] = [900, 1_960, 4_950];
+const HAS_NUMBER = /\d/;
+
+const theirsOf = (name) => readCall(FAULTS[name].of, FAULTS[name]).lines.filter(({ side }) => side === 'them');
+const shows = (line, at_ms, text, { doubt = [], state = 'settled' } = {}) => ({ type: 'line.translation', at_ms: line.end_ms + at_ms, data: { line: { id: `them-${line.n}`, end_ms: line.end_ms, translation: { text, state, doubt } } } });
+/** What a right app says: what ear 1 wrote while the line is open, and then each text that is to be read, once. */
+const right = (name) => (line) => [
+  shows(line, FINAL_MS, line.translated, { state: 'moving' }),
+  ...FAULTS[name].reads(line).map((text, i) => shows(line, [IN_TIME_MS, BACK_MS][i], text)),
+];
+const faultsOf = (name, says = right(name)) => {
+  const lines = theirsOf(name).map((line) => ({ line, row: { id: `them-${line.n}`, line: { end_ms: line.end_ms } } }));
+  const messages = lines.flatMap(({ line }) => says(line)).sort((a, b) => a.at_ms - b.at_ms);
+  return readsOf({ lines: lines.map(({ line, row }) => ({ line, row, reads: FAULTS[name].reads(line) })), messages, within_ms: 2_000 });
+};
+/** The same call, and in the first line that `picks` something is different. */
+const but = (name, picks, changes) => {
+  const one = theirsOf(name).find(picks);
+  return faultsOf(name, (line) => (line.n === one.n ? changes(line, right(name)(line)) : right(name)(line)));
+};
+const any = () => true;
+const withNumber = ({ by_openai }) => HAS_NUMBER.test(by_openai);
+const another = (text) => text.replace(/\d+/, '9000');
+
+test('a right app is right in each of the three', () => {
+  for (const name of [LATE, WRONG, TOO_LATE]) assert.deepEqual(faultsOf(name), [], name);
+});
+
+test('the three are played with all others, and ask of each line what the rule says', () => {
+  for (const name of [LATE, WRONG, TOO_LATE]) assert.ok(ALL_FAULTS.includes(name), name);
+  const reads = (name) => theirsOf(name).map((line) => FAULTS[name].reads(line).map((text) => Object.keys(line).find((key) => line[key] === text)));
+  const [both, second] = [['by_openai', 'by_first'], ['by_openai']];
+  assert.deepEqual(reads(LATE), [both, both, both, both]);
+  assert.deepEqual(reads(WRONG), [both, second, second, both], 'a right price never gives way to another one');
+  assert.deepEqual(reads(TOO_LATE), [second, second, second, second]);
+  for (const name of [LATE, WRONG, TOO_LATE]) {
+    for (const line of theirsOf(name)) assert.equal(FAULTS[name].stands(line), FAULTS[name].reads(line).at(-1), 'what stands there at the end is what was read last');
+  }
+});
+
+test('the two models and the live engine write three different texts, so nobody is taken for another one', () => {
+  for (const name of [LATE, WRONG, TOO_LATE]) {
+    const call = readCall(FAULTS[name].of, FAULTS[name]);
+    for (const line of theirsOf(name)) {
+      const [first, second] = [EVERY_LINE, SECOND].map((model) => call.every_line(line, model));
+      assert.equal(new Set([line.translated, first, second]).size, 3, `${name}, line ${line.n}`);
+      assert.equal(second, line.by_openai);
+      assert.equal(first === line.by_first, name !== WRONG || !withNumber(line), `${name}, line ${line.n}`);
+      assert.ok(answersOf(call).some(({ engine, writes }) => engine === EVERY_LINE && writes === first), 'the pretend company says it');
+    }
+  }
+  const [price] = theirsOf(WRONG).filter(withNumber).map((line) => FAULTS[WRONG].every_line(line, EVERY_LINE));
+  assert.match(price, /9000/);
+});
+
+for (const [name, says_it, find] of [
+  ['the text of the second model stays', /line 1 had 1 finished translations, and not 2/, () => but(LATE, any, (_, [live, second]) => [live, second])],
+  ['a third text comes', /line 1 had 3 finished translations, and not 2/, (line = theirsOf(LATE)[0]) => but(LATE, any, (_, all) => [...all, shows(line, 5_500, line.translated)])],
+  ['the second one takes it back again', /line 1 had 3 finished translations/, () => but(LATE, any, (line, all) => [...all, shows(line, 5_500, line.by_openai)])],
+  ['nobody stands in, and only the first one comes', /line 1 had 1 finished translations.*after 4\.95 s/, () => but(LATE, any, (_, [live, , first]) => [live, first])],
+  ['the live engine stands in and not the second model', /line 1 says as number 1 /, () => but(LATE, any, (line, [live, , first]) => [live, shows(line, IN_TIME_MS, line.translated), first])],
+  ['the live engine takes the line back and not the first model', /line 1 says as number 2 /, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.translated)])],
+  ['the two come in the other order', /line 1 says as number 1 .*line 1 says as number 2 /, () => but(LATE, any, (line, [live]) => [live, shows(line, IN_TIME_MS, line.by_first), shows(line, BACK_MS, line.by_openai)])],
+  ['one letter of the first model is another one', /line 1 says as number 2 /, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first.slice(0, -1))])],
+  ['the second model stands in after the time of the server', /after 2\.40 s/, () => but(LATE, any, (line, [live, , first]) => [live, shows(line, 2_400, line.by_openai), first])],
+  ['the first one takes it back after 6 s', /line 1 was taken back 6\.05 s after its last word/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, 6_050, line.by_first)])],
+  ['the right text of the first one has a mark', /line 1 has a mark on number 2/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { doubt: [{}] })])],
+  ['the text of the second one has a mark', /line 1 has a mark on number 1/, () => but(LATE, any, (line, [live, , first]) => [live, shows(line, IN_TIME_MS, line.by_openai, { doubt: [{}] }), first])],
+  ['nothing is ever finished', /line 1 had 0 finished translations/, () => but(LATE, any, (_, [live]) => [live])],
+  ['a wrong price takes the place of the right one without a mark', /line 3 had 2 finished translations, and not 1/, () => but(WRONG, withNumber, (line, all) => [...all, shows(line, BACK_MS, another(line.by_first))])],
+  ['a wrong price takes the place of the right one with a mark', /line 3 had 2 finished translations, and not 1/, () => but(WRONG, withNumber, (line, all) => [...all, shows(line, BACK_MS, another(line.by_first), { doubt: [{}] })])],
+  ['a wrong price only puts a mark on the right one', /line 3 had 2 finished translations, and not 1/, () => but(WRONG, withNumber, (line, all) => [...all, shows(line, BACK_MS, line.by_openai, { doubt: [{}] })])],
+  ['a right text beside a wrong price is not taken either', /line 1 had 1 finished translations, and not 2/, () => but(WRONG, any, (_, [live, second]) => [live, second])],
+  ['a first model that is much too late still takes the line', /line 1 had 2 finished translations, and not 1/, () => but(TOO_LATE, any, (line, all) => [...all, shows(line, 5_900, line.by_first)])],
+]) test(`found: ${name}`, () => assert.match(find().join('; '), says_it));
+
+test('a text that is sent once more is no new one, and a line has only its own', () => {
+  const [line] = theirsOf(LATE);
+  const [live, second, first] = right(LATE)(line);
+  const again = { ...second, at_ms: second.at_ms + 300, type: 'line.settled' };
+  assert.deepEqual(finishedOf([live, second, again, first], 'them-1').map(({ text }) => text), [line.by_openai, line.by_first]);
+  assert.deepEqual(finishedOf([live, second, first], 'them-3'), [], 'of another line');
+});
+
+test('what the late first model writes is looked for in every log', () => {
+  for (const name of [LATE, WRONG, TOO_LATE]) {
+    const words = wordsIn(readCall(FAULTS[name].of, FAULTS[name]));
+    for (const line of theirsOf(name)) assert.ok([line.text, line.translated, line.by_first].every((text) => words.includes(text)), `${name}, line ${line.n}`);
+  }
+  assert.ok(wordsIn(readCall('ten-lines')).every((text) => typeof text === 'string' && text), 'a call without such a text has no empty word');
+});

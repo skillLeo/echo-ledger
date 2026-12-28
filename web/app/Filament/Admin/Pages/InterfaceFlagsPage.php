@@ -80,6 +80,10 @@ class InterfaceFlagsPage extends Page
     /** @return array<string, string> the availabilities a flag can have (Call Assistant and the v2.1 flags have no opt-in) */
     private static function availabilities(string $flag): array
     {
+        if (in_array($flag, InterfaceFlags::LISTS_ONLY, true)) {
+            return ['off' => 'Only the lists below'];
+        }
+
         return ! InterfaceFlags::hasOptIn($flag)
             ? ['off' => 'Off — only the lists below', 'everyone' => 'Everyone']
             : ['off' => 'Off — not available (only the lists below)', 'opt_in' => 'Opt-in — people may try it', 'everyone' => 'Everyone'];
@@ -104,10 +108,11 @@ class InterfaceFlagsPage extends Page
         foreach (InterfaceFlags::all() as $name) {
             $key = self::key($name);
             // Through __(): a line with its own Urdu (lang/ur.json) reads in Urdu in an Urdu request; the panel is English.
+            $isListsOnly = in_array($name, InterfaceFlags::LISTS_ONLY, true);
             $sections[] = Section::make(__(InterfaceFlags::LABELS[$name]))->description($name)->statePath($key)->columns(2)->schema([
                 Select::make('availability')->label('Availability')->options(self::availabilities($name))->required()->selectablePlaceholder(false)
-                    ->helperText('The lists below get it whatever is chosen here, for testing.'),
-                TextInput::make('percent')->label('Share of accounts')->suffix('%')->integer()->minValue(0)->maxValue(100)->required()
+                    ->helperText($isListsOnly ? 'Nobody else can get it.' : 'The lists below get it whatever is chosen here, for testing.'),
+                TextInput::make('percent')->label('Share of accounts')->suffix('%')->integer()->minValue(0)->maxValue(100)->required()->hidden($isListsOnly)
                     ->helperText('The same accounts every time.'),
                 Select::make('workspaces')->label('Workspaces')->multiple()->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => Workspace::query()->where('name', 'like', '%'.$search.'%')->orderBy('name')->limit(20)->pluck('name', 'id')->all())

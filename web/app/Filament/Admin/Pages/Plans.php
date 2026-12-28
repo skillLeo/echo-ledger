@@ -603,6 +603,12 @@ class Plans extends Page implements HasTable
                     ...array_map(fn (string $feature): Toggle => Toggle::make("assist_feature_{$feature}")->label(Features::CALL_ASSISTANT[$feature]['name'])
                         ->helperText(Features::CALL_ASSISTANT[$feature]['description'])->inline(false), AssistPlans::FEATURES),
                 ]),
+            // While Madad's doors are shut nobody has these pages, and the field is not there (fromForm leaves the number alone).
+            Section::make('Pages after a call')->description('The page Madad prepares after a call, which the other person confirms. One for each call: new versions, answers and reminders do not count, and a page on which nothing stands is given back. With none left, people can still copy their notes, and pages that are out go on.')
+                ->visible(fn (): bool => config('madad.open') === true)->schema([
+                    TextInput::make('pages_a_month')->label('Pages a month')->integer()->minValue(0)->maxValue(100000)
+                        ->placeholder('No limit')->helperText('For everybody in the workspace together. Empty: no limit. 0: none.'),
+                ]),
             // Since STO-A (docs/PLAN_STORAGE.md §6): what people on the plan may choose in Settings › Storage › Keep recordings for.
             Section::make('Keep recordings')->description('How long people on this plan may keep recordings. Each person chooses in Settings › Storage; older recordings go to Trash (their audio only, unless they chose everything).')
                 ->columns(['default' => 3])->schema([
@@ -727,6 +733,7 @@ class Plans extends Page implements HasTable
             'prep_builds' => $plan->prep_builds,
             'deeper_units' => $plan->deeper_units,
             'prep_usd' => $plan->prep_usd,
+            'pages_a_month' => $plan->pages_a_month,
             ...collect($plan->featureMap())->mapWithKeys(fn (bool $on, string $f): array => ["feature_{$f}" => $on])->all(),
             // Since V23-15: as the plan has them, the server's default where it never set one.
             ...self::assistFeatures(AssistPlans::config($plan->key, $plan)['features']),
@@ -778,6 +785,7 @@ class Plans extends Page implements HasTable
             'prep_builds' => $number('prep_builds'),
             'deeper_units' => $number('deeper_units'),
             'prep_usd' => filled($data['prep_usd'] ?? null) ? round((float) $data['prep_usd'], 2) : null,
+            ...(array_key_exists('pages_a_month', $data) ? ['pages_a_month' => $number('pages_a_month')] : []),
             'features' => [
                 ...collect(Plan::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["feature_{$f}"] ?? false)])->all(),
                 ...collect(AssistPlans::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["assist_feature_{$f}"] ?? false)])->all(),

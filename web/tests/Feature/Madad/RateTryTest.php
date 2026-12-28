@@ -101,6 +101,7 @@ it('stands beside the checks for the super admin, and switches none of them off'
     $week = CallNumbers::week(now());
     DB::table('madad_try_numbers')->insert([['week' => $week, 'check' => 4, 'good' => 3, 'wrong' => 900], ['week' => $week, 'check' => 0, 'good' => 12, 'wrong' => 5],
         ['week' => CallNumbers::week(now()->subWeeks(8)), 'check' => 4, 'good' => 70, 'wrong' => 70]]);
+    config(['madad.MX-43.found' => []]); // here only what the tries themselves can switch off
     app(CheckSwitches::class)->look();
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([])->and(TryNumbers::since($week))->toEqual([4 => ['good' => 3, 'wrong' => 900], 0 => ['good' => 12, 'wrong' => 5]]);
 

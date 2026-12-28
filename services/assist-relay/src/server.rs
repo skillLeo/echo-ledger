@@ -115,17 +115,24 @@ pub const HEALTH_FEATURES: [&str; 1] = ["companion"];
 /// The same while the relay takes captioned calls (`calls.enabled`) and knows a key to check their tickets with: the
 /// server gives out tickets only then.
 pub const HEALTH_FEATURES_WITH_CALLS: [&str; 2] = ["companion", "call"];
+/// Named as well by a relay that is built for the owner's trial ([`crate::IS_TRIAL`]): only a server of the trial sends anybody to it.
+pub const HEALTH_TRIAL: &str = "trial";
 
 #[derive(Serialize)]
 struct Health {
     status: &'static str,
     version: &'static str,
     contract: &'static str,
-    features: &'static [&'static str],
+    features: Vec<&'static str>,
+}
+
+fn features(takes_calls: bool, is_trial: bool) -> Vec<&'static str> {
+    let named: &[&str] = if takes_calls { &HEALTH_FEATURES_WITH_CALLS } else { &HEALTH_FEATURES };
+    named.iter().copied().chain(is_trial.then_some(HEALTH_TRIAL)).collect()
 }
 
 async fn health(State(state): State<AppState>) -> Response {
-    let features: &[&str] = if state.calls.ready() { &HEALTH_FEATURES_WITH_CALLS } else { &HEALTH_FEATURES };
+    let features = features(state.calls.ready(), crate::IS_TRIAL);
     json(StatusCode::OK, &Health { status: "ok", version: env!("CARGO_PKG_VERSION"), contract: CONTRACT, features })
 }
 
@@ -760,6 +767,15 @@ mod tests {
         assert!(unread.waits(400_000 - MAX_UNREAD - 1));
         // A count from a peer ahead of the writer (it can't be, but a client can send any pong) never wraps.
         assert!(!unread.waits(u64::MAX));
+    }
+
+    /// The server sends nobody to a relay that names `trial`, unless it is the trial's own (web: `CallTicket::RELAY_OF_THE_TRIAL`).
+    #[test]
+    fn only_a_relay_that_is_built_for_the_trial_names_it() {
+        assert_eq!(features(false, false), ["companion"]);
+        assert_eq!(features(true, false), ["companion", "call"]);
+        assert_eq!(features(false, true), ["companion", "trial"]);
+        assert_eq!(features(true, true), ["companion", "call", "trial"]);
     }
 
     #[test]

@@ -12,6 +12,9 @@ const LINE: &str = "The price is 4000 riyals and we deliver on Monday.";
 const OWN: &str = "السعر 4000 ريال ونسلم يوم الاثنين.";
 const BETTER: &str = "السعر 4000 ريال، والتسليم يوم الاثنين.";
 const WRONG: &str = "السعر 5000 ريال، والتسليم يوم الاثنين.";
+const ALSO_WRONG: &str = "السعر 6000 ريال، والتسليم يوم الاثنين.";
+/// Right in every word that counts, and another text.
+const OTHER: &str = "السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.";
 /// The time in which the model has to answer: 1.95 s after the end of the line.
 const OVER: u64 = 3_950;
 
@@ -26,6 +29,15 @@ fn ended() -> Call {
     let mut call = call();
     call.live(LINE, Some(OWN));
     call.end_with(LINE, "en", Some(OWN));
+    call
+}
+
+/// The same line with what ear 1 wrote for it, settled.
+fn call_with(own: &str) -> Call {
+    let mut call = call();
+    call.live(LINE, Some(own));
+    call.end_with(LINE, "en", Some(own));
+    call.heard(2_900, LINE);
     call
 }
 
@@ -398,7 +410,6 @@ fn what_our_own_check_does_not_like_stands_there_with_the_mark() {
 /// Two models are asked at the same moment, and the second one stands in for the first.
 #[test]
 fn the_second_model_stands_in_when_the_first_is_late_down_or_doubted() {
-    const OTHER: &str = "السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.";
     // In time and right: the first one, whichever comes first. Nobody hears of the other one.
     for (one, two) in [(2_300, 2_600), (2_600, 2_300), (3_100, 2_500), (3_100, 3_300), (3_300, 3_100)] {
         let mut call = ended();
@@ -470,14 +481,17 @@ fn the_second_model_stands_in_when_the_first_is_late_down_or_doubted() {
     }
 }
 
-/// A right one that comes when the time is over takes the place of a line with a mark, and of no other: two that are both right for our
-/// check say the same numbers, days, names and "not". Six seconds after the line it is too late for that too.
+/// A right one that comes when the time is over takes the place of a line with a mark, and of the text of the model that stood in for it
+/// (28 December 2026). A right one of ear 1 stays. Six seconds after the line it is too late for all of it.
 #[test]
-fn a_late_one_takes_only_the_place_of_a_line_with_a_mark() {
+fn a_late_one_takes_the_place_of_a_mark_and_of_the_model_that_stood_in() {
     for (own, spare, at, wanted) in [
         (OWN, None, 4_800, (OWN, false)),
         (OWN, Some(WRONG), 4_800, (BETTER, false)),
-        (OWN, Some("السعر 4000 ريال ونقوم بالتسليم يوم الاثنين."), 4_800, ("السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.", false)),
+        (OWN, Some(OTHER), 4_800, (BETTER, false)),
+        (OWN, Some(OTHER), 7_900, (BETTER, false)),
+        (OWN, Some(OTHER), 8_100, (OTHER, false)),
+        (WRONG, Some(OTHER), 4_800, (BETTER, false)),
         (WRONG, None, 4_800, (BETTER, false)),
         (OWN, Some(WRONG), 7_900, (BETTER, false)),
         (OWN, Some(WRONG), 8_100, (WRONG, true)),
@@ -495,16 +509,290 @@ fn a_late_one_takes_only_the_place_of_a_line_with_a_mark() {
         call.until(20_000);
         assert_eq!((stands(&call), is_marked(call.now())), ((wanted.0, true), wanted.1), "{own} {spare:?} {at}");
     }
-    // Neither does one that our check does not like, or one for words that the line has no more.
-    for (text, made_from) in [("السعر 6000 ريال، والتسليم يوم الاثنين.", LINE), (BETTER, "The price is 4000 riyals.")] {
+    // One for words that the line has no more changes nothing. And where our check likes neither, the first model's stands there with its
+    // own mark, as it does when both are in time.
+    for (text, made_from, wanted) in [(ALSO_WRONG, LINE, ALSO_WRONG), (BETTER, "The price is 4000 riyals.", WRONG)] {
         let mut call = ended();
         call.heard(2_900, LINE);
         stand_in(&mut call, 3_000, WRONG, true);
         call.until(OVER + 10);
         says(&mut call, 4_800, made_from, text);
         call.until(20_000);
-        assert_eq!((stands(&call), is_marked(call.now())), ((WRONG, true), true));
+        assert_eq!((stands(&call), is_marked(call.now())), ((wanted, true), true));
     }
+}
+
+/// The text of the model that stood in, and then the late one of the first model. The line changes once and never again, and every
+/// question stands in the counts.
+#[test]
+fn the_first_model_takes_its_line_back_once() {
+    let late = |own: &str, spare: &str, text: &str| {
+        let mut call = call();
+        call.live(LINE, Some(own));
+        call.end_with(LINE, "en", Some(own));
+        call.heard(2_900, LINE);
+        stand_in(&mut call, 3_000, spare, true);
+        call.until(OVER + 10);
+        assert_eq!(stands(&call), (spare, true));
+        first(&mut call, 4_800, text, false);
+        call
+    };
+    let mut call = late(OWN, OTHER, BETTER);
+    let count = call.sent.len();
+    // The same answer once more, or another one: nothing moves.
+    for (at, text) in [(4_900, BETTER), (5_000, "السعر 4000 ريال، ونسلم في يوم الاثنين."), (5_100, OTHER)] {
+        first(&mut call, at, text, false);
+        stand_in(&mut call, at + 50, text, false);
+    }
+    call.own(5_200, OWN);
+    call.until(20_000);
+    assert_eq!((call.sent.len(), read(&call), is_marked(call.now())), (count, vec![OTHER, BETTER], false));
+    let counts = call.keeper.counts().every_line;
+    assert_eq!((call.asked.len(), counts.taken, counts.stood_in, counts.after, counts.marked), (1, 1, 1, 1, 0));
+
+    // A good line never gives way to one that our check does not like, or to what is no translation.
+    for text in [WRONG, "السعر 4000 ريال.", LINE, ""] {
+        let mut call = late(OWN, OTHER, text);
+        only(&mut call, OTHER);
+        assert_eq!(call.keeper.counts().every_line.after, 0, "{text}");
+    }
+
+    // Both have a mark: the first model's stands there, and a third one is not asked, as when both are in time.
+    let mut call = late(WRONG, "السعر 7000 ريال، والتسليم يوم الاثنين.", ALSO_WRONG);
+    call.until(20_000);
+    assert_eq!((stands(&call), is_marked(call.now()), read(&call).len(), call.asked.len()), ((ALSO_WRONG, true), true, 2, 1));
+    // The first model has none, says something that is no translation, or is never heard of again: only now a third one is asked, and at once.
+    for (at, what) in [(4_800, "none"), (4_800, "no translation"), (7_950, "silence")] {
+        let mut call = call_with(WRONG);
+        stand_in(&mut call, 3_000, ALSO_WRONG, true);
+        call.until(at - 1);
+        assert_eq!((stands(&call), is_marked(call.now()), call.asked.len()), ((ALSO_WRONG, true), true, 1), "{what}");
+        match what {
+            "none" => nobody(&mut call, at, LINE),
+            "no translation" => first(&mut call, at, LINE, false),
+            _ => call.until(at),
+        }
+        assert_eq!((call.asked.len(), call.asked[1].every_line), (2, false), "{what}");
+        call.answer(at + 700, LINE, BETTER);
+        call.until(20_000);
+        assert_eq!((stands(&call), is_marked(call.now()), read(&call).len()), ((BETTER, true), false, 2), "{what}");
+    }
+}
+
+/// What our user has decided stays as they saw it.
+#[test]
+fn a_line_that_our_user_has_decided_is_not_changed_behind_them() {
+    for (is_picked, is_changed) in [(false, true), (true, false)] {
+        let mut call = ended();
+        call.heard(2_900, "The price is 4000 riyals and we deliver on Sunday.");
+        stand_in(&mut call, 3_000, OTHER, true);
+        call.until(OVER + 10);
+        let id = call.now()["facts"].as_array().unwrap().iter().find(|fact| fact["state"] != "clear").expect("a question")["id"].clone();
+        if is_picked {
+            call.put(4_300, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": id, "reading": 0}}));
+            assert_eq!(stands(&call), (OTHER, true));
+        }
+        let before = stands(&call).0.to_string();
+        first(&mut call, 4_800, BETTER, false);
+        call.until(20_000);
+        assert_eq!(stands(&call).0 != before, is_changed);
+    }
+}
+
+/// The same where the text has a mark: what our user has tapped is not given another doubtful text. Only a right one takes its place, as
+/// it does for every line with a mark, and when the first model has none, a third one is asked.
+#[test]
+fn a_mark_that_our_user_has_seen_gives_way_only_to_a_right_text() {
+    let doubted = "السعر 7000 ريال، والتسليم يوم الأحد.";
+    for (text, third) in [(BETTER, false), (ALSO_WRONG, true)] {
+        let mut call = call();
+        call.live(LINE, Some(WRONG));
+        call.end_with(LINE, "en", Some(WRONG));
+        call.heard(2_900, "The price is 4000 riyals and we deliver on Sunday.");
+        stand_in(&mut call, 3_000, doubted, true);
+        call.until(OVER + 10);
+        assert_eq!((stands(&call), is_marked(call.now())), ((doubted, true), true));
+        let id = call.now()["facts"].as_array().unwrap().iter().find(|fact| fact["state"] != "clear").expect("a question")["id"].clone();
+        call.put(4_300, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": id, "reading": 0}}));
+        first(&mut call, 4_800, text, false);
+        assert_eq!(stands(&call), (if third { doubted } else { BETTER }, true));
+        assert_eq!(call.asked.iter().filter(|job| !job.every_line).count(), usize::from(third));
+    }
+}
+
+/// The relay goes away while the first model is still at work on a line with the mark of the other one. Its answer may be lost with the
+/// connection, so a third one is asked as soon as the relay is back, and whoever is right first takes the place of the mark, once.
+#[test]
+fn a_break_does_not_leave_the_mark_of_the_one_that_stood_in() {
+    for (breaks, answer) in [(1, "third"), (2, "third"), (1, "first"), (1, "both"), (1, "nobody")] {
+        let mut call = call_with(WRONG);
+        stand_in(&mut call, 3_000, ALSO_WRONG, true);
+        call.until(4_190);
+        assert_eq!((stands(&call), is_marked(call.now()), call.asked.len()), ((ALSO_WRONG, true), true, 1));
+        for n in 0..breaks {
+            call.put(4_200 + 10 * n, "relay", json!("away"));
+        }
+        assert_eq!(call.asked.len(), 1, "nobody is there to ask");
+        call.put(4_500, "relay", json!("on"));
+        assert_eq!((call.asked.len(), call.asked[1].every_line), (2, false));
+        if ["first", "both"].contains(&answer) {
+            first(&mut call, 5_000, BETTER, false);
+        }
+        if ["third", "both"].contains(&answer) {
+            call.answer(5_300, LINE, if answer == "both" { OTHER } else { BETTER });
+        }
+        call.until(20_000);
+        let (stood, lines) = if answer == "nobody" { (ALSO_WRONG, 1) } else { (BETTER, 2) };
+        assert_eq!((stands(&call), is_marked(call.now()), read(&call).len(), call.asked.len()), ((stood, true), answer == "nobody", lines, 2), "{breaks} {answer}");
+        assert_eq!(call.keeper.next_ms(), None, "nothing is waited for");
+    }
+    // However long the break is, and in whatever order they answer after it: a third one is asked, the line changes once at most, and
+    // whoever is right first stands there.
+    let wrong = "السعر 7000 ريال، والتسليم يوم الاثنين.";
+    for (away, back) in [(4_200, 4_500), (4_200, 7_900), (4_200, 8_100), (4_900, 8_500), (4_200, 9_500)] {
+        for (one, one_at) in [(None, 0), (Some(BETTER), 200), (Some(wrong), 200), (Some(BETTER), 900), (Some(wrong), 900)] {
+            for (third, third_at) in [(None, 0), (Some(BETTER), 500), (Some(wrong), 500)] {
+                let mut call = call_with(WRONG);
+                stand_in(&mut call, 3_000, ALSO_WRONG, true);
+                call.put(away, "relay", json!("away"));
+                call.put(back, "relay", json!("on"));
+                let said = format!("away {away} to {back}, first {one_at} {one:?}, third {third_at} {third:?}");
+                assert_eq!((call.asked.len(), stands(&call), is_marked(call.now())), (2, (ALSO_WRONG, true), true), "{said}");
+                let mut moves: Vec<_> = one.map(|text| (one_at, true, text)).into_iter().chain(third.map(|text| (third_at, false, text))).collect();
+                moves.sort();
+                for (at, is_first, text) in moves {
+                    if is_first { first(&mut call, back + at, text, false) } else { call.answer(back + at, LINE, text) }
+                }
+                call.until(20_000);
+                // Until 6 s after the last word the first one may still take its line back.
+                let is_right = third == Some(BETTER) || (one == Some(BETTER) && back + one_at < 7_900);
+                assert_eq!((stands(&call).0 == BETTER, is_marked(call.now())), (is_right, !is_right), "{said}");
+                assert!(read(&call).len() <= 2, "it changes once at most, {said}: {:?}", read(&call));
+                assert_eq!((call.asked.len(), call.keeper.next_ms()), (2, None), "{said}");
+            }
+        }
+    }
+    // The call ends while the relay is away: nothing stays open.
+    let mut call = call_with(WRONG);
+    stand_in(&mut call, 3_000, ALSO_WRONG, true);
+    call.put(4_200, "relay", json!("away"));
+    call.put(4_300, "call", json!({"state": "ended"}));
+    assert_eq!((call.keeper.next_ms(), call.asked.len(), stands(&call)), (None, 1, (ALSO_WRONG, true)));
+}
+
+/// The two say the opposite about who pays. Nobody knows which one is right, so nothing changes places and the mark says it.
+#[test]
+fn two_models_that_say_the_opposite_get_the_mark() {
+    let line = "I will pay 5000 riyals.";
+    let mut call = call();
+    call.end_with(line, "en", None);
+    call.heard(2_900, line);
+    let says = |text: &str, stands_in: bool| json!({"line_id": "them-1", "made_from": line, "text": text, "again": false, "by": "x", "every_line": true, "stands_in": stands_in, "more": stands_in});
+    call.put(3_000, "translation", says("سأدفع 5000 ريال.", true));
+    call.until(OVER + 10);
+    assert_eq!((stands(&call), is_marked(call.now())), (("سأدفع 5000 ريال.", true), false));
+    call.put(4_800, "translation", says("ستدفع 5000 ريال.", false));
+    call.until(20_000);
+    assert_eq!((stands(&call), is_marked(call.now())), (("سأدفع 5000 ريال.", true), true));
+}
+
+/// New words of the second ear: their own question, and the same rule.
+#[test]
+fn the_first_model_also_takes_new_words_back() {
+    let (old, new) = ("Please send the paper to our office.", "Please send the papers to our office.");
+    let (spare, better) = ("من فضلك أرسل الأوراق إلى مكتبنا.", "يرجى إرسال الأوراق إلى مكتبنا.");
+    let mut call = call();
+    call.live(old, Some("من فضلك أرسل الورقة إلى مكتبنا."));
+    call.end_with(old, "en", Some("من فضلك أرسل الورقة إلى مكتبنا."));
+    let heard = json!({"line_id": "them-1", "made_from": old, "shown": {"text": new, "from": "ear2"}, "ears": 1, "ear2": {"ms": 900, "agrees": false}, "facts": []});
+    call.put(2_900, "settled", heard);
+    let says = |text: &str, stands_in: bool| json!({"line_id": "them-1", "made_from": new, "text": text, "again": false, "by": "x", "every_line": true, "stands_in": stands_in, "more": stands_in});
+    call.put(3_500, "translation", says(spare, true));
+    call.until(5_500);
+    assert_eq!(stands(&call), (spare, true));
+    call.put(6_000, "translation", says(better, false));
+    call.until(20_000);
+    assert_eq!((stands(&call), is_marked(call.now())), ((better, true), false));
+    assert!(read(&call).ends_with(&[spare, better]), "{:?}", read(&call));
+}
+
+/// Every order of the two models, the second ear and ear 1's own one, with every kind of answer. Whatever comes: nobody reads a wrong one
+/// without its mark, a good one never gives way to one with a mark, and no line changes more than once after it was finished.
+#[test]
+fn no_order_of_the_answers_breaks_a_promise() {
+    // What ear 1 wrote while the line was spoken, and what it had for all of it.
+    let ear1 = [(Some(OWN), Some(OWN)), (Some(WRONG), Some(WRONG)), (None, None), (Some(OWN), None), (Some(WRONG), None)];
+    let taken_back: usize = std::thread::scope(|scope| {
+        let all = ear1.map(|(live, own)| scope.spawn(move || every_order(live, own)));
+        all.into_iter().map(|one| one.join().expect("no promise is broken")).sum()
+    });
+    assert!(taken_back > 0);
+}
+
+/// How often the first model took a good line back.
+fn every_order(live: Option<&str>, own: Option<&str>) -> usize {
+    let kinds = [Some(BETTER), Some(OTHER), Some(WRONG), Some(ALSO_WRONG), Some(LINE), None];
+    let mut taken_back = 0;
+    for heard_at in [2_350, 2_900, 3_350] {
+        for (first_at, first_says) in [2_200, 2_800, 3_300, 4_100, 5_500, 7_900, 8_200].into_iter().flat_map(|at| kinds.map(|kind| (at, kind))) {
+            for (spare_at, spare_says) in [2_250, 3_250, 3_900, 4_500].into_iter().flat_map(|at| kinds.map(|kind| (at, kind))) {
+                let mut is_third_asked = true;
+                for third in [None, Some(BETTER), Some("السعر 8000 ريال، والتسليم يوم الاثنين.")] {
+                    if !is_third_asked {
+                        break;
+                    }
+                    let mut call = call();
+                    call.live(LINE, live);
+                    call.end_with(LINE, "en", own);
+                    let mut moves = vec![(heard_at, 0), (first_at, 1), (spare_at, 2)];
+                    moves.extend(third.iter().flat_map(|_| [(5_000, 3), (6_200, 3), (8_600, 3)]));
+                    let mut has_answered = false;
+                    moves.sort_unstable();
+                    for (at, what) in moves {
+                        let answer = |call: &mut Call, text: Option<&str>, stands_in: bool, more: bool| match text {
+                            Some(text) if stands_in => stand_in(call, at, text, more),
+                            Some(text) => first(call, at, text, more),
+                            None if more => {}
+                            None => nobody(call, at, LINE),
+                        };
+                        match what {
+                            0 => call.heard(at, LINE),
+                            1 => answer(&mut call, first_says, false, spare_at > first_at),
+                            2 => answer(&mut call, spare_says, true, first_at > spare_at),
+                            _ => {
+                                call.until(at);
+                                if call.asked.len() > 1 && !std::mem::replace(&mut has_answered, true) {
+                                    call.answer(at, LINE, third.unwrap());
+                                }
+                            }
+                        }
+                    }
+                    call.until(20_000);
+                    is_third_asked = call.asked.len() > 1;
+                    let said = format!("live {live:?}, own {own:?}, ear 2 {heard_at}, first {first_at} {first_says:?}, spare {spare_at} {spare_says:?}, third {third:?}");
+                    // (text, whether it has a mark), each time that a finished one is another.
+                    let mut finished: Vec<(&str, bool)> = Vec::new();
+                    for line in call.sent.iter().map(|message| &message["data"]["line"]).filter(|line| line["translation"]["state"] == "settled") {
+                        let now = (line["translation"]["text"].as_str().unwrap(), is_marked(line));
+                        if finished.last() != Some(&now) {
+                            finished.push(now);
+                        }
+                    }
+                    for (text, is_marked) in &finished {
+                        assert!(*is_marked || [OWN, BETTER, OTHER, ""].contains(text), "a wrong one without a mark: {finished:?}, {said}");
+                    }
+                    assert!(finished.windows(2).all(|two| two[0].1 || !two[1].1), "a good one gave way to a mark: {finished:?}, {said}");
+                    if finished.windows(2).any(|two| two[0] == (OTHER, false) && two[1] == (BETTER, false)) {
+                        taken_back += 1;
+                        assert_eq!(finished.last(), Some(&(BETTER, false)), "{said}");
+                    }
+                    let texts = finished.iter().map(|(text, _)| text).filter(|text| !text.is_empty() && Some(**text) != own.or(live)).collect::<Vec<_>>();
+                    assert!(texts.len() < 3, "it changes more than once: {finished:?}, {said}");
+                }
+            }
+        }
+    }
+    taken_back
 }
 
 /// Ear 1's own one has the mistake: today a second engine is asked and the line may keep a mark. Here the model was asked already.

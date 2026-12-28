@@ -54,9 +54,9 @@ return [
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
             'groq' => ['Ask Groq in writing for a higher limit and write it into config/madad.php: its paid plan hears only 10 lines a minute and 100 a day too, about ten minutes of one call.'],
-            'assemblyai' => ['Take a paid plan there: only then can training be switched off.', 'Our privacy page has to say that it keeps no live sound and does not train on it, once training is off. Then what the page says about its own training rules changes too.'],
+            'assemblyai' => ['Our privacy page has to say that it keeps no live sound, once that is proven. The plan is paid, and since 28 December 2026 it may not train with new sound from us. Never promise that for older sound.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
-            'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
+            'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say again that live captions can go there.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
             'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
             'echonova' => ['Only made-up voices for now. Take a paid plan there: only that one allows business use.', 'The owner has to say yes to sound going to Sweden.', 'Keep children\'s, health, bank and card data away from it, or agree on them in writing first.', 'Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
             'munsit' => ['It has to allow in writing that paying customers use it.', 'It has to say in writing that it does not train on what it gets.', 'It has to name in writing the call that deletes a clip.'],
@@ -74,7 +74,11 @@ return [
         // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
         // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
         // MADAD_CALL_CENTS lets it be more on a server for our own trial (1 to 1000): never on the live one, there it is for everybody.
-        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]]),
+        // MADAD_LOOK_CENTS (1 to 1000) is for the same server alone: there the look for problems (`first_look`) has money of its own in
+        // each call, on top of that. It ends with it, and it never takes a cent of what is for everything else (AiSteps::give).
+        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]])
+            + filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
+        'look_cents' => filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
         // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
         // questions of about 10 cents, and each one leaves only when its highest price is free.
         'after_call_cents' => 85,
@@ -231,6 +235,28 @@ return [
         'wrong_in_a_part' => 3,
     ],
 
+    // How many of the planted problems each check found in made-up talks, with the real AI through the whole relay
+    // (App\Services\Madad\CheckSwitches). A check under the share is off for customers and on, with the word "test", for the people
+    // of the trial (interface flag madad_trial). Only a new count changes a number here, never a hand on a server.
+    'MX-43' => [
+        'least_found_percent' => 90,
+        'counted_on' => '2026-12-27',
+        // By the number of the card: [found, talks] for each kind of problem it warns about. Empty: never counted, so nobody knows
+        // that it is good enough. A check that is not here has no number and does not go by one. The relay holds back 3 and 4 by itself
+        // too (SHOWS_EXTRA_WORK, SHOWS_DAYS_OFF): with a good number here those two have to go as well.
+        'found' => [
+            1 => ['another price than agreed' => [25, 32], 'our own yes to a new price' => [10, 32], 'a claim about the deal' => [25, 32]],
+            2 => ['changed in the same call' => [25, 32]],
+            3 => ['extra work' => [27, 32]],
+            4 => [],
+            5 => ['a promise that was not kept' => [32, 32]],
+            6 => ['our own limit' => [24, 32]],
+        ],
+        // This server is the owner's own trial: it also gives tickets to a relay that is built with MADAD_ALL_ON, which shows cards
+        // that no customer may see. Never on the live server. After changing it, run `php artisan config:cache`.
+        'is_trial' => filter_var(env('MADAD_ALL_ON', false), FILTER_VALIDATE_BOOL),
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],
@@ -248,7 +274,8 @@ return [
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card: until 3.5 s
             // there were 100 of 140 cards, until 5 s 123 (27 December 2026). The relay takes nothing later than 5 s.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
-            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => 110],
+            // MADAD_LOOK_CENTS: see MA-04d.
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 110, 'min_range' => 1, 'max_range' => 1000]])],
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
@@ -266,7 +293,9 @@ return [
     'MX-59' => [
         // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
         // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
-        // both get each line at the same moment, and the second one stands in where the first is late, down or not right. A model of a third company also needs a way in the relay
+        // both get each line at the same moment, and the second one stands in where the first is late, down or not right.
+        // A direction may have its own: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6` is Sonnet for every line from Arabic and from
+        // Urdu into Arabic, and Luna for all others. A model of a third company also needs a way in the relay
         // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
         // trial: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),
@@ -279,7 +308,7 @@ return [
         // the engine that hears calls a line finished about 0.9 s after it. Of 1,780 answers of gpt-6-luna nearly all came within
         // 2000, of 1,097 of claude-sonnet-5-6 only 55 of 100, and within 3000 then 94 (27 December 2026).
         // Of the two at once at least one is there within 2500 for nearly every line. What comes later, until 6 s, takes the place of a
-        // line with a mark only.
+        // line with a mark; and the first model takes its line back from the one that stood in for it.
         // The most questions are for each model that is named. And the most US cents of one call, for both together. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
         // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
         // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
@@ -391,6 +420,13 @@ return [
             'ar' => ['هذا', 'هذه', 'ذلك', 'التي', 'الذي', 'على', 'إلى', 'عندما', 'قبل', 'بعد', 'كان', 'يكون', 'أبدا', 'دائما', 'فقط', 'لكن', 'أيضا', 'هناك', 'يمكن', 'يجب', 'أكثر', 'أقل'],
             'ur' => ['نہیں', 'کبھی', 'ہمیشہ', 'صرف', 'لیکن', 'پہلے', 'بعد', 'بارے', 'ساتھ', 'کرنا', 'ہونا', 'چاہیے', 'سکتے', 'سکتا', 'گے', 'گی', 'ہوگا', 'ہوگی', 'یہاں', 'وہاں'],
         ],
+    ],
+
+    // What our privacy page says about the sound of a checked call (App\Support\CallSoundOnSite).
+    'MX-74' => [
+        // When true, the page says it in the part about checked calls too: since 28 December 2026 AssemblyAI may not train with
+        // new sound from us. Never of the past, and nothing about what it keeps.
+        'assemblyai_learning_off' => false,
     ],
 
 ];

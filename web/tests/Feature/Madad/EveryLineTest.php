@@ -121,6 +121,69 @@ it('names two models, and the second one stands in for the first', function (): 
     expect($asks(' , '))->toBe([])->and(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
 });
 
+it('names a translator for each direction, and everybody else has the one for every line', function (): void {
+    $before = [($this->asks)(), ($this->rights)()];
+    everyLineBy('gpt-6-luna');
+    app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
+    $asks = function (string $setting): array {
+        config(['madad.MX-59.translates' => $setting]);
+        app()->forgetInstance(Engines::class);
+
+        return ($this->asks)()['every_line'] ?? [];
+    };
+    $limits = fn (int $asks): array => ['timeout_ms' => 2000, 'most_asks' => $asks, 'most_cents' => 20];
+    [$dear, $cheap] = [['claude-sonnet-5-6'], ['gpt-6-luna']];
+    $theirs = ['ar-en' => $dear, 'ar-ur' => $dear, 'ur-ar' => $dear];
+
+    // One model for a line, wherever it goes, is one question for a line.
+    expect($asks('gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6'))->toBe(['models' => $cheap, ...$limits(3000), 'by_direction' => $theirs])
+        ->and(($this->rights)())->toContain('every_line');
+    expect($asks(" ar-en  ar-ur = claude-sonnet-5-6 ;ur-ar=claude-sonnet-5-6;\n gpt-6-luna;"))->toBe(['models' => $cheap, ...$limits(3000), 'by_direction' => $theirs]);
+    // Two for one direction, and none for another: there the engine that hears translates.
+    expect($asks('gpt-6-luna; ar-en=claude-sonnet-5-6,gpt-6-luna; en-ur=soniox'))
+        ->toBe(['models' => $cheap, ...$limits(AiSteps::MAX_ASKS), 'by_direction' => ['ar-en' => [...$dear, ...$cheap], 'en-ur' => []]]);
+    // Only directions: every other line stays with the engine that hears.
+    expect($asks('ar-en=gpt-6-luna'))->toBe(['models' => [], ...$limits(3000), 'by_direction' => ['ar-en' => $cheap]])
+        ->and(app(Engines::class)->ids())->toContain('gpt-6-luna');
+
+    // The model of a direction is shut. Nobody takes its place who was not named for it.
+    app(Engines::class)->set('claude-sonnet-5-6', false, 4000, 1);
+    expect($asks('gpt-6-luna; ar-en=claude-sonnet-5-6; ar-ur=claude-sonnet-5-6,gpt-6-luna'))
+        ->toBe(['models' => $cheap, ...$limits(3000), 'by_direction' => ['ar-en' => [], 'ar-ur' => $cheap]]);
+    expect($asks('ar-en=claude-sonnet-5-6'))->toBe([])->and(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
+});
+
+it('asks nobody when a direction cannot be read, or stands there twice', function (string $setting): void {
+    $before = ($this->asks)();
+    everyLineBy('gpt-6-luna');
+    config(['madad.MX-59.translates' => $setting]);
+    app()->forgetInstance(Engines::class);
+
+    expect(($this->asks)())->toBe($before)->and(($this->rights)())->not->toContain('every_line');
+})->with([
+    'a language that is none' => 'gpt-6-luna; ra-en=gpt-6-luna',
+    'into itself' => 'gpt-6-luna; ar-ar=gpt-6-luna',
+    'no direction' => 'gpt-6-luna; =gpt-6-luna',
+    'one word' => 'gpt-6-luna; ar=gpt-6-luna',
+    'twice' => 'gpt-6-luna; ar-en=gpt-6-luna; ar-en ur-en=soniox',
+    'two for every line' => 'gpt-6-luna; claude-sonnet-5-6',
+    'two signs' => 'ar-en=ar-ur=gpt-6-luna',
+]);
+
+it('asks nobody another question than the one of the file, when no model for every line can get it', function (): void {
+    $file = tempnam(sys_get_temp_dir(), 'question');
+    file_put_contents($file, json_encode(['text' => '{from} {to} {into} <line>', 'into' => ['en' => 'English']]));
+    everyLineBy('gpt-6-luna');
+    config(['madad.MX-59.question' => $file]);
+    expect(($this->asks)()['every_line'])->toHaveKey('question');
+    config(['madad.MX-59.translates' => 'ar-en=gpt-6-luna']);
+    app()->forgetInstance(Engines::class);
+    expect(($this->asks)())->not->toHaveKey('every_line');
+    config(['madad.MX-59.question' => null]);
+    expect(($this->asks)()['every_line'])->not->toHaveKey('question');
+    unlink($file);
+});
+
 it('gives the relay another question from a file, letter for letter', function (): void {
     $file = tempnam(sys_get_temp_dir(), 'question');
     $ours = fn (string $name): array => json_decode((string) file_get_contents(base_path("../services/madad-translate/data/{$name}.json")), true);
@@ -129,7 +192,8 @@ it('gives the relay another question from a file, letter for letter', function (
     everyLineBy('gpt-6-luna');
     config(['madad.MX-59.question' => $file]);
     try {
-        foreach ([$ours('every_line_question'), $long, $other] as $question) {
+        expect($ours('every_line_question'))->toHaveKeys(['rules.ur', 'when_known'])->and($long)->toHaveKey('rules.ur');
+        foreach ([$ours('every_line_question'), $long, $other, [...$other, 'when_not_known' => 'Do not show it.']] as $question) {
             // What the relay does not know stays here.
             file_put_contents($file, json_encode([...$question, 'note' => 'ours']));
             expect(($this->asks)()['every_line']['question'])->toBe($question);
@@ -139,7 +203,10 @@ it('gives the relay another question from a file, letter for letter', function (
             '', '[]', 'no JSON', json_encode(['text' => $other['text']]), json_encode(['text' => $other['text'], 'into' => []]), json_encode(['text' => $other['text'], 'into' => ['ar' => ' ']]),
             json_encode(['text' => 7, 'into' => $other['into']]), json_encode(['text' => str_replace('<line>', '', $other['text']), 'into' => $other['into']]),
             json_encode(['text' => str_replace('{into}', '', $other['text']), 'into' => $other['into']]), json_encode(['text' => $other['text'].str_repeat('a', 6_000), 'into' => $other['into']]),
-            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
+            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'when_known' => 7]), json_encode([...$other, 'when_not_known' => ' ']),
+            // Rules without their place in the text would be asked of nobody.
+            json_encode([...$other, 'rules' => ['ur' => 'Never short.']]), json_encode([...$other, 'text' => $other['text'].'{rules}', 'rules' => []]), json_encode([...$other, 'text' => $other['text'].'{rules}', 'rules' => 'Never short.']),
+            json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'a', 'ar_said' => 'a', 'ar' => 'a', 'ur' => 'a', 'into' => 'ur']]]]), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
             json_encode([...$other, 'examples' => ['about' => str_repeat('a', 6_000), 'rows' => []]]),
         ];
         foreach ($wrong as $n => $text) {

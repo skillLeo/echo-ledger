@@ -12,15 +12,19 @@ use madad_sound::{Heard, Measured};
 
 use crate::turns::Channel;
 
+/// Where what was said between two moments of the recording (ms) stands in the sound that was handed over.
+type Places = Arc<dyn Fn(u64, u64) -> (u64, u64) + Send + Sync>;
+
 /// Both sides of one recording.
 pub struct LineSounds {
     recording: Arc<str>,
     sides: [Mutex<Measured>; 2],
+    places: [Mutex<Option<Places>>; 2],
 }
 
 impl LineSounds {
     pub fn new(recording: &str) -> Self {
-        Self { recording: recording.into(), sides: Default::default() }
+        Self { recording: recording.into(), sides: Default::default(), places: Default::default() }
     }
 
     pub fn recording(&self) -> &str {
@@ -31,7 +35,17 @@ impl LineSounds {
         self.sides[channel.index()].lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The next sound of `channel`: 16 kHz, the first of `samples` stands `at` samples into the recording.
+    /// The sound of `channel` is not handed over at the times of the recording: `places` says where it stands. Without it, both
+    /// are the same.
+    pub fn places(&self, channel: Channel, places: impl Fn(u64, u64) -> (u64, u64) + Send + Sync + 'static) {
+        *self.places_of(channel) = Some(Arc::new(places));
+    }
+
+    fn places_of(&self, channel: Channel) -> MutexGuard<'_, Option<Places>> {
+        self.places[channel.index()].lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The next sound of `channel`: 16 kHz, the first of `samples` stands `at` samples into the recording ([`Self::places`]).
     pub fn push(&self, channel: Channel, at: u64, samples: impl IntoIterator<Item = i16>) {
         self.side(channel).push(at, samples);
     }
@@ -39,6 +53,8 @@ impl LineSounds {
     /// How `channel` sounded from `from_ms` to `to_ms` of the recording. `None`: nobody knows. A piece that is missing says
     /// more than the loudness of the rest.
     pub fn of(&self, channel: Channel, from_ms: u64, to_ms: u64) -> Option<Sound> {
+        let places = self.places_of(channel).clone();
+        let (from_ms, to_ms) = places.map_or((from_ms, to_ms), |places| places(from_ms, to_ms));
         let side = self.side(channel);
         if side.has_gap(from_ms, to_ms) {
             return Some(Sound::Gaps);

@@ -1244,8 +1244,9 @@ describe('what one half of a sentence in the text says', () => {
     assert.equal(text, 'data.sentences is not one of on, off: "paused"', 'a mistake may show it, it is no secret');
   });
 
-  test('the state of the call says whether a model looks at the lines', () => {
+  test('the state of the call says whether a model looks at the lines, and whether a check is off', () => {
     says('- `looks?`: `on`, or `off` while no model looks at the lines', 'The second ear goes on, so `checks` stays `on`, but only the plainest prices are compared.',
+      'It is `off` too while one of the checks 1 to 6 is off for this person (section 6.1)',
       'Without a `ready` pack, with `looks: "off"` and while `checks` is not `on` no reader says "Nothing to fix": it says what is not checked.');
     const { data } = sample('call.state-no-looks');
     assert.deepEqual([data.looks, data.checks, data.pack.state], ['off', 'on', 'ready']);

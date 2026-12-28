@@ -8,6 +8,10 @@
 //! What is never decided here by one ear alone: a fact becomes clear only when the loop says so. Everything else, also a
 //! fault, no engine, no money or no sound, leaves both readings and the question.
 //!
+//! What no votes decide at all: a number that somebody said with a half or a quarter word (ڈھائی لاکھ, "one and a half thousand") may be confirmed, and
+//! never gets another number in its place, nor is one without that word clear beside it. And "subah", morning, directly before a round number sounds as "sawa" does, a quarter more: that one
+//! is heard again and asked, also when both ears wrote it ([`or_a_quarter_more`]).
+//!
 //! Nobody here knows what the person's file says, and an engine or a judge is given nothing of it.
 
 use std::collections::{HashMap, VecDeque};
@@ -20,6 +24,7 @@ use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::{Doubt, same, two_ears};
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
+use madad_core::listen_again::{or_a_quarter_more, said_with_a_part};
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::again::{
@@ -39,7 +44,7 @@ use tokio::time::Instant;
 
 use super::ears::{Names, Speech};
 use super::limits::Hold;
-use super::lines::{Answer, Lines, MAX_ID_BYTES};
+use super::lines::{self, Answer, Lines, MAX_ID_BYTES};
 use super::money::Money;
 
 /// The sound a longer clip has around the line, on both sides.
@@ -245,6 +250,12 @@ pub(super) struct Open {
     /// Nobody who hears it again can confirm it ([`place`]), or an answer had other words there. Then two ears that agree are not enough
     /// for it ([`Open::stays_open`]).
     pub is_lost: bool,
+    /// Both ears agree and the app has no doubt, but a "subah" stands directly before the number: the red line comes from here.
+    pub is_morning: bool,
+    /// An ear wrote one of its readings with a half or a quarter word ([`Open::looks_at`]).
+    pub has_a_part: bool,
+    /// What the second engines wrote at its place with such a word, also one that answers while somebody listens ([`Again::hears`]).
+    pub small: Vec<Small>,
 }
 
 /// Which fact. Never what it says.
@@ -271,6 +282,9 @@ impl From<ListenAgain> for Open {
             round: job.round,
             waits: false,
             is_lost: false,
+            is_morning: false,
+            has_a_part: false,
+            small: Vec::new(),
         }
     }
 }
@@ -279,6 +293,22 @@ impl Open {
     /// Whether the user sees that it is checked.
     fn is_seen(&self) -> bool {
         self.fact.state == State::Checking
+    }
+
+    /// The record has 1,500 for "one and a half thousand", so only what the ears wrote says whether there was a small word.
+    pub(super) fn looks_at(&mut self, of: &Of<'_>) {
+        if !is_number(&self.fact.kind) {
+            return;
+        }
+        let texts = || [of.heard].into_iter().chain(of.known.ear2.iter().map(|wrote| wrote.text.as_str()));
+        let is_ours = |own: &Core| self.fact.readings.iter().any(|reading| reading.value.as_ref().and_then(Value::as_f64) == own.value.num());
+        let is_part = |own: &Core| own.value.num().is_some() && is_ours(own) && said_with_a_part(own, of.lang());
+        self.has_a_part = texts().any(|text| key_facts::read(text, Some(of.lang())).iter().any(is_part));
+    }
+
+    /// An ear wrote a small word there that is quickly lost: "sawa" and its like, or a "subah" that may be one.
+    fn has_a_small_word(&self) -> bool {
+        self.is_morning || self.has_a_part
     }
 
     /// Nobody can confirm it. `as_written`: how the ears wrote it, for the question.
@@ -293,12 +323,28 @@ impl Open {
         self
     }
 
-    /// A listen that nobody sees begins. From now on two ears that agree are not enough for the app: somebody has to confirm it.
+    /// A listen that nobody sees begins. From now on two ears that agree are not enough for the app: somebody has to confirm it. Of a number behind
+    /// a "subah" the red line comes now.
     pub(super) fn begins(&self) -> Option<Answer> {
         if self.is_seen() {
             return None;
         }
+        if self.is_morning {
+            return self.turns_red();
+        }
         self.says(self.fact.clone(), None)
+    }
+
+    /// The red line under a number that the app has called clear, with both readings. When nobody listens to it, the app asks as soon as its own time is
+    /// over.
+    fn turns_red(&self) -> Option<Answer> {
+        self.says(
+            Fact {
+                state: State::Checking,
+                ..self.fact.clone()
+            },
+            None,
+        )
     }
 
     /// What was heard besides, while nobody has seen a doubt: the red line, and at once the question. With one reading there is nothing to
@@ -313,6 +359,9 @@ impl Open {
     /// Both readings stay, with the question; an ordinary word is only marked. The keeper alone decides what that means for
     /// a fact that nobody saw in doubt.
     pub(super) fn stays_open(&self) -> Option<Answer> {
+        if self.is_morning && !self.is_seen() {
+            return self.turns_red();
+        }
         let state = match (self.is_seen(), self.fact.kind.as_str()) {
             (_, "word") => State::Unsure,
             (true, _) => State::Ask,
@@ -357,7 +406,8 @@ impl Open {
 }
 
 /// The facts of a settled line that are open: those the user sees in doubt, and those that wait for a check nobody sees,
-/// because both ears heard the same and ear 1 was not sure of it, or because an ordinary word differs.
+/// because both ears heard the same and ear 1 was not sure of it, or because an ordinary word differs. And each number that a "subah" stands
+/// directly before, whatever the app thinks of it.
 pub(super) fn open(line: &Record) -> Vec<Open> {
     let waits = |fact: &&Fact| match fact.state {
         State::Checking => true,
@@ -366,26 +416,251 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
         State::Held => fact.ears.unwrap_or(1) >= 2 || fact.readings.len() > 1,
         _ => false,
     };
+    let mornings = mornings(line);
+    let more = |fact: &Fact| {
+        let of_it = |(id, _): &&(String, Reading)| is_plain(fact) && *id == fact.id;
+        mornings.iter().find(of_it).map(|(_, more)| more.clone())
+    };
+    let one = |fact: &Fact| match more(fact) {
+        Some(more) => Some(behind_a_morning(line, fact, more)),
+        None => waits(&fact).then(|| one_open(line, fact)),
+    };
     line.facts
         .iter()
-        .filter(waits)
         .filter(|fact| fact.id.len() <= MAX_ID_BYTES)
+        .filter_map(one)
         .take(MAX_OPEN)
-        .map(|fact| one_open(line, fact))
         .collect()
 }
 
-/// A line that settled before a second engine answered, when facts of it are `held` until one does. Only what [`both_heard`] needs is
-/// kept of it.
+/// Whether the app has only one number for it, and no doubt. Not checked: the line got no second ear at all.
+fn is_plain(fact: &Fact) -> bool {
+    matches!(fact.state, State::Held | State::Clear | State::NotChecked) && fact.readings.len() <= 1
+}
+
+/// The numbers of a line that a "subah" stands directly before: which fact, and what it is when that was a "sawa".
+fn mornings(line: &Record) -> Vec<(String, Reading)> {
+    let Some(heard) = line.heard.as_ref().map(|heard| heard.text.as_str()) else {
+        return Vec::new();
+    };
+    let lang = line.lang.as_deref().unwrap_or_else(|| guess_lang(heard));
+    let of = |(own, more): (Core, f64)| {
+        let is_it = |fact: &&Fact| is_number(&fact.kind) && fact.in_heard.is_some_and(|at| stands_at(&own, in_chars(heard, at)));
+        let fact = line.facts.iter().find(is_it)?;
+        Some((fact.id.clone(), a_quarter_more(fact, &own, more, lang)))
+    };
+    or_a_quarter_more(heard, lang).into_iter().filter_map(of).collect()
+}
+
+/// Whether this fact of the shared rules has words at this place, in characters.
+pub(super) fn stands_at(own: &Core, (from, to): (usize, usize)) -> bool {
+    own.start < to as i64 && (from as i64) < own.end
+}
+
+/// The number as it is with a "sawa" before it, for the question.
+pub(super) fn a_quarter_more(fact: &Fact, own: &Core, more: f64, lang: &str) -> Reading {
+    let sawa = if key_facts::language(lang) == "ur" { "سوا" } else { "sawa" };
+    Reading {
+        kind: None,
+        // A quarter of a hundred is a whole number already.
+        value: Some(json!(more as i64)),
+        unit: fact.unit.clone(),
+        text: format!("{sawa} {}", own.text),
+        ears: 1,
+    }
+}
+
+fn behind_a_morning(line: &Record, fact: &Fact, more: Reading) -> Open {
+    let mut open = one_open(line, fact);
+    open.is_morning = true;
+    open.fact.readings.push(more);
+    open
+}
+
+/// A number with a small word that is quickly lost, as a second engine wrote it at the place of a fact.
+#[derive(Clone, PartialEq)]
+pub(super) struct Small {
+    own: Core,
+    /// Behind a "subah": what it is when that was a "sawa".
+    more: Option<f64>,
+}
+
+/// Each number with a half, a quarter or a "subah" that a second engine wrote where this one stands.
+pub(super) fn small_words(fact: &Fact, of: &Of<'_>) -> Vec<Small> {
+    let lang = of.lang();
+    let mut all = Vec::new();
+    for wrote in of.known.ear2.iter().filter(|_| is_number(&fact.kind)) {
+        let is_part = |own: &Core| own.value.num().is_some() && said_with_a_part(own, lang);
+        let parts = key_facts::read(&wrote.text, Some(lang)).into_iter().filter(is_part).map(|own| Small { own, more: None });
+        let mornings = or_a_quarter_more(&wrote.text, lang).into_iter().map(|(own, more)| Small { own, more: Some(more) });
+        let found: Vec<Small> = parts.chain(mornings).collect();
+        if !found.is_empty() {
+            let there = place_in(fact, of.heard, &wrote.text, lang);
+            all.extend(found.into_iter().filter(|small| there.is_none_or(|at| stands_at(&small.own, at))));
+        }
+    }
+    all
+}
+
+/// Where the words of this fact stand in the `text` of a second engine. `heard`: ear 1's. `None`: nobody can say.
+pub(super) fn place_in(fact: &Fact, heard: &str, text: &str, lang: &str) -> Option<(usize, usize)> {
+    let at = in_chars(heard, fact.in_heard?);
+    two_ears(heard, text, lang).places.in_second(at)
+}
+
+/// The value of a reading, when it is a number.
+fn number_of(reading: &Reading) -> Option<f64> {
+    reading.value.as_ref().and_then(Value::as_f64)
+}
+
+/// The numbers of a line that only a second ear wrote a "subah" before. The line that the app settles has no word of it, so nobody else would ask. From now
+/// on each one is in doubt here too, so it is found one time.
+pub(super) fn mornings_of_ear2(line: &mut Record, of: &Of<'_>) -> Vec<Open> {
+    let mut found = Vec::new();
+    for wrote in &of.known.ear2 {
+        let mornings = or_a_quarter_more(&wrote.text, of.lang());
+        if mornings.is_empty() {
+            continue;
+        }
+        let beside = two_ears(of.heard, &wrote.text, of.lang());
+        for (own, more) in mornings {
+            // The same number may stand there once more, without that word.
+            let is_there = |fact: &Fact| {
+                let there = fact.in_heard.and_then(|at| beside.places.in_second(in_chars(of.heard, at)));
+                there.is_none_or(|at| stands_at(&own, at))
+            };
+            let is_it = |fact: &&Fact| {
+                // A check that knew nothing of the "subah" has made it clear, against another ear.
+                let is_clear = fact.state == State::Clear && !fact.readings.iter().any(|reading| number_of(reading) == Some(more));
+                let is_open_to_it = is_plain(fact) || is_clear;
+                is_number(&fact.kind) && is_open_to_it && fact.value.as_ref().and_then(Value::as_f64) == own.value.num() && is_there(fact)
+            };
+            let Some(at) = line.facts.iter().position(|fact| is_it(&fact)) else {
+                continue;
+            };
+            let fact = &line.facts[at];
+            found.push(behind_a_morning(line, fact, a_quarter_more(fact, &own, more, of.lang())));
+            line.facts[at].state = State::Checking;
+        }
+    }
+    found.truncate(MAX_OPEN);
+    found
+}
+
+/// A line that settled before a second engine answered, when facts of it are `held` until one does, and one with a number that such an engine may have
+/// written a "subah" before. Only what [`both_heard`] and [`mornings_of_ear2`] need is kept of it.
 pub(super) fn waits_for_ear2(line: Record) -> Option<Record> {
+    let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
+    let is_urdu = key_facts::language(line.lang.as_deref().unwrap_or_else(|| guess_lang(heard))).starts_with("ur");
     let waits = |fact: &Fact| {
-        fact.state == State::Held && fact.ears.unwrap_or(1) < 2 && fact.readings.len() < 2
+        let is_held = fact.state == State::Held && fact.ears.unwrap_or(1) < 2 && fact.readings.len() < 2;
+        is_held || is_urdu && is_number(&fact.kind) && is_plain(fact)
     };
     line.facts.iter().any(waits).then(|| Record {
         translation: None,
         heard: None,
         ..line
     })
+}
+
+/// This number is clear now, and the line may have other words than before. In Urdu a second engine may still write a "subah" before it, so the relay keeps
+/// the line as it is now. `None`: it is no such number, or two ears have made it clear, and then the words stay.
+pub(super) fn clear_now(line: Record, fact_id: &str, by: By) -> Option<Cleared> {
+    let is_urdu = key_facts::language(line.lang.as_deref().unwrap_or_else(|| guess_lang(&line.shown.text))).starts_with("ur");
+    let is_it = |fact: &Fact| fact.id == fact_id && is_number(&fact.kind);
+    // What our user has tapped stays in every language ([`leave_chosen`]).
+    let is_kept = (is_urdu && !matches!(by, By::Ears | By::Ear2) || by == By::Tap) && line.facts.iter().any(is_it);
+    is_kept.then(|| Cleared {
+        line: Record { translation: None, heard: None, ..line },
+        fact_id: fact_id.to_owned(),
+        by_a_check: by == By::ListenAgain,
+    })
+}
+
+/// A line with a number that has become clear ([`clear_now`]).
+pub(super) struct Cleared {
+    pub line: Record,
+    fact_id: String,
+    /// Not our user, and not the one who said it: they know it, and nobody asks them once more.
+    by_a_check: bool,
+}
+
+impl Cleared {
+    /// The number that our user has chosen, or that the one who said it has said again.
+    pub(super) fn chosen(&self) -> Option<Chosen> {
+        let fact = self.line.facts.iter().find(|fact| !self.by_a_check && fact.id == self.fact_id)?;
+        let (id, kind, unit) = (fact.id.clone(), fact.kind.clone(), fact.unit.clone());
+        Some(Chosen { id, kind, value: fact.value.as_ref()?.as_f64()?, unit })
+    }
+
+    /// The line for [`mornings_of_ear2`] and [`both_heard`]. `before`: how it was kept until now. What the relay knows of its other facts stays.
+    pub(super) fn after(self, before: Option<&Record>) -> Record {
+        let Cleared { mut line, fact_id, by_a_check } = self;
+        for fact in &mut line.facts {
+            let known = || before.and_then(|line| line.facts.iter().find(|old| old.id == fact.id)).map(|old| old.state);
+            // Doubted: nobody has to find it here.
+            fact.state = match fact.id == fact_id {
+                true if by_a_check => State::Clear,
+                true => State::Checking,
+                false => known().unwrap_or(State::Checking),
+            };
+        }
+        line
+    }
+}
+
+/// A number that our user has chosen, as it stands on their button.
+pub(super) struct Chosen {
+    pub id: String,
+    kind: String,
+    value: f64,
+    unit: Option<String>,
+}
+
+impl Chosen {
+    pub(super) fn bytes(&self) -> usize {
+        size_of::<Self>() + self.id.len() + self.kind.len() + self.unit.as_ref().map_or(0, String::len)
+    }
+
+    /// Whether ear 1 has this number at the place of the fact, and the other ear `wrote` it there too, so that the only doubt is that it may be another
+    /// one as well: صبح تین لاکھ. Another number, another coin, a price for each month and everything else is news.
+    fn is_all_that_was_heard(&self, fact: &Fact, wrote: &str, of: &Of<'_>) -> bool {
+        let is_mine = |reading: &Reading| reading.kind.as_ref().is_none_or(|kind| *kind == self.kind);
+        let ([own, more], Some(at)) = (&*fact.readings, fact.in_heard) else { return false };
+        let is_own = fact.kind == self.kind && is_mine(own) && number_of(own) == Some(self.value) && own.unit == self.unit;
+        if !is_own || !is_mine(more) || more.unit.is_some() && more.unit != self.unit {
+            return false;
+        }
+        let at = in_chars(of.heard, at);
+        // The same number may stand there once more.
+        let Some(there) = two_ears(of.heard, wrote, of.lang()).places.in_second(at) else { return false };
+        let find = |text: &str, at: (usize, usize)| {
+            let is_it = |one: &Core| one.value.num() == Some(self.value) && stands_at(one, at);
+            key_facts::read(text, Some(of.lang())).into_iter().find(is_it)
+        };
+        let (Some(first), Some(second)) = (find(of.heard, at), find(wrote, there)) else { return false };
+        let is_same_thing = first.kind == second.kind && first.unit == second.unit || second.kind == "number" && second.unit.is_none();
+        let is_bare = |one: &Core| one.per.is_none() && one.range.is_none() && !one.except;
+        let other = second.or_else.or(first.or_else);
+        is_same_thing && is_bare(&first) && is_bare(&second) && other.is_some() && number_of(more) == other
+    }
+}
+
+/// Our user has chosen these numbers of the line (`chosen`), and only then another ear answers, with `data` ([`super::compare`]). When it `wrote` the
+/// very number that they chose, it says nothing new, also where that may be another one as well ([`Chosen::is_all_that_was_heard`]): nobody is asked
+/// again. Everything else that it heard still opens a doubt.
+pub(super) fn leave_chosen(data: &mut Value, chosen: &[Chosen], wrote: &str, of: &Of<'_>) {
+    for value in data.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten() {
+        let Ok(mut fact) = Fact::deserialize(&*value) else { continue };
+        let is_it = |one: &Chosen| one.id == fact.id && fact.state == State::Checking && one.is_all_that_was_heard(&fact, wrote, of);
+        if chosen.iter().any(is_it) {
+            fact.state = State::Held;
+            fact.readings.truncate(1);
+            if let Ok(fact) = serde_json::to_value(fact) {
+                *value = fact;
+            }
+        }
+    }
 }
 
 /// How much such a line takes.
@@ -508,6 +783,9 @@ fn one_open(line: &Record, fact: &Fact) -> Open {
         round: 1,
         waits: is_beside(fact, line, State::Held),
         is_lost: false,
+        is_morning: false,
+        has_a_part: false,
+        small: Vec::new(),
     }
 }
 
@@ -525,7 +803,18 @@ pub(super) struct Of<'a> {
     pub known: &'a Known,
 }
 
-impl Of<'_> {
+impl<'a> Of<'a> {
+    pub(super) fn new(line: &'a lines::Line, known: &'a Known) -> Self {
+        Of {
+            side: line.side,
+            start_ms: line.start_ms,
+            end_ms: line.end_ms,
+            lang: line.lang.as_deref(),
+            heard: &line.heard,
+            known,
+        }
+    }
+
     fn lang(&self) -> &str {
         self.lang.unwrap_or_else(|| guess_lang(self.heard))
     }
@@ -558,10 +847,41 @@ struct Wanted<'a> {
     also: &'a [Also],
 }
 
+/// Where the loop has to listen ([`place_of`]). Behind a "subah" the second reading is nobody's words when both ears wrote the same: then whoever
+/// hears it again says whether it was a "sawa".
+pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
+    let found = place_of(open, of, names);
+    match found.is_err().then(|| without_the_quarter(open, of)).flatten() {
+        Some(plain) => place_of(&plain, of, names),
+        None => found,
+    }
+}
+
+/// A number behind a "subah" as both ears wrote it, without the reading that is a quarter more. `None`: it is no such number in any ear, or one of
+/// them heard something else there.
+fn without_the_quarter(open: &Open, of: &Of<'_>) -> Option<Open> {
+    let at = in_chars(of.heard, open.fact.in_heard?);
+    let [first, second] = open.fact.readings.as_slice() else {
+        return None;
+    };
+    let value = |reading: &Reading| reading.value.as_ref().and_then(Value::as_f64);
+    let is_ours = |(own, more): &(Core, f64)| own.value.num() == value(first) && Some(*more) == value(second);
+    let of_ear1 = or_a_quarter_more(of.heard, of.lang()).into_iter().filter(|(own, _)| stands_at(own, at));
+    let of_ear2 = of.known.ear2.iter().flat_map(|wrote| or_a_quarter_more(&wrote.text, of.lang()));
+    of_ear1.chain(of_ear2).any(|own| is_ours(&own)).then(|| Open {
+        fact: Fact {
+            state: State::Held,
+            readings: vec![Reading { ears: 2, ..first.clone() }],
+            ..open.fact.clone()
+        },
+        ..open.clone()
+    })
+}
+
 /// Where the loop has to listen: the line, and what each ear wrote at the place of the fact. `Err`: nobody who hears it again can say who
 /// is right, because the readings of the record do not stand in what the ears wrote, or a number does not stand there one time and in one
 /// piece. Then with the number as it stands there in two pieces.
-pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
+fn place_of(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
     let lang = of.lang();
     let fact = &open.fact;
     let kind = |reading: &Reading| reading.kind.clone().unwrap_or_else(|| fact.kind.clone());
@@ -1009,7 +1329,14 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
             ..coin
         };
     }
-    let left = |fact: Fact| {
+    let left = |mut fact: Fact| {
+        // An ear wrote "subah" before one of these numbers: the question knows the other one too, whoever has the most votes.
+        for Small { own, more } in &open.small {
+            let has = |number: Option<f64>| fact.readings.iter().any(|one| number_of(one) == number);
+            if let Some(more) = more.filter(|more| has(own.value.num()) && !has(Some(*more))) {
+                fact.readings.push(a_quarter_more(&open.fact, own, more, &place.language));
+            }
+        }
         let is_open = news.readings.len() > 1;
         let heard_other_words = |listen: &engines_again::Listen| listen.answer == "elsewhere";
         let left = Open {
@@ -1033,8 +1360,10 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         left.stays_open()
     };
     let nobody_can_read = |clear: &Core| is_unreadable(clear, place);
-    if news.state != engines_again::State::Clear || news.fact.as_ref().is_some_and(nobody_can_read)
-    {
+    if news.state != engines_again::State::Clear || news.fact.as_ref().is_some_and(nobody_can_read) {
+        return left(fact);
+    }
+    if is_for_our_user(place, news, &open.small) {
         return left(fact);
     }
     // The clear value is the one most of them heard; ear 1's own when the words stay.
@@ -1061,6 +1390,34 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         }
         None => left(fact),
     }
+}
+
+/// Whether only our user can say which number it is, however many voted for one. A half or a quarter word is quickly lost, and who did not hear
+/// it proves nothing: the number with it may be confirmed where it stands, and that is all. It gets no other number in its place, takes no other
+/// one's, and beside it a number without such a word is not clear. And a "subah" that an ear wrote directly before the number may always have been
+/// a "sawa". `small`: what the second engines wrote there, also those that this check did not know when it began.
+fn is_for_our_user(place: &Place, news: &engines_again::News, small: &[Small]) -> bool {
+    let lang = place.language.as_str();
+    // A reading has the words of the first one who heard it, and "2.5 million" may stand behind a 2,500,000.
+    let ears = [Some(&place.ear1), place.ear2.as_ref()].into_iter().flatten().map(|ear| &ear.fact);
+    let heard = news.readings.iter().map(|heard| &heard.fact).chain(ears).flatten();
+    let of_others = small.iter().filter(|small| small.more.is_none()).map(|small| &small.own);
+    let parts: Vec<&Core> = heard.filter(|fact| said_with_a_part(fact, lang)).chain(of_others).collect();
+    let is_confirmed = news.words.is_none() && news.fact.as_ref().is_some_and(|clear| parts.iter().any(|part| same(part, clear)));
+    // What an ear wrote behind a "subah" at this place.
+    let behind_a_morning = |ear: &Ear| {
+        let own = ear.fact.clone()?;
+        let is_it = |(number, _): &(Core, f64)| number.start < own.end && own.start < number.end;
+        or_a_quarter_more(&ear.text, lang).iter().any(is_it).then_some(own)
+    };
+    // Ear 1's stands there. Another one's is only in question when it would be clear.
+    let is_morning = || {
+        let of_ear2 = place.ear2.as_ref().and_then(behind_a_morning);
+        let of_others = small.iter().filter(|small| small.more.is_some()).map(|small| &small.own);
+        let is_clear = |own: &Core| news.fact.as_ref().is_some_and(|clear| same(own, clear));
+        behind_a_morning(&place.ear1).is_some() || of_ear2.iter().chain(of_others).any(is_clear)
+    };
+    !parts.is_empty() && !is_confirmed || is_morning()
 }
 
 /// The reading of the record that says the same as what an engine heard.
@@ -1310,6 +1667,15 @@ struct Running {
     next_line: watch::Sender<Option<String>>,
 }
 
+/// A fact that had a loop: which one, which round, how many readings it had when that ended, and whether it knew of a small word there
+/// ([`Open::has_a_small_word`]).
+struct Looked {
+    fact_id: String,
+    round: u32,
+    readings: usize,
+    small_word: bool,
+}
+
 /// What a call has to say after a loop spoke.
 pub(super) struct Said {
     pub line_id: String,
@@ -1324,6 +1690,8 @@ pub(super) struct Said {
     reason = "sound and words are never printed"
 )]
 pub(super) struct Again {
+    /// Listening again is switched on in relay.toml.
+    is_on: bool,
     limit: Limit,
     /// Loops at the same time.
     most: usize,
@@ -1332,8 +1700,8 @@ pub(super) struct Again {
     tell: mpsc::UnboundedSender<(u64, Checking)>,
     told: mpsc::UnboundedReceiver<(u64, Checking)>,
     number: u64,
-    /// The facts of the last lines that had a loop: which one, which round, and how many readings it had when that ended.
-    done: VecDeque<(String, u32, usize)>,
+    /// The facts of the last lines that had a loop.
+    done: VecDeque<Looked>,
 }
 
 /// So many facts are remembered: more than a call can have open within the six seconds a doubt may last.
@@ -1343,6 +1711,7 @@ impl Again {
     pub(super) fn new(limit: Limit, config: &AgainConfig) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
         Again {
+            is_on: config.enabled,
             limit,
             most: config.loops_per_call,
             running: Vec::new(),
@@ -1355,25 +1724,28 @@ impl Again {
     }
 
     /// Whether this fact needs a loop now. The app says the state of a fact again with every step of its loop: that is no new
-    /// doubt. One that another engine opened later is.
+    /// doubt. One that another engine opened later is. And when that engine heard a small word of which the loop knew nothing, the loop has asked about
+    /// another thing: its yes would be no yes to this.
     pub(super) fn wants(&mut self, open: &Open) -> bool {
-        if let Some(running) = self
-            .running
-            .iter_mut()
-            .find(|running| running.open.fact.id == open.fact.id)
-        {
-            if running.open.round >= open.round {
+        if open.is_morning && !self.is_on {
+            return false;
+        }
+        let is_known = |small_word: bool| small_word || !open.has_a_small_word();
+        let of_it = |running: &Running| running.open.fact.id == open.fact.id;
+        if let Some(at) = self.running.iter().position(of_it) {
+            let own = &mut self.running[at].open;
+            if own.round > open.round || (own.round == open.round && is_known(own.has_a_small_word())) {
                 if open.is_seen() {
-                    running.open.fact.state = State::Checking;
+                    own.fact.state = State::Checking;
                 }
                 return false;
             }
-            running.stop.abort();
+            self.running.swap_remove(at).stop.abort();
         }
-        let is_old = |(id, round, readings): &(String, u32, usize)| {
-            *id == open.fact.id
-                && (*round > open.round
-                    || (*round == open.round && *readings >= open.fact.readings.len()))
+        let is_old = |old: &Looked| {
+            old.fact_id == open.fact.id
+                && (old.round > open.round
+                    || (old.round == open.round && old.readings >= open.fact.readings.len() && is_known(old.small_word)))
         };
         !self.done.iter().any(is_old)
     }
@@ -1383,14 +1755,21 @@ impl Again {
         self.running.len() < self.most
     }
 
-    /// Nothing listens to this fact, so nobody has to ask again.
-    pub(super) fn left(&mut self, open: &Open) {
-        self.remember(&open.fact.id, open.round, open.fact.readings.len());
+    /// One more engine has written this line. Whoever listens to a number of it now has begun without that, so its end has to know of a small word there.
+    pub(super) fn hears(&mut self, line_id: &str, of: &Of<'_>) {
+        for running in self.running.iter_mut().filter(|running| running.open.line_id == line_id) {
+            running.open.small = small_words(&running.open.fact, of);
+        }
     }
 
-    fn remember(&mut self, fact_id: &str, round: u32, readings: usize) {
-        self.done.retain(|(id, ..)| id != fact_id);
-        self.done.push_back((fact_id.to_owned(), round, readings));
+    /// Nothing listens to this fact, so nobody has to ask again.
+    pub(super) fn left(&mut self, open: &Open) {
+        self.remember(open, open.fact.readings.len());
+    }
+
+    fn remember(&mut self, open: &Open, readings: usize) {
+        self.done.retain(|old| old.fact_id != open.fact.id);
+        self.done.push_back(Looked { fact_id: open.fact.id.clone(), round: open.round, readings, small_word: open.has_a_small_word() });
         if self.done.len() > REMEMBERED {
             self.done.pop_front();
         }
@@ -1398,7 +1777,7 @@ impl Again {
 
     pub(super) fn start(
         &mut self,
-        open: Open,
+        mut open: Open,
         place: Place,
         cut: Arc<Cut>,
         next_line: Option<String>,
@@ -1407,6 +1786,10 @@ impl Again {
     ) {
         self.number += 1;
         let number = self.number;
+        if open.is_morning {
+            // Our user sees it from its beginning ([`Open::begins`]).
+            open.fact.state = State::Checking;
+        }
         let (limit, tell) = (self.limit.clone(), self.tell.clone());
         let listen_for = names.to_listen_for(&Speech::of(Some(&place.language), &place.ear1.text, None));
         let (next_line, known) = watch::channel(next_line);
@@ -1491,7 +1874,7 @@ impl Again {
                     .readings
                     .len()
                     .max(done.news.readings.len());
-                self.remember(&running.open.fact.id, running.open.round, readings);
+                self.remember(&running.open, readings);
                 Some(Said {
                     line_id: running.open.line_id,
                     answer,

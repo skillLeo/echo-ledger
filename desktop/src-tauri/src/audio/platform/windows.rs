@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use wasapi::{AudioClient, DeviceEnumerator, Direction, Role, SampleType, StreamMode, WaveFormat, initialize_mta};
 
 use super::{CaptureBackend, Streams, supports_process_loopback};
+use crate::audio::device_look::DeviceLook;
 use crate::audio::devices::{DeviceLog, DeviceNotice, Reopener, fall_back_to_endpoint, packet_limit};
+use crate::audio::in_time::{CLOSES_WITHIN, WayIn, ends_within};
 pub(crate) use crate::audio::sound_route::descends_from;
 use crate::audio::sound_route::{self, Defaults, DeviceKind, Following, Listen, Looker, PlayDevice, Session, SoundRoutes, Step};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
@@ -47,6 +49,7 @@ pub fn fell_back() -> bool {
 pub struct WindowsBackend {
     kind: BackendKind,
     stop: Arc<AtomicBool>,
+    way: WayIn,
     threads: Vec<JoinHandle<()>>,
     log: DeviceLog,
 }
@@ -68,19 +71,20 @@ impl WindowsBackend {
     fn open(streams: Streams, tx: Sender<AudioChunk>, process_loopback: bool) -> Result<Self, CaptureError> {
         let stop = Arc::new(AtomicBool::new(false));
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
+        let way = WayIn::new(tx);
         let mut threads = Vec::new();
         let log = DeviceLog::default();
 
         if streams.system {
             FELL_BACK.store(false, Ordering::SeqCst); // this recording tries process loopback afresh
-            let (stop, tx, log) = (stop.clone(), tx.clone(), log.clone());
-            threads.push(spawn_named("el-audio-system", move || capture_loop(Channel::System, process_loopback, &stop, &tx, &log)));
+            let (stop, way, log) = (stop.clone(), way.clone(), log.clone());
+            threads.push(spawn_named("el-audio-system", move || capture_loop(Channel::System, process_loopback, &stop, &way, &log)));
         }
         if streams.mic {
-            let (stop, tx, log) = (stop.clone(), tx.clone(), log.clone());
-            threads.push(spawn_named("el-audio-mic", move || capture_loop(Channel::Mic, false, &stop, &tx, &log)));
+            let (stop, way, log) = (stop.clone(), way.clone(), log.clone());
+            threads.push(spawn_named("el-audio-mic", move || capture_loop(Channel::Mic, false, &stop, &way, &log)));
         }
-        Ok(Self { kind, stop, threads, log })
+        Ok(Self { kind, stop, way, threads, log })
     }
 }
 
@@ -91,9 +95,9 @@ impl CaptureBackend for WindowsBackend {
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        for handle in self.threads.drain(..) {
-            let _ = handle.join();
-        }
+        // A driver that hangs in its opening never ends its thread: the recording is finished without it.
+        ends_within(self.threads.drain(..), CLOSES_WITHIN);
+        self.way.close();
     }
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {
@@ -113,12 +117,13 @@ fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) -> JoinHandle<()> 
 
 /// Opens the stream, captures until `stop`, and transparently reopens after device loss or default-device change
 /// (each reopen leaves a gap the timeline fills with silence; `devices.rs` decides the waits and what is said).
-fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &Sender<AudioChunk>, log: &DeviceLog) {
+fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, way: &WayIn, log: &DeviceLog) {
     let _first = SoundFirst::take(channel);
     if initialize_mta().is_err() {
         // Already initialized on this thread is fine; anything else surfaces on the first call below.
     }
     let mut use_process_loopback = process_loopback;
+    let mut room = KEPT_HNS;
     let mut reopener = Reopener::new(channel);
     // Windows 10 records their voice from one device: the one the call app plays on (`sound_route`), looked at on a
     // thread of its own so the stream never waits for a look. Without that thread, the default device as before.
@@ -127,7 +132,7 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
         if let Some(following) = following.as_mut() {
             following.prepare(sound_route::call_app(), sound_route::allowed(), Instant::now());
         }
-        let result = run_stream(channel, use_process_loopback, following.as_mut(), stop, tx, &mut |news: StreamNews| {
+        let result = run_stream(channel, use_process_loopback, &mut room, following.as_mut(), stop, way, &mut |news: StreamNews| {
             let notice = match news {
                 StreamNews::Opened { id, name, followed: Some(kind) } => reopener.followed_to(Instant::now(), id, name, kind),
                 StreamNews::Opened { id, name, followed: None } => reopener.opened_on(Instant::now(), id, name),
@@ -139,6 +144,8 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
         });
         match result {
             Ok(()) => break, // stopped normally
+            // Its stop is over: what it finds now says nothing about the recording that runs.
+            Err(_) if stop.load(Ordering::SeqCst) => break,
             // Moved to the device the call app plays on: opened there at once, no failure and no wait.
             Err(err) if err == FOLLOWING_THE_CALL => continue,
             Err(err) => {
@@ -219,16 +226,40 @@ impl Drop for SoundFirst {
 /// because Windows calls for each packet as before.
 const KEPT_HNS: i64 = 20_000_000;
 
-/// `open` with room for [`KEPT_HNS`]; when Windows refuses that, with the smallest buffer it has, as before. `open` makes
-/// a client of its own each time: one that was refused is not used again. The error is the one of the smallest buffer.
-fn with_room<T>(channel: Channel, mut open: impl FnMut(i64) -> Result<T, String>) -> Result<T, String> {
-    let refused = match open(KEPT_HNS) {
-        Ok(opened) => return Ok(opened),
-        Err(err) => err,
+/// `open` with the `room` this recording still asks for. When that opens nothing and the smallest buffer does, the room
+/// was to blame, and the recording asks for the smallest one from then on. `open` makes a client of its own each time and
+/// starts it: one that was refused is not used again. The error is the one of the smallest buffer.
+fn with_room<T>(channel: Channel, room: &mut i64, mut open: impl FnMut(i64) -> Result<T, String>) -> Result<T, String> {
+    let refused = match open(*room) {
+        Err(err) if *room > 0 => err,
+        answer => return answer,
     };
     let opened = open(0)?;
+    *room = 0;
     eprintln!("[echoledger] {channel:?}: Windows keeps only its smallest buffer: {refused}");
     Ok(opened)
+}
+
+/// A stream with room that ended before its first packet: whether the next one asks for the smallest buffer. Quiet alone
+/// is no sign for the computer's sound, which sends nothing while nothing plays; a microphone always sends. A device that
+/// is gone says nothing about the room either.
+fn room_to_blame(channel: Channel, taken: bool, ended: &Ended) -> bool {
+    !taken
+        && match ended {
+            Ended::Refused => true,
+            Ended::Quiet => channel == Channel::Mic,
+            Ended::Otherwise => false,
+        }
+}
+
+/// How a stream ended, as far as its room is concerned.
+#[derive(Clone, Copy, Debug)]
+enum Ended {
+    /// Windows gave an error for a packet, though the device is there.
+    Refused,
+    /// No packet for a long time.
+    Quiet,
+    Otherwise,
 }
 
 /// What a stream tells `capture_loop` while it runs.
@@ -249,7 +280,7 @@ const FOLLOWING_THE_CALL: &str = "the call plays on another device";
 /// One stream until `stop` (`Ok`) or until its device goes or should change (`Err`). `news` is told once it runs and when
 /// its first packet arrives. `following` (Windows 10's their voice) says which device it opens on, and its looks may
 /// move it.
-fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
+fn run_stream(channel: Channel, process_loopback: bool, room: &mut i64, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, way: &WayIn, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
     let format = WaveFormat::new(32, 32, &SampleType::Float, TARGET_RATE as usize, 1, None);
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let mut follow_default = true;
@@ -293,7 +324,7 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
         }
     };
 
-    let client = with_room(channel, |buffer_duration_hns| {
+    let (client, event, capture) = with_room(channel, room, |buffer_duration_hns| {
         let mut client = match &device {
             Some(device) => device.get_iaudioclient(),
             // `false` = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE: everything except EchoLedger itself.
@@ -301,81 +332,103 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
         }
         .map_err(|e| e.to_string())?;
         client.initialize_client(&format, &Direction::Capture, &StreamMode::EventsShared { autoconvert: true, buffer_duration_hns }).map_err(|e| e.to_string())?;
-        Ok(client)
+        let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
+        let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
+        client.start_stream().map_err(|e| e.to_string())?;
+        Ok((client, event, capture))
     })?;
-    let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
-    let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
-    client.start_stream().map_err(|e| e.to_string())?;
     news(StreamNews::Opened { id: device_id.clone(), name: device_name, followed });
     if let (Some(following), Some(id)) = (following.as_deref_mut(), device_id.as_ref()) {
         following.opened(id.clone());
     }
 
-    let mut last_device_check = Instant::now();
-    let mut last_packet = Instant::now();
-    let mut delivered = false;
+    // Follow device changes (headset unplug / Bluetooth switch, a chosen microphone going or coming back) for endpoint
+    // streams, beside this thread.
+    let the_default = Arc::new(AtomicBool::new(follow_default));
+    let look = device_id.and_then(|id| {
+        let the_default = the_default.clone();
+        DeviceLook::start(LOOK_AT_DEVICES, move || {
+            let _ = initialize_mta();
+            let enumerator = DeviceEnumerator::new().ok();
+            move || enumerator.as_ref().map_or(Ok(()), |enumerator| still_right(enumerator, channel, &id, &the_default))
+        })
+        .inspect_err(|err| eprintln!("[echoledger] {channel:?}: nobody looks whether the device changes: {err}"))
+        .ok()
+    });
+
+    let mut taken = Taken { last: Instant::now(), any: false };
+    let mut ended = Ended::Otherwise;
     let result = (|| -> Result<(), String> {
         while !stop.load(Ordering::SeqCst) {
             // Windows 10's their voice: each look as it comes (taken on their own thread, so this never waits for one).
             match following.as_deref_mut().and_then(|following| following.poll(Instant::now())) {
                 Some(Step::Move(_)) => return Err(FOLLOWING_THE_CALL.into()),
                 // The same device by another answer: only whether a change of the default moves it changes.
-                Some(Step::Keep(listen)) => follow_default = listen == Listen::Default,
+                Some(Step::Keep(listen)) => the_default.store(listen == Listen::Default, Ordering::SeqCst),
                 None => {}
             }
-            // Follow device changes (headset unplug / Bluetooth switch, a chosen microphone going or coming back) for
-            // endpoint streams.
-            if let Some(id) = device_id.as_ref()
-                && last_device_check.elapsed() > Duration::from_secs(1)
-            {
-                last_device_check = Instant::now();
-                if channel == Channel::Mic {
-                    let chosen = super::preferred_mic().and_then(|preferred| super::choose_mic(&input_devices_with(&enumerator), Some(&preferred)));
-                    match chosen {
-                        Some(chosen) if chosen != *id => return Err("the chosen microphone changed".into()),
-                        None if !follow_default => return Err("the chosen microphone is gone".into()),
-                        _ => {}
+            if let Some(why) = look.as_ref().and_then(DeviceLook::moved) {
+                return Err(why);
+            }
+            // After a time-out too: a thread that got no processor for long finds the packets that waited for it. A device
+            // that was removed calls no more either, and asking for the next packet is what reports it.
+            let called = event.wait_for_event(200).is_ok();
+            let had = taken.last;
+            match take_packets(channel, &capture, &mut taken, way, news, &|| stop.load(Ordering::SeqCst)) {
+                Ok(true) => {}
+                Ok(false) => return Ok(()), // recorder gone
+                Err(err) => {
+                    if !device_gone(&err) {
+                        ended = Ended::Refused;
                     }
-                }
-                if follow_default {
-                    let current = match channel {
-                        Channel::Mic => enumerator.get_default_device_for_role(&Direction::Capture, &Role::Communications),
-                        Channel::System => enumerator.get_default_device(&Direction::Render),
-                    };
-                    if let Ok(device) = current
-                        && device.get_id().ok().as_ref() != Some(id)
-                    {
-                        return Err("default device changed".into());
-                    }
+                    return Err(err.to_string());
                 }
             }
-            if event.wait_for_event(200).is_err() {
-                // Timeout: no packets (silence on endpoint loopback); the timeline fills the gap. A device that was
-                // removed sends no more events either: asking for the next packet is what reports it.
-                capture.get_next_packet_size().map_err(|e| e.to_string())?;
-                // A microphone delivers packets even in silence, so none for a while means it died quietly. A new stream
-                // has longer for its first one, so a device that is slow to wake is not torn down.
-                if channel == Channel::Mic && last_packet.elapsed() >= packet_limit(delivered) {
-                    return Err(NO_AUDIO.into());
-                }
-                continue;
-            }
-            while let Some((samples, info)) = next_packet(&capture).map_err(|e| e.to_string())? {
-                last_packet = Instant::now();
-                if !delivered {
-                    delivered = true;
-                    news(StreamNews::Delivering);
-                }
-                let ts_ns = if info.flags.timestamp_error { None } else { Some(info.timestamp.saturating_mul(100)) };
-                if tx.send(AudioChunk { channel, samples, ts_ns, discontinuity: info.flags.data_discontinuity }).is_err() {
-                    return Ok(()); // recorder gone
-                }
+            // No packets (silence on endpoint loopback): the timeline fills the gap. A microphone delivers packets even in
+            // silence, so none for a while means it died quietly. A new stream has longer for its first one, so a device
+            // that is slow to wake is not torn down.
+            if !called && taken.last == had && channel == Channel::Mic && taken.last.elapsed() >= packet_limit(taken.any) {
+                ended = Ended::Quiet;
+                return Err(NO_AUDIO.into());
             }
         }
         Ok(())
     })();
+    if *room > 0 && result.is_err() && room_to_blame(channel, taken.any, &ended) {
+        *room = 0;
+        eprintln!("[echoledger] {channel:?}: no sound with two seconds of room, the next stream has Windows' smallest buffer");
+    }
+    // What still waits belongs to the recording, however the stream ended. A moment is enough for all of it.
+    let until = Instant::now() + LAST_PACKETS_WITHIN;
+    let _ = take_packets(channel, &capture, &mut taken, way, news, &|| Instant::now() >= until);
     let _ = client.stop_stream();
     result
+}
+
+/// How long a stream that ends may still hand over what Windows kept: 2 s of sound are copied in a few milliseconds.
+const LAST_PACKETS_WITHIN: Duration = Duration::from_millis(250);
+
+/// The packets a stream has handed over.
+struct Taken {
+    last: Instant,
+    any: bool,
+}
+
+/// Hands over every packet that waits, until there is none or `enough`. False: nobody takes them any more.
+fn take_packets(channel: Channel, capture: &wasapi::AudioCaptureClient, taken: &mut Taken, way: &WayIn, news: &mut dyn FnMut(StreamNews), enough: &dyn Fn() -> bool) -> Result<bool, wasapi::WasapiError> {
+    while !enough() {
+        let Some((samples, info)) = next_packet(capture)? else { break };
+        taken.last = Instant::now();
+        if !taken.any {
+            taken.any = true;
+            news(StreamNews::Delivering);
+        }
+        let ts_ns = if info.flags.timestamp_error { None } else { Some(info.timestamp.saturating_mul(100)) };
+        if !way.send(AudioChunk { channel, samples, ts_ns, discontinuity: info.flags.data_discontinuity }) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The packet that waits next, as mono samples; none when none waits. wasapi has a second way to read one, into a queue,
@@ -394,6 +447,40 @@ fn next_packet(capture: &wasapi::AudioCaptureClient) -> Result<Option<(Vec<f32>,
         samples.fill(0.0); // wasapi does not zero-fill SILENT packets
     }
     Ok(Some((samples, info)))
+}
+
+/// Whether Windows says that the stream's device was pulled out, switched off or changed.
+fn device_gone(err: &wasapi::WasapiError) -> bool {
+    matches!(err, wasapi::WasapiError::Windows(err) if err.code() == windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED)
+}
+
+/// How often a stream's device is looked at.
+const LOOK_AT_DEVICES: Duration = Duration::from_secs(1);
+
+/// Whether a stream on the device `id` still records the right one (`Err`: why not). Each question here waits for
+/// Windows' own sound service, so never on the thread that takes the sound.
+fn still_right(enumerator: &DeviceEnumerator, channel: Channel, id: &str, the_default: &AtomicBool) -> Result<(), String> {
+    let follow_default = the_default.load(Ordering::SeqCst);
+    if channel == Channel::Mic {
+        let chosen = super::preferred_mic().and_then(|preferred| super::choose_mic(&input_devices_with(enumerator), Some(&preferred)));
+        match chosen {
+            Some(chosen) if chosen != id => return Err("the chosen microphone changed".into()),
+            None if !follow_default => return Err("the chosen microphone is gone".into()),
+            _ => {}
+        }
+    }
+    if follow_default {
+        let current = match channel {
+            Channel::Mic => enumerator.get_default_device_for_role(&Direction::Capture, &Role::Communications),
+            Channel::System => enumerator.get_default_device(&Direction::Render),
+        };
+        if let Ok(device) = current
+            && device.get_id().ok().as_deref() != Some(id)
+        {
+            return Err("default device changed".into());
+        }
+    }
+    Ok(())
 }
 
 /// The active capture endpoints with their friendly names; the default communications device is marked, and
@@ -693,12 +780,12 @@ pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str
     let stream = |channel: Channel, process_loopback: bool| -> Result<f32, String> {
         let stop = AtomicBool::new(false);
         let (tx, rx) = std::sync::mpsc::channel();
+        let way = WayIn::new(tx);
         let log = DeviceLog::default();
         std::thread::scope(|scope| {
             scope.spawn(|| stop_after(&stop));
-            capture_loop(channel, process_loopback, &stop, &tx, &log);
+            capture_loop(channel, process_loopback, &stop, &way, &log);
         });
-        drop(tx);
         let samples: Vec<f32> = rx.try_iter().filter(|chunk: &AudioChunk| chunk.channel == channel).flat_map(|chunk| chunk.samples).collect();
         level(&samples).map_err(|e| format!("{e} ({:?})", log.take()))
     };
@@ -1277,18 +1364,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_recording_asks_for_two_seconds_and_takes_the_smallest_buffer_when_windows_refuses() {
-        let ask = |answers: [Result<(), &str>; 2]| {
+    fn a_recording_asks_for_two_seconds_and_stays_with_the_smallest_buffer_where_only_that_one_opens() {
+        let ask = |mut room: i64, answers: [Result<(), &str>; 2]| {
             let mut asked = Vec::new();
-            let answer = with_room(Channel::Mic, |room| {
+            let answer = with_room(Channel::Mic, &mut room, |room| {
                 asked.push(room);
                 answers[asked.len() - 1].map_err(str::to_string)
             });
-            (answer, asked)
+            (answer, asked, room)
         };
-        assert_eq!(ask([Ok(()), Err("never asked")]), (Ok(()), vec![20_000_000]));
-        assert_eq!(ask([Err("too large"), Ok(())]), (Ok(()), vec![20_000_000, 0]));
-        assert_eq!(ask([Err("too large"), Err("no device")]), (Err("no device".to_string()), vec![20_000_000, 0]), "what the smallest one says, as before");
+        const NONE: Result<(), String> = Ok(());
+        assert_eq!(ask(KEPT_HNS, [Ok(()), Err("never asked")]), (NONE, vec![20_000_000], KEPT_HNS));
+        assert_eq!(ask(KEPT_HNS, [Err("too large"), Ok(())]), (NONE, vec![20_000_000, 0], 0), "never asked for again");
+        assert_eq!(ask(KEPT_HNS, [Err("too large"), Err("no device")]), (Err("no device".to_string()), vec![20_000_000, 0], KEPT_HNS), "no device is no answer about the room");
+        assert_eq!(ask(0, [Ok(()), Err("never asked")]), (NONE, vec![0], 0));
+        assert_eq!(ask(0, [Err("no device"), Err("never asked")]), (Err("no device".to_string()), vec![0], 0), "asked once, as before");
+    }
+
+    #[test]
+    fn a_stream_that_never_sent_anything_gives_its_room_back_but_silence_of_the_computer_does_not() {
+        use Ended::{Otherwise, Quiet, Refused};
+        for channel in [Channel::Mic, Channel::System] {
+            assert!(room_to_blame(channel, false, &Refused));
+            assert!(!room_to_blame(channel, false, &Otherwise), "another device, or the device is gone");
+            for ended in [Refused, Quiet, Otherwise] {
+                assert!(!room_to_blame(channel, true, &ended), "it worked with this room: {ended:?}");
+            }
+        }
+        assert!(room_to_blame(Channel::Mic, false, &Quiet), "a microphone sends in silence too");
+        assert!(!room_to_blame(Channel::System, false, &Quiet));
     }
 
     #[test]

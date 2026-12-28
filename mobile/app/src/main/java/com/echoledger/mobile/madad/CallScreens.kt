@@ -111,7 +111,8 @@ internal fun CallScreen(
                         else -> maxHeight * HELP_SHARE
                     }
                     Column(Modifier.fillMaxSize()) {
-                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
+                        val says = remember(actions, around) { LineSays(actions.send, around.elapsedMs) }
+                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth(), says)
                         Help(now, around, actions, Modifier.heightIn(max = room))
                     }
                 }

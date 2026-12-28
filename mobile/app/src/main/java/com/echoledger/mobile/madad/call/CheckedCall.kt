@@ -110,6 +110,12 @@ internal class CheckedCall(
     var picked: String? = null
         private set
 
+    /** What was asked about how the two are spoken to, for which record and which file. Under the lock. */
+    private var asked: Pair<String, String?>? = null
+
+    /** The newest answer to it, with its file: a record that begins again needs it too. Under the lock. */
+    private var spokenTo: Pair<String?, String>? = null
+
     /** What the recording had with its last sound. */
     @Volatile
     private var frames = 0L
@@ -375,6 +381,7 @@ internal class CheckedCall(
         Picks.of(leaves)?.let { picks ->
             picked = picks.file
             isWith(now, picks.file)
+            asksHowSpokenTo(call, picks.file)
         }
         return gone
     }
@@ -383,6 +390,26 @@ internal class CheckedCall(
     private fun isWith(link: Link, file: String?) {
         attempt { link.way?.isWith(file) }
         attempt { hearing?.ear?.isWith(file) }
+    }
+
+    /** Once for each file of each record. The answer comes later, and only while it is still about this file. */
+    private fun asksHowSpokenTo(call: String, file: String?) {
+        val ask = call to file
+        val known = synchronized(lock) {
+            if (asked == ask) return
+            asked = ask
+            spokenTo?.takeIf { it.first == file }?.second
+        }
+        if (known != null) {
+            record.app(known)
+            return
+        }
+        attempt {
+            parts.spokenTo(file) { input ->
+                val counts = synchronized(lock) { (asked == ask && stage != Stage.OVER).also { if (it) spokenTo = file to input } }
+                if (counts) record.app(input)
+            }
+        }
     }
 
     private fun newLink(call: String): Link {

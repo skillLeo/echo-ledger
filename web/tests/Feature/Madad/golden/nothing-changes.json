@@ -17712,6 +17712,13 @@
                 "/terms"
             ]
         },
+        "admin/page-numbers": {
+            "status": 403,
+            "links": [
+                "/app/sessions",
+                "contact@skillleo.com"
+            ]
+        },
         "admin/plans": {
             "status": 200,
             "links": [
@@ -18522,6 +18529,13 @@
                 "/app/settings",
                 "/privacy",
                 "/terms"
+            ]
+        },
+        "admin/page-numbers": {
+            "status": 403,
+            "links": [
+                "/app/sessions",
+                "contact@skillleo.com"
             ]
         },
         "admin/plans": {

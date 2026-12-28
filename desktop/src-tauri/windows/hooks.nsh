@@ -1,5 +1,8 @@
 ; EchoLedger's installer hooks (tauri.windows.conf.json, bundle.windows.nsis.installerHooks).
 
+; Before anything is installed or removed: EchoLedger is closed, also on Windows 11 on Arm.
+!include "${__FILEDIR__}\close-first.nsh"
+
 ; Uninstalling removes what EchoLedger added to Open with (FIX-12, taskbar.rs open_with_values) and to the right-click
 ; menu, so Explorer never lists a dead entry: its ProgID, its name under each audio type's OpenWithProgids, and its verb.
 ; Only EchoLedger's own value is removed from a type's key; the key and the other apps' entries in it stay. The installed

@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::future::ready;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt, stream};
@@ -32,7 +33,8 @@ use tokio::time::{Instant, sleep};
 
 use super::again::{AgainConfig, Listeners};
 use super::calls::Calls;
-use super::compare;
+use super::compare::{self, LineBefore};
+use super::early::Part;
 use super::every_line::OPENAI;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::{Hold, Meter};
@@ -73,11 +75,15 @@ pub struct Ask<C = Clip> {
     pub words: Vec<Word>,
     /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
     pub facts: Vec<Box<RawValue>>,
+    /// The same person's line before this one: its last words can be in the clip too. `None`: there is none that is known here.
+    pub before: Option<LineBefore>,
     /// The names of the call: an engine listens for them, and a line's words are compared with them.
     pub names: Arc<Names>,
     /// What pays for hearing it.
     pub money: Money,
     pub clip: C,
+    /// What was heard of its beginning while they were still speaking.
+    pub(super) part: Option<Part>,
     /// Counts the bytes of all this for as long as somebody has it.
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     pub(super) held: Hold,
@@ -165,6 +171,7 @@ pub struct Started {
     clip_from_ms: u64,
     sounds: Sounds,
     heard: mpsc::UnboundedReceiver<(Instant, Heard)>,
+    no_more: Arc<AtomicBool>,
     #[allow(dead_code, reason = "the engines stop when it is dropped")]
     engines: JoinSet<()>,
 }
@@ -173,6 +180,7 @@ impl Started {
     fn new(
         heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
         (clip_from_ms, sounds): (u64, Sounds),
+        no_more: Arc<AtomicBool>,
         held: Hold,
     ) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
@@ -191,8 +199,14 @@ impl Started {
             clip_from_ms,
             sounds,
             heard: told,
+            no_more,
             engines,
         }
+    }
+
+    /// The person goes on: who has the clip already may still answer, and nobody else is asked for a line that is not whole.
+    pub(super) fn asks_nobody_more(&self) {
+        self.no_more.store(true, Ordering::Relaxed);
     }
 
     /// The answers that are there, and those still to come.
@@ -318,6 +332,11 @@ pub trait Ears: Send + Sync + std::fmt::Debug {
         None
     }
 
+    /// Nobody can hear the line, for this reason: what is there of its beginning.
+    fn only_a_part(&self, _: Ask<()>, why: &'static str) -> Listening {
+        Box::pin(stream::once(ready(no_clip(why))))
+    }
+
     /// The line of a clip that was started is finished: [`Ears::hear`] with the answers of that.
     fn go_on(&self, _: Ask<Started>) -> Listening {
         Box::pin(stream::once(ready(no_ear())))
@@ -393,8 +412,9 @@ impl Ears for SecondEars {
             from_ms,
             (ask.start_ms, ask.end_ms),
             &ask.text,
+            Arc::default(),
         );
-        answers(ask, heard, from_ms, sounds)
+        answers(ask, heard, from_ms, sounds, NO_EAR)
     }
 
     fn starts_early(&self) -> bool {
@@ -418,14 +438,19 @@ impl Ears for SecondEars {
             return None;
         }
         let (from_ms, sounds) = (clip.from_ms(), clip.heard());
-        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "");
-        Some(Started::new(heard, (from_ms, sounds), held))
+        let no_more = Arc::default();
+        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "", Arc::clone(&no_more));
+        Some(Started::new(heard, (from_ms, sounds), no_more, held))
     }
 
     fn go_on(&self, ask: Ask<Started>) -> Listening {
         let (ask, started) = ask.without_clip();
         let (from_ms, sounds) = (started.clip_from_ms, started.sounds);
-        answers(ask, started.answers(), from_ms, sounds)
+        answers(ask, started.answers(), from_ms, sounds, NO_EAR)
+    }
+
+    fn only_a_part(&self, ask: Ask<()>, why: &'static str) -> Listening {
+        answers(ask, stream::empty(), 0, Sounds::Normal, why)
     }
 
     fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
@@ -456,9 +481,11 @@ impl<C> Ask<C> {
             text,
             words,
             facts,
+            before,
             names,
             money,
             clip,
+            part,
             held,
         } = self;
         let ask = Ask {
@@ -470,9 +497,11 @@ impl<C> Ask<C> {
             text,
             words,
             facts,
+            before,
             names,
             money,
             clip: (),
+            part,
             held,
         };
         (ask, clip)
@@ -485,6 +514,7 @@ fn answers(
     heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
     clip_from_ms: u64,
     sounds: Sounds,
+    why: &'static str,
 ) -> Listening {
     let Ask {
         side,
@@ -495,8 +525,10 @@ fn answers(
         text,
         words,
         facts,
+        before,
         names,
         money,
+        part,
         held,
         ..
     } = ask;
@@ -506,7 +538,7 @@ fn answers(
         .map(|fact| serde_json::from_str(fact.get()))
         .collect();
     let Ok(facts) = facts else {
-        return Box::pin(stream::once(ready(no_ear())));
+        return Box::pin(stream::once(ready(no_clip(why))));
     };
     let mut words: Vec<HeardWord> = words.into_iter().map(heard_word).collect();
     if sounds != Sounds::Normal {
@@ -534,35 +566,54 @@ fn answers(
         words,
         facts,
     };
-    let data = compare::compared(heard, job, clip_from_ms, names.list.clone());
+    let mut of_the_part = part.map(|part| (part, job.clone(), names.clone()));
+    let data = compare::compared(heard, job, clip_from_ms, names.list.clone(), before);
     let mut answered = false;
     Box::pin(
         data.map(Some)
             .chain(stream::once(ready(None)))
-            .filter_map(move |data| {
+            .flat_map(move |data| {
                 // The bytes count for as long as an engine may have the sound.
                 let _ = &held;
-                ready(match data {
+                stream::iter(match data {
                     Some((data, wrote)) => {
                         answered = true;
-                        Some(Answer {
+                        vec![Answer {
                             of: "ear2",
                             data,
                             wrote: Some(wrote),
-                        })
+                        }]
                     }
-                    // Nobody had an answer: the app need not wait to the end.
-                    None => (!answered).then(no_ear),
+                    None if answered => Vec::new(),
+                    // Nobody had an answer: the app need not wait to the end, also not for what stands beside a question about the beginning.
+                    None => {
+                        let of_the_part = of_the_part.take().and_then(|(part, job, names)| part.answer(&job, &names));
+                        of_the_part.into_iter().chain([no_clip(why)]).collect()
+                    }
                 })
             }),
     )
 }
 
 fn no_ear() -> Answer {
+    no_clip(NO_EAR)
+}
+
+fn no_clip(why: &'static str) -> Answer {
     Answer {
         of: "ear2",
-        data: json!({ "no_clip": NO_EAR }),
+        data: json!({ "no_clip": why }),
         wrote: None,
+    }
+}
+
+impl Part {
+    /// The numbers of the line that were heard in another way there. Its answer has come by now, or it does not count.
+    fn answer(self, job: &SecondEar, names: &Names) -> Option<Answer> {
+        let Part { until_ms, mut started } = self;
+        let (_, heard) = started.heard.try_recv().ok()?;
+        let data = compare::of_the_part(job, &heard, started.clip_from_ms, until_ms, &names.list)?;
+        Some(Answer { of: "ear2", data, wrote: None })
     }
 }
 

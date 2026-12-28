@@ -52,6 +52,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $prep_builds since V23-15: Get ready builds a month per person (null = config/assist.php's)
  * @property int|null $deeper_units since V23-15: Go deeper units a month per person (null = config/assist.php's)
  * @property string|null $prep_usd since V23-15: preparing's money a month per person, US$ (null = config/assist_prep.php's)
+ * @property int|null $pages_a_month pages after a call in a month for the workspace (App\Services\Madad\PagesAMonth); null = no limit
  */
 class Plan extends Model
 {
@@ -127,7 +128,9 @@ class Plan extends Model
         // Since V23-15: Get ready builds and Go deeper units a month per person, and preparing's money (US$).
         'prep_builds', 'deeper_units', 'prep_usd',
         // Since STO-B (docs/PLAN_STORAGE.md §6): storage add-ons and the device's safety net when full.
-        'addons_allowed', 'full_device_days'];
+        'addons_allowed', 'full_device_days',
+        // Pages after a call in a month (App\Services\Madad\PagesAMonth); empty is no limit.
+        'pages_a_month'];
 
     /** STO-B: the most days a device may keep new calls while the account is full (0 = off). */
     public const FULL_DEVICE_DAYS_MAX = 14;
@@ -324,7 +327,7 @@ class Plan extends Model
             'max_retention_days' => 'integer', 'default_retention_days' => 'integer', 'never_delete_allowed' => 'boolean',
             'archived_at' => 'datetime', 'price_amount' => 'decimal:2', 'price_pkr' => 'integer',
             'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2', 'screen_looks' => 'integer', 'prep_builds' => 'integer', 'deeper_units' => 'integer', 'prep_usd' => 'decimal:2',
-            'addons_allowed' => 'boolean', 'full_device_days' => 'integer',
+            'addons_allowed' => 'boolean', 'full_device_days' => 'integer', 'pages_a_month' => 'integer',
         ];
     }
 }

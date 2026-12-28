@@ -5,7 +5,7 @@
   "call": "c_7f3k",
   "at_ms": 447100,
   "data": {
-    "contract": "1.14.0",
+    "contract": "1.17.0",
     "state": "live",
     "captions": "on",
     "checks": "paused",

@@ -464,12 +464,12 @@ impl Side<'_> {
 
 /// Lines up what two ears heard.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
-    two_ears_of(first, second, lang, false)
+    two_ears_of(first, second, lang, false, false)
 }
 
 /// `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in two pieces the first
-/// reading is the one with these words.
-pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
+/// reading is the one with these words. `own`: these are the two ears of the line, and not one of them beside somebody who hears it again.
+pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     for l in [&mut la, &mut lb] {
@@ -492,6 +492,10 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     with_point(&mut la, &lb, &|own, other| beside.touch(own, other));
     with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
     or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
+    if own {
+        or_cents(&mut la, &mut lb, &|own, other| beside.touch(own, other));
+        or_what_else(&la, &mut lb, &|own, other| beside.touch(own, other));
+    }
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
@@ -597,7 +601,7 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         }
         if whole {
             f.value = Value::Num(p.value);
-            (f.odd, f.bare) = (f.odd && p.or == Or::Two, false);
+            (f.odd, f.bare) = (f.odd && p.or == Or::Two && !p.cut, false);
         }
         every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
     }
@@ -635,6 +639,53 @@ fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Rang
             continue;
         }
         f.also.clear();
+        g.also.clear();
+    }
+}
+
+/// 730 beside 7.30, or beside 7:30. Not 5 beside 5 pm: nobody hears another number there.
+fn one_sound(f: &Fact, g: &Fact) -> bool {
+    let plain = |f: &Fact| f.value.num().map(|v| if f.kind == "time" { ((v / 60.0).floor() * 100.0 + py_mod(v, 60.0), py_mod(v, 60.0) != 0.0) } else { (v, true) });
+    let Some(((x, a), (y, b))) = plain(f).zip(plain(g)) else { return false };
+    let is_time = f.kind == "time" || g.kind == "time";
+    a && b && if is_time { x == y } else { (x.max(y) - 100.0 * x.min(y)).abs() < 1e-6 }
+}
+
+fn is_count(f: &Fact) -> bool {
+    matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")
+}
+
+/// Who heard "seven thirty" and who heard 7.30 have not heard one number, although a page and a translation may write it both ways: for the
+/// vote of the ears they are two. Not 945 beside 9:45: there one ear only did not write the hour.
+pub fn two_prices(f: &Fact, g: &Fact) -> bool {
+    is_count(f) && is_count(g) && f.value != g.value && one_sound(f, g)
+}
+
+/// "Seven thirty" is 730, 7.30 or half past seven. When the other ear wrote 7.30 or 7:30, it is no sure 730: the two are a doubt, or wait.
+fn or_cents(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let (toks_a, toks_b) = (&a.toks, &b.toks);
+    for f in a.every.iter_mut() {
+        let r = span(toks_a, f);
+        let there = |g: &&mut Fact| (is_count(f) || is_count(g)) && f.value != g.value && same(f, g) && touch(&r, &span(toks_b, g)) && one_sound(f, g);
+        let Some(g) = b.every.iter_mut().find(there) else { continue };
+        if f.kind == "time" || g.kind == "time" {
+            (f.odd, g.odd) = (true, true);
+        } else {
+            f.also.clear();
+            g.also.clear();
+        }
+    }
+}
+
+/// صبح تین لاکھ is 300,000, or سوا تین لاکھ, 325,000, and both sound the same. So do 2,004 and ألفين وربع, 2,250. When the two ears have one value, the second one says the other
+/// reading: then the two are a doubt, and nobody takes one of them for sure. Never for a vote: who hears صبح تین لاکھ once more has written 300,000.
+fn or_what_else(a: &Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, .. } = b;
+    for g in every.iter_mut() {
+        let r = span(toks, g);
+        let there = |f: &&Fact| f.value == g.value && (units_fit(f, g) || same_money(f, g)) && matches!(f.kind.as_str(), "amount" | "number") && touch(&span(&a.toks, f), &r);
+        let Some(more) = a.every.iter().find(there).and_then(|f| f.or_else.or(g.or_else)) else { continue };
+        (g.value, g.or_else) = (Value::Num(more), Some(more));
         g.also.clear();
     }
 }
@@ -1516,9 +1567,27 @@ fn said_parts(v: f64, lang: &str, out: &mut Vec<Part>) {
     }
 }
 
+/// ساڑھے پانچ ہزار, ثلاثة آلاف ونص, سوا دو لاکھ: a value that is said with a half or a quarter. That short word is what an ear loses, and two of
+/// them lose it in the same way: 5,500 becomes a plain 5,000. Hundreds have such words only in Urdu.
+fn has_a_half_or_quarter(v: f64, lang: &str) -> bool {
+    let urdu = lang.starts_with("ur");
+    let scales: &[f64] = if urdu { &[1e9, 1e7, 1e5, 1e3, 1e2] } else { &[1e9, 1e6, 1e3] };
+    let v = v.abs();
+    let Some(s) = scales.iter().find(|s| v >= **s) else { return false };
+    let rest = py_mod(v, *s);
+    [0.25, 0.5, 0.75].contains(&(rest / s)) || has_a_half_or_quarter(rest, lang)
+}
+
+/// 7.30, 9.50: a price below a hundred with its cents, "seven thirty".
+fn has_cents(v: f64) -> bool {
+    let cents = v.abs() * 100.0;
+    (100.0..10_000.0).contains(&cents) && !is_whole(v) && (cents - cents.round()).abs() < 1e-6
+}
+
 /// Seven and nine, fifteen and fifty: ask the second engine even when the first one is sure. Every number that is said
 /// inside a price, an hour, a date or a code counts. Inside "twenty-one" a twenty sounds only like another ten, never
-/// like twelve.
+/// like twelve. A half or a quarter of a thousand counts too: without its short word it is another number. And so do cents:
+/// "seven thirty" is 7.30 and 730.
 pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
     let lang = language(lang);
     let l = lists();
@@ -1545,6 +1614,9 @@ pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
         "code" => parts.extend(fact.value.py_str().chars().filter_map(|c| c.to_digit(10)).map(|d| Part { v: f64::from(d), inside: false })),
         _ => {
             let Some(v) = fact.value.num() else { return false };
+            if has_a_half_or_quarter(v, lang) || has_cents(v) {
+                return true;
+            }
             said_parts(v, lang, &mut parts);
         }
     }

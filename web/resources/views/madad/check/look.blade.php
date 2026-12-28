@@ -118,6 +118,8 @@
     .heard li { display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
     .heard .at { flex: none; min-width: 3em; font-variant-numeric: tabular-nums; }
     .voices { display: grid; gap: 12px; }
+    .taken { display: grid; gap: 12px; }
+    .taken textarea { resize: vertical; line-height: 1.6; unicode-bidi: normal; field-sizing: content; min-height: 9rem; max-height: 32rem; }
     .voice { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--line2); border-radius: 20px; background: var(--card); }
 
     /* Check */

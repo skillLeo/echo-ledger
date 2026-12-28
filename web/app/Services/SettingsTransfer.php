@@ -28,8 +28,8 @@ final class SettingsTransfer
 
     /**
      * The settings keys that are exported and imported: everything the Settings page edits, and SIGN_UP. Never a switch that
-     * only a person here may turn, because an old file would turn it on again: `elevenlabs.hears_customers`, and the changes
-     * that start with our test account (App\Services\Workspaces\ChangeSwitch).
+     * only a person here may turn, because an old file would turn it on again: `elevenlabs.hears_customers`,
+     * `gemini.hears_customers`, and the changes that start with our test account (App\Services\Workspaces\ChangeSwitch).
      */
     public const PORTABLE = [
         'retention_days',

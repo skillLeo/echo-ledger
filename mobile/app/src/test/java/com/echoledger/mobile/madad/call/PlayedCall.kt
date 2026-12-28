@@ -59,6 +59,9 @@ internal class PlayedCall(
     /** What it gave of its lines at its end: the whole record in parts. */
     val lastLines = CopyOnWriteArrayList<List<String>>()
 
+    /** What was asked about how the two are spoken to, and where the answer goes. */
+    val spokenTo = CopyOnWriteArrayList<Pair<String?, (String) -> Unit>>()
+
     /** False: the relay can't be reached. */
     @Volatile
     var relayThere = true
@@ -161,6 +164,10 @@ internal class PlayedCall(
 
     override fun lines(contract: String, snapshot: List<String>) {
         lastLines += snapshot
+    }
+
+    override fun spokenTo(file: String?, take: (String) -> Unit) {
+        spokenTo += file to take
     }
 
     override fun withoutWords() {

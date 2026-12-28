@@ -192,7 +192,7 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
-| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
+| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet; also when it lists `trial` in `/healthz` and the server is no trial (`MADAD_ALL_ON`) |
 
 A person has US$3 of checks a month, and each running call holds back at most US$0.50 of it (`config/madad.php`). The next
 ticket of a call holds no second amount. The money is free again when the call is over and its last ticket has run out,
@@ -215,6 +215,7 @@ tests against the same file.
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
+| `trial` | The numbers of the checks that this person has only as one of our trial, [MM-07a](#mm-07a): each of their cards says "test"; missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
 No ticket holds a name, a title or a price.
@@ -1016,6 +1017,36 @@ with `where`, `where_guess` and `where_ask`.
 The place goes with the file when it is deleted, and stands in the account's own export (`projects[].where` in
 `manifest.json`). Nobody else sees it, also not a teammate the file is shared with.
 
+### `GET /api/madad/projects/{project}/speak`
+
+Whether the people of a file, and our user, are men or women. Arabic and Urdu have other words for each ("I will do it", "you
+said"), so a line of a call that is translated into them is asked for in the right form. Only our user says it; nobody guesses it,
+and no program fills it in. The apps ask when a call gets its person, so what is changed during a call counts from the next one, or when
+the person is picked again. The form of a person counts only in a call that has the very same name for the other side, titles
+included; capital letters and the spaces around it do not count. In a number only the digits count. A call that names nobody (no name, a
+number, a code of Google Meet or Zoom, a title made only of words such as "weekly sync") has the form of the one person of the file that
+our user picked, when that person stands there with a name and not as a number too. In every other
+call nothing is said of them: another caller, a shorter name, a title that may name somebody, or no name while the file has more people.
+The server and the apps are held to the same table (`services/madad-record/tests/same_name.json`). The same flags, right and `404` as `where`.
+
+```json
+{"me": "him", "people": [{"name": "Sara", "spoken_to_as": "her"}, {"name": "Omar", "spoken_to_as": null}]}
+```
+
+| Field | Rule |
+|---|---|
+| `me` | our user, as they say it in their profile (`spoken_to_as` of `GET /api/account`): `her`, `him`, or null, which is "not said" |
+| `people` | the contacts of the file, at most 20. Without contacts it is the person the file is named after; a file of the kinds `project` and `team` without contacts has nobody |
+| `spoken_to_as` | `her`, `him`, or null: not said. Then a translation takes the polite form that fits both |
+
+### `PUT /api/madad/projects/{project}/speak`
+
+`{"name": "Omar", "spoken_to_as": "him"}`, or `null` to take it back. The answer is the one of `GET`. The same rights as
+`PUT …/where`. `422 validation_failed` with `error_codes` for another word, or for a name that is not in the file.
+
+It is the same answer that a page after a call asks for ("How should the page speak to Sara?"). It goes with the file when it is
+deleted, stands in the account's own export, and is seen by nobody else.
+
 ## MM-06c
 
 No address yet.
@@ -1051,6 +1082,11 @@ No address of its own: two more lists in a part of `POST /api/internal/madad/cal
 **The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
 relay makes no card for them, and so no sentence to say for one. What the call writes down goes on: with check 9 off both sides
 still agree, and it is saved.
+
+A kind is off by hand, by the rule, or by its number (`MX-43.found` in web/config/madad.php, under 90 of 100 or never counted).
+By its number it is off for everybody who is not on the list `madad_trial`, and only a better count lifts it. The people on that
+list have it, and each of its cards says "test": the ticket names those checks for them in `trial`. The three words "test",
+"تجريبي", "ٹیسٹ" stand in desktop/src/madad/cards/cardText.ts, not in tokens/words/call.json, as the names of the countries do.
 
 - **In a call that runs** it counts from the next ticket on, after 15 minutes at the latest. An open card of that check is taken
   back then, with its sentence. Switched on again, it speaks again from the next ticket on, but a
@@ -1295,21 +1331,39 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   When only one of the two is open, that one is asked alone. For a model of a third company the relay needs a way first, and
   then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
   price in `config/assist.php`.
+- A direction may have a translator of its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Then `asks` also has
+  `"by_direction": {"ar-en": ["claude-sonnet-5-6"], "ar-ur": ["claude-sonnet-5-6"], "ur-ar": ["claude-sonnet-5-6"]}`, and `models` is for every
+  direction that is not in it. The six are `en-ar`, `en-ur`, `ar-en`, `ar-ur`, `ur-en` and `ur-ar`, each with one model or two with a
+  comma. An empty list is nobody: the setting says `soniox` there, or the model of that direction is shut, and no other one takes its
+  place that was not named for it. Then the translation of the engine that hears stays. A direction that is none, or that stands there
+  twice, shuts all of it. A relay that does not know `by_direction` asks `models` for every line.
 - `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
   the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
   that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000. An answer
-  that comes later, until 6 s after that word, takes the place of a line with a mark only.
-- `most_asks` counts the questions of each model: two models have twice as many, 5000 at the most.
+  that comes later, until 6 s after that word, takes the place of a line with a mark. With two models the line is the first one's: when
+  the second one stood in because the first was late, the first one's text takes its place as soon as it comes. A good text gives way
+  only to one that our check calls right, and a line changes once. When our user has decided about something in the line, a good text
+  stays, and one with a mark gives way only to a right one.
+- `most_asks` counts the questions of each model: two models for one line have twice as many, 5000 at the most.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
   about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
-- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
-  anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
+- `MADAD_LOOK_CENTS` (1 to 1000) is for the same server alone. The look for problems (`first_look`) then has money of its own in each
+  call, on top of `MADAD_CALL_CENTS`: it is the `most_cents` its row begins with, the ticket has both together, and the row says as
+  `keeps_cents` how much of the call is for everything else. The look never takes a cent of that, also when a ticket has less than both
+  together, and a share of the call ("the last fifth is for lines with a fact") is a share of that. Without the setting there is no
+  `keeps_cents`, and all is paid from one purse. When the money of the look is over the relay says `looks: "off"` once; the checks
+  by code, the second ear, the translation and the captions go on.
+- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model of `models` without building
+  anything (in every direction where that one is asked; a setting that names nobody there is shut by a file): `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
   what `<line>` is. It may also have `text_into_english` (another text for a translation into English), `to_whom: true` (it also wants to
-  know who is spoken to) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it, and `last`, which
-  stands behind all of it.
+  know who is spoken to, and of both whether that is a man or a woman), `when_known` (what one without `to_whom` is told as well when our
+  user has said that of one of them), `when_not_known` (the same when they have said it of nobody), `rules` (`{"ur": "…"}`: what else
+  counts for a translation into this language; `text` needs the place `{rules}` for it, and without rules nothing stands there),
+  `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur`, perhaps `who`, and perhaps `into`, a list of the only languages it is
+  for), which stand behind it, and `last`, which stands behind all of it.
   All together have 6,000 letters at the most. The relay's own two have the same shape
   (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is
   none shuts the models.
@@ -1536,6 +1590,7 @@ word is in a table, a log or an error, on either side.
 | `card` | the card of a call, as the relay sends it in a call ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)) | This is what the call would show first. A card whose `proof` names a rule says something private |
 | `quiet` | `null` | It was looked at, and the call would show nothing |
 | `not_checked` | `null` | Nobody could look at it just now. It is not "nothing": say so |
+| `off` | `null` | Only a check that is off for this person had something to say. It is not "nothing": say so. An older app says "could not look at it just now" |
 
 | Answer | When |
 |---|---|
@@ -1546,7 +1601,7 @@ word is in a table, a log or an error, on either side.
 | `404` | Not the caller's own project, or the flag is off |
 | `422 validation_failed` | No sentence, or more than 300 letters |
 | `429 rate_limited` | More than 20 tries in an hour or 100 in a day, on all devices of the person together. `in` says which (`an_hour`, `a_day`), `most` how many there are, `Retry-After` the seconds |
-| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one |
+| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one; also when it lists `trial` in `/healthz` and the server is no trial (`MADAD_ALL_ON`) |
 
 A try that was refused by the relay counts too. What it cost is in the usage ledger as `sentence_tries`, in the month of the
 person and outside the money of their calls (`call_checks`).
@@ -1561,6 +1616,8 @@ Only for this server: `X-Assist-Timestamp` and `X-Assist-Signature` as on every 
  "me": {"lang": "en", "tz": "Asia/Riyadh", "country": "SA"},
  "them": {"lang": "en", "tz": "Europe/London", "country": "GB", "city": "london"}}
 ```
+
+The body may also have `quiet` and `trial`, as in the ticket.
 
 `200 {"answer": "card", "card": {…}, "micro_usd": 412}`; `micro_usd` in millionths of a US dollar. A model is asked at most
 twice, for at most 3 cents each time. The language is taken from the words. `401` for a signature that does not fit, `404` while calls are off, `413`, `422 unreadable`, and
@@ -1964,3 +2021,19 @@ for somebody else's page and for a page with nothing to sign every address answe
 - **Standard sentences** stand in one table, `resources/madad/sign/standard_sentences.json`: country, language, version, `checked_by_lawyer`, on or off. New words are a new row with the next version. While a
   sentence is not checked, the owner reads "Ask a lawyer to check these sentences once". Nothing here says what a page or a signature is worth before the law.
 - **For two people**: a page with more people can only be confirmed.
+
+## MX-44
+
+`POST /api/madad/projects/{project}/names`: "Add this name" on a word of the captions. Flag `md_window`, right `sessions:write`, 30 a minute.
+
+- Body: `{"name": "Zentrix"}`, as the person wrote it. It begins with the word as it was heard, so a wrong hearing is written right here.
+- Answer: `201 {"name": "Zentrix", "in_call": true}`, the name as the list has it. `in_call`: a call that runs with this project has a ticket with the right `checks`, so the relay reads its names. Only then the app says that the name is known from the next line on; else it says that it is on the list. The same name again gives the one that is there and brings it forward.
+- The name goes among the own words of this project (`client_keyterms`), never among the words of the workspace. Only the owner of the project can do it; anybody else's project is `404`.
+- Refusals: `422 validation_failed` (no letter, more than five words, too long, an address), `422 name_is_number` (a number, a day or a time: the call pack leaves those out, so nobody is told that it is known), `409 names_full`.
+- The call pack has the name at once (kind `product`), and its version goes up. An engine takes only the first names, some of them ten: so the five names that were added last in a call stand behind the first five of the project, in this call and in later ones (`client_keyterms.added_in_call_at`, empty for every other word). In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
+- No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
+- **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
+
+So far only the window offers it; the captions on the phone are as they were. The command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
+
+A name counts as known only from the list: a fact of the kind `name` with a `ref`, in the state `clear`. The captions draw a fine dotted line under it. Every other word stays plain.
