@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Health;
 
 use Closure;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 use WeakMap;
 
@@ -98,6 +101,23 @@ final class ErrorAlerts
     {
         self::problem(Alarms::companyKey($company, $kind), AlarmKind::company($company)['company'].': '.str_replace('_', ' ', $kind->value),
             $why === '' ? [] : [self::clean($why)], $kind, [...AlarmKind::company($company), 'live' => $live], now: false);
+    }
+
+    /**
+     * [$company] refused with [$e] what we asked it for outside of a job: a result that is ready, or the delete of a copy.
+     * When its answer is about our account, that is the one problem (company()) and the log has the rest; anything else is an
+     * error like others. [$what] says it without the company's own words.
+     */
+    public static function companyRefused(string $company, Throwable $e, string $what): void
+    {
+        $kind = $e instanceof RequestException ? AlarmKind::ofStatus($e->response->status()) : null;
+        if ($kind === null) {
+            report(new RuntimeException($what));
+
+            return;
+        }
+        Log::error($what);
+        self::company($company, $kind, $what);
     }
 
     /** [$company] did what we asked it for at [$askedAt], and took our key and our credit for it. */

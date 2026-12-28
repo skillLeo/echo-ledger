@@ -29,18 +29,23 @@ address() { plain "$1" "$2"; case "$2" in *@*@*|@*|*@) stop "$1 is not an e-mail
 for place in WEB_APP_FOLDER RELAY_ENV_FILE WEB_PHP MAIL_SERVER MAIL_SERVER_PORT; do plain "The place $place" "${!place}"; done
 case "$WEB_APP_FOLDER$RELAY_ENV_FILE" in /*/*) ;; *) stop "WEB_APP_FOLDER and RELAY_ENV_FILE begin with /. Nothing was changed." ;; esac
 
-# On the web server: the MAIL_ lines of the .env, and who gets the alarms. The password is the one line on the standard input.
+# On the web server: the MAIL_ lines of the .env, and who gets the alarms. The standard input has three lines: the mailbox, who
+# gets the alarms, the password. The .env can be a link to one that several versions of the app share.
 read -r -d '' web <<'SH'
 set -u; umask 077
-IFS= read -r password && [ -n "$password" ] || { echo "No password arrived."; exit 1; }
+trap '' PIPE  # when ssh ends in the middle nobody reads what is said here, and that may not end the cleaning up
+IFS= read -r BOX && IFS= read -r TO && IFS= read -r password && [ -n "$password" ] || { echo "No password arrived."; exit 1; }
 cd "$DIR" && [ -f .env ] && [ -f artisan ] || { echo "The app is not in $DIR."; exit 1; }
-"$PHP" artisan echoledger:alarms --help 2>/dev/null </dev/null | grep -q -e --test-mail || { echo "The alarms are not on this server yet: deploy first."; exit 1; }
-old=.env.before-alarm-mail.$$ new=.env.alarm-mail.$$ changed=
+"$PHP" artisan echoledger:alarms --help 2>/dev/null </dev/null | grep -q -e --own-account || { echo "The alarms are not on this server yet: deploy first."; exit 1; }
+# Else every mail to a customer would come from the mailbox of the alarms.
+"$PHP" artisan echoledger:alarms --own-account </dev/null || exit 1
+env=$(readlink -f .env) && [ -f "$env" ] || { echo "The .env of the app could not be found."; exit 1; }
+old=$env.before-alarm-mail.$$ new=$env.alarm-mail.$$ changed=
 # What the app reads is the cached settings, when there are any.
 again() { [ ! -f bootstrap/cache/config.php ] || "$PHP" artisan config:cache </dev/null >/dev/null 2>&1; }
-leave() { trap - EXIT; [ -z "$changed" ] || { mv -f "$old" .env && again; }; rm -f "$old" "$new"; }
+leave() { trap - EXIT; [ -z "$changed" ] || { mv -f "$old" "$env" && again; }; rm -f "$old" "$new"; }
 trap leave EXIT; trap 'exit 1' HUP INT TERM
-cp -p .env "$old" && cp -p .env "$new" || exit 1
+cp -p "$env" "$old" && cp -p "$env" "$new" || exit 1
 quoted=$(printf '%s' "$password" | sed 's/[\\"$]/\\&/g')
 {
   grep -v -E '^[[:space:]]*(export[[:space:]]+)?(MAIL_(MAILER|URL|SCHEME|HOST|PORT|USERNAME|PASSWORD|FROM_ADDRESS)|ERROR_ALERT_EMAIL)[[:space:]]*=' "$old"
@@ -48,16 +53,19 @@ quoted=$(printf '%s' "$password" | sed 's/[\\"$]/\\&/g')
   printf 'MAIL_PASSWORD="%s"\n' "$quoted"
 } >"$new" || exit 1
 changed=1
-mv -f "$new" .env && again && "$PHP" artisan echoledger:alarms --test-mail </dev/null || { echo "The old settings are back."; exit 1; }
+mv -f "$new" "$env" && again && "$PHP" artisan echoledger:alarms --test-mail </dev/null || { echo "The old settings are back."; exit 1; }
 changed=
 SH
 
 # On the server in Malaysia: the ALERT_MAIL_ lines of alert.env, root's only.
 read -r -d '' relay <<'SH'
 set -u; umask 077
-IFS= read -r password && [ -n "$password" ] || { echo "No password arrived."; exit 1; }
+trap '' PIPE  # when ssh ends in the middle nobody reads what is said here, and that may not end the cleaning up
+IFS= read -r BOX && IFS= read -r TO && IFS= read -r password && [ -n "$password" ] || { echo "No password arrived."; exit 1; }
 watch=${OPS_LIB:-/usr/local/lib/echoledger-ops}/website-watch.sh
 [ -f "$FILE" ] && [ -x "$watch" ] || { echo "The watch is not on this server yet: run harden.sh first."; exit 1; }
+etc=${FILE%/*}
+FILE=$(readlink -f "$FILE") || exit 1
 old=$FILE.before.$$ new=$FILE.new.$$ changed=
 leave() { trap - EXIT; [ -z "$changed" ] || mv -f "$old" "$FILE"; rm -f "$old" "$new"; }
 trap leave EXIT; trap 'exit 1' HUP INT TERM
@@ -69,7 +77,7 @@ quoted=$(printf '%s' "$password" | sed "s/'/'\\\\''/g")
   printf "ALERT_MAIL_PASSWORD='%s'\n" "$quoted"
 } >"$new" && chmod 600 "$new" || exit 1
 changed=1
-mv -f "$new" "$FILE" && OPS_ETC=${FILE%/*} "$watch" --test-mail </dev/null || { echo "The old settings are back."; exit 1; }
+mv -f "$new" "$FILE" && OPS_ETC=$etc "$watch" --test-mail </dev/null || { echo "The old settings are back."; exit 1; }
 changed=
 SH
 
@@ -83,7 +91,13 @@ hide() { stty -echo </dev/tty || stop "This terminal cannot hide a password. Not
 show() { stty echo </dev/tty 2>/dev/null; }
 password='' second='' MAILBOX='' ALERT_TO=''
 trap show EXIT
-trap 'echo >&2; stop "Stopped."' HUP INT TERM
+begun=
+stopped() {
+  echo >&2
+  [ -n "$begun" ] || stop "Stopped. Nothing was changed."
+  stop "Stopped. Start the command again: one server may have the new mailbox already, and the other not. A server that was not finished puts its old settings back by itself."
+}
+trap stopped HUP INT TERM
 ask "The address of the new mailbox for the alarms: " MAILBOX
 address "The address of the mailbox" "$MAILBOX"
 ask "Your own e-mail address, where the alarms go: " ALERT_TO
@@ -100,14 +114,15 @@ show
 unset second
 
 # <what stands behind ssh> <root or not> <the script> : printf is part of this shell, so the password is in no process list.
+# The two addresses go the same way: a server writes down what sudo is given.
 there() {
   local run
-  run="env DIR='$WEB_APP_FOLDER' FILE='$RELAY_ENV_FILE' PHP='$WEB_PHP' SERVER='$MAIL_SERVER' PORT='$MAIL_SERVER_PORT' BOX='$MAILBOX' TO='$ALERT_TO' bash -c \"\$(echo $(printf '%s' "$3" | base64 | tr -d '\n') | base64 -d)\""
+  run="env DIR='$WEB_APP_FOLDER' FILE='$RELAY_ENV_FILE' PHP='$WEB_PHP' SERVER='$MAIL_SERVER' PORT='$MAIL_SERVER_PORT' bash -c \"\$(echo $(printf '%s' "$3" | base64 | tr -d '\n') | base64 -d)\""
   [ "$2" = root ] && run="if [ \"\$(id -u)\" = 0 ]; then $run; else sudo -n $run; fi"
   # shellcheck disable=SC2086
-  printf '%s\n' "$password" | ssh -T $1 "$run" 2>&1 | sed 's/^/  /'
+  printf '%s\n%s\n%s\n' "$MAILBOX" "$ALERT_TO" "$password" | ssh -T $1 "$run" 2>&1 | sed 's/^/  /'
 }
-failed=0
+failed=0 begun=1
 echo "The web server:"
 there "$WEB_SSH" me "$web" || failed=1
 echo "The server in Malaysia:"

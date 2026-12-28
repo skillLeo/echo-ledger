@@ -117,7 +117,8 @@ value stands in single quotes:
 
 `harden.sh` writes the empty lines into a new `alert.env` only. `deploy/alarm-mail.sh`, started on a computer that reaches both
 servers, asks for the password and writes the five lines here, and the `MAIL_` lines and
-`ERROR_ALERT_EMAIL` on the web server. By hand it works too.
+`ERROR_ALERT_EMAIL` on the web server. It stops when Admin › Settings › Email there has no mail server or no From address of
+its own: every mail to a customer would then come from the mailbox of the alarms. By hand it works too.
 Then send a test mail and look at the check:
 
 ```

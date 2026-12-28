@@ -20,6 +20,7 @@ use App\Stt\LanguageRouter;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -109,21 +110,47 @@ it('does so at once when the engine refuses the key, has no credit for us or kno
     expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
 })->with(ENGINES_THAT_ANSWER_LATER)->with([401, 402, 403, 404]);
 
-it('tells the owner once that an engine has no credit for us when it was met while a result was read', function (string $engine) {
+it('tells the owner once, in one mail, that an engine has no credit for us when it was met while a result was read', function (string $engine) {
     config(['echoledger.alerts.email' => 'owner@example.test']);
     ($this->taken)($engine, 11);
     $this->answer = 402;
 
     ($this->reconcile)();
     expect(ErrorAlerts::isOpen(Alarms::companyKey($engine, AlarmKind::NoCredit)))->toBeTrue();
-    $about = fn (): array => array_values(array_filter(alarmMails(), fn (array $mail): bool => str_contains($mail['lines'][0], 'takes nothing more from us')));
-    expect($about())->toBe([], 'no recording waits for a mail');
+    expect(alarmMails())->toBe([], 'no recording waits for a mail');
 
+    // The copy it keeps could not be deleted either: the same account, the same problem, no mail of its own.
     $this->artisan('echoledger:alarms');
     $this->artisan('echoledger:alarms');
-    expect($about())->toHaveCount(1);
-    expectThreeLines($about()[0]);
+    expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toContain('takes nothing more from us');
+    expectThreeLines(alarmMails()[0]);
 })->with(ENGINES_THAT_ANSWER_LATER);
+
+it('says nothing of our account when an engine is only busy while a result is read', function (string $engine) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    ($this->taken)($engine, 11);
+    $this->answer = 429;
+
+    ($this->reconcile)();
+
+    foreach ([AlarmKind::NoRoom, AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
+        expect(ErrorAlerts::isOpen(Alarms::companyKey($engine, $kind)))->toBeFalse($kind->value);
+    }
+})->with(ENGINES_THAT_ANSWER_LATER);
+
+it('lets the recording go on before anybody is told that a result could not be read', function (int $answer, int $minutes) {
+    config(['echoledger.alerts.email' => 'owner@example.test']);
+    $transcript = ($this->taken)('soniox', $minutes);
+    $this->answer = $answer;
+    $meanwhile = [];
+    Event::listen(MessageSending::class, function () use (&$meanwhile, $transcript): void {
+        $meanwhile[] = [Transcript::query()->findOrFail($transcript->id)->status, Queue::pushed(EngineFallbackJob::class)->count()];
+    });
+
+    ($this->reconcile)();
+
+    expect($meanwhile)->not->toBe([])->and($meanwhile[0])->toBe([TranscriptStatus::Failed, 1]);
+})->with([[404, 11], [500, 361]]);
 
 it('does so at once when the engine\'s key was taken away', function (string $engine) {
     $transcript = ($this->taken)($engine, 11);
