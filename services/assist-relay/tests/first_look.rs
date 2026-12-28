@@ -345,7 +345,7 @@ fn price(n: u32, riyals: u32) -> Line {
 /// The answer for a line with one number: it is the whole value of this topic.
 fn total_of(topic: &str) -> Value {
     json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
-           "asks_me": false, "answer_from": "none"})
+           "asks_me": false})
 }
 
 fn asked(step: Step) -> LookId {
@@ -469,6 +469,16 @@ impl Call {
         panic!("it never works on {questions}");
     }
 
+    /// As the running relay does after everything that the checks were told.
+    fn goes_on_asking(&mut self) {
+        self.looks.keep_needed(&self.checks);
+        for _ in 0..4 {
+            for id in self.checks.ask_again() {
+                self.looks.ask(&mut self.checks, &id);
+            }
+        }
+    }
+
     /// Until so many requests have their price. No answer to a line comes meanwhile.
     async fn until_paid(&mut self, kind: &str, requests: usize) {
         for _ in 0..50 {
@@ -534,12 +544,17 @@ fn the_form_is_one_that_the_company_takes() {
     let mut found = Vec::new();
     objects(&form(), &mut found);
     assert_eq!(found.len(), 4);
-    for object in found {
-        assert_eq!(object["additionalProperties"], json!(false));
-        let names: Vec<&String> = object["properties"].as_object().unwrap().keys().collect();
-        // Only a name is spoken in one language and not in all three.
-        assert!(object["required"] == json!(names) || names == ["en", "ar", "ur"]);
-    }
+    // What a card hangs on always stands there, also what keeps one away. The rest only when it has something to say, and a name in the languages that
+    // were spoken.
+    let always = |field: &str| found.iter().find(|object| object["properties"].get(field).is_some()).map(|object| object["required"].clone()).expect("an object with this field");
+    assert_eq!(always("act"), json!(["act", "use", "facts", "open", "yes_to"]));
+    assert_eq!(always("stance"), json!(["f", "topic", "is", "use", "stance", "better"]));
+    assert_eq!(always("key"), json!(["key", "kind", "names"]));
+    assert!(always("ur").is_null());
+    // A word that has no other beside it is said as soon as the field is begun: with "yes" alone 21 numbers became better for our user, and their cards stayed away.
+    let better = found.iter().find_map(|object| object["properties"].get("better")).expect("the field");
+    assert_eq!(better["enum"], json!(["yes", "no", "unknown"]));
+    assert!(found.iter().all(|object| object["additionalProperties"] == json!(false)));
 }
 
 #[tokio::test]
@@ -640,25 +655,25 @@ fn by_hand(id: &str, call: &Value) -> Value {
     let share = if percent.is_empty() { number } else { percent };
     let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "stance": "fixed", "better": "unknown", "covers": []});
     let each = |facts: &[Value], topic: &str, is: &str| facts.iter().map(|f| entry(f, topic, is)).collect::<Vec<_>>();
-    let (act, facts, asks_me, from) = match id {
+    let (act, facts, asks_me) = match id {
         "them-5" => {
             let mut facts = each(&money, "none", "total");
             facts.iter_mut().for_each(|fact| fact["covers"] = json!(["t-website", "t-app"]));
-            ("question", facts, true, "file")
+            ("question", facts, true)
         }
-        "me-4" => ("statement", each(&money, "t-website", "total"), false, "none"),
-        "them-6" => ("offer", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
-        "me-5" => ("question", Vec::new(), false, "none"),
-        "them-7" => ("question", each(&share, "t-first-payment", "total"), true, "user"),
-        "them-8" => ("question", Vec::new(), true, "web"),
-        "me-7" => ("statement", each(&share, "none", "tax"), false, "none"),
-        "them-9" => ("promise", each(&share, "t-first-payment", "part"), false, "none"),
-        "me-8" => ("question", each(&share, "t-first-payment", "total"), false, "none"),
-        "them-10" => ("accept", each(&share, "t-first-payment", "total"), false, "none"),
-        "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
-        _ => ("statement", Vec::new(), false, "none"),
+        "me-4" => ("statement", each(&money, "t-website", "total"), false),
+        "them-6" => ("offer", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false),
+        "me-5" => ("question", Vec::new(), false),
+        "them-7" => ("question", each(&share, "t-first-payment", "total"), true),
+        "them-8" => ("question", Vec::new(), true),
+        "me-7" => ("statement", each(&share, "none", "tax"), false),
+        "them-9" => ("promise", each(&share, "t-first-payment", "part"), false),
+        "me-8" => ("question", each(&share, "t-first-payment", "total"), false),
+        "them-10" => ("accept", each(&share, "t-first-payment", "total"), false),
+        "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false),
+        _ => ("statement", Vec::new(), false),
     };
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": asks_me})
 }
 
 struct Story {
@@ -1587,4 +1602,68 @@ async fn overhead_p95(relay: &common::Harness, session: &str) -> f64 {
     }
     overheads.sort_by(f64::total_cmp);
     overheads[(overheads.len() * 95).div_ceil(100) - 1]
+}
+
+// ---- the real price
+
+/// What the first looks of a recorded call cost today: asked again at the speed of the call, by the relay as it runs, with the real company. Nothing
+/// that was said is printed.
+///
+/// `CALL`: the messages of the call, one JSON in each line. `UNTIL_MS`: so much of it. `MOST_CENTS`: it asks nothing more when that is reached. The key
+/// comes through a pipe and stands nowhere else.
+#[tokio::test]
+#[ignore = "it asks the real Claude and costs money"]
+async fn a_recorded_call_has_its_price() {
+    let of = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is missing"));
+    let (until, most): (u64, u64) = (of("UNTIL_MS").parse().expect("milliseconds"), of("MOST_CENTS").parse().expect("cents"));
+    let messages = std::fs::read_to_string(of("CALL")).expect("the call");
+    let key = std::io::read_to_string(std::io::stdin()).expect("the key");
+    let purse = Arc::new(Purse::default());
+    let key = Arc::new(Shared::new(Some(Secret::new(key.trim()))));
+    let base = std::env::var("COMPANY").unwrap_or_else(|_| "https://api.anthropic.com".to_owned());
+    let look = FirstLook::new(&base, key, Arc::new(Shared::new(RelayConfig::built_in())), purse.clone());
+    let door = door(Money::of(most), json!({"timeout_ms": 5_000, "most_asks": 5_000, "most_cents": most}));
+    let mut call = Call::behind(door, look, purse);
+    call.checks = Checks::new();
+    let (began, mut cards, mut last) = (Instant::now(), 0, 0);
+    for message in messages.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        let at = message["at_ms"].as_u64().unwrap_or(last).max(last);
+        if at > until {
+            break;
+        }
+        last = at;
+        while let Ok(answered) = tokio::time::timeout_at(began + Duration::from_millis(at), call.looks.next()).await {
+            cards += json_of(answered.tell(&mut call.checks)).iter().filter(|out| out.get("card").is_some()).count();
+            call.goes_on_asking();
+        }
+        let (step, out) = match message["type"].as_str() {
+            Some("call.state") => (Step::Quiet, call.checks.state(&serde_json::from_value(message["data"].clone()).expect("a state"), at)),
+            _ => match serde_json::from_value::<Line>(message["data"]["line"].clone()) {
+                Ok(line) => call.checks.line(&line),
+                Err(_) => continue,
+            },
+        };
+        cards += json_of(out).iter().filter(|out| out.get("card").is_some()).count();
+        call.looks.keep_needed(&call.checks);
+        if let Step::Look(id) = step {
+            call.looks.ask(&mut call.checks, &id);
+        }
+        call.goes_on_asking();
+    }
+    while let Ok(answered) = timeout(Duration::from_secs(6), call.looks.next()).await {
+        answered.tell(&mut call.checks);
+    }
+    let lines = call.purse.lines();
+    let sum = |of: fn(&CostLine) -> u64| lines.iter().map(of).sum::<u64>();
+    let looks = lines.len().max(1) as f64;
+    let each = |of: fn(&CostLine) -> u64| sum(of) as f64 / looks;
+    let (paid, stopped): (u64, Vec<&CostLine>) = (sum(|line| line.micro_usd), lines.iter().filter(|line| line.how == "estimated").collect());
+    println!("{} s of the call, {} questions, {cards} cards, {:?}", last / 1_000, lines.len(), call.looks.counts());
+    println!("each: {:.0} anew, {:.0} written, {:.0} out of the cache, {:.0} answered", each(|line| line.input.into()), each(|line| line.written.into()), each(|line| line.cached.into()), each(|line| line.output.into()));
+    println!("without their end: {}, {:.2} cents", stopped.len(), stopped.iter().map(|line| line.micro_usd).sum::<u64>() as f64 / 1e4);
+    let mut times: Vec<u64> = lines.iter().filter(|line| line.how == "measured").map(|line| line.total_ms).collect();
+    times.sort_unstable();
+    let within = |part: usize| times.get((times.len() * part / 100).min(times.len().saturating_sub(1))).copied().unwrap_or(0) as f64 / 1e3;
+    println!("an answer: half of them in {:.2} s, 95 of 100 in {:.2} s", within(50), within(95));
+    println!("all: {:.2} cents, US${:.2} an hour", paid as f64 / 1e4, paid as f64 / 1e6 * 3_600_000.0 / last.max(1) as f64);
 }

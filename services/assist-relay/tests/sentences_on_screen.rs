@@ -106,7 +106,7 @@ fn knows(asked: &Value) -> Value {
     let facts = asked["line"]["facts"].as_array().cloned().unwrap_or_default();
     let is_said = |fact: &Value| json!({"f": fact["f"], "topic": said.topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": said.covers});
     json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts.iter().map(is_said).collect::<Vec<_>>(), "includes": [], "open": [], "yes_to": [],
-           "new_topics": [], "asks_me": false, "answer_from": "none"})
+           "new_topics": [], "asks_me": false})
 }
 
 /// What our user's own limit is about.

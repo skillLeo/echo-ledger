@@ -135,12 +135,13 @@ behind such a place is read anew at the full price, in every question.
 ```json
 {"act": "question", "use": "now",
  "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "stance": "wish", "better": "no", "covers": ["website", "mobile-app"]}],
- "includes": ["mobile-app"],
  "open": [],
- "yes_to": [],
- "new_topics": [],
- "asks_me": true, "answer_from": "file"}
+ "includes": ["mobile-app"],
+ "asks_me": true}
 ```
+
+`act`, `use`, `facts`, `open` and `yes_to` always stand there, and `f`, `topic`, `is`, `use`, `stance` and `better` in each fact: they bring a card or keep one away. Every other field stands there only when it has something to say, because a word that
+is written costs 100 times as much as one that is read again. Missing means: a list is empty, `asks_me` is false. A field never has only one word to choose from: a model that has begun it could say nothing else.
 
 | Field | Values |
 |---|---|
@@ -149,14 +150,13 @@ behind such a place is read anew at the full price, in every question.
 | `facts[].topic` | the id of a topic it was given, the `key` of one in `new_topics`, or `none` |
 | `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `limit` (the most or the least that the speaker takes: "4,500 is the bottom for me"), `other`. Compared are `total`, `limit`, and `unit` where the file has a price for one piece. A deposit is a `part` of a price, but the `total` of a topic that is the deposit itself |
 | `facts[].stance` | what the speaker does with the number: `wish` (asks the other side for it, with a question mark or without one), `gives` (offers it, agrees to it, "what if I paid you 1,600?"), `fixed` (says it as what holds), `against` (refuses it, or says that it does not work), `other` (only names it, asks it back, or tells what somebody else said). Missing: nobody knows, and only the signs and words of the line count |
-| `facts[].better` | `yes`, `no` or `unknown`: is this value better for our user than the one before? Sooner or later, more or less, cannot be told from the number alone. A `yes` only ever keeps a card away, a `no` makes none. Missing: `unknown` |
+| `facts[].better` | `yes`, `no` or `unknown`: is this value better for our user than the one before? Sooner or later, more or less, cannot be told from the number alone. A `yes` only ever keeps a card away, a `no` makes none |
 | `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
 | `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
 | `open` | topics whose thing was promised and is still to come, by what the line says ("my designer is ill"). Missing: none |
 | `yes_to` | the ids of those `wishes` that our user agrees to with this line, in any words. Empty when that yes is one to something else that they asked for, or to what they have said since: that they meant another thing, or that they take the wish back. An id that was not in the question makes the whole answer invalid. Missing: none |
 | `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken. On a card this name stands for all three languages |
 | `asks_me` | they wait for an answer from our user |
-| `answer_from` | `file`, `web`, `user`, `none` |
 
 **Code checks the answer first:**
 - A fact, a topic or a word that it was not given, a second entry for the same fact, or a field with another type: the whole answer is thrown away, and this line stays quiet.
@@ -194,3 +194,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
 | 1.4 | 2026-12-27 | The first look says what our own yes is a yes to: the question about a line of ours holds `wishes`, the answer has `yes_to`. And what the speaker does with a number: `facts[].stance`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
 | 1.5 | 2026-12-28 | What was said before the line stands in the question of the first look as a list that only grows at its end (`<before>`), no longer as `in_this_call` and `lines`: it comes out of the cache too. The model learns the same as before, and up to 39 more lines. The pack itself has not changed |
+| 1.6 | 2026-12-28 | The answer of the first look is short: what has nothing to say is left out, and `answer_from` is gone, because nothing in a call uses it. The checks still read the long answers of before. Whoever wants to answer their spoken questions out of the file one day (`madad-answers` can) has to ask for `answer_from` again. The pack itself has not changed |
