@@ -9,9 +9,10 @@ use tokio::sync::{mpsc, watch};
 use super::live::{AtEnd, Attempt, at_end_of, gone_meanwhile, taken_by_next, taken_with};
 use super::protocol::ClientMessage;
 use super::{Running, card, client::AssistHandle};
+use crate::actions::press;
 use crate::actions::press_tests::{Runs, app};
-use crate::after_call::CallChoice;
 use crate::audio::types::Channel;
+use crate::pending::Press;
 use crate::stt::captions::Heard;
 use crate::stt::shared::PRACTICE_RUN;
 use crate::stt::{push_kept, seam, session_hears};
@@ -150,20 +151,34 @@ fn a_session_left_over_from_a_recording_that_is_over_ends_with_a_stop_that_finds
 }
 
 #[test]
-fn of_a_call_that_is_being_deleted_as_the_next_one_begins_nothing_more_is_sent() {
-    for deleted in [false, true] {
-        let app = app();
-        let first = app.begins();
-        let _relay = helps(&app, "s-1", Some(&first));
-        says(&app, &first, "the first client asks");
-        // Stop and delete keeps its choice until its files are finished.
-        let choice = if deleted { CallChoice::Delete } else { CallChoice::Audio };
-        app.state.call_choice.set(&first, choice);
-        let files = app.quit_lets_go();
-        let second = app.begins();
-        let ended = taken_by_next(&app.state, &second).unwrap();
-        assert_eq!(ended.rows.is_empty(), deleted);
-        assert_eq!(app.decided(files), None);
+fn of_a_call_that_the_person_wants_gone_nothing_more_is_sent_whenever_that_was_pressed() {
+    for (pressed, gone) in [(Press::Stop, false), (Press::Delete, true), (Press::Discard, true)] {
+        // Pressed while it records, or after its stop while its files are being finished; and ended by the next recording, or by
+        // its own end, which comes after it was decided what becomes of it.
+        for (late, by_next) in [(false, true), (true, true), (false, false), (true, false)] {
+            let what = format!("{pressed:?}, late {late}, by the next one {by_next}");
+            let app = app();
+            let first = app.begins();
+            let _relay = helps(&app, "s-1", Some(&first));
+            says(&app, &first, "the first client asks");
+            if !late {
+                press(&app.state, pressed, None);
+            }
+            let files = app.quit_lets_go();
+            if late {
+                press(&app.state, pressed, None);
+            }
+            let ended = if by_next {
+                let second = app.begins();
+                let ended = taken_by_next(&app.state, &second);
+                app.decided(files);
+                ended
+            } else {
+                app.decided(files);
+                taken_with(&app.state, Some(&first))
+            };
+            assert_eq!(ended.expect(&what).rows.is_empty(), gone, "{what}");
+        }
     }
 }
 

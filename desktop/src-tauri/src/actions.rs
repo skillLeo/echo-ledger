@@ -5535,7 +5535,7 @@ pub(crate) mod press_tests {
         in_order("fn forget_captions(", &[".forget(recording);", "if !shows_another(&state, recording) {", "CaptionEvent::Clear"]);
         // Once it is off the list, the start of a third one empties the buffer of its lines: they are read before that.
         let files = app.quit_lets_go();
-        assert_eq!(still_read(&app.state), [second.clone()], "the first one is off the list");
+        assert_eq!(still_read(&app.state), std::slice::from_ref(&second), "the first one is off the list");
         app.state.captions.lock().unwrap().keep_only(&still_read(&app.state));
         assert_eq!((lines(&first), lines(&second)), (0, 1));
         assert_eq!(app.decided(files), None);

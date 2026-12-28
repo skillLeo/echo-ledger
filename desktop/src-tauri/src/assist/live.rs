@@ -1465,21 +1465,26 @@ pub fn end_with_recording(app: &AppHandle, recording: Option<&str>) {
 
 /// The session that ends with `recording`. None: nothing recorded as it was stopped, so one whose recording is over.
 pub(crate) fn taken_with(state: &crate::AppState, recording: Option<&str>) -> Option<Taken> {
-    match recording {
+    let taken = match recording {
         Some(recording) => state.assist.take_call(recording),
         None => state.assist.take_call_beside(state.capture.info().map(|i| i.client_ref).as_deref()),
-    }
+    };
+    taken.map(|taken| but_unwanted(state, taken))
 }
 
-/// The session of the recording before, now that `begun` records: its own end comes only once its files are finished. Without
-/// its last turns when that recording is being stopped and deleted, as its own end would take it.
+/// The session of the recording before, now that `begun` records: its own end comes only once its files are finished.
 pub(crate) fn taken_by_next(state: &crate::AppState, begun: &str) -> Option<Taken> {
-    let mut taken = state.assist.take_call_beside(Some(begun))?;
-    let deleted = taken.recording.as_deref().is_some_and(|of| crate::actions::call_choice_of(state, of) == Some(crate::after_call::CallChoice::Delete));
-    if deleted {
+    state.assist.take_call_beside(Some(begun)).map(|taken| but_unwanted(state, taken))
+}
+
+/// `taken`, without its last turns when the person discarded or deleted its recording, also after its stop, or somebody said no
+/// to it: nothing more of that call goes anywhere.
+fn but_unwanted(state: &crate::AppState, mut taken: Taken) -> Taken {
+    let unwanted = |of: &str| crate::said_yes::gate::goes(of) || state.session_link.lock().unwrap_or_else(|p| p.into_inner()).unwanted(of);
+    if taken.recording.as_deref().is_some_and(unwanted) {
         taken.rows.clear();
     }
-    Some(taken)
+    taken
 }
 
 /// "End it and start this one": the active session ends, then this start is tried once more.
