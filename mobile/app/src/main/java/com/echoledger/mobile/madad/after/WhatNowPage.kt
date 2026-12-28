@@ -57,6 +57,8 @@ internal fun ColumnScope.WhatNow(page: CallPage, desk: CallDesk) {
         val failed = page.state == "failed" && page.check == null
         EchoBanner(page.note, if (failed) EchoBannerKind.Warning else EchoBannerKind.Info)
     }
+    // Why "Keep it for me" is marked, in the words of the web. After it went out that helps nobody.
+    if (page.marked == KEEP && page.state != "sent" && page.because.isNotBlank()) EchoBanner(page.because, EchoBannerKind.Info)
     when {
         page.state == "who" -> Voices(page, desk)
         page.state == "waiting" -> Making(page)

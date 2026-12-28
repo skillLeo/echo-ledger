@@ -70,11 +70,13 @@ internal fun drawnRow(text: String, rtl: Boolean): DrawnRow {
  * Android orders a row wrongly when a part from the right that holds a number stands behind an earlier number: its
  * AndroidBidi.directions steps over a part, and "40 boxes · 3,200 riyals" in Urdu came out with the money before its number.
  * So those marks are not drawn, and no part stands inside another: in a row from the right, a part from the right needs none.
+ * The English in such a part is held together by itself (see [english]).
  */
 private fun flat(text: String): Pair<String, List<IntRange>> {
     if (text.none { it in PART_BEGINS }) return text to emptyList()
     val out = StringBuilder(text)
     val whole = ArrayList<IntRange>()
+    val mixed = ArrayList<IntRange>()
     var i = 0
     while (i < text.length) {
         if (text[i] !in PART_BEGINS) {
@@ -86,6 +88,7 @@ private fun flat(text: String): Pair<String, List<IntRange>> {
         out[i] = GONE
         if (end < text.length) out[end] = GONE
         if (isFromRight(text, i, inside)) {
+            if (mixed.none { i in it }) mixed += inside
             i++ // What stands in it is looked at too.
         } else {
             for (k in inside) if (text[k] in PART_BEGINS || text[k] == ISOLATE_END) out[k] = GONE
@@ -93,7 +96,57 @@ private fun flat(text: String): Pair<String, List<IntRange>> {
             i = end + 1
         }
     }
-    return out.toString() to whole
+    val rest = StringBuilder(out)
+    for (run in whole) for (k in run) rest[k] = GONE
+    return out.toString() to whole + mixed.flatMap { english(rest, it) }
+}
+
+/**
+ * The English in a [part] that has Urdu or Arabic too. Each stretch stays whole, with its "&", "-", comma and brackets, or
+ * "Smith & Sons" came out as "Sons & Smith" and "3 - 5 days" as "5 days - 3".
+ */
+private fun english(text: CharSequence, part: IntRange): List<IntRange> {
+    val found = ArrayList<IntRange>()
+    var from = part.first
+    while (from <= part.last) {
+        var to = from
+        while (to <= part.last && text[to] !in BREAKS && !isRight(text, to)) to++
+        if (to > from) {
+            val behind = from > part.first && text[from - 1] !in BREAKS
+            val before = to <= part.last && text[to] !in BREAKS
+            stretch(text, from, to, behind, before)?.let { found += it }
+        }
+        from = maxOf(to, from + 1)
+    }
+    return found
+}
+
+/**
+ * The English between [from] and [to]; null: there is none. [behind] and [before] a word from the right, a number goes with that
+ * word ("5 days, 7" and then "days" in Urdu), and so does the sign that ends its sentence.
+ */
+private fun stretch(text: CharSequence, from: Int, to: Int, behind: Boolean, before: Boolean): IntRange? {
+    val words = LTR_RUN.findAll(text.substring(from, to)).filter { run -> run.value.any(Char::isLetter) }.toList()
+    if (words.isEmpty()) return null
+    var first = if (behind) from + words.first().range.first else from
+    var last = if (before) from + words.last().range.last else to - 1
+    while (behind && first > from && text[first - 1] in OPENS) first--
+    while (before && last + 1 < to && (text[last + 1] in CLOSES || text[last + 1] in ENDS)) last++
+    fun alone(sign: Char, signs: String, others: String): Boolean {
+        val all = text.subSequence(first, last + 1)
+        return sign in signs && if (sign in others) all.count { it == sign } % 2 == 1 else others[signs.indexOf(sign)] !in all
+    }
+    fun isMinus() = text[first] == '-' && text[first + 1].isDigit()
+    while (first < last && !isMinus() && (text[first] in LOOSE || text[first] in ENDS || alone(text[first], OPENS, CLOSES))) first++
+    while (first < last && (text[last] in LOOSE || (behind && text[last] in ENDS) || alone(text[last], CLOSES, OPENS))) last--
+    return first..last
+}
+
+/** A letter of a word from the right, or a mark over one. */
+private fun isRight(text: CharSequence, at: Int): Boolean {
+    var i = at
+    while (i > 0 && Character.getType(text[i]) == Character.NON_SPACING_MARK.toInt()) i--
+    return Character.getDirectionality(text[i]) in LETTERS_FROM_RIGHT
 }
 
 /** Where the part that begins at [start] ends; the end of the text when nothing ends it. */
@@ -141,6 +194,18 @@ private const val ISOLATE_END = '\u2069'
 
 /** In the place of a mark that is not drawn, so that two numbers on its two sides stay two. */
 private const val GONE = '\u200F'
+
+/** What parts two things in a row: a mark that is not drawn, the dot between two parts, and the signs of Urdu and Arabic. */
+private const val BREAKS = "$GONE·\u060C\u061B\u061F\u06D4\n"
+
+/** Brackets and quotes, each at the same place in both. */
+private const val OPENS = "([“\""
+private const val CLOSES = ")]”\""
+
+private const val ENDS = ".!?…"
+
+/** At an end of a stretch these belong to nobody. */
+private const val LOOSE = " \u00A0,;:/&-–—"
 
 private val PART_BEGINS = setOf(ISOLATE_LTR, ISOLATE_RTL, ISOLATE_FIRST)
 

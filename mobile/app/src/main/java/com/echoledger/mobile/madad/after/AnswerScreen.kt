@@ -75,7 +75,7 @@ private fun OneChange(change: AnswerPage.Change, page: AnswerPage, desk: AnswerD
     CardBox(null) {
         Column {
             Line(own(change.about), EchoV2.type.titleS)
-            if (change.why.isNotBlank()) Line(change.why, EchoV2.type.meta, color = c.textSecondary)
+            if (change.why.isNotBlank()) Line(own(change.why), EchoV2.type.meta, color = c.textSecondary)
         }
         if (change.old.isNotBlank()) {
             val struck = EchoV2.type.body.copy(textDecoration = TextDecoration.LineThrough)
@@ -88,7 +88,7 @@ private fun OneChange(change: AnswerPage.Change, page: AnswerPage, desk: AnswerD
                 for (one in change.also) Line(one, EchoV2.type.body, saidIn = shownLanguage(one))
             }
         }
-        for (one in change.does) Line(one, EchoV2.type.meta, color = c.textSecondary)
+        for (one in change.does) Line(own(one), EchoV2.type.meta, color = c.textSecondary)
         for (rule in change.rules) Marked(EchoIcons.Warning, rule.text, if (rule.breaks) c.danger else c.warning)
         if (change.call.isNotEmpty() || change.rules.isNotEmpty()) InTheCall(change, page, ways)
     }
@@ -108,7 +108,7 @@ private fun Side(name: String, value: String, ink: Color, ground: Color, style: 
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
     ) {
         Line(name, EchoV2.type.label, color = ink)
-        Line(value, style)
+        Line(own(value), style)
     }
 }
 
@@ -185,7 +185,7 @@ private fun ColumnScope.YourAnswer(page: AnswerPage, desk: AnswerDesk) {
             Column {
                 Line(own(change.about), EchoV2.type.meta, color = c.textSecondary)
                 Line(
-                    listOf(said, if (how == AnswerDesk.ACCEPT) change.new else offer).filter { it.isNotBlank() }.joinToString(": "),
+                    own(listOf(said, if (how == AnswerDesk.ACCEPT) change.new else offer).filter { it.isNotBlank() }.joinToString(": ")),
                     EchoV2.type.bodyStrong
                 )
             }

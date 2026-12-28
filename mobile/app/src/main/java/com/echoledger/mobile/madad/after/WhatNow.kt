@@ -84,9 +84,12 @@ object WhatNow {
 
     internal fun turn(page: CallPage, asks: Asks): Turn = when {
         asks == Asks.Never -> Turn.Never
+
         page.asks -> if (asks == Asks.Always || page.hasPrice) Turn.Ask else Turn.Never
+
         // Nobody has read the call yet.
         page.later -> Turn.Later
+
         else -> Turn.Never
     }
 
