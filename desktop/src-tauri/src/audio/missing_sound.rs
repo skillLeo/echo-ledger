@@ -314,6 +314,8 @@ mod tests {
         theirs: &'a dyn Fn(u64, u64) -> Tap,
         /// When the sound stands still for 40 ms, for every device.
         stops: &'a [u64],
+        /// And for the first listener alone.
+        alone: Option<u64>,
         /// The listener answers so long after it was asked for; `None`: never.
         answers: Option<u64>,
         /// The recording has everything so much later than the listener, or so much sooner.
@@ -322,7 +324,7 @@ mod tests {
         mends: bool,
     }
 
-    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], answers: Some(300), later: 0, mends: true };
+    const HEALTHY: Mac = Mac { speaks: &|_| 0.3, ours: &|_, _| Whole, theirs: &|_, _| Whole, stops: &[], alone: None, answers: Some(300), later: 0, mends: true };
 
     /// Words of 300 ms and pauses of 100.
     fn talks(ms: u64) -> f32 {
@@ -398,7 +400,8 @@ mod tests {
                     }
                     if let Some((number, counts, _)) = beside.as_ref().filter(|(.., from)| ms >= *from) {
                         let late = frame.saturating_sub(self.later.min(0).unsigned_abs() * 48);
-                        counts.block(Some(frame as f64), frames_ns(frame), BLOCK as usize, &self.block((self.theirs)(ms, *number), late));
+                        let alone = if *number == 1 && self.alone.is_some_and(|stop| ms >= stop) { 1_920 } else { 0 };
+                        counts.block(Some((frame + alone) as f64), frames_ns(frame), BLOCK as usize, &self.block((self.theirs)(ms, *number), late));
                     }
                     frame += BLOCK;
                 }
@@ -808,9 +811,10 @@ mod tests {
             assert!(apart[0] <= 6_500, "{whole}: {came:?}");
             assert!((10_000..20_000).contains(&apart[1]) && apart[2..].iter().all(|apart| *apart >= 30_000), "{whole}: {apart:?}");
             assert!(came.listeners <= 30, "{whole}: {} listeners in five minutes", came.listeners);
-            // And nothing of what is lost stays untold, but holes of less than a second.
+            // And nothing of what is lost stays untold, but holes of less than a second. The last stream may not have broken yet.
             let told: u64 = came.holes.iter().map(|(from, to, _)| to - from).sum();
-            let lost = 300_000 - (came.opened as u64 + 1) * (whole + 100);
+            let last = (300_000 - came.anew[came.opened - 1]).min(whole + 100);
+            let lost = 300_000 - came.opened as u64 * (whole + 100) - last;
             assert!(told.abs_diff(lost) < 3_000, "{whole}: {told} of {lost} ms are told");
         }
     }
@@ -844,6 +848,20 @@ mod tests {
         let both = |ms: u64| if ms % 1_300 < 600 { MEASURED } else { Whole };
         let came = Mac { speaks: &talks, ours: &|ms, _| both(ms), theirs: &|ms, _| both(ms), ..HEALTHY }.records(300);
         assert!(came.opened == 0 && (8..=14).contains(&came.listeners), "{came:?}");
+    }
+
+    #[test]
+    fn a_listener_that_goes_bad_beside_a_whole_side_is_not_the_one_for_the_next_pieces() {
+        // Half a second in pieces brings the listener. Five seconds later it goes bad, and then the recording breaks for good.
+        let ours = |ms: u64, stream: usize| if stream == 0 && ((20_000..20_500).contains(&ms) || ms >= 40_000) { MEASURED } else { Whole };
+        for (theirs, alone) in [(Zeros, Some(25_000)), (Zeros, None), (MEASURED, None), (Whole, Some(25_000))] {
+            let came = Mac { speaks: &talks, ours: &ours, theirs: &|ms, number| if number == 1 && ms >= 25_000 { theirs } else { Whole }, alone, ..HEALTHY }.records(60);
+            assert!(came.opened == 1 && (40_000..42_000).contains(&came.anew[0]) && came.listeners == 2, "{theirs:?}, {alone:?}: {came:?}");
+        }
+        // Many listeners in pieces while the recording is too, and the last of them still is when the recording is whole again.
+        let ours = |ms: u64, stream: usize| if stream == 0 && ((20_000..35_000).contains(&ms) || ms >= 40_000) { MEASURED } else { Whole };
+        let came = Mac { speaks: &talks, ours: &ours, theirs: &|ms, _| if ms < 38_000 { MEASURED } else { Whole }, ..HEALTHY }.records(70);
+        assert!(came.opened == 1 && (40_000..42_000).contains(&came.anew[0]), "{came:?}");
     }
 
     #[test]
