@@ -249,6 +249,8 @@ export interface PeopleSource {
   verdict: (id: string, factId: string, verdict: Verdict) => Promise<void>;
   choose: (id: string, topicId: string, factId: string) => Promise<void>;
   tryIt?: (id: string, words: string) => Promise<TryAnswer>;
+  /** The page of a call for the other person, in the browser (md_page). Nothing is sent by this. */
+  callPage?: (call: string) => Promise<void>;
   /** What is right becomes one more text to learn from; only that it was good, or not, is counted. */
   rateTry?: (id: string, answer: TryAnswer, rating: Rating) => Promise<void>;
 }

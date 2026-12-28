@@ -256,6 +256,11 @@ impl LastRecords {
         self.inner().uploaded.iter().find(|one| one.recording == recording).map(|one| one.session.clone())
     }
 
+    /// Whether a recording that went to the server since the app started was to be transcribed there.
+    pub fn was_transcribed(&self, recording: &str) -> Option<bool> {
+        self.inner().uploaded.iter().find(|one| one.recording == recording).map(|one| one.transcribe)
+    }
+
     /// This session is deleted: its lines are never sent, also when they are not written yet.
     pub fn forget(&self, session: &str) {
         let mut inner = self.inner();

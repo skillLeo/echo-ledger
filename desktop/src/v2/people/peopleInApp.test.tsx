@@ -104,6 +104,29 @@ describe("People & projects in the app", () => {
     expect(await screen.findByRole("tab", { name: "Overview" }, WAIT)).toHaveAttribute("aria-selected", "true");
   }, 120_000);
 
+  it("has a call's page for the other person waiting beside the call, only with its switch on, and says when it did not open", async () => {
+    for (const on of [true, false]) {
+      app({ md_people: true, md_page: on });
+      respond("person_call_page", undefined);
+      await openPlace("People & projects");
+      fireEvent.click(within(await list()).getByRole("button", { name: "Omar Trading" }));
+      await settle();
+      fireEvent.click(await screen.findByRole("tab", { name: /Calls/ }, WAIT));
+      expect(await screen.findByRole("button", { name: "Hear it: Delivery dates" }, WAIT)).toBeInTheDocument();
+      const send = screen.queryByRole("button", { name: "Send a summary: Delivery dates" });
+      expect(send !== null).toBe(on);
+      if (send) {
+        fireEvent.click(send);
+        await settle();
+        expect(callsOf("person_call_page")).toEqual([{ call: "a", lang: "en" }]);
+        respondWith("person_call_page", () => Promise.reject({ code: "no_browser", message: "no" }));
+        fireEvent.click(send);
+        expect(await screen.findByRole("alert", {}, WAIT)).toBeInTheDocument();
+      }
+      cleanup();
+    }
+  }, 120_000);
+
   it("has a place to try a sentence only where the checks of a call are on", async () => {
     for (const on of [true, false]) {
       app({ md_people: true, md_check: on, md_window: on });

@@ -38,6 +38,9 @@ export interface AfterNow {
   hasStrip: boolean;
   /** `send`: the way of the agreed card to the other side. */
   page: (as: FrameSize["strip"], send?: ReactNode) => ReactNode;
+  /** What the page is made of; null when the call is gone (`isGone`). */
+  data: AfterData | null;
+  isGone?: true;
 }
 
 /** Around the window: the page of the call that is over. Null: none is over, or nothing is known of it yet. `openRecording`: null when there is
@@ -63,7 +66,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
   const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && isTheirs && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, isTheirs, sides]);
   // Always around it, also while nobody knows whose call it was: the window below stays the same one when a call ends.
   const around = (after: AfterNow | null, open: (() => void) | null) => <PlacesOf value={data?.them?.id ?? null}>{children(after, open)}</PlacesOf>;
-  if (gone) return around({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> }, null);
+  if (gone) return around({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} />, data: null, isGone: true }, null);
   // Refused only while the app is locked, and then this page is covered as well.
   const openRecording = of && !data?.keptNothing ? () => void api.madadOpenRecording(of).catch(() => undefined) : null;
   if (!data) return around(null, openRecording);
@@ -75,6 +78,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
     head: hasStrip && <AfterStripHead lang={lang} assistant={assistant} data={shown} />,
     strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
     hasStrip,
+    data: shown,
     page: (as, send) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
         send={send} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />

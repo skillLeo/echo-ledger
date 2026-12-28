@@ -1,0 +1,81 @@
+/* "What now?" after a call and what was heard in it (design picture 35). Every colour, size and time is a token (now.test.tsx holds it to
+   that). Beside each other in a wide window, under each other where the window is narrow (data-stacked, data-side). */
+
+.mdn { display: flex; flex: 1; min-block-size: 0; }
+.mdn > .mdn-main { position: relative; display: flex; flex: 1; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
+:where(.mdn) :where(h2, h3, p, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
+:is(.mdn-question, .mdn-heard) :is(h2, h3) { font-family: inherit; }
+.mdn-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+
+.mdn-question { display: flex; flex: 1; flex-direction: column; justify-content: safe center; gap: var(--el-space-24); inline-size: 100%; max-inline-size: calc(14 * var(--el-space-64)); min-block-size: 0; margin-inline: auto; padding: var(--el-space-32) var(--el-space-40); overflow: hidden auto; }
+.mdn-question > * { flex: none; }
+.mdn-title { font-size: var(--el-text-display-size); line-height: var(--el-text-display-line); font-weight: 600; }
+.mdn-lead { color: var(--el-role-text-secondary); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
+.mdn-lead[data-bad] { color: var(--el-role-danger-default); }
+.mdn-note { padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
+.mdn-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-24) var(--el-space-16); }
+.mdn .mdn-way { display: flex; border: var(--mdf-line); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-call-raised); }
+.mdn .mdn-way:not([aria-disabled]):hover { border-color: var(--el-role-accent-default); }
+.mdn .mdn-way[aria-disabled], .mdn .mdn-way[aria-busy] { cursor: default; }
+.mdn .mdn-way[aria-disabled] :is(strong, .mdn-tile) { color: var(--el-role-text-secondary); }
+.mdn .mdn-way--big { flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-20); border-width: var(--el-border-strong); }
+.mdn .mdn-way--big[data-best] { border-color: var(--el-role-accent-default); background: color-mix(in srgb, var(--el-role-accent-default) 16%, var(--el-role-bg-call-raised)); }
+.mdn .mdn-way--small { align-items: center; gap: var(--el-space-12); min-block-size: var(--el-space-64); padding: var(--el-space-8) var(--el-space-16); }
+.mdn .mdn-way--small[data-best] { border-color: var(--el-role-accent-default); }
+.mdn-way-top { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.mdn-way-words { display: flex; flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; }
+.mdn-way strong { font-weight: 600; }
+.mdn-way--big strong { font-size: var(--el-text-title-m-size); line-height: var(--el-text-title-m-line); }
+.mdn-way--big .mdn-quiet { font-size: var(--el-text-transcript-size); line-height: var(--el-text-transcript-line); }
+.mdn-way--small .mdn-way-words { gap: 0; }
+.mdn-way--big .mdn-tile { display: grid; place-items: center; inline-size: var(--el-space-40); block-size: var(--el-space-40); border-radius: var(--el-radius-lg); background: var(--el-role-state-hover); }
+.mdn-way--big[data-best] .mdn-tile, .mdn-best { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
+.mdn-best { padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-full); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; white-space: nowrap; }
+/* A piece of the page that the other side gets: paper, also in the dark window, so its two colours are ones that no theme turns. */
+.mdn-paper { --mdn-sheet: var(--el-role-avatar-text); --mdn-ink: var(--el-role-hud-on-accent); display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); margin-block-start: auto; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--mdn-sheet); color: var(--mdn-ink); }
+.mdn-paper b { min-inline-size: 0; font-weight: 600; }
+.mdn-paper-yes { display: flex; flex: none; align-items: center; gap: var(--el-space-8); margin-inline-start: auto; padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; }
+.mdn-pen { inline-size: calc(2 * var(--el-space-64)); block-size: var(--el-space-32); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.mdn-because { display: flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-weight: 500; }
+.mdn-way[data-best] .mdn-because { color: var(--el-role-accent-text); }
+.mdn-because .mdf-icon, .mdn-paper .mdf-icon, .mdn-hear .mdf-icon, .mdn-open h3 .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdn-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-16); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdn .mdn-link { min-block-size: var(--el-space-24); color: var(--el-role-accent-text); font-weight: 600; }
+.mdn .mdn-link:hover { text-decoration: underline; }
+
+.mdn-heard { display: flex; flex: 0 0 var(--el-call-window-side-panel); flex-direction: column; gap: var(--el-space-20); min-block-size: 0; padding: var(--el-space-20) var(--el-space-24); overflow: hidden auto; border-inline-start: var(--mdf-line); background: var(--el-role-bg-call-raised); }
+.mdn-heard > * { flex: none; }
+.mdn-heard:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.mdn-heard-top { display: flex; align-items: center; gap: var(--el-space-12); }
+.mdn-heard-top > span:last-child { display: flex; flex-direction: column; min-inline-size: 0; }
+.mdn-heard h2 { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: 600; }
+.mdn-heard h3 { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
+.mdn-box, .mdn-open { padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-sheet); }
+.mdn-box { background: var(--el-role-bg-surface); }
+.mdn-box h3 { padding-block-end: var(--el-space-8); color: var(--el-role-accent-text); }
+.mdn-box li { display: flex; align-items: center; gap: var(--el-space-12); padding-block: var(--el-space-8); border-block-start: var(--mdf-line); }
+.mdn-box li:last-child { padding-block-end: 0; }
+.mdn-value { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.mdn-value strong { font-size: var(--el-text-transcript-size); font-weight: 600; }
+.mdn-value q { quotes: "“" "”"; }
+.mdn-value q:is([lang|="ar"], [lang="ur"]) { quotes: "«" "»"; }
+.mdn .mdn-hear { display: flex; flex: none; align-items: center; gap: var(--el-space-4); min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-variant-numeric: tabular-nums; }
+.mdn .mdn-hear:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.mdn-hear .mdf-icon { color: var(--el-role-accent-text); }
+.mdn-heard section > ul { display: flex; flex-direction: column; }
+.mdn-point { display: flex; gap: var(--el-space-8); padding-block: var(--el-space-8); }
+.mdn-point > .mdf-icon { color: var(--el-role-text-secondary); }
+.mdn-point > span { display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.mdn-open { border-color: color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); background: var(--el-role-warning-soft); }
+.mdn-open h3 { color: var(--el-role-warning-default); }
+.mdn-open .mdn-point > .mdf-icon { display: none; }
+
+/* A narrow window: first the question, then what was heard, in one page that scrolls. */
+.mdf:is([data-stacked], [data-side]) .mdn { flex-direction: column; overflow: hidden auto; }
+.mdf:is([data-stacked], [data-side]) .mdn[data-asks] > .mdn-main { flex: none; }
+.mdf:is([data-stacked], [data-side]) .mdn-question { overflow: visible; padding: var(--el-space-20) var(--el-space-16); gap: var(--el-space-16); }
+.mdf:is([data-stacked], [data-side]) .mdn-heard { flex: none; overflow: visible; padding: var(--el-space-16); border-inline-start: 0; border-block-start: var(--mdf-line); }
+.mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) { overflow: hidden; }
+.mdf:is([data-stacked], [data-side]) .mdn:not([data-asks]) > .mdn-heard { flex: 0 1 auto; max-block-size: 50%; overflow: hidden auto; }
+.mdf[data-side] .mdn-ways { grid-template-columns: minmax(0, 1fr); gap: var(--el-space-12); }
+.mdf[data-side] .mdn-title { font-size: var(--el-text-title-l-size); line-height: var(--el-text-title-l-line); }

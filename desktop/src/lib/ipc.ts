@@ -3185,6 +3185,8 @@ export const api = {
   updateClientMemory: (id: string, item: string, patch: { text?: string; pinned?: boolean }) => invoke<{ data: MemoryLine }>("client_memory_update", { id, item, patch }),
   deleteClientMemory: (id: string, item: string) => invoke<void>("client_memory_delete", { id, item }),
   /** People & projects (md_people): the server's answers as they came (docs/MADAD_API.md); v2/people/answers.ts reads them. */
+  /** "Send a summary" beside one call in People & projects (md_page): its page opens in the browser. Nothing is sent by this. */
+  personCallPage: (call: string, lang: string) => invoke<void>("person_call_page", { call, lang }),
   peopleList: () => invoke<unknown>("people_list"),
   person: (id: string) => invoke<unknown>("person_get", { id }),
   personLabel: (id: string, kind: string | null) => invoke<unknown>("person_label", { id, kind }),
@@ -3665,6 +3667,10 @@ export const api = {
    *  page said, so it asks again. */
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
+  /** "What now?" (md_page): how today's question about the recording of this call stands. Nothing is asked beside it. */
+  madadWhatNow: (call: string) => invoke<"closing" | "asked" | "transcribe" | "audio" | "delete" | "gone">("madad_what_now", { call }),
+  /** The page of this call for the other person, in the browser; `copy`: they are asked for no answer. `not_yet`: the server does not have the call yet. Nothing is sent by this. */
+  madadPageOpen: (call: string, lang: string, copy: boolean) => invoke<void>("madad_page_open", { call, lang, copy }),
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
   /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */
   madadLanguages: (call: string) => invoke<CallLanguages | null>("madad_languages", { call }),

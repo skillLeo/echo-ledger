@@ -4,5 +4,6 @@ import type { IconType } from "../components";
 import { AssistantMark, FrameIcon } from "../../madad/frame/icons";
 
 export const HearIcon: IconType = () => <FrameIcon name="play" />;
+export const SendIcon: IconType = () => <FrameIcon name="readBack" />;
 export const SayIcon: IconType = () => <FrameIcon name="say" />;
 export const MarkSquare = () => <span className="el-people-square el-people-square--madad" aria-hidden="true"><AssistantMark /></span>;

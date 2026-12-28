@@ -1,0 +1,222 @@
+{
+  "$description": "\"What now?\" when a call ends (flag md_page), in the call window. The same words as the page on the web (web/resources/views/madad/check/words.php) wherever both say the same. {assistant}, {name}, {value}, {time} and {what} are filled in by the app.",
+  "needs_native_check": true,
+  "needs_native_check_note": "Every ar and ur text waits for a native speaker's check before release.",
+  "words": {
+    "title": {
+      "en": "What now?",
+      "ar": "ماذا الآن؟",
+      "ur": "اب کیا کریں؟"
+    },
+    "about": {
+      "en": "{assistant} read the whole call. Nothing is sent until you press Send.",
+      "ar": "قرأ {assistant} المكالمة كاملة. لا يُرسل شيء حتى تضغط «إرسال».",
+      "ur": "{assistant} نے پوری کال پڑھ لی ہے۔ جب تک آپ «بھیجیں» نہ دبائیں، کچھ نہیں جائے گا۔"
+    },
+    "aboutReading": {
+      "en": "{assistant} is still reading the call. Nothing is sent until you press Send.",
+      "ar": "ما زال {assistant} يقرأ المكالمة. لا يُرسل شيء حتى تضغط «إرسال».",
+      "ur": "{assistant} ابھی کال پڑھ رہا ہے۔ جب تک آپ «بھیجیں» نہ دبائیں، کچھ نہیں جائے گا۔"
+    },
+    "best": {
+      "en": "Best for this call",
+      "ar": "الأنسب لهذه المكالمة",
+      "ur": "اس کال کے لیے بہترین"
+    },
+    "confirm": {
+      "en": "Summary to confirm",
+      "ar": "ملخص للتأكيد",
+      "ur": "تصدیق کے لیے خلاصہ"
+    },
+    "confirmAbout": {
+      "en": "{name} looks and says yes, or changes it. No signature.",
+      "ar": "يراجعه {name} ويوافق أو يغيّره. بلا توقيع.",
+      "ur": "{name} دیکھ کر ہاں کہیں گے یا بدلیں گے۔ دستخط نہیں چاہیے۔"
+    },
+    "sampleYes": {
+      "en": "Yes, this is right",
+      "ar": "نعم، هذا صحيح",
+      "ur": "ہاں، یہ درست ہے"
+    },
+    "sign": {
+      "en": "Agreement to sign",
+      "ar": "اتفاق للتوقيع",
+      "ur": "دستخط کے لیے معاہدہ"
+    },
+    "signAbout": {
+      "en": "Both sign with their names.",
+      "ar": "يوقّع الطرفان باسميهما.",
+      "ur": "دونوں اپنے نام سے دستخط کریں گے۔"
+    },
+    "soon": {
+      "en": "Not ready yet",
+      "ar": "غير جاهز بعد",
+      "ur": "ابھی تیار نہیں"
+    },
+    "copy": {
+      "en": "Only send a copy",
+      "ar": "إرسال نسخة فقط",
+      "ur": "صرف کاپی بھیجیں"
+    },
+    "copyAbout": {
+      "en": "No answer is needed",
+      "ar": "لا يلزم رد",
+      "ur": "جواب ضروری نہیں"
+    },
+    "keep": {
+      "en": "Keep it for me",
+      "ar": "أحتفظ به لنفسي",
+      "ur": "میرے پاس رہنے دیں"
+    },
+    "keepAbout": {
+      "en": "Nothing is sent",
+      "ar": "لا يُرسل شيء",
+      "ur": "کچھ نہیں بھیجا جائے گا"
+    },
+    "why.nothing": {
+      "en": "{assistant} found no price, no date and no task in this call.",
+      "ar": "لم يجد {assistant} في هذه المكالمة سعرًا ولا موعدًا ولا مهمة.",
+      "ur": "{assistant} کو اس کال میں کوئی قیمت، تاریخ یا کام نہیں ملا۔"
+    },
+    "why.oneSide": {
+      "en": "Only one side was recorded. Please look at each line yourself.",
+      "ar": "سُجّل طرف واحد فقط. راجع كل سطر بنفسك من فضلك.",
+      "ur": "صرف ایک طرف کی آواز ریکارڈ ہوئی۔ براہِ کرم ہر سطر خود دیکھ لیں۔"
+    },
+    "why.office": {
+      "en": "This needs an official office to sign. A summary only says what you both talked about.",
+      "ar": "هذا يحتاج إلى توقيع لدى جهة رسمية. الملخص يذكر فقط ما تحدثتما عنه.",
+      "ur": "اس کے لیے سرکاری دفتر میں دستخط چاہیے۔ خلاصہ صرف یہ بتاتا ہے کہ آپ دونوں نے کیا بات کی۔"
+    },
+    "why.signing": {
+      "en": "You talked about signing. That is not ready here yet. A summary can go first.",
+      "ar": "تحدثتما عن التوقيع. هذا غير جاهز هنا بعد. يمكن إرسال ملخص أولًا.",
+      "ur": "آپ نے دستخط کی بات کی۔ یہ یہاں ابھی تیار نہیں۔ پہلے خلاصہ جا سکتا ہے۔"
+    },
+    "why.big": {
+      "en": "This is a big amount. Signing is not ready here yet. A summary can go first.",
+      "ar": "هذا مبلغ كبير. التوقيع غير جاهز هنا بعد. يمكن إرسال ملخص أولًا.",
+      "ur": "یہ بڑی رقم ہے۔ دستخط یہاں ابھی تیار نہیں۔ پہلے خلاصہ جا سکتا ہے۔"
+    },
+    "why.price": {
+      "en": "You talked about a price or a date.",
+      "ar": "تحدثتما عن سعر أو موعد.",
+      "ur": "آپ نے قیمت یا تاریخ کی بات کی۔"
+    },
+    "why.task": {
+      "en": "You talked about a task.",
+      "ar": "تحدثتما عن مهمة.",
+      "ur": "آپ نے ایک کام کی بات کی۔"
+    },
+    "asksWhen.needed": {
+      "en": "{assistant} asks only when a call has a price, a date or a task.",
+      "ar": "يسألك {assistant} فقط إذا كان في المكالمة سعر أو موعد أو مهمة.",
+      "ur": "{assistant} تب ہی پوچھتا ہے جب کال میں قیمت، تاریخ یا کوئی کام ہو۔"
+    },
+    "asksWhen.always": {
+      "en": "{assistant} asks after every call.",
+      "ar": "يسألك {assistant} بعد كل مكالمة.",
+      "ur": "{assistant} ہر کال کے بعد پوچھتا ہے۔"
+    },
+    "change": {
+      "en": "Change this",
+      "ar": "غيّر هذا",
+      "ur": "یہ بدلیں"
+    },
+    "ask": {
+      "en": "Ask after a call",
+      "ar": "السؤال بعد المكالمة",
+      "ur": "کال کے بعد پوچھیں"
+    },
+    "ask.always": {
+      "en": "Always",
+      "ar": "دائمًا",
+      "ur": "ہمیشہ"
+    },
+    "ask.needed": {
+      "en": "When needed",
+      "ar": "عند الحاجة",
+      "ur": "ضرورت پر"
+    },
+    "ask.never": {
+      "en": "Never",
+      "ar": "أبدًا",
+      "ur": "کبھی نہیں"
+    },
+    "heard": {
+      "en": "What {assistant} heard",
+      "ar": "ما سمعه {assistant}",
+      "ur": "{assistant} نے کیا سنا"
+    },
+    "heardIn": {
+      "en": "In this call",
+      "ar": "في هذه المكالمة",
+      "ur": "اس کال میں"
+    },
+    "prices": {
+      "en": "Price and dates",
+      "ar": "السعر والمواعيد",
+      "ur": "قیمت اور تاریخیں"
+    },
+    "who": {
+      "en": "Who does what",
+      "ar": "من يفعل ماذا",
+      "ur": "کون کیا کرے گا"
+    },
+    "open": {
+      "en": "Still open",
+      "ar": "ما زال مفتوحًا",
+      "ur": "ابھی باقی ہے"
+    },
+    "noneYet": {
+      "en": "Nothing was heard clearly yet.",
+      "ar": "لم يُسمع شيء بوضوح بعد.",
+      "ur": "ابھی کچھ صاف نہیں سنا گیا۔"
+    },
+    "reading": {
+      "en": "{assistant} is still reading. More comes here by itself.",
+      "ar": "ما زال {assistant} يقرأ. سيظهر المزيد هنا تلقائيًا.",
+      "ur": "{assistant} ابھی پڑھ رہا ہے۔ باقی یہاں خود آ جائے گا۔"
+    },
+    "about.value": {
+      "en": "about {value}",
+      "ar": "حوالي {value}",
+      "ur": "تقریباً {value}"
+    },
+    "hear": {
+      "en": "Hear it at {time}",
+      "ar": "استمع عند {time}",
+      "ur": "{time} پر سنیں"
+    },
+    "wait": {
+      "en": "The call is still being saved. This works in a moment.",
+      "ar": "ما زالت المكالمة تُحفظ. سيعمل هذا بعد لحظات.",
+      "ur": "کال ابھی محفوظ ہو رہی ہے۔ یہ تھوڑی دیر میں چلے گا۔"
+    },
+    "noFile": {
+      "en": "This call is with nobody yet. Open the recording and choose the person first.",
+      "ar": "هذه المكالمة ليست مع أحد بعد. افتح التسجيل واختر الشخص أولًا.",
+      "ur": "یہ کال ابھی کسی کے ساتھ نہیں ہے۔ پہلے ریکارڈنگ کھول کر شخص چنیں۔"
+    },
+    "opened": {
+      "en": "The page is open in your browser. It also waits in People & projects.",
+      "ar": "الصفحة مفتوحة في متصفحك. وهي تنتظرك أيضًا في الأشخاص والمشاريع.",
+      "ur": "صفحہ آپ کے براؤزر میں کھل گیا ہے۔ یہ «لوگ اور پروجیکٹ» میں بھی موجود ہے۔"
+    },
+    "failed": {
+      "en": "The page could not be opened. Your call is safe. Try again.",
+      "ar": "تعذّر فتح الصفحة. مكالمتك محفوظة. حاول مرة أخرى.",
+      "ur": "صفحہ نہیں کھل سکا۔ آپ کی کال محفوظ ہے۔ دوبارہ کوشش کریں۔"
+    },
+    "callPage": {
+      "en": "Send a summary",
+      "ar": "إرسال ملخص",
+      "ur": "خلاصہ بھیجیں"
+    },
+    "callPageOf": {
+      "en": "Send a summary: {what}",
+      "ar": "إرسال ملخص: {what}",
+      "ur": "خلاصہ بھیجیں: {what}"
+    }
+  }
+}
