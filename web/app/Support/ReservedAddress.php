@@ -64,7 +64,8 @@ final class ReservedAddress
             }
         }
         if ($out > 0) {
-            Log::info('A mail was not sent to addresses that can have no mailbox', ['left out' => $out, 'sent to' => $left]);
+            // A warning, because the live server writes nothing below that: no mail is held back in silence.
+            Log::warning('A mail was not sent to addresses that can have no mailbox', ['left out' => $out, 'sent to' => $left]);
         }
 
         return $out > 0 && $left === 0;
