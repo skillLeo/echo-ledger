@@ -52,7 +52,7 @@ import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
 import { heardForPerson, rowsOf } from "./person.mjs";
 import { makeTapLook, opened } from "./tap-look.mjs";
-import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, question, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, question, SOUND, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -173,8 +173,6 @@ async function measured() {
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
 const halts = { jumps: [], look: null, program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [], lines: [] };
-/** The app's own lines about a stop, its second tap and what of the other side never came. */
-const SOUND = /stood still|last opening|opened anew|opening the stream again|listener|the person is told|warning about the other side|was missing for/;
 /** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
@@ -323,7 +321,7 @@ function compared(name) {
   if (both.beside) console.log(`  the program beside it: ${both.said.trim() || "said nothing"}; its jumps, [second, ms]: ${JSON.stringify(jumps)}`);
   const load = both.load.map(([at, percent]) => [second(at), percent]);
   writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard, load }));
-  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null, load });
+  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null, load, lines: mac ? lines : null });
   return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}${heard?.length ? `; ${missedBeside(heard)}` : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
 }
 /** How busy the whole computer was in each second. */

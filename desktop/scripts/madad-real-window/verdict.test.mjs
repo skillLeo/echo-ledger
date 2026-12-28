@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, afterYes, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, SOUND, openings, ownPart, places, pressedInside, processor, question, shared, smaller, soundAfter, standing, throughTap, tooLittle, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -373,6 +373,27 @@ test("witness: whether the sound had stood still before a hole, and whether a se
   assert.match(said({ jumps: [[5, 90]], heard: heard("m") }), /\(WITHOUT a stop of the sound; a second tap had the voice 0 of \d+ times\)/);
   assert.match(said({ jumps: [], heard: [[1, "a"]] }), /nobody listened beside it then/);
   assert.deepEqual([[0, 0], [12_000, 0], [0, 12_000], [12_000, 12_000], [6_000, 0], [6_000, 6_000]].map(([silent, micSilent]) => besideSays({ frames: 12_000, silent, micSilent })), ["a", "m", "s", ".", "m", "a"]);
+});
+
+test("a long recording: each hole of over two seconds is told by the app, and nothing is told where nothing is missing", () => {
+  // The other side is gone from 20.0 to 33.6 s and from 45.0 to 46.3 s.
+  const letters = bothSides(voice(60), voice(60, [[20, 14], [45, 1.5]]));
+  const judged = (lines, some = letters) => oneSided(some, { minutes: 1, lines });
+  const was = (at, ms, maybe) => [at, `the other side ${maybe ? "may have been" : "was"} missing for ${ms} ms, nothing of it came`];
+  assert.match(judged([was(34.1, 13_600), was(46.6, 1_300)]).words, /; the app told all of the 1 holes of over 2 s; it told 0 where nothing was missing/);
+  assert.match(judged([was(34.1, 14_500, true)]).words, /told all of the 1 holes/, "that it may be missing is told too, and a short one need not be");
+  const silent = judged([was(46.6, 1_300)]);
+  assert.equal(silent.result, "FAILED");
+  assert.match(silent.words, /; the app NEVER TOLD 1 of the 1 holes of over 2 s: 0\.3 min/);
+  assert.match(judged([was(24, 3_000)]).words, /NEVER TOLD 1 of the 1/, "a line in the middle of it does not tell the rest");
+  const good = bothSides(voice(60), voice(60));
+  assert.equal(judged([], good).result, "passed");
+  const wrong = judged([was(30, 1_200, true)], good);
+  assert.equal(wrong.result, "FAILED", "a warning for a pause");
+  assert.match(wrong.words, /it told 1 where nothing was missing: 0\.5 min \(1\.2 s\)/);
+  assert.equal(judged(undefined, good).words, oneSided(good, { minutes: 1 }).words, "without the app's lines nothing is said of them");
+  // As the soak's log has them: what the call test takes from it has to have both.
+  for (const line of [was(1, 2_000), was(1, 2_000, true)]) assert.match(line[1], SOUND);
 });
 
 test("the app that people have today has no call window, and is judged by its recording", () => {

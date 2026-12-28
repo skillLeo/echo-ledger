@@ -17,8 +17,13 @@
 //! Only when it hears what the recording does not, the stream closes and opens anew, as it does when a device changes
 //! (`devices::Supervisor::mend`). A listener that does not answer says nothing: then the recording is never touched.
 //!
-//! Not seen: a side that turns to nothing but zeros without a jump. It looks like a person who stopped speaking, and a listener at
-//! each pause would cost more than it brings. Every side that broke in three hours of a real recording (real-46) had a jump before.
+//! A shorter jump is looked at too, and has its line: in three hours of version 99 the side was gone for 18 s, and the app had seen
+//! nothing (real-60, 28 December 2026). Whether a short jump broke it is not known. They are rare (12 in three hours of real-50, where
+//! none of them broke anything), so each may ask for a listener when the side is silent after it.
+//!
+//! Not seen: a side that turns to nothing but zeros without any jump. It looks like a person who stopped speaking, and a listener at
+//! each pause would be hundreds of them in a long call. Every side that broke beside a second recorder had a jump of 23 ms or more
+//! about a second before, in one of the two (real-46, real-50).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +34,8 @@ use super::health::{DIGITAL_SILENCE, HEARD_LEVEL, rms};
 /// A jump this long or longer counts as a stop, when it is more than the one block that a busy computer misses. Two blocks of 512
 /// frames at 48 kHz are 21 ms: four of four such jumps broke nothing.
 const STOP_MS: u64 = 23;
+/// From here on a jump is looked at, although it is no stop. The count of a healthy device goes on without any.
+const SMALL_MS: u64 = 3;
 /// One computer that struggles stops several times: the watching begins when the last stop is this old.
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
 /// So much clear sound tells that the recording hears the other side now, and so much in all that it is whole. A side in pieces
@@ -101,6 +108,10 @@ pub struct Counts {
     next: AtomicU64,
     stops: AtomicU64,
     stop_ms: AtomicU64,
+    /// The jumps that are too short for a stop, how long the last one was, and when it began.
+    small: AtomicU64,
+    small_ms: AtomicU64,
+    small_ns: AtomicU64,
     frames: AtomicU64,
     /// The frames of the last block.
     block: AtomicU64,
@@ -141,6 +152,9 @@ pub struct Counted {
     pub stops: u64,
     /// How long the last stop was.
     pub stop_ms: u64,
+    /// The jumps that are too short for a stop, and how long the last one was.
+    pub small: u64,
+    pub small_ms: u64,
     /// How much sound the stream brought, silent or not.
     pub brought_ms: u64,
     /// How long its last block was.
@@ -157,8 +171,9 @@ pub struct Counted {
     /// When the first and the last block came, by the system's clock; 0 before the first one.
     pub first_ns: u64,
     pub last_ns: u64,
-    /// When the last stop began, by the same clock.
+    /// When the last stop began, by the same clock, and the last jump that was none.
     pub stop_ns: u64,
+    pub small_ns: u64,
     /// The last row of clear blocks, from its beginning to its end so far.
     pub clear_from_ns: u64,
     pub clear_to_ns: u64,
@@ -171,6 +186,11 @@ impl Counted {
     /// It came in pieces, and was not whole for long enough since.
     pub fn is_in_pieces(&self) -> bool {
         self.broken_to_ns > 0 && self.since_pieces_ms < WHOLE_MS
+    }
+
+    /// All jumps, also those that are too short for a stop: a listener with one of them may be broken itself.
+    pub fn jumps(&self) -> u64 {
+        self.stops + self.small
     }
 
     /// How much more of the other side the listener brought than this recording, since what both had counted at one moment. What
@@ -190,6 +210,9 @@ impl Counts {
             next: AtomicU64::new(f64::NAN.to_bits()),
             stops: zero(),
             stop_ms: zero(),
+            small: zero(),
+            small_ms: zero(),
+            small_ns: zero(),
             frames: zero(),
             block: zero(),
             clear: zero(),
@@ -229,6 +252,10 @@ impl Counts {
             self.stop_ns.store(ts_ns.saturating_sub(ms * 1_000_000), Ordering::Relaxed);
             // Who sees the new count sees the new length too.
             self.stops.fetch_add(1, Ordering::Release);
+        } else if ms >= SMALL_MS {
+            self.small_ms.store(ms, Ordering::Relaxed);
+            self.small_ns.store(ts_ns.saturating_sub(ms * 1_000_000), Ordering::Relaxed);
+            self.small.fetch_add(1, Ordering::Release);
         }
         let (mut silent, mut stretch, mut stretch_to) = (0, 0, 0);
         for (n, sample) in other.iter().enumerate() {
@@ -312,10 +339,12 @@ impl Counts {
     pub fn so_far(&self) -> Counted {
         let of = |count: &AtomicU64| count.load(Ordering::Relaxed);
         let ms = |frames: &AtomicU64| of(frames) * 1000 / u64::from(self.rate);
-        let (stops, broken_to_ns) = (self.stops.load(Ordering::Acquire), self.broken_to_ns.load(Ordering::Acquire));
+        let (stops, small, broken_to_ns) = (self.stops.load(Ordering::Acquire), self.small.load(Ordering::Acquire), self.broken_to_ns.load(Ordering::Acquire));
         Counted {
             stops,
             stop_ms: of(&self.stop_ms),
+            small,
+            small_ms: of(&self.small_ms),
             brought_ms: ms(&self.frames),
             block_ms: ms(&self.block),
             clear_ms: ms(&self.clear),
@@ -326,6 +355,7 @@ impl Counts {
             first_ns: of(&self.first_ns),
             last_ns: of(&self.last_ns),
             stop_ns: of(&self.stop_ns),
+            small_ns: of(&self.small_ns),
             clear_from_ns: of(&self.clear_from_ns),
             clear_to_ns: of(&self.clear_to_ns),
             broken_from_ns: of(&self.broken_from_ns),
@@ -366,7 +396,7 @@ struct Listening {
     /// Since when it hears what the recording does not, and how much the recording had brought by then.
     heard_at: Option<(Instant, u64)>,
     /// How much sound, whole or in pieces, the recording and the listener had brought when the listener last brought some, and its
-    /// stops by then.
+    /// jumps by then.
     sound: Option<(u64, u64, u64)>,
     /// It stood still or came in pieces since it was asked for, brings no more blocks, or hears nothing: it may be broken itself.
     doubtful: bool,
@@ -378,13 +408,13 @@ impl Listening {
     fn examine(&mut self, counted: &Counted, theirs: &Counted, now: Instant) {
         self.answered.get_or_insert(now);
         let sound = |counted: &Counted| counted.clear_ms + counted.in_pieces_ms;
-        let is = (sound(counted), sound(theirs), theirs.stops);
-        let (ours_then, theirs_then, stops) = *self.sound.get_or_insert(is);
+        let is = (sound(counted), sound(theirs), theirs.jumps());
+        let (ours_then, theirs_then, jumps) = *self.sound.get_or_insert(is);
         let is_deaf = is.1 == theirs_then;
         if !is_deaf {
             self.sound = Some(is);
         }
-        self.doubtful |= theirs.stops != stops
+        self.doubtful |= theirs.jumps() != jumps
             || theirs.broken_to_ns > 0
             || counted.last_ns.saturating_sub(theirs.last_ns) >= DEAD_NS
             || is_deaf && is.0.saturating_sub(ours_then) >= DEAF_MS;
@@ -397,6 +427,9 @@ pub struct Mending {
     /// The open stream's stops that were seen, and how long the last one was that no opening has answered.
     stops: u64,
     stop_ms: u64,
+    /// The same of the jumps that were too short for a stop.
+    small: u64,
+    small_ms: u64,
     state: State,
     /// Which listener is wanted: each new one has the next number.
     listener: u64,
@@ -407,6 +440,8 @@ pub struct Mending {
     opened_at: Option<Instant>,
     /// The open stream opened in the usual way and was not heard yet.
     is_new: bool,
+    /// The open stream was heard whole once.
+    was_heard: bool,
     /// How much of the other side was heard since the last stop or opening, or since it came in pieces.
     heard_ms: u64,
     /// The end of the open stream's last row in pieces that was seen ([`Counted::broken_to_ns`]).
@@ -438,6 +473,9 @@ impl Mending {
     pub fn look(&mut self, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
         if counted.stops != self.stops {
             self.stood_still(counted, now);
+        }
+        if counted.small != self.small {
+            self.jumped(counted, now);
         }
         if counted.block_ms > LONGEST_BLOCK_MS {
             // A stop is not forgotten: the watching begins when the blocks are shorter.
@@ -504,6 +542,20 @@ impl Mending {
         }
     }
 
+    /// A jump that is too short for a stop. Most of them break nothing, so nothing that was learnt before is forgotten, and only a
+    /// listener that is in store comes when the side is silent now.
+    fn jumped(&mut self, counted: Counted, now: Instant) {
+        (self.small, self.small_ms) = (counted.small, counted.small_ms);
+        if self.stood.is_none() && self.said < STOPS_SAID {
+            self.said += 1;
+            self.stood = Some(format!("the system's sound stood still for {} ms, too short for a stop", counted.small_ms));
+        }
+        if matches!(self.state, State::Whole) {
+            self.heard_ms = 0;
+            self.state = State::Watching { begins: now + SETTLED_AFTER, from: None, always: false };
+        }
+    }
+
     /// The recording's own blocks say that its tap is broken, with or without a stop that was seen. Such a side is never whole.
     fn comes_in_pieces(&mut self, counted: Counted, now: Instant) {
         (self.broken_to_ns, self.heard_ms) = (counted.broken_to_ns, 0);
@@ -551,7 +603,7 @@ impl Mending {
             self.state = State::Whole;
         }
         (self.in_vain, self.listeners) = (0, 0);
-        (self.unheard, self.stopped_again, self.is_new, self.stop_ms) = (false, false, false, 0);
+        (self.unheard, self.stopped_again, self.is_new, self.stop_ms, self.small_ms, self.was_heard) = (false, false, false, 0, 0, true);
     }
 
     /// Whether the next opening has to wait.
@@ -641,7 +693,8 @@ impl Mending {
 
     /// The stream closes now to open anew; `old` is what it had counted.
     pub fn opens_anew(&mut self, broken: Broken, old: Counted) {
-        let stood = match (std::mem::take(&mut self.stop_ms), self.in_vain) {
+        let stood = match (std::mem::take(&mut self.stop_ms).max(self.small_ms), self.in_vain) {
+            (0, 0) if self.was_heard => "without a stop of the system's sound".into(),
             (0, 0) => "in a new stream".into(),
             (0, _) => "the last opening had not helped".into(),
             (ms, _) => format!("the system's sound had stood still for {ms} ms"),
@@ -655,7 +708,8 @@ impl Mending {
     /// A new stream is open since `now`, whatever for; `quickly`: it does not wait for the first sound. What was learnt about the
     /// openings before it stays.
     pub fn new_stream(&mut self, quickly: bool, now: Instant) {
-        (self.stops, self.stop_ms, self.heard_ms, self.broken_to_ns, self.is_new) = (0, 0, 0, 0, !quickly);
+        (self.stops, self.stop_ms, self.small, self.small_ms) = (0, 0, 0, 0);
+        (self.heard_ms, self.broken_to_ns, self.is_new, self.was_heard) = (0, 0, !quickly, false);
         self.opened_at = Some(now);
         self.state = State::Watching { begins: now, from: None, always: true };
     }
@@ -710,6 +764,81 @@ mod tests {
             [0.0, 512.0 + jump].iter().for_each(|&sample| counts.block(Some(sample), 1, BLOCK, &[0.0; BLOCK]));
             assert_eq!(counts.so_far().stops, stops, "{jump} frames at {rate}");
         }
+    }
+
+    #[test]
+    fn a_shorter_jump_is_counted_on_its_own_and_is_no_stop() {
+        let of = |jumps: &[f64]| {
+            let counted = after_jumps(jumps);
+            [counted.stops, counted.small, counted.small_ms]
+        };
+        assert_eq!(of(&[0.0, 0.0, 100.0, -100.0]), [0, 0, 0], "2 ms are nothing");
+        assert_eq!(of(&[0.0, 144.0, 0.0]), [0, 1, 3]);
+        assert_eq!(of(&[512.0, 0.0, 1_024.0, 1_100.0]), [0, 3, 22], "the last one, not the first");
+        assert_eq!(of(&[1_104.0, 0.0, 3_292.0]), [2, 0, 0], "a stop is not counted twice");
+        // One block that a headset at 16 kHz missed is 32 ms, and no stop.
+        let counts = Counts::new(16_000);
+        [0.0, 1_024.0].iter().for_each(|&sample| counts.block(Some(sample), 1_000_000_000, BLOCK, &[0.0; BLOCK]));
+        let counted = counts.so_far();
+        assert_eq!((counted.stops, counted.small, counted.small_ms, counted.small_ns), (0, 1, 32, 968_000_000));
+    }
+
+    /// A pretend call in which the count jumps a little every so many tenths, and what that does to the open taps.
+    fn small_jumps(every: u64, tenths: u64, tap: Tap, they: impl Fn(u64) -> They) -> Mac {
+        let mut mac = Mac::new();
+        for tenth in 1..=tenths {
+            if tenth % every == 0 {
+                (mac.counted.small, mac.counted.small_ms) = (mac.counted.small + 1, 12);
+                if mac.opening == 0 {
+                    mac.tap = tap;
+                }
+            }
+            mac.step(None, they(tenth));
+        }
+        mac
+    }
+
+    #[test]
+    fn small_jumps_ask_for_few_listeners_and_never_cut_a_healthy_side() {
+        let turns = |tenth: u64| if tenth % 90 < 40 { Speak } else { AreQuiet };
+        for every in [1, 7, 53, 600, 9_000] {
+            for they in [&(|_| Speak) as &dyn Fn(u64) -> They, &|_| AreQuiet, &|_| Click, &turns] {
+                let mac = small_jumps(every, 3 * 36_000, Whole, they);
+                assert_eq!(mac.opened, [], "every {every} tenths");
+                assert!(mac.listeners <= 4 + 3 * 120, "every {every} tenths: {} listeners in three hours", mac.listeners);
+            }
+        }
+        assert_eq!(small_jumps(7, 36_000, Whole, |_| Speak).listeners, 0, "who is heard needs none");
+    }
+
+    #[test]
+    fn a_small_jump_that_breaks_the_side_is_answered_as_quickly_as_a_stop() {
+        let mac = small_jumps(600, 1_000, Zeros, |_| Speak);
+        assert!(matches!(mac.at()[..], [at] if (605..=618).contains(&at)), "{:?}", mac.at());
+        // In a pause of theirs it costs only the first moment of their next words.
+        let mac = small_jumps(600, 1_000, Zeros, |tenth| if (550..800).contains(&tenth) { AreQuiet } else { Speak });
+        assert!(matches!(mac.at()[..], [at] if (801..=812).contains(&at)), "{:?}", mac.at());
+        assert!(mac.lost[1] <= 13, "{:?}", mac.lost);
+    }
+
+    #[test]
+    fn a_small_jump_has_its_own_line_and_the_opening_says_it() {
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        let of = |small| Counted { small, small_ms: 12, first_ns: 1, last_ns: 1_000_000_000, block_ms: 10, ..Counted::default() };
+        mending.look(of(1), None, t0);
+        assert_eq!(mending.log_line(of(1)).unwrap(), "the system's sound stood still for 12 ms, too short for a stop");
+        assert_eq!(mending.log_line(of(1)), None, "once");
+        mending.opens_anew(Broken { in_pieces: false }, of(1));
+        mending.new_stream(true, t0);
+        assert!(mending.log_line(of(0)).unwrap().starts_with("the system's sound had stood still for 12 ms, the other side came as nothing but silence"));
+        // Heard whole once, and no jump at all (real-60, 92.0 min: it said "in a new stream" after an hour and a half).
+        let mut mending = Mending::default();
+        mending.new_stream(true, t0);
+        for ms in [100, 200, 500] {
+            mending.look(Counted { clear_ms: ms, brought_ms: ms, first_ns: 1, ..Counted::default() }, None, after(t0, ms));
+        }
+        mending.opens_anew(Broken { in_pieces: true }, of(0));
+        assert!(mending.log_line(of(0)).unwrap().starts_with("without a stop of the system's sound, the other side came in pieces"));
     }
 
     #[test]
@@ -2090,8 +2219,8 @@ mod tests {
     }
 
     /// A made-up call of so many minutes, where all that can go wrong does. What has to hold in it stands on the way. It gives back
-    /// how often it was opened anew, and how many listeners there were.
-    fn made_up_call(seed: u64, minutes: u64) -> Result<[usize; 2], String> {
+    /// how often it was opened anew, and how many listeners there were. `small`: half of its stops are too short for one.
+    fn made_up_call(seed: u64, minutes: u64, small: bool) -> Result<[usize; 2], String> {
         let (mut dice, all) = (Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)), minutes * 60_000);
         // How long a stop lasts has its own: the rest of the call stays as it is.
         let mut stood = Dice(seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
@@ -2209,12 +2338,13 @@ mod tests {
             }
             while let Some((_, tap)) = stops.pop_front_if(|(at, _)| *at <= ms) {
                 // No block comes meanwhile, on any device. One of more than four seconds was measured.
-                let stands = if stood.one_in(4) { stood.between(200, 5_000) } else { 64 };
+                let is_small = small && stood.one_in(2);
+                let stands = if is_small { stood.between(1, 21) } else if stood.one_in(4) { stood.between(200, 5_000) } else { 64 };
                 tell(ms, format!("a stop of {stands} ms, {tap:?}"));
                 still = still.max(ms + stands);
                 ours.begins = ours.begins.max(still);
                 ours.tap = tap.unwrap_or(ours.tap);
-                (heard, stopped, known, has_sign, bad, excuse, is_owed, is_spoilt, stays) = (0, true, true, true, 0, excuse + 500, false, true, 0);
+                (heard, stopped, known, has_sign, bad, excuse, is_owed, is_spoilt, stays) = (0, stopped || !is_small, true, true, 0, excuse + 500, false, true, 0);
                 was_hit = true;
                 losses.is_known(ms);
                 if let Some((_, side, ..)) = beside.as_mut() {
@@ -2392,13 +2522,14 @@ mod tests {
     #[test]
     fn in_made_up_hours_the_other_side_is_never_lost_for_long_and_nothing_opens_for_nothing() {
         let (mut all, mut wrong) = ([0, 0], Vec::new());
-        for seed in (1..=MADE_UP_CALLS).chain(FOUND) {
-            match made_up_call(seed, 30) {
+        let calls = (1..=MADE_UP_CALLS).chain(FOUND).map(|seed| (seed, false)).chain((1..=MADE_UP_CALLS).map(|seed| (seed, true))).collect::<Vec<_>>();
+        for &(seed, small) in &calls {
+            match made_up_call(seed, 30, small) {
                 Ok(some) => all = [all[0] + some[0], all[1] + some[1]],
                 Err(what) => wrong.push(what),
             }
         }
-        let calls = MADE_UP_CALLS + FOUND.len() as u64;
+        let calls = calls.len() as u64;
         println!("{calls} calls of half an hour: opened {} times, {} listeners", all[0], all[1]);
         assert!(wrong.is_empty(), "{} of {calls} calls went wrong, the first ones:\n{}", wrong.len(), wrong[..wrong.len().min(3)].join("\n\n"));
         assert!(all[0] as u64 > calls * 3, "something happened in them: {all:?}");

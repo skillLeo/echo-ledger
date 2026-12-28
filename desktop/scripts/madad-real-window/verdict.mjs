@@ -612,13 +612,36 @@ export function missedBeside(heard) {
   const seconds = (some) => some.toFixed(1);
   return `the program beside it missed the other side ${found.length} times itself, together ${seconds(found.reduce((sum, { long }) => sum + long, 0))} s, the longest ${seconds(Math.max(...found.map(({ long }) => long)))} s, at ${found.slice(0, 20).map(({ at, long }) => `${seconds(at / 60)} min: ${seconds(long)} s`).join("; ")}${found.length > 20 ? " and later" : ""}`;
 }
+/** The app's own lines about a stop, its second tap and what of the other side never came. */
+export const SOUND = /stood still|last opening|opened anew|opening the stream again|listener|the person is told|warning about the other side|missing for/;
+/** It tells a hole when it is over, some seconds later at most, and a mark may be so much longer than the hole: they paused before it. */
+const TELLS_WITHIN = 10;
+const MARK_IS_LONGER = 3;
+/**
+ * Whether the person was told: each hole of over two seconds (`BACK_MS`) has a line of the app over nearly all of it, and each line has
+ * a hole. `lines`: `[second, line]`.
+ */
+function toldOf(holes, lines) {
+  const marks = lines.flatMap(([second, line]) => { const [, ms] = /the other side (?:was|may have been) missing for (\d+) ms/.exec(line) ?? []; return ms ? [{ at: second, long: ms / 1000 }] : []; });
+  // Of a line only its length is known, and that it comes after the end.
+  const isOf = (mark) => (hole) => mark.at >= hole.at && mark.at <= hole.at + hole.long + TELLS_WITHIN;
+  const untold = holes.filter((hole) => hole.long * 1000 > BACK_MS && !marks.some((mark) => isOf(mark)(hole) && mark.at >= hole.at + hole.long - 0.5 && mark.long >= hole.long - 1));
+  const wrong = marks.filter((mark) => !holes.some((hole) => isOf(mark)(hole) && mark.long <= hole.long + MARK_IS_LONGER + 1));
+  const place = ({ at, long }) => `${(at / 60).toFixed(1)} min (${long.toFixed(1)} s)`;
+  const all = holes.filter(({ long }) => long * 1000 > BACK_MS).length;
+  return {
+    bad: untold.length + wrong.length > 0,
+    words: `; the app ${untold.length ? `NEVER TOLD ${untold.length} of the ${all} holes of over 2 s: ${untold.map(place).join(", ")}` : `told all of the ${all} holes of over 2 s`}; it told ${wrong.length} where nothing was missing${wrong.length ? `: ${wrong.map(place).join(", ")}` : ""}`
+  };
+}
+
 /**
  * A recording of `minutes` in which both sides hear the same voice (`letters`, from `bothSides`): what one of them has not. A side that
  * is away for longer than the app may need to bring it back is a failure. `beside`: what a second program with a tap of its own had, as
  * `{ jumps: [[second, ms]], heard: [[second, letter]] }`: was there a stop of the sound, and would a second tap have heard the voice?
  * `load`: how busy the whole computer was, as [[second, percent]].
  */
-export function oneSided(letters, { minutes, beside = null, load = [] }) {
+export function oneSided(letters, { minutes, beside = null, load = [], lines = null }) {
   const seconds = letters.length / 10;
   const most = (some) => Math.round(some.reduce((max, [, percent]) => Math.max(max, percent), 0));
   if (seconds < minutes * 60 * 0.95) return unmeasured(`only ${Math.round(seconds)} s of both files were compared`);
@@ -636,7 +659,8 @@ export function oneSided(letters, { minutes, beside = null, load = [] }) {
   const words = `${Math.round(seconds)} s of both files compared: ${sides.map(({ name, holes: some }) => (some.length
     ? `${name} was missing ${some.length} times, together ${some.reduce((sum, one) => sum + one.long, 0).toFixed(1)} s, at ${some.slice(0, 20).map(how).join("; ")}${some.length > 20 ? " and later" : ""}`
     : `${name} was never missing`)).join("; ")}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}${load.length ? `; the computer was ${Math.round(load.reduce((sum, [, percent]) => sum + percent, 0) / load.length)}% busy, at most ${most(load)}%` : ""}`;
-  return sides.some(({ holes: some }) => some.some((one) => one.long * 1000 > BACK_MS)) ? failed(words) : passed(words);
+  const told = lines ? toldOf(sides[0].holes, lines) : { bad: false, words: "" };
+  return told.bad || sides.some(({ holes: some }) => some.some((one) => one.long * 1000 > BACK_MS)) ? failed(words + told.words) : passed(words + told.words);
 }
 
 /** Two results of one run: the worse one counts, and both say theirs. */

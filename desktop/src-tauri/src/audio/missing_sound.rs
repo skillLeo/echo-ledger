@@ -117,7 +117,7 @@ impl MissingSound {
                 self.ends();
             }
         }
-        let is_good = |theirs: &Counted| theirs.stops == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
+        let is_good = |theirs: &Counted| theirs.jumps() == 0 && theirs.broken_to_ns == 0 && theirs.first_ns > ours.stop_ns && theirs.last_ns + DEAD_NS > ours.last_ns;
         let ear = beside.filter(is_good).map(|theirs| theirs.first_ns);
         self.looked = (ours.last_ns, ear);
         let (heard_ms, listened) = beside.map_or((0, 0), |theirs| (theirs.clear_ms, theirs.last_ns));
@@ -145,7 +145,7 @@ impl MissingSound {
     }
 
     fn has_sign(&mut self, ours: &Counted) {
-        for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
+        for (from_ns, to_ns) in [(ours.first_ns, ours.first_ns), (ours.stop_ns, ours.stop_ns), (ours.small_ns, ours.small_ns), (ours.broken_from_ns, ours.broken_to_ns)] {
             if to_ns > 0 && to_ns + SAME_NS > self.whole_ns {
                 let sign = self.sign.get_or_insert(Sign { from_ns, known_ns: to_ns, is_told: false });
                 // Between two that stand further apart than a pause nobody knows it. And a stop alone says nothing.
@@ -596,6 +596,45 @@ mod tests {
             let [(from, to, in_pieces)] = came.holes[..] else { panic!("{tap:?}: {came:?}") };
             assert!((19_980..=20_050).contains(&from) && (21_000..=21_900).contains(&to), "{tap:?}: {came:?}");
             assert_eq!((in_pieces, came.opened), (tap != Zeros, 1), "{tap:?}");
+        }
+    }
+
+    /// real-60, 28 December 2026: 18.2 s in the middle of their words, and no line. The jumps under 23 ms were not looked at.
+    #[test]
+    fn a_side_that_turns_to_nothing_after_a_small_jump_is_opened_anew_and_told() {
+        for stands in [4, 11, 16, 22] {
+            let ours = |ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole };
+            let came = Mac { speaks: &talks, ours: &ours, stops: &[20_000], stands, ..HEALTHY }.records(60);
+            one_hole(&came, 20_000, 21_200, 500);
+            assert_eq!(came.opened, 1, "{stands} ms: {came:?}");
+            // In a pause of theirs only the first moment of their next words is lost. That is too little to be told, and the pause is
+            // never told.
+            let speaks = |ms| if (19_000..24_000).contains(&ms) { 0.0 } else { talks(ms) };
+            let came = Mac { speaks: &speaks, ours: &ours, stops: &[20_000], stands, ..HEALTHY }.records(60);
+            assert!(matches!(came.anew[..], [at] if (24_100..=24_900).contains(&at)), "{stands} ms: {came:?}");
+            assert_eq!(came.holes, [], "{stands} ms: {came:?}");
+        }
+    }
+
+    #[test]
+    fn a_small_jump_that_breaks_the_recording_and_the_listener_asks_for_another_listener() {
+        // They pause from 9 s to 24 s. The first jump brings the listener, the second one breaks both.
+        let speaks = |ms| if (9_000..24_000).contains(&ms) { 0.0 } else { talks(ms) };
+        for stands in [4, 12, 22] {
+            let came = Mac { speaks: &speaks, ours: &|ms, stream| if ms >= 20_000 && stream == 0 { Zeros } else { Whole }, theirs: &|ms, number| if ms >= 20_000 && number == 1 { Zeros } else { Whole }, stops: &[10_000, 20_000], stands, ..HEALTHY }.records(60);
+            assert!(matches!(came.anew[..], [at] if (24_100..=25_000).contains(&at)), "{stands} ms: {came:?}");
+            // So little is not told, and nothing is missing in the pause before the second jump.
+            assert_eq!(came.holes, [], "{stands} ms: {came:?}");
+        }
+    }
+
+    #[test]
+    fn small_jumps_that_break_nothing_are_never_told_and_open_nothing() {
+        let jumps: Vec<u64> = (1..170).map(|n| n * 21_137).collect();
+        for speaks in [&talks as &dyn Fn(u64) -> f32, &|_| 0.0, &|ms| if ms % 9_000 < 4_000 { talks(ms) } else { 0.0 }] {
+            let came = Mac { speaks, stops: &jumps, stands: 12, ..HEALTHY }.records(3_600);
+            assert_eq!((&came.holes[..], came.opened), (&[][..], 0));
+            assert!(came.listeners <= 1 + jumps.len() as u64, "{came:?}");
         }
     }
 
