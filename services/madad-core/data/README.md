@@ -7,6 +7,7 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | File | What it holds |
 |---|---|
 | `number_words.json` | number words, units, days, prayer times, "not" words, numbers that sound alike |
+| `cut_numbers.json` | one number that a full stop cut in two ("2 crore. 10 lakh"), and two numbers that really are two |
 | `key_facts.json` | cases for reading facts, comparing two readings, readings that sound alike, yes/no answers, "kal", wrong script |
 | `translation_cases.json` | a line and its translation, and the key facts that are not the same in both |
 | `names.json` | a names list and cases for finding, writing and comparing names |

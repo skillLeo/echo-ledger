@@ -110,7 +110,7 @@ it('runs every row of every shared table, or says why it does not', function () 
     // caption lines. The page after a call reads its own two tables (Agreed/SharedPageCasesTest).
     $other = ['agreed_page', 'caption_lines', 'hint_terms', 'listen_again', 'names', 'number_words', 'page_words', 'settle'];
     $tables = array_map(fn (string $path): string => basename($path, '.json'), glob(dirname(__DIR__, 3).'/resources/madad/data/*.json') ?: []);
-    expect($tables)->toEqualCanonicalizing([...$other, 'key_facts', 'note_cases', 'translation_cases']);
+    expect($tables)->toEqualCanonicalizing([...$other, 'cut_numbers', 'key_facts', 'note_cases', 'translation_cases']);
 });
 
 it('knows the exact place of the words, in characters inside and in UTF-16 at the border', function () {

@@ -353,6 +353,7 @@ final class Book
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
             'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
+            'what_is_left' => $folded($u['what_is_left']['words']), // "2 crore. 10 lakh is left": two numbers, and none that was cut in two
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),
             'not_rough' => $all($rough),
