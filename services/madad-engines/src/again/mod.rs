@@ -427,10 +427,12 @@ impl<'a> Round<'a> {
     }
 
     /// The first judge in the order whose family has not listened yet; else one whose family was asked and has not voted. A
-    /// judge of a family that has a vote would be the same voice once more, so it is not asked.
+    /// judge of a family that has a vote, or that may still get one with the next line ([`Waits`]), would be the same voice once more, so it is not
+    /// asked.
     fn judge(&self) -> Option<Arc<dyn Judge>> {
         let able = || self.again.judges.iter().filter(|judge| self.hears(judge.info()) && !self.closed.contains(&judge.info().id));
-        able().find(|judge| !self.listened(judge.info().family)).or_else(|| able().find(|judge| !self.ballot.has(judge.info().family))).cloned()
+        let has_a_voice = |family: &str| self.ballot.has(family) || self.waits.iter().any(|one| one.voter == family);
+        able().find(|judge| !self.listened(judge.info().family)).or_else(|| able().find(|judge| !has_a_voice(judge.info().family))).cloned()
     }
 
     /// An answer is there: a vote or none, then the rules say what comes next.

@@ -48,8 +48,9 @@ sound, and that is in the money of the call. It opens for everybody at once too,
   the company: the line is asked further, and while no other company is open it is "not checked".
   Writing such an answer in Urdu letters ourselves and letting it vote was built, and taken out again before the opening: a number, a
   "not" or half a number that both ears lose could look sure.
-- **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
-  owner said yes to that on 28 December 2026. Until the answer is there the number is grey, never clear.
+- **The time.** Its middle answer took 0.7 to 1.05 seconds, so in the usual case the amber card comes 0.1 to 0.5 seconds later than it did
+  with Groq. The owner said yes to that on 28 December 2026. In the slowest 5 of 100 Arabic answers it comes 0.65 seconds later (2.92
+  against 2.27 seconds). Until the answer is there the number is grey, never clear.
 
 1. In OpenAI's console: sharing with OpenAI is off for our organisation, so nothing is used for training. **Our server cannot use a
    project made for Europe yet:** Keys for calls has no place to choose for OpenAI (`EngineKeys::COMPANIES`), so every key goes to
