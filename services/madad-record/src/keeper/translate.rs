@@ -591,7 +591,8 @@ impl Keeper {
     }
 
     /// Whoever reads along may have said already what stood under this line. So when somebody else's translation of the same words says a
-    /// number, a day, a name or a "not" otherwise, the line keeps what stood there before, and every message after it says it too.
+    /// number, a day, a name or a "not" otherwise, into Arabic and Urdu any word, the line keeps what stood there before, and every message
+    /// after it says it too.
     pub(super) fn tell_change(&mut self, i: usize, line: &mut Line) {
         let entry = &self.lines[i];
         let words = Entry::plain_line(line, &entry.asked).shown.text;

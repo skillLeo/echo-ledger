@@ -72,6 +72,9 @@ const FIRST_IS_LATE = (ms, reads, first = ({ by_first }) => by_first) => ({
   ...TWO_MODELS(first),
   happens: [[FROM_THE_START, ({ companies }) => companies.fail(EVERY_LINE_MODEL, 'slow', { ms })]],
   reads,
+  // Whoever read the first text may have said it already, so the line keeps it in `was` (docs/MADAD_CONTRACT.md, 1.16.0). Into Arabic
+  // nothing is held against each other: other words for the same are told as well.
+  tells: (line) => (reads(line).length > 1 ? reads(line)[0] : undefined),
   stands: (line) => reads(line).at(-1),
   stood_in: () => true,
 });
@@ -148,14 +151,12 @@ export const FAULTS = {
   },
   'every-line-two-late': {
     ...FIRST_IS_LATE(4_000, TAKEN_BACK),
-    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and then the first one takes its line back, once',
+    says: 'the first of two models answers after 4 s: at the end of the time the text of the second one stands, and then the first one takes its line back, once, and the line tells what stood there',
   },
   'every-line-two-corrects': {
-    // Whoever read the first text may have said it already, so the line keeps it in `was` (docs/MADAD_CONTRACT.md, 1.16.0).
     ...FIRST_IS_LATE(4_000, (line) => [NAMES_ANOTHER(line), line.by_first]),
     every_line: (line, model) => (model === EVERY_LINE_MODEL ? line.by_first : NAMES_ANOTHER(line)),
-    tells: (line) => (NAMES_ANOTHER(line) === line.by_openai ? undefined : NAMES_ANOTHER(line)),
-    says: 'the second of two models stands in with another name in one line, and the first one puts it right after 4 s: that line tells what stood there before, and no other one does',
+    says: 'the second of two models stands in with another name in one line, and the first one puts it right after 4 s: each line tells what stood there before, because nothing is held against each other into Arabic',
   },
   'every-line-two-late-wrong': {
     // A text that our check calls right never gives way to one that it does not like (services/madad-record, `late_answer`).

@@ -67,19 +67,23 @@ test('the two models and the live engine write three different texts, so nobody 
   assert.match(price, /9000/);
 });
 
-test('one line of a call is corrected, and tells what stood there', () => {
+const corrected = (line) => FAULTS[CORRECTS].reads(line)[0] !== line.by_openai;
+
+test('a line that is taken back tells what stood there, and one of them had another name', () => {
   assert.ok(ALL_FAULTS.includes(CORRECTS));
   const lines = theirsOf(CORRECTS);
-  assert.deepEqual(lines.map((line) => FAULTS[CORRECTS].tells(line)).filter(Boolean), ['هذا مناسب لخالد.']);
+  assert.deepEqual(lines.filter(corrected).map((line) => FAULTS[CORRECTS].tells(line)), ['هذا مناسب لخالد.']);
+  // Into Arabic other words for the same are told as well.
+  for (const name of [LATE, CORRECTS]) for (const line of theirsOf(name)) assert.equal(FAULTS[name].tells(line), FAULTS[name].reads(line)[0], name);
+  for (const line of theirsOf(TOO_LATE)) assert.equal(FAULTS[TOO_LATE].tells(line), undefined, 'nobody took it back');
   const call = readCall(FAULTS[CORRECTS].of, FAULTS[CORRECTS]);
   for (const line of lines) assert.deepEqual([SECOND, EVERY_LINE].map((model) => call.every_line(line, model)), FAULTS[CORRECTS].reads(line));
 });
 
-const corrected = (line) => Boolean(FAULTS[CORRECTS].tells(line));
 for (const [name, says_it, find] of [
   ['a corrected name comes without a word', /line 7 tells on number 2 that undefined stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first)])],
   ['the line tells another text than the one that was read', /line 7 tells on number 2 that .* stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { was: line.by_openai })])],
-  ['other words for the same are told as a change', /line 1 tells on number 2 that .* stood there before/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { was: line.by_openai })])],
+  ['other words come without a word', /line 1 tells on number 2 that undefined stood there before/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first)])],
   ['the text of the second model stays', /line 1 had 1 finished translations, and not 2/, () => but(LATE, any, (_, [live, second]) => [live, second])],
   ['a third text comes', /line 1 had 3 finished translations, and not 2/, (line = theirsOf(LATE)[0]) => but(LATE, any, (_, all) => [...all, shows(line, 5_500, line.translated)])],
   ['the second one takes it back again', /line 1 had 3 finished translations/, () => but(LATE, any, (line, all) => [...all, shows(line, 5_500, line.by_openai)])],

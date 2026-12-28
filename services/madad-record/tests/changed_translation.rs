@@ -1,5 +1,6 @@
 //! A person reads a translation, and another model takes its place. When a number, a day, a name or a "not" is another one then, the line
-//! says what stood there before (`translation.was`): the person may have said it already. All words are invented.
+//! says what stood there before (`translation.was`): the person may have said it already. Into Arabic and Urdu it says so for every other
+//! word. All words are invented.
 
 mod one_line;
 
@@ -76,10 +77,20 @@ fn what_stood_there_before_is_told_when_it_was_something_else() {
 }
 
 #[test]
-fn other_words_for_the_same_change_quietly() {
-    let mut call = late("en", "ar", LINE, OTHER, BETTER);
-    call.until(20_000);
-    assert_eq!((text_of(&call), was(&call)), (BETTER, None));
+fn other_words_for_the_same_change_quietly_in_english_alone() {
+    let (one, two) = ("The price is 4000 riyals, and we deliver on Monday.", "The price is 4000 riyals, and delivery is on Monday.");
+    for (line, from) in [(BETTER, "ar"), ("قیمت 4000 ریال ہے اور ہم پیر کو ڈیلیور کریں گے۔", "ur")] {
+        let mut call = late(from, "en", line, one, two);
+        call.until(20_000);
+        assert_eq!((text_of(&call), was(&call)), (two, None), "{from}");
+    }
+    // Nobody can tell a short name from another word there.
+    let urdu = ["قیمت 4000 ریال ہے اور ہم پیر کو ڈیلیور کریں گے۔", "قیمت 4000 ریال ہے اور ڈیلیوری پیر کو ہوگی۔"];
+    for (line, from, to, [one, two]) in [(LINE, "en", "ar", [OTHER, BETTER]), (BETTER, "ar", "ur", urdu), (urdu[0], "ur", "ar", [OTHER, BETTER])] {
+        let mut call = late(from, to, line, one, two);
+        call.until(20_000);
+        assert_eq!((text_of(&call), was(&call)), (two, Some(one)), "{from}-{to}");
+    }
 }
 
 /// Sonnet in time, the same answer twice, an answer that comes too late, or none at all.
@@ -163,7 +174,7 @@ fn two_changes_tell_what_stood_there_last() {
 /// before that stays.
 #[test]
 fn other_words_of_the_line_are_not_the_translators_change() {
-    for (before, told) in [(OTHER, None), (ALSO_WRONG, Some(ALSO_WRONG))] {
+    for (before, told) in [(BETTER, None), (OTHER, Some(OTHER)), (ALSO_WRONG, Some(ALSO_WRONG))] {
         let mut call = Call::new("en", "ar", &[]);
         call.put(0, "translates", json!({"every_line": true}));
         call.end_with(LINE, "en", None);

@@ -319,7 +319,7 @@ export const finishedOf = (messages, id) => messages.filter(({ data }) => data.l
  * What is wrong when the first of two models is late. `reads` are the texts that a line has to have as finished ones, letter by letter and
  * in this order, none of them with a mark and no other one: first the text of the model that stands in, in the time the server gives, and
  * where there are two, then that of the first model, at most 6 s after the last word. `tells` is what the line then has to say of the text
- * before it, because that said another number, day, name or "not"; without it the line says nothing of it.
+ * before it, because that said something else, which into Arabic and Urdu is every other word; without it the line says nothing of it.
  */
 export function readsOf({ lines, messages, within_ms }) {
   return lines.flatMap(({ line: { n }, row, reads, tells }) => {

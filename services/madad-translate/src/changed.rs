@@ -1,7 +1,11 @@
-//! What a translation says otherwise than the one of the same line that stood there before. Both are in the same language, and no model
-//! is asked: numbers, days and times, names and "not" are held against each other. Whoever read the first one may have said it already.
+//! Whether a translation says something else than the one of the same line that stood there before. Both are in the same language, and no
+//! model is asked. Whoever read the first one may have said it already, so one mark too many is better than a change that nobody sees.
 //!
-//! Other words for the same thing are no change. Where nobody can tell, it is one.
+//! In English numbers, days and times, names and "not" are held against each other, and other words for the same thing are no change. A word
+//! that nobody can place is one: it is in no list, and the other text does not have it.
+//!
+//! Into every other language nothing is compared, and every other word is a change. Arabic and Urdu write a name like any word, without a
+//! capital letter, and nobody has a list of all their everyday words: a short name was taken for one of them (28 December 2026).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -26,10 +30,14 @@ pub struct Said<'a> {
     pub lang: &'a str,
 }
 
-/// "number", "day", "name" or "not": the first thing that the two say differently. `None`: only other words.
+/// "number", "day", "name", "not" or "word": the first thing that the two say differently. `None`: only other words for the same, and in
+/// every language but English only other signs.
 pub fn changed(line: Said<'_>, before: &str, now: &str, lang: &str, names: &NameList) -> Option<&'static str> {
     if before == now {
         return None;
+    }
+    if language(lang) != "en" {
+        return (without_signs(before) != without_signs(now)).then_some("word");
     }
     let (was, is) = (Read::new(before, lang), Read::new(now, lang));
     was.lacks(&is)
@@ -40,11 +48,56 @@ pub fn changed(line: Said<'_>, before: &str, now: &str, lang: &str, names: &Name
             before.iter().find(|one| !now.contains(one)).map(what)
         })
         .or_else(|| have_swapped(&was, &is).then_some("number"))
+        .or_else(|| (was.unread != is.unread).then_some("number"))
         .or_else(|| turned(&was, &is))
+        .or_else(|| only_one_says(&was, &is))
         .or_else(|| are_opposite(before, now, lang))
         .or_else(|| was.leaves_out(&is).or_else(|| is.leaves_out(&was)))
         .or_else(|| in_names(line, before, now, &was, &is, names).then_some("name"))
         .or_else(|| in_nots(line, before, now, lang, explained(&was, &is)).then_some("not"))
+        .or_else(|| {
+            let spoken = Spoken::new(line);
+            (was.has_a_word_of_its_own(&is, &spoken) || is.has_a_word_of_its_own(&was, &spoken)).then_some("word")
+        })
+}
+
+/// The text without spaces and the signs of a sentence. A sign right in front of a digit stays, "1.5" is not "15", and so does a space
+/// between two digits. "%" and "/" always stay.
+fn without_signs(text: &str) -> String {
+    const SIGNS: &str = ".,;:!?…'\"’‘“”«»()[]-–—،؛؟۔ـ";
+    let is_unseen = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
+    let mut all = String::new();
+    let mut is_apart = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if is_unseen(c) || (SIGNS.contains(c) && !chars.peek().is_some_and(|next| next.is_numeric())) {
+            is_apart = true;
+            continue;
+        }
+        if is_apart && c.is_numeric() && all.ends_with(char::is_numeric) {
+            all.push(' ');
+        }
+        all.push(c);
+        is_apart = false;
+    }
+    all
+}
+
+/// "5/6" and "3:4": digits with such a sign between them. Each with its place.
+fn signed(chars: &[char]) -> Vec<Range<usize>> {
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let len = chars[i..].iter().take_while(|c| c.is_numeric() || matches!(c, '/' | ':')).count();
+        let run = &chars[i..i + len];
+        if let (Some(from), Some(to)) = (run.iter().position(|c| c.is_numeric()), run.iter().rposition(|c| c.is_numeric()))
+            && run[from..to].iter().any(|c| !c.is_numeric())
+        {
+            all.push(i + from..i + to + 1);
+        }
+        i += len.max(1);
+    }
+    all
 }
 
 const IN_DAYS: [&str; 7] = ["time", "date", "month", "weekday", "day", "prayer", "event"];
@@ -62,6 +115,9 @@ struct Read {
     facts: Vec<(Fact, Vec<Says>)>,
     /// "One day" and "a day", which are left out of the facts.
     ones: Vec<Fact>,
+    /// "5/6" can be a day in May or in June, and "3:4" is no time: nobody reads them for sure, so they have to be the same,
+    /// in the same order.
+    unread: Vec<String>,
     toks: Vec<Word>,
 }
 
@@ -119,7 +175,9 @@ impl Read {
             Word { ways, is_time, is_first, is_not: nots.contains(&tok.start), known: known.remove(&tok.start), sounds: sounds_of(&tok, lang), tok }
         };
         let toks = tokens(&text, lang).into_iter().filter(|tok| !tok.word.is_empty()).map(word).collect();
-        let mut read = Read { lang, facts, ones, toks };
+        let is_read = |run: &Range<usize>| facts.iter().any(|(fact, _): &(Fact, Vec<Says>)| !fact.weak && place(fact).0 <= run.start && run.end <= place(fact).1);
+        let unread: Vec<String> = signed(&chars).into_iter().filter(|run| !is_read(run)).map(|run| chars[run].iter().collect()).collect();
+        let mut read = Read { lang, facts, ones, unread, toks };
         read.join_hundreds(&chars);
         read.take_out_holds();
         read
@@ -292,6 +350,12 @@ fn turned(was: &Read, is: &Read) -> Option<&'static str> {
         let (one, two) = (set.sides_of(was), set.sides_of(is));
         are_turned(&one, &two) && !(set.has_any_order && left_of(&one, &two).is_empty())
     }).map(|set| set.what)
+}
+
+/// "Double the old price", "we rarely deliver": where only one of the two says so, it is something else.
+fn only_one_says(was: &Read, is: &Read) -> Option<&'static str> {
+    let says = |read: &Read, words: &[Vec<String>]| (0..read.toks.len()).any(|i| words.iter().any(|phrase| read.has_at(i, phrase)));
+    WAYS[was.lang].in_both.iter().find(|(_, words)| says(was, words) != says(is, words)).map(|(what, _)| *what)
 }
 
 /// Whether one of these stands in the place of another one: "a week, and a week" and "a day, and a week", or both the other way round.
@@ -641,6 +705,7 @@ struct Ways {
     yes: Vec<Vec<String>>,
     turns: Vec<Turn>,
     left_out: Vec<LeftOut>,
+    in_both: Vec<(&'static str, Vec<Vec<String>>)>,
 }
 
 static TABLE: LazyLock<J> = LazyLock::new(|| serde_json::from_str(include_str!("../data/changed.json")).expect("data/changed.json"));
@@ -663,15 +728,36 @@ static WAYS: LazyLock<HashMap<&'static str, Ways>> = LazyLock::new(|| {
         let beside = |set: &J| set["beside"].as_u64().and_then(|far| usize::try_from(far).ok());
         TABLE["turns"].as_array().into_iter().flatten().map(|set| Turn { what: what(set), beside: beside(set), is_denied: set["denied"] == true, has_any_order: set["any_order"] == true, is_alone: set["alone"] == true, sides: sides(set) }).collect()
     };
+    let in_both = |lang: Lang| -> Vec<(&'static str, Vec<Vec<String>>)> {
+        let what = |set: &J| if set["what"] == "not" { "not" } else { "number" };
+        TABLE["in_both"].as_array().into_iter().flatten().map(|set| (what(set), phrases(&set["words"][lang.tag()], lang))).collect()
+    };
     let ways = |lang: Lang| {
         let words = |list: &J| -> Vec<Vec<String>> { strings(list).iter().map(|phrase| WORDS.read(phrase, lang).toks.into_iter().map(|tok| tok.word).collect()).collect() };
         let (harmless, limits) = (&TABLE["harmless"][lang.tag()], &TABLE["limits"][lang.tag()]);
-        (lang.tag(), Ways { harmless: words(harmless), with: words(&limits["with"]), also: words(&limits["also"]), without: words(&TABLE["without"][lang.tag()]), and: words(&TABLE["and"][lang.tag()]), denies: words(&TABLE["denies"][lang.tag()]), yes: words(&TABLE["yes"][lang.tag()]), turns: turns(lang), left_out: left_out(lang) })
+        (lang.tag(), Ways { harmless: words(harmless), with: words(&limits["with"]), also: words(&limits["also"]), without: words(&TABLE["without"][lang.tag()]), and: words(&TABLE["and"][lang.tag()]), denies: words(&TABLE["denies"][lang.tag()]), yes: words(&TABLE["yes"][lang.tag()]), turns: turns(lang), left_out: left_out(lang), in_both: in_both(lang) })
     };
     LANGS.into_iter().map(ways).collect()
 });
 
 static NO_NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| strings(&TABLE["no_names"]).iter().map(|word| fold(word, if arabic_letters(word) { "ar" } else { "en" })).collect());
+
+/// Every English word of the lists in data/changed.json.
+static LISTED: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    fn collect(value: &J, all: &mut Vec<String>) {
+        match value {
+            J::Object(map) => {
+                map.get("en").into_iter().for_each(|list| all.extend(strings(list)));
+                map.values().for_each(|value| collect(value, all));
+            }
+            J::Array(list) => list.iter().for_each(|value| collect(value, all)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    collect(&TABLE, &mut all);
+    all.iter().flat_map(|phrase| tokens(phrase, "en")).map(|tok| tok.word).filter(|word| !word.is_empty()).collect()
+});
 
 static SHARED: LazyLock<HashSet<String>> = LazyLock::new(|| strings(&TABLE["shared"]).iter().flat_map(|word| ["ar", "ur"].map(|lang| ways_of(&fold(word, lang), lang))).flatten().collect());
 
@@ -745,6 +831,15 @@ impl Read {
     fn is_none(&self, word: &Word, spoken: &Spoken) -> bool {
         let is_short = word.sounds.iter().all(|sounds| sounds.len() < 2) && !has_capital(&word.tok) && !spoken.says_short(word);
         self.is_in_a_fact(&word.tok) || is_short || NO_NAMES.contains(&word.tok.word) || word.known.as_ref().is_some_and(|name| NO_NAMES.contains(&fold(&name.name, self.lang)))
+    }
+
+    /// A word that nobody here can place: it is no name, which is held against those of the other text, it is in no list, and the other
+    /// text does not have it.
+    fn has_a_word_of_its_own(&self, other: &Read, spoken: &Spoken) -> bool {
+        let is_there = |word: &Word| other.toks.iter().any(|theirs| theirs.tok.word == word.tok.word);
+        let is_number = |tok: &Token| number_of(&tok.word, self.lang).next().is_some() || (tok.word.starts_with(char::is_numeric) && self.is_in_a_fact(tok));
+        let is_listed = |tok: &Token| is_everyday(&tok.word) || LISTED.contains(&tok.word) || NO_NAMES.contains(&tok.word) || is_number(tok);
+        self.toks.iter().any(|word| !is_there(word) && !self.is_name(word, spoken) && !is_listed(&word.tok))
     }
 
     fn is_name(&self, word: &Word, spoken: &Spoken) -> bool {

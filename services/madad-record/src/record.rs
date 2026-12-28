@@ -152,7 +152,8 @@ pub struct Translation {
     pub stable: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doubt: Vec<TranslationDoubt>,
-    /// What stood here as finished before another model said a number, a day, a name or a "not" of the same line otherwise.
+    /// What stood here as finished before another model said a number, a day, a name or a "not" of the same line otherwise; into Arabic and
+    /// Urdu any other word.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
 }
