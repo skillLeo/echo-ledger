@@ -35,7 +35,7 @@ import org.junit.Test
 
 /** "What now?", "Check" and "Send" under the finger: what our user reads, what goes out, and what never does. */
 class AfterPlaceTest : ScreenTest() {
-    private val server = FakeAfter()
+    private val after = FakeAfter()
     private val door = FakeDoor()
     private val choice = FakeAsks()
     private val went = mutableListOf<String>()
@@ -56,7 +56,7 @@ class AfterPlaceTest : ScreenTest() {
                 if (listening) return@CompositionLocalProvider
                 PeopleTheme("en") {
                     val around = AfterAround(
-                        { server },
+                        { after },
                         door,
                         onBack = { went += "back" },
                         onHear = { id, at -> went += "hear $id $at" },
@@ -101,21 +101,21 @@ class AfterPlaceTest : ScreenTest() {
         tap("Check and send")
         wait("Check it once")
         assertTrue("the whole message is read before it goes", sees("It says:"))
-        assertTrue("nothing left the app yet", server.pressed.isEmpty() && door.opened.isEmpty())
+        assertTrue("nothing left the app yet", after.pressed.isEmpty() && door.opened.isEmpty())
 
         tap("Open WhatsApp")
         pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
         assertEquals(listOf("whatsapp https://wa.me/966500004711?text=hello"), door.opened)
-        assertEquals(listOf("next", "send"), server.pressed.map { it.first })
-        assertEquals("the page that was read", server.call.check?.seen, server.last("next").text("seen"))
-        assertEquals("the lock is on unless our user turns it off", "true", server.last("send").text("locks"))
-        assertEquals("whatsapp", server.last("send").text("how"))
-        assertTrue("a message of theirs is only named when they wrote one", "message" !in server.last("send"))
+        assertEquals(listOf("next", "send"), after.pressed.map { it.first })
+        assertEquals("the page that was read", after.call.check?.seen, after.last("next").text("seen"))
+        assertEquals("the lock is on unless our user turns it off", "true", after.last("send").text("locks"))
+        assertEquals("whatsapp", after.last("send").text("how"))
+        assertTrue("a message of theirs is only named when they wrote one", "message" !in after.last("send"))
     }
 
     @Test
     fun `with one side recorded nothing is marked and each line needs a tick`() {
-        server.call = AfterSample.call("one-side")
+        after.call = AfterSample.call("one-side")
         open()
         wait("What now?")
         assertFalse("no way is better", sees("Better"))
@@ -129,19 +129,19 @@ class AfterPlaceTest : ScreenTest() {
         for (n in 0..2) ticks[n].assertIsOff()
         assertFalse("nothing can go out", there(button("Open WhatsApp")))
 
-        val sheet = checkNotNull(server.call.check)
+        val sheet = checkNotNull(after.call.check)
         val first = sheet.groups.first().rows.first()
-        server.afterChange = { ready(server.call, it.text("id")) }
+        after.afterChange = { ready(after.call, it.text("id")) }
         ticks[0].performClick()
-        pumpUntil("the tick") { server.pressed.isNotEmpty() }
-        assertEquals("yes", server.last("change").text("do"))
-        assertEquals(first.id, server.last("change").text("id"))
-        assertEquals("the tick is for what stood there", first.tick?.with?.text("is"), server.last("change").text("is"))
+        pumpUntil("the tick") { after.pressed.isNotEmpty() }
+        assertEquals("yes", after.last("change").text("do"))
+        assertEquals(first.id, after.last("change").text("id"))
+        assertEquals("the tick is for what stood there", first.tick?.with?.text("is"), after.last("change").text("is"))
         assertFalse("two lines still wait", there(button("Open WhatsApp")))
         for (n in 1..2) {
             compose.waitForIdle()
             compose.onAllNodes(isToggleable())[n].performClick()
-            pumpUntil("tick $n") { server.count("change") == n + 1 }
+            pumpUntil("tick $n") { after.count("change") == n + 1 }
         }
         pumpUntil("it can go out") { there(button("Open WhatsApp")) }
     }
@@ -174,26 +174,26 @@ class AfterPlaceTest : ScreenTest() {
         assertTrue(there(hasText("Please look at this")))
         tap("Open WhatsApp")
         pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
-        assertEquals("Please look at this", server.last("send").text("message"))
+        assertEquals("Please look at this", after.last("send").text("message"))
     }
 
     @Test
     fun `a question stands alone and nothing goes out before its answer`() {
-        server.call = AfterSample.call("question")
+        after.call = AfterSample.call("question")
         check()
         assertTrue(sees("Which money did you mean?") && sees("1 of 2"))
         assertFalse(there(button("Open WhatsApp")) || there(button("Send the PDF")))
-        server.afterChange = { AfterSample.call("ready") }
+        after.afterChange = { AfterSample.call("ready") }
         tap("3,200 AED")
         pumpUntil("the page without a question") { there(button("Open WhatsApp")) }
-        assertEquals("pick", server.last("change").text("do"))
-        assertEquals("1", server.last("change").text("n"))
+        assertEquals("pick", after.last("change").text("do"))
+        assertEquals("1", after.last("change").text("n"))
     }
 
     @Test
     fun `the last four digits are asked for and go out with the next press`() {
         val asks = "Type the last 4 digits of their phone."
-        server.fails["send"] = ApiException(422, asks, "last4_needed")
+        after.fails["send"] = ApiException(422, asks, "last4_needed")
         check()
         tap("Open WhatsApp")
         wait(asks)
@@ -203,8 +203,8 @@ class AfterPlaceTest : ScreenTest() {
         compose.waitForIdle()
         tap("Open WhatsApp")
         pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
-        assertEquals("4711", server.last("send").text("last4"))
-        val stamps = server.pressed.filter { it.first == "send" }.map { it.second.text("press") }
+        assertEquals("4711", after.last("send").text("last4"))
+        val stamps = after.pressed.filter { it.first == "send" }.map { it.second.text("press") }
         assertEquals("the same press is one link", stamps[0], stamps[1])
     }
 
@@ -220,18 +220,18 @@ class AfterPlaceTest : ScreenTest() {
         assertFalse("what it meant before is not said any more", sees("It says:"))
         tap("Open WhatsApp")
         pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
-        assertEquals("Please look at this", server.last("send").text("message"))
+        assertEquals("Please look at this", after.last("send").text("message"))
     }
 
     @Test
     fun `another message than the one that was read does not go out`() {
-        server.send = server.send.copy(message = "Something else now")
+        after.send = after.send.copy(message = "Something else now")
         check()
         tap("Open WhatsApp")
         // What stands in a field is no text of the page.
         pumpUntil("the new message") { there(hasText("Something else now")) }
         assertTrue(door.opened.isEmpty())
-        assertEquals(0, server.count("send"))
+        assertEquals(0, after.count("send"))
         tap("Open WhatsApp")
         pumpUntil("WhatsApp") { door.opened.isNotEmpty() }
     }
@@ -245,7 +245,7 @@ class AfterPlaceTest : ScreenTest() {
         tap("Send the PDF")
         pumpUntil("the share sheet") { door.opened.isNotEmpty() }
         assertEquals(listOf("paper page.pdf"), door.opened)
-        assertEquals("no link was made", 0, server.count("send"))
+        assertEquals("no link was made", 0, after.count("send"))
     }
 
     @Test
@@ -255,31 +255,31 @@ class AfterPlaceTest : ScreenTest() {
         assertFalse(there(button("Open WhatsApp")))
         tap("Another app")
         pumpUntil("the share sheet") { door.opened.isNotEmpty() }
-        assertEquals("link", server.last("send").text("how"))
+        assertEquals("link", after.last("send").text("how"))
         assertTrue(door.opened.single().startsWith("share hello"))
     }
 
     @Test
     fun `keep it for me sends nothing and says no more`() {
-        server.call = AfterSample.call("keep")
+        after.call = AfterSample.call("keep")
         open()
         wait("What now?")
         assertFalse(sees("Better"))
         tap("Keep it for me")
         assertEquals(listOf("keep s1"), went)
-        assertTrue(server.pressed.isEmpty())
+        assertTrue(after.pressed.isEmpty())
     }
 
     @Test
     fun `our user says which voice is theirs`() {
-        server.call = AfterSample.call("who")
+        after.call = AfterSample.call("who")
         open()
         wait("Which voice is yours?")
-        server.call = AfterSample.call("making")
+        after.call = AfterSample.call("making")
         tap("This is me")
         wait("Madad is reading your call")
-        assertEquals("A", server.last("want").text("voice"))
-        server.call = AfterSample.call("ready")
+        assertEquals("A", after.last("want").text("voice"))
+        after.call = AfterSample.call("ready")
         pumpUntil("Check opens by itself, because they asked for it") {
             compose.mainClock.advanceTimeBy(1_000)
             sees("Check it once")
@@ -293,7 +293,7 @@ class AfterPlaceTest : ScreenTest() {
         check()
         tap("Send the PDF")
         wait("No app could open this, so nothing was sent.")
-        server.fails["next"] = IOException("no line")
+        after.fails["next"] = IOException("no line")
         tap("Open WhatsApp")
         wait("There is no connection right now.")
         assertFalse(sees("no line"))
@@ -301,7 +301,7 @@ class AfterPlaceTest : ScreenTest() {
 
     @Test
     fun `a recording in no project says so`() {
-        server.broken = ApiException(404, "Not found")
+        after.broken = ApiException(404, "Not found")
         open()
         wait("This page does not open here")
         assertTrue(sees("The recording is in no project"))
@@ -319,12 +319,12 @@ class AfterPlaceTest : ScreenTest() {
 
     @Test
     fun `a page that went out shows the way to its answer`() {
-        server.call = AfterSample.call("sent")
+        after.call = AfterSample.call("sent")
         open()
         wait("This page is sent.")
         assertFalse(there(button("Check and send")))
         tap("See the answer")
-        assertEquals(listOf("answer ${server.call.page}"), went)
+        assertEquals(listOf("answer ${after.call.page}"), went)
     }
 
     @Test
@@ -333,6 +333,6 @@ class AfterPlaceTest : ScreenTest() {
         compose.onAllNodes(says("Hear it at 2:31") and hasClickAction())[0].performClick()
         compose.waitForIdle()
         assertEquals(listOf("hear s1 151000"), went)
-        assertNotEquals(0, server.reads)
+        assertNotEquals(0, after.reads)
     }
 }

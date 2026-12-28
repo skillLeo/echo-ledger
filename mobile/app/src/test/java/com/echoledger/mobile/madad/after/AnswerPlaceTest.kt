@@ -30,7 +30,7 @@ import org.junit.Test
 
 /** The answer of the other person under the finger: one change after the other, and our user's own answer to them. */
 class AnswerPlaceTest : ScreenTest() {
-    private val server = FakeAfter()
+    private val after = FakeAfter()
     private val door = FakeDoor()
     private val went = mutableListOf<String>()
 
@@ -44,7 +44,7 @@ class AnswerPlaceTest : ScreenTest() {
                 if (listening) return@CompositionLocalProvider
                 PeopleTheme("en") {
                     val around = AfterAround(
-                        { server },
+                        { after },
                         door,
                         onBack = { went += "back" },
                         onProject = { went += "project $it" },
@@ -70,7 +70,7 @@ class AnswerPlaceTest : ScreenTest() {
         compose.waitForIdle()
     }
 
-    private fun chosen(name: String): JsonObject = server.last(name)["a"] as JsonObject
+    private fun chosen(name: String): JsonObject = after.last(name)["a"] as JsonObject
 
     @Test
     fun `one change is before and new, and one press agrees`() {
@@ -79,21 +79,21 @@ class AnswerPlaceTest : ScreenTest() {
         assertTrue(sees("Before") && sees("5,000 SAR") && sees("New") && sees("4,500 SAR"))
         assertTrue(sees("Everything else is a yes."))
         assertTrue("what the call says is for our user alone", sees("Only you see this."))
-        val id = server.answer.changes.single().id
+        val id = after.answer.changes.single().id
         tap("Accept, agreed")
         wait("Both said yes")
         assertEquals("accept", chosen("reply").text(id))
-        assertEquals(1, server.count("reply"))
-        assertEquals("nothing had to be written", 0, server.count("look"))
+        assertEquals(1, after.count("reply"))
+        assertEquals("nothing had to be written", 0, after.count("look"))
         tap("Send the PDF")
         pumpUntil("the share sheet") { door.opened.isNotEmpty() }
     }
 
     @Test
     fun `two changes come one after the other, and the answer is read before it goes`() {
-        server.answer = AfterSample.two()
-        server.afterReply = AfterSample.answer("offered")
-        val (first, second) = server.answer.changes
+        after.answer = AfterSample.two()
+        after.afterReply = AfterSample.answer("offered")
+        val (first, second) = after.answer.changes
         open()
         wait("1 / 2")
         assertTrue(sees(first.new))
@@ -103,33 +103,33 @@ class AnswerPlaceTest : ScreenTest() {
         assertTrue(sees("14 January") && sees("18 January"))
         tap(second.ways.first { it.`do` == "accept" }.text)
         wait("Your answer")
-        assertEquals("nothing went out yet", 0, server.count("reply"))
+        assertEquals("nothing went out yet", 0, after.count("reply"))
         tap("Send version 2")
         wait("Waiting for James Carter")
         assertEquals("keep", chosen("reply").text(first.id))
         assertEquals("accept", chosen("reply").text(second.id))
-        assertEquals("what they read is what goes", server.fair.note, server.last("reply").text("note"))
+        assertEquals("what they read is what goes", after.fair.note, after.last("reply").text("note"))
     }
 
     @Test
     fun `Back goes to the change before, and leaves from the first one`() {
-        server.answer = AfterSample.two()
+        after.answer = AfterSample.two()
         open()
         wait("1 / 2")
-        tap(server.answer.changes.first().ways.first { it.`do` == "keep" }.text)
+        tap(after.answer.changes.first().ways.first { it.`do` == "keep" }.text)
         wait("2 / 2")
         tap("Back")
         wait("1 / 2")
         assertTrue(went.isEmpty())
         tap("Back")
         assertEquals(listOf("back"), went)
-        assertEquals(0, server.count("reply"))
+        assertEquals(0, after.count("reply"))
     }
 
     @Test
     fun `something else is typed and goes out after a look`() {
-        server.afterReply = AfterSample.answer("offered")
-        val id = server.answer.changes.single().id
+        after.afterReply = AfterSample.answer("offered")
+        val id = after.answer.changes.single().id
         open()
         tap("Say something else")
         wait("What do you offer?")
@@ -139,7 +139,7 @@ class AnswerPlaceTest : ScreenTest() {
         compose.waitForIdle()
         tap("Use this")
         wait("Your answer")
-        assertEquals("4,800", ((server.last("look")["o"] as JsonObject)[id] as JsonObject).text("money"))
+        assertEquals("4,800", ((after.last("look")["o"] as JsonObject)[id] as JsonObject).text("money"))
         tap("Send version 2")
         wait("Waiting for James Carter")
         assertEquals("offer", chosen("reply").text(id))
@@ -147,8 +147,8 @@ class AnswerPlaceTest : ScreenTest() {
 
     @Test
     fun `listening to the call loses neither an answer nor an offer`() {
-        server.answer = AfterSample.two()
-        val (first, second) = server.answer.changes
+        after.answer = AfterSample.two()
+        val (first, second) = after.answer.changes
         open()
         wait("1 / 2")
         tap(first.ways.first { it.`do` == "keep" }.text)
@@ -168,7 +168,7 @@ class AnswerPlaceTest : ScreenTest() {
         tap("Use this")
         wait("Your answer")
         assertEquals("keep", chosen("look").text(first.id))
-        assertEquals("4,800", ((server.last("look")["o"] as JsonObject)[second.id] as JsonObject).text("money"))
+        assertEquals("4,800", ((after.last("look")["o"] as JsonObject)[second.id] as JsonObject).text("money"))
     }
 
     @Test
@@ -180,44 +180,44 @@ class AnswerPlaceTest : ScreenTest() {
                 "sure_text" to JsonPrimitive("I know. Send it anyway.")
             )
         )
-        server.fails["reply"] = ApiException(422, "This breaks a rule of yours.", "rule", body = body)
+        after.fails["reply"] = ApiException(422, "This breaks a rule of yours.", "rule", body = body)
         open()
         tap("Accept, agreed")
         wait("This breaks a rule of yours.")
         assertTrue(sees("Never below 5,000"))
-        assertEquals("", server.last("reply").text("sure"))
+        assertEquals("", after.last("reply").text("sure"))
         tap("I know. Send it anyway.")
         wait("Both said yes")
-        assertEquals("r1", server.last("reply").text("sure"))
+        assertEquals("r1", after.last("reply").text("sure"))
     }
 
     @Test
     fun `a no leads to the project or is closed`() {
-        server.answer = AfterSample.answer("no")
-        server.afterReply = AfterSample.answer("no").copy(screen = "ended", title = "This page is closed")
+        after.answer = AfterSample.answer("no")
+        after.afterReply = AfterSample.answer("no").copy(screen = "ended", title = "This page is closed")
         open()
         wait("needs more time")
         tap("Open the project")
-        assertEquals(listOf("project ${server.answer.projectId}"), went)
+        assertEquals(listOf("project ${after.answer.projectId}"), went)
         tap("Close it")
         wait("This page is closed")
-        assertEquals("close", server.last("reply").text("do"))
+        assertEquals("close", after.last("reply").text("do"))
     }
 
     @Test
     fun `a page that is taken back asks once more`() {
-        server.answer = AfterSample.answer("offered")
+        after.answer = AfterSample.answer("offered")
         open()
         tap("Take the page back")
-        assertEquals(0, server.count("reply"))
+        assertEquals(0, after.count("reply"))
         tap("Yes, take it back")
-        pumpUntil("it is taken back") { server.count("reply") == 1 }
-        assertEquals("take_back", server.last("reply").text("do"))
+        pumpUntil("it is taken back") { after.count("reply") == 1 }
+        assertEquals("take_back", after.last("reply").text("do"))
     }
 
     @Test
     fun `an agreement to sign does not open here and says so`() {
-        server.broken = ApiException(404, "Not found")
+        after.broken = ApiException(404, "Not found")
         open()
         wait("This page does not open here")
         assertTrue(sees("Those open in the browser."))
