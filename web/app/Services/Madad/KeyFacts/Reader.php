@@ -498,8 +498,7 @@ final class Reader
 
     /**
      * "2 crore. 10 lakh", "2 million. 500 thousand", "5,000. 600 riyals" and "5. thousand riyals": a full stop inside of one number, as an engine
-     * writes a short break of the voice. A word or a coin between the two makes them two, and so does what is left over: "I paid 2 crore. 10 lakh is
-     * left".
+     * writes a short break of the voice. A word or a coin between the two makes them two, and so does "I paid 2 crore. 10 lakh is left".
      */
     private function isCutByAStop(Fact $a, Fact $b): bool
     {
@@ -517,29 +516,52 @@ final class Reader
         }
         $k = $this->look($first);
         $itsWord = ($k[0] ?? '') === 'scale' && ! $k[2] && ! $and && $b->bare && $x >= 2 && $x < 1000;
-        $isCut = $itsWord || $this->isNextSmaller($last, $x, $y);
-        for ($n = $end + 1; $isCut && $n < $end + 4 && ! $this->endsPart($n); $n++) {
-            $isCut = ! $this->b->has('what_is_left', $this->word($n));
+        $isCut = $itsWord || $this->isWithItsWord($last, $first, $x, $b) || $this->isNextSmaller($last, $x, $y, in_array($gap, [',', '،'], true));
+
+        return $isCut && ! $this->isWhatIsLeft((int) $this->tokenAt($a->start), $end + 1);
+    }
+
+    /** "2 crore 10. lakh": the ten has its word behind the full stop, and the reader may have read 2 crore 10 lakh already. */
+    private function isWithItsWord(int $last, int $first, int|float $x, Fact $b): bool
+    {
+        [$k, $ones] = [$this->look($first), $this->oneNumber($last)];
+        if (($k[0] ?? '') !== 'scale' || $k[2] || ! $b->bare || $first !== $last + 1 || Text::number($b->value) != $k[1] || $ones === null || $ones < 1 || $ones >= 100 || $x < $k[1]) {
+            return false;
+        }
+        $whole = Text::mod($x, 1000) == $ones ? $x - $ones + $ones * $k[1] : $x;
+
+        return Text::mod($whole, $k[1] * 100) == $ones * $k[1];
+    }
+
+    /** "I paid" right before the number that begins with word [begin], and "is left" from word [n] on: nobody says "I paid 10 lakh is left". */
+    private function isWhatIsLeft(int $begin, int $n): bool
+    {
+        $is = fn (string $list, int $n): bool => ! $this->endsPart($n) && $this->b->has($list, $this->word($n));
+        for ($to = $n + 2; $n < $to && $is('left_between', $n); $n++);
+        if (! $is('left', $n)) {
+            return false;
+        }
+        for ($k = $begin - 1; $k >= max(0, $begin - 3) && ! $this->beginsPart($k + 1); $k--) {
+            if ($this->b->has('left_paid', $this->word($k))) {
+                return true;
+            }
         }
 
-        return $isCut;
+        return false;
     }
 
     /**
-     * Whether [y] is what people say behind [x], which ends with word [last]: a lakh or thousands behind a crore, hundreds behind a thousand, tens
-     * behind a hundred.
+     * Whether [y] fits below the last word of [x], which ends with word [last]: a lakh, thousands or five hundred behind a crore, fifty behind a
+     * thousand. Behind a comma only what is not much smaller: "not thirty thousand, thirteen".
      */
-    private function isNextSmaller(int $last, int|float $x, int|float $y): bool
+    private function isNextSmaller(int $last, int|float $x, int|float $y, bool $isComma): bool
     {
         $k = $this->look($last);
         $ofWord = in_array($k[0] ?? '', ['hundred', 'hundreds', 'scale', 'dual', 'joined'], true) ? $k[1] : null;
-        $part = Text::startsWithDigit($this->word($last)) ? ($x >= 1000 ? $x : null) : $ofWord;
-        $size = $part === null ? null : array_find([1e9, 1e7, 1e6, 1e5, 1e3, 1e2], fn (float $size): bool => $part >= $size && Text::mod($part, $size) == 0);
-        if ($size === null) {
-            return false;
-        }
+        $unit = Text::startsWithDigit($this->word($last)) ? ($x >= 1000 ? $x : null) : $ofWord;
+        $size = $unit === null ? null : array_find([1e9, 1e7, 1e6, 1e5, 1e3, 1e2], fn (float $size): bool => $unit >= $size && Text::mod($x, $size) == 0);
 
-        return Text::mod($x, $size) == 0 && $y < $size && ($size > 1e3 ? $y >= 1000 && Text::mod($y, 1000) == 0 : $y >= $size / 10);
+        return $size !== null && $y >= ($isComma ? min($size / 10, 1000) : 1) && $y < $size;
     }
 
     /**

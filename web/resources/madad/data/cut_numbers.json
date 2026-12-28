@@ -577,6 +577,81 @@
    "lang": "ar",
    "text": "سعر القطعة 35. ألف دولار.",
    "value": 35000
+  },
+  {
+   "lang": "ur",
+   "text": "اسکول میں 2 ہزار. 5 سو بچے ہیں۔",
+   "value": 2500
+  },
+  {
+   "lang": "ur",
+   "text": "ہمیں 2 ہزار. 6 سو مزید چاہئیں۔",
+   "value": 2600
+  },
+  {
+   "lang": "ur-Latn",
+   "text": "school mein do hazaar. paanch sau bache hain",
+   "value": 2500
+  },
+  {
+   "lang": "ur",
+   "text": "قیمت 1 لاکھ. 5 سو روپے ہے۔",
+   "value": 100500
+  },
+  {
+   "lang": "ur",
+   "text": "پلاٹ 1.5 کروڑ. 5 لاکھ کا ہے۔",
+   "value": 15500000
+  },
+  {
+   "lang": "en",
+   "text": "The price is 2 million. 500 thousand is still too much.",
+   "value": 2500000
+  },
+  {
+   "lang": "en",
+   "text": "That is 2 million. 500 thousand more than we have.",
+   "value": 2500000
+  },
+  {
+   "lang": "en",
+   "text": "We need 5 thousand. 600 of them.",
+   "value": 5600
+  },
+  {
+   "lang": "en",
+   "text": "The price is 2 thousand. fifty riyals.",
+   "value": 2050
+  },
+  {
+   "lang": "en",
+   "text": "The price is 200,000. 500 riyals.",
+   "value": 200500
+  },
+  {
+   "lang": "en",
+   "text": "The cost is 2 million. 500 dollars.",
+   "value": 2000500
+  },
+  {
+   "lang": "en",
+   "text": "It is two hundred. five riyals.",
+   "value": 205
+  },
+  {
+   "lang": "en",
+   "text": "The plot is 2 crore 10. lakh.",
+   "value": 21000000
+  },
+  {
+   "lang": "ar",
+   "text": "نحتاج 5 آلاف. 600 منها جاهزة.",
+   "value": 5600
+  },
+  {
+   "lang": "ar",
+   "text": "السعر 2 مليون. 500 ألف زيادة عن الميزانية.",
+   "value": 2500000
   }
  ],
  "two": [
@@ -854,14 +929,6 @@
   },
   {
    "lang": "en",
-   "text": "We paid three million. Two hundred thousand is still open.",
-   "values": [
-    3000000,
-    200000
-   ]
-  },
-  {
-   "lang": "en",
    "text": "The land is 5 million. The deposit is 400 thousand.",
    "values": [
     5000000,
@@ -933,40 +1000,8 @@
    ]
   },
   {
-   "lang": "en",
-   "text": "The budget is 4 million. 50 thousand of it is for travel.",
-   "values": [
-    4000000,
-    50000
-   ]
-  },
-  {
-   "lang": "ur",
-   "text": "میں نے 2 کروڑ۔ 10 لاکھ باقی ہیں۔",
-   "values": [
-    20000000,
-    1000000
-   ]
-  },
-  {
-   "lang": "ur",
-   "text": "دو کروڑ۔ دس لاکھ بقایا ہے۔",
-   "values": [
-    20000000,
-    1000000
-   ]
-  },
-  {
    "lang": "ur-Latn",
    "text": "maine 2 crore diye. 10 lakh baqi hain",
-   "values": [
-    20000000,
-    1000000
-   ]
-  },
-  {
-   "lang": "ur-Latn",
-   "text": "do crore. das lakh baqi hai",
    "values": [
     20000000,
     1000000
@@ -981,19 +1016,67 @@
    ]
   },
   {
-   "lang": "ar",
-   "text": "5 آلاف. 600 منها مقدم.",
+   "lang": "en",
+   "text": "We paid 2 million. 500 thousand is left.",
    "values": [
-    5000,
-    600
+    2000000,
+    500000
    ]
   },
   {
    "lang": "en",
-   "text": "Two million. Five hundred thousand of it is for travel.",
+   "text": "I sent him three thousand. Two hundred remains.",
+   "values": [
+    3000,
+    200
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "We spent 6 thousand. 5 hundred is still left.",
+   "values": [
+    6000,
+    500
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The flat is two million dirhams. Fifty thousand is the deposit.",
    "values": [
     2000000,
-    500000
+    50000
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The bill is 4 thousand dollars. 200 was the tip.",
+   "values": [
+    4000,
+    200
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The car is 9 thousand riyals. The tyres are 8 hundred.",
+   "values": [
+    9000,
+    800
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The sofa is two thousand dirhams. Fifty dirhams is for the delivery.",
+   "values": [
+    2000,
+    50
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "حولت له 3 آلاف. 200 باقية.",
+   "values": [
+    3000,
+    200
    ]
   }
  ],
@@ -1028,6 +1111,150 @@
    "values": [
     20000000,
     1000000
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "We paid three million. Two hundred thousand is still open.",
+   "values": [
+    3000000,
+    200000
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The budget is 4 million. 50 thousand of it is for travel.",
+   "values": [
+    4000000,
+    50000
+   ]
+  },
+  {
+   "lang": "ur",
+   "text": "میں نے 2 کروڑ۔ 10 لاکھ باقی ہیں۔",
+   "values": [
+    20000000,
+    1000000
+   ]
+  },
+  {
+   "lang": "ur",
+   "text": "دو کروڑ۔ دس لاکھ بقایا ہے۔",
+   "values": [
+    20000000,
+    1000000
+   ]
+  },
+  {
+   "lang": "ur-Latn",
+   "text": "do crore. das lakh baqi hai",
+   "values": [
+    20000000,
+    1000000
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "5 آلاف. 600 منها مقدم.",
+   "values": [
+    5000,
+    600
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "Two million. Five hundred thousand of it is for travel.",
+   "values": [
+    2000000,
+    500000
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The deposit is 5 thousand. 500 a month.",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "The deposit is 5 thousand. 500 only for the hosting.",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "It is 5 thousand. 500 if you pay today.",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "en",
+   "text": "In the account 2 crore. 10 lakh is left.",
+   "values": [
+    20000000,
+    1000000
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "التأمين 5 آلاف. 500 بالشهر.",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "الموقع خمسة آلاف، خمسمية للاستضافة.",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "الإيجار ثلاثة آلاف، ميتين للكهرباء.",
+   "values": [
+    3000,
+    200
+   ]
+  },
+  {
+   "lang": "ar",
+   "text": "البيت مليونين، خمسمية ألف للأثاث.",
+   "values": [
+    2000000,
+    500000
+   ]
+  },
+  {
+   "lang": "ur",
+   "text": "ایڈوانس 5 ہزار۔ 5 سو ماہانہ۔",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "ur",
+   "text": "بل 5 ہزار۔ 5 سو پر ڈسکاؤنٹ ہے۔",
+   "values": [
+    5000,
+    500
+   ]
+  },
+  {
+   "lang": "ur",
+   "text": "میز 5 ہزار۔ 5 سو کی ہے کرسی۔",
+   "values": [
+    5000,
+    500
    ]
   }
  ]

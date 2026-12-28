@@ -75,8 +75,9 @@ fn it_is_sure_when_the_other_ear_wrote_the_whole_number_in_the_same_sentence() {
         ("ar", "السعر 2 مليون. 500 ألف ريال.", "السعر مليونين وخمسمية ألف ريال", 2_500_000.0, true),
         ("ar", "التصميم بألف. خمسمية ريال.", "التصميم بألف وخمسمية ريال", 1_500.0, true),
         ("en", "The price is 2 million. 500 thousand riyals.", "The price is 2,500,000 riyals.", 2_500_000.0, true),
-        ("en", "The website is 5 thousand. 600 riyals a month.", "The website is 5,600 riyals a month.", 5_600.0, true),
-        // rent, and then the electricity: nobody can tell it from the words
+        ("en", "The website is 5. thousand riyals for this month.", "The website is 5 thousand riyals for this month.", 5_000.0, true),
+        // the same number, or a deposit and the rent: nobody can tell it from the words
+        ("en", "The website is 5 thousand. 600 riyals a month.", "The website is 5,600 riyals a month.", 5_600.0, false),
         ("ur", "کرایہ ایک لاکھ۔ دس ہزار بجلی کے ہیں۔", "کرایہ ایک لاکھ دس ہزار بجلی کے ہیں", 110_000.0, false),
         ("en", "I got three thousand. Two hundred went to the driver.", "I got three thousand two hundred went to the driver", 3_200.0, false),
     ] {
