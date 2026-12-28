@@ -35,6 +35,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\UserAddon;
 use App\Models\Workspace;
+use App\Services\Assist\AssistMonitor;
 use App\Services\Assist\AssistStats;
 use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\Madad\TryNumbers;
@@ -139,6 +140,24 @@ it('leaves its screens out of what a meeting hour takes', function () {
 
     expect(app(ScreenUsage::class)->between(...$this->range)['screens'])->toBe(1)
         ->and(app(ScreenUsage::class)->between(...[...$this->range, $this->tester->workspace_id])['screens'])->toBe(1);
+});
+
+it('leaves it out of what the Call Assistant does now', function () {
+    ($this->both)(function (Device $d): void {
+        $ids = ['workspace_id' => $d->workspace_id, 'user_id' => $d->user_id];
+        $session = AssistSession::query()->withoutGlobalScopes()->create([...$ids, 'mode' => 'fast', 'plan' => 'pro', 'practice' => true, 'platform' => 'desktop', 'status' => 'active',
+            'started_at' => now()->subMinutes(2), 'seconds_used' => 120]);
+        AssistUsage::query()->create([...$ids, 'assist_session_id' => $session->id, 'plan' => 'pro', 'suggestion_id' => $session->id.'-1', 'provider' => 'anthropic', 'mode' => 'fast',
+            'occurred_at' => now()->subMinute(), 'model' => 'claude-haiku-5-5', 'kind' => 'answer', 'outcome' => 'done', 'input_tokens' => 10, 'cached_tokens' => 0, 'written_tokens' => 0,
+            'output_tokens' => 0, 'cost_usd' => 0.25]);
+    });
+
+    $now = app(AssistMonitor::class)->now();
+    expect($now['sessions'])->toMatchArray(['active' => 1, 'active_practice' => 1, 'started_hour' => 1, 'started_today' => 1])
+        ->and($now['hour'])->toMatchArray(['suggestions' => 1, 'cost_usd' => 0.25]);
+    ($this->flag)(false);
+    $now = app(AssistMonitor::class)->now();
+    expect($now['sessions'])->toMatchArray(['active' => 2, 'started_hour' => 2])->and($now['hour'])->toMatchArray(['suggestions' => 2, 'cost_usd' => 0.5]);
 });
 
 it('leaves it out of the Call Assistant\'s numbers', function () {

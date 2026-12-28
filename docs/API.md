@@ -567,6 +567,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
   `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`; since 2.0.0-cy
   `call_translate` (Translated captions: Pro, Business and the trial), listed only while the interface flag `gt_captions` is on.
+  `premium_engines` is listed only while at least one premium engine works on this server: apps read a paid key that is
+  missing as nothing to offer, never as locked.
 - Errors: `403 feature_not_in_plan` with `"feature"` and `"lowest_plan"` (the badge the app shows); `403
   limit_reached` with `"limit"` (a key above), replacing `budget_exceeded`, `storage_limit_reached` and
   `device_limit_reached` (still sent to apps older than v1.6 by their old codes).
@@ -4642,8 +4644,8 @@ the usage ledger:
   that word as `[?word]` (a translation gives the likelier reading in the brackets: "I [?understand] English"), never a
   smooth sentence over it, and the two words become a suggested fix (`reason: "view_check"`). Settings →
   `views.short_model` may give notes of up to 3 minutes a cheaper model (off until measured).
-- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq) except Arabic, which starts on
-  ElevenLabs Scribe v2; a recording on Auto that turns out to be a language with another first engine is transcribed
+- **Engines, cheapest first.** Every language starts on Whisper large-v3 (Groq), unless staff put another engine first
+  for it (Settings); a recording on Auto that turns out to be a language with another first engine is transcribed
   again there (`meta.rerouted_from`), and the first run becomes the second opinion of the check.
 - **Fast path.** A recording of a minute or less is transcribed, checked and given its views right after `complete`
   answers, not on the next queue run.

@@ -8,6 +8,7 @@ use App\Models\AssistRelayCheck;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\TestWorkspaces;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
@@ -149,7 +150,9 @@ class AssistMonitor
     /** @return array<string, int> */
     private function sessions(): array
     {
-        $active = AssistSession::query()->withoutGlobalScopes()->where('status', 'active')->whereNull('ended_at')
+        // Our own test accounts are in none of these numbers, nor in the last hour's (TestWorkspaces).
+        $sessions = fn () => TestWorkspaces::leaveOut(AssistSession::query()->withoutGlobalScopes(), 'workspace_id');
+        $active = $sessions()->where('status', 'active')->whereNull('ended_at')
             ->selectRaw('transport, practice, COUNT(*) AS n')->groupBy('transport', 'practice')->toBase()->get();
         $count = fn (callable $where): int => (int) $active->filter($where)->sum('n');
         $today = Carbon::now($this->settings->displayTimezone())->startOfDay()->utc();
@@ -159,15 +162,15 @@ class AssistMonitor
             'active_relay' => $count(fn (object $r): bool => $r->transport === AssistTransport::TRANSPORT_RELAY),
             'active_http' => $count(fn (object $r): bool => $r->transport === AssistTransport::TRANSPORT_HTTP),
             'active_practice' => $count(fn (object $r): bool => (bool) $r->practice),
-            'started_hour' => AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('started_at', '>=', now()->subHour())->count(),
-            'started_today' => AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('started_at', '>=', $today)->count(),
+            'started_hour' => $sessions()->withTrashed()->where('started_at', '>=', now()->subHour())->count(),
+            'started_today' => $sessions()->withTrashed()->where('started_at', '>=', $today)->count(),
         ];
     }
 
     /** @return array<string, mixed> */
     private function lastHour(): array
     {
-        $usage = AssistUsage::query()->where('occurred_at', '>=', now()->subHour());
+        $usage = TestWorkspaces::leaveOut(AssistUsage::query(), 'workspace_id')->where('occurred_at', '>=', now()->subHour());
         $firstWord = [];
         $overhead = [];
         $errors = 0;
