@@ -9,7 +9,8 @@ use madad_core::names::NameList;
 use madad_record::facts::{Ear2Words, answers, question, with_ear2, with_late_ear2};
 use madad_record::input::Settled;
 use madad_record::output::SecondEar;
-use madad_record::record::{Fact, State};
+use madad_record::record::{Fact, Reading, State};
+use serde_json::json;
 
 type Hears = fn(&SecondEar, &Ear2Words, &NameList) -> Settled;
 const WHEN: [(&str, Hears); 2] = [("in time", with_ear2 as Hears), ("late", with_late_ear2 as Hears)];
@@ -261,4 +262,26 @@ fn the_question_says_the_month_of_each_day() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Three readings, and two of them are whole dates: the question names these two, also when more ears have the day alone.
+#[test]
+fn the_question_names_the_whole_dates_that_somebody_wrote() {
+    let reading = |(text, day, month, ears): (&str, u32, Option<u32>, u32)| Reading {
+        kind: None,
+        value: Some(month.map_or_else(|| json!({ "day": day }), |month| json!({ "day": day, "month": month }))),
+        unit: None,
+        text: text.to_owned(),
+        ears,
+    };
+    for (lang, readings, wanted) in [
+        ("en", [("15 January", 15, Some(1), 1), ("the 15th", 15, None, 2), ("16 January", 16, Some(1), 1)], ["15", "16"]),
+        ("en", [("the 22nd", 22, None, 2), ("21 August", 21, Some(8), 1), ("22 August", 22, Some(8), 1)], ["21", "22"]),
+        ("ar", [("21 أغسطس", 21, Some(8), 1), ("يوم 21", 21, None, 2), ("22 أغسطس", 22, Some(8), 1)], ["21", "22"]),
+        ("ur", [("21 اگست", 21, Some(8), 1), ("21 تاریخ", 21, None, 2), ("22 اگست", 22, Some(8), 1)], ["21", "22"]),
+    ] {
+        let readings = readings.map(reading);
+        let asked = question("date", &readings, lang, "en").unwrap().text;
+        assert!(wanted.iter().all(|day| asked.contains(day)), "{lang}: {asked}");
+    }
 }

@@ -14,6 +14,7 @@ use stage::{AGAIN, App, Does, Says, fails, relay, says};
 struct End {
     text: String,
     facts: Vec<(String, String, Value, Vec<Value>)>,
+    questions: Vec<String>,
 }
 
 impl End {
@@ -77,7 +78,9 @@ async fn play_all(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<
         let heard = fact["readings"].as_array().unwrap().iter().map(|reading| reading["value"].clone()).collect();
         (word("kind"), word("state"), fact["value"].clone(), heard)
     };
-    End { text: line["shown"]["text"].as_str().unwrap().to_owned(), facts: line["facts"].as_array().unwrap().iter().map(fact).collect() }
+    let facts = line["facts"].as_array().unwrap();
+    let questions = facts.iter().filter_map(|fact| Some(fact["question"]["text"].as_str()?.to_owned())).collect();
+    End { text: line["shown"]["text"].as_str().unwrap().to_owned(), facts: facts.iter().map(fact).collect(), questions }
 }
 
 /// In time, and after the line has settled without it.
@@ -254,6 +257,39 @@ async fn a_judge_does_not_choose_between_the_month_of_one_ear_and_that_of_a_stan
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same with another day: one ear has a whole date, the other one a day without a month, and one single engine writes that day with the month.
+/// Each whole date has one engine, and the judge is none. Once somebody has written both of them, the question names both.
+#[tokio::test(start_paused = true)]
+async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
+    let (mut wrong, mut with_both) = (Vec::new(), 0);
+    for (lang, judge, [own, bare, other], days) in [
+        ("en", "21", ["The offer stands until 21 August.", "The offer stands until 22.", "The offer stands until 22 August."], ["21", "22"]),
+        ("en", "14th", ["We leave on the 14th of August.", "We leave on the 15th.", "We leave on the 15th of August."], ["14", "15"]),
+        ("ar", "21", ["العرض لين 21 أغسطس ثابت.", "العرض لين 22 ثابت.", "العرض لين 22 أغسطس ثابت."], ["21", "22"]),
+        ("ur", "21", ["21 اگست تک دے دیں۔", "22 تک دے دیں۔", "22 اگست تک دے دیں۔"], ["21", "22"]),
+    ] {
+        for (one, two) in [(own, bare), (bare, own)] {
+            for ear2_ms in EAR2_MS {
+                for (once_more, who) in [two, FAILS].into_iter().flat_map(|once_more| OTHERS.map(|who| (once_more, who))) {
+                    let end = play_all(lang, one, [two, once_more], Some(other), &[who], ear2_ms, Some(judge)).await;
+                    let is_asked = |day: &str| {
+                        let is_it = |value: &Value| value["month"] == 8 && value["day"].to_string() == day;
+                        end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(is_it))
+                    };
+                    let [first, second] = days;
+                    let names_both = end.questions.iter().any(|text| text.contains(first) && text.contains(second));
+                    with_both += usize::from(is_asked(second));
+                    if !end.clear_months().is_empty() || !is_asked(first) || (is_asked(second) && !names_both) {
+                        wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {who} {other}: {} {:?}", end.told(), end.questions));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(with_both > 0, "nobody was asked for the second date");
 }
 
 /// Two days in one line, and the month stands beside another one of them in each text.

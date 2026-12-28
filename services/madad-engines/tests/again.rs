@@ -1106,6 +1106,38 @@ fn a_judge_alone_does_not_make_a_date_clear_that_one_ear_wrote() {
     }
 }
 
+/// Ear 2 was late, and another engine stands in for it with another day of the same month. The judge takes the day of ear 1. That whole date has
+/// been written by one engine, whatever ear 2 writes then: only when it is the same date, two have written it.
+#[test]
+fn a_date_is_clear_only_when_two_engines_wrote_all_of_it() {
+    let mut wrong = Vec::new();
+    for (lang, before, name, after) in [
+        ("en", "The offer stands until", "August", "for you."),
+        ("ar", "العرض ثابت لين", "أغسطس", "لكم."),
+        ("ur", "یہ آفر", "اگست", "تک آپ کے لیے ہے۔"),
+    ] {
+        for (day, other) in [(21, 22), (22, 21), (1, 2), (14, 15), (13, 30)] {
+            let line = |date: String| format!("{before} {date} {after}");
+            let (own, stand_in) = (line(format!("{day} {name}")), line(format!("{other} {name}")));
+            let run = |late: Says| {
+                let place = place(lang, &own, &stand_in);
+                let ear2 = place.ear2.clone().map(|ear| Ear { family: info("gpt-transcribe").family.to_owned(), ..ear });
+                let bench = Bench::new().engine("mai-2.5", [(400, late)]).judge("gemini-3.8-flash", [(600, words(&day.to_string()))]);
+                date_of(&bench.listen(&Place { ear2, ..place }).0)
+            };
+            for late in [Says::Fails(EngineError::Network), words(&line(other.to_string())), words(&line(day.to_string()))] {
+                let (state, date, heard) = run(late.clone());
+                if state == State::Clear {
+                    let late = if let Says::Words(text) = &late { text.as_str() } else { "-" };
+                    wrong.push(format!("{own} / {stand_in} / {late}: {date:?} {heard:?}"));
+                }
+            }
+            assert_eq!(run(words(&own)).1, Some(format!("{day}-8")), "{own} / {stand_in}: two engines wrote it");
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Two months at one place: the second ear, or who stands in for it, wrote another one. The judge's choice makes no second engine out of one. With
 /// a second engine it is clear as before.
 #[test]
@@ -1236,10 +1268,10 @@ fn a_word_that_only_may_be_a_rate_is_no_vote_for_one_that_is() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The doubt is about the day, and the month is heard by two: "the 15th" is a vote for "15 January". When only one of them has the month, nobody
-/// has confirmed it, and it must not get lost either.
+/// "The 15th" is no vote for the whole of "15 January", also when both ears have heard January: two engines have to write the same whole date. And
+/// a month that only one of them has must not get lost.
 #[test]
-fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
+fn a_day_without_its_month_makes_no_date_clear() {
     let run = |one: &str, two: &str, third: &str| {
         let line = |day: &str| format!("The tenant leaves on {day} for good.");
         let [first, second, last] = [one, two, third].map(line);
@@ -1247,8 +1279,8 @@ fn a_day_without_its_month_is_a_vote_only_when_two_have_the_month() {
         date_of(&Bench::new().engine("mai-2.5", [(400, failed)]).engine("gpt-transcribe", [(500, words(&last))]).listen(&place("en", &first, &second)).0)
     };
     for (one, two, third, clear) in [
-        ("15 January", "16 January", "the 15th", Some("15-1")),
-        ("15 January", "16 January", "the 16th", Some("16-1")),
+        ("15 January", "16 January", "the 15th", None),
+        ("15 January", "16 January", "the 16th", None),
         ("15 January", "16 January", "16 January", Some("16-1")),
         ("15 January", "the 16th", "the 15th", None),
         ("15 January", "the 16th", "the 16th", None),
