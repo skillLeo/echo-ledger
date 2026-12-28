@@ -9,22 +9,23 @@ import { ALL_FAULTS, FAULTS } from './faults.mjs';
 const LATE = 'every-line-two-late';
 const WRONG = 'every-line-two-late-wrong';
 const TOO_LATE = 'every-line-two-too-late';
+const CORRECTS = 'every-line-two-corrects';
 const SECOND = 'claude-sonnet-5-6';
 /** From the last word of a line: its end, the text of the second model at the end of the time, and that of the first one. */
 const [FINAL_MS, IN_TIME_MS, BACK_MS] = [900, 1_960, 4_950];
 const HAS_NUMBER = /\d/;
 
 const theirsOf = (name) => readCall(FAULTS[name].of, FAULTS[name]).lines.filter(({ side }) => side === 'them');
-const shows = (line, at_ms, text, { doubt = [], state = 'settled' } = {}) => ({ type: 'line.translation', at_ms: line.end_ms + at_ms, data: { line: { id: `them-${line.n}`, end_ms: line.end_ms, translation: { text, state, doubt } } } });
+const shows = (line, at_ms, text, { doubt = [], state = 'settled', was } = {}) => ({ type: 'line.translation', at_ms: line.end_ms + at_ms, data: { line: { id: `them-${line.n}`, end_ms: line.end_ms, translation: { text, state, doubt, was } } } });
 /** What a right app says: what ear 1 wrote while the line is open, and then each text that is to be read, once. */
 const right = (name) => (line) => [
   shows(line, FINAL_MS, line.translated, { state: 'moving' }),
-  ...FAULTS[name].reads(line).map((text, i) => shows(line, [IN_TIME_MS, BACK_MS][i], text)),
+  ...FAULTS[name].reads(line).map((text, i) => shows(line, [IN_TIME_MS, BACK_MS][i], text, { was: i === 1 ? FAULTS[name].tells?.(line) : undefined })),
 ];
 const faultsOf = (name, says = right(name)) => {
   const lines = theirsOf(name).map((line) => ({ line, row: { id: `them-${line.n}`, line: { end_ms: line.end_ms } } }));
   const messages = lines.flatMap(({ line }) => says(line)).sort((a, b) => a.at_ms - b.at_ms);
-  return readsOf({ lines: lines.map(({ line, row }) => ({ line, row, reads: FAULTS[name].reads(line) })), messages, within_ms: 2_000 });
+  return readsOf({ lines: lines.map(({ line, row }) => ({ line, row, reads: FAULTS[name].reads(line), tells: FAULTS[name].tells?.(line) })), messages, within_ms: 2_000 });
 };
 /** The same call, and in the first line that `picks` something is different. */
 const but = (name, picks, changes) => {
@@ -35,8 +36,8 @@ const any = () => true;
 const withNumber = ({ by_openai }) => HAS_NUMBER.test(by_openai);
 const another = (text) => text.replace(/\d+/, '9000');
 
-test('a right app is right in each of the three', () => {
-  for (const name of [LATE, WRONG, TOO_LATE]) assert.deepEqual(faultsOf(name), [], name);
+test('a right app is right in each of them', () => {
+  for (const name of [LATE, WRONG, TOO_LATE, CORRECTS]) assert.deepEqual(faultsOf(name), [], name);
 });
 
 test('the three are played with all others, and ask of each line what the rule says', () => {
@@ -66,7 +67,19 @@ test('the two models and the live engine write three different texts, so nobody 
   assert.match(price, /9000/);
 });
 
+test('one line of a call is corrected, and tells what stood there', () => {
+  assert.ok(ALL_FAULTS.includes(CORRECTS));
+  const lines = theirsOf(CORRECTS);
+  assert.deepEqual(lines.map((line) => FAULTS[CORRECTS].tells(line)).filter(Boolean), ['هذا مناسب لخالد.']);
+  const call = readCall(FAULTS[CORRECTS].of, FAULTS[CORRECTS]);
+  for (const line of lines) assert.deepEqual([SECOND, EVERY_LINE].map((model) => call.every_line(line, model)), FAULTS[CORRECTS].reads(line));
+});
+
+const corrected = (line) => Boolean(FAULTS[CORRECTS].tells(line));
 for (const [name, says_it, find] of [
+  ['a corrected name comes without a word', /line 7 tells on number 2 that undefined stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first)])],
+  ['the line tells another text than the one that was read', /line 7 tells on number 2 that .* stood there before/, () => but(CORRECTS, corrected, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { was: line.by_openai })])],
+  ['other words for the same are told as a change', /line 1 tells on number 2 that .* stood there before/, () => but(LATE, any, (line, [live, second]) => [live, second, shows(line, BACK_MS, line.by_first, { was: line.by_openai })])],
   ['the text of the second model stays', /line 1 had 1 finished translations, and not 2/, () => but(LATE, any, (_, [live, second]) => [live, second])],
   ['a third text comes', /line 1 had 3 finished translations, and not 2/, (line = theirsOf(LATE)[0]) => but(LATE, any, (_, all) => [...all, shows(line, 5_500, line.translated)])],
   ['the second one takes it back again', /line 1 had 3 finished translations/, () => but(LATE, any, (line, all) => [...all, shows(line, 5_500, line.by_openai)])],
