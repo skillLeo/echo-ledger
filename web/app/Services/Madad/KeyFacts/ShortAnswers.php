@@ -206,8 +206,8 @@ final class ShortAnswers
             return null;
         }
         $value = match (true) {
-            // "Okay, thank you. No, that is all": two answers to two things, and the no counts.
-            $one[0] === self::NO && $one[1] => self::NO,
+            // "Okay, thank you. No, that is all": two answers to two things, and the no counts. A yes behind it may take it back.
+            $one[0] === self::NO && $one[1] && ! array_any($found, static fn (array $said): bool => in_array($said[0], [self::YES, self::WHY_NOT], true) && $said[2] >= $one[3]) => self::NO,
             $isBoth => self::ASK,
             // "Sure. I mean, why not."
             $one[0] === self::WHY_NOT && in_array(self::YES, $values, true) => self::YES,

@@ -184,6 +184,24 @@ fn a_plain_no_in_another_part_of_the_line_stays_a_no() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// "No no. It is fine, send it": the yes behind the no may take it back, so neither of the two is sure.
+#[test]
+fn a_yes_behind_a_plain_no_is_asked() {
+    let mut wrong = Vec::new();
+    for (lang, text) in [
+        ("en", "No way! Yes, let us do it."),
+        ("en", "Not really. Okay, send it today."),
+        ("ar", "لا لا. تمام، أرسل العقد."),
+        ("ur", "نہیں نہیں۔ ٹھیک ہے، بھیج دیں۔"),
+    ] {
+        let facts = both(text, text, lang);
+        if !answer(&facts).is_some_and(|one| one.state == State::Checking && question("yesno", &one.readings, lang, "en").is_some()) {
+            wrong.push(format!("{lang}: {text}: {:?}", facts.iter().map(|fact| format!("{} {} {:?}", state(fact), fact.kind, fact.value)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// "Okay, no, but thank you": what nobody can know stays a question, also with a "but" behind it.
 #[test]
 fn a_but_behind_an_unclear_answer_is_no_not_yet() {

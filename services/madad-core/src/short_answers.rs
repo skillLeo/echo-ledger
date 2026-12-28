@@ -310,8 +310,8 @@ pub fn read(toks: &[Token], tail: &str, lang: &str) -> Option<Said> {
     let any_no = || any(Short::No).or_else(|| any(Short::GoesOn));
     let (value, is_plain, at) = first(&|value| value == Short::Ask).or_else(|| first(&|value| value != Short::GoesOn)).or_else(|| first(&|_| true)).or_else(any_no)?;
     let value = match value {
-        // "Okay, thank you. No, that is all": two answers to two things, and the no counts.
-        Short::No if *is_plain => Short::No,
+        // "Okay, thank you. No, that is all": two answers to two things, and the no counts. A yes behind it may take it back.
+        Short::No if *is_plain && !found.iter().any(|(value, _, yes)| matches!(value, Short::Yes | Short::WhyNot) && yes.start >= at.end) => Short::No,
         _ if is_both => Short::Ask,
         // "Sure. I mean, why not."
         Short::WhyNot if says(&[Short::Yes]) => Short::Yes,
