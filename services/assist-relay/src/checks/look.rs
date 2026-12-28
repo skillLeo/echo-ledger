@@ -13,9 +13,9 @@
 //! of it is no news any more. Then the request is dropped. There is no second try.
 //!
 //! **The money.** Before a question leaves, [`super::used`] says whether it may: the switch of the server, the room at the
-//! company, and the money of the call. It also writes the line about what the question cost. The answer comes in pieces, and the first one
-//! says what the company has read. So a question that nobody needs any more stays open until then, for no line and in no line's place, and is
-//! paid with these counts. Closed before that, it would be paid with the most that it can cost.
+//! company, and the money of the call. It also writes the line about what the question cost. The answer comes in pieces: the first one
+//! says what the company has read, and a later one how much it has thought. So a question that nobody needs any more stays open until its price is
+//! known, for no line and in no line's place, and is paid with these counts. Closed before that, it would be paid with the most that it can cost.
 //!
 //! **What is no answer, and what is a wrong one.** Late, busy, down, refused, unreadable, no key or no money: `no_look`, and the checks
 //! decide from the line and the file alone. An answer that can be read but has another shape than [`form`] goes to the checks
@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, Sleep, sleep_until, timeout};
 
-use super::stream::{self, Begun, Came as Ended};
+use super::stream::{self, Came as Ended, Priced};
 pub use super::used::{CostLine, Costs, LogCosts, WhyNot};
 use super::used::{Asker, Books, Door, Kind, Leave, Question, Sent};
 use crate::config::{RelayConfig, Secret, Shared};
@@ -437,10 +437,10 @@ impl FirstLook {
         Some(value)
     }
 
-    async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, most_tokens: u32, leave: Leave, begun: Begun) -> Reply {
+    async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, most_tokens: u32, leave: Leave, priced: Priced) -> Reply {
         let is_read = leave.kind() == Kind::FirstLook;
         let mut sent = leave.sent();
-        let Ended { text, used } = stream::ask(&self.http, &self.url, key, body, most_tokens, &mut sent, &begun).await;
+        let Ended { text, used } = stream::ask(&self.http, &self.url, key, body, most_tokens, &mut sent, &priced).await;
         let is_in_cache = used.is_some_and(|used| used.cached_input_tokens + used.cache_write_tokens > 0);
         let answer = text.and_then(|text| look_of(&text));
         match answer {
@@ -540,7 +540,7 @@ struct Waiting {
 /// A question on its way.
 struct Asking {
     reply: BoxFuture<'static, Reply>,
-    begun: Begun,
+    priced: Priced,
 }
 
 struct Reply {
@@ -709,12 +709,12 @@ impl Looks {
         out
     }
 
-    /// Nobody needs these any more. A connection that closes before the company has said what it read would be paid with the most that the question
-    /// can cost, ten times as much as it does. So it stays open until then, for no line and in no line's place.
+    /// Nobody needs these any more. A connection that closes before anybody knows what the question has cost would be paid with the most that it can
+    /// cost, ten times as much as it does. So it stays open until then, for no line and in no line's place.
     fn leave(&mut self, stopped: Vec<Waiting>) {
         self.counts.stopped += u32::try_from(stopped.len()).unwrap_or(u32::MAX);
         self.leaving.extend(stopped.into_iter().filter_map(|Waiting { over, state, .. }| match state {
-            State::Sent { asking, .. } if !asking.begun.is_true() => Some(Leaving { asking, over }),
+            State::Sent { asking, .. } if !asking.priced.is_true() => Some(Leaving { asking, over }),
             _ => None,
         }));
     }
@@ -725,7 +725,7 @@ impl Looks {
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Answered> {
-        self.leaving.retain_mut(|Leaving { asking, over }| over.as_mut().poll(cx).is_pending() && asking.reply.as_mut().poll(cx).is_pending() && !asking.begun.is_true());
+        self.leaving.retain_mut(|Leaving { asking, over }| over.as_mut().poll(cx).is_pending() && asking.reply.as_mut().poll(cx).is_pending() && !asking.priced.is_true());
         loop {
             for at in 0..self.questions.len() {
                 let Waiting { id, waits, over, state } = &mut self.questions[at];
@@ -776,8 +776,8 @@ impl Looks {
         let body = body(file, call, most_tokens);
         let most = most_of(&body, most_tokens);
         let leave = self.asker.open(Question { kind, model: MODEL, language, most, until })?;
-        let begun = Begun::default();
-        Ok(Asking { reply: Box::pin(self.look.clone().send(key, body, most_tokens, leave, begun.clone())), begun })
+        let priced = Priced::default();
+        Ok(Asking { reply: Box::pin(self.look.clone().send(key, body, most_tokens, leave, priced.clone())), priced })
     }
 
     fn end(&mut self, at: usize, Reply { answer, is_in_cache }: Reply) -> Answered {

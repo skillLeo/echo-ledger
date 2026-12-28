@@ -23,11 +23,12 @@ const ON_ITS_WAY: u32 = 100;
 const MOST_TEXT: usize = 4_000;
 const MOST_BYTES: usize = 512 * 1024;
 
-/// Whether the company has said what it read. From then on [`Sent`] knows what the question costs, also when nobody sees its end.
+/// Whether [`Sent`] knows what the question has cost until now, also when nobody sees its end: the company has said what it read, and when it
+/// thinks, about how much. Closed at another moment, a question is paid with the most that it can cost.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Begun(Arc<AtomicBool>);
+pub(super) struct Priced(Arc<AtomicBool>);
 
-impl Begun {
+impl Priced {
     pub fn is_true(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -42,10 +43,10 @@ pub(super) struct Came {
 }
 
 /// Sends a question that asks for a stream, and reads its answer to the end. `sent` learns on the way what it has cost so far.
-pub(super) async fn ask(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, most_tokens: u32, sent: &mut Sent, begun: &Begun) -> Came {
+pub(super) async fn ask(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, most_tokens: u32, sent: &mut Sent, priced: &Priced) -> Came {
     let mut stream = Stream { most_tokens, ..Stream::default() };
-    let read = read(http, url, key, body, &mut stream, sent, begun).await;
-    let used = stream.is_counted.then_some(stream.usage);
+    let read = read(http, url, key, body, &mut stream, sent, priced).await;
+    let used = stream.used();
     match read {
         Ok(()) => Came { text: stream.end(), used },
         Err((why, true)) => Came { text: Err(why), used: Some(Usage::default()) },
@@ -54,7 +55,7 @@ pub(super) async fn ask(http: &reqwest::Client, url: &str, key: HeaderValue, bod
 }
 
 /// An error says whether the company has done nothing at all.
-async fn read(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, stream: &mut Stream, sent: &mut Sent, begun: &Begun) -> Result<(), (WhyNot, bool)> {
+async fn read(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, stream: &mut Stream, sent: &mut Sent, priced: &Priced) -> Result<(), (WhyNot, bool)> {
     let post = http.post(url).header("x-api-key", key).header("anthropic-version", API_VERSION);
     let post = post.header("anthropic-beta", TELLS_THOUGHTS).header(CONTENT_TYPE, "application/json");
     let mut response = post.body(body).send().await.map_err(|error| {
@@ -77,7 +78,8 @@ async fn read(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, 
             let read = stream.event(&event.data);
             if let Some(used) = stream.so_far() {
                 sent.so_far(used);
-                if !begun.0.swap(true, Ordering::Relaxed) {
+                let is_priced = stream.is_priced();
+                if !priced.0.swap(is_priced, Ordering::Relaxed) && is_priced {
                     // Whoever waited only for this lets it go here, before the next event of the same piece says that it thinks and not yet how much.
                     tokio::task::yield_now().await;
                 }
@@ -157,6 +159,15 @@ impl Stream {
         };
     }
 
+    /// The company's own bill. `None`: the answer is not counted yet.
+    fn used(&self) -> Option<Usage> {
+        self.is_counted.then_some(self.usage)
+    }
+
+    fn is_priced(&self) -> bool {
+        self.is_begun && (!self.thinks || self.thought > 0)
+    }
+
     /// What is known when nobody sees its end: what the company said that it read, what came of the answer, one token for every two
     /// letters, and a little that was on its way. `None`: it has not begun.
     fn so_far(&self) -> Option<Usage> {
@@ -176,5 +187,49 @@ impl Stream {
             // Cut off, or a reason that we do not know.
             _ => Err(WhyNot::Unreadable),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const MOST_TOKENS: u32 = 1_000;
+
+    /// The company counts the answer at its end only, and every count is the sum so far.
+    #[test]
+    fn what_it_used_is_known_when_the_answer_is_counted() {
+        let mut stream = Stream { most_tokens: MOST_TOKENS, ..Stream::default() };
+        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1, "speed": "fast"});
+        stream.event(&json!({"type": "message_start", "message": {"usage": usage}}).to_string()).expect("it goes on");
+        assert_eq!(stream.used(), None, "the answer is not there yet");
+        stream.event(&json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 50}}).to_string()).expect("it goes on");
+        assert!(!stream.is_over);
+        assert_eq!(stream.used(), Some(Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 0, cache_write_hour_tokens: 0, output_tokens: 50 }));
+    }
+
+    /// Nobody sees the end of a question that is stopped. What the company said until then is known, and the rest is never counted too low.
+    #[test]
+    fn what_is_known_of_a_stopped_question() {
+        let tells = |stream: &mut Stream, event: Value| {
+            stream.event(&event.to_string()).expect("it goes on");
+            stream.so_far().map(|used| used.output_tokens)
+        };
+        let thinks = |tokens: Value| json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": tokens}});
+        let mut stream = Stream { most_tokens: MOST_TOKENS, ..Stream::default() };
+        assert_eq!(tells(&mut stream, json!({"type": "ping"})), None, "it has not begun");
+        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1});
+        assert_eq!(tells(&mut stream, json!({"type": "message_start", "message": {"usage": usage}})), Some(ON_ITS_WAY));
+        assert_eq!(tells(&mut stream, json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}})), Some(MOST_TOKENS));
+        assert_eq!(tells(&mut stream, thinks(Value::Null)), Some(MOST_TOKENS), "nobody knows how much it has thought");
+        assert_eq!(tells(&mut stream, thinks(json!(150))), Some(150 + ON_ITS_WAY));
+        assert_eq!(tells(&mut stream, thinks(json!(60))), Some(210 + ON_ITS_WAY), "each one comes on top");
+        assert_eq!(tells(&mut stream, json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})), Some(210 + ON_ITS_WAY));
+        assert_eq!(tells(&mut stream, json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Fünf."}})), Some(213 + ON_ITS_WAY));
+        assert_eq!(tells(&mut stream, thinks(json!(5_000))), Some(MOST_TOKENS), "it may not write more");
+        assert_eq!(stream.so_far().map(|used| (used.input_tokens, used.cached_input_tokens, used.cache_write_tokens)), Some((100, 1_000, 0)), "what it read is no guess");
+        assert_eq!(stream.used(), None, "and all of it is no bill");
     }
 }

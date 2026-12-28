@@ -45,7 +45,7 @@ use tokio::time::{Instant, Sleep, sleep_until};
 
 use super::look::{FAULTS_IN_A_ROW, PAUSE};
 use super::missed::MOST_BYTES as LONGEST_LINE;
-use super::stream::{self, Begun, Came};
+use super::stream::{self, Priced, Came};
 use super::used::{self, Asker, Books, Costs, Door, Kind, Leave, WhyNot as NoAnswer};
 use crate::config::{Price, RelayConfig, Secret, Shared};
 use crate::hearing::numbers::row_of;
@@ -1227,7 +1227,7 @@ impl SayModel {
 
     async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, leave: Leave) -> Result<String, NoAnswer> {
         let mut sent = leave.sent();
-        let Came { text, used } = stream::ask(&self.http, &self.url, key, body, MOST_TOKENS, &mut sent, &Begun::default()).await;
+        let Came { text, used } = stream::ask(&self.http, &self.url, key, body, MOST_TOKENS, &mut sent, &Priced::default()).await;
         match text {
             Ok(text) => {
                 sent.answered(used);
@@ -1955,41 +1955,6 @@ mod tests {
         assert_eq!(of("app").as_deref(), Some("all app site"));
         assert_eq!(of("host").as_deref(), Some("host"));
         assert_eq!(of("other"), None);
-    }
-
-    /// The company counts the answer at its end only, and every count is the sum so far.
-    #[test]
-    fn what_it_used_is_known_when_the_answer_is_counted() {
-        let mut stream = Stream::default();
-        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1, "speed": "fast"});
-        stream.event(&json!({"type": "message_start", "message": {"usage": usage}}).to_string()).expect("it goes on");
-        assert_eq!(stream.used(), None, "the answer is not there yet");
-        stream.event(&json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 50}}).to_string()).expect("it goes on");
-        assert!(!stream.is_over);
-        assert_eq!(stream.used(), Some(Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 0, cache_write_hour_tokens: 0, output_tokens: 50 }));
-    }
-
-    /// Nobody sees the end of a question that is stopped. What the company said until then is known, and the rest is never counted too low.
-    #[test]
-    fn what_is_known_of_a_stopped_question() {
-        let tells = |stream: &mut Stream, event: Value| {
-            stream.event(&event.to_string()).expect("it goes on");
-            stream.so_far().map(|used| used.output_tokens)
-        };
-        let thinks = |tokens: Value| json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": tokens}});
-        let mut stream = Stream::default();
-        assert_eq!(tells(&mut stream, json!({"type": "ping"})), None, "it has not begun");
-        let usage = json!({"input_tokens": 100, "cache_read_input_tokens": 1_000, "output_tokens": 1});
-        assert_eq!(tells(&mut stream, json!({"type": "message_start", "message": {"usage": usage}})), Some(ON_ITS_WAY));
-        assert_eq!(tells(&mut stream, json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}})), Some(MOST_TOKENS));
-        assert_eq!(tells(&mut stream, thinks(Value::Null)), Some(MOST_TOKENS), "nobody knows how much it has thought");
-        assert_eq!(tells(&mut stream, thinks(json!(150))), Some(150 + ON_ITS_WAY));
-        assert_eq!(tells(&mut stream, thinks(json!(60))), Some(210 + ON_ITS_WAY), "each one comes on top");
-        assert_eq!(tells(&mut stream, json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})), Some(210 + ON_ITS_WAY));
-        assert_eq!(tells(&mut stream, json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Fünf."}})), Some(213 + ON_ITS_WAY));
-        assert_eq!(tells(&mut stream, thinks(json!(5_000))), Some(MOST_TOKENS), "it may not write more");
-        assert_eq!(stream.so_far().map(|used| (used.input_tokens, used.cached_input_tokens, used.cache_write_tokens)), Some((100, 1_000, 0)), "what it read is no guess");
-        assert_eq!(stream.used(), None, "and all of it is no bill");
     }
 
     /// What the checks forgot is gone here too, with its values, and the room it took is free again.

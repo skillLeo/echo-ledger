@@ -3,6 +3,7 @@
 //! the server only pretend. The rules of a yes, and apps that lie, have their own tests beside the code. All words are invented.
 
 mod common;
+mod pieces;
 mod stage;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -84,7 +85,7 @@ async fn pack() -> String {
 }
 
 /// It says of every number that it is a whole price: the 300 that of the hosting, and all others that of the website.
-async fn model(body: String) -> String {
+async fn model(body: String) -> Response {
     // What was said before stands in the question too, and the newest line last.
     let topic = if body.rfind(HOSTING) > body.rfind("The website is") {
         "t-hosting"
@@ -94,9 +95,8 @@ async fn model(body: String) -> String {
     let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}],
                       "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
-    json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
-           "stop_reason": "end_turn", "usage": usage})
-    .to_string()
+    pieces::answer(&json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
+                           "stop_reason": "end_turn", "usage": usage}))
 }
 
 #[derive(Debug)]

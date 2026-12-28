@@ -114,20 +114,20 @@ fn a_name_that_is_found_later_asks_nothing_anew() {
         let before = question(&checks, &id);
         assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet, "the same question leaves only once");
         assert_eq!(question(&checks, &id), before);
-        assert_eq!(no_cards(json_of(checks.look(&id, look()))), [price.clone()]);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), std::slice::from_ref(&price));
         // It comes when the line has gone on without its answer.
         let mut checks = open_call();
         let id = asked(checks.line(&heard).0);
         checks.not_yet(&id);
         assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet);
-        assert_eq!(no_cards(json_of(checks.look(&id, look()))), [price.clone()]);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), std::slice::from_ref(&price));
         // The answer was there first.
         let mut checks = open_call();
         let id = asked(checks.line(&heard).0);
         assert!(checks.look(&id, look()).is_empty(), "the second ear has not answered yet");
         let (step, out) = checks.line(&with_a_name(2, state));
         assert!(step == Step::Quiet && checks.counts().looks == 1);
-        assert_eq!(no_cards(json_of(out)), [price.clone()]);
+        assert_eq!(no_cards(json_of(out)), std::slice::from_ref(&price));
         // The line had its turn already, and the name goes again.
         assert_eq!(no_cards(json_of(checks.line(&later(&heard, 3, State::Clear)).1)), [json!({"unsaid": "them-1"}), price.clone()]);
         assert_eq!((checks.counts().looks, checks.counts().answers), (1, 1));

@@ -47,6 +47,8 @@ enum Mood {
     Begins,
     /// The same, and in the same piece that it begins to think.
     Thinks,
+    /// It begins to think, and says a moment later how much that is.
+    Ponders,
     /// A 200 whose answer stops in the middle.
     Broken,
     /// Words that nobody asked for in place of the answer.
@@ -150,7 +152,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
         Mood::Refuses => (String::new(), "refusal"),
         Mood::Nonsense => ("The price is 9,000 riyals.".to_owned(), "end_turn"),
         Mood::CutOff => ("{\"act\":\"offer\",\"use\":\"now\",\"fac".to_owned(), "max_tokens"),
-        Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins | Mood::Thinks => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
+        Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins | Mood::Thinks | Mood::Ponders => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
     };
     sleep(if mood == Mood::Slow { Duration::from_secs(5) } else { takes }).await;
     let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw).to_owned());
@@ -158,17 +160,26 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": written, "cache_read_input_tokens": read, "output_tokens": 75, "service_tier": "standard"});
     let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "usage": usage});
     let mut events = pieces::events(&message);
+    let mut more = Vec::new();
     match mood {
         Mood::Broken => events.truncate(events.len() / 2 + 1),
         Mood::Begins => events.truncate(1),
         Mood::Thinks => events.truncate(3),
+        Mood::Ponders => {
+            more.push(events[3].clone());
+            events.truncate(3);
+        }
         _ => return pieces::answer(&message),
     }
     let start = stream::iter([Ok::<_, Infallible>(pieces::written(&events))]);
+    let more = stream::iter(more).then(|event| async move {
+        sleep(Duration::from_millis(300)).await;
+        Ok(pieces::written(&[event]))
+    });
     // The connection stands, and nobody says anything more.
     let silence = stream::once(async move { if mood != Mood::Broken { std::future::pending::<()>().await } }).filter_map(|()| async { None });
     // It works for as long as somebody reads.
-    let sent = start.chain(silence).map(move |part| (&running, part).1);
+    let sent = start.chain(more).chain(silence).map(move |part| (&running, part).1);
     ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(sent)).into_response()
 }
 
@@ -1063,6 +1074,17 @@ async fn a_stopped_question_is_paid_with_what_the_company_counted() {
     assert_eq!(call.purse.lines().len(), 1 + AT_ONCE);
     call.until_paid("first_look", 2 + AT_ONCE).await;
     assert_eq!(call.purse.lines().last().map(|line| (line.input, line.output)), Some((310, 100)));
+
+    // Stopped when it has begun to think and nobody knows how much: a moment later the company says so.
+    claude.mood(Mood::Ponders);
+    claude.takes(0);
+    call.say(&price(11, 7_000));
+    call.until_it_works_on(&claude, 1).await;
+    call.checks.line_gone("them-11");
+    call.looks.keep_needed(&call.checks);
+    call.until_paid("first_look", 3 + AT_ONCE).await;
+    claude.is_left_alone().await;
+    assert_eq!(call.purse.lines().last().map(|line| (line.how, line.input, line.output)), Some(("estimated", 310, 130)));
 }
 
 /// It never says a word: the stopped question ends with its own time, or with the call, and then it is paid with the most that it can have cost.

@@ -3,6 +3,7 @@
 //! made up. The rules of an answer have their own tests (`madad-answers`, `madad-lookup`), its parts beside the code.
 
 mod common;
+mod pieces;
 mod stage;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,7 @@ use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::InternalApi;
 use axum::extract::State as Of;
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use common::SECRET;
 use madad_sound::Side;
@@ -100,16 +102,15 @@ const PAGES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-async fn company(Of(company): Of<Arc<Company>>, body: String) -> String {
+async fn company(Of(company): Of<Arc<Company>>, body: String) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap();
     if body.get("tools").is_none() {
         // The first look: every number is the whole price of the app.
         let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-app", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}],
                           "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
         let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 75});
-        return json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "stop_reason": "end_turn", "usage": usage,
-                      "content": [{"type": "text", "text": look.to_string()}]})
-        .to_string();
+        return pieces::answer(&json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "stop_reason": "end_turn", "usage": usage,
+                                      "content": [{"type": "text", "text": look.to_string()}]}));
     }
     let search = body["messages"][0]["content"].as_str().unwrap().to_owned();
     company.searches.lock().unwrap().push(body);
@@ -134,6 +135,7 @@ async fn company(Of(company): Of<Arc<Company>>, body: String) -> String {
            "usage": {"input_tokens": 6_000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 100,
                      "server_tool_use": {"web_search_requests": 1}}})
     .to_string()
+    .into_response()
 }
 
 /// The file of the questions of `madad-answers`: a website, hosting, a logo, a delivery, and a limit of our user.
