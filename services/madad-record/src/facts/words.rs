@@ -97,36 +97,14 @@ pub(super) struct Words {
     /// "At least", "more than", and "before", "after": all that a translation can turn round, of every language.
     pub limits: Phrases<()>,
     pub deadlines: Phrases<()>,
-    counted: Counted,
-}
-
-/// What people count: some words of a language, and the ends of its plurals.
-#[derive(Default)]
-pub(super) struct Counted {
-    words: HashSet<String>,
-    ends: Vec<String>,
-    /// So many letters a word has at least when only its end says it.
-    min: usize,
-    not: HashSet<String>,
-}
-
-impl Counted {
-    fn new(list: &Value, lang: &str) -> Self {
-        let folded = |name: &str| strings(&list[name]).iter().map(|word| fold(word, lang)).collect();
-        let min = list["min"].as_u64().and_then(|min| usize::try_from(min).ok()).unwrap_or(0);
-        Counted { words: folded("words"), ends: strings(&list["ends"]).iter().map(|end| fold(end, lang)).collect(), min, not: folded("not") }
-    }
-
-    fn contains(&self, word: &str) -> bool {
-        let has_end = || word.chars().count() >= self.min && self.ends.iter().any(|end| word.ends_with(end.as_str()));
-        self.words.contains(word) || (has_end() && !self.not.contains(word))
-    }
 }
 
 pub(super) struct Lists {
     by_lang: HashMap<&'static str, Words>,
-    /// The single words of all languages that stand beside any number and say nothing about what it is for: a coin, "to", "about", "yes".
+    /// The single words of all languages that stand beside any number and say nothing about what it is for: a coin, "to", "about", "yes", "okay", "sir".
     small: HashSet<String>,
+    /// What people count, in all languages, word by word: "pages", کرسیاں. No plural is guessed.
+    pub things: HashSet<String>,
     /// The code of a country's money → the plain name first, then the signs that do not name the country.
     pub plain_money: Vec<(String, Vec<String>)>,
     /// A word → the month it names.
@@ -154,11 +132,6 @@ impl Lists {
         })
     }
 
-    /// Whether a word is something that people count, "pages" and کرسیاں, by the list of the shared reader.
-    pub fn is_counted(&self, word: &str) -> bool {
-        !["works", "sounds", "thanks", "boss"].contains(&word) && self.by_lang.values().any(|words| words.counted.contains(word))
-    }
-
     /// Whether a word is "and", or begins with it as Arabic writes it.
     pub fn is_and(&self, word: &str, lang: &str) -> bool {
         self.by_lang.values().any(|words| words.and.single().any(|and| and == word)) || (lang.starts_with("ar") && word.starts_with('و') && word.chars().count() > 3)
@@ -168,6 +141,7 @@ impl Lists {
 fn small(words: &Words) -> impl Iterator<Item = String> {
     let lists = [
         &words.units, &words.verbs, &words.soft_before, &words.soft_after, &words.to, &words.and, &words.or, &words.between, &words.but, &words.if_, &words.praise,
+        &words.before_answer, &words.after_answer,
     ];
     lists.into_iter().flat_map(Phrases::single).chain(words.answers.single()).cloned()
 }
@@ -183,6 +157,7 @@ pub(super) fn lists() -> &'static Lists {
         let by_lang: HashMap<&'static str, Words> = madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect();
         Lists {
             small: by_lang.values().flat_map(small).collect(),
+            things: madad_core::key_facts::LANGS.into_iter().flat_map(|lang| strings(&own["things"][lang]).into_iter().map(move |word| fold(&word, lang))).collect(),
             by_lang,
             plain_money: rows(&own["plain_money"]).map(|(code, v)| (code, strings(v).iter().map(|w| fold(w, "ar")).collect())).collect(),
             months: rows(&shared["when"]["month"])
@@ -233,7 +208,6 @@ fn words(own: &Value, lang: &'static str) -> Words {
     let limits = meaning["limits"]["groups"].as_array().into_iter().flatten().flat_map(|group| strings(&group["words"]));
     let deadlines = meaning["turned"]["pairs"].as_array().into_iter().flatten().filter_map(Value::as_array).flatten().flat_map(strings);
     Words {
-        counted: Counted::new(&shared["numbers"][lang]["counted"], lang),
         limits: phrases(limits.collect()),
         deadlines: phrases(deadlines.collect()),
         soft_before: of("soft_before"),

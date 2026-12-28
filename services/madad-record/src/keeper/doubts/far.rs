@@ -36,13 +36,24 @@ impl Keeper {
 
     /// "500 or 5,000?", and the same person says "5,000 riyals": that is the answer and no number beside an earlier 500.
     fn answers_of(&self, i: usize, line: &Line, own: &[State]) -> Vec<(usize, Fact)> {
-        let clear: Vec<Fact> = line.facts.iter().zip(own).filter(|(_, own)| **own == State::Clear).map(|(fact, _)| Fact { state: State::Clear, ..fact.clone() }).collect();
+        let settled: Vec<Fact> = line.facts.iter().zip(own).map(|(fact, own)| Fact { state: *own, ..fact.clone() }).collect();
+        if line.cut || self.lines[i].is_unsure || settled.iter().any(is_line_open) {
+            return Vec::new();
+        }
+        let clear: Vec<Fact> = settled.into_iter().filter(|fact| fact.state == State::Clear).collect();
         let answer = |(k, id): (usize, String)| {
             let reading = self.answer_to(k, &id, i, line, clear.clone())?;
             let place = self.lines[k].fact(&id)?.in_shown;
             Some((k, Fact { state: State::Clear, in_shown: place, ..with_reading(self.lines[k].fact(&id)?, reading)? }))
         };
         self.open_before(i, line).into_iter().filter_map(answer).collect()
+    }
+
+    /// "The hosting is 500 or 5,000", and then "the website is 5,000": what this answer names is not what the question is about.
+    pub(super) fn is_for_another(&self, k: usize, id: &str, answer: &Line, said: &Fact) -> bool {
+        let Some(question) = self.said_line(k) else { return false };
+        let answer = SaidLine { text: answer.shown.text.as_str().into(), lang: self.lang_of(answer), facts: answer.facts.as_slice().into(), chosen: &[] };
+        question.facts.iter().find(|fact| fact.id == *id).is_some_and(|asked| facts::is_for_another(&question, asked, &answer, said))
     }
 
     /// An older line without the words of any question. `None`: nobody said a number there that counts.
@@ -443,6 +454,26 @@ mod tests {
         }
     }
 
+    /// "I paid 5,000 for the website" is tapped. That is no word about the hosting, although "I paid" stands in both.
+    #[test]
+    fn a_tapped_number_says_nothing_about_another_thing() {
+        for (lang, talk) in [
+            ("en", ["I paid 500 riyals for the hosting.", "I paid 5,000 riyals for the website.", "I paid 5,000 riyals for the hosting."]),
+            ("en", ["The new camera is 500 riyals.", "The new laptop is 5,000 riyals.", "The new camera is 5,000 riyals."]),
+            ("ar", ["دفعت 500 ريال للاستضافة.", "دفعت 5,000 ريال للموقع.", "دفعت 5,000 ريال للاستضافة."]),
+            ("ur", ["ہوسٹنگ پر 500 روپے لگیں گے۔", "ڈیزائن پر 5,000 روپے لگیں گے۔", "ہوسٹنگ پر 5,000 روپے لگیں گے۔"]),
+            ("ur-Latn", ["hosting 500 rupay ki hai.", "website 5000 rupay ki hai.", "hosting 5000 rupay ki hai."]),
+        ] {
+            let mut call = Call::new();
+            both(&mut call, 2_000, "them", lang, talk[0]);
+            let other = both(&mut call, 6_000, "them", lang, talk[1]);
+            tap(&mut call, 10_000, &other, 5_000.0);
+            let ours = both(&mut call, 14_000, "them", lang, talk[2]);
+            call.until(40_000);
+            assert_eq!([&other, &ours].map(|id| state_of(&call, id)), ["clear", "ask"], "{talk:?}");
+        }
+    }
+
     /// The website, the hosting as it was said and as one ear heard it, and the website once more.
     const HOSTING: [(&str, [&str; 4]); 3] = [
         ("en", ["The website is 5,000 riyals.", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "And the website is 5,000 riyals, as I said."]),
@@ -695,6 +726,71 @@ mod tests {
             call.until(40_000);
             let fact = facts_of(&call, &two).remove(0);
             assert_eq!((fact["value"].as_f64(), &fact["state"], &fact["ears"]), (Some(900.0), &json!("ask"), &json!(2)), "{then}: {fact}");
+        }
+    }
+
+    /// "The hosting is 500 or 5,000", and then the same person says "the website is 5,000": that says nothing about the hosting. Both stay a question.
+    #[test]
+    fn a_number_for_another_thing_answers_nothing() {
+        for (lang, small, large, other) in [
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "The website is 5,000 riyals."),
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "And the website, as I said, 5,000 riyals."),
+            ("ar", "الاستضافة بـ 500 ريال.", "الاستضافة بـ 5,000 ريال.", "الموقع بـ 5,000 ريال."),
+            ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "ویب سائٹ 5,000 روپے کی ہے۔"),
+            // One word that stands in both is not enough: a verb, "new", کی.
+            ("en", "I paid 500 riyals for the hosting.", "I paid 5,000 riyals for the hosting.", "I paid 5,000 riyals for the website."),
+            ("en", "The new camera is 500 riyals.", "The new camera is 5,000 riyals.", "The new laptop is 5,000 riyals."),
+            ("en", "The hosting takes 3 days.", "The hosting takes 30 days.", "The logo takes 30 days."),
+            ("ar", "دفعت 500 ريال للاستضافة.", "دفعت 5,000 ريال للاستضافة.", "دفعت 5,000 ريال للموقع."),
+            ("ar", "آخر سعر للكاميرا 500 ريال.", "آخر سعر للكاميرا 5,000 ريال.", "آخر سعر للموقع 5,000 ريال."),
+            ("ur", "ہوسٹنگ پر 500 روپے لگیں گے۔", "ہوسٹنگ پر 5,000 روپے لگیں گے۔", "ڈیزائن پر 5,000 روپے لگیں گے۔"),
+            ("ur", "ویب ہوسٹنگ 500 روپے کی ہے۔", "ویب ہوسٹنگ 5,000 روپے کی ہے۔", "ویب سائٹ 5,000 روپے کی ہے۔"),
+            ("ur-Latn", "hosting 500 rupay ki hai.", "hosting 5000 rupay ki hai.", "website 5000 rupay ki hai."),
+        ] {
+            for (one, two) in [(small, large), (large, small)] {
+                let mut call = Call::new();
+                let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
+                call.until(18_000);
+                let next = both(&mut call, 19_000, "them", lang, other);
+                call.until(40_000);
+                assert_eq!([&asked, &next].map(|id| state_of(&call, id)), ["ask", "ask"], "{one} {other}");
+            }
+        }
+    }
+
+    /// An ordinary pair, "15 or 50", is answered as before (section 5 of the contract).
+    #[test]
+    fn an_ordinary_question_is_answered_as_before() {
+        let mut call = Call::new();
+        let asked = two_ways(&mut call, 10_000, "them", "en", "The hosting is 15 riyals.", "The hosting is 50 riyals.");
+        call.until(18_000);
+        both(&mut call, 19_000, "them", "en", "The website is 50 riyals.");
+        call.until(40_000);
+        assert_eq!(state_of(&call, &asked), "clear");
+    }
+
+    /// The same words of the thing, or none at all: that is the answer.
+    #[test]
+    fn a_number_for_the_same_thing_is_the_answer() {
+        for (lang, small, large, again) in [
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "Yes, the hosting is 5,000 riyals."),
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "No, 5,000 riyals."),
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "Yes, 5,000 riyals, sir."),
+            ("en", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "Okay, well, it is 5,000 riyals."),
+            ("ar", "الاستضافة بـ 500 ريال.", "الاستضافة بـ 5,000 ريال.", "نعم، الاستضافة بـ 5,000 ريال."),
+            ("ar", "الاستضافة بـ 500 ريال.", "الاستضافة بـ 5,000 ريال.", "لا، 5,000 ريال."),
+            ("ar", "الاستضافة بـ 500 ريال.", "الاستضافة بـ 5,000 ريال.", "طيب، 5,000 ريال أكيد."),
+            ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "جی، ہوسٹنگ 5,000 روپے کی ہے۔"),
+            ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "نہیں، 5,000 روپے۔"),
+            ("ur", "ہوسٹنگ 500 روپے کی ہے۔", "ہوسٹنگ 5,000 روپے کی ہے۔", "جی، 5,000 روپے بھائی۔"),
+        ] {
+            let mut call = Call::new();
+            let asked = two_ways(&mut call, 10_000, "them", lang, small, large);
+            call.until(18_000);
+            let answer = both(&mut call, 19_000, "them", lang, again);
+            call.until(40_000);
+            let now = [&asked, &answer].map(|id| numbers(&call, id).pop().map(|(value, state, _)| (value, state)).unwrap());
+            assert_eq!(now, [(5_000.0, "clear".into()), (5_000.0, "clear".into())], "{again}");
         }
     }
 
