@@ -45,6 +45,9 @@ final class Alarms
 
     private const PROBE_AFTER_SECONDS = 600;
 
+    /** These come from the counts of a week: over when the counts are good again, not when somebody says so. */
+    private const COUNTED = [AlarmKind::CallsLost, AlarmKind::CallsUnmarked];
+
     /** More open problems than this are one big one: the log has them all. */
     private const MOST = 200;
 
@@ -93,7 +96,7 @@ final class Alarms
         }
         $this->change(function (array &$problems) use ($key, $kind, $with, $title, $lines, $at): void {
             $problem = $problems[$key] ?? null;
-            if ($problem === null && count($problems) >= self::MOST) {
+            if (($problem === null || $problem['over'] !== null) && count(array_filter($problems, static fn (array $one): bool => $one['over'] === null)) >= self::MOST) {
                 return;
             }
             if ($problem === null || $problem['over'] !== null) {
@@ -121,11 +124,30 @@ final class Alarms
         $this->end($key, self::WORKS, $now);
     }
 
-    /** Somebody repaired the open problem with this [$number]: it is over, and the next time is a new one. False: there is none. */
+    /**
+     * Whether what was met at [$at] is known of the problem [$key]: it is open and was met since, or it ended since. For
+     * whoever looks at a list of what was, which must not open again what is over.
+     *
+     * @return array{told: bool}|null null: it is news. `told`: nobody has to be told of it any more
+     */
+    public function knows(string $key, int $at): ?array
+    {
+        $problem = $this->problems()[$key] ?? null;
+        if ($problem === null || max($problem['seen'], $problem['over'] ?? 0) < $at) {
+            return null;
+        }
+
+        return ['told' => $problem['told'] !== null || $problem['over'] !== null];
+    }
+
+    /**
+     * Somebody repaired the open problem with this [$number]: it is over, and the next time is a new one. False: there is none,
+     * or it is one of the numbers of a week, which stay what they were (COUNTED).
+     */
     public function repaired(string $number): bool
     {
         foreach ($this->open() as $key => $problem) {
-            if (strcasecmp($problem['number'], trim($number)) === 0) {
+            if (strcasecmp($problem['number'], trim($number)) === 0 && ! in_array(AlarmKind::tryFrom($problem['kind']), self::COUNTED, true)) {
                 $this->end($key, self::REPAIRED);
 
                 return true;
@@ -182,11 +204,24 @@ final class Alarms
                 $this->tell($key);
             }
         }
-        // What is over is remembered only as long as it can hold back the next mail about the same thing.
-        $old = $now - $this->repeatSeconds();
-        if (array_filter($this->problems(), static fn (array $problem): bool => $problem['over'] !== null && $problem['over'] < $old) !== []) {
-            $this->change(static function (array &$problems) use ($old): void {
-                $problems = array_filter($problems, static fn (array $problem): bool => $problem['over'] === null || $problem['over'] >= $old);
+        // What is over is remembered as long as it can hold back the next mail about the same thing, or as somebody may still
+        // look at a list that it stands in (knows()); the newest of them only, without their technical words.
+        $over = array_filter($this->problems(), static fn (array $problem): bool => $problem['over'] !== null);
+        uasort($over, static fn (array $a, array $b): int => $b['over'] <=> $a['over']);
+        $old = $now - max(self::QUIET_SECONDS, $this->repeatSeconds());
+        $kept = array_filter(array_slice($over, 0, self::MOST, true), static fn (array $problem): bool => $problem['over'] >= $old);
+        if (count($kept) < count($over) || array_filter($kept, static fn (array $problem): bool => $problem['lines'] !== []) !== []) {
+            $this->change(static function (array &$problems) use ($over, $kept): void {
+                foreach ($over as $key => $was) {
+                    if (($problems[$key]['over'] ?? null) !== $was['over']) {
+                        continue; // It came back since.
+                    }
+                    if (isset($kept[$key])) {
+                        $problems[$key]['lines'] = [];
+                    } else {
+                        unset($problems[$key]);
+                    }
+                }
             });
         }
 

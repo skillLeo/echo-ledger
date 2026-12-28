@@ -106,6 +106,13 @@ it('says a thing one time, however much more of it comes, and each language on i
     expect(alarms($this))->toBe([]);
 });
 
+it('is not closed by hand: the numbers of the week stay what they were', function (): void {
+    unmarked('ur', 100, 1);
+    expect(alarms($this))->toHaveCount(1);
+    $this->artisan('echoledger:alarms --done='.explode(':', explode(' ', alarmMails()[0]['subject'])[4])[0])->assertFailed();
+    expect(alarms($this))->toBe([]);
+});
+
 it('hears of what is counted for last week only after it is over, and says that it is over when both weeks are clean', function (): void {
     $this->travelTo(Carbon::parse('2027-03-14 23:30:00', 'UTC'));
     unmarked('ur', 100, 1);

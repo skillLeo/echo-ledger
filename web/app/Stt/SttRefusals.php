@@ -287,6 +287,12 @@ final class SttRefusals
         return array_keys($seen);
     }
 
+    /** When a live session was last refused for [$kind], or null. */
+    public function lastAt(string $kind): ?Carbon
+    {
+        return SttRefusal::query()->where('kind', $kind)->orderByDesc('last_at')->first()?->last_at;
+    }
+
     /** When somebody last said on the Overview that it is fixed (clear()), or null. */
     public function clearedAt(): ?Carbon
     {

@@ -31,7 +31,8 @@ table: `web/app/Services/Health/AlarmKind.php`. A problem that the table does no
 - **When nobody can see it,** such as a job that failed once: after a little more than a day without it the mail says
   `Quiet 4F2A`: it did not happen again, and what it left behind may still be open. Look at it on the server.
 - **Repaired it?** `php artisan echoledger:alarms --done=4F2A` closes the problem and sends its last mail. Then the next
-  failure of the same kind is told anew; without it the same problem stays one mail, whoever it meets.
+  failure of the same kind is told anew; without it the same problem stays one mail, whoever it meets. The two about
+  calls that go wrong cannot be closed by hand: they are over when the numbers of the week are good again.
 - **Broken again** soon after: told an hour after the last mail at the earliest (`ERROR_ALERT_REPEAT_MINUTES`). At most 10
   mails go in an hour (`ERROR_ALERT_PER_HOUR`); the others wait for the next hour and are not lost.
 - **Who gets them:** `ERROR_ALERT_EMAIL` gets every one. Each super admin also gets those about the relay, a company's

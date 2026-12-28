@@ -25,7 +25,7 @@ final class SendAlarms extends Command
         $done = trim((string) $this->option('done'));
         if ($done !== '') {
             if (ErrorAlerts::safely(static fn (Alarms $alarms): bool => $alarms->repaired($done)) !== true) {
-                $this->error("There is no open problem {$done}.");
+                $this->error("There is no open problem {$done} that is closed by hand.");
 
                 return self::FAILURE;
             }

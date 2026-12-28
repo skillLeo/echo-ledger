@@ -29,7 +29,6 @@ final class SttRefusalAlert extends Command
     {
         $alert = $refusals->alert();
         $told = true;
-        $open = ErrorAlerts::safely(static fn (Alarms $alarms): array => $alarms->open()) ?? [];
         foreach (['no_credit' => AlarmKind::NoCredit, 'bad_key' => AlarmKind::BadKey] as $refusal => $kind) {
             $key = Alarms::companyKey(SttProviderKey::AssemblyAi->value, $kind);
             if (! isset($alert['kinds'][$refusal])) {
@@ -40,8 +39,11 @@ final class SttRefusalAlert extends Command
 
                 continue;
             }
-            if (isset($open[$key]) && $open[$key]['seen'] >= $alert['last_at']->getTimestamp()) {
-                $told = $open[$key]['told'] !== null && $told; // Known already, and nobody was refused since.
+            // The Overview shows a refusal for a day. One from before the problem ended does not open it again.
+            $last = $refusals->lastAt($refusal)?->getTimestamp() ?? 0;
+            $known = ErrorAlerts::safely(static fn (Alarms $alarms): ?array => $alarms->knows($key, $last));
+            if ($known !== null) {
+                $told = $known['told'] && $told;
 
                 continue;
             }

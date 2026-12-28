@@ -17,6 +17,8 @@ use App\Models\Workspace;
 use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\CredentialVault;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -628,6 +630,51 @@ describe('the email', function () {
         Artisan::call('echoledger:alarms');
         expect($run())->toBe(4)->and(alarmMails()[2]['subject'])->toContain('Quiet')->and($run())->toBe(4);
         expectThreeLines(alarmMails()[2]);
+    });
+
+    it('does not open again for an old refusal what is over, only for a new one', function (string $how) {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        Fx::superAdmin()->forceFill(['email' => 'owner@example.test'])->save();
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(1);
+        $this->travel(1)->hours();
+        if ($how === 'closed by hand') {
+            Artisan::call('echoledger:alarms', ['--done' => array_values(app(Alarms::class)->open())[0]['number']]);
+        }
+
+        // The Overview shows the refusal for a day. Every 15 minutes a text comes from AssemblyAI, for 26 hours.
+        foreach (range(1, 26 * 4) as $_) {
+            if ($how === 'a finished text') {
+                ErrorAlerts::companyWorks('assemblyai', now()->getTimestamp());
+            }
+            Artisan::call('echoledger:alarms');
+            Artisan::call('stt:refusal-alert');
+            $this->travel(15)->minutes();
+        }
+        expect(array_map(fn (array $mail): string => explode(' ', $mail['subject'])[3], alarmMails()))->toBe(['Problem', 'Over']);
+
+        // Another kind of refusal is not this one; a new one is.
+        refused(1, 'bad_key');
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(3)->and(alarmMails()[2]['lines'][0])->toContain('does not accept our key');
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(alarmMails())->toHaveCount(4)->and(alarmMails()[3]['lines'][0])->toContain('the credit is used up');
+    })->with(['a finished text', 'closed by hand']);
+
+    it('keeps the end of one kind when the other goes on', function () {
+        config(['echoledger.alerts.email' => 'owner@example.test']);
+        Fx::superAdmin()->forceFill(['email' => 'owner@example.test'])->save();
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        Artisan::call('echoledger:alarms', ['--done' => array_values(app(Alarms::class)->open())[0]['number']]);
+        $this->travel(2)->hours();
+        refused(1, 'bad_key');
+        Artisan::call('stt:refusal-alert');
+        Artisan::call('stt:refusal-alert');
+        expect(array_column(array_column(alarmMails(), 'lines'), 0))->toHaveCount(3)->and(alarmMails()[2]['lines'][0])->toContain('does not accept our key');
     });
 
     it('is one for no credit and one for the key: two problems', function () {
