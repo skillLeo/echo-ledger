@@ -100,6 +100,8 @@ final class AuthController extends Controller
             'sign_up_token' => ['required', 'string', 'max:128'],
             'name' => ['required', 'string', 'max:120'],
             'accept_terms' => ['required', 'accepted'],
+            // "I am 18 or older": an app from before the tick sends nothing and is not refused; one that sends it must send yes.
+            'adult' => ['sometimes', 'accepted'],
             'device_name' => ['nullable', 'string', 'max:120'],
             ...array_diff_key(self::deviceRules(), ['name' => true]),
         ]);

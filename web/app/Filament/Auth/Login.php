@@ -336,7 +336,7 @@ class Login extends BaseLogin
         return $this->signInAs($user);
     }
 
-    /** Name and the Terms: the account, its personal workspace on the default plan, then "Get the apps". */
+    /** Name, the Terms and 18 or older: the account, its personal workspace on the default plan, then "Get the apps". */
     private function createAccount(): null
     {
         if ($this->signUpToken === null || ! $this->limited(5, 'createAccount')) {
@@ -356,7 +356,7 @@ class Login extends BaseLogin
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
                     $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip,
-                    language: App::getLocale());
+                    language: App::getLocale(), adult: true);
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
@@ -638,6 +638,10 @@ class Login extends BaseLogin
                 ])))
                 ->accepted(fn (): bool => $this->step === self::STEP_PROFILE)
                 ->validationMessages(['accepted' => __('Accept the Terms and the Privacy Policy to make your account.')])
+                ->visible(fn (): bool => $this->step === self::STEP_PROFILE),
+            Checkbox::make('adult')->label(__('I am 18 or older'))
+                ->accepted(fn (): bool => $this->step === self::STEP_PROFILE)
+                ->validationMessages(['accepted' => __('You must be 18 or older to make an account.')])
                 ->visible(fn (): bool => $this->step === self::STEP_PROFILE),
             $this->getRememberFormComponent(),
         ]);

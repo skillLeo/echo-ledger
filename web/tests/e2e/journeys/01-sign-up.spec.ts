@@ -44,13 +44,14 @@ test('a new customer signs up with an emailed code and lands on Get the apps', a
     await step(page, name, submit);
     await fixedAddress(page, email);
     await checkScreen(page, testInfo, 'sign-up-3-name', { mask: ['input[type=email]'], hide: ['.fi-no-notification'] });
-    // Create my account needs the Terms: without the tick it stays on the page and says so.
+    // Create my account needs the Terms and "I am 18 or older": without the ticks it stays on the page and says so.
     await name.fill(language === 'ur' ? 'زارا نئی' : 'Zara New');
     await step(page, page.locator('.fi-fo-field-wrp-error-message, [data-validation-error]').first(), submit);
     await expect(page).toHaveURL(/\/app\/register/);
-    await expect(page.locator('[id="form.accept_terms"], input[type=checkbox]').last()).toBeVisible();
+    await expect(page.locator('input[id="form.accept_terms"]')).toBeVisible();
 
-    await page.locator('input[type=checkbox]').last().check();
+    await page.locator('input[id="form.accept_terms"]').check();
+    await page.locator('input[id="form.adult"]').check();
     // The console (Filament's .fi-main; the sign-up page has .fi-simple-main).
     await step(page, page.locator('.fi-main').first(), submit);
     await expect(page).toHaveURL(/\/app\/get-the-apps/, { timeout: 30_000 });

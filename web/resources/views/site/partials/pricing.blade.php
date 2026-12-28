@@ -164,7 +164,7 @@
             @if ($studentOn)
                 <details class="pr-faq-item" data-faq="student">
                     <summary>{{ __('Who gets the student price?') }}</summary>
-                    <p>{{ __('Anyone with a university email, like name@university.edu, .edu.pk or .ac.uk. Add it in Settings › :page and open the link we send there. The student price then shows wherever you choose a plan, for :months months.', ['months' => \App\Services\Entitlements\StudentOffer::months(), 'page' => $planPage]) }}</p>
+                    <p>{{ __('Anyone 18 or older with a university email, like name@university.edu, .edu.pk or .ac.uk. Add it in Settings › :page and open the link we send there. The student price then shows wherever you choose a plan, for :months months.', ['months' => \App\Services\Entitlements\StudentOffer::months(), 'page' => $planPage]) }}</p>
                 </details>
             @endif
             <details class="pr-faq-item">

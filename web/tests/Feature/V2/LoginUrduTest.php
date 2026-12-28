@@ -207,19 +207,20 @@ it('words the two-step step, its wrong code and the lock in each language', func
         'That code is wrong or was used already.', 'Too many failed sign-ins. Try again later.'],
 ]);
 
-it('words the sign-up step in each language, the Terms one sentence with its two links', function (string $language, string $heading, string $sub, string $name, string $button, string $terms, string $accept, string $consent) {
+it('words the sign-up step in each language, the Terms one sentence with its two links', function (string $language, string $heading, string $sub, string $name, string $button, string $terms, string $accept, string $consent, string $adult, string $young) {
     app()->setLocale($language);
     $page = signInAtProfile();
-    expect($page->html())->toContain($heading)->toContain($sub)->toContain($name)->toContain($button)->toContain($terms)->toContain($consent);
-    $page->fillForm(['name' => 'Omar', 'accept_terms' => false])->call('authenticate')->assertHasFormErrors(['accept_terms' => $accept]);
+    expect($page->html())->toContain($heading)->toContain($sub)->toContain($name)->toContain($button)->toContain($terms)->toContain($consent)->toContain($adult);
+    $page->fillForm(['name' => 'Omar', 'accept_terms' => false, 'adult' => false])->call('authenticate')->assertHasFormErrors(['accept_terms' => $accept, 'adult' => $young]);
 })->with([
     'Urdu' => ['ur', 'اپنا اکاؤنٹ بنائیں', 'آخری مرحلہ: آپ کا نام، اور شرائط۔', 'آپ کا نام', 'میرا اکاؤنٹ بنائیں',
         'میں <a href="https://echoledger.test/terms" target="_blank" class="underline">شرائط</a> اور <a href="https://echoledger.test/privacy" target="_blank" class="underline">پرائیویسی پالیسی</a> سے متفق ہوں',
         'اپنا اکاؤنٹ بنانے کے لیے شرائط اور پرائیویسی پالیسی قبول کریں۔',
-        'ریکارڈنگ کے قوانین ہر ملک میں مختلف ہیں۔ جہاں قانون کا تقاضا ہو، اپنی میٹنگ کے لوگوں کو بتائیں کہ آپ ریکارڈ کر رہے ہیں۔'],
+        'ریکارڈنگ کے قوانین ہر ملک میں مختلف ہیں۔ جہاں قانون کا تقاضا ہو، اپنی میٹنگ کے لوگوں کو بتائیں کہ آپ ریکارڈ کر رہے ہیں۔',
+        'میری عمر 18 سال یا اس سے زیادہ ہے', 'اکاؤنٹ بنانے کے لیے آپ کی عمر 18 سال یا اس سے زیادہ ہونی چاہیے۔'],
     'English as before' => ['en', 'Create your account', 'Last step: your name, and the Terms.', 'Your name', 'Create my account',
         'I accept the <a href="https://echoledger.test/terms" target="_blank" class="underline">Terms</a> and the <a href="https://echoledger.test/privacy" target="_blank" class="underline">Privacy Policy</a>',
-        'Accept the Terms and the Privacy Policy to make your account.', RecordingConsent::TEXT],
+        'Accept the Terms and the Privacy Policy to make your account.', RecordingConsent::TEXT, 'I am 18 or older', 'You must be 18 or older to make an account.'],
 ]);
 
 it('renders the English sign-up page, with the Google button, and its invitation-only line byte for byte as before', function () {

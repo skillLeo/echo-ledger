@@ -3325,3 +3325,26 @@ it('says of no workspace that is there that it is a test, and takes only that aw
     expect((array) $db->table('workspaces')->find($id))->toBe($row);
     cycleArtisan('migrate');
 });
+
+/** When a person said at sign-up that they are 18 or older. */
+const CYCLE_ADULT = '2027_03_24_000001_an_account_says_its_owner_is_an_adult';
+
+it('leaves the time of "I am 18 or older" empty for every account that is there, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    $everything = $schema->getColumnListing('users');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADULT)]);
+    expect(array_values(array_diff($everything, $schema->getColumnListing('users'))))->toBe(['adult_confirmed_at']);
+
+    $id = $db->table('users')->insertGetId(['name' => 'Old one', 'email' => 'old.one@example.test', 'password' => 'x', 'terms_accepted_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+    $row = (array) $db->table('users')->find($id);
+    cycleArtisan('migrate');
+    $now = (array) $db->table('users')->find($id);
+    expect($now['adult_confirmed_at'])->toBeNull()->and(array_diff_key($now, ['adult_confirmed_at' => 1]))->toBe($row);
+
+    $db->table('users')->where('id', $id)->update(['adult_confirmed_at' => now()]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADULT)]);
+    expect((array) $db->table('users')->find($id))->toBe($row);
+    cycleArtisan('migrate');
+});

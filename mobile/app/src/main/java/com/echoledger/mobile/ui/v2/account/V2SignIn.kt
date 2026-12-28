@@ -256,19 +256,21 @@ fun V2SignInScreen(vm: MainViewModel) {
             Step.PROFILE -> {
                 var name by rememberSaveable { mutableStateOf("") }
                 var accepted by rememberSaveable { mutableStateOf(false) }
+                var adult by rememberSaveable { mutableStateOf(false) }
                 EchoTextField(name, { name = it.take(80) }, stringResource(R.string.v2_in_name))
                 EchoCheckbox(accepted, { accepted = it }, stringResource(R.string.v2_in_accept))
                 Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                     EchoButton(stringResource(R.string.v2_in_terms), { openPage("/terms") }, kind = EchoButtonKind.Quiet)
                     EchoButton(stringResource(R.string.v2_in_privacy), { openPage("/privacy") }, kind = EchoButtonKind.Quiet)
                 }
+                EchoCheckbox(adult, { adult = it }, stringResource(R.string.v2_in_adult))
                 EchoButton(
                     stringResource(if (busy) R.string.v2_in_creating else R.string.v2_in_create),
                     {
                         focus.clearFocus()
                         vm.signInCreateAccount(name)
                     },
-                    enabled = !busy && name.isNotBlank() && accepted,
+                    enabled = !busy && name.isNotBlank() && accepted && adult,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(stringResource(R.string.v2_in_free_plan), style = EchoV2.type.meta, color = c.textSecondary)

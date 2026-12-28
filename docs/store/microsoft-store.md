@@ -83,6 +83,8 @@ Answer it here rather than reusing the Play rating ID: the Windows app offers pa
 - Shares the user's location with other users: no.
 - Digital purchases: **yes** (paid plans).
 - AI-generated content, if asked: **yes**, with "Report this answer" on every answer.
+- The answers describe what is in the app. EchoLedger is for people of 18 and over by its Terms, and the sign-up asks for
+  that tick; the rating that comes out may be lower.
 
 The owner confirms the answers before they are saved.
 

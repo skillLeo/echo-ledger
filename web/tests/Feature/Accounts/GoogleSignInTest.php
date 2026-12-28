@@ -12,6 +12,8 @@ use App\Services\Accounts\SignUp;
 use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -102,13 +104,14 @@ it('makes an account for a new Google address only when sign-up allows it', func
     app(SettingsRepository::class)->set('signup.mode', $mode);
     fakeGoogle(email: 'newcomer@example.test', name: 'New Comer');
 
-    $response = $this->get('/auth/google/callback');
+    $response = googleSignUp($this);
 
     $user = User::query()->where('email', 'newcomer@example.test')->first();
     expect($user !== null)->toBe($made);
     if ($made) {
         $response->assertRedirect('/app');
-        expect($user->google_id)->toBe('google-sub-1')->and($user->hasVerifiedEmail())->toBeTrue()->and($user->workspaces()->count())->toBe(1);
+        expect($user->google_id)->toBe('google-sub-1')->and($user->hasVerifiedEmail())->toBeTrue()->and($user->workspaces()->count())->toBe(1)
+            ->and($user->adult_confirmed_at)->not->toBeNull();
         $this->assertAuthenticatedAs($user, 'web');
     } else {
         $response->assertStatus(422)->assertSee('No account uses this address');
@@ -127,10 +130,104 @@ it('makes an account for an invited Google address and joins the workspace', fun
     app(Invitations::class)->invite($workspace, $owner, 'newcomer@example.test', WorkspaceRole::Member);
     fakeGoogle(email: 'newcomer@example.test');
 
-    $this->get('/auth/google/callback')->assertRedirect('/app');
+    googleSignUp($this)->assertRedirect('/app');
 
     $user = User::query()->where('email', 'newcomer@example.test')->firstOrFail();
     expect($workspace->roleOf($user))->toBe(WorkspaceRole::Member);
+});
+
+/*
+ * Since 28 December 2026 EchoLedger is for people of 18 and over. Google says nothing about age, so a new Google address is
+ * asked for one tick before its account is made; an account that is there signs in as before and is asked nothing.
+ */
+it('asks a new Google address for the tick "I am 18 or older" and makes no account without it', function () {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    fakeGoogle(email: 'newcomer@example.test', name: 'New Comer');
+
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    $this->get(route('auth.google.adult'))->assertOk()->assertSee('Create your account')->assertSee('newcomer@example.test')->assertSee('I am 18 or older');
+    $this->post(route('auth.google.adult.store'))->assertStatus(422)->assertSee('You must be 18 or older to make an account.');
+    expect(User::query()->count())->toBe(0);
+    $this->assertGuest('web');
+
+    // The same page takes the tick afterwards, and once: nothing waits any more.
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect('/app');
+    expect(User::query()->sole()->adult_confirmed_at)->not->toBeNull();
+    auth('web')->logout();
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect(Filament::getPanel('app')->getLoginUrl());
+    expect(User::query()->count())->toBe(1);
+    $this->assertGuest('web');
+});
+
+it('goes back to the sign-in when no new Google address waits, or it waited more than 10 minutes', function () {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    $login = Filament::getPanel('app')->getLoginUrl();
+    $this->get(route('auth.google.adult'))->assertRedirect($login);
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect($login);
+
+    fakeGoogle(email: 'newcomer@example.test');
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    $this->travel(11)->minutes();
+    $this->get(route('auth.google.adult'))->assertRedirect($login);
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect($login);
+    expect(User::query()->count())->toBe(0);
+});
+
+it('checks every gate again after the tick: sign-up that closed meanwhile, and an address that got an account', function () {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    fakeGoogle(email: 'newcomer@example.test');
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    app(SettingsRepository::class)->set('signup.mode', SignUp::NOBODY);
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertStatus(422)->assertSee('No account uses this address');
+    expect(User::query()->count())->toBe(0);
+
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    $other = Fx::user(['email' => 'newcomer@example.test']);
+    // Linked only after that account's password, as from Google itself.
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect(route('auth.google.confirm'));
+    expect($other->fresh()->google_id)->toBeNull();
+    $this->assertGuest('web');
+});
+
+it('signs the person in when the button was pressed twice and the first press made the account meanwhile', function () {
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    fakeGoogle(email: 'newcomer@example.test');
+    $this->get('/auth/google/callback')->assertRedirect(route('auth.google.adult'));
+    // The other press saves its account after this one has looked for it: this one's insert meets it, goes back, and finds it.
+    $first = null;
+    $theFirstPress = function (): User {
+        $user = Fx::user(['email' => 'newcomer@example.test']);
+        $user->forceFill(['google_id' => 'google-sub-1'])->saveQuietly();
+
+        return $user;
+    };
+    $met = false;
+    User::creating(function (User $user) use (&$met, $theFirstPress): void {
+        if (! $met && $user->google_id === 'google-sub-1') {
+            $met = true;
+            $theFirstPress();
+        }
+    });
+    Event::listen(function (TransactionRolledBack $event) use (&$first, $theFirstPress): void {
+        $first ??= $theFirstPress();
+    });
+
+    $this->post(route('auth.google.adult.store'), ['adult' => '1'])->assertRedirect('/app');
+
+    $this->assertAuthenticatedAs($first, 'web');
+    expect(User::query()->count())->toBe(1);
+});
+
+it('asks an account that is there for no tick, also one from before the tick', function () {
+    $user = Fx::user(['email' => 'person@example.test']);
+    $user->forceFill(['google_id' => 'google-sub-1'])->save();
+    fakeGoogle();
+
+    $this->get('/auth/google/callback')->assertRedirect('/app');
+
+    $this->assertAuthenticatedAs($user, 'web');
+    expect($user->fresh()->adult_confirmed_at)->toBeNull();
 });
 
 it('refuses a Google address Google has not verified', function () {
@@ -198,11 +295,11 @@ it('makes no account from Google once the network made today\'s accounts, and co
     app(SettingsRepository::class)->setMany(['signup.mode' => SignUp::ANYONE, 'signup.per_ip_day' => 1]);
     $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.40']);
     fakeGoogle('google-sub-first', 'first@example.test');
-    $this->get('/auth/google/callback')->assertRedirect();
+    googleSignUp($this)->assertRedirect('/app');
     auth('web')->logout();
 
     fakeGoogle('google-sub-second', 'second@example.test');
-    $this->get('/auth/google/callback')->assertStatus(422)->assertSee('Too many new accounts from this network today. Try again tomorrow.');
+    googleSignUp($this)->assertStatus(422)->assertSee('Too many new accounts from this network today. Try again tomorrow.');
     $this->assertGuest('web');
     expect(User::query()->where('email', 'second@example.test')->exists())->toBeFalse()
         ->and(User::query()->where('email', 'first@example.test')->exists())->toBeTrue();

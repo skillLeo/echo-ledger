@@ -347,14 +347,15 @@ impl ApiClient {
     }
 
     /// `POST /api/auth/sign-up` (since v1.6): the new account, its personal workspace on the default plan and this
-    /// computer's token. A used or old sign-up token is `422 invalid_code`.
+    /// computer's token. A used or old sign-up token is `422 invalid_code`. The form offers Create account only with both
+    /// ticks, the Terms and "I am 18 or older" (`adult`; an older server does not read it).
     pub async fn sign_up(&self, sign_up_token: &str, name: &str, device: &ThisDevice) -> AppResult<RegisterResponse> {
         let resp = self
             .http
             .post(self.url("auth/sign-up"))
             .header("Accept", "application/json")
             .json(&self.signing_in(json!({
-                "sign_up_token": sign_up_token, "name": name, "accept_terms": true, "platform": device.platform,
+                "sign_up_token": sign_up_token, "name": name, "accept_terms": true, "adult": true, "platform": device.platform,
                 "app_version": env!("CARGO_PKG_VERSION"), "os_version": device.os_version,
             })))
             .send()

@@ -122,10 +122,13 @@ final class SignUp
      * trial starts only for a sign-up that passed the anti-bot check ([$humanChecked]) or came through Google, while the
      * check is on, and only so many a day from one network ([$ip]; Trials::startFor).
      *
+     * [$adult]: the person ticked "I am 18 or older", kept with its time as the Terms are. The website and Google always
+     * ask; an app from before the tick sends nothing, and its account is made with the time left empty.
+     *
      * @param  array{name: string, email: string, password: string, google_id?: string|null}  $data  `password` already hashed or plain (the cast hashes)
      */
     public function create(array $data, ?WorkspaceInvitation $invitation = null, bool $emailVerified = false, string $via = 'password', bool $acceptedTerms = false,
-        bool $humanChecked = false, ?string $ip = null, ?string $language = null): User
+        bool $humanChecked = false, ?string $ip = null, ?string $language = null, bool $adult = false): User
     {
         $email = EmailAddress::normalize($data['email']);
         if (! EmailAddress::isAscii($email)) {
@@ -135,12 +138,13 @@ final class SignUp
             $invitation = $this->invitations->pendingFor($email);
         }
 
-        $user = DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip, $language): User {
+        $user = DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip, $language, $adult): User {
             $user = new User(['name' => mb_substr(trim($data['name']) ?: Str::before($email, '@'), 0, 255), 'email' => $email, 'password' => $data['password']]);
             $user->forceFill([
                 'google_id' => $data['google_id'] ?? null,
                 'has_password' => $via === 'password',
                 'terms_accepted_at' => $acceptedTerms ? now() : null,
+                'adult_confirmed_at' => $adult ? now() : null,
                 'email_verified_at' => $emailVerified || ($invitation !== null && $this->invitations->matches($invitation, $email)) ? now() : null,
             ])->save();
             // The console opens in the language the sign-up page was in (English or Urdu).
