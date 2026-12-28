@@ -256,6 +256,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         app.listen_any("recording:state", move |event| {
             if hear(event.payload(), || wanted(&starts)) {
                 crate::privacy::call_window_private_again(&starts);
+                crate::madad::page_window::call_starts(&starts);
                 if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
                     goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
                 }

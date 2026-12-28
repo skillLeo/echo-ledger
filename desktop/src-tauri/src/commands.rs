@@ -401,6 +401,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     crate::madad::sign_in_ends();
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
+    crate::madad::page_window::close(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
     crate::storage::forget(app);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
@@ -719,6 +720,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
     crate::recording_window::close_all(&app);
+    crate::madad::page_window::close(&app);
     // The second hearing of a call that runs is this account's: nothing of it leaves any more, before the token goes.
     crate::madad::sign_in_ends();
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
@@ -2638,6 +2640,7 @@ fn emit_lock(app: &AppHandle) {
     // A recording's own window shows what the lock covers: it closes with the lock (the main window's page locks itself).
     if status.locked {
         crate::recording_window::close_all(app);
+        crate::madad::page_window::close(app);
     }
     let _ = app.emit("lock:changed", status);
 }

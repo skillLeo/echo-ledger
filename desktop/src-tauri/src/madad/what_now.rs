@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::after::{Place, asks, is_on_its_way, not_yet, place_of, refused};
-use super::{hear, last_records};
+use super::{hear, last_records, page_window};
 use crate::AppState;
 use crate::after_call::CallChoice;
 use crate::error::{AppError, AppResult};
@@ -84,14 +84,30 @@ pub fn open_page(app: &AppHandle, session: &str, lang: &str, copy: bool) -> AppR
     app.opener().open_url(page, None::<&str>).map_err(|_| refused("no_browser", "The browser could not be opened."))
 }
 
-/// "Summary to confirm" and "Only send a copy". The page names the call, never a session or an address.
+/// Where the page of the call opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Opened {
+    /// In a window of its own ([`page_window`]).
+    Window,
+    Browser,
+}
+
+/// "Summary to confirm" and "Only send a copy". The page names the call, never a session or an address. Whatever keeps the window from
+/// opening, the browser opens as it always did.
 #[tauri::command]
-pub async fn madad_page_open(window: WebviewWindow, call: String, lang: String, copy: bool) -> AppResult<()> {
+pub async fn madad_page_open(window: WebviewWindow, call: String, lang: String, copy: bool) -> AppResult<Opened> {
     asks(&window)?;
     let recording = hear::recording_of(&call).ok_or_else(|| refused("not_found", "This call is over."))?;
     let state = window.state::<AppState>();
     match place_of(&state, &recording) {
-        Place::Session(session) => open_page(window.app_handle(), &session, &lang, copy),
+        Place::Session(session) => {
+            if page_window::open(window.app_handle(), &session, &lang, copy).await.is_ok() {
+                return Ok(Opened::Window);
+            }
+            asks(&window)?; // locked meanwhile: nothing opens
+            open_page(window.app_handle(), &session, &lang, copy).map(|()| Opened::Browser)
+        }
         Place::Here => Err(not_yet()),
         Place::ByNumber if is_on_its_way(&state, &recording) => Err(not_yet()),
         Place::ByNumber => Err(refused("not_found", "That is no longer on the server.")),

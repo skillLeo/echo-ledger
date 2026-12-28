@@ -15,6 +15,7 @@
 //! - [`filing`]: the call is saved in that person's file.
 //! - [`names`]: "Add this name" on a word of the captions.
 //! - [`languages`]: another language in the middle of a call.
+//! - [`page_window`]: Check and Send of one call in a window of its own.
 //! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -34,6 +35,7 @@ pub mod languages;
 pub mod last_records;
 pub mod link;
 pub mod names;
+pub mod page_window;
 pub mod piece;
 pub mod recorded;
 pub mod relay;

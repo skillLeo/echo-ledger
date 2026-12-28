@@ -172,12 +172,12 @@ interface PageProps extends Pick<NowOfProps, "lang" | "call" | "them" | "choices
 }
 /** The question or today's page, and what was heard beside it. All that they need is worked out here, inside the Guard. */
 function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHear, today, comes, onKeep }: PageProps) {
-  const [opened, setOpened] = useState<{ of: string; is: "busy" | "open" | "failed" | "wait" } | null>(null);
+  const [opened, setOpened] = useState<{ of: string; is: "busy" | "window" | "browser" | "failed" | "wait" } | null>(null);
   const points = useMemo(() => agreedIn(call, lines, lang), [call, lines, lang]);
   const is = opened?.of === of ? opened.is : null;
   const open = (copy: boolean) => {
     setOpened({ of, is: "busy" });
-    api.madadPageOpen(of, lang, copy).then(() => setOpened({ of, is: "open" }), (error: { code?: unknown } | null) => setOpened({ of, is: error?.code === "not_yet" ? "wait" : "failed" }));
+    api.madadPageOpen(of, lang, copy).then((is) => setOpened({ of, is }), (error: { code?: unknown } | null) => setOpened({ of, is: error?.code === "not_yet" ? "wait" : "failed" }));
   };
   // Without a file the server has no page for the call, and before the call is there nothing can be opened at all.
   const reason = data === null ? say("wait", lang) : data.them?.id === undefined ? say("noFile", lang) : null;
@@ -186,7 +186,7 @@ function Page({ of, lang, call, lines, data, them, best, choices, onChange, onHe
       <div className="mdn-main">
         {best ? (
           <Question lang={lang} name={them || word("before.they", lang)} best={best.best} why={best.why} sample={priceIn(points)} isRead={data !== null && !data.reading} reason={reason} busy={is === "busy"}
-            said={is === "open" ? { text: say("opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
+            said={is === "browser" || is === "window" ? { text: say(is === "window" ? "openedHere" : "opened", lang) } : is === "wait" ? { text: say("wait", lang) } : is === "failed" ? { text: say("failed", lang), bad: true } : null}
             onOpen={open} onKeep={onKeep} ask={choices.ask} onAsk={(ask) => onChange({ ask })} />
         ) : today}
       </div>

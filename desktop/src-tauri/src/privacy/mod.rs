@@ -80,7 +80,7 @@ pub const GUIDED_CARD: &str = "share-check-card";
 
 /// Every window EchoLedger builds today, with its kind. A window added later registers itself in [`prepare`] (an
 /// unknown label is refused there in debug builds, so it cannot be forgotten).
-pub const KNOWN: [(&str, Kind); 13] = [
+pub const KNOWN: [(&str, Kind); 14] = [
     (crate::lifecycle::MAIN, Kind::Main),
     (crate::overlay::OVERLAY, Kind::Captions),
     (crate::overlay::DICTATION, Kind::Dictation),
@@ -97,6 +97,8 @@ pub const KNOWN: [(&str, Kind); 13] = [
     // Live Assist card is.
     (crate::overlay::call::CALL, Kind::Call),
     (crate::overlay::call::BAR, Kind::Call),
+    // Check and Send of a call that is over: as private as the call window it stands in front of.
+    (crate::madad::page_window::PAGE, Kind::Call),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], a recording's own window the main window's, else a floating
@@ -359,6 +361,7 @@ pub fn window_name(label: &str) -> &'static str {
         crate::overlay::MIC_PROMPT => "microphone prompt",
         crate::overlay::call::CALL => "call window",
         crate::overlay::call::BAR => "call window's small bar",
+        crate::madad::page_window::PAGE => "page after a call",
         _ if crate::recording_window::is_label(label) => "recording window",
         _ => "floating window",
     }

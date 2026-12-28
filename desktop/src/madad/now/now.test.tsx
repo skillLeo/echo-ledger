@@ -30,7 +30,7 @@ let stands = "transcribe";
 beforeEach(() => {
   resetTauriMock();
   stands = "transcribe";
-  respondAll({ madad_follow: undefined, call_facts: null, ui_flags: { ui_flags: { md_page: true } }, call_goal: "", madad_filing: null, madad_page_open: undefined, madad_people: [JAMES] });
+  respondAll({ madad_follow: undefined, call_facts: null, ui_flags: { ui_flags: { md_page: true } }, call_goal: "", madad_filing: null, madad_page_open: "browser", madad_people: [JAMES] });
   respondWith("madad_what_now", () => stands);
   respondWith("madad_after", refuse("not_yet"));
 });
@@ -120,8 +120,10 @@ describe("the moment a call ends", () => {
     await screen.findByText(say("who", "en"));
     fireEvent.click(way(say("confirm", "en")));
     await screen.findByText(say("opened", "en"));
+    // In a window of its own, that is said.
+    respondAll({ madad_page_open: "window" });
     fireEvent.click(way(say("copy", "en")));
-    await act(flushAsync);
+    await screen.findByText(say("openedHere", "en"));
     expect(callsOf("madad_page_open")).toEqual([{ call, lang: "en", copy: false }, { call, lang: "en", copy: true }]);
     respondWith("madad_page_open", refuse("no_browser"));
     fireEvent.click(way(say("confirm", "en")));
