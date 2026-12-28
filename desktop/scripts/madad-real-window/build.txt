@@ -1,1 +1,3 @@
-ci/madad-39
+ci/madad-95
+only: none
+calls: healthy,stops,asked,behind
