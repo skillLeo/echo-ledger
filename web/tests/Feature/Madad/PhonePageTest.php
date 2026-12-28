@@ -15,6 +15,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +80,22 @@ function phoneGoesOn(array $w): string
 {
     return (string) phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/next", ['seen' => phoneNow($w)->json('check.seen')])->assertOk()->json('page');
 }
+
+/** The words of the call of [$w] as they are now, one side after the other. */
+function phoneSaid(array $w, string $lang, string ...$said): void
+{
+    $w['session']->finalTranscript()->first()->update(['segments' => array_map(static fn (int $n, string $text): array => ['channel' => 1 + $n % 2, 'speaker' => $n % 2 === 0 ? 'Me' : 'Client', 'start_ms' => $n * 2000, 'end_ms' => $n * 2000 + 1500, 'text' => $text, 'language' => $lang], array_keys($said), $said)]);
+}
+
+/** A price in each language, as an ordinary call has one. */
+const PHONE_PRICE = ['en' => 'The price of the website is 5000 riyals.', 'ar' => 'سعر الموقع 5000 ريال.', 'ur' => 'ویب سائٹ کی قیمت 5000 ریال ہے۔'];
+
+/** What makes a call private, said by the other side. Invented, as everything here. */
+const PHONE_PRIVATE = [
+    'health, en' => ['en', 'My mother is in the hospital.'], 'health, ar' => ['ar', 'أمي في المستشفى من أمس.'], 'health, ur' => ['ur', 'امی ہسپتال میں ہیں۔'],
+    'court, en' => ['en', 'My lawyer calls you tomorrow.'], 'court, ar' => ['ar', 'المحامي بيكلمك بكرة.'], 'court, ur' => ['ur', 'وکیل کل فون کرے گا۔'],
+    'bank code, en' => ['en', 'The code is 4829.'], 'bank code, ar' => ['ar', 'الرمز هو ٤٨٢٩.'], 'bank code, ur' => ['ur', 'کوڈ ہے 4829۔'],
+];
 
 // ---- From the end of a call to WhatsApp ---------------------------------------------------------------------------------------
 
@@ -259,6 +276,52 @@ it('never asks to send something private', function (string $which, string $why)
     $w = checkWorld([checkLine('l1')], ['now' => [$which, $why]]);
     expect(phoneNow($w)->json('asks'))->toBeFalse()->and(phoneNow($w)->json('marked'))->toBe('keep');
 })->with([['keep', 'private call'], ['keep', 'private subject']]);
+
+it('marks "Keep it for me" for a call about health, a court case or a bank code, whatever its page says, and leaves the summary to the owner', function (string $lang, string $private): void {
+    $w = checkWorld([checkLine('l1')]);
+    phoneSaid($w, $lang, PHONE_PRICE[$lang], $private);
+    $now = phoneNow($w, $lang)->assertOk();
+
+    expect($now->json('state'))->toBe('ready')->and($now->json('marked'))->toBe('keep')
+        ->and($now->json('because'))->toBe(CheckWords::say($lang, 'why_private_subject'))
+        ->and($now->json('asks'))->toBeFalse('no notice, so nothing of it stands on a lock screen')->and($now->json('later'))->toBeFalse()
+        ->and($now->json('check.send.message'))->toBeString('the owner can still choose the summary');
+})->with(PHONE_PRIVATE);
+
+it('marks "Keep it for me" for such a call before a page is made, also in a file that was brought in', function (string $lang, string $private): void {
+    foreach ([['caller_name' => 'James Miller', 'caller_source' => 'phone'], ['origin' => CaptureSession::ORIGIN_IMPORTED]] as $call) {
+        $w = draftCall(call: $call);
+        phoneSaid($w, $lang, PHONE_PRICE[$lang], $private);
+        $now = phoneNow($w, $lang)->assertOk();
+
+        expect($now->json('state'))->toBe('none')->and($now->json('marked'))->toBe('keep')
+            ->and($now->json('because'))->toBe(CheckWords::say($lang, 'why_private_subject'))
+            ->and($now->json('asks'))->toBeFalse()->and($now->json('later'))->toBeFalse('its reading can change nothing, so the phone does not look again')
+            ->and($now->json('can_want'))->toBeTrue('the owner can still choose the summary');
+    }
+    expect(app(FactModel::class)->asked)->toBe(0);
+})->with(PHONE_PRIVATE);
+
+it('marks the summary of an ordinary call about a price as before', function (string $lang): void {
+    $page = checkWorld([checkLine('l1')]);
+    $file = draftCall(call: ['origin' => CaptureSession::ORIGIN_IMPORTED]);
+    foreach ([$page, $file] as $w) {
+        phoneSaid($w, $lang, PHONE_PRICE[$lang], PHONE_PRICE[$lang]);
+        expect(phoneNow($w, $lang)->json('marked'))->toBe('confirm')->and(phoneNow($w, $lang)->json('asks'))->toBeTrue();
+    }
+})->with(['en', 'ar', 'ur']);
+
+it('still wants a tick for every line when only one side of a private call was recorded', function (): void {
+    $w = checkWorld([checkLine('l1')], ['now' => ['look', 'only one side was recorded']]);
+    phoneSaid($w, 'en', 'My lawyer wants 5,000 riyals.');
+    expect(phoneNow($w)->json('marked'))->toBe('keep')->and(phoneNow($w)->json('check.each'))->toBeTrue();
+});
+
+it('marks no way and does not ask while the words of a call are written down again', function (): void {
+    $w = checkWorld([checkLine('l1')]);
+    $w['session']->finalTranscript()->first()->update(['status' => 'processing']);
+    expect(phoneNow($w)->json('marked'))->toBeNull()->and(phoneNow($w)->json('because'))->toBe('')->and(phoneNow($w)->json('asks'))->toBeFalse();
+});
 
 it('lets the owner say which voice is theirs', function (): void {
     $w = checkWorld([], row: ['state' => 'waiting', 'reason' => 'who', 'body' => null]);

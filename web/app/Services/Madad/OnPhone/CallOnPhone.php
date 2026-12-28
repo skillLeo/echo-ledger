@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Library\LibraryFilters;
 use App\Services\Madad\Agreed\Draft\Points;
+use App\Services\Madad\Agreed\Draft\PrivateSubject;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\WhatNow;
 use App\Services\Madad\Agreed\PageFields;
@@ -66,9 +67,15 @@ final class CallOnPhone
         $state = $this->state();
         $isReady = in_array($state, ['ready', 'failed', 'sent'], true) && $check->hasLines();
         $sheet = $isReady ? new CheckSheet($check, in_array($this->language, $check->languages(), true) ? $this->language : $check->languages()[0]) : null;
-        [$which, $why, $hasPrice] = $isReady
-            ? [...($check->draft['page']['now'] ?? ['', '']), array_any($check->lines(), static fn (array $line): bool => ! $line['out'] && ($line['group'] === 'price_dates' || $line['value'] !== []))]
-            : $this->bestFor();
+        // As the web does: what the words of the call say today goes before what was written down with the page, and in doubt it is
+        // private. While they are written down again nobody knows, and no way is marked.
+        $isPrivate = PrivateSubject::isIn($check->call);
+        [$which, $why, $hasPrice] = match (true) {
+            $isPrivate === true => [...WhatNow::PRIVATE_SUBJECT, false],
+            $isPrivate === null => ['', '', false],
+            $isReady => [...($check->draft['page']['now'] ?? ['', '']), array_any($check->lines(), static fn (array $line): bool => ! $line['out'] && ($line['group'] === 'price_dates' || $line['value'] !== []))],
+            default => $this->bestFor(),
+        };
         $because = isset(self::REASONS[$why]) ? $this->say(self::REASONS[$why]) : '';
         $isMarked = $which === 'confirm' || $which === 'keep';
 
@@ -82,7 +89,7 @@ final class CallOnPhone
             // Whether there is a price or a day in it, for a phone that asks only then.
             'has_price' => $hasPrice,
             // Whether the answer can still become a yes by itself: its words are not there yet, or nobody has read them.
-            'later' => $state === 'none' && $this->isStillRead(),
+            'later' => $state === 'none' && $isPrivate !== true && $this->isStillRead(),
             'marked' => $isMarked ? $which : null,
             'because' => $because,
             'note' => $this->note($state, $isReady, $isMarked ? '' : $because),
