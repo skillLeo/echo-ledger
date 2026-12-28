@@ -106,6 +106,49 @@ fn a_number_that_both_ears_lost_is_never_clear() {
     assert_eq!(vote("कीमत एक सौ बिस"), None, "a hundred and something");
 }
 
+/// 412 was said, ear 1 lost the "twelve", and the second ear wrote it in letters that nobody knows: both would have heard 400.
+#[test]
+fn a_number_lost_behind_or_beside_another_one_is_no_vote() {
+    let lost = [
+        "कीमत चार सौ बारा है", "कीमत चार सौ तेरा है", "कीमत चार सौ अठरा है", "कीमत चार सौ सेवेन है", "कीमत चार सौ फिफ्थी है", "एक लाख बारा", "दो सौ बारा किलो",
+        "कीमत चार सौ और बारा है", "कीमत 400 बारा है", "قیمت چار سو बारा ہے", "पचास हाजर में", "50 हाजर में", "साडे़ पाँच बजे", "ट्वंटि फाइव",
+    ];
+    for line in lost {
+        assert_eq!(vote(line), None, "{line}");
+    }
+    assert_eq!(price_with("قیمت چار سو ہے", "قیمت چار سو بارا ہے"), Some(State::Clear), "with a vote 400 would be clear");
+    for (line, number) in [("कीमत चार सौ बारह है", 412.0), ("कीमत चार सौ और बारह है", 412.0), ("पाँच दशमलव तीन", 5.3)] {
+        assert_eq!(said_numbers(&vote(line).expect(line), Some("ur")), [number], "{line}");
+    }
+}
+
+/// Every number word of the list with one letter or sign more, less or changed, behind a hundred: a word of the list, or no vote.
+#[test]
+fn a_number_word_with_one_slip_is_never_lost_behind_a_hundred() {
+    let plain = |word: &str| word.chars().filter(|c| *c != '\u{093c}').map(|c| if c == 'ँ' { 'ं' } else { c }).collect::<String>();
+    let known: std::collections::HashSet<String> = words("facts").iter().chain(&words("ordinary")).map(|(_, hindi)| plain(hindi)).collect();
+    let numbers: Vec<String> = words("facts").into_iter().filter(|(urdu, _)| !said_numbers(urdu, Some("ur")).is_empty()).map(|(_, hindi)| hindi).collect();
+    assert!(numbers.len() > 200, "{}", numbers.len());
+    let mut tried = 0;
+    for number in &numbers {
+        let signs: Vec<char> = number.chars().collect();
+        for at in 1..signs.len() {
+            let (begin, end) = (signs[..at].iter().collect::<String>(), signs[at + 1..].iter().collect::<String>());
+            for slip in [String::new(), "ा".to_owned(), "र".to_owned(), format!("{}ा", signs[at]), format!("{}स", signs[at])] {
+                let word = format!("{begin}{slip}{end}");
+                if known.contains(&plain(&word)) {
+                    continue;
+                }
+                tried += 1;
+                // Another Urdu word of the lists is no loss: only a word that nobody knows would be.
+                let line = vote(&format!("कीमत चार सौ {word} है"));
+                assert!(line.is_none() || said_numbers(line.as_deref().unwrap_or_default(), Some("ur")) != [400.0], "{word}: {line:?}");
+            }
+        }
+    }
+    assert!(tried > 3_000, "{tried}");
+}
+
 /// Words that nobody ever said: whatever stands where a number is counted, the list has it or there is no vote.
 #[test]
 fn a_word_that_nobody_knows_never_stands_where_a_number_is_counted() {
@@ -139,7 +182,7 @@ fn english_numbers_days_and_nots_are_heard_too() {
 
 #[test]
 fn everyday_words_beside_a_number_still_vote() {
-    for hindi in ["मैंने हज़ार रुपये दिए", "मुझे सौ रुपये दो", "कई हज़ार लोग आए", "सात हज़ार आदमी आए", "दो सौ किलो चावल", "सात हज़ार सऊदी रियाल", "सात हज़ार रियाल के साथ", "पंद्रह दिन में", "वो तीन बजे आएगा"] {
+    for hindi in ["मैंने हज़ार रुपये दिए", "मुझे सौ रुपये दो", "कई हज़ार लोग आए", "सात हज़ार आदमी आए", "दो सौ किलो चावल", "सात हज़ार सऊदी रियाल", "सात हज़ार रियाल के साथ", "पंद्रह दिन में", "वो तीन बजे आएगा", "पाँच बजे तक", "दो सौ लोग", "कमरे नंबर पाँच में"] {
         assert!(vote(hindi).is_some(), "{hindi}");
     }
 }

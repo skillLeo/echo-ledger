@@ -44,8 +44,9 @@ sound, and that is in the money of the call. It opens for everybody at once too,
 
 - **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers, and was as good as Whisper or better in
   numbers, dates, names and "not". 25 of 227 pieces of Urdu readers came back in Hindi letters. The relay writes them in Urdu letters
-  (`services/madad-core/src/hindi.rs`, with a list of the words that carry a number, a day or a "not"), and all 25 count. Where the
+  (`services/madad-core/src/hindi.rs`, with a list of the words that carry a number, a day or a "not"), and 23 of the 25 count. Where the
   letters leave a number, a "not", a day or a name of the call open, the answer is no vote, and the line is asked further or "not checked".
+  So it is too with a word that nobody knows beside a hundred or a thousand, or beside another number when it sounds nearly like one.
   A Hindi word that is missing in the list belongs in `services/madad-core/data/hindi_words.json`.
 - **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
   owner said yes to that on 28 December 2026. Until the answer is there the number is grey, never clear.
