@@ -135,7 +135,7 @@ const LOST: [(&str, &str, &str); 12] = [
 #[tokio::test(start_paused = true)]
 async fn a_first_word_that_only_the_second_ear_has_is_a_question() {
     for (lang, one, two) in LOST {
-        // Their first line, and one a while after another one that ends with the same words.
+        // Their first line, and one a while after another one.
         for spoke_before in [false, true] {
             let relay = relay();
             let mut app = App::new(&relay, EAR2).await;
