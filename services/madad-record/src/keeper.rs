@@ -612,7 +612,7 @@ pub struct EveryLine {
     pub refused: u64,
     /// Of `taken` and `marked`: the second model stood in for the first.
     pub stood_in: u64,
-    /// An answer after the time that took the place of a line with a mark.
+    /// An answer after the time that changed what stood there: a text with a mark, or that of the model that had stood in.
     pub after: u64,
     /// The relay said that nothing comes, or it went away. Why, the relay counts.
     pub nobody: u64,

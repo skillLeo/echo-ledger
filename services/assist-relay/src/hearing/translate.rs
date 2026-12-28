@@ -65,7 +65,8 @@ pub const TRANSLATION: &str = "translation";
 /// The longest wait for one line. The reader has the live translation until then, and after it nobody waits.
 pub const IN_TIME: Duration = Duration::from_millis(3_000);
 /// So long the answer of a model for every line may still come: the app waits less for it, and later uses it only in the place of a
-/// text with a mark, until 6 s after the last word. The engine that hears calls a line finished about 0.9 s after that word.
+/// text with a mark, or of the one that stood in for the first model, until 6 s after the last word. The engine that hears calls a line
+/// finished about 0.9 s after that word.
 pub const LATE: Duration = Duration::from_millis(5_000);
 /// Lines of one call that are with the model at the same moment, and lines that wait or are there.
 pub const AT_ONCE: usize = 4;
