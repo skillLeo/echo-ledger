@@ -207,6 +207,16 @@ it('makes a question of what is missing only when it names the line where the ot
 })->with(['the line of the other one' => ['L6', true], 'nobody' => ['none', false], 'not sure' => ['unsure', false], 'its own line' => ['L5', false], 'a line of the same side' => ['L3', false],
     'a question of the other one' => ['L7', false], 'talk of something else' => ['L8', false], 'a line that is not there' => ['L99', false], 'the old form' => [true, false], 'nothing' => [null, false]]);
 
+it('makes a question of an offer that is said again with a yes in the same line', function (string $said, bool $isAsked) {
+    $w = draftCall([...DRAFT_CALL, ['Client', $said], ['Me', 'And how is the weather?']]);
+    $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(static fn (string $id): array => ['id' => $id, 'is' => 'same', 'yes' => 'unsure'], $ids),
+        'missing' => [['line' => 'L5', 'quote' => 'the logo is seven hundred riyals', 'kind' => 'price', 'yes' => 'L5', 'words' => ['label' => 'Logo', 'text' => '']]], 'work' => null, 'talked' => []]);
+    draftWanted($w);
+    draftRun();
+
+    expect(draftSeen($w)['page']['lines'])->toHaveCount($isAsked ? 3 : 2);
+})->with(['with a yes' => ['You told me the logo is seven hundred riyals. Okay, agreed.', true], 'without one' => ['You told me the logo is seven hundred riyals.', false]]);
+
 it('knows who called, so a name that only one language has keeps nothing but the words of the owner', function (string $name, string $source, array $languages) {
     $w = draftCall([['Me', 'I will send the photos to the shop.'], ['Client', 'Thank you.']], ['caller_name' => $name, 'caller_source' => $source]);
     // نور is also "light", so nothing but the name of the person tells that somebody is named there.

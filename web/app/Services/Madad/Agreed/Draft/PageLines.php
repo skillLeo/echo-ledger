@@ -216,7 +216,7 @@ final class PageLines
 
     /**
      * Whether the line that the second reader names as the yes to this one can be it ([NamedYes]). An agreed amount is never put away by
-     * a rule of ours: there it is enough that the other one speaks behind it.
+     * a rule of ours: there it is enough that the line can be a yes by its place.
      *
      * @param  Draft  $line
      * @param  Call  $call

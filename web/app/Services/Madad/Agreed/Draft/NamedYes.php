@@ -10,7 +10,8 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 
 /**
  * Whether the line that the second reader names as somebody's yes can be one. It names a line too easily: a question back, a line before
- * the offer, the words of the same person. So code looks at the line itself. What is only talk of something else no rule can tell from a
+ * the offer, a later line of the same person. So code looks at the line itself. "You said 900 riyals. Fine, put it in" is an offer and its
+ * yes in one line, and where one person tells it all, or nobody knows who speaks, there is no other side to look for. What is only talk of something else no rule can tell from a
  * yes in words that we do not know, so that one is asked about. Pure.
  *
  * It decides nothing but whether the owner is asked. What holds here is still a question, and what does not is in the owner's list.
@@ -30,7 +31,8 @@ final class NamedYes
     public static function holds(array $lines, string $ref, string $quote, string $yes, bool $mustSay = false): bool
     {
         $far = self::behind($lines, $ref, $yes);
-        if ($far === null) {
+        $sides = [$lines[$ref]['side'] ?? null, $lines[$yes]['side'] ?? null];
+        if ($far === null || ($mustSay && $far > 0 && (in_array(null, $sides, true) || $sides[0] === $sides[1]))) {
             return false;
         }
         $text = $lines[$yes]['text'];
@@ -41,7 +43,8 @@ final class NamedYes
             return true;
         }
         $again = KeyFacts::read($text, $lang);
-        $offered = array_filter(KeyFacts::read($quote, Said::language($quote, $lines[$ref]['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
+        // The line of the offer holds its own value: that is no yes.
+        $offered = $far === 0 ? [] : array_filter(KeyFacts::read($quote, Said::language($quote, $lines[$ref]['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
         if (array_any($offered, static fn (Fact $fact): bool => array_any($again, static fn (Fact $other): bool => KeyFacts::same($fact, $other)))) {
             return true;
         }
@@ -52,17 +55,19 @@ final class NamedYes
     }
 
     /**
-     * How many lines behind the offer the other one said it. Null: before it, or it was the same person.
+     * How many lines behind the offer it was said, 0 for the same line. Null: before it, or by the same one of two people.
      *
      * @param  array<string, array{side: string|null, lang: string, text: string}>  $lines
      */
     public static function behind(array $lines, string $ref, string $yes): ?int
     {
         $at = array_flip(array_map(strval(...), array_keys($lines)));
-        if (! isset($at[$ref], $at[$yes]) || $at[$yes] <= $at[$ref] || $lines[$yes]['side'] === null || $lines[$ref]['side'] === null || $lines[$yes]['side'] === $lines[$ref]['side']) {
+        if (! isset($at[$ref], $at[$yes]) || $at[$yes] < $at[$ref]) {
             return null;
         }
+        $side = $lines[$ref]['side'];
+        $isSame = $yes !== $ref && $side !== null && $lines[$yes]['side'] === $side && array_any($lines, static fn (array $line): bool => $line['side'] !== $side);
 
-        return $at[$yes] - $at[$ref];
+        return $isSame ? null : $at[$yes] - $at[$ref];
     }
 }
