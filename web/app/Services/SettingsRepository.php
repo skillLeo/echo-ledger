@@ -100,6 +100,8 @@ final class SettingsRepository
         'screens.describe_monthly' => null,              // since launch (2.3): screens described per workspace a month; null: no limit
         'groq.model' => 'whisper-large-v3',              // not turbo (docs: console.groq.com/docs/model/whisper-large-v3)
         'groq.plan' => GroqPacer::DEFAULT_PLAN,          // since v1.5: free | developer, the limits Groq requests are paced under
+        // Whether Google Gemini may hear customers (mayHear()). Off: nothing of theirs goes there, also with its key saved.
+        self::GEMINI_HEARS => false,
         'gemini.model' => GeminiDriver::DEFAULT_MODEL,   // since v1.5 (docs: aistudio.google.com/docs/models, 2026-11-04)
         'audio.ffmpeg_path' => null,                     // null = FFMPEG_PATH, then ~/bin/ffmpeg, then the system one
         'audio.chunk_seconds' => 600,                    // Whisper chunks are cut at pauses, at most this long
@@ -309,10 +311,17 @@ final class SettingsRepository
     /** The one switch for ElevenLabs, off unless somebody with the settings turns it on. */
     public const ELEVENLABS_HEARS = 'elevenlabs.hears_customers';
 
-    /** Whether [$engine] may hear what customers say: ElevenLabs only while its switch is on, every other engine always. */
+    /** The one switch for Google Gemini, off unless somebody with the settings turns it on: the privacy page does not name Google. */
+    public const GEMINI_HEARS = 'gemini.hears_customers';
+
+    /** Whether [$engine] may hear what customers say: ElevenLabs and Gemini only while their switch is on, every other engine always. */
     public function mayHear(SttProviderKey $engine): bool
     {
-        return $engine !== SttProviderKey::ElevenLabs || $this->get(self::ELEVENLABS_HEARS) === true;
+        return match ($engine) {
+            SttProviderKey::ElevenLabs => $this->get(self::ELEVENLABS_HEARS) === true,
+            SttProviderKey::Gemini => $this->get(self::GEMINI_HEARS) === true,
+            default => true,
+        };
     }
 
     public function providerFor(SttUseCase $useCase): SttProviderKey

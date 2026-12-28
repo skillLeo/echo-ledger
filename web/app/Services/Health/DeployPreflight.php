@@ -285,7 +285,7 @@ final class DeployPreflight
 
         return self::result($name, $engine !== null, $engine !== null
             ? 'ffmpeg found; heard by '.$engine->getLabel().'.'
-            : 'ffmpeg found, but no engine that hears a clip has its key (Soniox, Groq or Gemini): Admin › API Credentials.');
+            : 'ffmpeg found, but no engine that hears a clip has its key (Soniox or Groq): Admin › API Credentials.');
     }
 
     /** @return array{check: string, ok: bool, line: string} */

@@ -735,7 +735,8 @@ Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + b
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
 at deploy time. Never reachable with a device token. A request with a query string is refused (401): the signature
 does not cover it.
-- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
+- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay; no
+  key of a company that may not hear customers: Google Gemini while `gemini.hears_customers` is off),
   and since 1.10.0 `routes`, which the relay takes in place of its own: `answer`, `deeper_standard` and `deeper_best`,
   each `{"model", "fallback", "options", "max_output_tokens", "first_token_timeout_ms", "stream", "thinking_tokens"}`
   (`fallback` null for Go deeper, `options` the pinned scalar ones), and `hedge_after_ms`, `deeper_gap_ms`,
