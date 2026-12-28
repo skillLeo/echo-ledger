@@ -17,14 +17,16 @@ function Version { (Get-ItemProperty $key -ErrorAction SilentlyContinue).Display
 
 # The uninstaller copies itself to a folder ~nsu… of the temp folder and works from there; the setup starts it where it is.
 # Each process is asked for its path once, and those from before the setup never: asking all of them takes almost a second
-# on Windows 11 on Arm. One without a path starts or ends just now, and is asked again at the next look.
-$strangers = [System.Collections.Generic.HashSet[int]]::new()
+# on Windows 11 on Arm. One without a path starts or ends just now, and is asked again at the next look. They are known by
+# number and name: Windows gives the number of a program that just ended to the next one, and that can be the uninstaller.
+$strangers = [System.Collections.Generic.HashSet[string]]::new()
+function Known($One) { "$($One.Id) $($One.ProcessName)" }
 function Workers([string]$File) {
   $all = [System.Diagnostics.Process]::GetProcesses()
-  $strangers.IntersectWith([int[]]$all.Id) # Windows gives a number away again.
+  $strangers.IntersectWith([string[]]@($all | ForEach-Object { Known $_ }))
   @(foreach ($one in $all) {
-    if ($strangers.Contains($one.Id) -or -not $one.Path) { continue }
-    if ($one.Path -eq $File -or $one.Path -like '*~nsu*' -or $one.Path -like '*\uninstall.exe') { $one } else { $null = $strangers.Add($one.Id) }
+    if ($strangers.Contains((Known $one)) -or -not $one.Path) { continue }
+    if ($one.Path -eq $File -or $one.Path -like '*~nsu*' -or $one.Path -like '*\uninstall.exe') { $one } else { $null = $strangers.Add((Known $one)) }
   })
 }
 
@@ -46,7 +48,7 @@ function Run-It($Order) {
   if (-not $removes) { Set-ItemProperty $key DisplayVersion '0.0.1' }
   if ($Order.still) { $code = [El.Still]::NtSuspendProcess($app.Handle); if ($code -ne 0) { throw "The app could not be made to stand still: $code." } }
   $strangers.Clear()
-  $strangers.UnionWith([int[]][System.Diagnostics.Process]::GetProcesses().Id)
+  $strangers.UnionWith([string[]]@([System.Diagnostics.Process]::GetProcesses() | ForEach-Object { Known $_ }))
 
   $begun = Now
   function Did-It { if ($removes) { -not (Test-Path $Order.program) -and $null -eq (Version) } else { (Test-Path $Order.program) -and (Version) -ne '0.0.1' } }

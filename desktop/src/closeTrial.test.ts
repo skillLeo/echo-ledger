@@ -149,6 +149,9 @@ describe("the script and its watcher", () => {
     expect(watch).toMatch(/if \(\$null -eq \$empty -and \(Did-It\)\) \{ \$empty = \$now \}/);
     expect(watch).toMatch(/\$looked - \$empty -gt 500\) \{ \$ended = \$empty; break \}/);
     expect(watch).toMatch(/\$now - \$quiet -gt 15000\) \{ \$ended = \$quiet;/);
+    // A number alone is not enough: the uninstaller can get the one of a program that just ended (seen on Windows 11 on Arm).
+    expect(watch).toMatch(/function Known\(\$One\) \{ "\$\(\$One\.Id\) \$\(\$One\.ProcessName\)" \}/);
+    expect(watch).not.toMatch(/\$strangers\.(?:Contains|Add)\(\$one\.Id\)/);
   });
 
   it("run on GitHub's machines only", () => {
