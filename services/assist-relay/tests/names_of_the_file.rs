@@ -35,16 +35,19 @@ const A_MOMENT: u64 = 1_500;
 /// A server that takes so long is slower than a line: that one takes two and a half seconds.
 const SLOW: u64 = 6_000;
 
-/// The files of the server, by their id: their names, and how long the server takes for them.
+/// The files of the server, by their id: their version, which grows with everything that is saved, and their names; and how long the
+/// server takes for them.
 #[derive(Default)]
 struct Files {
-    names: Mutex<std::collections::HashMap<String, Value>>,
+    names: Mutex<std::collections::HashMap<String, (u64, Value)>>,
     takes_ms: AtomicU64,
 }
 
 impl Files {
     fn has(&self, file_id: &str, names: Value) {
-        self.names.lock().unwrap().insert(file_id.into(), names);
+        let mut files = self.names.lock().unwrap();
+        let version = files.get(file_id).map_or(1, |(version, _)| version + 1);
+        files.insert(file_id.into(), (version, names));
     }
 }
 
@@ -53,11 +56,11 @@ async fn pack(Of(files): Of<Arc<Files>>, body: String) -> Response {
     let file_id = asked["file_id"].as_str().expect("a file");
     let names = files.names.lock().unwrap().get(file_id).cloned();
     sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    let Some(names) = names else {
+    let Some((version, names)) = names else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let user_id = if asked["call"] == "call-2" { "user-2" } else { "user-1" };
-    json!({"pack": "1.2", "version": 1, "workspace_id": "ws-1", "user_id": user_id, "file_id": file_id, "kind": "client",
+    let user_id = if asked["call"] == "c-92" { "user-2" } else { "user-1" };
+    json!({"pack": "1.2", "version": version, "workspace_id": "ws-1", "user_id": user_id, "file_id": file_id, "kind": "client",
            "money": {}, "topics": [], "names": names, "private": {"rules": []}})
     .to_string()
     .into_response()
@@ -156,18 +159,19 @@ async fn a_corrected_name_is_known_to_the_second_ear_in_the_next_call_and_a_wron
 }
 
 /// "Add this name" in the middle of a call: the server has it in the file, and the app asks for a new ticket, which says that the
-/// relay's pack is older than that.
+/// relay's pack is older than that. The choice of the person is still the same one (`file_v`).
 async fn adds(app: &mut App, files: &Files, n: u64, file_id: &str, names: Value) {
     files.has(file_id, names);
-    app.renew(&CallClaims { pack_v: Some(2), ..with_file(n, file_id) }).await;
+    app.renew(&CallClaims { pack_v: Some(2), file_v: Some(1), ..with_file(n, file_id) }).await;
     app.pass(SOON).await;
 }
 
-/// The newest line as the app has it, without the times of its messages.
+/// What the app has of a line now: its words, its facts and how sure it is. Its number (`rev`) also grows when the wait for a
+/// translation ends, which this server never sends.
 fn words(app: &App, id: &str) -> Value {
     let lines = app.seen.iter().filter_map(|(_, message)| message.pointer("/data/line"));
-    let line = lines.filter(|line| line["id"] == id).next_back().expect("the line");
-    json!([line["heard"], line["shown"], line["facts"], line["rev"]])
+    let line = lines.rev().find(|line| line["id"] == id).expect("the line");
+    json!([line["heard"], line["shown"], line["facts"], line["state"], line["ears"]])
 }
 
 #[tokio::test]
@@ -216,13 +220,13 @@ async fn a_name_that_one_person_adds_reaches_nobody_else_on_the_same_server() {
     files.has("p_1", json!([]));
     files.has("p_2", json!([]));
     let mut mine = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    let other = CallClaims { sub: "user-2".into(), ..claims(RIGHTS, "call-2", "user-2") };
+    let other = CallClaims { sub: "user-2".into(), ..claims(RIGHTS, "c-92", "user-2") };
     let of_two = CallClaims { n: 1, file_id: Some("p_2".into()), file_v: Some(1), ..other };
-    let mut theirs = App::with(&relay, "call-2", of_two).await;
-    mine.pass(SOON).await;
+    let mut theirs = App::with(&relay, "c-92", of_two).await;
     theirs.pass(SOON).await;
+    // The other person says the word before it is added, and after it.
+    assert_eq!(hears(&relay, &mut theirs, SAID, SAID).await, Vec::<String>::new());
     adds(&mut mine, &files, 2, "p_1", zentrix()).await;
-    theirs.pass(SOON).await;
     assert_eq!(told(&mut mine).last(), Some(&of("p_1", "Zentrix")));
     assert!(told(&mut theirs).iter().all(|(_, names)| names.is_empty()));
     assert_eq!(hears(&relay, &mut theirs, SAID, SAID).await, Vec::<String>::new());
