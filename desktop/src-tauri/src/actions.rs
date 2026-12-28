@@ -572,6 +572,8 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
     let stopping = state.capture.detach();
     if let Some(stopping) = &stopping {
         note_save_started(&state, &stopping.info().client_ref);
+        // Now, and not when the call records: it may wait long for the computer, and may never record.
+        crate::assist::live::end_with_note(app, &stopping.info().client_ref);
     }
     // The call's captions window starts empty; the note's turns stay in the buffer for its keeping. Only once its
     // capture stopped: until then a late turn of the note still shows as the recording's own (stt `shows_turn`).
@@ -5492,6 +5494,14 @@ pub(crate) mod press_tests {
         pub(crate) fn quit_lets_go(&self) -> crate::audio::Stopping {
             crate::app_life::as_quit(|| begin_stop(&self.state, self.state.capture.info().as_ref()));
             self.state.capture.detach().unwrap()
+        }
+
+        /// A call takes the place of the note: its capture stops, and its files are still to be finished (`stop_note_for_call`).
+        pub(crate) fn a_call_takes_over(&self) -> crate::audio::Stopping {
+            begin_stop(&self.state, self.state.capture.info().as_ref());
+            let note = self.state.capture.detach().unwrap();
+            note_save_started(&self.state, &note.info().client_ref);
+            note
         }
 
         /// The files are finished, and `decide_finished` begins. What it is told about them.
