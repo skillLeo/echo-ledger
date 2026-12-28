@@ -1225,7 +1225,8 @@ fn a_no_beside_a_yes_word_is_asked_and_never_a_yes() {
         // The line before was a question, so both ears' "why not" is a yes.
         ("ur", ("کیوں نہیں", "yes"), ("کیوں نہیں", "yes"), ["کیوں نہیں", "ok نہیں", "جی بالکل نہیں", "ہاں"], [Some("کیوں نہیں"), None, None, Some("کیوں نہیں")]),
     ] {
-        let place = place(lang, one, two);
+        // Two ears that say the same are listened to again only when ear 1 was not sure.
+        let place = Place { quiet: one == two, ..place(lang, one, two) };
         assert_eq!(heard.map(|heard| vote(&place, heard)), want.map(|want| want.map(str::to_owned)), "{one:?} and {two:?}");
     }
 }
