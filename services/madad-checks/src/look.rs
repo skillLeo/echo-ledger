@@ -385,7 +385,6 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
     }
     let topic = |value: &Value| value.as_str().filter(|id| keys.contains(id) || known.topic(id).is_some()).map(str::to_string);
     let topics = |part: &Map<String, Value>, field: &str| list(part, field)?.iter().map(topic).collect::<Option<Vec<_>>>();
-    let when = Use::read(answer.get("use")?).filter(|when| *when != Use::NotThis)?;
     let mut asked: Vec<(&str, usize)> = seen.pointable().map(|(i, fact)| (Seen::short_id(fact), i)).collect();
     let mut facts = Vec::new();
     for fact in list(answer, "facts")? {
@@ -396,8 +395,7 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
             fact: asked.swap_remove(asked.iter().position(|(given, _)| *given == id)?).1,
             topic: if fact.get("topic")?.as_str()? == "none" { None } else { Some(topic(fact.get("topic")?)?) },
             is: Is::read(fact.get("is")?)?,
-            // A fact names it only when it is another one than that of its line.
-            when: fact.get("use").map_or(Some(when), Use::read)?,
+            when: Use::read(fact.get("use")?)?,
             stance: match fact.get("stance") {
                 Some(stance) => Some(Stance::read(stance)?),
                 None => None,
@@ -415,7 +413,7 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
     let is_source = answer.get("answer_from").is_none_or(|from| matches!(from.as_str(), Some("file" | "web" | "user" | "none")));
     let answer = Answer {
         act: Act::read(answer.get("act")?)?,
-        when,
+        when: Use::read(answer.get("use")?).filter(|when| *when != Use::NotThis)?,
         facts,
         includes: topics(answer, "includes")?,
         open: topics(answer, "open")?,
