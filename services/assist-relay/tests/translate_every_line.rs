@@ -412,7 +412,7 @@ fn sha(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The same for the short one. Behind it stands one more sentence where nobody has said whether the two are men or women.
+/// The short question, in each direction, letter for letter as it was measured (28 December 2026).
 #[tokio::test]
 async fn the_short_question_is_the_measured_one_in_every_direction() {
     let measured = [
@@ -423,15 +423,13 @@ async fn the_short_question_is_the_measured_one_in_every_direction() {
         ("ar", "ur", "5c16b6f13df8aaaa2fc5423663464617432a16e7274c2c2bcfcc007715a22d5d"),
         ("ur", "ar", "93770e4e176291b673d9d380e5d0deddcb41984a08eb91ebac42d4871f305b68"),
     ];
-    let not_known = "\nWhen nothing shows whether the speaker or the person spoken to is a man or a woman, use no form that shows it, if that sounds natural.";
     let companies = Companies::start().await;
     let mut call = Call::new(&companies);
     for (n, (from, to, wanted)) in (1..).zip(measured) {
         call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
         call.next().await;
         let told = companies.asked().last().unwrap()["instructions"].as_str().unwrap().to_owned();
-        let (told, is_asked) = told.strip_suffix(not_known).map_or((told.as_str(), false), |told| (told, true));
-        assert_eq!((sha(told).as_str(), is_asked), (wanted, to != "en"), "{from}-{to}");
+        assert_eq!(sha(&told), wanted, "{from}-{to}");
     }
 }
 

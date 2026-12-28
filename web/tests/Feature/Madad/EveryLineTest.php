@@ -192,8 +192,8 @@ it('gives the relay another question from a file, letter for letter', function (
     everyLineBy('gpt-6-luna');
     config(['madad.MX-59.question' => $file]);
     try {
-        expect($ours('every_line_question'))->toHaveKeys(['rules.ur', 'when_known', 'when_not_known'])->and($long)->toHaveKey('rules.ur');
-        foreach ([$ours('every_line_question'), $long, $other] as $question) {
+        expect($ours('every_line_question'))->toHaveKeys(['rules.ur', 'when_known'])->and($long)->toHaveKey('rules.ur');
+        foreach ([$ours('every_line_question'), $long, $other, [...$other, 'when_not_known' => 'Do not show it.']] as $question) {
             // What the relay does not know stays here.
             file_put_contents($file, json_encode([...$question, 'note' => 'ours']));
             expect(($this->asks)()['every_line']['question'])->toBe($question);

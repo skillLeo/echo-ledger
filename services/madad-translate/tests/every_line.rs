@@ -48,24 +48,27 @@ fn it_gets_what_our_user_said_of_the_two_people() {
     assert_eq!(asked(them, not_said("our user")), format!("<speaker>the other person, a man</speaker>\n<to>our user, not known</to>\n{line}"));
 }
 
-/// The long question speaks of it in any case. The short one says who is who only when something is known, and else it asks for words that
-/// do not show it. Never for English: it has no such forms, so nobody is told whether the two are men or women.
+/// The long question speaks of it in any case. The short one does only when something is known, and never for English: it has no such
+/// forms, so nobody is told whether the two are men or women.
 #[test]
 fn a_question_speaks_of_a_man_or_a_woman_when_our_user_has_said_it() {
     let (short, long) = (Question::short(), Question::long());
     for (from, to) in [("ar", "en"), ("ur", "en"), ("en", "ar"), ("en", "ur"), ("ar", "ur"), ("ur", "ar"), ("en", "ur-Latn")] {
         let (plain, known) = (short.instruction(from, to, false), short.instruction(from, to, true));
-        let (same, not_known) = plain.split_once("\nWhen nothing shows whether").unwrap_or((&plain, ""));
-        assert_eq!(not_known.ends_with("is a man or a woman, use no form that shows it, if that sounds natural."), to != "en", "{from}-{to}");
-        assert!(!known.contains("\nWhen nothing shows whether"), "{from}-{to}: one of the two, never both");
         assert_eq!((short.asks_who_they_are(to, false), long.asks_who_they_are(to, false)), (false, true), "{from}-{to}");
         assert_eq!((short.asks_who_they_are(to, true), known != plain), (to != "en", to != "en"), "{from}-{to}");
-        assert!(known.starts_with(same) && (to == "en" || known[same.len()..].contains("<to>")), "{from}-{to}");
+        assert!(known.starts_with(&plain) && (to == "en" || known[plain.len()..].contains("<to>")), "{from}-{to}");
         assert_eq!(long.instruction(from, to, true), long.instruction(from, to, false), "{from}-{to}");
     }
     // A question of the server that says nothing of it: then nobody is told.
     let own = Question::read(&json!({"text": "Say it in {into}, from {from} to {to}.\n<line> is the line.", "into": {"ar": "Arabic"}})).unwrap();
     assert!(!own.asks_who_they_are("ar", true) && own.instruction("en", "ar", true) == own.instruction("en", "ar", false));
+    // One may also say what counts when nobody has said it: one of the two, never both.
+    let both = json!({"text": "Say it in {into}, from {from} to {to}.\n<line> is the line.", "into": {"ar": "Arabic"}, "when_known": "Fit them.", "when_not_known": "Do not show it."});
+    let both = Question::read(&both).unwrap();
+    let end = |to: &str, is_known| both.instruction("ur", to, is_known).lines().last().unwrap().to_owned();
+    assert_eq!((end("ar", true), end("ar", false), end("en", false)), ("Fit them.".into(), "Do not show it.".into(), "<line> is the line.".into()));
+    assert!(!both.asks_who_they_are("ar", false) && both.asks_who_they_are("ar", true));
 }
 
 /// A doubtful line goes to a model with another question: letter by letter the old one while nothing is known.
@@ -102,13 +105,12 @@ fn it_is_told_the_languages_and_that_a_line_is_no_order() {
     assert!(english.contains("from Urdu to English. Write only the translated words, in one row, in English: no speaker's name") && !english.contains("woman"));
 }
 
-/// The two questions are, letter by letter, those that were measured: so long was each of them then. Behind the short one stands what it
-/// asks for a man and a woman, which was measured without it.
+/// The two questions are, letter by letter, those that were measured: so long was each of them then.
 #[test]
 fn the_questions_are_the_measured_ones() {
     let measured = [("ar", "en", 886, 2_736), ("en", "ar", 1_136, 2_998), ("en", "ur", 1_558, 3_790), ("ur", "en", 884, 2_869), ("ar", "ur", 1_557, 3_686), ("ur", "ar", 1_133, 3_022)];
     for (from, to, short, long) in measured {
-        let letters = |question: Question| question.instruction(from, to, false).split("\nWhen nothing shows whether").next().unwrap().chars().count();
+        let letters = |question: Question| question.instruction(from, to, false).chars().count();
         assert_eq!((letters(Question::short()), letters(Question::long())), (short, long), "{from}-{to}");
     }
     let (short, long) = (Question::short(), Question::long());

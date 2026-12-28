@@ -4,8 +4,7 @@
   "rules": {
     "ur": "Rules for the Urdu:\n- An English \"deposit\" is ڈپازٹ; the Arabic العربون is بیعانہ or ایڈوانس.\n- \"Agreed\" and اتفقنا are طے ہو گیا, \"of course\" is جی بالکل, \"perfect\" is بہت خوب. ٹھیک ہے is only \"OK\".\n- Speak of every adult with respect, in the plural: انور صاحب آتے ہیں, never آتا ہے.\n- \"Half past 8\" is ساڑھے 8 بجے, not 8:30. A unit is written out: کلوگرام, not kg. The Arabic رقم is نمبر, never رقم.\n- Always write کنٹریکٹ, انوائس, ڈیلیور, ڈیلیوری, ڈینٹل کلینک."
   },
-  "when_known": "<speaker> says who speaks, <to> who is spoken to, and whether that is a man or a woman: choose the verbs and the words for \"you\" and \"I\" that fit. \"Not known\" means: follow what the lines show, never the name. If they show nothing, use no form that shows whether it is a man or a woman, if that sounds natural.",
-  "when_not_known": "When nothing shows whether the speaker or the person spoken to is a man or a woman, use no form that shows it, if that sounds natural.",
+  "when_known": "<speaker> says who speaks, <to> who is spoken to, and whether that is a man or a woman: choose the verbs and the words for \"you\" and \"I\" that fit. \"Not known\" means: follow what the lines show, never the name.",
   "into": {
     "ar": "Arabic that every Arab understands in business: standard words, no word of one region only (not وايد, ربعي, مو, الحين)",
     "ur": "polite Urdu in Urdu letters, always with آپ and its verbs, never with تم or تو",
