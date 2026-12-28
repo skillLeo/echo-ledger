@@ -527,9 +527,9 @@ the other times and says in a note when a call misses them, all but the first ro
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
-- `looks?`: `on`, or `off` while not every problem would be found: no model looks at the lines (switched off, no key, its money used, or it does not
-  answer), so only the plainest prices are compared, or one of the checks 1 to 6 is off for this person (section 6.1). Missing means `on`. The second
-  ear goes on, so `checks` stays `on`.
+- `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
+  ear goes on, so `checks` stays `on`, but only the plainest prices are compared. It is `off` too while one of the checks 1 to 6 is off for this person
+  (section 6.1): the other checks go on, and a line without a card may still have the problem that nobody tells.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
