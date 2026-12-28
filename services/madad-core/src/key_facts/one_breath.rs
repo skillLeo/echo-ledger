@@ -83,8 +83,10 @@ const FIRST_OF_TENS: [&str; 2] = ["احدي", "اولي"];
 const A_DAY: [&str; 5] = ["يوم", "day", "days", "دن", "din"];
 /// A number before the word "day" is a price behind one of these, and a length of time behind the other ones; the last ones only right before the number.
 const PAYS: [&str; 18] = ["دفع", "سعر", "مبلغ", "قسط", "عطيك", "نحول", "احول", "تحويل", "سدد", "قيمت", "رقم", "اداييگي", "pay", "paid", "price", "cost", "transfer", "instal"];
-const LASTS: [&str; 12] = ["مده", "فتره", "مهله", "ضمان", "ضمانت", "مدت", "وارنٹي", "گارنٹي", "period", "duration", "warranty", "guarantee"];
+const LASTS: [&str; 14] = ["ايام", "تنفيذ", "مده", "فتره", "مهله", "ضمان", "ضمانت", "مدت", "وارنٹي", "گارنٹي", "period", "duration", "warranty", "guarantee"];
 const LASTS_BESIDE: [&str; 14] = ["عن", "علي", "في", "كل", "خلال", "بعد", "قبل", "باقي", "for", "in", "after", "within", "every", "each"];
+/// The coins that people write in front of a price.
+const CODES: [&str; 12] = ["sar", "aed", "usd", "eur", "gbp", "pkr", "qar", "kwd", "bhd", "omr", "inr", "rs"];
 /// "Of them" behind the small number: 1000 يوم 20 منها إجازة.
 const OF_THEM: [&str; 4] = ["منها", "منهم", "منه", "of"];
 /// Words in front of a price that say nothing about it.
@@ -253,10 +255,16 @@ impl Reader<'_> {
         }
     }
 
-    /// The price at the words `first` to `last` has no coin of its own: "day 25 5000 dollars", "day 25 $5000". Its own are $25, SAR 25 and 25 دولار أمريكي.
+    /// The price at the words `first` to `last` has no coin of its own: "day 25 5000 dollars", "day 25 $5000", "day 25 SAR 5000". Its own are $25, SAR 25,
+    /// 25 دولار أمريكي and the one of "25 dollars 8 hours".
     fn has_no_own_coin(&self, first: usize, last: usize) -> bool {
         let coin = |k: usize| self.b.currency.at(&self.toks, k, false).is_some();
-        !(first..=last + 1).any(coin) || !coin(first) && coin(last) && self.near(last + 1) && self.number(last + 1).is_some()
+        let counted = |n: usize| self.near(n) && (self.unit_at(n) || self.is_size(n) || self.thing_after(n - 1));
+        let of_next = || {
+            let glued = self.toks.get(last + 1).is_some_and(|t| t.gap.is_empty());
+            self.near(last + 1) && self.number(last + 1).is_some_and(|d| glued || d.value >= 1000.0 && CODES.contains(&self.word(last)) && !counted(d.next))
+        };
+        !(first..=last + 1).any(coin) || !coin(first) && coin(last) && of_next()
     }
 
     /// The number `v` has swallowed the day behind a price: پانچ ہزار پچیس تاریخ کو is 5,000 on the 25th and no 5,025, and "five thousand twenty fifth" no
@@ -313,7 +321,7 @@ impl Reader<'_> {
         let and = |w: &str| self.is_and(next) || self.look(next).is_some_and(|l| l.and) || w.strip_prefix('و').is_some_and(first_is_digit);
         let ends = !self.near(next) || self.lang == "ar" && matches!(self.word(next), "ان" | "انشا" | "انشالله") || and(self.word(next));
         let open = !(is_date || ends || self.part_of_day(next).is_some() || self.b.weekday.at(&self.toks, next, false).is_some());
-        let mut other = false; // a word that says nothing about the number
+        let (mut other, mut numbers) = (false, false); // a word that says nothing about the number, and another number
         for m in (0..i).rev() {
             if self.ends_a_sentence(m + 1) {
                 break;
@@ -324,9 +332,12 @@ impl Reader<'_> {
                 return true;
             }
             if PAYS.iter().any(|p| word.contains(p)) {
-                return other && open;
+                // السعر مليون والتنفيذ 1000 يوم 20: the price has its number already. أحول لك 5000 يوم 25 والباقي: a new part begins
+                return other && (numbers || open && !(self.lang == "ar" && self.word(next).starts_with('و')));
             }
-            other |= self.look(m).is_none() && !first_is_digit(word) && !A_DAY.contains(&word) && !WELL.contains(&word);
+            let number = self.look(m).is_some() || first_is_digit(word);
+            numbers |= number;
+            other |= !number && !A_DAY.contains(&word) && !WELL.contains(&word);
         }
         // يوم الخامس والعشرين is one name, and nobody counts days with it
         (other || open) && !self.word(k + 1).starts_with("ال")

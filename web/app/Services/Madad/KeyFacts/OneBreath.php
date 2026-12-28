@@ -18,9 +18,12 @@ trait OneBreath
     /** A number before the word "day" is a price behind one of these, and a length of time behind the other ones; the last ones only right before the number. */
     private const PAYS = ['دفع', 'سعر', 'مبلغ', 'قسط', 'عطيك', 'نحول', 'احول', 'تحويل', 'سدد', 'قيمت', 'رقم', 'اداييگي', 'pay', 'paid', 'price', 'cost', 'transfer', 'instal'];
 
-    private const LASTS = ['مده', 'فتره', 'مهله', 'ضمان', 'ضمانت', 'مدت', 'وارنٹي', 'گارنٹي', 'period', 'duration', 'warranty', 'guarantee'];
+    private const LASTS = ['ايام', 'تنفيذ', 'مده', 'فتره', 'مهله', 'ضمان', 'ضمانت', 'مدت', 'وارنٹي', 'گارنٹي', 'period', 'duration', 'warranty', 'guarantee'];
 
     private const LASTS_BESIDE = ['عن', 'علي', 'في', 'كل', 'خلال', 'بعد', 'قبل', 'باقي', 'for', 'in', 'after', 'within', 'every', 'each'];
+
+    /** The coins that people write in front of a price. */
+    private const CODES = ['sar', 'aed', 'usd', 'eur', 'gbp', 'pkr', 'qar', 'kwd', 'bhd', 'omr', 'inr', 'rs'];
 
     /** "Of them" behind the small number: 1000 يوم 20 منها إجازة. */
     private const OF_THEM = ['منها', 'منهم', 'منه', 'of'];
@@ -1069,12 +1072,23 @@ trait OneBreath
         }
     }
 
-    /** The price at the words [$first] to [$last] has no coin of its own: "day 25 5000 dollars", "day 25 $5000". Its own are $25, SAR 25 and 25 دولار أمريكي. */
+    /**
+     * The price at the words [$first] to [$last] has no coin of its own: "day 25 5000 dollars", "day 25 $5000", "day 25 SAR 5000". Its own are $25, SAR 25,
+     * 25 دولار أمريكي and the one of "25 dollars 8 hours".
+     */
     private function hasNoOwnCoin(int $first, int $last): bool
     {
         $coin = fn (int $k): bool => $this->at('currency', $k) !== null;
+        if (! array_any(range($first, $last + 1), $coin)) {
+            return true;
+        }
+        $price = ! $coin($first) && $coin($last) && $this->joined($last + 1) ? $this->number($last + 1) : null;
+        if ($price === null || $this->toks[$last + 1]->gap === '') {
+            return $price !== null;
+        }
+        $n = $price['next'];
 
-        return ! array_any(range($first, $last + 1), $coin) || (! $coin($first) && $coin($last) && $this->joined($last + 1) && $this->number($last + 1) !== null);
+        return $price['value'] >= 1000 && in_array($this->word($last), self::CODES, true) && ! ($this->joined($n) && ($this->unitAt($n) || $this->isSize($n) || $this->thingAfter($n - 1)));
     }
 
     /**
@@ -1153,7 +1167,7 @@ trait OneBreath
         $and = $this->isAnd($next) || ($this->look($next)[2] ?? false) || preg_match('/^و\d/u', $this->word($next)) === 1;
         $isEnd = ! $this->joined($next) || ($this->lang === 'ar' && in_array($this->word($next), ['ان', 'انشا', 'انشالله'], true)) || $and;
         $isOpen = ! ($isDate || $isEnd || $this->partOfDay($next) !== null || $this->at('weekday', $next) !== null);
-        $other = false; // a word that says nothing about the number
+        $other = $numbers = false; // a word that says nothing about the number, and another number
         for ($m = $i - 1; $m >= 0 && ! $this->endsASentence($m + 1); $m--) {
             $word = $this->word($m);
             $beside = $m + 1 === $i && in_array((string) preg_replace('/^و/u', '', $word), self::LASTS_BESIDE, true);
@@ -1161,9 +1175,12 @@ trait OneBreath
                 return true;
             }
             if (array_any(self::PAYS, static fn (string $p): bool => str_contains($word, $p))) {
-                return $other && $isOpen;
+                // السعر مليون والتنفيذ 1000 يوم 20: the price has its number already. أحول لك 5000 يوم 25 والباقي: a new part begins
+                return $other && ($numbers || ($isOpen && ! ($this->lang === 'ar' && str_starts_with($this->word($next), 'و'))));
             }
-            $other = $other || ($this->look($m) === null && ! Text::startsWithDigit($word) && ! in_array($word, [...self::A_DAY, ...self::WELL], true));
+            $isNumber = $this->look($m) !== null || Text::startsWithDigit($word);
+            $numbers = $numbers || $isNumber;
+            $other = $other || (! $isNumber && ! in_array($word, [...self::A_DAY, ...self::WELL], true));
         }
 
         return ($other || $isOpen) && ! str_starts_with($this->word($k + 1), 'ال'); // يوم الخامس والعشرين is one name, and nobody counts days with it

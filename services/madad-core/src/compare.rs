@@ -498,7 +498,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own
     }
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
-    if lang == "ar" {
+    if lang == "ar" || lang.starts_with("ur") {
         on_a_day(&mut la, &lb, &|own, other| beside.touch(own, other));
         on_a_day(&mut lb, &la, &|own, other| beside.touch(other, own));
     }
@@ -547,15 +547,23 @@ fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
 
 /// في اليوم of one ear and في اليوم الخامس of the other: a price a day, or the fifth. The one asks as the other does. Where the other ear has no "on",
 /// اليوم 25 مارس, only the price a day asks: today may be the 25th. And اليوم of one ear and في اليوم of the other, 5000 today or 5000 a day: both ask.
+/// روز beside پیر کے روز (on Monday) or اگلے روز (the next day): both ears have the word and only one reads "a day" in it, so it asks.
 fn on_a_day(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
     let Line { every, toks, .. } = own;
+    let a_day = |g: &Fact| g.kind == "per" && g.value.as_str() == Some("day");
+    let is_word = |w: &str| w.ends_with("ليوم") || matches!(w, "روز" | "roz");
     for f in every.iter_mut().filter(|f| matches!(f.kind.as_str(), "per" | "day")) {
-        let r = span(toks, f);
+        // في اليوم الواحد: the day stands before the "one"
+        let Some(at) = span(toks, f).rev().take(2).find(|n| toks[*n].word != "الواحد") else { continue };
+        let word = is_word(&toks[at].word);
         // كل يوم of one ear and كل يوم 25 of the other
-        let day = r.end > r.start && (toks[r.end - 1].word.ends_with("ليوم") || f.kind == "per" && toks[r.end - 1].word == "يوم");
-        f.odd |= day && other.days.iter().any(|(k, on)| (*on || f.kind == "per") && touch(&(r.end - 1..r.end), &(*k..k + 1)));
-        let a_day = |g: &Fact| g.kind == "per" && g.value.as_str() == Some("day");
-        f.odd |= day && f.kind == "day" && other.every.iter().any(|g| a_day(g) && touch(&(r.end - 1..r.end), &span(&other.toks, g)));
+        if !word && (f.kind != "per" || toks[at].word != "يوم") {
+            continue;
+        }
+        let there = |r: Range<usize>| touch(&(at..at + 1), &r);
+        let beside = other.every.iter().any(|g| a_day(g) && there(span(&other.toks, g)));
+        let same = || other.toks.iter().enumerate().any(|(k, t)| is_word(&t.word) && there(k..k + 1));
+        f.odd |= f.kind == "day" && beside || a_day(f) && word && !beside && same() || other.days.iter().any(|(k, on)| (*on || f.kind == "per") && there(*k..k + 1));
     }
 }
 

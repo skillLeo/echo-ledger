@@ -36952,6 +36952,72 @@
    },
    {
     "lang": "ar",
+    "means": "asks",
+    "text": "السعر مليون والتنفيذ 1000 يوم 20",
+    "clear": [
+     [
+      "number",
+      1000000,
+      null
+     ],
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "السعر حسب الأيام 1000 يوم 20",
+    "clear": [
+     [
+      "number",
+      20,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      1000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "أحول لك 5000 يوم 25 والباقي يوم 30",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ],
+     [
+      "date",
+      "30",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
     "means": "date",
     "text": "ندفع 5000 يوم 25 للمقاول",
     "clear": [
@@ -37168,6 +37234,52 @@
    },
    {
     "lang": "ar",
+    "means": "per",
+    "text": "نعطي العامل باليوم 25 ريال 8 ساعات",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "riyal"
+     ],
+     [
+      "duration",
+      8,
+      "hour"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "ندفع كل يوم 20 ريال 5 أيام",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      20,
+      "riyal"
+     ],
+     [
+      "duration",
+      5,
+      "day"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
     "means": "today",
     "text": "اليوم $25",
     "clear": [
@@ -37271,6 +37383,29 @@
       "amount",
       5000,
       "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "فی دن 20 ڈالر 8 گھنٹے",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      20,
+      "dollar"
+     ],
+     [
+      "duration",
+      8,
+      "hour"
      ]
     ],
     "asks": []
@@ -38198,6 +38333,71 @@
       "USD"
      ]
     ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "We pay on day 25 SAR 5000",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "amount",
+      25,
+      "SAR"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "We pay per day 25 dollars 8 hours",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "dollar"
+     ],
+     [
+      "duration",
+      8,
+      "hour"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "each day 20 dollars 5 days",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      20,
+      "dollar"
+     ],
+     [
+      "duration",
+      5,
+      "day"
+     ]
+    ],
+    "asks": []
    },
    {
     "lang": "en",
@@ -39792,6 +39992,126 @@
       "amount",
       5000,
       "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے پیر کے روز دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے منگل کے روز دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے جمعہ کے روز دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے روز جمعہ دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے اگلے روز دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے دو روز میں دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "ہم 5000 روپے روز دیں گے",
+    "second": "ہم 5000 روپے روز اول سے دیں گے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "في اليوم 5000 ريال",
+    "second": "في اليوم التالي 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "في اليوم 5000 ريال",
+    "second": "في هذا اليوم 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "في اليوم الواحد 5000 ريال",
+    "second": "في أول اليوم الواحد 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
      ]
     ]
    },
