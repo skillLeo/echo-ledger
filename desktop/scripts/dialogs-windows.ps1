@@ -1,5 +1,5 @@
 # The windows of a setup or an uninstaller: read, and their marked button pressed, as a person does it. For
-# uninstall-trial-windows.ps1, on GitHub's runners only. To be read into another script:
+# uninstall-trial-windows.ps1 and setup-watch-windows.ps1, on GitHub's runners only. To be read into another script:
 #   . "$PSScriptRoot/dialogs-windows.ps1"
 Add-Type -TypeDefinition @'
 using System;
@@ -59,6 +59,14 @@ public static class EchoLedgerDialogs {
       if (text != "" && (kind == "Static" || kind == "Button" || kind.StartsWith("RichEdit"))) words.Add(kind == "Button" ? "<" + text + ">" : text);
     }
     return string.Join(" / ", words);
+  }
+
+  // Takes the tick out of the box with these words (BM_SETCHECK), when the dialog shows it.
+  public static void Untick(IntPtr dialog, string words) {
+    IntPtr answer;
+    foreach (IntPtr box in Inside(dialog).FindAll(window => Class(window) == "Button" && Text(window).Replace("&", "") == words)) {
+      SendMessageTimeoutW(box, 0x00F1, IntPtr.Zero, null, 2, 1000, out answer);
+    }
   }
 
   // Next, Install, OK and Finish are number 1; a message box with OK alone has number 2 and nothing else to press, and a page

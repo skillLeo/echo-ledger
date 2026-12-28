@@ -4,10 +4,12 @@
 # (Windows) or Desktop (Windows, tests in parts) that built the commit. The app is signed in to a stand-in server on the
 # runner as an invented person. Kept for 14 days as close-<chip>-<part>: the counts and the app's own words, never any audio.
 #
-# Five machines a chip end it forty times each, side by side.
+# Five machines a chip end it forty times each, side by side. `by` says how: mixed is Windows' Restart Manager, and every
+# ninth time the setup; setup is the setup without a window every time; others is the setup with a window and the
+# uninstaller. The first machine of each chip then proves that an app which does not end is called red.
 #
 # Runs by hand, or by a push of a commit whose builds are there to a branch ci/close-<name>:
-# gh workflow run desktop-close-trial.yml --ref <branch> -f commit=<full sha>
+# gh workflow run desktop-close-trial.yml --ref <branch> -f commit=<full sha> [-f by=setup] [-f chips=x64]
 name: Desktop (close trial)
 
 on:
@@ -20,6 +22,11 @@ on:
         description: The chips, each with an installer of that commit (x64 arm64)
         required: false
         default: x64 arm64
+      by:
+        description: What ends the app
+        type: choice
+        options: [mixed, setup, others]
+        default: mixed
   push:
     branches: ['ci/close-*']
 
@@ -29,7 +36,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: desktop-close-trial-${{ github.ref }}
+  # Two builds, or two ways to end them, are tried side by side.
+  group: desktop-close-trial-${{ github.ref }}-${{ inputs.commit }}-${{ inputs.by }}
   cancel-in-progress: true
 
 jobs:
@@ -80,7 +88,7 @@ jobs:
     name: Ended 40 times, ${{ matrix.chip }}, from ${{ matrix.first }}
     needs: builds
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -112,10 +120,21 @@ jobs:
         env:
           FIRST: ${{ matrix.first }}
           SOUND: ${{ steps.sound.outputs.sound || 'false' }}
+          BY: ${{ inputs.by || 'mixed' }}
         run: |
           $setup = Get-ChildItem installer -Recurse -Filter '*-setup.exe' | Select-Object -First 1
           if (-not $setup) { throw 'No installer in the artifact.' }
-          node desktop/scripts/close-trial.mjs --setup $setup.FullName --rounds 40 --first $env:FIRST --sound $env:SOUND --out "$env:RUNNER_TEMP/close-trial"
+          node desktop/scripts/close-trial.mjs --setup $setup.FullName --rounds 40 --first $env:FIRST --by $env:BY --sound $env:SOUND --out "$env:RUNNER_TEMP/close-trial"
+          exit $LASTEXITCODE
+      # The app is made to stand still: only Restart Manager's force ends it then, and the trial has to say so.
+      - name: An app that does not end is found
+        if: matrix.first == 0 && !cancelled()
+        shell: pwsh
+        env:
+          SOUND: ${{ steps.sound.outputs.sound || 'false' }}
+        run: |
+          $setup = Get-ChildItem installer -Recurse -Filter '*-setup.exe' | Select-Object -First 1
+          node desktop/scripts/close-trial.mjs --setup $setup.FullName --rounds 1 --first 1002 --never-ends true --sound $env:SOUND --out "$env:RUNNER_TEMP/close-trial"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
