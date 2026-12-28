@@ -144,6 +144,7 @@ it('never opens Gemini, the other premium engine, for Arabic', function () {
     $user = Fx::user();
     gt01Put($user, 'pro');
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key');
+    geminiHearsCustomers();
     $session = Fx::session($user, Fx::device($user), ['language' => 'ar']);
 
     expect(app(LanguageRouter::class)->candidates('ar', $session))->not->toContain(SttProviderKey::Gemini)
@@ -178,6 +179,7 @@ it('routes an Arabic recording on Auto to ElevenLabs once its language is heard 
 
 it('routes every plan as without this switch while nothing is opened', function (string $which, string $arabic) {
     app(SettingsRepository::class)->set('routing.open_premium_for', []);
+    geminiHearsCustomers();
     $user = Fx::user();
     gt01Put($user, $which);
     $start = function (?string $language, ?string $stored) use ($user): array {

@@ -287,6 +287,7 @@ describe('a run after another', function () {
         $transcript = countedFinal($this, 'groq', language: null);
         $transcript->update(['status' => TranscriptStatus::Processing, 'attempts' => 1]);
         app(CredentialVault::class)->put('gemini', 'api_key', 'gemini_test_key_1234567890');
+        geminiHearsCustomers();
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['gemini', 'groq'], 'ur' => ['groq'], 'en' => ['groq'], 'auto' => ['groq']]);
         $said = 'السلام عليكم كيف حالك اليوم';
         $result = fn (int $ms): NormalizedTranscript => new NormalizedTranscript($said, [new Segment(1, 'Me', 0, 1000, $said)], 'ar', ['billed_audio_ms' => $ms]);
@@ -330,6 +331,7 @@ describe('a run after another', function () {
 describe('the minutes of the person', function () {
     it('takes them once for a transcript, and again for an Improve, on every engine', function (SttProviderKey $engine, ?string $job) {
         $paid = UsageLedger::isBillable($engine);
+        geminiHearsCustomers();
         $result = fn (string $text): NormalizedTranscript => new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, $text)], 'ur',
             ['audio_duration_s' => 60, 'billed_audio_ms' => 60_000, 'audio_channels' => 1]);
         $run = function (Transcript $transcript, string $text, string $number) use ($job, $result): void {

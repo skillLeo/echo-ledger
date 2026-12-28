@@ -22,6 +22,7 @@ uses(AdminTestHelpers::class);
 beforeEach(function () {
     config(['madad.open' => true, 'madad.MA-04d.engines_not_allowed' => ['munsit']]);
     $this->provesOnSignIn = true;
+    geminiHearsCustomers();
     Http::preventStrayRequests();
 });
 

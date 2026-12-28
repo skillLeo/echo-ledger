@@ -224,6 +224,7 @@ it('rejects a provider that is for recordings only for live captions and dictati
 })->with(['provider_live_captions', 'provider_dictation'])->with(['whispercpp_local', 'elevenlabs']);
 
 it('lets every provider be chosen for final transcripts and voice notes', function (string $provider) {
+    geminiHearsCustomers();
     $this->signInAsAdmin();
 
     adminSettingsPage($this)

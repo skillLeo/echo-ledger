@@ -1538,7 +1538,7 @@ class ViewCaptureSession extends ViewRecord
             ->fillForm(fn (CaptureSession $record): array => ['language' => LanguageChoice::normalize($record->language) ?? ''])
             ->schema(fn (CaptureSession $record): array => [
                 Select::make('provider')->label(__('Engine'))->required()->options(collect(SttProviderKey::cases())
-                    ->reject(fn (SttProviderKey $k): bool => $k->value === $record->finalTranscript?->provider)
+                    ->reject(fn (SttProviderKey $k): bool => $k->value === $record->finalTranscript?->provider || ! app(SettingsRepository::class)->mayHear($k))
                     ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel()])->all()),
                 Select::make('language')->label(__('Language'))->options(LanguageChoice::offered())->selectablePlaceholder(false),
             ])

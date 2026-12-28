@@ -223,6 +223,7 @@ describe('every paid route asks', function () {
         foreach (['elevenlabs' => 'el-test-key', 'gemini' => 'gemini-test-key', 'assemblyai' => 'aai-test-key'] as $engine => $key) {
             app(CredentialVault::class)->put($engine, 'api_key', $key);
         }
+        geminiHearsCustomers();
         // Opened for Arabic: ElevenLabs for Arabic only; Urdu and English, and Gemini for any language, are not.
         app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['gemini', 'assemblyai'], 'ur' => ['elevenlabs', 'gemini', 'assemblyai'],

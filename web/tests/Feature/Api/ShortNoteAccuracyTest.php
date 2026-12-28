@@ -134,6 +134,7 @@ it('pairs the two cheapest engines and keeps the paid ones for ties', function (
 
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key-1234567890');
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+    geminiHearsCustomers();
     expect($check->tieBreakerFor($groq, SttProviderKey::Soniox))->toBe(SttProviderKey::Gemini);
 
     $arabic = voiceNoteTranscript($this, 'ar', 'elevenlabs');

@@ -202,3 +202,9 @@ function checkNumbers(): void
 {
     app(InterfaceFlags::class)->set(InterfaceFlags::GT_NUMBERS, true, 0, [], [], 'everyone');
 }
+
+/** Google Gemini may hear customers (since MX-89 off, until staff switch it on): for the tests of what happens with it while it is on. */
+function geminiHearsCustomers(): void
+{
+    app(SettingsRepository::class)->set(SettingsRepository::GEMINI_HEARS, true);
+}
