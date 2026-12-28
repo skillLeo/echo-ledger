@@ -1,6 +1,6 @@
 //! What the checks know at this moment. The rules read it; only `Checks` changes it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use madad_core::text::tokens;
@@ -319,6 +319,11 @@ impl Known {
     /// The newest number somebody named for a topic before line `at`.
     pub fn said_before(&self, topic: &Topic, at: usize) -> Option<&Worth> {
         self.lines[..at].iter().rev().flat_map(|seen| seen.said.iter().rev()).find(|said| said.topic.id == topic.id && said.value.kind != "text").map(|said| &said.value)
+    }
+
+    /// The same for all topics at once, by their ids.
+    pub fn all_said_before(&self, at: usize) -> HashMap<&str, &Worth> {
+        self.lines[..at].iter().flat_map(|seen| &seen.said).filter(|said| said.value.kind != "text").map(|said| (said.topic.id.as_str(), &said.value)).collect()
     }
 
     /// The value of a topic as it stands before line `at`: the deal, what was said in this call, or what the file heard last.

@@ -138,7 +138,10 @@ impl<'a> Story<'a> {
     fn until(&mut self, at: usize) -> Vec<Holds<'a>> {
         let known = self.known;
         let of_call = known.topics_of_call().iter().filter(|topic| known.newest_at(topic.since_ms).is_none_or(|line| line < at));
-        self.holds(known.topics_of_file().iter().chain(of_call).collect(), at)
+        // Hours of talk and hundreds of topics: the lines are gone through once and not for each of them.
+        let said = known.all_said_before(at);
+        let value = |topic: &'a Topic| known.deal(topic, at).map(|deal| &deal.value).or_else(|| said.get(topic.id.as_str()).copied()).or(topic.last.as_ref());
+        self.those_that_changed(known.topics_of_file().iter().chain(of_call).map(|topic| (topic, value(topic))))
     }
 
     /// What these lines have changed, as it stands behind the last one of them.
@@ -155,9 +158,13 @@ impl<'a> Story<'a> {
 
     /// Those of `topics` whose value before line `at` is not known yet.
     fn holds(&mut self, topics: Vec<&'a Topic>, at: usize) -> Vec<Holds<'a>> {
+        let known = self.known;
+        self.those_that_changed(topics.into_iter().map(|topic| (topic, known.value_now(topic, at))))
+    }
+
+    fn those_that_changed(&mut self, topics: impl Iterator<Item = (&'a Topic, Option<&'a Worth>)>) -> Vec<Holds<'a>> {
         let mut holds = Vec::new();
-        for topic in topics {
-            let value = self.known.value_now(topic, at);
+        for (topic, value) in topics {
             let is_new = self.of_call.contains(topic.id.as_str()) && !self.told.contains_key(topic.id.as_str());
             if is_new || self.told.get(topic.id.as_str()).copied().unwrap_or(topic.value_before()) != value {
                 holds.push(Holds { id: &topic.id, kind: is_new.then_some(topic.kind), names: is_new.then_some(&topic.names_as_written), value });
@@ -297,7 +304,8 @@ mod tests {
     fn three_hours(new_every: usize) {
         let (mut most, mut changes, mut last) = (0, 0, Vec::new());
         talk(2_500, new_every, |known, at, before| {
-            let named: usize = known.topics_of_call().iter().map(|topic| json!({"id": topic.id, "kind": topic.kind, "names": topic.names_as_written, "value": known.value_now(topic, at)}).to_string().len() + 1).sum();
+            // {"id":"c-1250","kind":"price","names":{"en":"zabcd"},"value":{"kind":"amount","value":1089,"unit":"SAR"}}, and a comma.
+            let named = known.topics_of_call().len() * 108;
             most = most.max(before.topics.iter().chain(&before.lines).map(String::len).sum::<usize>().saturating_sub(named));
             changes += usize::from(!before.topics.starts_with(&last));
             last.clone_from(&before.topics);
