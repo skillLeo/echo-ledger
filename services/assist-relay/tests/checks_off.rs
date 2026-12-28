@@ -1,6 +1,7 @@
 //! A kind of card that is switched off (docs/MADAD_API.md, "MM-07a"): the ticket names it, and the call shows none of that kind and no
 //! sentence for one. Everything else stays. The promise and the rule that are switched off are in `checks_rules.rs`, the green card is
-//! in `agreed.rs`. The server and the model only pretend, on 127.0.0.1. All words, names and numbers here are invented.
+//! in `agreed.rs`. A kind that only the people of our trial have stands here too (MX-43): its cards say so, and nothing else is
+//! different. The server and the model only pretend, on 127.0.0.1. All words, names and numbers here are invented.
 
 mod checks;
 mod common;
@@ -150,4 +151,59 @@ async fn a_list_with_other_things_in_it_changes_nothing() {
         let all: &[&str] = if has_card { &["card 1 of card-them-1-1 at 5600", "sentence for card-them-1-1"] } else { &[] };
         assert_eq!(came, all, "{quiet}");
     }
+}
+
+/// All that comes for this price, as the app gets it.
+async fn all_of(world: &World, app: &mut App<DuplexStream>, n: u32, riyals: u32) -> Vec<Value> {
+    let (asked, end, mut came) = (world.model.times(), Instant::now() + AT_LAST, Vec::new());
+    say_price(app, n, riyals).await;
+    while (world.model.times() == asked || world.is_asked()) && Instant::now() < end {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
+    came.extend(app.stay(A_MOMENT * 2).await);
+    came
+}
+
+/// The same price for a customer, for a person of the trial, and for one of the trial when somebody has switched the kind off by hand.
+#[tokio::test]
+async fn a_card_of_a_kind_on_trial_says_so_and_nothing_else_changes() {
+    let play = |quiet: Option<Value>, trial: Option<Value>| async move {
+        let world = World::simple().await;
+        let mut app = world.call(&CallClaims { quiet, trial, ..james() }).await;
+        all_of(&world, &mut app, 1, 5_600).await
+    };
+    let plain = play(None, None).await;
+    assert_eq!(told(&plain), ["card 1 of card-them-1-1 at 5600", "sentence for card-them-1-1"]);
+    assert!(!json!(plain).to_string().contains("trial"), "a kind that is good enough says nothing: {plain:?}");
+
+    let mut tried = play(None, Some(json!([1, 3]))).await;
+    let card = tried.iter_mut().find(|message| message["of"] == "card").expect("the card");
+    assert_eq!(card["data"]["item"].as_object_mut().expect("a card").remove("trial"), Some(json!(true)));
+    assert_eq!(cards(&tried), cards(&plain), "but for that word the card is the same one");
+    assert_eq!(told(&tried), told(&plain));
+
+    let another = play(None, Some(json!([2, 3]))).await;
+    assert_eq!(cards(&another), cards(&plain), "another kind is on trial");
+    assert_eq!(told(&play(Some(json!([1])), Some(json!([1]))).await), Vec::<String>::new(), "off is off for everybody");
+}
+
+/// Our user is put on the list, or taken off it, while the call runs: it counts from the next ticket on.
+#[tokio::test]
+async fn a_kind_goes_on_trial_and_off_again_with_the_next_ticket() {
+    let world = World::simple().await;
+    let is_tried = |came: &[Value]| cards(came).iter().map(|card| (card["check"].as_u64(), card["trial"] == true)).collect::<Vec<_>>();
+    let mut app = world.call(&CallClaims { quiet: Some(json!([1, 2])), ..james() }).await;
+    assert_eq!(is_tried(&all_of(&world, &mut app, 1, 5_600).await), []);
+
+    let ticket = |n: u64, quiet: Option<Value>, trial: Option<Value>| json!({"token": signed(&CallClaims { quiet, trial, ..number(n, james()) })});
+    app.say("ticket", ticket(2, None, Some(json!([1, 2])))).await;
+    let mut came = app.stay(A_MOMENT * 2).await;
+    came.extend(all_of(&world, &mut app, 2, 6_300).await);
+    let shown = is_tried(&came);
+    assert!(!shown.is_empty() && shown.iter().all(|(_, tried)| *tried), "{came:?}");
+
+    app.say("ticket", ticket(3, Some(json!([1, 2])), None)).await;
+    let gone = told(&app.stay(A_MOMENT * 2).await);
+    assert!(gone.iter().any(|told| told.contains(" goes: ")), "the card that was tried goes: {gone:?}");
+    assert_eq!(is_tried(&all_of(&world, &mut app, 3, 7_700).await), []);
 }

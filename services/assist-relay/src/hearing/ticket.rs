@@ -128,6 +128,9 @@ pub struct CallClaims {
     /// call its ticket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet: Option<Value>,
+    /// The checks that this person has only as one of our trial: each of their cards says so. Read it with [`Self::checks_on_trial`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<Value>,
 }
 
 /// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
@@ -155,10 +158,12 @@ impl CallClaims {
     /// The checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1), each once.
     /// What is no such number is none.
     pub fn checks_off(&self) -> Vec<u8> {
-        let named = self.quiet.iter().filter_map(Value::as_array).flatten();
-        let numbers = named.filter_map(|number| u8::try_from(number.as_u64()?).ok());
-        let off: BTreeSet<u8> = numbers.filter(|number| (1..=9).contains(number)).collect();
-        off.into_iter().collect()
+        cards_in(self.quiet.as_ref())
+    }
+
+    /// The checks whose cards say that they are only tried, in the same way. One that is off as well shows no card at all.
+    pub fn checks_on_trial(&self) -> Vec<u8> {
+        cards_in(self.trial.as_ref())
     }
 
     /// The person's file that our user chose, and the number of that choice.
@@ -193,6 +198,14 @@ impl CallClaims {
         }
         Ok(())
     }
+}
+
+/// The numbers of cards in such a list, each once.
+fn cards_in(list: Option<&Value>) -> Vec<u8> {
+    let named = list.and_then(Value::as_array).into_iter().flatten();
+    let numbers = named.filter_map(|number| u8::try_from(number.as_u64()?).ok());
+    let cards: BTreeSet<u8> = numbers.filter(|number| (1..=9).contains(number)).collect();
+    cards.into_iter().collect()
 }
 
 /// A public key as the server names it: `{"kid": "…", "alg": "EdDSA", "public": "…"}`.
@@ -766,8 +779,8 @@ mod tests {
 
     /// A list that this relay cannot read must cost nobody the call.
     #[test]
-    fn the_checks_that_are_off_are_the_numbers_of_cards_and_nothing_else_in_the_list_counts() {
-        for (quiet, off) in [
+    fn the_checks_that_are_off_and_those_on_trial_are_the_numbers_of_cards_and_nothing_else_in_a_list_counts() {
+        for (list, cards) in [
             (None, vec![]),
             (Some(json!([4])), vec![4]),
             (Some(json!([9, 1, 1, 7])), vec![1, 7, 9]),
@@ -777,12 +790,16 @@ mod tests {
             (Some(json!("4")), vec![]),
             (Some(json!({"4": true})), vec![]),
         ] {
-            let mut ticket = claims();
-            if let Some(quiet) = &quiet {
-                ticket["quiet"] = quiet.clone();
-            }
-            let read: CallClaims = serde_json::from_value(ticket).expect("still a ticket");
-            assert_eq!(read.checks_off(), off, "{quiet:?}");
+            let with = |name: &str| -> CallClaims {
+                let mut ticket = claims();
+                if let Some(list) = &list {
+                    ticket[name] = list.clone();
+                }
+                serde_json::from_value(ticket).expect("still a ticket")
+            };
+            let (off, tried) = (with("quiet"), with("trial"));
+            assert_eq!((off.checks_off(), off.checks_on_trial()), (cards.clone(), vec![]), "{list:?}");
+            assert_eq!((tried.checks_off(), tried.checks_on_trial()), (vec![], cards), "{list:?}");
         }
     }
 

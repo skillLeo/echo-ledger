@@ -49,16 +49,16 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
  * round after the other: they sound the same each time, and their place tells them apart. With `every_line` a model
  * translates every finished line, and that is what it writes of one; `by` is its name, or two names with a comma, and a line waits
- * `within_ms` for it.
+ * `within_ms` for it. A `customer` is not on the list of our trial.
  */
-export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms } = {}) {
+export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms, customer = false } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
   if (grant_s !== undefined) call.grant_s = grant_s;
   if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
-  Object.assign(call, { every_line, by, within_ms });
+  Object.assign(call, { every_line, by, within_ms, customer });
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
   const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);

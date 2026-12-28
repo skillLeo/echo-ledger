@@ -235,6 +235,27 @@ return [
         'wrong_in_a_part' => 3,
     ],
 
+    // How many of the planted problems each check found in made-up talks, with the real AI through the whole relay
+    // (App\Services\Madad\CheckSwitches). A check under the share is off for customers and on, with the word "test", for the people
+    // of the trial (interface flag madad_trial). Only a new count changes a number here, never a hand on a server.
+    'MX-43' => [
+        'least_found_percent' => 90,
+        'counted_on' => '2026-12-27',
+        // By the number of the card: [found, talks] for each kind of problem it warns about. Empty: never counted, so nobody knows
+        // that it is good enough. A check that is not here has no number and does not go by one.
+        'found' => [
+            1 => ['another price than agreed' => [25, 32], 'our own yes to a new price' => [10, 32], 'a claim about the deal' => [25, 32]],
+            2 => ['changed in the same call' => [25, 32]],
+            3 => ['extra work' => [27, 32]],
+            4 => [],
+            5 => ['a promise that was not kept' => [32, 32]],
+            6 => ['our own limit' => [24, 32]],
+        ],
+        // This server is the owner's own trial: it also gives tickets to a relay that is built with MADAD_ALL_ON, which shows cards
+        // that no customer may see. Never on the live server. After changing it, run `php artisan config:cache`.
+        'is_trial' => filter_var(env('MADAD_ALL_ON', false), FILTER_VALIDATE_BOOL),
+    ],
+
     // The card, the link and the client's page.
     'MM-13a' => [
     ],

@@ -41,6 +41,9 @@ final class CallTicket
     /** What the relay's health report lists while it takes these tickets. */
     public const RELAY_FEATURE = 'call';
 
+    /** What the health report of a relay lists that is built with MADAD_ALL_ON: it shows cards that no customer may see. */
+    public const RELAY_OF_THE_TRIAL = 'trial';
+
     public const SECONDS = 900;
 
     /** The usage ledger's name for what the checks during calls cost. */
@@ -116,9 +119,13 @@ final class CallTicket
         }
 
         // Asked after the call has its row: for who had none before, a check that went off for new people is off.
-        $off = $this->switches->offFor($user);
+        $off = $this->switches->offFor($user, $workspaceId);
         if ($off !== []) {
             $claims['quiet'] = $off;
+        }
+        $trial = $this->switches->trialFor($user, $workspaceId);
+        if ($trial !== []) {
+            $claims['trial'] = $trial;
         }
 
         // Which choice counts now, also when that is no file: the app says this number with its next pick.
@@ -243,7 +250,10 @@ final class CallTicket
         return $planned;
     }
 
-    /** The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. */
+    /**
+     * The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. The owner's
+     * trial relay gets nobody from a server that is not the trial's (config madad.MX-43.is_trial).
+     */
     private function address(): string
     {
         $setting = $this->settings->get('relay.url');
@@ -256,7 +266,8 @@ final class CallTicket
             return $beside.self::PATH;
         }
         $report = $this->relay->recent() ?? $this->relay->check();
-        if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true)) {
+        $isAnotherOnes = in_array(self::RELAY_OF_THE_TRIAL, $report['features'], true) && config('madad.MX-43.is_trial') !== true;
+        if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true) || $isAnotherOnes) {
             throw new ApiError(503, 'relay_unavailable', 'Checks are paused. Captions keep working.', ['fallback' => 'captions_only']);
         }
 

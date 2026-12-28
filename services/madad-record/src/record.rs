@@ -289,6 +289,9 @@ pub struct Card {
     /// Must stand on every card of check 6 and on every card with a `Rule` proof.
     #[serde(default, skip_serializing_if = "no")]
     pub private: bool,
+    /// Its check is not good enough for customers yet: only the people of our trial have this card, and it says "test".
+    #[serde(default, skip_serializing_if = "no")]
+    pub trial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
     /// Missing only on a private card on its way to a web page.

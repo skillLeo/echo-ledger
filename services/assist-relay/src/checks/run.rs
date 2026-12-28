@@ -262,6 +262,8 @@ pub(crate) struct CallChecks {
     allowed: bool,
     /// The checks that are switched off for this person.
     off: Vec<u8>,
+    /// Those that only the people of our trial have.
+    trial: Vec<u8>,
     /// The last ticket is over, and there is no new one: nothing goes to the model.
     no_ticket: bool,
     /// The ticket allows sentences.
@@ -383,6 +385,7 @@ impl CallChecks {
             money,
             allowed: false,
             off: Vec::new(),
+            trial: Vec::new(),
             no_ticket: false,
             may_write: false,
             told_can_write: true,
@@ -468,6 +471,12 @@ impl CallChecks {
         let out = self.checks.switch_off(&off);
         self.off = off;
         self.take(out);
+    }
+
+    /// The checks that this person has only as one of our trial. Said before [`Self::switch_off`], which can bring a card; one that is
+    /// open already stays as it is.
+    pub fn try_out(&mut self, trial: Vec<u8>) {
+        self.trial = trial;
     }
 
     /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
@@ -1051,7 +1060,8 @@ impl CallChecks {
         let mut cards = Vec::new();
         for out in out {
             match out {
-                Out::Card(card) => {
+                Out::Card(mut card) => {
+                    card.item.trial = self.trial.contains(&card.item.check);
                     let id = card.item.id.clone();
                     let Ok(data) = serde_json::to_value(&card) else { continue };
                     self.forget_card(&id);

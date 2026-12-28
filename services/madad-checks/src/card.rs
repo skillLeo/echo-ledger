@@ -280,6 +280,7 @@ impl Finding {
                 vars: Some(self.what.vars()),
                 proof: self.what.proof(),
                 private: self.is_private(),
+                trial: false, // the ticket knows, and the call writes it on the card
                 file_id: known.file_id().map(str::to_string),
                 why: Some(Why { line_id: seen.line.id.clone(), fact_id: self.fact_id.clone() }),
                 since_ms: None,

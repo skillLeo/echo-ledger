@@ -54,7 +54,9 @@ Authorization: Bearer <assist token>
 - `GET /healthz` answers `200 {"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}` (no
   token, no session data). Since 1.10.5 it names its contract and features: `companion`, it takes a phone's token
   ("The phone's view"); the server mints one only for a relay that lists it. `assist-relay --check-health` reads only
-  the status line.
+  the status line. A relay built with `MADAD_ALL_ON` lists `trial` too, and the first line of its log is the event
+  `trial_relay`: it shows cards that are not for customers, and a server gives out tickets of a call for it only when it
+  is the trial's own (`MADAD_ALL_ON=true` in the server's settings).
 
 ### The assist token
 
@@ -1118,6 +1120,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 | `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 | `quiet` | the checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1): the call shows no card of them and no sentence for one. Missing: none. What is no number of a card is ignored |
+| `trial` | the checks that this person has only as one of our trial, named in the same way: each of their cards has `"trial": true`, and nothing else is different. One that stands in `quiet` too shows no card. Missing: none |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.

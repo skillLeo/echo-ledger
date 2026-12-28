@@ -433,6 +433,7 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         file_v: Some(1),
         pack_v: None,
         quiet: None,
+        trial: None,
     }
 }
 
