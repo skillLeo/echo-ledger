@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Screens;
 
 use App\Models\Screen;
+use App\Services\Workspaces\TestWorkspaces;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -23,7 +24,7 @@ final class ScreenUsage
         $rows = Screen::query()->withoutGlobalScopes()
             ->join('capture_sessions', 'capture_sessions.id', '=', 'screens.capture_session_id')
             ->where('capture_sessions.started_at', '>=', $from->copy()->utc())->where('capture_sessions.started_at', '<', $to->copy()->utc())
-            ->when($workspaceId !== null, fn ($q) => $q->where('capture_sessions.workspace_id', $workspaceId))
+            ->when($workspaceId !== null, fn ($q) => $q->where('capture_sessions.workspace_id', $workspaceId), fn ($q) => TestWorkspaces::leaveOut($q, 'capture_sessions.workspace_id'))
             ->groupBy('screens.capture_session_id')
             ->select('screens.capture_session_id', DB::raw('COUNT(*) AS screens'), DB::raw('SUM(screens.bytes) AS bytes'),
                 DB::raw('SUM(COALESCE(screens.stored_bytes, screens.bytes)) AS stored'), DB::raw('MAX(capture_sessions.duration_ms) AS duration'))

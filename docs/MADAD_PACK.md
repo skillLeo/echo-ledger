@@ -116,7 +116,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 ## 4. The first look
 
-A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter. The line waits at most 1.2 seconds; an answer until 3.5 seconds still counts (MADAD_CHECKS.md, section 7).
+A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter. The line waits at most 1.2 seconds; an answer until 5 seconds still counts (MADAD_CHECKS.md, section 7).
 
 **It gets,** in this order, so that the first part is written into the model's cache once and read from it every time after:
 
@@ -130,20 +130,23 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 
 ```json
 {"act": "question", "use": "now",
- "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "covers": ["website", "mobile-app"]}],
+ "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "better": "no", "covers": ["website", "mobile-app"]}],
  "includes": ["mobile-app"],
+ "open": [],
  "new_topics": [],
  "asks_me": true, "answer_from": "file"}
 ```
 
 | Field | Values |
 |---|---|
-| `act` | `offer`, `accept`, `refuse`, `question`, `promise`, `condition`, `statement`, `small_talk` |
+| `act` | `offer`, `accept` (a yes in any words: "for such a good neighbour I won't argue"), `refuse`, `question`, `promise`, `condition`, `statement`, `small_talk` |
 | `use` | for the whole line, and again for each fact: `now` (this deal, also when they say what was agreed or what somebody said about it before), `past` (another deal or another year), `example`, `other_person`, and only for a fact `not_this` (the number they take back or deny) |
 | `facts[].topic` | the id of a topic it was given, the `key` of one in `new_topics`, or `none` |
-| `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `other`. Only `total` is ever compared |
+| `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `limit` (the most or the least that the speaker takes: "4,500 is the bottom for me"), `other`. Compared are `total`, `limit`, and `unit` where the file has a price for one piece. A deposit is a `part` of a price, but the `total` of a topic that is the deposit itself |
+| `facts[].better` | `yes`, `no` or `unknown`: is this value better for our user than the one before? Sooner or later, more or less, cannot be told from the number alone. A `yes` only ever keeps a card away, a `no` makes none. Missing: `unknown` |
 | `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
 | `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
+| `open` | topics whose thing was promised and is still to come, by what the line says ("my designer is ill"). Missing: none |
 | `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken. On a card this name stands for all three languages |
 | `asks_me` | they wait for an answer from our user |
 | `answer_from` | `file`, `web`, `user`, `none` |
@@ -181,3 +184,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.1 | 2026-12-25 | What the first look gets: the file's topics as they were before the call, then the mark of the cache, then `in_this_call`. Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. `last` has its `proof`, how it stood (`status`), `soft` and `tax`, so that it can be told and not only pointed at. The example is made by the server's test. No field changed since, only what is in them: `version` is taken first, topics of a call that is not here any more are gone, `last` is never an older value, and what settles a promise |
 | 1.2 | 2026-12-26 | `names[].contact`: which names are contacts of the file, so that "what did James say" can be answered when James is its only contact. Nothing else changed; a reader that does not know it leaves it out |
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
+| 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |

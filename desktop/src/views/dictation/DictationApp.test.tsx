@@ -170,6 +170,19 @@ describe("dictation capsule", () => {
     expect(textLine(container)).toBeNull();
   });
 
+  it("says that the words wait for an engine, whole in the tooltip too, and goes back to how to finish", async () => {
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", running);
+    const waits = "Your words are kept and typed as soon as there is room.";
+    await pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: waits });
+    expect(screen.getByRole("status")).toHaveTextContent(waits);
+    expect(capsule(container)).toHaveAttribute("title", waits);
+    await pushChannelMessage({ kind: "status", live: true, recording: false, provider: null, message: null });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(capsule(container)).toHaveAttribute("title", LISTENING);
+  });
+
   // FIX-01, decision 8: the dictation box shows in screen shares (the person's own words), so it has no privacy badge.
   it("has no privacy badge: it is shown in screen shares", async () => {
     respond("privacy_status", { badge: "private" });

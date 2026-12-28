@@ -10,7 +10,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use super::dsp::{f32_to_i16, rms};
 use super::health::HEARD_LEVEL;
 use super::live_feed::{LiveFeed, LiveSink};
-use super::timeline::{Timeline, frames_to_nanos};
+use super::timeline::{Moments, Timeline, frames_to_nanos};
 use super::sleep::{SleepClock, SystemClock};
 use super::opus::{encode_mono_opus_from_wav, encode_stereo_opus_from_wavs};
 use super::types::{AudioChunk, Channel, TARGET_RATE};
@@ -23,6 +23,9 @@ pub const MIN_SLEEP_NS: u64 = 1_000_000_000;
 /// The other person's voice comes out of the loudspeakers and into the microphone, later than the computer plays it, and
 /// the room keeps it for a moment: this long after they were heard (in frames, 0.5 s) the microphone may still hear them.
 pub const IN_THE_ROOM: u64 = TARGET_RATE as u64 / 2;
+
+/// The newest sound is usually not older than this (in frames, 0.1 s). When it is, the devices are late.
+const NOT_LATE: u64 = TARGET_RATE as u64 / 10;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct RecordingOutput {
@@ -66,6 +69,10 @@ pub struct Recorder {
     checks: [Option<CheckSink>; 2],
     /// The sides whose voice the person switched off ([`Recorder::set_quiet`]).
     quiet: [bool; 2],
+    /// Where each side was switched on again: what stands before it was said while it was off, however late it comes.
+    heard_from: [u64; 2],
+    /// Where the moment of a press is in the recording.
+    moments: Moments,
     /// Until which frame the microphone may hear what the other side said while their voice was off ([`IN_THE_ROOM`]).
     rests_until: u64,
     /// Where each side's last packet ended in its file (what follows is silence until the next one).
@@ -107,6 +114,8 @@ impl Recorder {
             live: LiveFeed::default(),
             checks: [None, None],
             quiet: [false, false],
+            heard_from: [0, 0],
+            moments: Moments::default(),
             rests_until: 0,
             sound_end: [0, 0],
             levels: [0.0, 0.0],
@@ -134,12 +143,16 @@ impl Recorder {
             Channel::Mic => self.mic_tl.cursor(),
             Channel::System => self.sys_tl.cursor(),
         };
-        self.live.attach(channel, sink, written, self.sleep_clock.read().awake_ns);
+        let awake_ns = self.sleep_clock.read().awake_ns;
+        self.live.runs(awake_ns);
+        self.live.attach(channel, sink, written, awake_ns);
     }
 
     /// Time passed with no packet from either side: the caption streams go on, in silence.
     pub fn look(&mut self) {
-        self.live.look(self.sleep_clock.read().awake_ns);
+        let awake_ns = self.sleep_clock.read().awake_ns;
+        self.live.runs(awake_ns);
+        self.live.look(awake_ns);
     }
 
     /// The person switched the voice of a side off, or on again. Whoever gets the sound beside the file gets silence as long
@@ -148,12 +161,28 @@ impl Recorder {
     /// it hears them, and their words would come back as ours. Whether the call plays in headphones nobody can say for sure (a
     /// call app may have a device of its own), so it rests with them as well.
     pub fn set_quiet(&mut self, channel: Channel, quiet: bool) {
-        self.quiet[channel.index()] = quiet;
+        self.set_quiet_at(channel, quiet, self.sleep_clock.read().awake_ns);
     }
 
-    /// Whether what this side has at frame `start` stays here.
-    fn stays(&self, channel: Channel, start: u64) -> bool {
-        self.quiet[channel.index()] || channel == Channel::Mic && start < self.rests_until
+    /// [`Self::set_quiet`], pressed at that moment (time awake). Everything that came before the press has been written, so
+    /// the press stands behind it, also when the recorder is behind. When both devices are late, it stands where the time was.
+    pub fn set_quiet_at(&mut self, channel: Channel, quiet: bool, pressed_ns: u64) {
+        let was_quiet = std::mem::replace(&mut self.quiet[channel.index()], quiet);
+        if was_quiet && !quiet {
+            let written = self.mic_tl.cursor().max(self.sys_tl.cursor());
+            // Never later than now: a time of another clock would keep the side silent to the end.
+            let pressed_ns = pressed_ns.min(self.sleep_clock.read().awake_ns);
+            let pressed = self.moments.place(pressed_ns, TARGET_RATE).filter(|pressed| *pressed > written + NOT_LATE);
+            self.heard_from[channel.index()] = pressed.unwrap_or(written);
+        }
+    }
+
+    /// How much of the beginning of this side's sound at frame `start` stays here, `long` frames of it. A packet without a
+    /// time (`timed`) stands where the side's last sound ended, and says nothing of when it was said.
+    fn stays(&self, channel: Channel, start: u64, long: u64, timed: bool) -> usize {
+        let all = self.quiet[channel.index()] || channel == Channel::Mic && start < self.rests_until;
+        let off = if timed { self.heard_from[channel.index()].saturating_sub(start) } else { 0 };
+        if all { long as usize } else { off.min(long) as usize }
     }
 
     /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
@@ -174,6 +203,7 @@ impl Recorder {
             return Ok(());
         }
         let now = self.sleep_clock.read();
+        self.live.runs(now.awake_ns);
         // The computer slept since this side's last packet: on a device clock that runs through sleep, its packets
         // jump by the time asleep, which is not written as silence. Only the part of the gap the computer was not
         // awake for goes: a side that was quiet (no packets, e.g. the other person silent on Windows' loopback) keeps
@@ -221,20 +251,26 @@ impl Recorder {
         self.levels[chunk.channel.index()] = level;
         if level >= HEARD_LEVEL {
             self.heard[chunk.channel.index()] += body.len() as u64;
-            if chunk.channel == Channel::System && self.quiet[Channel::System.index()] {
+            let said_while_off = self.quiet[Channel::System.index()] || chunk.ts_ns.is_some() && start < self.heard_from[Channel::System.index()];
+            if chunk.channel == Channel::System && said_while_off {
                 self.rests_until = start + body.len() as u64 + IN_THE_ROOM;
             }
         }
 
         let at = timeline.cursor() - body.len() as u64;
+        if chunk.ts_ns.is_some() && !body.is_empty() {
+            self.moments.came(timeline.cursor(), now.awake_ns, TARGET_RATE);
+        }
 
         // From here on it is for others: a voice that is off is silence for every one of them.
-        let silence;
-        let body = if self.stays(chunk.channel, start) {
-            silence = vec![0.0; body.len()];
-            &silence[..]
-        } else {
-            body
+        let mut silenced;
+        let body = match self.stays(chunk.channel, start, body.len() as u64, chunk.ts_ns.is_some()) {
+            0 => body,
+            stays => {
+                silenced = body.to_vec();
+                silenced[..stays].fill(0.0);
+                &silenced[..]
+            }
         };
         // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
         self.live.sound(chunk.channel, at, body);
@@ -282,6 +318,9 @@ impl Recorder {
     pub fn mark_resume(&mut self) -> Result<(), String> {
         let total = self.even_out()?;
         self.live.paused(total);
+        // What comes now was said after the pause, and it goes on where the files end.
+        self.heard_from = self.heard_from.map(|from| from.min(total));
+        self.moments = Moments::default();
         self.t0_ns = None;
         self.levels = [0.0, 0.0];
         Ok(())

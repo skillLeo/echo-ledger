@@ -21,6 +21,9 @@
 // --calls 50: 49 short calls (--call-seconds, 20) come first, one after the other in the same run of the app. Each has to start,
 // end and be sent, and what the app and its windows hold every fifth call is measured with the same bounds.
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
+// --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
+// hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+// --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -28,6 +31,8 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { allow } from "./madad-real-window/permissions-mac.mjs";
+import { whereItStands } from "./madad-real-window/tap-look.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
@@ -106,8 +111,10 @@ function level(path, secs = 10) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. */
+/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. vmmap holds the process still while it
+ *  looks: 4 s on a Mac whose processors are all full, and what is said then is missing. So never where the holes are counted. */
 function footprint(pid) {
+  if (options.steady === "yes") return null;
   const text = tryRun("sudo", ["-n", "vmmap", "--summary", String(pid)]);
   const m = text.match(/Physical footprint:\s+([\d.]+)([KMG])/);
   return m ? Number(m[1]) * { K: 1024, M: 1048576, G: 1073741824 }[m[2]] : null;
@@ -206,6 +213,8 @@ async function start() {
       await sleep(250);
     }
     note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);
+    // Beside the app's log: where it stands, and what macOS asked or said meanwhile.
+    if (attempt === 1) whereItStands(join(out, "stood"), [appPid]);
   }
   return null;
 }
@@ -233,16 +242,7 @@ try {
   if (!requirement) throw new Error("The app has no designated requirement (codesign -d -r-).");
   const blob = join(work, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement, stdio: ["pipe", "pipe", "pipe"] });
-  const csreq = readFileSync(blob).toString("hex");
-  const userDb = join(homedir(), "Library", "Application Support", "com.apple.TCC", "TCC.db");
-  const systemDb = "/Library/Application Support/com.apple.TCC/TCC.db";
-  for (const service of ["kTCCServiceMicrophone", "kTCCServiceAudioCapture"]) {
-    const sql = `INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('${service}', '${identifier}', 0, 2, 2, 1, X'${csreq}', 0)`;
-    run("sqlite3", [userDb, sql]);
-    run("sudo", ["-n", "sqlite3", systemDb, sql]);
-  }
-  tryRun("killall", ["tccd"]);
-  tryRun("sudo", ["-n", "killall", "tccd"]);
+  allow(identifier, readFileSync(blob).toString("hex"));
   say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
 
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
@@ -284,13 +284,15 @@ try {
 
   // ---- The call, played over and over -----------------------------------------------------------------------------------
   const call = join(work, "call.wav");
-  run(process.execPath, [join(here, "soak-audio.mjs"), call]);
+  if (options.steady === "yes") run(process.execPath, [join(here, "madad-real-window", "steady.mjs"), call, String((minutes + 8) * 60)]);
+  else run(process.execPath, [join(here, "soak-audio.mjs"), call]);
   player = spawn("sh", ["-c", 'while :; do afplay "$1" || exit 1; done', "sh", call], { stdio: "ignore", detached: true });
   await sleep(2000);
   if (player.exitCode !== null) throw new Error("The call sound stopped playing at once.");
+  if (options.steady === "yes") run("sudo", ["-n", "renice", "-n", "-20", "-p", run("pgrep", ["-x", "afplay"]).trim()]);
 
   // ---- The app (opened as a person opens it, so the permissions are its own), and the recording ---------------------------
-  run("open", ["-n", "--stdout", appOut, "--stderr", appErr, app]);
+  run("open", ["-n", ...(options["app-env"] ? ["--env", options["app-env"]] : []), "--stdout", appOut, "--stderr", appErr, app]);
   for (let waited = 0; appPid === null; waited += 500) {
     const pid = tryRun("pgrep", ["-f", `${app}/Contents/MacOS/`]).split("\n").filter(Boolean)[0];
     if (pid) appPid = Number(pid);

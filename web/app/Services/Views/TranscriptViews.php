@@ -1389,7 +1389,7 @@ final class TranscriptViews
         // Ready views are searchable too: Roman Urdu and Urdu letters find the call (folded like the transcript). A kept
         // comparison run is never searched.
         if (($views['status'] ?? null) === 'ready' && ! $fresh instanceof EngineRun) {
-            $texts = [(string) $fresh->text];
+            $texts = [$fresh->searchable()];
             foreach (array_keys(self::VIEWS) as $view) {
                 $texts[] = implode("\n", array_filter((array) ($views[$view] ?? []), 'is_string'));
             }

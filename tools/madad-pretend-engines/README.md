@@ -18,8 +18,9 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `groq-whisper` | `POST /openai/v1/audio/transcriptions` (whisper-large-v3 and -turbo) | 25 December 2026 |
 | `gemini-3.8-flash`, a judge | `POST /v1beta/models/{model}:generateContent` | 25 December 2026 |
 | `gpt-6.3-astra`, a judge | `POST /v1/responses`, `DELETE /v1/responses/{id}` | 25 December 2026 |
+| `gpt-6-luna`, which only reads | `POST /v1/responses` in one piece when the request names this model, `GET /v1/models/gpt-6-luna` | 27 December 2026 |
 | `soniox-live` | WebSocket `/transcribe-websocket` (stt-rt), `POST /v1/auth/temporary-api-key` | 25 December 2026 |
-| `claude-messages`, which only reads | `POST /v1/messages`, as a stream or in one piece | 25 December 2026 |
+| `claude-messages`, which only reads | `POST /v1/messages`, as a stream or in one piece, and `GET /v1/models/claude-sonnet-5-6` | 25 December 2026, the second one 27 December |
 
 | Fault | What happens |
 |---|---|
@@ -31,7 +32,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `stops` | a stream that begins well and ends with an error in the middle (`claude-messages` and `soniox-live`) |
 | `empty` | a 200 without a word, as if nobody spoke |
 | `nonsense` | a 200 in the right shape, with words and a number that nobody said |
-| `refuses` | the model will not answer this question (judges and `claude-messages`) |
+| `refuses` | the model will not answer this question (judges, `claude-messages` and `gpt-6-luna`) |
 | `no-key` | the key was taken away: 401 |
 | `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy`; Groq a 400; Azure a 403 |
 | `busy` | too many requests: 429. It says how long to wait only when the real one does; with `ms` it always does, in whole seconds |
@@ -90,7 +91,7 @@ A list of rows. The first row that fits the clip gives the answer.
 |---|---|
 | `clip` | a number: the highest sample of the clip. Give each line of a made tape its number as its loudness, and the row finds it however the clip was cut. Or a text: the SHA-256 of the samples (of the whole file for FLAC, OGG and MP3, which are not decoded) |
 | `engine`, `lang` | only this engine, only this language in the request |
-| `asks` | only a request with this text in its words. For judges, and for `claude-messages`, which hears no clip |
+| `asks` | only a request with this text in its words. For judges, and for `claude-messages` and `gpt-6-luna`, which hear no clip |
 | `longer_than_ms` | only a longer piece, for a second look at more of the call |
 
 | What it gives | |
@@ -105,11 +106,11 @@ A list of rows. The first row that fits the clip gives the answer.
 | `ms` | the length to say, for a file that is not decoded |
 | `id` | `null`: `scribe-v3` keeps the transcript but does not say its id, so nobody can delete it |
 | `hears` | for a judge: the words at the doubtful place. It answers with the reading that has them, A or B, and `other` when none has |
-| `writes` | what `claude-messages` writes. For a judge its whole answer, letter for letter: a wrong JSON, or `{"answer":"A","words":"seven"}` for a judge that always likes the first one |
-| `finish` | how it ended, in place of the good end: `MAX_TOKENS` or `SAFETY` for `gemini-3.8-flash`; `max_output_tokens`, `content_filter` or `failed` for `gpt-6.3-astra`; `processing` for `sada` (too long: a 202 without the words, and the job goes on); `error` for `soniox-async-v6`; `max_tokens` or `refusal` for `claude-messages` |
+| `writes` | what `claude-messages` or `gpt-6-luna` writes. For a judge its whole answer, letter for letter: a wrong JSON, or `{"answer":"A","words":"seven"}` for a judge that always likes the first one |
+| `finish` | how it ended, in place of the good end: `MAX_TOKENS` or `SAFETY` for `gemini-3.8-flash`; `max_output_tokens`, `content_filter` or `failed` for `gpt-6.3-astra`, the first two also for `gpt-6-luna`; `processing` for `sada` (too long: a 202 without the words, and the job goes on); `error` for `soniox-async-v6`; `max_tokens` or `refusal` for `claude-messages` |
 | `job_ms`, `job_ends` | for `sada` with `processing`: how long the job goes on after the 202 (50 when not said), and `failed` for one that does not end well |
 
-A judge takes only rows with `hears` or `writes`, `claude-messages` only rows with `writes`, and every other engine only
+A judge takes only rows with `hears` or `writes`, `claude-messages` and `gpt-6-luna` only rows with `writes`, and every other engine only
 rows with words. One row can have both.
 
 One engine writes a wrong number, and the others are right: put the row of that engine first. The same way it writes
@@ -276,6 +277,13 @@ correct it here. Where a page gives a limit without the answer above it, the ans
 - The real one also takes the `file_id` of an uploaded clip. This one has no uploaded files and says so with a 500.
 - It keeps the answer unless the request says `store: false`.
 - Guesses: an unknown id at the delete, and a fence around the JSON when the request has no schema.
+
+`gpt-6-luna`
+
+- It has the address of `gpt-6.3-astra`: the `model` of the request says which of the two answers, and each breaks alone.
+- With `reasoning.effort` `none` there is no thinking in front of the answer.
+- `input` is one text here. The real one also takes a list, and a stream; this one says so with a 500.
+- Guesses: the words of its errors.
 
 `claude-messages`
 

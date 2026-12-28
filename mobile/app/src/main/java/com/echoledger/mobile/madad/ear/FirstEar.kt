@@ -6,6 +6,7 @@ import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
+import com.echoledger.mobile.net.SttStreamer
 import java.io.ByteArrayOutputStream
 import java.util.EnumMap
 import java.util.concurrent.atomic.AtomicLong
@@ -45,7 +46,9 @@ internal class FirstEar(
     private val scope: CoroutineScope,
     private val steadyMs: () -> Long = SystemClock::elapsedRealtime,
     private val thread: EarThread = OwnThread(steadyMs),
-    private val plan: SttCapacity.Plan = SttCapacity.Plan(steadyMs)
+    private val plan: SttCapacity.Plan = SttCapacity.Plan(steadyMs),
+    /** No engine had room for this call's streams: its sound waits as long as the captions' does. */
+    private val noRoom: () -> Boolean = { false }
 ) {
     /** One stream, from its opening until its last word. */
     private inner class Hearing(val run: Run, val side: EarSide, val grant: Grant) : EarStream.Listener {
@@ -101,15 +104,18 @@ internal class FirstEar(
     /** Sound that no stream took yet, and where in the recording it begins. */
     private class Kept(val fromMs: Long, val pcm: ByteArray)
 
-    /** The newest [KEPT_SOUND_MS] of a side while nobody hears it, piece by piece: one comes fifty times a second. */
-    private class Waiting {
+    /**
+     * The newest [KEPT_SOUND_MS] of a side (a minute once [noRoom]) while nobody hears it, piece by piece: one comes fifty
+     * times a second.
+     */
+    private inner class Waiting {
         private val pieces = ArrayDeque<ByteArray>()
         private var fromMs = 0L
         private var bytes = 0
 
         fun add(new: Kept) {
             val hole = new.fromMs - (fromMs + bytes / BYTES_PER_MS)
-            if (hole >= KEPT_SOUND_MS) {
+            if (hole >= keptMs()) {
                 pieces.clear()
                 bytes = 0
             }
@@ -120,7 +126,7 @@ internal class FirstEar(
                 put(ByteArray(hole.toInt() * BYTES_PER_MS))
             }
             put(new.pcm)
-            while (bytes > KEPT_SOUND_MS * BYTES_PER_MS) {
+            while (bytes > keptMs() * BYTES_PER_MS) {
                 val gone = pieces.removeFirst().size
                 bytes -= gone
                 fromMs += gone / BYTES_PER_MS
@@ -132,6 +138,8 @@ internal class FirstEar(
             for (at in pcm.indices step SLICE_BYTES) pieces += pcm.copyOfRange(at, minOf(at + SLICE_BYTES, pcm.size))
             bytes += pcm.size
         }
+
+        private fun keptMs() = if (noRoom()) SttStreamer.WAITING_MS else KEPT_SOUND_MS
 
         fun whole(): Kept {
             val all = ByteArrayOutputStream(bytes)
@@ -244,9 +252,10 @@ internal class FirstEar(
 
     private fun ask(then: (Answer) -> Unit) {
         val secondEngine = plan.fallback()
+        val refusedBy = plan.refused()
         answers++
         scope.launch {
-            val asked = runCatching { tickets.ask(everybody, secondEngine) }
+            val asked = runCatching { tickets.ask(everybody, secondEngine, refusedBy) }
             val answer = Answer(asked.getOrNull(), (asked.exceptionOrNull() as? EarTickets.NotNow)?.againMs, tickets.turnedOff)
             thread.run {
                 answers--
@@ -268,7 +277,7 @@ internal class FirstEar(
             alive += one
             give { it.opened(time(), one.side, run.number, one.grant.protocol.orEmpty()) }
         }
-        plan.granted(token.provider)
+        plan.granted(token.provider, token.otherEngine)
         return run
     }
 
@@ -382,7 +391,7 @@ internal class FirstEar(
             }
 
             // No stream for this side, or none now.
-            current == null -> kept.getOrPut(side, ::Waiting).add(Kept(at.recMs, pcm))
+            current == null -> kept.getOrPut(side) { Waiting() }.add(Kept(at.recMs, pcm))
         }
     }
 

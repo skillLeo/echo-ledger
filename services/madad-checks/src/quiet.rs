@@ -277,7 +277,7 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
         is_near &= n < ANSWERED_WITHIN;
         let has_number = seen.numbers().next().is_some();
         if seen.line.side == Side::Me {
-            if (is_near || has_number) && is_our_yes(known, seen, finding) && !is_taken_back(known, seen, finding) {
+            if (is_near || has_number) && is_a_yes_to(known, seen, finding) && !is_taken_back(known, seen, finding) {
                 return true;
             }
         } else if has_number {
@@ -289,10 +289,25 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
     false
 }
 
-/// It holds no number but the one that was asked for.
+/// Our line says yes to the value of this card, in the words of our lists. What only the first look calls a yes is none: it says yes to
+/// something, and nobody knows to what ("send me the contract. And can it be 4,000?" · "Sure, I will send it today").
+pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    seen.line.side == Side::Me && is_our_yes(known, seen, finding)
+}
+
+/// "Forget it", "leave it as we agreed", "sorry, I meant the app": they go back on what they said, and name no number. A card that is not
+/// there yet does not come behind it.
+pub(crate) fn goes_back(seen: &Seen) -> bool {
+    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
+    let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
+    seen.line.side == Side::Them && seen.numbers().next().is_none() && (seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry())
+}
+
+/// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
 fn names_no_other(seen: &Seen, finding: &Finding) -> bool {
     let now = values(finding).1;
-    seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value))
+    let is_it = |fact: &Fact, now: &Worth| fact.value == now.value || (fact.kind == "number" && now.kind == "amount" && value::is_short_for(fact.value.as_ref(), now));
+    seen.numbers().all(|(_, fact)| now.is_some_and(|now| is_it(fact, now)))
 }
 
 /// "Okay." · "I will ask my boss.": who goes on like this at once has not said yes.

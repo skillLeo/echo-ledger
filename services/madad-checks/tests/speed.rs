@@ -36,7 +36,7 @@ fn text(n: usize) -> String {
 
 /// How long each line of the call takes, with the answer of the first look.
 fn play(pack: &Value) -> Vec<Duration> {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     give_pack(&mut checks, pack);
     let mut times = Vec::new();
@@ -80,9 +80,10 @@ fn a_line_takes_less_than_a_millisecond() {
 #[test]
 #[ignore = "a measurement: run it in a release build"]
 fn a_line_without_end_does_not_hold_up_the_relay() {
-    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if ", "you ", "you 5 ", "4500 riyals is too much ", "forget the 4500 riyals, ", "5000 riyals, half now and the rest later, "];
+    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if ", "you ", "you 5 ", "4500 riyals is too much ", "forget the 4500 riyals, ", "5000 riyals, half now and the rest later, ", "15 جنوری تھا ", "the website was 4000 riyals ", "4 الموقع لا "];
     let mut slow = Vec::new();
-    for word in words {
+    // Without an answer of the first look, and with one that points every number at the website.
+    for (word, is_answered) in words.into_iter().flat_map(|word| [(word, false), (word, true)]) {
         for bytes in [2_000, 6_000, 18_000, 60_000] {
             let text = format!("{}design", word.repeat(bytes / word.len()));
             let said = line("them-2", 4_000, &text);
@@ -93,12 +94,14 @@ fn a_line_without_end_does_not_hold_up_the_relay() {
             checks.line(&line("me-1", 0, "Can you send the first payment?"));
             let from = Instant::now();
             if let (Step::Look(id), _) = checks.line(&said) {
-                checks.no_look(&id);
+                let given: Value = serde_json::from_str(&checks.question(&id).expect("it waits").call()).expect("JSON");
+                let facts: Vec<(&str, &str)> = given["line"]["facts"].as_array().into_iter().flatten().filter_map(|fact| Some((fact["f"].as_str()?, "t-website"))).collect();
+                if is_answered { checks.look(&id, Look::new(answer("offer", &facts))) } else { checks.no_look(&id) };
             }
             let took = from.elapsed();
-            println!("{word:?} {bytes} bytes, {} facts: {took:?}", said.facts.len());
+            println!("{word:?} {bytes} bytes, {} facts, answered {is_answered}: {took:?}", said.facts.len());
             if took > Duration::from_millis(100) {
-                slow.push(format!("{word:?} {bytes}: {took:?}"));
+                slow.push(format!("{word:?} {bytes}, answered {is_answered}: {took:?}"));
             }
             if took > Duration::from_secs(2) {
                 break;

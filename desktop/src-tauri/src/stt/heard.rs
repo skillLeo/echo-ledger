@@ -21,7 +21,7 @@ use super::ear_clock::EarClock;
 use super::protocol::SttEvent;
 use super::seam::{self, Treat};
 use crate::audio::types::Channel;
-use crate::error::AppError;
+use crate::error::{AppError, AppResult};
 use crate::net::api::EarSide;
 
 /// Either of these flags turns the words on: translated captions, or the new call window.
@@ -47,6 +47,35 @@ pub fn ask_again_after(error: &AppError) -> Duration {
         (None, Some(_)) => ASK_AGAIN,
         (None, None) => Duration::ZERO,
     }
+}
+
+/// When a picked language asks again for its translated streams, each time after the last answer. The server gives a side only one
+/// stream beside the one it has, and the report that the one before has ended may still be on its way to it. The ear that hears
+/// goes on meanwhile. All of it fits into the time a change has ([`super::handover::NowTiming::LANGUAGE`]).
+pub const ASK_SOON: [Duration; 3] = [Duration::from_secs(1), Duration::from_millis(1_500), Duration::from_secs(2)];
+
+/// What the server says when it has no stream now, and how long it asks to wait then. A longer time has another reason, which is not
+/// over in a few seconds.
+const NO_ROOM: (&str, u64) = ("translation_unavailable", 30);
+
+/// The answer to `ask`, asked again after each of `waits` as long as there is no room. None: no answer came in time.
+pub async fn with_patience<T, Fut>(waits: &[Duration], ask: impl Fn() -> Fut) -> Option<AppResult<T>>
+where
+    Fut: Future<Output = Option<AppResult<T>>>,
+{
+    let has_no_room = |answer: &Option<AppResult<T>>| {
+        let Some(Err(no)) = answer else { return false };
+        no.code() == Some(NO_ROOM.0) && no.retry_after_secs().is_some_and(|secs| secs <= NO_ROOM.1)
+    };
+    let mut answer = ask().await;
+    for wait in waits {
+        if !has_no_room(&answer) {
+            break;
+        }
+        tokio::time::sleep(*wait).await;
+        answer = ask().await;
+    }
+    answer
 }
 
 #[derive(Default)]

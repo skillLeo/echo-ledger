@@ -171,4 +171,27 @@ class EarTicketsTest {
         tickets.ask(everybody = false, secondEngine = false)
         assertEquals(4, asked.size)
     }
+
+    @Test
+    fun `after a full engine the captions are asked for at once, with its name, and no translated streams`() = runTest {
+        val told = mutableListOf<String>()
+        val tickets = EarTickets(
+            translated = {
+                asked += it
+                ticket("translated")
+            },
+            plain = { ticket("plain") },
+            unused = { unused += it.grantId },
+            scope = this,
+            steadyMs = { currentTime },
+            afterRefusal = {
+                told += it
+                ticket("other")
+            }
+        ).also { it.languages = languages }
+        assertEquals("other", tickets.ask(everybody = false, secondEngine = false, refusedBy = "soniox")?.grantId)
+        assertEquals(listOf("soniox"), told)
+        assertEquals("a full engine has no room for translated streams either", 0, asked.size)
+        assertEquals("the next ones are translated again", "translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+    }
 }

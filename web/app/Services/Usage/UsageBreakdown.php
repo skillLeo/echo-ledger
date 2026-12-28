@@ -14,6 +14,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\AssistName;
 use Illuminate\Support\Carbon;
 
@@ -126,7 +127,8 @@ final class UsageBreakdown
     }
 
     /**
-     * One date range, for the whole server (no ids), a workspace, or one person in it.
+     * One date range, for the whole server (no ids: every customer, our own test accounts left out), a workspace, or one
+     * person in it.
      *
      * @return array{totals: array{minutes: float, input_tokens: int, output_tokens: int, cost_usd: float},
      *     providers: list<array{key: string, label: string, minutes: float, input_tokens: int, output_tokens: int, cost_usd: float, use_cases: list<array{key: string, label: string, minutes: float, input_tokens: int, output_tokens: int, cost_usd: float}>}>,
@@ -237,7 +239,7 @@ final class UsageBreakdown
         }
         $prices = $this->prices();
         $rows = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
-            ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
+            ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId), fn ($q) => TestWorkspaces::leaveOut($q, 'workspace_id'))
             ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())
             ->toBase()->select(['provider', 'use_case', 'source', 'billable', 'billed_ms', 'input_tokens', 'output_tokens', 'cost_usd', 'occurred_at'])->cursor();
         foreach ($rows as $row) {
@@ -271,6 +273,7 @@ final class UsageBreakdown
         return UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
             ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))
+            ->when($workspaceId === null && $userId === null, fn ($q) => TestWorkspaces::leaveOut($q, 'workspace_id'))
             ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())
             ->toBase()
             ->selectRaw('provider, use_case, source, billable, user_id, workspace_id, SUM(billed_ms) AS billed_ms, SUM(COALESCE(input_tokens, 0)) AS input_tokens, SUM(COALESCE(output_tokens, 0)) AS output_tokens, SUM(cost_usd) AS cost_usd, SUM(CASE WHEN billed_ms = 0 AND input_tokens IS NULL AND output_tokens IS NULL THEN cost_usd ELSE 0 END) AS stored_only_usd')

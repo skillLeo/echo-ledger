@@ -22,7 +22,7 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 | Groq | second ear | a higher limit, asked for in writing. Its paid plan hears 10 lines a minute and 100 a day, which one call of ten minutes uses up. Then the new numbers go into `MA-14a.limits`, and its line goes | `to_do`, `groq` |
 | Microsoft (`mai-2.5`, the first in the relay's list) | second ear | nobody has written down yet whether it trains on what it gets (`trains` is empty in its own print), so its row is not complete. Then a key for calls with its place | `web/resources/madad/engines.jsonl` |
 | Soniox | the translated captions, and it can hear a finished recording | its data processing terms have to be accepted in its console. **The translated captions do not wait for this line:** they run without it as soon as they are switched on (`FirstEar`). So accept the terms before section 4 | `to_do`, `soniox` |
-| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
+| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed`. ElevenLabs also needs Settings, "ElevenLabs may hear customers", which is off | `engines_not_allowed` |
 
 **AssemblyAI as the second ear** is built in and shut: the relay asks it before Groq, and the two rights name it. It opens for
 everybody at once, so only in this order:
@@ -65,6 +65,10 @@ The site is down for the swap of the code and the migrations. Keep it under a mi
 website every 15 seconds.
 
 ## 3. Put it there, everything off
+
+The relay first, then the website, never the other way round. A relay from before 27 December 2026 asks Claude Haiku first for a doubtful
+line, and this website no longer allows it that model: between the two steps a doubtful line would keep the translation of the live engine.
+On the way back it is the website first, then the relay.
 
 1. **Relay** (`services/assist-relay/DEPLOY.md`, section 4): build and install the release, note the old one.
    - nginx: the four places `/v1/call`, `/v1/call/view`, `/v1/madad/try` and `/healthz` as in section 6, with the two zones

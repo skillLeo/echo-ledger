@@ -302,7 +302,9 @@ describe('AssemblyAI submission', function () {
 
         runFinalJob($transcript);
 
-        expect($transcript->refresh()->provider_job_id)->toBe('job_eu');
+        // `eu_` in front: which server has the job stays with it (AssemblyAiEuropeTest).
+        expect($transcript->refresh()->provider_job_id)->toBe('eu_job_eu');
+        Http::assertNotSent(fn (HttpRequest $request): bool => str_contains($request->url(), 'api.assemblyai.com'));
     });
 });
 
@@ -675,6 +677,7 @@ describe('the coordinator', function () {
 
     it('uses the provider chosen at session creation even if the setting changed since', function () {
         Queue::fake();
+        elevenLabsHearsCustomers(lists: false);
         $session = $this->makeReadySession($this->device, $this->audio, ['final_provider' => 'elevenlabs']);
         app(SettingsRepository::class)->set('provider.final_transcript', 'assemblyai');
 
@@ -735,6 +738,7 @@ describe('other completion modes', function () {
 
     it('completes an ElevenLabs job in the same call when no callback is registered', function () {
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        elevenLabsHearsCustomers(lists: false);
         Http::fake(['api.elevenlabs.io/v1/speech-to-text' => Http::response([
             'transcription_id' => 'tr_9', 'language_code' => 'en',
             'transcripts' => [
@@ -756,6 +760,7 @@ describe('other completion modes', function () {
     it('submits an ElevenLabs job for a callback when one is possible', function () {
         config(['app.url' => 'https://ledger.example.com']);
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        elevenLabsHearsCustomers(lists: false);
         app(CredentialVault::class)->put('elevenlabs', 'webhook_id', 'wh_123');
         $captured = null;
         Http::fake(['api.elevenlabs.io/v1/speech-to-text' => function (HttpRequest $request) use (&$captured) {
@@ -797,6 +802,7 @@ describe('usage and the monthly limit', function () {
 
     it('writes one ledger row per completed job, billed for every channel', function () {
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        elevenLabsHearsCustomers(lists: false);
         Http::fake(['api.elevenlabs.io/v1/speech-to-text' => Http::response([
             'transcription_id' => 'tr_ledger', 'language_code' => 'en',
             'transcripts' => [

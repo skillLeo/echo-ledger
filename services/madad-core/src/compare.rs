@@ -544,8 +544,9 @@ struct Broken {
     pieces: Pieces,
     /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
     both: Option<Or>,
-    /// The other ear's number is not clear by itself.
+    /// The other ear's number is not clear by itself, or it is one sound with another number.
     late: bool,
+    alike: bool,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -563,9 +564,9 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
                 Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
                 _ => (g.value.num() == Some(p.value)).then_some(None),
             };
-            both.map(|both| (both, g.late))
+            both.map(|both| (both, g.late, g.alike))
         });
-        out.extend(there.map(|(both, late)| Broken { at, pieces: p.clone(), both, late }));
+        out.extend(there.map(|(both, late, alike)| Broken { at, pieces: p.clone(), both, late, alike }));
     }
     out
 }
@@ -582,12 +583,13 @@ fn or_of_two(a: Or, b: Or) -> Or {
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, both, late } in broken.into_iter().rev() {
+    for Broken { at, pieces: p, both, late, alike } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
         let whole = both.map_or(p.or != Or::Said, &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
         f.late |= late;
+        f.alike |= alike || first.alike; // the "with" stands before the first piece
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
         if f.unit.is_none() && first.kind == "amount" {
@@ -952,13 +954,15 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     if no_line(&a, &b) {
         return all_doubts(&a);
     }
-    for (l, text, lang) in [(&mut a, first, lang), (&mut b, second, to)] {
+    let is_total = [(&a, &b, to), (&b, &a, lang)].map(|(own, other, lang)| own.every.iter().any(|f| f.or_total) && total_in(other, lang).is_some());
+    for ((l, text, lang), is_total) in [(&mut a, first, lang), (&mut b, second, to)].into_iter().zip(is_total) {
         // کل is already decided by the verb when it can be; when it cannot, no translation may choose
         for f in l.every.iter_mut().filter(|f| f.kind == "day" && f.value == Value::from("kal")) {
             if let Some(d) = which_day(text, Some(lang)) {
                 f.value = Value::from(d);
             }
             f.two_meanings.clear();
+            f.soft |= f.or_total && is_total;
         }
     }
     prayer_said(&mut a, &mut b, to);
@@ -979,6 +983,19 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     out.extend(not.into_iter().chain(turned));
     out.extend(turned_round((&a, lang), (&b, to)));
     out
+}
+
+/// "in total", "altogether", "in all", بالمجموع.
+fn total_in(l: &Line, lang: &str) -> Option<(usize, usize)> {
+    let said = &book(lang).total_said;
+    let one = |t: &&[Token]| said.contains(&t[0].word);
+    let two = |t: &&[Token]| said.contains(&format!("{} {}", t[0].word, t[1].word));
+    l.toks.chunks(1).find(one).or_else(|| l.toks.windows(2).find(two)).map(|t| (t[0].start, t[t.len() - 1].end))
+}
+
+/// Where a text says "in total", in characters.
+pub fn says_total(text: &str, lang: &str) -> Option<(usize, usize)> {
+    total_in(&line(text, lang), lang)
 }
 
 /// "Not more than 5,000" that the translation makes "more than 5,000": the words of the limit in the first text, with their "not",

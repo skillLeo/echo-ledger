@@ -10,6 +10,7 @@
 # alert.env (root only, 0600; never in the repo):
 #   ALERT_URL=https://ntfy.sh/<a long random topic>      or a Slack / Discord incoming webhook
 #   ALERT_KIND=ntfy | slack | discord                    (ntfy by default: the message as the body)
+#   ALERT_MAIL_URL, ALERT_MAIL_USER, ALERT_MAIL_PASSWORD, ALERT_MAIL_FROM, ALERT_MAIL_TO: the mails of website-watch.sh
 
 OPS_ETC=${OPS_ETC:-/etc/echoledger-ops}
 OPS_STATE=${OPS_STATE:-/var/lib/echoledger-ops}
@@ -62,4 +63,43 @@ alert() {
     ops_log "RECOVERED $key: $message"
     ops_send "[$host] OK again: $message"
   fi
+}
+
+# ops_mail <subject> <what is broken> <what the customer sees> <what we do>
+#   One mail in three lines, the same as the website's own alarms, over SMTP with curl. 0 only when the mail server took it.
+#   The settings stand in alert.env (deploy/vps/README.md, "The mail of the watch"), the password never in the process list:
+#   curl reads it from its standard input.
+ops_mail_ready() {
+  [ -n "${ALERT_MAIL_URL:-}" ] && [ -n "${ALERT_MAIL_FROM:-}" ] && [ -n "${ALERT_MAIL_TO:-}" ]
+}
+
+ops_mail() {
+  local subject="$1" file result quoted
+  if ! ops_mail_ready; then
+    ops_log "no mail sent: ALERT_MAIL_URL, ALERT_MAIL_FROM or ALERT_MAIL_TO is not set"
+    return 1
+  fi
+  case "$ALERT_MAIL_URL" in
+    smtps://*|smtp://*) ;;
+    *) ops_log "no mail sent: ALERT_MAIL_URL must begin with smtps:// or smtp://"; return 1 ;;
+  esac
+  file=$(mktemp "$OPS_STATE/mail.XXXXXX") || return 1
+  {
+    printf 'From: EchoLedger <%s>\r\nTo: <%s>\r\nSubject: [EchoLedger] %s\r\n' "$ALERT_MAIL_FROM" "$ALERT_MAIL_TO" "$subject"
+    printf 'Date: %s\r\nMessage-ID: <%s.%s@%s>\r\n' "$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')" "$(date +%s)" "$$" "${ALERT_MAIL_FROM##*@}"
+    printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'
+    printf 'What is broken: %s\r\nWhat the customer sees: %s\r\nWhat we do: %s\r\n' "$2" "$3" "$4"
+  } >"$file"
+  # --ssl-reqd: smtp:// has to change to TLS before the password goes out, or nothing is sent.
+  {
+    if [ -n "${ALERT_MAIL_USER:-}" ]; then
+      quoted=$(printf '%s' "$ALERT_MAIL_USER:${ALERT_MAIL_PASSWORD:-}" | sed 's/[\\"]/\\&/g')
+      printf 'user = "%s"\n' "$quoted"
+    fi
+  } | curl -q -sS -m 30 --connect-timeout 10 --ssl-reqd -K - --url "$ALERT_MAIL_URL" \
+    --mail-from "$ALERT_MAIL_FROM" --mail-rcpt "$ALERT_MAIL_TO" --upload-file "$file" >/dev/null 2>&1
+  result=$?
+  rm -f "$file"
+  [ "$result" -eq 0 ] || ops_log "the mail did not go (curl says $result): it is tried again"
+  return "$result"
 }

@@ -221,6 +221,11 @@ impl Promise {
         answer.facts.iter().any(|pointed| pointed.topic == self.topic)
     }
 
+    /// The first look says that its thing is still to come.
+    fn is_read_as_open(&self, answer: &Answer) -> bool {
+        self.topic.as_ref().is_some_and(|topic| answer.open.contains(topic))
+    }
+
     /// The later day its own side promises in this line, with the fact that names it. `None` as soon as anything about it is
     /// open: two days, "maybe", a "not", a question, only a part of it, or a day on which something else is done.
     fn new_day(&self, case: &Case, answer: &Answer, places: &Places) -> Option<(Date, usize)> {
@@ -243,13 +248,16 @@ impl Promise {
         }
         let named = self.named_in(case.known, seen);
         let is_beside = named.as_ref().is_some_and(|named| clause.contains(&named.words().start) && Beside::new(self, seen, named).will_come(true));
+        // "The dyeing takes longer, so the sample goes to you next week": the first look says that the thing is still to come, and that the
+        // day is its day.
+        let is_read = self.is_read_as_open(answer);
         // "I'll do it next week": every word is known, so nothing else is done on that day.
         let is_said_alone = || {
             let marks = Marks::new(self, seen);
             let is_here = named.as_ref().is_none_or(|named| words.contains(&named.words().start) && !clause.contains(&named.words().start));
             is_here && (marks.are_known(words.clone(), true) || (marks.are_known(clause.clone(), true) && marks.does_it(&clause)))
         };
-        let is_done_then = is_beside || is_said_alone();
+        let is_done_then = is_read || is_beside || is_said_alone();
         let day = last_moment(&said_days(seen, &words, places.of(self.by))?).filter(|_| is_done_then)?;
         (day > self.due).then_some((day, first))
     }
@@ -712,7 +720,9 @@ impl Promises {
         kept(seen) != Kept::Yes
             && pack.promises.iter().filter(is_open).any(|promise| {
                 let is_over = places.of(promise.by).today.0 > promise.due;
-                (is_over && promise.named_in(known, seen).is_some()) || (has_day && seen.line.side == promise.by && promise.came_up(known, at))
+                // An answer needs no name: "No, the manager puts it off every day."
+                let is_answer = || known.lines[..at].iter().rev().find(|line| line.is_spoken()).is_some_and(|line| line.line.side != seen.line.side && promise.named_in(known, line).is_some());
+                (is_over && (promise.named_in(known, seen).is_some() || (seen.line.side == Side::Them && is_answer()))) || (has_day && seen.line.side == promise.by && promise.came_up(known, at))
             })
     }
 
@@ -790,6 +800,17 @@ fn finding(promise: &Promise, case: &Case, places: &Places) -> Result<Finding, O
         return Ok(card(Some(new)));
     }
     let is_over = places.of(promise.by).today.0 > promise.due;
+    if is_over && promise.is_read_as_open(answer) && answer.when == Use::Now {
+        // No list holds all the ways to say that something has not come: "the owners still haven't signed it", «عند المكتب، بشوف وين وقفت».
+        let is_question = answer.act == Act::Question || seen.holds_a_question();
+        return match (seen.line.side, promise.by) {
+            _ if kept(seen) == Kept::Yes => Err(Some("promise_perhaps_kept")),
+            (Side::Me, Side::Me) => Err(Some("promise_said_by_us")),
+            // Behind our question comes their answer, perhaps with a new day.
+            (Side::Me, _) if is_question => Err(Some("promise_said_by_us")),
+            _ => Ok(card(None)),
+        };
+    }
     let Some(named) = promise.named_in(known, seen).filter(|_| is_over) else { return Err(None) };
     let is_another_time = answer.facts.iter().any(|pointed| pointed.topic == promise.topic && pointed.when != Use::Now);
     if matches!(answer.act, Act::SmallTalk | Act::Condition) || answer.when != Use::Now || is_another_time {

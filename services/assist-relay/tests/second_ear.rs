@@ -633,6 +633,29 @@ async fn an_engine_that_starts_at_the_pause_has_the_answer_when_the_line_is_fini
     }
 }
 
+/// An early start is the first thing that ends: the line is heard all the same, when it is finished.
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_early_when_little_is_left_of_what_one_call_may_have_heard_again() {
+    for (most, after) in [(100, 1_000), (22, 1_400)] {
+        let relay = relay_with(|config| config.calls.clip_secs_per_call = most);
+        let mut app = after_a_line(&relay).await;
+        relay.stage.does("mai-2.5", says(600, FIFTEEN));
+        // With this one 18 seconds are used.
+        app.says(16_000, FIFTEEN, "en").await;
+        app.is_quiet(2_000).await;
+        app.seen.clear();
+        relay.stage.asked();
+        app.says(2_000, FIFTEEN, "en").await;
+        app.is_quiet(2_000).await;
+        let states = app.states();
+        assert_eq!(states.last().unwrap().1, "clear", "{most}");
+        assert!(
+            (after - 200..=after).contains(&states.last().unwrap().0),
+            "{most}: {states:?}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn who_goes_on_is_heard_again_as_a_whole_and_the_early_words_count_for_nothing() {
     let relay = relay();

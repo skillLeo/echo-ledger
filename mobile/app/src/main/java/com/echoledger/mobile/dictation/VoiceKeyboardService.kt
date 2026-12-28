@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -23,6 +22,8 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.ui.EchoLedgerTheme
 import com.echoledger.mobile.ui.KeyboardKeys
 import com.echoledger.mobile.ui.VoiceKeyboard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 
 /**
  * The EchoLedger voice keyboard (B14): dictate into any app. The text goes into the focused field at the cursor.
@@ -44,7 +45,8 @@ class VoiceKeyboardService :
         super.onCreate()
         savedState.performRestore(null)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        session = DictationSession(this, lifecycleScope, ::insert)
+        // The app's scope, not this service's: Android may destroy the keyboard while the last words are on their way.
+        session = DictationSession(this, (application as EchoLedgerApp).graph.scope + Dispatchers.Main.immediate, ::insert)
     }
 
     override fun onCreateInputView(): View {

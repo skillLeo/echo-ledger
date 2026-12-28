@@ -23,7 +23,7 @@
   ]
  },
  "perhaps_another": {
-  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay', and beside a price perhaps 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something, or 'the last one', so it is never clear either. `works`: behind a م it is 'busy' or 'does not work'. `fourth`: 'May fourth', or the half of Fortnite",
+  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay', and beside a price perhaps 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something, or 'the last one', so it is never clear either. `works`: behind a م it is 'busy' or 'does not work'. `fourth`: 'May fourth', or the half of Fortnite. `half` and `past`: 'half past 6' as an engine writes it when the t is not heard before the next word (ہاف پاس 6), or with its l. `may`: مايو يطلع, 'May, it goes up', is one sound with ما يطلع, 'it does not go up'. `minutes`: 'ten months' and 'ten minutes' are one sound for an engine that writes them in Urdu letters",
   "to": [
    "to",
    "ٹو",
@@ -75,6 +75,23 @@
   ],
   "fourth": [
    "فورت"
+  ],
+  "half": [
+   "ہالف",
+   "هالف"
+  ],
+  "past": [
+   "پاس",
+   "باس",
+   "باص",
+   "pass",
+   "paas"
+  ],
+  "may": [
+   "ما"
+  ],
+  "minutes": [
+   "منٹس"
   ]
  },
  "other_words": {
@@ -1242,7 +1259,9 @@
     "سارے"
    ],
    "with_before_scale": {
-    "ساتھ": 7
+    "ساتھ": 7,
+    "saath": 7,
+    "sath": 7
    },
    "with_not_behind": [
     "کے",
@@ -5648,6 +5667,47 @@
     "عقب"
    ]
   },
+  "never_one": {
+   "about": "coins and times in the plural: 'dollars and a half' behind a word that is no number for us (ثمن دولارات ونص, eight and a half) is not one and a half, so it is never clear",
+   "ar": [
+    "ريالات",
+    "ريالز",
+    "رايلز",
+    "ريالس",
+    "دراهم",
+    "درهمز",
+    "ديرهامز",
+    "درهامز",
+    "دنانير",
+    "دولارات",
+    "دولارز",
+    "دولرز",
+    "روبيات",
+    "روبيز",
+    "جنيهات",
+    "باوندز",
+    "باونز",
+    "باوندات",
+    "باوندس",
+    "ليرات",
+    "دقائق",
+    "دقايق",
+    "ساعات",
+    "أيام",
+    "ايام",
+    "أسابيع",
+    "اسابيع",
+    "أشهر",
+    "اشهر",
+    "شهور",
+    "سنوات",
+    "سنين",
+    "أعوام",
+    "دفعات",
+    "أقساط",
+    "اقساط"
+   ]
+  },
   "per_not": {
    "about": "'مہینے کے' is a price for each month, but not in 'by the end of this month': not after these words, not before these",
    "after": [
@@ -5696,7 +5756,7 @@
    ]
   },
   "kal_total": {
-   "about": "the same letters as kul, 'in total': with these words after it, کل is no day",
+   "about": "the same letters as kul, 'in total': with these words after it, کل is no day. before_number: only with a number behind it, or with a 'how many' and then is or comes_to. comes_to: behind a number or a 'how many' and at most one word, کل ساٹھ لاکھ روپے بنتے ہیں. how_many and then is or need (کل کتنے جوڑے چاہییں), and will_be behind a word of before_number (کل خرچہ کتنا آئے گا): in total or tomorrow, nobody can read which. It stays a day, and a translation that says one of said is right too. کل کتنے پیسے دیں گے and کل کتنے بجے are a day",
    "always": [
     "ملا",
     "ملاکر",
@@ -5725,7 +5785,85 @@
     "مدت",
     "پیمنٹ",
     "ٹوٹل"
-   ]
+   ],
+   "how_many": [
+    "کتنے",
+    "کتنی",
+    "کتنا",
+    "کتنوں",
+    "kitne",
+    "kitni",
+    "kitna",
+    "kitnay"
+   ],
+   "clock": [
+    "بجے",
+    "بج",
+    "baje",
+    "bajay",
+    "bajey"
+   ],
+   "comes_to": [
+    "بنتے",
+    "بنتی",
+    "بنتا",
+    "bante",
+    "bantay",
+    "banti",
+    "banta"
+   ],
+   "is": [
+    "ہے",
+    "ہیں",
+    "چاہیے",
+    "چاہئے",
+    "چاہییں",
+    "چاہئیں",
+    "hai",
+    "hain",
+    "chahiye",
+    "chahiyen"
+   ],
+   "will_be": [
+    "ہوگا",
+    "ہوگی",
+    "ہو گا",
+    "ہو گی",
+    "آئے گا",
+    "آئے گی",
+    "بنے گا",
+    "بنے گی",
+    "hoga",
+    "hogi",
+    "aayega",
+    "ayega"
+   ],
+   "said": {
+    "en": [
+     "total",
+     "totals",
+     "altogether",
+     "overall",
+     "sum",
+     "in all"
+    ],
+    "ar": [
+     "المجموع",
+     "مجموع",
+     "بالمجموع",
+     "مجموعهم",
+     "مجموعها",
+     "الإجمالي",
+     "إجمالي",
+     "بالإجمالي",
+     "إجمالا",
+     "المجمل",
+     "بالمجمل",
+     "الكلي",
+     "الكلية",
+     "كليا"
+    ]
+   }
   },
   "kal_verbs": {
    "about": "which day کل is. future and past decide alone; done (it happened) means yesterday, plan (can, must, let us, is) means tomorrow, when neither of the first two is there. After of (کی, کا, کے) and from (سے) the verb belongs to something else: ask",
@@ -5910,6 +6048,9 @@
     "جانا",
     "ملنا",
     "چاہیے",
+    "چاہئے",
+    "چاہییں",
+    "چاہئیں",
     "سکتا",
     "سکتے",
     "سکتی",
@@ -5940,6 +6081,7 @@
     "jana",
     "milna",
     "chahiye",
+    "chahiyen",
     "sakta",
     "sakte",
     "sakti"

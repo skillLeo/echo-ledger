@@ -776,6 +776,21 @@ fn calls_over(app: &AppHandle) {
     }
 }
 
+/// The call whose end stops the recording that runs (its root pid).
+pub fn followed(app: &AppHandle) -> Option<u32> {
+    lock(&app.state::<crate::AppState>().detect.call).recorded().map(|(pid, _)| pid)
+}
+
+/// [`decide::CallTracker::goes_on`].
+pub fn goes_on(app: &AppHandle, root_pid: u32) -> Option<bool> {
+    lock(&app.state::<crate::AppState>().detect.call).goes_on(root_pid)
+}
+
+/// [`decide::CallTracker::follow_again`].
+pub fn follow_again(app: &AppHandle, root_pid: u32) {
+    lock(&app.state::<crate::AppState>().detect.call).follow_again(root_pid);
+}
+
 /// [`decide::CallTracker::knows_which`], for a recording that everybody's yes begins now.
 pub fn knows_which(app: &AppHandle) -> bool {
     lock(&app.state::<crate::AppState>().detect.call).knows_which()
@@ -967,7 +982,7 @@ pub fn shows_test_page(t: &TreeAudio) -> bool {
 }
 
 /// The recording running now was started on a test or exam page: the Assistant never starts on it.
-fn held_off(app: &AppHandle) {
+pub(crate) fn held_off(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     if let Some(info) = state.capture.info() {
         lock(&state.detect.no_assistant).insert(info.client_ref);

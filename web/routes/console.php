@@ -63,27 +63,30 @@ Schedule::command('queue:work madad-reading --queue=madad-reading-next,madad-rea
 
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
-// Since B4: the relay's health once every 5 minutes, for the admin's up/down and uptime (7 days kept).
-Schedule::command('assist:relay-check')->everyFiveMinutes()->withoutOverlapping(5);
+// Since B4: the relay's health, for the admin's up/down and uptime (one answer in 5 minutes kept, for 7 days). Every minute
+// since the owner gets a mail when it is down: three misses in a row (RelayWatch).
+Schedule::command('assist:relay-check')->everyMinute()->withoutOverlapping(5);
+// One mail for each problem of the server and one when it is over: sends what waits, ends what is over (Alarms).
+Schedule::command('echoledger:alarms')->everyMinute()->withoutOverlapping(5);
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
 // Since launch (SW-14): the temp-file sweep on its own line too, so a failing reconcile step never skips it.
 Schedule::command('files:sweep-temp')->everyTenMinutes()->withoutOverlapping(10);
 // Since launch (2.3): a live session whose usage report never came counts at its full length once it ran out (SttGrants).
 Schedule::command('stt:charge-unreported')->everyFiveMinutes()->withoutOverlapping(10);
-// Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins are emailed, at most once a day.
+// Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins get one mail, and one when it is over.
 Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlapping(10);
 
 // W-INC-1124: the PHP extensions the server needs and a round trip through the recordings cipher. A failure writes one
-// critical log line, shows on the admin dashboard and emails the super admins once an hour (CheckServerHealth).
-// W-INC-1125: the web PHP too (--web, /health/php), the fix command in the email, and "fixed" when it passes again.
+// critical log line, shows on the admin dashboard and is one mail to the super admins, and one when it passes again
+// (CheckServerHealth). W-INC-1125: the web PHP too (--web, /health/php), and the fix command in the Activity.
 Schedule::command('echoledger:health --report --web')->everyFiveMinutes()->withoutOverlapping(5);
 
 // Since QA-H10: the scheduler's heartbeat for /healthz, and the outside dead-man's switch when HEALTHCHECK_PING_URL is set.
 Schedule::command('echoledger:heartbeat')->everyMinute();
 
 // Since QA-H10: the deploy preflight every hour, run as the workers run; a check that still fails a minute later goes to
-// the error alerts (at once when what fails changes, else once a day) and so does "passes again" (Preflight --report).
+// the error alerts (one mail, and one more when another check fails later) and so does that it passes again (Preflight --report).
 Schedule::command('echoledger:preflight --report')->hourlyAt(45)->withoutOverlapping(10)->runInBackground();
 
 // Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").

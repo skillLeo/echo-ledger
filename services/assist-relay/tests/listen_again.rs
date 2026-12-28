@@ -332,6 +332,44 @@ async fn the_relay_never_calls_a_number_clear_that_is_written_as_nobody_says_it(
     }
 }
 
+/// "With 150" is one sound with سات سو پچاس, 750, and May before a verb is one with "it does not". Every engine may write the same wrong words.
+/// So 150 beside 750 is a question, whoever else hears one of them, and two alike are not checked, also when our user lets them listen again.
+#[tokio::test(start_paused = true)]
+async fn a_number_that_sounds_like_another_one_is_clear_only_when_somebody_writes_it_plainly() {
+    let with = "ٹرے کے ساتھ 150 روپے لوں گا۔";
+    let (plain, seven) = ("ٹرے کے ساتھ ایک سو پچاس روپے لوں گا۔", "ٹرے کے سات سو پچاس روپے لوں گا۔");
+    let may = "لو جينا قبل 12 ما يطلع السعر علينا.";
+    let half = "میٹنگ ہاف پاس 6 پر ہے۔";
+    for (one, lang, two, third, wanted, after_a_tap) in [
+        (with, "ur", with, with, "not_checked", Some("not_checked")),
+        (with, "ur", with, seven, "not_checked", Some("not_checked")),
+        (with, "ur", plain, with, "clear", None),
+        (with, "ur", seven, with, "ask", None),
+        (with, "ur", seven, seven, "ask", None),
+        (may, "ar", may, may, "not_checked", Some("not_checked")),
+        (half, "ur", half, half, "not_checked", Some("not_checked")),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, two));
+        for other in ["groq-whisper", "gpt-transcribe", "sada"] {
+            relay.stage.does(other, says(700, third));
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, lang, "").await;
+        app.pass(10_000).await;
+        let states = names(&app);
+        assert_eq!(states.last().map(String::as_str), Some(wanted), "{one} / {two} / {third}: {states:?}, {}", shown(&app));
+        assert_eq!(states.contains(&"clear".to_owned()), wanted == "clear", "{one} / {two} / {third}: {states:?}");
+        let Some(wanted) = after_a_tap else { continue };
+        let (line, at) = (app.now_shown()["id"].clone(), app.now_shown()["facts"][0]["in_shown"].clone());
+        app.command("line.listen_again", json!({"line_id": line, "at": at})).await;
+        app.pass(8_000).await;
+        let states = names(&app);
+        assert_eq!(states.last().map(String::as_str), Some(wanted), "{one} / {third}, after a tap: {states:?}, {}", shown(&app));
+        assert_eq!(states.contains(&"clear".to_owned()), wanted == "clear", "{one} / {third}, after a tap: {states:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
     let (permit, payment) = (

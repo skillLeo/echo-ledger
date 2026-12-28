@@ -59,6 +59,7 @@ describe('opening a session', function () {
     });
 
     it('fixes the final provider when the session is opened', function () {
+        elevenLabsHearsCustomers(lists: false);
         app(SettingsRepository::class)->set('provider.final_transcript', 'elevenlabs');
         $id = $this->openSession();
         app(SettingsRepository::class)->set('provider.final_transcript', 'assemblyai');

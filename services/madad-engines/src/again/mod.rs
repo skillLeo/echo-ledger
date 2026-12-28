@@ -554,7 +554,7 @@ impl<'a> Round<'a> {
         let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
         let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
         let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
-        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.fact(self.ballot.sameness()).as_ref().is_some_and(is_unreadable))
+        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.is_guess() && !group.fact(self.ballot.sameness()).as_ref().is_some_and(is_unreadable))
     }
 
     /// The loop is over: what is true now, in the words of the record.
@@ -571,7 +571,7 @@ impl<'a> Round<'a> {
             Some(_) if self.is_clear() => State::Clear,
             _ if groups.len() > 1 && self.place.is_ordinary() => State::Unsure,
             _ if groups.len() > 1 => State::Ask,
-            _ if fact.as_ref().is_some_and(is_unreadable) => return self.not_checked(Why::Unreadable),
+            _ if fact.as_ref().is_some_and(is_unreadable) || clear.as_ref().is_some_and(Group::is_guess) => return self.not_checked(Why::Unreadable),
             _ => return self.not_checked(Why::NoOtherEar),
         };
         let mut news = self.news(state);

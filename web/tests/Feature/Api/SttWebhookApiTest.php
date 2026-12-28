@@ -413,6 +413,7 @@ describe('ElevenLabs verification', function () {
         $this->freezeTime();
         app(CredentialVault::class)->put('elevenlabs', 'webhook_secret', ELEVEN_SECRET);
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        elevenLabsHearsCustomers();
         $this->transcript = submittedTranscript('elevenlabs', 'req_1');
         Http::fake();
     });
@@ -497,6 +498,7 @@ describe('ElevenLabs processing', function () {
     beforeEach(function () {
         app(CredentialVault::class)->put('elevenlabs', 'webhook_secret', ELEVEN_SECRET);
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+        elevenLabsHearsCustomers();
         $this->transcript = submittedTranscript('elevenlabs', 'req_1');
         $this->calls = [];
         Http::fake(function ($request) {

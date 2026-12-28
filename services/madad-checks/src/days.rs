@@ -34,8 +34,8 @@ const EARTH: (i32, i32) = (-12 * 60, 14 * 60);
 
 /// Whether check 4 shows its cards. In 15 ordinary calls 16 of 17 were wrong (27 December 2026): a Saturday that was over, a habit, small
 /// talk. The first look is still asked about the day: a rule of our user may need the answer. [`crate::Checks::with_days_off`] has the
-/// cards whatever this says.
-const SHOWS_DAYS_OFF: bool = false;
+/// cards whatever this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
+const SHOWS_DAYS_OFF: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 
 /// What the two checks remember in one call.
 pub(crate) struct Days {

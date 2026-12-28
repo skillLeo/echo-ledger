@@ -212,6 +212,18 @@ it('reads Arabic and Urdu words, which JSON keeps as codes', function (string $w
     expect($this->search->find([$words]))->toContain("table assist_sessions.facts: {$words}", "table capture_sessions.title: {$words}", "log: {$words}", "mail: {$words}");
 })->with(['خمسةآلاف', 'پانچہزار']);
 
+it('takes no number out of the random stamp of a library, and still reads every other word there', function (): void {
+    Cache::put('library-facets:stamp:1:1', 'a07654c1d2e3f4a5');
+    expect($this->search->cache(['7654']))->toBe([]);
+
+    Cache::put('library-facets:stamp:1:1', 'the price is 7654');
+    Cache::put('library-facets:stamp:1:7654', 'a07654c1d2e3f4a5');
+    Cache::put('another-stamp', 'a07654c1d2e3f4a5');
+    expect($this->search->cache(['7654']))->toEqualCanonicalizing([
+        'cache library-facets:stamp:1:1: 7654', 'cache library-facets:stamp:1:7654: 7654', 'cache another-stamp: 7654',
+    ]);
+});
+
 it('takes no number out of a key that is a hash, and still reads what stands beside it', function (): void {
     Cache::put('3a7321a979ef2ed3b2da1626fc47bbad:timer', 'nothing');
     expect($this->search->find(['7321']))->toBe([]);

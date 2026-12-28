@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.11.0",
+  "title": "Madad contract 1.13.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -785,6 +785,15 @@
         },
         "app": {"type": "string"},
         "device": {"type": "string"},
+        "missing": {
+          "description": "Where the sound of a side was missing although somebody spoke there, the oldest first. Missing means: nowhere.",
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["side", "start_ms", "end_ms"],
+            "properties": {"side": {"enum": ["me", "them", "both"]}, "start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}}
+          }
+        },
         "message_key": {"$ref": "#/$defs/id"},
         "vars": {"type": "object", "additionalProperties": true}
       },

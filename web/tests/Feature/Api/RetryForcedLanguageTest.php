@@ -42,6 +42,7 @@ beforeEach(function () {
     foreach (['assemblyai' => 'aai-test-key-1234567890', 'elevenlabs' => 'el-test-key-1234567890', 'groq' => 'gsk_test_key_1234567890'] as $engine => $key) {
         app(CredentialVault::class)->put($engine, 'api_key', $key);
     }
+    elevenLabsHearsCustomers();
 });
 
 function forcedPlan(object $test, string $key, ?int $minutes = null): void

@@ -374,3 +374,17 @@ describe('the real rows', function (): void {
         expect(config('madad.MA-13a.engines')['mai-2.5']['name'])->toBe($this->engines->row('mai-2.5')['model'])->toBe('MAI-Transcribe-2');
     });
 });
+
+it('gives AssemblyAI its European address while our sound goes to Europe there, and none otherwise', function (string $region, ?string $given): void {
+    // Its row is closed for customers today; here it is open, with the rest of its own print.
+    config(['madad.MA-14a.engines' => resource_path('madad/engines.jsonl'), 'madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
+    app()->forgetInstance(Engines::class);
+    app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);
+    app(SettingsRepository::class)->set('assemblyai.region', $region);
+    $engines = app(Engines::class);
+    $engines->setTrainingOff('assemblyai', today()->toDateString(), 0);
+    $engines->set('assemblyai-sync', true, 4000, 0);
+
+    expect($engines->give()['engines'])->toHaveKey('assemblyai-sync')
+        ->and($engines->give()['engines']['assemblyai-sync']['region'] ?? null)->toBe($given);
+})->with([['eu', 'eu'], ['us', null]]);

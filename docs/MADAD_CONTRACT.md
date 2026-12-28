@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.11.0
+# Madad contract · one line, one record · version 1.13.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.11.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.13.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -252,6 +252,7 @@ fact:  held ─► clear
          ├───► unsure
          └───► not_checked
        clear ─► checking          a second ear was late, or our user taps Listen again
+       not_checked ─► checking    our user taps Listen again, or the relay knows that the number may be another one
 ```
 
 | State | Meaning | Painted |
@@ -273,7 +274,12 @@ fact:  held ─► clear
   to it: a stream that sends nothing may only be slow. Or its last words had no room in the line (section 6). When ear 1 goes on with it later, the rest
   is a line of its own and is `cut` too: "We do not" and "agree to this price" are no whole sentences. So are the first words of the next stream, when the
   stream before never finished its own, or when they came less than 1.5 s behind a half that went alone. When ear 1's own end still comes in time, the
-  line is not cut.
+  line is not cut. When the last words of a stream come only after the next stream's words are a line already, they wait until the line that is being
+  spoken by then is over, however it ends. Then the cut line goes (`line.gone`) and all of its words come as a new line at the same `start_ms`, before
+  the next line starts. Or the line that is being spoken is joined to them, and both come as one line at once.
+  - Ear 1 may also end a cut line with other words, or say it again after a break. Then it goes, and all of it is said anew. When our user or an
+    answer had chosen a value in the old line, the new one is `cut` too, although it is whole: he has not read these words, so nothing in them is
+    ever `clear` without a new tap.
   - Hearing it again never makes a value in it `clear`, whoever hears it: every ear gets the same half, and "Yes, we agree" may go on with "but not
     now". With one reading it ends as `not_checked`, also when both ears heard the same (`ears: 2`). Two readings are a question, as everywhere. A line
     without facts becomes `not_checked` at `line.settled`.
@@ -290,9 +296,12 @@ fact:  held ─► clear
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
-  "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
+  "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` or a `not_checked` fact or as a new
+  one. After that only our user's Listen again does.
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other
-  fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
+  fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, and never clear by itself. Our user's Listen again opens it. So does the relay,
+  in the same 6.0 s, when it knows that the number may be another one: an ear heard another one while the person still spoke, or "subah" stands
+  directly before it, which sounds as "sawa", a quarter more, does. Then it is a doubt like every other.
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
   one ear is enough for it, otherwise `not_checked`, also when no answer came in time. But once its quiet check has begun, only a yes of that check
@@ -522,6 +531,9 @@ the other times and says in a note when a call misses them, all but the first ro
   last one.
 - `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file the checks have (`none`, `reading`, `ready`), never more than the relay
   says. Without a `ready` pack, with `looks: "off"` and while `checks` is not `on` no reader says "Nothing to fix": it says what is not checked.
+- `missing?`: where the sound of a side was missing although somebody spoke there (macOS 26 loses the computer's sound now and then), the oldest first:
+  `[{"side": "them", "start_ms": 402100, "end_ms": 410300}]`, on the recording's own clock, a second or longer each. Left out while there is none. A window
+  shows each one between the lines, with its length. No reader takes such a place for a silence, for a yes or for an answer that did not come.
 - Optional: `file_id`, `recording_id` (the recording's id at the server, never the `call`), `app`, `device`, `message_key` with `vars` (a text of the
   language file, for example `call.reconnecting`; a raw error is never shown).
 - **Another person or project:** first the open card, the sentence, the earlier answers and the deal of the old file go (`file_changed`), then
@@ -636,6 +648,8 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
+| 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |

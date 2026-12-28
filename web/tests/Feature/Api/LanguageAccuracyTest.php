@@ -43,6 +43,9 @@ function keys(string ...$providers): void
     foreach ($providers as $provider) {
         app(CredentialVault::class)->put($provider, 'api_key', $provider.'_test_key_1234567890');
     }
+    if (in_array('elevenlabs', $providers, true)) {
+        elevenLabsHearsCustomers();
+    }
 }
 
 describe('which language a recording uses', function () {
@@ -90,6 +93,7 @@ describe('which language a recording uses', function () {
 
     it('keeps the engine chosen at creation for automatic, so the uploaded files still fit', function () {
         Queue::fake();
+        elevenLabsHearsCustomers();
         $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['final_provider' => 'elevenlabs']);
 
         expect(app(FinalTranscriptCoordinator::class)->start($session)->provider)->toBe('elevenlabs');
@@ -169,6 +173,7 @@ describe('routing each language to an engine', function () {
     });
 
     it('moves the comparison winner to the front of its language', function () {
+        elevenLabsHearsCustomers();
         app(LanguageRouter::class)->prefer('ur', SttProviderKey::Soniox);
         app(LanguageRouter::class)->prefer('de', SttProviderKey::Soniox);
 

@@ -58,7 +58,7 @@ struct Open<'a> {
 }
 
 /// "Per" of a price for one of many.
-const PIECE: &str = "piece";
+pub(crate) const PIECE: &str = "piece";
 
 /// The rules of `unclear`.
 const UNCLEAR: [&str; 3] = ["range", "roughly", "two_meanings"];
@@ -78,6 +78,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
     let mut open = Vec::new();
     let named = known.named(seen);
     let denied = seen.denied();
+    let is_of_the_past = LazyCell::new(|| is_of_the_past(seen));
     for pointed in answer.facts.iter().filter(|pointed| value::is_number(&seen.line.facts[pointed.fact])) {
         let fact = &seen.line.facts[pointed.fact];
         let covers = known.covered(pointed);
@@ -98,16 +99,19 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         let mut others: Vec<&str> = named.iter().filter(|named| !is_chosen(named.topic) && !has_its_own(named)).map(|named| named.topic.id.as_str()).collect();
         others.sort_unstable();
         others.dedup();
+        // "How long for the photos? You said two weeks after the event": a time is no price of the event.
+        let could_be_its = |id: &&str| known.topic(id).and_then(|topic| known.deal(topic, at)).is_none_or(|deal| deal.value.kind == fact.kind || matches!(fact.kind.as_str(), "number" | "percent"));
+        others.retain(could_be_its);
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
         let rules = [
             ("in_doubt", fact.state != State::Clear),
-            ("not_the_whole_value", !is_the_whole(known, at, pointed, topic)),
+            ("not_the_whole_value", !is_the_whole(known, at, pointed, topic) || is_a_sum(known, at, pointed, topic)),
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
             ("refused", refused(known, at, pointed.fact).is_some()),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
-            ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
+            ("day_in_the_past", fact.kind == "date" && *is_of_the_past),
         ];
         let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
@@ -117,7 +121,9 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             }
             continue;
         }
-        match stands_for(known, at, pointed.fact, topic) {
+        // Nobody has agreed a price for it: "35 a box" and then "140 for the four boxes" is no other price.
+        let of_a_piece = |value: Worth| if pointed.is == Is::Unit && value.per.is_none() && known.deal(topic, at).is_none() { Worth { per: Some(PIECE.into()), ..value } } else { value };
+        match stands_for(known, at, pointed.fact, topic).map(of_a_piece) {
             Some(value) if quiet_when("for_another_time", is_for_another_time(known, at, topic, &value)) => kept_back.push("for_another_time"),
             Some(value) if quiet_when("another_value_in_doubt", seen.has_a_rival(pointed.fact, &value.kind)) => kept_back.push("another_value_in_doubt"),
             Some(value) => numbers.push(Counted { fact: pointed.fact, topic, value, covers }),
@@ -131,12 +137,36 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
     (numbers, kept_back)
 }
 
+/// "The launch was on the 25th." In "we said from the start that it was the 25th" the day may still be ahead.
+fn is_of_the_past(seen: &Seen) -> bool {
+    // How long the longest word of the past is that covers each word of the line: found once, however often it is said.
+    let mut past = vec![0; seen.words.len()];
+    for word in words::places(&[List::Past], &seen.words, seen.lang) {
+        past[word.clone()].iter_mut().for_each(|longest| *longest = word.len().max(*longest));
+    }
+    let is_told = words::places(&[List::Agreed], &seen.words, seen.lang).any(|told| past[told.clone()].iter().all(|longest| *longest < told.len()));
+    past.iter().any(|longest| *longest > 0) && !is_told && quiet::what_was_said(seen).is_empty()
+}
+
 /// The number is the whole value of the topic. "A chair is 135 riyals", when the file has a price for one chair, is one too. Of a
-/// thing with one price for all of it, or with a price a month, nobody knows what one piece costs.
+/// thing with one price for all of it, or with a price a month, nobody knows what one piece costs. The most or the least that our
+/// user takes is a value of it too.
 pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
     let per = known.lines[at].line.facts[pointed.fact].per.as_deref();
-    let has_a_piece = || known.deal(topic, at).is_some_and(|deal| deal.value.per.as_deref() == Some(PIECE));
-    pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
+    // Without a deal a price of one piece is only news of its own: later in the call they may name another one.
+    let has_a_piece = || known.deal(topic, at).map_or(topic.kind == TopicKind::Price, |deal| deal.value.per.as_deref() == Some(PIECE));
+    matches!(pointed.is, Is::Total | Is::Limit) || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
+}
+
+/// So many words may stand between "send" and what is sent: "send you right now the first 2,000".
+const SENT_WITHIN: usize = 5;
+
+/// "Two trips are 3,800, 1,900 a trip as always": the agreed price stands beside it as the price of one, so this is what several cost.
+fn is_a_sum(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
+    let Some(deal) = known.deal(topic, at).map(|deal| known.in_code(&deal.value)) else { return false };
+    let is_the_deal = |fact: usize| stands_for(known, at, fact, topic).is_some_and(|value| value::same(&value, &deal));
+    let is_of_one = |other: &Pointed| other.fact != pointed.fact && other.is == Is::Unit && other.topic == pointed.topic && is_the_deal(other.fact);
+    pointed.is == Is::Total && known.lines[at].answer().is_some_and(|answer| answer.facts.iter().any(is_of_one))
 }
 
 /// So many words may stand between a "not" and its "forget": "don't you ever forget".
@@ -168,6 +198,10 @@ pub(crate) enum By {
 pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
+    // This comes first, because everything below reads the whole line again for each of its numbers.
+    if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement | Act::Question)) {
+        return None;
+    }
     let place = &seen.places[fact];
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
     let named = known.named(seen);
@@ -176,7 +210,7 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     // "5,000 is too much, what is your best price?", and not "…, can you do the app for less?"
     let better_price = seen.asks_for_a_better_price(place).filter(|from| named.iter().all(|name| name.words.start < *from || is_its_own(name)));
     let can_refuse = matches!(act, None | Some(Act::Refuse | Act::Statement)) || (act == Some(Act::Question) && better_price.is_some());
-    if seen.line.side != Side::Them || !can_refuse || rules::is_a_limit(seen, fact) {
+    if !can_refuse || rules::is_a_limit(seen, fact) {
         return None;
     }
     let is_a_no = act == Some(Act::Refuse);
@@ -290,8 +324,24 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     };
     // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it. With "is too much" behind it they say no yes.
     let (is_agreed, shares) = (LazyCell::new(is_agreed), LazyCell::new(|| if seen.holds(List::Rejected) || seen.holds(List::RefusedBehind) { vec![false; seen.words.len()] } else { seen.shares_of(at) }));
+    // "I'm putting in the second day at 2,700 and sending the order up": an offer of all of it, and something else is sent. "I can send
+    // 2,000 today" sends the money, whatever the first look makes of the line: the word stands right before the number, in Urdu behind it.
+    let is_offered = seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
+    let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN && seen.clause(place).contains(&word.start)) || (seen.lang == "ur" && word.start == place.end);
+    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word);
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
+    // The first look has called the number the whole value. A word takes that back only in the same part of the sentence: "I put six
+    // thousand on it, you just sign it and send it back" sends no money.
+    // "Give us a discount on the website, 1,000 riyals": a part that holds nothing but the number belongs to the words around it.
+    let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::Plain, List::CallsYou], &seen.words, seen.lang));
+    let says_more = |clause: &Range<usize>| clause.clone().any(|word| !place.contains(&word) && !small[word]);
+    let clause = Some(seen.clause(place)).filter(says_more).or_else(|| seen.sentence_of(place.start).map(|sentence| sentence.words.clone())).unwrap_or_default();
+    let is_here = |at: &Range<usize>| seen.answer().is_none() || (clause.start <= at.start && at.end <= clause.end);
+    // How it is paid in parts may stand anywhere in the line. That something is sent ("I'll send it. And do the website for 4,000")
+    // may be about anything, so it has to stand beside the number.
+    let sent = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Sends], &seen.words, seen.lang)));
+    let is_of_parts = |list: List, at: &Range<usize>| list == List::Part && !sent[at.clone()].contains(&true);
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
@@ -358,6 +408,21 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
         return None;
     }
     if fact.kind == "amount" {
+        // "دوسرے دن کے دو ہزار": the day is the name of what is paid, and no "a day".
+        let time = |per: &str| -> &[&str] {
+            match per {
+                "day" => &["day", "يوم", "اليوم", "دن", "din"],
+                "week" => &["week", "اسبوع", "الاسبوع", "هفته", "هفتي", "hafta", "hafte"],
+                "month" => &["month", "شهر", "الشهر", "مهينه", "مهيني", "mahina", "mahine"],
+                "year" => &["year", "سنه", "السنه", "سال", "saal"],
+                _ => &[],
+            }
+        };
+        let names_a_time = |name: &Range<usize>| said.per.as_deref().is_some_and(|per| seen.words[name.clone()].iter().any(|word| time(per).contains(&word.word.as_str())));
+        let is_beside = |name: &Range<usize>| name.start < place.end && place.start <= name.end + 1 && names_a_time(name);
+        let is_its_name = || known.named(seen).iter().any(|named| named.topic.id == topic.id && is_beside(&named.words));
+        let has_a_time = || deal.or_else(|| known.said_before(topic, at)).is_some_and(|like| like.per.is_some());
+        let said = if said.per.is_some() && !has_a_time() && is_its_name() { Worth { per: None, ..said } } else { said };
         return Some(Worth { unit: said.unit.as_deref().map(|unit| known.money(unit).to_string()), ..said });
     }
     if fact.kind == "date" {
@@ -384,7 +449,15 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
         };
     };
     let size = value::number(like).filter(|_| matches!(like.kind.as_str(), "amount" | "percent" | "number" | "duration"))?;
-    value::is_near(size, number).then(|| known.in_code(&Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said }))
+    let as_said = || Worth { kind: like.kind.clone(), unit: like.unit.clone(), per: per.clone(), ..said.clone() };
+    if value::is_near(size, number) {
+        return Some(known.in_code(&as_said()));
+    }
+    // "Seventeen it is", when 18,000 was agreed. In "three, four thousand" the thousand is said for both.
+    let sentence = seen.sentence_of(place.start)?;
+    let is_alone = seen.numbers().filter(|(fact, _)| sentence.words.contains(&seen.places[*fact].start)).count() == 1;
+    let whole = value::as_a_short_one(size, number).filter(|_| is_alone && like.kind == "amount")?;
+    Some(known.in_code(&Worth { value: Some(value::plain(whole)), ..as_said() }))
 }
 
 /// "The fifteenth" with the month and the year it means on the day of the call, for the one who says it. As it was said when that is

@@ -291,4 +291,82 @@ class SttCapacityTest {
         assertTrue(SttCapacity.isSoniox("soniox_rt_header") && SttCapacity.isSoniox("soniox_rt") && !SttCapacity.isSoniox("assemblyai_v3"))
         assertEquals(listOf("soniox_rt_header", "soniox_rt"), SttCapacity.PROTOCOLS)
     }
+
+    /** Two streams at a full engine while the server has another one: it takes over at once and is told who refused. */
+    @Test
+    fun `a full engine is left at once for another one, twice a minute at most, and named once`() {
+        val plan = plan()
+        plan.granted("assemblyai", otherEngine = true)
+        assertEquals(0L, plan.ended(SttCapacity.End.Busy).waitMs)
+        assertFalse("the server chooses, not the phone", plan.fallback())
+        assertEquals("assemblyai", plan.refused())
+        assertEquals("nobody answered: it is said again", "assemblyai", plan.refused())
+
+        now += 1_000
+        plan.granted("soniox", otherEngine = true)
+        assertEquals("the server has heard it", null, plan.refused())
+        assertEquals(0L, plan.ended(SttCapacity.End.Busy).waitMs)
+        assertEquals("soniox", plan.refused())
+
+        now += 1_000
+        plan.granted("assemblyai", otherEngine = true)
+        val third = plan.ended(SttCapacity.End.Busy).waitMs!!
+        assertTrue("never round and round: $third", third >= 2_000)
+        assertEquals("the server hears that this one is full too", "assemblyai", plan.refused())
+
+        now += SttCapacity.CHANGE_WINDOW_MS
+        plan.granted("assemblyai", otherEngine = true)
+        assertEquals("a minute later it may again", 0L, plan.ended(SttCapacity.End.Busy).waitMs)
+    }
+
+    @Test
+    fun `without another engine, or for a dropped line, the waits are as always`() {
+        val alone = plan()
+        alone.granted("assemblyai")
+        assertEquals(2_000L, alone.ended(SttCapacity.End.Busy).waitMs)
+        assertEquals(null, alone.refused())
+
+        val nobodyElse = plan()
+        nobodyElse.granted("soniox", otherEngine = false)
+        assertEquals("nobody takes over right now", 2_000L, nobodyElse.ended(SttCapacity.End.Busy).waitMs)
+        assertEquals("but the server hears who refused", "soniox", nobodyElse.refused())
+
+        val dropped = plan()
+        dropped.granted("assemblyai", otherEngine = true)
+        assertTrue(dropped.ended(SttCapacity.End.Dropped).waitMs!! > 0)
+        assertEquals(null, dropped.refused())
+        // The answer of the token before says nothing about the next one.
+        assertTrue(dropped.ended(SttCapacity.End.Busy).waitMs!! > 0)
+    }
+
+    @Test
+    fun `the engine that refused is named until the server has heard it, through a network that is away`() {
+        val plan = plan()
+        plan.granted("soniox", otherEngine = true)
+        plan.ended(SttCapacity.End.Busy)
+        assertEquals("soniox", plan.refused())
+        // The one question that named it found no network.
+        assertTrue(plan.ended(SttCapacity.End.Dropped).waitMs!! > 0)
+        assertEquals("soniox", plan.refused())
+        // The server heard it and has nobody with room: named again and again, that engine would be kept out for ever.
+        plan.queued(full = true)
+        assertEquals(null, plan.refused())
+    }
+
+    @Test
+    fun `no engine with room is said as it is, whether captions were live or not`() {
+        assertEquals(SttCapacity.Shown.NoRoom, plan().queued(full = true))
+        assertEquals(SttCapacity.Shown.Starting, plan().queued())
+    }
+
+    @Test
+    fun `sound that waits for room is the newest minute, and is given away once`() {
+        val held = HeldSound(keepMs = 100)
+        assertTrue(held.add(ByteArray(1_600) { 1 }))
+        assertTrue(held.add(ByteArray(1_600) { 2 }))
+        assertTrue(held.add(ByteArray(1_600) { 3 }))
+        assertEquals(listOf<Byte>(2, 3), held.take().toList().chunked(1_600).map { it.first() })
+        assertFalse("from now on it is for the stream", held.add(ByteArray(1_600) { 4 }))
+        assertEquals(0, held.take().size)
+    }
 }

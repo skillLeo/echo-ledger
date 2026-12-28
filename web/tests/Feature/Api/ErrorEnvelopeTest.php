@@ -6,6 +6,7 @@ use App\Enums\SessionStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\Device;
 use App\Models\Plan;
 use App\Models\RequestSubmission;
 use App\Models\UsageLedgerEntry;
@@ -21,6 +22,7 @@ use App\Services\Sharing\RequestLinks;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
@@ -469,6 +471,14 @@ function produceError(object $test, string $code): TestResponse
             $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()])->assertOk();
 
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'engines_full':
+            $test->configureAssemblyAi();
+            foreach ([EngineRoom::SETTING => true, EngineRoom::setting('assemblyai') => 2, EngineRoom::RESERVE_SETTING => 2] as $key => $value) {
+                app(SettingsRepository::class)->set($key, $value);
+            }
+            app(SttGrants::class)->note(Device::factory()->create(), SttGrants::KIND_CAPTIONS, 'live_captions', 'assemblyai', 2, 10800, 10860, true);
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession(), 'changes_engine' => true]);
         case 'live_sessions_open':
             $test->configureAssemblyAi();
             Http::fake(['streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200)]);

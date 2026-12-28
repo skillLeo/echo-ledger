@@ -96,6 +96,7 @@ function hintsForEveryEngine(object $test, string $sound = ''): Closure
     foreach (['assemblyai', 'elevenlabs', 'azure', 'soniox', 'groq', 'gemini'] as $provider) {
         app(CredentialVault::class)->put($provider, 'api_key', "{$provider}_test_key_abcdef");
     }
+    elevenLabsHearsCustomers();
     app(SettingsRepository::class)->set('azure.region', 'centralindia');
     app(SettingsRepository::class)->set('azure.endpoint', 'https://pretend.cognitiveservices.azure.com');
     app(SettingsRepository::class)->set('whisper.base_url', 'http://127.0.0.1:8080');

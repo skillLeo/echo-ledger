@@ -16,6 +16,7 @@ use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsageBreakdown;
+use App\Services\Workspaces\TestWorkspaces;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -139,6 +140,12 @@ class ServerUsage extends Page
                     Notification::make()->title('Prices saved')->success()->send();
                 }),
         ];
+    }
+
+    /** Why the numbers can be lower than the providers' bills: said only while there is a test account. */
+    public function getSubheading(): ?string
+    {
+        return TestWorkspaces::ids() === [] ? null : 'Test accounts are left out. Pick their workspace to see what they used.';
     }
 
     /** @return array{0: Carbon, 1: Carbon} the chosen days in the console's time zone, the end exclusive */

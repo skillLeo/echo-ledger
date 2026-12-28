@@ -12,14 +12,17 @@ pub mod dsp;
 pub mod health;
 pub mod live_feed;
 pub mod mic_only;
+pub mod missing_sound;
 pub mod mock;
 pub mod notes;
 pub mod opus;
 pub mod platform;
 pub mod play;
+pub mod quiet_side;
 pub mod recorder;
 pub mod sleep;
 pub mod sound_route;
+pub mod sound_stops;
 pub mod timeline;
 pub mod types;
 pub mod writer;
@@ -152,12 +155,18 @@ pub fn is_resume_marker(chunk: &AudioChunk) -> bool {
 /// Sent the same way when the person switches the voice of `side` off or on: what was said before it stands before it in
 /// the channel. By the moment of the press a recorder that is behind would give away what was said while the voice was off.
 pub fn quiet_marker(side: Channel, quiet: bool) -> AudioChunk {
-    AudioChunk { channel: side, samples: Vec::new(), ts_ns: Some(u64::MAX - 1), discontinuity: quiet }
+    let pressed_ns = SystemClock.read().awake_ns.min(PRESSED - 2);
+    AudioChunk { channel: side, samples: Vec::new(), ts_ns: Some(PRESSED + pressed_ns), discontinuity: quiet }
 }
 
-/// The side of a [`quiet_marker`], and whether its voice is off from there on.
-pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool)> {
-    (chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX - 1)).then_some((chunk.channel, chunk.discontinuity))
+/// A [`quiet_marker`]'s time is the moment of the press (time awake) behind this one: no device's time comes near it, it is
+/// the 292nd year since the computer started.
+const PRESSED: u64 = 1 << 63;
+
+/// The side of a [`quiet_marker`], whether its voice is off from there on, and when that was pressed (time awake).
+pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool, u64)> {
+    let pressed_ns = chunk.ts_ns.filter(|ts| chunk.samples.is_empty() && *ts != u64::MAX)?.checked_sub(PRESSED)?;
+    Some((chunk.channel, chunk.discontinuity, pressed_ns))
 }
 
 /// How often the caption streams are given their silence while no packet comes from either side.
@@ -202,8 +211,8 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             continue;
         }
         // Pressed in a pause it counts for what follows the pause.
-        if let Some((side, quiet)) = quiet_from(&chunk) {
-            recorder.set_quiet(side, quiet);
+        if let Some((side, quiet, pressed_ns)) = quiet_from(&chunk) {
+            recorder.set_quiet_at(side, quiet, pressed_ns);
             continue;
         }
         if paused {
@@ -275,6 +284,15 @@ pub struct CaptureController {
 impl Default for CaptureController {
     fn default() -> Self {
         Self { active: Mutex::default(), sleep_clock: Box::new(SystemClock) }
+    }
+}
+
+/// Keeps the holes that this backend found, in recorded time. It is asked while its clock runs: the time of a pause belongs to
+/// no hole.
+fn keep_missing(recording: &str, clock: &RecordingClock, backend: &mut dyn CaptureBackend) {
+    let at = |awake_ns: u64| clock.elapsed_ms(sleep::Reading { awake_ns, asleep_ns: 0 });
+    for hole in backend.take_missing() {
+        missing_sound::keep(recording, missing_sound::Missing { from_ms: at(hole.from_ns), to_ms: at(hole.to_ns) });
     }
 }
 
@@ -413,9 +431,13 @@ impl CaptureController {
         }
     }
 
-    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B).
+    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B). Asked every
+    /// second, so the holes of the other side are kept here too (`missing_sound`).
     pub fn take_device_notices(&self) -> Vec<devices::DeviceNotice> {
-        self.lock().as_mut().and_then(|a| a.backend.as_mut()).map(|b| b.take_notices()).unwrap_or_default()
+        let mut guard = self.lock();
+        let Some(Active { info, backend: Some(backend), clock, .. }) = guard.as_mut() else { return Vec::new() };
+        keep_missing(&info.client_ref, clock, backend.as_mut());
+        backend.take_notices()
     }
 
     /// Forgets the client of the current recording when it is `client_id` (deleted on the server, A6.DR7).
@@ -500,6 +522,7 @@ impl CaptureController {
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is recording."))?;
         let Some(mut backend) = active.backend.take() else { return Ok(()) };
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
+        keep_missing(&active.info.client_ref, &active.clock, backend.as_mut());
         drop(backend);
         let _ = active.keepalive.send(pause_marker());
         let now = self.sleep_clock.read();
@@ -617,9 +640,10 @@ impl CaptureController {
     /// records, and another recording may start at once (a call that starts during a voice note).
     pub fn detach(&self) -> Option<Stopping> {
         let active = self.lock().take()?;
-        let Active { info, backend, keepalive, thread, notes, capture_notes, .. } = active;
+        let Active { info, backend, keepalive, thread, clock, notes, capture_notes, .. } = active;
         if let Some(mut backend) = backend {
             backend.stop(); // drops the backend's senders
+            keep_missing(&info.client_ref, &clock, backend.as_mut());
         }
         drop(keepalive); // the last sender: the recorder thread drains and finishes
         let (markers, pauses) = notes.finish();
@@ -993,6 +1017,19 @@ mod voice_off_tests {
         checks: mpsc::Receiver<recorder::Piece>,
     }
 
+    impl Ears {
+        fn all(mut self) -> Got {
+            let mut got = Got { side: self.side, captions: Vec::new(), checks: Vec::new() };
+            while let Ok(piece) = self.captions.try_recv() {
+                got.captions.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+            }
+            while let Ok(piece) = self.checks.try_recv() {
+                got.checks.extend(piece.samples);
+            }
+            got
+        }
+    }
+
     /// All that a connection was given.
     struct Got {
         side: Channel,
@@ -1065,17 +1102,7 @@ mod voice_off_tests {
             let output = controller.stop().unwrap().unwrap().output;
             let files = [&output.mic_wav, &output.system_wav].map(|file| writer::read_mono_i16(file).unwrap());
             drop(dir);
-            let got = ears.into_iter().map(|mut ears| {
-                let mut got = Got { side: ears.side, captions: Vec::new(), checks: Vec::new() };
-                while let Ok(piece) = ears.captions.try_recv() {
-                    got.captions.extend(piece.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
-                }
-                while let Ok(piece) = ears.checks.try_recv() {
-                    got.checks.extend(piece.samples);
-                }
-                got
-            });
-            (got.collect(), files)
+            (ears.into_iter().map(Ears::all).collect(), files)
         }
     }
 
@@ -1159,6 +1186,290 @@ mod voice_off_tests {
         assert_eq!((at(&mine, ROOM), at(&theirs, OFF)), (SECOND * 424 / 100, SECOND * 3 / 2), "the recording has everything");
     }
 
+    /// A clock the test moves by hand (time awake, ns).
+    #[derive(Clone, Default)]
+    struct ByHand(Arc<AtomicU64>);
+
+    impl SleepClock for ByHand {
+        fn read(&self) -> sleep::Reading {
+            sleep::Reading { awake_ns: self.0.load(Ordering::SeqCst), asleep_ns: 0 }
+        }
+    }
+
+    /// A recorder with its captions and checks, its clock, and its folder.
+    fn by_hand() -> (Recorder, ByHand, Vec<Ears>, tempfile::TempDir) {
+        let (dir, clock) = (tempfile::tempdir().unwrap(), ByHand::default());
+        let mut recorder = Recorder::create(dir.path(), false).unwrap().with_sleep_clock(Box::new(clock.clone()));
+        let ears = [Channel::Mic, Channel::System].map(|side| {
+            let (to, captions) = mpsc::unbounded_channel::<Vec<u8>>();
+            recorder.set_live_sink(side, Some(to));
+            let (to, checks) = mpsc::channel(100_000);
+            recorder.set_check_sink(side, Some(to));
+            Ears { side, captions, checks }
+        });
+        (recorder, clock, ears.into(), dir)
+    }
+
+    fn packet(channel: Channel, ms: u64, value: f32) -> AudioChunk {
+        AudioChunk { channel, samples: vec![value; 160], ts_ns: Some(1_000_000_000 + ms * 1_000_000), discontinuity: false }
+    }
+
+    /// The voice of a side is off from 10 s to 12.5 s. It says a word of 0.4 s at 12.0 s, and one at 14.0 s when it is on
+    /// again. The sound of the sides in `late` comes `ms` late over the moment in which it is switched on.
+    fn late_over_the_press(side: Channel, late: [bool; 2], ms: u64, on_windows: bool) -> ([usize; 2], [usize; 2], [usize; 2]) {
+        let (mut recorder, clock, ears, dir) = by_hand();
+        let mut waiting: [Vec<AudioChunk>; 2] = Default::default();
+        for at in (0..17_000).step_by(10) {
+            clock.0.store((at + 10) * 1_000_000, Ordering::SeqCst);
+            if at == 10_000 || at == 12_500 {
+                recorder.set_quiet(side, at == 10_000);
+            }
+            recorder.look();
+            for channel in [Channel::System, Channel::Mic] {
+                let value = match at {
+                    12_000..12_400 if channel == side => OFF,
+                    14_000..14_400 if channel == side => ME,
+                    _ => NOTHING,
+                };
+                if !on_windows || channel == Channel::Mic || value > 0.0 {
+                    waiting[channel.index()].push(packet(channel, at, value));
+                }
+                if !(late[channel.index()] && (11_900..11_900 + ms).contains(&at)) {
+                    waiting[channel.index()].drain(..).for_each(|chunk| recorder.push(chunk).unwrap());
+                }
+            }
+        }
+        drop(recorder); // the files are whole; the upload file is not needed here
+        let file = writer::read_mono_i16(&dir.path().join(["mic.wav", "system.wav"][side.index()])).unwrap();
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        (got(&ears, side, OFF), got(&ears, side, ME), [at(&file, OFF), at(&file, ME)])
+    }
+
+    #[test]
+    fn what_was_said_while_the_voice_was_off_goes_to_nobody_however_late_the_device_gives_it() {
+        const WORD: usize = SECOND * 4 / 10;
+        for side in [Channel::Mic, Channel::System] {
+            let alone = [side == Channel::Mic, side == Channel::System];
+            for (late, ms, on_windows) in [alone, [true, true]].into_iter().flat_map(|late| [700, 1_000, 2_000].map(|ms| (late, ms))).flat_map(|(late, ms)| [false, true].map(|w| (late, ms, w))) {
+                let what = format!("{side:?}, late {late:?} by {ms} ms, on Windows: {on_windows}");
+                let (off, on, file) = late_over_the_press(side, late, ms, on_windows);
+                assert_eq!(off, [0, 0], "said while it was off, {what}");
+                assert_eq!(on, [WORD; 2], "said when it was on again, {what}");
+                assert_eq!(file, [WORD; 2], "the recording has both, {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn sound_that_comes_late_in_small_bits_gives_nothing_away_either() {
+        // Off from 10 s to 12.5 s, a word at 12.0 s and, on again, one at 14.0 s. Both sides are late, and it does not come at once:
+        // one packet of each comes at `bit`, or both become late little by little and stay so.
+        let word = |ms: u64| match ms {
+            12_000..12_400 => OFF,
+            14_000..14_400 => ME,
+            _ => NOTHING,
+        };
+        #[derive(Clone, Copy, Debug)]
+        enum Late {
+            LittleByLittle(u64),
+            OneBitAt(u64),
+        }
+        let comes = |late: Late, ms: u64| match late {
+            Late::LittleByLittle(most) => ms + (ms.saturating_sub(11_000) / 2).min(most),
+            Late::OneBitAt(bit) if ms == 11_500 => bit,
+            Late::OneBitAt(_) if (11_500..12_900).contains(&ms) => 12_900,
+            Late::OneBitAt(_) => ms,
+        };
+        let ways = [Late::LittleByLittle(200), Late::LittleByLittle(300), Late::LittleByLittle(500), Late::LittleByLittle(750), Late::OneBitAt(12_300), Late::OneBitAt(12_450)];
+        for side in [Channel::Mic, Channel::System] {
+            for late in ways {
+                let (mut recorder, clock, ears, _dir) = by_hand();
+                let mut next = 0;
+                for now in (0..17_000).step_by(10) {
+                    clock.0.store((now + 10) * 1_000_000, Ordering::SeqCst);
+                    if now == 10_000 || now == 12_500 {
+                        recorder.set_quiet(side, now == 10_000);
+                    }
+                    recorder.look();
+                    while next <= now && comes(late, next) <= now {
+                        for channel in [Channel::Mic, Channel::System] {
+                            recorder.push(packet(channel, next, if channel == side { word(next) } else { NOTHING })).unwrap();
+                        }
+                        next += 10;
+                    }
+                }
+                drop(recorder);
+                let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+                assert_eq!((got(&ears, side, OFF), got(&ears, side, ME)), ([0; 2], [SECOND * 4 / 10; 2]), "{side:?}, {late:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pause_after_the_press_silences_nothing_that_is_said_when_it_goes_on() {
+        // Windows, no microphone: their voice is off from 1 s, they are quiet from 2 s, it is on again at 20 s, and there is a
+        // pause at 21 s. The file goes on where their last sound ended.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..25_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            match ms {
+                1_000 | 20_000 => recorder.set_quiet(Channel::System, ms == 1_000),
+                21_000 => recorder.mark_resume().unwrap(),
+                _ => {}
+            }
+            recorder.look();
+            if !(2_000..22_000).contains(&ms) {
+                recorder.push(packet(Channel::System, ms, if ms < 2_000 { OFF } else { THEM })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::System, THEM), [3 * SECOND; 2]);
+    }
+
+    #[test]
+    fn one_packet_with_a_wrong_time_does_not_move_the_presses_that_follow() {
+        // One packet of the other side says that it is 0.9 s younger than it is. Five seconds later our voice is switched on.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..12_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 8_000 || ms == 10_000 {
+                recorder.set_quiet(Channel::Mic, ms == 8_000);
+            }
+            recorder.push(packet(Channel::Mic, ms, if ms >= 10_000 { ME } else { NOTHING })).unwrap();
+            recorder.push(packet(Channel::System, if ms == 5_000 { 5_900 } else { ms }, NOTHING)).unwrap();
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2]);
+    }
+
+    #[test]
+    fn their_late_words_do_not_come_in_through_our_microphone_either() {
+        // Their voice is off until 5 s, and they speak from 4 s to 4.5 s. The room has it 30 ms later. All of it comes a second
+        // late, when their voice is on again.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        let mut waiting = [Vec::new(), Vec::new()];
+        recorder.set_quiet(Channel::System, true);
+        for ms in (0..8_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 5_000 {
+                recorder.set_quiet(Channel::System, false);
+            }
+            recorder.look();
+            waiting[0].push(packet(Channel::System, ms, if (4_000..4_500).contains(&ms) { OFF } else { NOTHING }));
+            waiting[1].push(packet(Channel::Mic, ms, if (4_030..4_600).contains(&ms) { ROOM } else if ms >= 6_000 { ME } else { NOTHING }));
+            if !(3_900..5_100).contains(&ms) {
+                waiting.iter_mut().flat_map(|side| side.drain(..)).for_each(|chunk| recorder.push(chunk).unwrap());
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::System, OFF), got(&ears, Channel::Mic, ROOM)), ([0; 2], [0; 2]));
+        assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2], "ours goes");
+    }
+
+    #[test]
+    fn a_recorder_that_is_behind_keeps_the_place_of_the_press() {
+        // The recorder stands still from 4 s to 6 s. The voice, off until then, is switched on at 5 s: a packet of 4.99 s is
+        // before the press in the line, one of 5 s behind it.
+        for on_windows in [false, true] {
+            let (mut recorder, clock, ears, _dir) = by_hand();
+            let gives = |recorder: &mut Recorder, from: u64, to: u64, value: f32| {
+                for ms in (from..to).step_by(10) {
+                    recorder.push(packet(Channel::Mic, ms, value)).unwrap();
+                    if !on_windows {
+                        recorder.push(packet(Channel::System, ms, NOTHING)).unwrap();
+                    }
+                }
+            };
+            recorder.set_quiet(Channel::Mic, true);
+            for ms in (0..4_000).step_by(10) {
+                clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+                gives(&mut recorder, ms, ms + 10, OFF);
+            }
+            clock.0.store(6_000 * 1_000_000, Ordering::SeqCst);
+            gives(&mut recorder, 4_000, 5_000, OFF);
+            recorder.set_quiet_at(Channel::Mic, false, 5_000 * 1_000_000);
+            gives(&mut recorder, 5_000, 6_000, ME);
+            drop(recorder);
+            let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+            assert_eq!((got(&ears, Channel::Mic, OFF), got(&ears, Channel::Mic, ME)), ([0; 2], [SECOND; 2]), "on Windows: {on_windows}");
+        }
+    }
+
+    #[test]
+    fn what_is_said_after_the_press_goes_also_when_the_recorder_reads_of_the_press_later() {
+        // Windows, no microphone: the computer sent a second of sound and is quiet since 1 s. The recorder stands still until
+        // 6 s; their voice is switched on at 4.5 s, and they speak from 5 s on.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        recorder.set_quiet(Channel::System, true);
+        for ms in (0..1_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            recorder.push(packet(Channel::System, ms, OFF)).unwrap();
+        }
+        clock.0.store(6_000 * 1_000_000, Ordering::SeqCst);
+        recorder.set_quiet_at(Channel::System, false, 4_500 * 1_000_000);
+        for ms in (5_000..6_000).step_by(10) {
+            recorder.push(packet(Channel::System, ms, THEM)).unwrap();
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::System, OFF), got(&ears, Channel::System, THEM)), ([0; 2], [SECOND; 2]));
+    }
+
+    #[test]
+    fn a_press_is_never_later_than_the_recorder_s_own_time() {
+        // Whoever gives the press a time of another clock, days ahead: it counts as now, and the voice does not stay off for ever.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..4_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 1_000 || ms == 2_000 {
+                recorder.set_quiet_at(Channel::Mic, ms == 1_000, 400_000 * 1_000_000_000);
+            }
+            for channel in [Channel::Mic, Channel::System] {
+                recorder.push(packet(channel, ms, if channel == Channel::System { NOTHING } else if ms < 2_000 { OFF } else { ME })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::Mic, OFF), got(&ears, Channel::Mic, ME)), ([SECOND; 2], [2 * SECOND; 2]));
+    }
+
+    #[test]
+    fn a_device_that_never_says_the_time_is_heard_again_from_the_press() {
+        // Its place in the recording is where its last sound ended, which can be long ago: it says nothing of when it was said.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..12_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 8_000 || ms == 9_000 {
+                recorder.set_quiet(Channel::System, ms == 8_000);
+            }
+            recorder.push(packet(Channel::Mic, ms, NOTHING)).unwrap();
+            if (1_000..2_000).contains(&ms) || ms >= 10_000 {
+                recorder.push(AudioChunk { ts_ns: None, ..packet(Channel::System, ms, THEM) }).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::System, THEM), [3 * SECOND; 2]);
+    }
+
+    #[test]
+    fn the_switch_carries_the_moment_of_the_press() {
+        let before = SystemClock.read().awake_ns;
+        for (side, quiet) in [(Channel::Mic, true), (Channel::System, false)] {
+            let marker = quiet_marker(side, quiet);
+            assert!(!is_pause_marker(&marker) && !is_resume_marker(&marker));
+            let (channel, off, pressed_ns) = quiet_from(&marker).unwrap();
+            assert_eq!((channel, off), (side, quiet));
+            assert!((before..=SystemClock.read().awake_ns).contains(&pressed_ns), "{pressed_ns}");
+        }
+        for other in [pause_marker(), resume_marker(), packet(Channel::Mic, 5, ME), AudioChunk { samples: Vec::new(), ..packet(Channel::Mic, 5, ME) }] {
+            assert!(quiet_from(&other).is_none());
+        }
+    }
+
     #[test]
     fn a_voice_is_off_only_in_the_call_it_was_switched_off_in() {
         let mut call = Call::new();
@@ -1222,6 +1533,50 @@ mod sleep_tests {
         let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
         controller.start_on(root, RecordingMode::Call, "test", None, devices).unwrap();
         (controller, hand)
+    }
+
+    /// Devices that find these holes of the other side: a second asked, or when they stop.
+    struct Loses {
+        _tx: Sender<AudioChunk>,
+        found: Vec<missing_sound::Hole>,
+        at_the_end: Vec<missing_sound::Hole>,
+    }
+
+    impl CaptureBackend for Loses {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {
+            self.found.append(&mut self.at_the_end);
+        }
+        fn take_missing(&mut self) -> Vec<missing_sound::Hole> {
+            std::mem::take(&mut self.found)
+        }
+    }
+
+    #[test]
+    fn a_hole_stands_in_recorded_time_also_one_that_a_pause_or_the_stop_ends() {
+        // Seconds since the computer started; it began at 100.
+        let hole = |from: u64, to: u64| missing_sound::Hole { from_ns: from * 1_000_000_000, to_ns: to * 1_000_000_000, in_pieces: false };
+        let loses = |found: Vec<_>, at_the_end: Vec<_>| move |_: Streams, tx: Sender<AudioChunk>| Ok(Box::new(Loses { _tx: tx, found, at_the_end }) as Box<dyn CaptureBackend>);
+        let dir = tempfile::tempdir().unwrap();
+        let hand = Hand(Arc::new(Mutex::new(Reading { awake_ns: 100_000_000_000, asleep_ns: 7_000_000_000 })));
+        let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
+        let recording = controller.start_on(dir.path(), RecordingMode::Call, "test", None, loses(vec![hole(103, 111)], vec![hole(118, 120)])).unwrap().client_ref;
+        let so_far = || missing_sound::of(&recording).iter().map(|hole| (hole.from_ms, hole.to_ms)).collect::<Vec<_>>();
+        hand.awake(12);
+        hand.sleep(3_600);
+        assert_eq!((controller.take_device_notices().len(), so_far()), (0, vec![(3_000, 11_000)]));
+        hand.awake(8);
+        controller.pause().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000)], "the pause ends it");
+        // A minute of pause.
+        hand.awake(60);
+        assert_eq!((controller.take_device_notices().len(), so_far().len()), (0, 2));
+        controller.resume_on(loses(vec![], vec![hole(184, 189)])).unwrap();
+        hand.awake(9);
+        controller.detach().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000), (24_000, 29_000)], "and so does the stop");
     }
 
     #[test]

@@ -206,7 +206,7 @@ pub fn recording_owner(started: Option<&SignIn>, now: &SignIn, ended_as: Option<
 /// decision is stored, so a sign-in as someone else while it ran or stopped never makes it the next account's
 /// ([`recording_owner`]). The first binding stays; the newest 16 are kept.
 #[derive(Default)]
-pub struct RecordingSignIns(std::sync::Mutex<Vec<(String, SignIn)>>);
+pub struct RecordingSignIns(std::sync::Mutex<Vec<(String, SignIn)>>, std::sync::atomic::AtomicU64);
 
 impl RecordingSignIns {
     fn list(&self) -> std::sync::MutexGuard<'_, Vec<(String, SignIn)>> {
@@ -220,9 +220,15 @@ impl RecordingSignIns {
             return false;
         }
         list.push((recording.to_string(), sign_in));
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let over = list.len().saturating_sub(16);
         list.drain(..over);
         true
+    }
+
+    /// How many recordings began in this run, of every kind: whether another one began since is told from it.
+    pub fn begun(&self) -> u64 {
+        self.1.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The sign-in `recording` started in.
@@ -2152,7 +2158,9 @@ mod tests {
         let at = |owner: &Owner| SignIn { number: sign_ins.number(), signed_in: true, owner: Some(owner.clone()) };
         let bound = RecordingSignIns::default();
         let started = at(&a);
+        assert_eq!(bound.begun(), 0);
         assert!(bound.bind("rec-1", started.clone()));
+        assert_eq!(bound.begun(), 1);
         assert_eq!(recording_owner(bound.of("rec-1").as_ref(), &at(&a), None), None, "stored in its own sign-in: the account here's");
         // Each hand-over binds the recording running to the sign-in ending, which never replaces the first.
         let mut here = a.clone();
@@ -2162,6 +2170,7 @@ mod tests {
             here = next.clone();
         }
         assert_eq!(bound.of("rec-1"), Some(started.clone()));
+        assert_eq!(bound.begun(), 1, "a hand-over begins no recording");
         assert_eq!(recording_owner(bound.of("rec-1").as_ref(), &at(&b), sign_ins.ended_as(started.number).as_ref()), Some(a.clone()));
         // A sign-in whose account was never read: an account of its server not known, which waits; the account read in
         // that sign-in before it ended counts.

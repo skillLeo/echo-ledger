@@ -6,6 +6,12 @@
 //
 // - plain   nothing is done to it: tests 1, 2, 11 (the flag) and 13 (the keyboard) as the app itself measures them
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
+// - alone   beside typing, and only when it is asked for: the same somebody types for a minute while no app of ours runs. What gets
+//           lost or comes to the front there is the machine's own doing
+// - back    tests 2, 12 and 14 looked at for longer, and only when it is asked for: the page's process is ended while every processor
+//           is busy, and while the clock jumps, and it is watched for a minute whether and when the window is back
+// - stuck   the busy half of "back", five rounds of it, and only when it is asked for: whether the app itself stands still for ever
+//           (27 December 2026: 3 of 14 times). Its recording's files are measured every five seconds, and Windows is asked where it stands
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
 // - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
@@ -15,18 +21,22 @@
 //           a picture of the window and its made-up lines (English, Arabic, Urdu) to look at. The app has no Arabic words of its own
 // - busy    test 12: every processor is kept busy
 // - shared  test 11: the whole screen is shared, and nobody sees a window that says it is left out
+// - many    test 2 again, with as many lines in the window as two and three hours of talk have
 // - long    test 10, never by itself: the window stands for --minutes with a line every two seconds; every freeze of its page and
-//           the memory of the app and of its page, once a minute
+//           the memory of the app and of its page, once a minute. Ten minutes before the end the page's process is ended
+// - unwatched  the same, and nobody looks into the page: what the test itself costs a page is not in it. Two pictures of the
+//           window every ten minutes say whether it still draws; only the last ones are kept
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism, release } from "node:os";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { availableParallelism, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { app as appHeld, busy, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { alone, app as appHeld, back, busy, cameBack, clock, changes, grown, killed, long, narrow, OPEN, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -52,8 +62,8 @@ async function file(path, ms) {
 }
 
 /** Another program with a text field, and somebody typing into it. */
-async function typist() {
-  const [typed, stop, ready] = ["typed.json", "typed-stop", "typed-ready"].map((name) => join(out, name));
+async function typist(name = "typed") {
+  const [typed, stop, ready] = [`${name}.json`, `${name}-stop`, `${name}-ready`].map((file) => join(out, file));
   if (!mac) {
     const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-File", join(here, "typist-windows.ps1"), "-Out", typed, "-Ready", ready, "-Stop", stop], { stdio: "inherit" });
     if (!(await file(ready, 60_000))) { child.kill(); return { why: "the program to type into did not start" }; }
@@ -69,7 +79,7 @@ async function typist() {
     };
   }
   // TextEdit with a file of its own: saving that needs no question, and nobody has to ask TextEdit for its text.
-  const page = join(out, "typed.txt");
+  const page = join(out, `${name}.txt`);
   writeFileSync(page, "\n");
   run("open", ["-a", "TextEdit", page]);
   const front = () => run("sh", ["-c", "lsappinfo info -only bundleid \"$(lsappinfo front)\""]).split("=").at(-1).replaceAll('"', "");
@@ -95,7 +105,11 @@ async function typist() {
       if (!(await file(typed, 20_000))) { keys.kill(); return { text: "", times: [] }; }
       run("open", ["-a", "TextEdit", page]);
       await sleep(1000);
+      // The keys that were typed come before this one. A slow machine needs its time for all of them.
+      const saved = () => statSync(page).mtimeMs;
+      const before = saved();
       run("osascript", ["-e", 'tell application "System Events" to keystroke "s" using command down']);
+      for (const until = now() + 30_000; saved() === before && now() < until; ) await sleep(200);
       await sleep(1500);
       return { text: readFileSync(page, "utf8"), times: JSON.parse(readFileSync(typed, "utf8")), lostFront };
     }
@@ -150,25 +164,35 @@ function toCorner(pid) {
   end tell`]);
 }
 
+
+const later = promisify(execFile);
+const laterPowershell = async (...args) => (await later("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args])).stdout.trim();
+
 /**
- * Ends the process that draws the window's page, and says when that was. On a Mac the app says which one it is. An older build
- * does not: then all of its pages go at once, which is more than this test asks and takes longer.
+ * Ends the process that draws the window's page: when that was (`at`, 0: none was ended) and which one (`who`). On a Mac the app
+ * says which one it is. An older build does not: then all of its pages go at once, which is more than this test asks and takes longer.
  */
-function killPages(pid, lines) {
+async function endPage(pid, lines) {
+  const asked = now();
+  const tell = (at, who) => {
+    console.log(`  ${who}`);
+    return { at, who };
+  };
   if (mac) {
     const page = lines.map(({ text }) => text.match(/its page is drawn by process (\d+)$/)?.[1]).find(Boolean);
-    const at = now();
-    if (page) {
-      run("kill", ["-9", page]);
-      return at;
-    }
     // This machine is ours alone, so every page's process of the system is the app's or nobody's.
-    run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
-    return at;
+    if (page) run("kill", ["-9", page]);
+    else run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
+    return tell(asked, page ? `ended: page's process ${page} of app ${pid}` : `ended: every page's process, app ${pid} named none`);
   }
-  // PowerShell needs seconds to start and to find them: it says itself when it ended them, by the computer's clock.
-  const { at } = answer(powershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
-  return at + now() - Date.now();
+  // PowerShell needs seconds to start and to find them, 18 to 21 on GitHub's Windows 11 on Arm: it says itself when it ended them, by the
+  // computer's clock, and the app is heard meanwhile, so that what it says has its own time.
+  const { ended, family, there, at } = answer(await laterPowershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
+  const about = `${family} processes of app ${pid}, which ${there ? "ran" : "was over"}; the search took ${((now() - asked) / 1000).toFixed(1)} s`;
+  if (!ended.length) return tell(0, `no page's process found among ${about}`);
+  const when = at + now() - Date.now();
+  // The computer's clock may have jumped by hours between the two.
+  return tell(when - Math.round((when - now()) / 3_600_000) * 3_600_000, `ended: page's process ${ended.join(", ")} among ${about}`);
 }
 
 /** MB of the app and of the processes that draw its pages. `top`, because `vmmap` holds a program still while it counts: a freeze. */
@@ -186,34 +210,97 @@ function memory(pid) {
 // The setup screen of GitHub's Windows 11 lies in front of everything, and the search after it: no person types with them there.
 if (!mac) spawnSync("taskkill", ["/F", "/IM", "WWAHost.exe", "/IM", "SearchHost.exe", "/IM", "StartMenuExperienceHost.exe"], { stdio: "ignore" });
 
+/** The bytes of all sound files of the test's recording at this moment. The app keeps them in a folder with its own number. */
+function recorded(pid) {
+  try {
+    const folder = join(tmpdir(), `echoledger-smoke-${pid}`, "call-window");
+    return readdirSync(folder).reduce((sum, name) => sum + statSync(join(folder, name)).size, 0);
+  } catch { return null; }
+}
+
+/** Where every thread of a program stands, as Windows' own debugger sees it. It only looks, and lets the program go on. */
+function threads(pid, path) {
+  const debuggers = ["arm64", "x64"].map((one) => `C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\${one}\\cdb.exe`).filter(existsSync);
+  if (!debuggers.length) return "this machine has no debugger";
+  const seen = spawnSync(debuggers[0], ["-pv", "-p", String(pid), "-c", ".symfix; .reload; ~0kc 60; ~*kc 30; qd"], { encoding: "utf8", timeout: 240_000, maxBuffer: 1 << 26 });
+  writeFileSync(path, `${seen.stdout ?? ""}\n${seen.stderr ?? ""}\n${seen.error ?? ""}`);
+  return seen.error ? `the debugger did not end: ${seen.error.code}` : "written";
+}
+
+/** Two pictures of the window three seconds apart: whether nothing in it had changed (null: there was no picture). */
+async function twoPictures(call, name) {
+  const one = async (which) => { const file = picture(call.pid, standing(call.lines).at(-1), `${name}-${which}.png`); return file && readFileSync(join(out, file)); };
+  const first = await one("a");
+  await sleep(3000);
+  const second = await one("b");
+  return first && second ? first.equals(second) : null;
+}
+
+/** The window stands for --minutes; its page's process is ended ten minutes before the end (a third of a shorter run). */
+async function forHours(name, more = [], picturesEvery = 0) {
+  const all = Number(options.minutes);
+  const minutes = all - Math.min(10, Math.floor(all / 3));
+  const call = smoke(program, ["--stands", String(all * 60), ...more], (all * 60 + 600) * 1000, { quiet: true });
+  const [rows, pictures] = [[], []];
+  let [over, ended, after] = [false, { at: 0, who: "" }, null];
+  call.ended.then(() => (over = true));
+  const open = await call.said(OPEN);
+  for (let minute = 1; open && minute < all && !over; minute++) {
+    while (!over && now() < open + minute * 60_000) await sleep(500);
+    if (over) break;
+    try { rows.push({ minute, ...memory(call.pid) }); } catch (error) { console.log(`  minute ${minute}: the memory was not read: ${error.message}`); }
+    const row = rows.at(-1);
+    if (row?.minute === minute && (minute <= 10 || minute % 10 === 0)) console.log(`  minute ${minute}: app ${row.app.toFixed(1)} MB, page ${row.page.toFixed(1)} MB`);
+    if (picturesEvery && minute < minutes && (minute % picturesEvery === 0 || minute === minutes - 1)) pictures.push({ minute, same: await twoPictures(call, name) });
+    if (minute === minutes) {
+      // The first look came some seconds after the window: so the whole time counts.
+      await sleep(10_000);
+      ended = await endPage(call.pid, call.lines);
+      await sleep(20_000);
+      if (picturesEvery && !over) after = { same: await twoPictures(call, name) };
+    }
+  }
+  const ran = await call.ended;
+  writeFileSync(join(out, `${name}.json`), JSON.stringify({ memory: rows, pictures, ended, after, said: ran.lines.filter(({ text }) => !/\bstands \{/.test(text)), stands: standing(ran.lines) }));
+  return { ran, rows, minutes, ...ended, pictures, after };
+}
+
 const tests = {
+  stuck() {
+    return tests.back([1, 2, 3, 4, 5].map((round) => ["busy", round]));
+  },
+
   async changes() {
     return changes(await smoke(program, ["--changes"]).ended);
   },
 
   async long() {
-    const minutes = Number(options.minutes);
-    const call = smoke(program, ["--stands", String(minutes * 60)], (minutes * 60 + 600) * 1000, { quiet: true });
-    const rows = [];
-    let over = false;
-    call.ended.then(() => (over = true));
-    const open = await call.said(OPEN);
-    for (let minute = 1; open && minute < minutes && !over; minute++) {
-      while (!over && now() < open + minute * 60_000) await sleep(500);
-      if (over) break;
-      try { rows.push({ minute, ...memory(call.pid) }); } catch (error) { console.log(`  minute ${minute}: the memory was not read: ${error.message}`); }
-      const row = rows.at(-1);
-      if (row?.minute === minute && (minute <= 10 || minute % 10 === 0)) console.log(`  minute ${minute}: app ${row.app.toFixed(1)} MB, page ${row.page.toFixed(1)} MB`);
+    const { ran, rows, minutes, at, who } = await forHours("long");
+    return worse(long(upTo(ran, at || Infinity), rows.filter(({ minute }) => minute < minutes), { minutes }), killed(ran, at, who, { all: true }));
+  },
+
+  async unwatched() {
+    const { ran, rows, ...more } = await forHours("unwatched", ["--unwatched", "--seen"], 10);
+    return unwatched(ran, rows, more);
+  },
+
+  async many() {
+    const results = [];
+    for (const lines of [3_000, 5_400]) {
+      const call = smoke(program, ["--stands", mac ? "30" : "75", "--before", String(lines)], 600_000, { quiet: true });
+      const { at, who } = (await stands(call, 3)) ? await endPage(call.pid, call.lines) : { at: 0 };
+      const ran = await call.ended;
+      writeFileSync(join(out, `many-${lines}.json`), JSON.stringify({ at, who, lines: ran.lines }));
+      results.push(killed(ran, at, who, { all: true }));
     }
-    const ran = await call.ended;
-    writeFileSync(join(out, "long.json"), JSON.stringify({ memory: rows, stands: standing(ran.lines) }));
-    return long(ran, rows, { minutes });
+    return worse(...results);
   },
 
   async killed() {
-    const call = smoke(program, ["--stands", "20"]);
-    const at = (await stands(call, 3)) ? killPages(call.pid, call.lines) : 0;
-    return killed(await call.ended, at);
+    // Windows on Arm needs about 20 s to find the process: the window stands long enough to be seen afterwards.
+    const call = smoke(program, ["--stands", mac ? "20" : "60"]);
+    const { at, who } = (await stands(call, 3)) ? await endPage(call.pid, call.lines) : { at: 0 };
+    return killed(await call.ended, at, who);
   },
 
   async screen() {
@@ -275,6 +362,71 @@ const tests = {
     }
   },
 
+  async back(rounds = [["busy", 1], ["clock", 1], ["busy", 2], ["clock", 2], ["busy", 3]]) {
+    const [workers, watched, tries] = [availableParallelism() * 2, 60_000, []];
+    for (const [how, round] of rounds) {
+      const burners = how === "busy" ? Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" })) : [];
+      let [over, off] = [false, 0];
+      const move = async (hours) => { if (mac) putClock(hours); else await laterPowershell("-Command", `Set-Date -Adjust ([TimeSpan]::FromHours(${hours})) | Out-Null`); off += hours; };
+      let [jumping, heard, measuring] = [null, null, 0];
+      const sound = [];
+      try {
+        const call = (heard = smoke(program, ["--stands", "300", "--slow", "4"], 900_000, { quiet: true }));
+        measuring = setInterval(() => { const bytes = recorded(call.pid); if (bytes !== null) sound.push({ at: now(), bytes }); }, 5_000);
+        call.ended.then(() => (over = true));
+        if (!(await stands(call, 3))) { tries.push({ how, round, result: "not measured", words: "the window did not stand" }); continue; }
+        if (how === "clock") {
+          clockIsOurs(true);
+          jumping = (async () => { while (!over) { await move(off ? -1 : 1); for (const until = now() + 8_000; !over && now() < until; ) await sleep(100); } })().catch((error) => console.log(`  the clock was not moved: ${error.message}`));
+        }
+        // On a Mac the app names its page's process once, at the beginning: one ending is all there.
+        for (let nth = 1; nth <= (mac ? 1 : 2) && !over; nth++) {
+          const before = standing(call.lines).at(-1);
+          const { at, who } = await endPage(call.pid, call.lines);
+          let seen = null;
+          while (at && !over) {
+            seen = cameBack(call.lines, { at, before });
+            if (seen.after !== null || now() > at + watched) break;
+            await sleep(100);
+          }
+          tries.push({ how, round, nth, ...(seen ?? { result: "not measured", words: who }) });
+          if (seen?.silent) {
+            // The app itself said nothing for a whole minute. Does it go on once the computer is free, and is the recording whole?
+            const free = now();
+            burners.forEach((one) => one.kill("SIGKILL"));
+            const spoke = () => standing(call.lines).find((one) => one.at > free);
+            while (!over && !spoke() && now() < free + 60_000) await sleep(100);
+            const again = spoke();
+            tries.at(-1).sound = grown(sound, at);
+            if (!again && !over && !mac) console.log(`  where it stands: ${threads(call.pid, join(out, `threads-${how}-${round}.txt`))}`);
+            const ended = again ? await call.ended : null;
+            Object.assign(tries.at(-1), { again: again ? again.at - free : null, recording: ended?.lines.findLast(({ text }) => /recording ran through|call window failed/.test(text))?.text ?? null });
+          }
+          console.log(`  ${how} ${round}.${nth}: ${JSON.stringify(tries.at(-1))}`);
+          if (seen?.after == null) break;
+          await sleep(3_000);
+        }
+      } catch (error) {
+        // One round that breaks takes no other one with it.
+        tries.push({ how, round, result: "not measured", words: `the test itself broke: ${error.message}` });
+        console.log(`  ${how} ${round}: ${error.message}`);
+      } finally {
+        over = true;
+        clearInterval(measuring);
+        await jumping;
+        writeFileSync(join(out, `back-${how}-${round}.json`), JSON.stringify(heard?.lines ?? []));
+        writeFileSync(join(out, `sound-${how}-${round}.json`), JSON.stringify(sound));
+        if (off) putClock(-off);
+        if (how === "clock") clockIsOurs(false);
+        burners.forEach((one) => one.kill("SIGKILL"));
+        await endAll();
+      }
+      writeFileSync(join(out, "back.json"), JSON.stringify(tries));
+      await sleep(2_000);
+    }
+    return back(tries);
+  },
+
   async shared() {
     // A small window that anybody may see stands beside the call window, and the size GitHub's screens begin with has no room for
     // both. Asked before the window stands: on a Mac that also compiles the tool, and that takes longer than the window stands.
@@ -291,6 +443,13 @@ const tests = {
   async plain() {
     const ran = await smoke(program).ended;
     return appHeld(ran) ?? { result: "passed", words: "the app's own test of its call window" };
+  },
+
+  async alone() {
+    const somebody = await typist("alone");
+    if (somebody.why) return { result: "not measured", words: somebody.why };
+    await sleep(60_000);
+    return alone(await somebody.end());
   },
 
   async typing() {

@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.11.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.13.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -45,10 +45,12 @@ sure nor unsure:
   {"text": "percent", "conf": 0.98}, {"text": "first.", "conf": 0.97}], "lang": "en", "echo": false}}
 ```
 
-Its own translation comes with the `end` (`translation`) or after it. Ear 1 may also take a line back, also after its end:
+Its own translation comes with the `end` (`translation`) or after it. Then it says which words it was made from, and it goes under the line
+that has exactly these words (a comma or a full stop may have come since), or nowhere. With `"part": true` not all of it came in time, so the relay translates the line. Ear 1 may also
+take a line back, also after its end:
 
 ```json
-{"in": "own_translation", "data": {"side": "them", "ear_line": 2, "text": "أستطيع دفع 15% أولًا."}}
+{"in": "own_translation", "data": {"side": "them", "ear_line": 2, "made_from": "I can pay fifteen percent first.", "text": "أستطيع دفع 15% أولًا."}}
 ```
 
 ```json
@@ -56,8 +58,10 @@ Its own translation comes with the `end` (`translation`) or after it. Ear 1 may 
 ```
 
 When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
-next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line. All these lines
-are `cut`, the new one too. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
+next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line, however many lines
+came in between; when its first words are others by then, its parts go and it is written again as one line. An `end` that comes while a later line of the same side is being spoken waits until that one is over, and so do
+its translation and the `gone` of the half that it takes the place of. All these lines
+are `cut`, the new one too, and so is a whole line that takes the place of one in which a person had chosen a value. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
 one whose last words have no room (more than 1,600 units or 50 facts). "Yes, we agree" may have gone on with "but not now", and whoever
 hears it again hears the same half. So nothing in such a line gets clear, and the line does not, whoever listens. Only a tap of our
 user on a value (`fact.pick`) takes `cut` away and makes this one value clear.
@@ -127,6 +131,30 @@ And nobody translates it, so ear 1's own translation has to do, and a corrected 
 ```json
 {"in": "not_translated", "data": {"line_id": "them-2"}}
 ```
+
+The server may let a model translate every finished line, and not only a doubtful one. Without this message nobody is asked more than before,
+and every message is as it was:
+
+```json
+{"in": "translates", "data": {"every_line": true, "within_ms": 2000}}
+```
+
+Then each finished line goes out as a job to translate with `"every_line": true`, at once. What ear 1 wrote stands there meanwhile, as
+`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the last
+word of the line, `end_ms` (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
+share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, or
+when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+for older words is dropped.
+
+```json
+{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "يمكنني دفع 50% أولًا.", "again": false, "every_line": true}}
+```
+
+```json
+{"in": "not_translated", "data": {"line_id": "them-2", "every_line": true, "made_from": "I can pay fifty percent first."}}
+```
+
+`Counts::every_line` says how many were asked, taken, late, refused by these checks, and came to nothing at the relay.
 
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 

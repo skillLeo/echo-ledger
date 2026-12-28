@@ -172,6 +172,8 @@ describe('share links', function () {
 });
 
 describe('second engine and comparison', function () {
+    beforeEach(fn () => elevenLabsHearsCustomers());
+
     it('queues a second version with the chosen engine and language', function () {
         Queue::fake();
         $this->readyRecording($this->session);

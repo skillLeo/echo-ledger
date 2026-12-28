@@ -117,7 +117,7 @@ fn tell(data: &Value, lang: &str, call: &str, model: Model) -> Told {
         let proof = &mut pack["topics"][topic][proof]["proof"][0];
         (proof["quote"], proof["quote_lang"]) = (data["quotes"][lang][quote].clone(), json!(lang));
     }
-    let mut story = Story { data, checks: Checks::new(), waiting: Vec::new(), cards: Vec::new(), said: BTreeMap::new(), model };
+    let mut story = Story { data, checks: Checks::new().with_extra_work(), waiting: Vec::new(), cards: Vec::new(), said: BTreeMap::new(), model };
     let mut has_pack = false;
     for message in messages(call) {
         let at_ms = message["at_ms"].as_u64().expect("at_ms");

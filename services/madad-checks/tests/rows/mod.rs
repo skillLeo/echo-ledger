@@ -47,7 +47,7 @@ pub fn everything(rules: impl Fn(&str) -> bool) -> Value {
 
 /// A call with this pack open.
 pub fn open(pack: &Value, wall: Option<&str>) -> Checks {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     let mut call = call(pack["file_id"].as_str());
     if let Some(wall) = wall {
         call["wall"] = json!(wall);
@@ -70,6 +70,7 @@ pub fn look(question: &Value, says: &Value) -> Value {
     let mut look = answer(act.as_str().expect("an act"), &facts);
     look["use"] = field("use", "now");
     look["includes"] = says.get("includes").cloned().unwrap_or(json!([]));
+    look["open"] = says.get("open").cloned().unwrap_or(json!([]));
     for (at, fact) in look["facts"].as_array_mut().into_iter().flatten().enumerate() {
         fact["use"] = says["uses"].get(at).cloned().unwrap_or(field("fact_use", "now"));
         fact["is"] = says["are"].get(at).cloned().unwrap_or(field("is", "total"));

@@ -6,6 +6,7 @@ namespace App\Services\Madad;
 
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\ProviderEndpoints;
 use App\Support\Limits;
 use Illuminate\Http\Client\ConnectionException;
@@ -50,7 +51,9 @@ final class EngineKeyCheck
             return self::no('Choose the place of this key and save it first.');
         }
 
-        return $this->test($company, $key, self::address($company, $place), 'madad-key-check:'.$company, $place === null ? self::UNKNOWN
+        $address = $company === 'assemblyai' ? AssemblyAiDriver::api(AssemblyAiDriver::region($this->settings)) : self::address($company, $place);
+
+        return $this->test($company, $key, $address, 'madad-key-check:'.$company, $place === null ? self::UNKNOWN
             : 'The company does not know this key at this place. Check the place, or copy the whole key again.', hears: $company !== 'anthropic');
     }
 
@@ -94,7 +97,7 @@ final class EngineKeyCheck
         $set = fn (string $name): string => is_string($value = $this->settings->get($name)) ? rtrim($value, '/') : '';
 
         return match ($provider) {
-            'assemblyai' => $set('assemblyai.region') === 'eu' ? 'https://api.eu.assemblyai.com' : self::address($company, null),
+            'assemblyai' => AssemblyAiDriver::api(AssemblyAiDriver::region($this->settings)),
             'elevenlabs' => match (true) {
                 $set('elevenlabs.base_url') === '' => self::address($company, 'global'),
                 ProviderEndpoints::allowsElevenLabs($set('elevenlabs.base_url')) => $set('elevenlabs.base_url'),

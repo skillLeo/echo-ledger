@@ -8,11 +8,12 @@
 //! and may add silence that keeps its session open. [`EngineClock`] turns the times of its words back into times of the sound
 //! that was given.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use super::handover::BYTES_PER_MS;
 use super::protocol::SttEvent;
@@ -44,13 +45,58 @@ enum Source {
 pub struct Sounds {
     from: Source,
     clock: Arc<Mutex<EngineClock>>,
+    /// A dictation's: what was taken for an engine that has said no word yet. Should that engine have no room, the next
+    /// one gets it first.
+    unheard: Option<Unheard>,
 }
+
+/// The sound no engine has answered yet, in memory only and never more than [`UNHEARD_MAX`] of it.
+struct Unheard {
+    taken: VecDeque<Vec<u8>>,
+    bytes: usize,
+    /// Of `taken`, the pieces that go to the engine that is being opened.
+    again: VecDeque<Vec<u8>>,
+    /// An engine said a word: from now on nothing is kept.
+    answered: Arc<AtomicBool>,
+    /// The person has finished: what has come by [`LAST_PIECE`] after it is all there is.
+    over: Option<watch::Receiver<bool>>,
+    last_at: Option<tokio::time::Instant>,
+}
+
+/// The last piece of a microphone that closed is still on its way for a moment.
+const LAST_PIECE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The most sound a dictation waits with; the newest is kept.
+pub const UNHEARD_MAX: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Sounds {
     /// `marks`: the gate is asked when a piece comes.
     pub fn new(pcm: UnboundedReceiver<Vec<u8>>, gate: Gate, marks: bool) -> Self {
         let from = if marks { mark(pcm, gate) } else { Source::Capture(pcm, gate) };
-        Self { from, clock: Arc::default() }
+        Self { from, clock: Arc::default(), unheard: None }
+    }
+
+    /// Keeps what an engine gets until `answered`, for another engine should this one have no room.
+    pub fn keep_until(&mut self, answered: Arc<AtomicBool>) {
+        self.unheard = Some(Unheard { taken: VecDeque::new(), bytes: 0, again: VecDeque::new(), answered, over: None, last_at: None });
+    }
+
+    /// Another engine is opened: it gets what the last one got first. Once `over`, the sound that has come is the last.
+    pub fn again(&mut self, over: watch::Receiver<bool>) {
+        if let Some(unheard) = &mut self.unheard {
+            let left = std::mem::take(&mut unheard.again);
+            unheard.again = std::mem::take(&mut unheard.taken);
+            unheard.again.extend(left);
+            unheard.bytes = 0;
+            unheard.over = Some(over);
+        }
+    }
+
+    /// The person finished before the engine that is being opened has begun: once `over`, the sound that has come is the last.
+    pub fn ends_with(&mut self, over: watch::Receiver<bool>) {
+        if let Some(unheard) = &mut self.unheard {
+            unheard.over = Some(over);
+        }
     }
 
     pub fn clock(&self) -> Arc<Mutex<EngineClock>> {
@@ -76,14 +122,28 @@ impl Sounds {
     /// The next sound for the engine. `None`: there is no more.
     pub async fn recv(&mut self) -> Option<Vec<u8>> {
         loop {
-            let piece = match &mut self.from {
-                Source::Capture(pcm, gate) => Piece::of(pcm.recv().await?, gate),
-                Source::Marked { pieces, .. } => pieces.recv().await?,
-            };
+            let piece = self.next().await?;
             if let Some(bytes) = self.take(piece) {
                 return Some(bytes);
             }
         }
+    }
+
+    async fn next(&mut self) -> Option<Piece> {
+        if let Some(piece) = self.unheard.as_mut().and_then(|unheard| unheard.again.pop_front()) {
+            return Some(Piece::Said(piece));
+        }
+        let Self { from, unheard, .. } = self;
+        let Some(Unheard { over: Some(over), last_at, .. }) = unheard else { return from.recv().await };
+        if last_at.is_none() {
+            tokio::select! {
+                biased;
+                piece = from.recv() => return piece,
+                () = super::stream::stopped(over) => *last_at = Some(tokio::time::Instant::now() + LAST_PIECE),
+            }
+        }
+        let until = last_at.unwrap_or_else(tokio::time::Instant::now);
+        tokio::time::timeout_at(until, from.recv()).await.ok().flatten()
     }
 
     /// All of it that has come already.
@@ -96,16 +156,16 @@ impl Sounds {
         }
         let mut sound = Vec::new();
         loop {
-            let piece = match &mut self.from {
-                Source::Capture(pcm, gate) => pcm.try_recv().ok().map(|bytes| Piece::of(bytes, gate)),
-                Source::Marked { pieces, .. } => pieces.try_recv().ok(),
-            };
-            let Some(piece) = piece else { return sound };
+            let again = self.unheard.as_mut().and_then(|unheard| unheard.again.pop_front()).map(Piece::Said);
+            let Some(piece) = again.or_else(|| self.from.come()) else { return sound };
             sound.extend(self.take(piece));
         }
     }
 
-    fn take(&self, piece: Piece) -> Option<Vec<u8>> {
+    fn take(&mut self, piece: Piece) -> Option<Vec<u8>> {
+        if let (Some(unheard), Piece::Said(bytes)) = (&mut self.unheard, &piece) {
+            unheard.took(bytes);
+        }
         let mut clock = lock(&self.clock);
         match piece {
             Piece::Said(bytes) => {
@@ -116,6 +176,38 @@ impl Sounds {
                 clock.leave_out(bytes);
                 None
             }
+        }
+    }
+}
+
+impl Unheard {
+    fn took(&mut self, bytes: &[u8]) {
+        if self.answered.load(Ordering::SeqCst) {
+            self.taken.clear();
+            self.bytes = 0;
+            return;
+        }
+        self.bytes += bytes.len();
+        self.taken.push_back(bytes.to_vec());
+        while self.bytes > UNHEARD_MAX.as_millis() as usize * BYTES_PER_MS as usize {
+            self.bytes -= self.taken.pop_front().map_or(self.bytes, |oldest| oldest.len());
+        }
+    }
+}
+
+impl Source {
+    async fn recv(&mut self) -> Option<Piece> {
+        match self {
+            Self::Capture(pcm, gate) => pcm.recv().await.map(|bytes| Piece::of(bytes, gate)),
+            Self::Marked { pieces, .. } => pieces.recv().await,
+        }
+    }
+
+    /// A piece that has come already.
+    fn come(&mut self) -> Option<Piece> {
+        match self {
+            Self::Capture(pcm, gate) => pcm.try_recv().ok().map(|bytes| Piece::of(bytes, gate)),
+            Self::Marked { pieces, .. } => pieces.try_recv().ok(),
         }
     }
 }

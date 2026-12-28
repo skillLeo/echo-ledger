@@ -149,7 +149,7 @@ async function assemble(upload) {
   const declared = upload.declared;
   const ok = size === Number(declared.size_bytes) && sha256 === String(declared.sha256).toLowerCase();
   appendFileSync(summary, `${JSON.stringify({
-    at: new Date().toISOString(), recording: upload.id, session: upload.session, role: upload.role, mime: upload.mime,
+    at: new Date().toISOString(), recording: upload.id, session: upload.session, client_ref: sessions.get(upload.session)?.client_ref ?? null, role: upload.role, mime: upload.mime,
     chunks: upload.total, size, sha256, declared_size: Number(declared.size_bytes), declared_sha256: declared.sha256,
     declared_duration_ms: declared.duration_ms ?? null, channels: declared.channels ?? null, file: path, ok,
   })}\n`);

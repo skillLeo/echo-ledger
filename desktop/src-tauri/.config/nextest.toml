@@ -1,0 +1,10 @@
+# How .github/workflows/desktop-windows-parts.yml runs these tests, each in a process of its own. Everything else runs
+# them with cargo test. No retries: a test that fails once has failed.
+nextest-version = { required = "0.9.154" }
+
+[profile.parts]
+retries = 0
+fail-fast = false
+
+[profile.parts.junit]
+path = "junit.xml"

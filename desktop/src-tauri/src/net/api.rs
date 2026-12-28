@@ -1180,12 +1180,14 @@ impl ApiClient {
         session_id: Option<&str>,
         language: Option<&str>,
     ) -> AppResult<SttTokenResponse> {
-        self.stt_token_with(use_case, channels, client_id, session_id, language, false).await
+        self.stt_token_with(use_case, channels, client_id, session_id, language, false, None).await
     }
 
     /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols` [`STT_PROTOCOLS`], so the server may
     /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
-    /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once).
+    /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once). `refused`
+    /// is the engine that turned this device's last stream away as full: the server gives another one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn stt_token_with(
         &self,
         use_case: &str,
@@ -1194,8 +1196,9 @@ impl ApiClient {
         session_id: Option<&str>,
         language: Option<&str>,
         fallback: bool,
+        refused: Option<&str>,
     ) -> AppResult<SttTokenResponse> {
-        let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback);
+        let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback, refused);
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
         if resp.status().as_u16() == 403 {
             let body: serde_json::Value = resp.json().await.unwrap_or_default();
@@ -2817,9 +2820,10 @@ pub const STT_PROTOCOLS: [&str; 2] = [SONIOX_KEY_ON_CONNECT, "soniox_rt"];
 /// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
 /// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked. Always
 /// `reports_all: true` (API 2.0.0-bx): every grant this app is given gets a usage report, 0 ms for one it never used, and
-/// a run a crash cut short is reported once the app starts again (`crate::actions::recover_usage_checkpoints`).
-pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>, session_id: Option<&str>, language: Option<&str>, fallback: bool) -> serde_json::Value {
-    let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000, "protocols": STT_PROTOCOLS, "reports_all": true });
+/// a run a crash cut short is reported once the app starts again (`crate::actions::recover_usage_checkpoints`). Always
+/// `changes_engine: true`: it goes to another engine when one is full, and says so in plain words when all are.
+pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>, session_id: Option<&str>, language: Option<&str>, fallback: bool, refused: Option<&str>) -> serde_json::Value {
+    let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000, "protocols": STT_PROTOCOLS, "reports_all": true, "changes_engine": true });
     if let Some(id) = session_id {
         body["session_id"] = json!(id);
     }
@@ -2828,6 +2832,9 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
     }
     if fallback {
         body["fallback"] = json!("soniox");
+    }
+    if let Some(engine) = refused {
+        body["refused"] = json!(engine);
     }
     body
 }

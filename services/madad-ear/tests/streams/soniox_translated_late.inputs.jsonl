@@ -19,7 +19,6 @@
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":64585,"fixed":[],"moving":["متى"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":64965,"fixed":[],"moving":["متى","يكون"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":64965,"fixed":["متى"],"moving":["يكون"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
-{"in":"own_translation","data":{"side":"them","ear_line":1,"text":"We can pay fifteen percent first."}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":65280,"fixed":["متى"],"moving":["يكون","الم"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":65595,"fixed":["متى","يكون"],"moving":["الموقع"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":65595,"fixed":["متى","يكون"],"moving":["الموقع"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
@@ -29,7 +28,6 @@
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":66045,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":64300,"until_ms":66045,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"end","data":{"side":"them","ear_line":2,"start_ms":64300,"end_ms":66045,"text":"متى يكون الموقع جاهز؟","words":[{"text":"متى","start_ms":64300,"end_ms":64585,"conf":0.98},{"text":"يكون","start_ms":64585,"end_ms":64965,"conf":0.98},{"text":"الموقع","start_ms":64995,"end_ms":65595,"conf":0.98},{"text":"جاهز؟","start_ms":65595,"end_ms":66045,"conf":0.98}],"conf":0.98,"lang":"ar","speaker":"s1","echo":false}}
-{"in":"own_translation","data":{"side":"them","ear_line":2,"text":"When will the website be ready?"}}
 {"in":"words","data":{"side":"them","ear_line":3,"start_ms":68000,"until_ms":68420,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":3,"start_ms":68000,"until_ms":68420,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":3,"start_ms":68000,"until_ms":68705,"fixed":[],"moving":["Okay,","per"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
@@ -38,6 +36,8 @@
 {"in":"words","data":{"side":"them","ear_line":3,"start_ms":68000,"until_ms":69155,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":3,"start_ms":68000,"until_ms":69155,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"end","data":{"side":"them","ear_line":3,"start_ms":68000,"end_ms":69155,"text":"Okay, perfect.","words":[{"text":"Okay,","start_ms":68000,"end_ms":68420,"conf":0.98},{"text":"perfect.","start_ms":68420,"end_ms":69155,"conf":0.98}],"conf":0.98,"lang":"en","speaker":"s1","echo":false}}
+{"in":"own_translation","data":{"side":"them","ear_line":1,"made_from":"نقدر ندفع خمسة عشر بالمئة أولاً.","text":"We can pay fifteen percent first."}}
+{"in":"own_translation","data":{"side":"them","ear_line":2,"made_from":"متى يكون الموقع جاهز؟","text":"When will the website be ready?"}}
 {"in":"words","data":{"side":"them","ear_line":4,"start_ms":70600,"until_ms":70790,"fixed":[],"moving":["کل"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":4,"start_ms":70600,"until_ms":70980,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":4,"start_ms":70600,"until_ms":70980,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
@@ -49,4 +49,4 @@
 {"in":"words","data":{"side":"them","ear_line":4,"start_ms":70600,"until_ms":71995,"fixed":["کل","تک","بھیج","دیں"],"moving":["گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":4,"start_ms":70600,"until_ms":71995,"fixed":["کل","تک","بھیج","دیں"],"moving":["گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"end","data":{"side":"them","ear_line":4,"start_ms":70600,"end_ms":71995,"text":"کل تک بھیج دیں گے۔","words":[{"text":"کل","start_ms":70600,"end_ms":70790,"conf":0.98},{"text":"تک","start_ms":70790,"end_ms":70980,"conf":0.98},{"text":"بھیج","start_ms":71010,"end_ms":71390,"conf":0.98},{"text":"دیں","start_ms":71420,"end_ms":71705,"conf":0.98},{"text":"گے۔","start_ms":71735,"end_ms":71995,"conf":0.98}],"conf":0.98,"lang":"ur","speaker":"s1","echo":false}}
-{"in":"own_translation","data":{"side":"them","ear_line":4,"text":"We will send it by tomorrow."}}
+{"in":"own_translation","data":{"side":"them","ear_line":4,"made_from":"کل تک بھیج دیں گے۔","text":"We will send it by tomorrow."}}

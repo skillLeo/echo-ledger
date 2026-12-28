@@ -8,9 +8,9 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -18,13 +18,15 @@ use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::AnyThread;
 use objc2_core_audio::*;
-use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
+use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp, AudioTimeStampFlags};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_foundation::{NSArray, NSNumber};
 
 use super::{CaptureBackend, Streams};
 use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor};
 use crate::audio::dsp::{Resampler, downmix_to_mono};
+use crate::audio::missing_sound::{self, Hole};
+use crate::audio::sound_stops::{Counted, Counts, breaks_taps};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
 
 /// The name of our aggregate device: the prefix and the process id.
@@ -53,8 +55,10 @@ pub struct Stream {
     finish: Arc<AtomicBool>,
     /// IOProc calls so far: a device that dies without telling anyone stops counting.
     packets: Arc<AtomicU64>,
-    /// When its opening began, for [`super::tap_held_back`].
-    opened_at: Instant,
+    /// Only on a macOS where a stop of the system's sound breaks a tap.
+    counts: Option<Arc<Counts>>,
+    /// When its opening began, for [`super::tap_held_back`]; none after a stop of the system's sound, which says nothing about the tap.
+    opened_at: Option<Instant>,
     /// The rate the worker's resamplers were made for.
     device_rate: u32,
     /// Set while this stream's tap takes in our own sound too ([`own_sound_left_out`]).
@@ -68,6 +72,8 @@ unsafe impl Send for Stream {}
 pub struct MacBackend {
     stop: Arc<AtomicBool>,
     log: DeviceLog,
+    /// The holes of the other side that nobody has asked for yet.
+    missing: Arc<std::sync::Mutex<Vec<Hole>>>,
     watcher: Option<JoinHandle<()>>,
     /// Why the system side could not open (`MacHost`).
     system_failure: Arc<std::sync::Mutex<Option<String>>>,
@@ -366,23 +372,128 @@ struct MacHost {
     /// A stream with the tap gave nothing at all (BA-01): the streams after it leave the tap out, until System Audio
     /// Recording is tried again.
     tap_held_back: bool,
+    /// Why the tap could not open after a stop of the system's sound, and since when: not told yet.
+    tap_failed: Option<(String, Instant)>,
+    listener: Option<Listener>,
+    /// Whether a listener is there: [`LISTENS`].
+    listens: &'static AtomicBool,
+}
+
+/// A tap that could not open in the moment after a stop is no missing permission yet. It is told when it is away for so long.
+const TAP_MAY_FAIL_FOR: Duration = Duration::from_secs(5);
+
+/// There is one listener at most in the whole app, also when one hangs in its opening and the next recording begins.
+static LISTENS: AtomicBool = AtomicBool::new(false);
+
+/// A second tap in a device of its own, without a microphone: nobody keeps its sound, it is only counted, to tell a broken other
+/// side from a person who says nothing (`sound_stops`). It opens, runs and closes in a thread of its own, and nobody waits for it.
+struct Listener {
+    number: u64,
+    /// What it counts, once it is open.
+    hears: Arc<OnceLock<Arc<Counts>>>,
+    /// Dropped: it closes, and when it is still opening, its device never starts.
+    _open: Sender<()>,
+}
+
+/// A Mac whose sound stops every second writes no more lines than this about its listeners.
+const LISTENERS_SAID: u64 = 20;
+
+/// Lives as long as a listener's thread.
+struct Listens(&'static AtomicBool);
+
+impl Drop for Listens {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Only in EchoLedger Test, and only when its test asks: a listener that hangs in its opening, or needs five seconds for it.
+fn pretend_slow(number: u64) {
+    if !crate::package::TEST_APP {
+        return;
+    }
+    let Ok(how) = std::env::var("ECHOLEDGER_TEST_LISTENER") else { return };
+    eprintln!("[echoledger] capture: listener {number}: its test asks: {how}");
+    match how.as_str() {
+        "hangs" => loop {
+            std::thread::park();
+        },
+        "slow" => std::thread::sleep(Duration::from_secs(5)),
+        _ => {}
+    }
+}
+
+impl Listener {
+    /// None: another one is there still, or no thread could start.
+    fn open(number: u64, output: Option<String>, listens: &'static AtomicBool) -> Option<Self> {
+        if listens.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        let only = Listens(listens);
+        let (open, closed) = channel::<()>();
+        let hears = Arc::new(OnceLock::new());
+        let says = hears.clone();
+        let listen = move || {
+            let (_only, since) = (only, Instant::now());
+            pretend_slow(number);
+            let say = |line: String| (number <= LISTENERS_SAID).then(|| eprintln!("[echoledger] capture: {line}"));
+            // The sender is gone as soon as nobody wants it, and with the recording. Nothing is ever sent.
+            let wanted = || closed.try_recv() != Err(TryRecvError::Disconnected);
+            // It takes no side.
+            let (route, no_side) = (Route { mic: None, output }, Streams { mic: false, system: false });
+            match unsafe { open_stream(&route, no_side, channel().0, true, Arc::default(), None, &wanted) } {
+                Ok(stream) => {
+                    say(format!("listener {number}: a second tap listens beside the recording"));
+                    if let Some(counts) = &stream.counts {
+                        let _ = says.set(counts.clone());
+                    }
+                    let _ = closed.recv();
+                    let clear_ms = stream.counts.as_ref().map_or(0, |counts| counts.so_far().clear_ms);
+                    close_stream(stream);
+                    say(format!("listener {number}: closed after {:.1} s, it heard {clear_ms} ms of clear sound", since.elapsed().as_secs_f64()));
+                }
+                Err(_) if !wanted() => {}
+                Err(error) => {
+                    say(format!("listener {number}: could not open ({error})"));
+                }
+            }
+        };
+        std::thread::Builder::new().name("el-audio-listener".into()).spawn(listen).ok()?;
+        Some(Self { number, hears, _open: open })
+    }
 }
 
 impl MacHost {
     /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records. A voice
     /// note of the microphone never has the tap, and nor does a call once its tap held a stream back.
-    fn open_on(&self, route: &Route) -> Result<Stream, CaptureError> {
+    /// `quickly`: after a stop of the system's sound (`sound_stops`).
+    fn open_on(&mut self, route: &Route, quickly: bool) -> Result<Stream, CaptureError> {
         let wanted = if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams };
         // Held until this returns: our own stream runs by then.
         let _warm = before_tap(wanted);
-        let opened_at = Instant::now();
+        let opened_at = (!quickly).then(Instant::now);
         let (stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
             let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
-            unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at) }
+            unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at, &|| true) }
         })?;
         let failure = if self.tap_held_back { Some(super::TAP_GAVE_NOTHING.to_owned()) } else { failure };
-        *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = failure;
+        match failure {
+            // Told only when it stays ([`Self::tell_of_the_tap`]).
+            Some(failure) if quickly => {
+                self.tap_failed.get_or_insert_with(|| (failure, Instant::now()));
+            }
+            failure => {
+                self.tap_failed = None;
+                *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = failure;
+            }
+        }
         Ok(stream)
+    }
+
+    fn tell_of_the_tap(&mut self, now: Instant) {
+        if let Some((failure, _)) = self.tap_failed.take_if(|(_, since)| now.saturating_duration_since(*since) >= TAP_MAY_FAIL_FOR) {
+            *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(failure);
+        }
     }
 }
 
@@ -398,11 +509,15 @@ impl CaptureHost for MacHost {
     }
 
     fn open(&mut self, route: &Route) -> Result<Stream, String> {
-        self.open_on(route).map_err(|e| e.to_string())
+        self.open_on(route, false).map_err(|e| e.to_string())
+    }
+
+    fn open_quickly(&mut self, route: &Route) -> Result<Stream, String> {
+        self.open_on(route, true).map_err(|e| e.to_string())
     }
 
     fn close(&mut self, stream: Stream) {
-        let (packets, open_for) = (stream.packets.load(Ordering::Relaxed), stream.opened_at.elapsed());
+        let (packets, open_for) = (stream.packets.load(Ordering::Relaxed), stream.opened_at.map_or(Duration::ZERO, |at| at.elapsed()));
         if packets == 0 {
             eprintln!("[echoledger] capture: the stream gave no audio in {} ms (system tap: {})", open_for.as_millis(), stream.tap != 0);
         }
@@ -424,6 +539,28 @@ impl CaptureHost for MacHost {
     fn device_name(&self, id: &str) -> Option<String> {
         unsafe { device_with_uid(id).and_then(|device| device_name(device)) }
     }
+
+    fn counted(&self, stream: &Stream) -> Option<Counted> {
+        // A stream whose tap could not open is counted too: it brings nothing of the other side. But a tap that is held back stays
+        // away whatever a listener hears.
+        stream.counts.as_ref().filter(|_| !self.tap_held_back).map(|counts| counts.so_far())
+    }
+
+    fn opened_at(&self, _looked: Instant) -> Instant {
+        Instant::now()
+    }
+
+    fn beside(&mut self, route: &Route, number: Option<u64>) -> Option<Counted> {
+        self.tell_of_the_tap(Instant::now());
+        if self.listener.as_ref().map(|listener| listener.number) != number {
+            // Its sender goes with it, and it closes. Nobody waits for that.
+            self.listener = None;
+        }
+        if self.listener.is_none() {
+            self.listener = Listener::open(number?, route.output.clone(), self.listens);
+        }
+        self.listener.as_ref()?.hears.get().map(|counts| counts.so_far())
+    }
 }
 
 impl MacBackend {
@@ -431,45 +568,97 @@ impl MacBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let system_failure = Arc::new(std::sync::Mutex::new(None));
         let tap_empty = Arc::new(AtomicU64::new(0));
-        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false };
+        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS };
         let route = host.want();
-        let first = host.open_on(&route)?;
+        let first = host.open_on(&route, false)?;
         let mut supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let stop = Arc::new(AtomicBool::new(false));
         let retry = Arc::new(AtomicBool::new(false));
         let log = DeviceLog::default();
         let (watching, notices, retrying) = (stop.clone(), log.clone(), retry.clone());
+        let missing = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let missed = missing.clone();
         let watcher = std::thread::Builder::new()
             .name("el-audio-devices".into())
             .spawn(move || {
-                'watch: loop {
-                    for _ in 0..10 {
-                        if watching.load(Ordering::SeqCst) {
-                            break 'watch;
+                let mut told = 0;
+                let mut tells = |holes: Vec<Hole>| {
+                    for hole in holes {
+                        told += 1;
+                        if told <= missing_sound::MOST {
+                            eprintln!("[echoledger] capture: the other side was missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
                         }
-                        if retrying.swap(false, Ordering::SeqCst) {
-                            // System Audio Recording allowed meanwhile: a new tap, on the same devices.
-                            host.tap_held_back = false;
-                            supervisor.restart(&mut host, Instant::now());
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
+                        missed.lock().unwrap_or_else(|p| p.into_inner()).push(hole);
                     }
-                    for notice in supervisor.tick(&mut host, Instant::now()) {
+                };
+                while !watching.load(Ordering::SeqCst) {
+                    if retrying.swap(false, Ordering::SeqCst) {
+                        // System Audio Recording allowed meanwhile: a new tap, on the same devices.
+                        host.tap_held_back = false;
+                        supervisor.restart(&mut host, Instant::now());
+                    }
+                    for notice in supervisor.look(&mut host, Instant::now()) {
                         notices.push(notice);
                     }
+                    tells(supervisor.take_missing());
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 if let Some(stream) = supervisor.take_stream() {
                     close_stream(stream);
                 }
+                tells(supervisor.take_missing());
             })
             .map_err(|e| CaptureError::Device(e.to_string()))?;
-        Ok(Self { stop, log, watcher: Some(watcher), system_failure, retry, tap_empty })
+        Ok(Self { stop, log, missing, watcher: Some(watcher), system_failure, retry, tap_empty })
     }
 }
 
+/// What stands where among the aggregate's input buffers ([`mic_buffer`]).
+#[derive(Clone, Copy)]
+struct Layout {
+    output_inputs: usize,
+    same_device: bool,
+    has_mic: bool,
+    with_tap: bool,
+}
+
+/// One block of the aggregate device: both sides in mono, and its moment. `counts` counts it.
+///
+/// # Safety
+/// `list` is followed by as many buffers as it says, each with as much data as it says, as Core Audio hands them over.
+unsafe fn read_block(list: &AudioBufferList, time: &AudioTimeStamp, layout: Layout, counts: Option<&Counts>) -> RawPacket {
+    let buffers = unsafe { std::slice::from_raw_parts(list.mBuffers.as_ptr(), list.mNumberBuffers as usize) };
+    let read = |i: usize| -> Vec<f32> {
+        let b = &buffers[i];
+        if b.mData.is_null() || b.mNumberChannels == 0 {
+            return Vec::new();
+        }
+        let samples = unsafe { std::slice::from_raw_parts(b.mData as *const f32, b.mDataByteSize as usize / 4) };
+        downmix_to_mono(samples, b.mNumberChannels as usize)
+    };
+    let Layout { output_inputs, same_device, has_mic, with_tap } = layout;
+    let mic = mic_buffer(buffers.len(), output_inputs, same_device, with_tap).filter(|_| has_mic).map(read).unwrap_or_default();
+    let system = buffers.len().checked_sub(1).filter(|_| with_tap).map(read).unwrap_or_default();
+    let ts_ns = unsafe { AudioConvertHostTimeToNanos(time.mHostTime) };
+    if let Some(counts) = counts {
+        counts.block(time.mFlags.contains(AudioTimeStampFlags::SampleTimeValid).then_some(time.mSampleTime), ts_ns, mic.len().max(system.len()), &system);
+    }
+    RawPacket { mic, system, ts_ns }
+}
+
+/// What counts a stream's blocks: only on a macOS where a stop of the system's sound breaks a tap.
+fn counts_on(macos: u32, rate: u32) -> Option<Arc<Counts>> {
+    breaks_taps(macos).then(|| Arc::new(Counts::new(rate)))
+}
+
 /// Builds the tap and the aggregate device on `route` and starts them. Without `with_tap` (a call whose tap could not
-/// open) the aggregate has the devices only and records the microphone.
-unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant) -> Result<Stream, CaptureError> {
+/// open) the aggregate has the devices only and records the microphone. `opened_at`: none after a stop of the system's sound.
+/// `wanted` is asked before anything opens and before the device starts.
+unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Option<Instant>, wanted: &dyn Fn() -> bool) -> Result<Stream, CaptureError> {
+    let nobody = || CaptureError::Device("nobody wants it any more".into());
+    if !wanted() {
+        return Err(nobody());
+    }
     let output_uid = route.output.clone().ok_or_else(|| CaptureError::Device("no default output device".into()))?;
     let input_uid = route.mic.clone().filter(|_| streams.mic);
     let same_device = input_uid.as_deref() == Some(output_uid.as_str());
@@ -523,7 +712,9 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
     let name = CFString::from_str(&format!("{AGGREGATE_PREFIX}{}", std::process::id()));
     let uid_value = CFString::from_str(&aggregate_uid);
     let main_value = CFString::from_str(&output_uid);
-    let values: [&CFType; 8] = [&uid_value, &name, &main_value, yes, no, if with_tap { yes } else { no }, sub_array.as_ref(), tap_array.as_ref()];
+    // With it the device starts with the first sound of the tap. After a stop nothing waits for that, the microphone least of all.
+    let waits_for_sound = with_tap && opened_at.is_some();
+    let values: [&CFType; 8] = [&uid_value, &name, &main_value, yes, no, if waits_for_sound { yes } else { no }, sub_array.as_ref(), tap_array.as_ref()];
     let dictionary = CFDictionary::<CFString, CFType>::from_slices(&keys, &values);
     let mut aggregate: AudioObjectID = 0;
     let status = unsafe { AudioHardwareCreateAggregateDevice(dictionary.as_opaque(), NonNull::from(&mut aggregate)) };
@@ -536,35 +727,29 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
 
     let device_rate = unsafe { get_f64(aggregate, kAudioDevicePropertyNominalSampleRate) }.unwrap_or(48_000.0) as u32;
     let stream_channels = unsafe { input_stream_channels(aggregate) };
-    eprintln!("[echoledger] macOS aggregate input streams (channels): {stream_channels:?}");
+    // A listener takes neither side, and says its own few lines.
+    if streams.mic || streams.system {
+        eprintln!("[echoledger] macOS aggregate input streams (channels): {stream_channels:?}");
+    }
     let has_mic = input_uid.is_some();
+    let layout = Layout { output_inputs, same_device, has_mic, with_tap };
 
     // IOProc copies into a channel; a worker thread downmixes + resamples to 16 kHz (no heavy work on the HAL thread).
     let (raw_tx, raw_rx) = channel::<RawPacket>();
     let packets = Arc::new(AtomicU64::new(0));
     let counted = packets.clone();
+    let counts = counts_on(crate::mac_check::native::version().0, device_rate);
+    let counting = counts.clone();
     let block = RcBlock::new(
         move |_now: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, in_time: NonNull<AudioTimeStamp>, _out: NonNull<AudioBufferList>, _out_time: NonNull<AudioTimeStamp>| {
             counted.fetch_add(1, Ordering::Relaxed);
-            let list = unsafe { input.as_ref() };
-            let buffers = unsafe { std::slice::from_raw_parts(list.mBuffers.as_ptr(), list.mNumberBuffers as usize) };
-            let read = |i: usize| -> Vec<f32> {
-                let b = &buffers[i];
-                if b.mData.is_null() || b.mNumberChannels == 0 {
-                    return Vec::new();
-                }
-                let samples = unsafe { std::slice::from_raw_parts(b.mData as *const f32, b.mDataByteSize as usize / 4) };
-                downmix_to_mono(samples, b.mNumberChannels as usize)
-            };
-            let mic = mic_buffer(buffers.len(), output_inputs, same_device, with_tap).filter(|_| has_mic).map(read).unwrap_or_default();
-            let system = buffers.len().checked_sub(1).filter(|_| with_tap).map(read).unwrap_or_default();
+            let packet = unsafe { read_block(input.as_ref(), in_time.as_ref(), layout, counting.as_deref()) };
             // A tap macOS does not let through gives buffers with no data (mDataByteSize 0), unlike one with nothing to
             // hear, which gives zero-valued frames: only the first is the permission (`audio::health::SystemSide`).
-            if with_tap && system.is_empty() {
+            if with_tap && packet.system.is_empty() {
                 tap_empty.fetch_add(1, Ordering::Relaxed);
             }
-            let ts_ns = unsafe { AudioConvertHostTimeToNanos(in_time.as_ref().mHostTime) };
-            let _ = raw_tx.send(RawPacket { mic, system, ts_ns });
+            let _ = raw_tx.send(packet);
         },
     );
     let queue = DispatchQueue::new("com.echoledger.audio.io", None);
@@ -614,11 +799,12 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
         .map_err(|e| CaptureError::Device(e.to_string()))?;
 
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
-    let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at, _hears_us: hears_us };
-    if status != 0 {
+    let starts = wanted();
+    let status = if starts { unsafe { AudioDeviceStart(aggregate, proc_id) } } else { 0 };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, counts, device_rate, opened_at, _hears_us: hears_us };
+    if status != 0 || !starts {
         close_stream(stream);
-        return Err(CaptureError::Permission(format!("start capture (OSStatus {status})")));
+        return Err(if starts { CaptureError::Permission(format!("start capture (OSStatus {status})")) } else { nobody() });
     }
     Ok(stream)
 }
@@ -655,6 +841,10 @@ impl CaptureBackend for MacBackend {
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {
         self.log.take()
+    }
+
+    fn take_missing(&mut self) -> Vec<Hole> {
+        std::mem::take(&mut *self.missing.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
     fn system_failure(&self) -> Option<String> {
@@ -1194,6 +1384,8 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2_core_audio_types::AudioBuffer;
+    use std::cell::Cell;
 
     #[test]
     fn our_own_sound_is_left_out_only_while_no_open_tap_hears_us() {
@@ -1290,6 +1482,201 @@ mod tests {
         assert_eq!(mic_buffer(1, 0, false, false), Some(0));
         assert_eq!(mic_buffer(2, 1, false, false), Some(1));
         assert_eq!(mic_buffer(0, 0, false, false), None);
+    }
+
+    /// The buffers as Core Audio hands them over: the count, and one after the other.
+    #[repr(C)]
+    struct Buffers<const N: usize> {
+        count: u32,
+        buffers: [AudioBuffer; N],
+    }
+
+    /// Reads one block with these buffers (channels, samples) and this first frame, valid or not.
+    fn one_block<const N: usize>(sounds: [(u32, &[f32]); N], frame: f64, valid: bool, layout: Layout, counts: &Counts) -> RawPacket {
+        let buffers = sounds.map(|(channels, samples)| AudioBuffer { mNumberChannels: channels, mDataByteSize: size_of_val(samples) as u32, mData: samples.as_ptr() as *mut c_void });
+        let all = Buffers { count: N as u32, buffers };
+        let mut time: AudioTimeStamp = unsafe { std::mem::zeroed() };
+        (time.mSampleTime, time.mHostTime) = (frame, 24_000_000);
+        time.mFlags = if valid { AudioTimeStampFlags::SampleTimeValid | AudioTimeStampFlags::HostTimeValid } else { AudioTimeStampFlags::HostTimeValid };
+        // SAFETY: laid out like an `AudioBufferList` with N buffers, whose sound outlives the call.
+        unsafe { read_block(&*(&raw const all).cast::<AudioBufferList>(), &time, layout, Some(counts)) }
+    }
+
+    #[test]
+    fn a_block_s_sides_are_read_and_counted_each_from_its_own_buffer() {
+        let speakers = Layout { output_inputs: 0, same_device: false, has_mic: true, with_tap: true };
+        let (ours, theirs) = ([0.0_f32; 480], [0.25_f32; 960]);
+        let counts = Counts::new(48_000);
+        let packet = one_block([(1, &ours), (2, &theirs)], 0.0, true, speakers, &counts);
+        assert_eq!((packet.mic, packet.system.len(), packet.system[0]), (ours.to_vec(), 480, 0.25), "two channels are one");
+        assert!(packet.ts_ns > 0);
+        let counted = counts.so_far();
+        assert_eq!((counted.clear_ms, counted.brought_ms), (10, 10), "they speak, our user does not");
+        let counts = Counts::new(48_000);
+        one_block([(1, &[0.25; 480]), (2, &[0.0; 960])], 0.0, true, speakers, &counts);
+        assert_eq!(counts.so_far().clear_ms, 0, "the other way round");
+        // A stream whose tap could not open: its microphone's blocks count, and nobody speaks in them.
+        let counts = Counts::new(48_000);
+        one_block([(1, &[0.25; 480])], 0.0, true, Layout { with_tap: false, ..speakers }, &counts);
+        assert_eq!((counts.so_far().clear_ms, counts.so_far().brought_ms), (0, 10));
+        // A listener has the tap alone, or after the inputs of a headset, and never reads a microphone.
+        for (output_inputs, same_device) in [(0, false), (1, false), (1, true)] {
+            let (listener, counts) = (Layout { output_inputs, same_device, has_mic: false, with_tap: true }, Counts::new(48_000));
+            let packet = if output_inputs == 0 { one_block([(2, &theirs)], 0.0, true, listener, &counts) } else { one_block([(1, &ours), (2, &theirs)], 0.0, true, listener, &counts) };
+            assert_eq!((packet.mic.len(), counts.so_far().clear_ms), (0, 10));
+        }
+    }
+
+    /// A recording with its own word for "a listener is there": tests run side by side.
+    fn a_host() -> MacHost {
+        MacHost { streams: Streams { mic: true, system: true }, tx: channel().0, system_failure: Arc::default(), tap_empty: Arc::default(), tap_held_back: false, tap_failed: None, listener: None, listens: Box::leak(Box::default()) }
+    }
+
+    fn a_stream(counts: Option<Arc<Counts>>) -> Stream {
+        Stream {
+            aggregate: 0,
+            tap: 0,
+            proc_id: None,
+            block: None,
+            _queue: DispatchQueue::new("com.echoledger.test", None),
+            worker: None,
+            finish: Arc::default(),
+            packets: Arc::default(),
+            counts,
+            opened_at: None,
+            device_rate: 48_000,
+            _hears_us: None,
+        }
+    }
+
+    /// Until this is so, for five seconds at most.
+    fn soon(mut is: impl FnMut() -> bool) -> bool {
+        let since = Instant::now();
+        while since.elapsed() < Duration::from_secs(5) {
+            if is() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    #[test]
+    fn a_stream_is_watched_where_a_stop_breaks_taps_and_not_when_its_tap_stays_away_on_purpose() {
+        let mut host = a_host();
+        let watched = a_stream(Some(Arc::new(Counts::new(48_000))));
+        assert_eq!(host.counted(&watched), Some(Counted::default()), "with a tap or without one");
+        host.tap_held_back = true;
+        assert_eq!(host.counted(&watched), None);
+        host.tap_held_back = false;
+        assert_eq!(host.counted(&a_stream(None)), None, "any other macOS");
+        assert_eq!([14, 15, 16, 26, 27].map(|macos| counts_on(macos, 48_000).is_some()), [false, false, true, true, false]);
+        // At the device's own rate: a headset in a call has 16,000.
+        let counts = counts_on(26, 16_000).unwrap();
+        counts.block(None, 1, 1_600, &[]);
+        assert_eq!(counts.so_far().brought_ms, 100);
+    }
+
+    #[test]
+    fn a_listener_that_cannot_open_says_nothing_and_makes_room_for_the_next_one() {
+        // Without an output none can open.
+        let mut host = a_host();
+        assert_eq!(host.beside(&Route::default(), None), None);
+        assert!(host.listener.is_none() && !host.listens.load(Ordering::SeqCst), "none is wanted");
+        for number in 1..4 {
+            assert!(soon(|| {
+                assert_eq!(host.beside(&Route::default(), Some(number)), None);
+                host.listener.as_ref().is_some_and(|listener| listener.number == number)
+            }));
+            assert!(soon(|| !host.listens.load(Ordering::SeqCst)), "its thread is gone");
+        }
+        host.beside(&Route::default(), Some(3));
+        assert!(!host.listens.load(Ordering::SeqCst), "the same number is asked once");
+        host.beside(&Route::default(), None);
+        assert!(host.listener.is_none());
+    }
+
+    #[test]
+    fn a_device_that_nobody_wants_any_more_is_never_started() {
+        // Asked before anything is opened: no tap, no device.
+        let asked = Cell::new(0);
+        let nobody = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        let route = Route { mic: None, output: Some("there is no such device".into()) };
+        let error = unsafe { open_stream(&route, Streams { mic: false, system: false }, channel().0, true, Arc::default(), None, &nobody) }.err();
+        assert_eq!((error.map(|error| error.to_string()), asked.get()), (Some(CaptureError::Device("nobody wants it any more".into()).to_string()), 1));
+        // And what no test can do without a real sound card stands where it belongs.
+        let code = include_str!("macos.rs");
+        let part = |from: &str| {
+            let part = &code[code.find(from).unwrap()..];
+            &part[..part.find("\n}\n").unwrap()]
+        };
+        let in_order = |part: &str, steps: &[&str]| {
+            let mut from = 0;
+            for step in steps {
+                from += part[from..].find(step).unwrap_or_else(|| panic!("{step}, in its place")) + step.len();
+            }
+        };
+        in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let counts = counts_on(crate::mac_check::native::version().0, device_rate);", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
+        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
+        in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
+        in_order(part("impl MacBackend {"), &["host.open_on(&route, false)", "supervisor.look(&mut host, Instant::now())"]);
+    }
+
+    #[test]
+    fn while_one_listener_hangs_there_is_no_other_one_in_any_recording() {
+        let (mut first, mut second) = (a_host(), a_host());
+        second.listens = first.listens;
+        // It hangs in its opening: its thread keeps the word.
+        let hangs = Listens(first.listens);
+        first.listens.store(true, Ordering::SeqCst);
+        for number in 1..20 {
+            for host in [&mut first, &mut second] {
+                assert_eq!(host.beside(&Route::default(), Some(number)), None);
+                assert!(host.listener.is_none());
+            }
+        }
+        drop(hangs);
+        assert!(soon(|| {
+            second.beside(&Route::default(), Some(20));
+            second.listener.is_some()
+        }));
+    }
+
+    #[test]
+    fn what_a_listener_counts_is_heard_and_it_closes_when_it_is_not_wanted() {
+        let mut host = a_host();
+        let ((open, closed), counts) = (channel::<()>(), Arc::new(Counts::new(48_000)));
+        counts.block(None, 7, 480, &[0.1; 480]);
+        host.listener = Some(Listener { number: 4, hears: Arc::new(OnceLock::from(counts.clone())), _open: open });
+        assert_eq!(host.beside(&Route::default(), Some(4)), Some(counts.so_far()));
+        assert_eq!(closed.try_recv(), Err(TryRecvError::Empty));
+        assert_eq!(host.beside(&Route::default(), None), None);
+        assert_eq!(closed.try_recv(), Err(TryRecvError::Disconnected), "that ends its thread");
+    }
+
+    #[test]
+    fn a_tap_that_could_not_open_after_a_stop_is_told_only_when_it_stays_away() {
+        let (mut host, now) = (a_host(), Instant::now());
+        host.tap_failed = Some(("why".into(), now));
+        host.tell_of_the_tap(now + Duration::from_millis(4_900));
+        assert_eq!(*host.system_failure.lock().unwrap(), None);
+        host.tell_of_the_tap(now + Duration::from_secs(5));
+        assert_eq!((host.system_failure.lock().unwrap().as_deref(), &host.tap_failed), (Some("why"), &None));
+    }
+
+    #[test]
+    fn a_stop_is_read_from_the_frame_s_number_only_where_the_system_says_that_it_is_one() {
+        let layout = Layout { output_inputs: 0, same_device: false, has_mic: true, with_tap: true };
+        for (valid, stops) in [(true, 1), (false, 0)] {
+            let counts = Counts::new(48_000);
+            for frame in [0.0, 480.0, 20_000.0, 20_480.0] {
+                one_block([(1, &[0.0; 480]), (2, &[0.0; 960])], frame, valid, layout, &counts);
+            }
+            assert_eq!(counts.so_far().stops, stops);
+        }
     }
 
     #[test]

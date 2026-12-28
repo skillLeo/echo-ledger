@@ -54,6 +54,8 @@ const PACKET_MS: u64 = 20;
 const SAMPLES: usize = (TARGET_RATE as u64 * PACKET_MS / 1000) as usize;
 /// Later than this for a packet, and the whole program stood still.
 const ASLEEP: Duration = Duration::from_secs(5);
+/// Later than this, and a busy computer held the program up. The report says so, and every check stays as strict as it is.
+const HELD_UP: Duration = Duration::from_millis(300);
 const CHANNELS: [Channel; 2] = [Channel::Mic, Channel::System];
 
 #[derive(Clone, Deserialize)]
@@ -199,12 +201,12 @@ async fn a_whole_call() {
         }
     });
     let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.clone());
-    let (recorded, sound) = tokio::task::spawn_blocking(move || {
+    let (recorded, sound, stood_still) = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         *here.line.lock().unwrap() = Some(device.clone());
         let recorder = Recorder::create(&dir, false).unwrap().with_sleep_clock(Box::new(ItsClock(playing.clone())));
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
-        sound.play(&device, |at_ms| {
+        let stood_still = sound.play(&device, |at_ms| {
             playing.clock();
             for mute in &mutes.mutes {
                 if at_ms == mute.from_ms || at_ms == mute.until_ms {
@@ -214,7 +216,7 @@ async fn a_whole_call() {
         });
         here.line.lock().unwrap().take();
         drop(device);
-        (writing.join().unwrap(), sound)
+        (writing.join().unwrap(), sound, stood_still)
     })
     .await
     .unwrap();
@@ -248,6 +250,7 @@ async fn a_whole_call() {
         "streams": streams,
         "recording_ms": recording_ms,
         "recording_differs": recording_differs,
+        "stood_still": stood_still,
     });
     std::fs::write(&plan.report, report.to_string()).unwrap();
 }
@@ -279,8 +282,10 @@ struct Tapes {
 impl Tapes {
     /// Both sides as a device gives them: each packet when it has been said, not before. `before` hears of each packet
     /// where it stands in the recording. A computer that slept goes on where it was: nobody hears what is said meanwhile.
-    fn play(&self, device: &blocking::Sender<AudioChunk>, before: impl Fn(u64)) {
+    /// Says when it was held up: from which moment of the recording on, and for how long (ms).
+    fn play(&self, device: &blocking::Sender<AudioChunk>, before: impl Fn(u64)) -> Vec<(u64, u64)> {
         let mut began = Instant::now();
+        let (mut stood_still, mut was_late) = (Vec::new(), Duration::ZERO);
         for (n, (me, them)) in self.me.chunks(SAMPLES).zip(self.them.chunks(SAMPLES)).enumerate() {
             let at = Duration::from_millis(n as u64 * PACKET_MS);
             let said = at + Duration::from_millis(PACKET_MS);
@@ -288,9 +293,15 @@ impl Tapes {
             let late = began.elapsed().saturating_sub(said);
             let stood = if late > ASLEEP { late } else { Duration::ZERO };
             began += stood;
+            // What waited comes at once, each packet less late than the one before it. Only one that is later was held up anew.
+            if late > was_late + HELD_UP {
+                stood_still.push((at.as_millis() as u64, (late - was_late).as_millis() as u64));
+            }
+            was_late = late - stood;
             before(at.as_millis() as u64);
             give(device, at, [me, them]);
         }
+        stood_still
     }
 
     /// The same packets to a recorder that nobody listens to: no captions, no translation, no checks.

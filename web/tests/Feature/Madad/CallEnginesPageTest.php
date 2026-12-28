@@ -90,8 +90,8 @@ it('says of our privacy page only what is true there', function () {
     // Named there, without the 55 days.
     expect($privacy)->toContain('<td>Google Gemini')->not->toContain('55 days')
         ->and(($this->section)($page, 'Google Gemini'))->toContain('Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.');
-    // The page says that live captions can go there; what it does not say is how long a copy stays.
-    expect($privacy)->toContain('live captions can go to ElevenLabs')
+    // No live sound goes there and the page's text does not say so any more; what it does not say is how long a copy stays.
+    expect($privacy)->toContain('<td>ElevenLabs')->not->toContain('live captions can go to ElevenLabs')
         ->and(($this->section)($page, 'ElevenLabs'))->not->toContain('live sound')->toContain('Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.');
 });
 
@@ -183,6 +183,15 @@ it('says why nothing is open when the list of closed companies cannot be trusted
     'a slip' => [['elevenlab', 'groq'], 'Every engine is shut: the list of closed companies names "elevenlab", and no company here has that name. Correct it in config/madad.php.'],
     'no list' => [null, 'Every engine is shut: the list of closed companies is missing in config/madad.php.'],
 ]);
+
+it('says that ElevenLabs may not hear customers once nothing else keeps it closed', function () {
+    config(['madad.MA-14a.to_do' => [], 'madad.MA-04d.engines_not_allowed' => []]);
+    $this->signInAsAdmin();
+    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->toContain('It may not hear customers now (Settings, ElevenLabs).')->not->toContain('closed companies');
+
+    elevenLabsHearsCustomers(lists: false);
+    expect(($this->section)(($this->openPage)(), 'ElevenLabs'))->not->toContain('may not hear customers');
+});
 
 it('says of a row that is on and not complete that nothing goes there', function () {
     openEngines();

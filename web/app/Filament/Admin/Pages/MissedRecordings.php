@@ -7,6 +7,7 @@ namespace App\Filament\Admin\Pages;
 use App\Enums\DevicePlatform;
 use App\Models\MissedRecording;
 use App\Services\Staff\StaffAccess;
+use App\Services\Workspaces\TestWorkspaces;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
@@ -132,7 +133,7 @@ class MissedRecordings extends Page implements HasTable
         $now ??= now();
         $recent = $now->copy()->subDays(self::RECENT_DAYS);
 
-        return MissedRecording::query()->withoutGlobalScopes()
+        return TestWorkspaces::leaveOut(MissedRecording::query()->withoutGlobalScopes(), 'workspace_id')
             ->with(['device', 'user'])
             ->select(self::GROUP)
             ->selectRaw('MIN(id) AS id')

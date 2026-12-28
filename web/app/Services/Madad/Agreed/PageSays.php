@@ -285,7 +285,7 @@ final class PageSays
                 'price' => $phrases($price),
                 'no_thing' => $folded([...$of('no_thing_counted'), ...$all(array_column($units['small_money'], 'words'))]),
                 'thing' => $folded($of('thing_counted')),
-                'total' => $folded($all($when['kal_total'])),
+                'total' => $folded([...$when['kal_total']['always'], ...$when['kal_total']['before_number']]),
                 'takes_back' => $phrases($whole($of('takes_back'))),
                 'takes_back_from' => $beginnings($of('takes_back')),
                 'not' => $phrases($all(array_intersect_key($meaning['negation'], ['en' => 0, 'ur-Latn' => 0, $lang => 0]))),

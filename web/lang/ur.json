@@ -2897,6 +2897,7 @@
     "Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے، یا آپ کے کمپیوٹر پر۔",
     "Transcripts made for you, Roman Urdu and English views, double-check, screen moments and asking an AI assistant.": "آپ کے لیے بنی ٹرانسکرپٹس، رومن اردو اور انگریزی ویوز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
     "Everything in Pro, and a team with roles, premium engines, Live Translate and AI notes.": "‏Pro میں سب کچھ، اور رولز کے ساتھ ٹیم، پریمیم انجن، لائیو ترجمہ اور اے آئی نوٹس۔",
+    "Everything in Pro, and a team with roles, Live Translate and AI notes.": "‏Pro میں سب کچھ، اور رولز کے ساتھ ٹیم، لائیو ترجمہ اور اے آئی نوٹس۔",
     "Site": "سائٹ",
     "Pricing": "قیمتیں",
     "More about :name": ":name کے بارے میں مزید",
@@ -3975,8 +3976,10 @@
     "A contact rule needs the number or the name.": "رابطے کے قاعدے کے لیے نمبر یا نام درکار ہے۔",
     "That suggestion is no longer open.": "یہ تجویز اب کھلی نہیں ہے۔",
     "The recording is not on the server any more, so it cannot be transcribed again.": "ریکارڈنگ اب سرور پر نہیں ہے، اس لیے اسے دوبارہ ٹرانسکرائب نہیں کیا جا سکتا۔",
+    "This engine may not hear recordings here.": "اس انجن کو یہاں ریکارڈنگز سننے کی اجازت نہیں ہے۔",
     "None of these engines can transcribe :language here. Add their keys on API Credentials.": "ان میں سے کوئی انجن یہاں :language ٹرانسکرائب نہیں کر سکتا۔ API کی اسناد میں ان کی کلیدیں شامل کریں۔",
     "Choose a language to compare engines for; Automatic has no engine list.": "انجنوں کے موازنے کے لیے ایک زبان چنیں؛ خودکار کے لیے انجنوں کی فہرست نہیں ہوتی۔",
+    "This engine may not hear customers now, so it cannot be the first engine of a language.": "اس انجن کو ابھی گاہکوں کو سننے کی اجازت نہیں ہے، اس لیے یہ کسی زبان کا پہلا انجن نہیں بن سکتا۔",
     "Only a finished run can become the transcript.": "صرف وہی نتیجہ ٹرانسکرپٹ بن سکتا ہے جو مکمل ہو چکا ہو۔",
     "That is not a comparison run.": "یہ موازنے کا نتیجہ نہیں ہے۔",
     "Confirm your email first: support answers it.": "پہلے اپنی ای میل کی تصدیق کریں: سپورٹ اسی پر جواب دیتی ہے۔",
@@ -4364,5 +4367,7 @@
     "Suggestions are paused for now. Your recording and captions go on.": "تجاویز ابھی رکی ہوئی ہیں۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
     "Practice is paused for now. Your recordings are safe: try again later.": "مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
     "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
-    "The AI is paused for now, so its part of this report comes later by itself. Your recording is safe, and the rest is below.": "‏AI ابھی رکا ہوا ہے، اس لیے اس رپورٹ میں اس کا حصہ بعد میں خود آ جائے گا۔ آپ کی ریکارڈنگ محفوظ ہے، اور باقی نیچے ہے۔"
+    "The AI is paused for now, so its part of this report comes later by itself. Your recording is safe, and the rest is below.": "‏AI ابھی رکا ہوا ہے، اس لیے اس رپورٹ میں اس کا حصہ بعد میں خود آ جائے گا۔ آپ کی ریکارڈنگ محفوظ ہے، اور باقی نیچے ہے۔",
+    "The engine wrote:": "انجن نے لکھا تھا:",
+    "Currencies are never suggested to the engine. This is saved, but not used for listening.": "کرنسیوں کے نام انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔"
 }

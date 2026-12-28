@@ -100,6 +100,12 @@ impl Known {
         self.lines.get(self.position(line_id)?)
     }
 
+    /// The line with this fact, and the place of the fact in it.
+    pub fn fact(&self, fact_id: &str) -> Option<(&Seen, usize)> {
+        let seen = self.line(fact_id.rsplit_once('/')?.0)?;
+        Some((seen, seen.line.facts.iter().position(|fact| fact.id == fact_id)?))
+    }
+
     /// It was over before the open file was picked, or it is as old as the lines that are forgotten.
     pub fn is_too_old(&self, seen: &Seen) -> bool {
         seen.end_ms() < self.since_ms
@@ -242,7 +248,7 @@ impl Known {
         match std::mem::replace(&mut self.lines[at].look, Looked::NotAsked) {
             Looked::Fits(fitting) => {
                 let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, count));
-                self.lines[at].look = Looked::Answer(answer);
+                self.lines[at].look = Looked::Answer(Box::new(answer));
             }
             look => self.lines[at].look = look,
         }

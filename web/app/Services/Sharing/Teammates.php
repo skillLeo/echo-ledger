@@ -467,7 +467,7 @@ final class Teammates
                 'language' => $final->language, 'text' => $final->text, 'segments' => $final->segments, 'meta' => $meta === [] ? null : $meta,
                 'completed_at' => $final->completed_at ?? now(),
             ]);
-            $transcript->forceFill(['search_text' => $final->text === null ? null : UrduText::fold((string) $final->text)]);
+            $transcript->forceFill(['search_text' => $final->text === null ? null : UrduText::fold($final->searchable())]);
             // No "Transcript ready" for a copy (the model events would post one), so it is written without them.
             Transcript::withoutEvents(fn (): bool => $transcript->save());
         }

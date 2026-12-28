@@ -2,10 +2,14 @@
 #   -Windows <process id>            the windows of that program that are on the screen
 #   -Hold <process id>, -Let <id>    a program and all it started stand still, and go on
 #   -Microphone off|on               the virtual cable's microphone is pulled out, and plugged in again
-#   -KillPages <process id>          the processes that draw that program's pages are ended: {"pages": how many, "at": when, in ms}
+#   -KillPages <process id>          the processes that draw that program's pages are ended: {"ended": which, "family": how many
+#                                    processes the program and all it started are, "there": whether it still ran, "at": when, in ms}
+#   -Reference <file> -Seconds <n>   the microphone is recorded beside the app, by Windows' own recorder: {"from": when, in ms}
+#   -Ranks <process id> -Other <process id> -Seconds <n>   Windows' word for the priority of both, the priorities of the first one's
+#                                    threads (how many have which), and its share of the whole processor for so long
 #   -Memory <process id>             MB of that program alone, and of all it started (its pages): {"app": …, "page": …}
 #   -SayYes <process id>             "Everybody said yes" is pressed in its call window, as a person does: "pressed" or "not there"
-param([int]$SayYes, [int]$Memory, [int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone, [int]$KillPages)
+param([int]$SayYes, [int]$Memory, [int]$Windows, [int]$Hold, [int]$Let, [string]$Microphone, [int]$KillPages, [string]$Reference, [int]$Seconds, [int]$Ranks, [int]$Other)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "This changes the computer's sound and ends programs: it runs on a machine of GitHub's only." }
 Add-Type -TypeDefinition @'
@@ -74,11 +78,37 @@ if ($Microphone) {
   if ($Microphone -eq 'off') { $ends | Disable-PnpDevice -Confirm:$false } else { $ends | Enable-PnpDevice -Confirm:$false }
   'ok'
 }
+if ($Reference) {
+  # Windows' own recorder, with a priority above every other program: what is missing here was missing in the sound itself.
+  (Get-Process -Id $PID).PriorityClass = 'High'
+  Add-Type -Namespace El -Name Mci -MemberDefinition '[DllImport("winmm.dll", CharSet = CharSet.Unicode)] public static extern int mciSendString(string command, System.Text.StringBuilder answer, int length, IntPtr window);'
+  function Mci([string]$command) { $wrong = [El.Mci]::mciSendString($command, $null, 0, [IntPtr]::Zero); if ($wrong) { throw "$($command.Split(' ')[0]): error $wrong" } }
+  Mci 'open new type waveaudio alias reference'
+  Mci 'set reference bitspersample 16 channels 1 samplespersec 16000 bytespersec 32000 alignment 2'
+  Mci 'record reference'
+  "{""from"":$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())}"
+  Start-Sleep -Seconds $Seconds
+  Mci 'stop reference'
+  Mci "save reference ""$Reference"""
+  Mci 'close reference'
+}
+if ($Ranks) {
+  (Get-Process -Id $PID).PriorityClass = 'High'
+  $one = Get-Process -Id $Ranks
+  $threads = $one.Threads | Group-Object BasePriority | Sort-Object { [int]$_.Name } | ForEach-Object { "$($_.Name): $($_.Count)" }
+  $answer = [ordered]@{ app = "$($one.PriorityClass)"; load = "$((Get-Process -Id $Other).PriorityClass)"; threads = $threads -join ', ' }
+  $clock = [Diagnostics.Stopwatch]::StartNew(); $before = $one.TotalProcessorTime.TotalMilliseconds
+  Start-Sleep -Seconds $Seconds
+  $one.Refresh()
+  $answer.percent = [Math]::Round(($one.TotalProcessorTime.TotalMilliseconds - $before) / $clock.ElapsedMilliseconds / [Environment]::ProcessorCount * 100, 2)
+  $answer | ConvertTo-Json -Compress
+}
 if ($KillPages) {
   $family = Family $KillPages
   $pages = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { [int]$_.ProcessId -in $family -and $_.CommandLine -like '*--type=renderer*' })
   # Finding them took a second or two: the time is the one right before they end.
   $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $there = if (Get-Process -Id $KillPages -ErrorAction SilentlyContinue) { 'true' } else { 'false' }
   if ($pages) { Stop-Process -Id @($pages.ProcessId) -Force }
-  "{""pages"":$($pages.Count),""at"":$at}"
+  "{""ended"":[$(@($pages | ForEach-Object { $_.ProcessId }) -join ',')],""family"":$($family.Count),""there"":$there,""at"":$at}"
 }

@@ -8,6 +8,7 @@ import { columnOf, type LineStore, type Moment, type StoredLine } from "../store
 import { bigWords } from "../store/paintLine";
 import { word } from "../words";
 import type { BoxView } from "./Column";
+import { missingWords } from "./MissingSound";
 import { nameOf } from "./people";
 
 /** Sentences that a screen reader may still be reading. */
@@ -66,11 +67,28 @@ export function followLines(store: LineStore, tell: (line: StoredLine, isCorrect
   });
 }
 
+function add(log: HTMLElement | null, p: HTMLElement) {
+  log?.append(p);
+  while (log && log.children.length > TOLD) log.firstElementChild!.remove();
+}
+
 export function Told({ view }: { view: BoxView }) {
   const store = useLineStore();
   const log = useRef<HTMLDivElement>(null);
   const now = useRef(view);
   useEffect(() => void (now.current = view), [view]);
+  const { missing } = view.call ?? {};
+  const isKnown = view.call !== undefined;
+  /** The places without sound that were there when the window opened, or that were told, of this call. */
+  const told = useRef<{ call?: string; upTo: number }>(undefined);
+  useEffect(() => {
+    if (!isKnown) return;
+    const [call, before] = [store.callId(), told.current];
+    const upTo = before?.call === call ? before!.upTo : -1;
+    const fresh = (missing ?? []).filter(({ start_ms }) => start_ms > upTo);
+    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ start_ms }) => start_ms)) };
+    if (before) for (const one of fresh) add(log.current, Object.assign(document.createElement("p"), { ...langProps(now.current.uiLang), textContent: missingWords(one, now.current.uiLang) }));
+  }, [store, isKnown, missing]);
   useEffect(() => followLines(store, ({ record }, isCorrected) => {
     const { uiLang, call, myName } = now.current;
     const p = document.createElement("p");
@@ -85,8 +103,7 @@ export function Told({ view }: { view: BoxView }) {
       Object.assign(words, { lang: code, dir, textContent: text });
       p.append(`${name ? word("line.correctedOf", uiLang, { name }) : word("line.corrected", uiLang)} `, words);
     } else Object.assign(p, { lang: code, dir, textContent: text });
-    log.current?.append(p);
-    while (log.current && log.current.children.length > TOLD) log.current.firstElementChild!.remove();
+    add(log.current, p);
   }, (id) => {
     for (const p of [...(log.current?.children ?? [])] as HTMLElement[]) if (id === undefined || p.dataset.of === id) p.remove();
   }), [store]);
