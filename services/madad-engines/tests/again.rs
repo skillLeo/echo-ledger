@@ -1062,6 +1062,34 @@ fn a_month_of_one_ear_needs_a_second_engine_that_writes_it() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Ear 1 has another date or none, the second ear has the day alone, and two others write that day with its month. The reading that wins is the whole
+/// date, not the day as the first of them wrote it. A year that only one of them wrote is not in it.
+#[test]
+fn the_reading_that_wins_has_the_month_that_two_engines_wrote() {
+    let mut wrong = Vec::new();
+    for (lang, others, bare, whole, with_year) in [
+        ("en", ["We leave on the 15th of August for good.", "We leave on the 22nd of September for good.", "We leave for good."], "We leave on the 14th for good.", "We leave on the 14th of August for good.", "We leave on the 14th of August 2027 for good."),
+        ("ar", ["نطلع يوم 15 أغسطس إن شاء الله.", "نطلع يوم 22 سبتمبر إن شاء الله.", "نطلع إن شاء الله."], "نطلع يوم 14 إن شاء الله.", "نطلع يوم 14 أغسطس إن شاء الله.", "نطلع يوم 14 أغسطس 2027 إن شاء الله."),
+        ("ur", ["ہم 15 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔", "ہم نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔", "ہم 14 اگست 2027 کو نکلیں گے۔"),
+    ] {
+        for one in others {
+            for [third, fourth] in [[whole, whole], [with_year, whole], [whole, with_year]] {
+                let bench = Bench::new()
+                    .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                    .engine("gpt-transcribe", [(500, words(third))])
+                    .engine("scribe-v3", [(600, words(fourth))]);
+                let done = bench.listen(&place(lang, one, bare)).0;
+                let won = done.news.readings.iter().max_by_key(|reading| reading.ears).and_then(|reading| reading.fact.as_ref());
+                let won = won.map(|fact| (fact.value.py_str(), fact.unit.clone()));
+                if date_of(&done).1.as_deref() != Some("14-8") || won != Some(("14-8".to_owned(), None)) {
+                    wrong.push(format!("{one} / {bare}, then {third} / {fourth}: {:?}, won {won:?}", date_of(&done)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// A judge chooses between two readings and hears no month by itself: one engine that wrote it stays one.
 #[test]
 fn a_judge_alone_does_not_make_a_month_clear() {

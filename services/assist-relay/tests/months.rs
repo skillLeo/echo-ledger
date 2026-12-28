@@ -294,6 +294,37 @@ async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
     assert!(with_both > 0, "nobody was asked for the second date");
 }
 
+/// Ear 1 has another date, the second ear has the day alone and cannot listen again, and others write that day with its month. The line gets the
+/// whole date. The day alone is never clear there: a card would work out a month that nobody said.
+#[tokio::test(start_paused = true)]
+async fn a_month_that_two_engines_wrote_is_not_lost_behind_the_day_alone() {
+    let [groq, gpt, scribe] = OTHERS;
+    let mut wrong = Vec::new();
+    for (lang, others, bare, whole) in [
+        ("en", ["We leave on the 15th of August.", "We leave on the 22nd of September."], "We leave on the 14th.", "We leave on the 14th of August."),
+        ("ar", ["نطلع يوم 15 أغسطس.", "نطلع يوم 22 سبتمبر."], "نطلع يوم 14.", "نطلع يوم 14 أغسطس."),
+        ("ur", ["ہم 15 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔"),
+    ] {
+        for one in others {
+            for ear2_ms in EAR2_MS {
+                for who in [&OTHERS[..], &[groq, gpt], &[groq, scribe], &[gpt, scribe]] {
+                    let end = play_all(lang, one, [bare, FAILS], Some(whole), who, ear2_ms, None).await;
+                    let is_day_alone = |(kind, state, value, _): &(String, String, Value, Vec<Value>)| {
+                        kind == "date" && (state == "clear" || state == "held") && value["month"] == Value::Null
+                    };
+                    // In time, and everybody answers: three have the day, two of them the month.
+                    let is_whole = || end.text == whole && matches!(end.clear_months()[..], [date] if date["day"] == 14 && date["month"] == 8);
+                    let must_be_clear = ear2_ms == EAR2_MS[0] && who.len() == OTHERS.len();
+                    if end.facts.iter().any(is_day_alone) || (must_be_clear && !is_whole()) {
+                        wrong.push(format!("@{ear2_ms} {one} | {bare} | {who:?} {whole}: {}", end.told()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Two days in one line, and the month stands beside another one of them in each text.
 #[tokio::test(start_paused = true)]
 async fn a_month_that_moved_from_one_day_to_the_other_leaves_no_day_clear() {
