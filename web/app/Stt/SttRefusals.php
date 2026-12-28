@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Enums\SttProviderKey;
 use App\Http\Controllers\Api\SttTokenController;
 use App\Models\Device;
 use App\Models\Setting;
 use App\Models\SttRefusal;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -19,8 +22,8 @@ use Illuminate\Support\Facades\DB;
  * Live sessions AssemblyAI refused (ADM-01): counted per day, kind and source when an app reports one
  * (POST /api/v1/stt/refusals) or the server's own token request is refused (AssemblyAiDriver). No credit and a bad key
  * are the admin's to fix: while one happened in the last 24 hours the admin console shows a red banner (on the
- * dashboard and on Settings) until someone says it is fixed, and stt:refusal-alert emails the super admins at most once
- * a calendar day while new ones happen. The table keeps counts only: no provider text, no audio, nothing about a
+ * dashboard and on Settings) until someone says it is fixed, and stt:refusal-alert sends the super admins one mail when it
+ * starts and one when it is over. The table keeps counts only: no provider text, no audio, nothing about a
  * person. Which accounts reported a no-credit or bad-key refusal is kept apart, in the cache for two days, so a report
  * that was not true can be traced to its account.
  */
@@ -43,15 +46,6 @@ final class SttRefusals
 
     /** Setting: when the admin said it was fixed, and each count of the last two days then ({at, base}). */
     public const CLEARED = 'stt_refusals.cleared';
-
-    /** Setting: when the last alert email went out. */
-    public const MAILED = 'stt_refusals.mailed_at';
-
-    /** Cache, with the day in the console's time zone: that day's email went out (or is going out right now). */
-    public const MAILED_DAY = 'stt-refusals:mailed:';
-
-    /** Cache: an email was tried in the last hour; a mailer that fails is tried again an hour later. */
-    public const MAIL_TRIED = 'stt-refusals:mail-tried';
 
     /**
      * How long a device's reports count after the server gave it an AssemblyAI streaming token: as long as a recording
@@ -106,6 +100,9 @@ final class SttRefusals
             ['day', 'kind', 'source', 'reporter'],
             ['total' => DB::raw('stt_refusals.total + 1'), 'last_at' => $now, 'updated_at' => $now],
         );
+        if ($kind === 'too_many') {
+            ErrorAlerts::company(SttProviderKey::AssemblyAi->value, AlarmKind::NoRoom, 'A live session was refused: too many at once.');
+        }
         if (! in_array($kind, self::ALERT_KINDS, true)) {
             return;
         }
@@ -183,50 +180,6 @@ final class SttRefusals
         $base = SttRefusal::query()->whereIn('kind', self::ALERT_KINDS)->where('day', '>=', $now->copy()->subDay()->toDateString())->get()
             ->mapWithKeys(fn (SttRefusal $row): array => [self::key($row) => $row->total])->all();
         $this->settings->set(self::CLEARED, ['at' => $now->toIso8601String(), 'base' => $base]);
-    }
-
-    /** When the last alert email went out, or null. */
-    public function mailedAt(): ?Carbon
-    {
-        $at = $this->settings->get(self::MAILED);
-
-        return is_string($at) ? Carbon::parse($at) : null;
-    }
-
-    public function markMailed(): void
-    {
-        $this->settings->set(self::MAILED, now()->toIso8601String());
-    }
-
-    /** The cache key of today's email: one key per calendar day in the console's time zone. */
-    public function mailDayKey(): string
-    {
-        return self::MAILED_DAY.now($this->settings->displayTimezone())->toDateString();
-    }
-
-    /**
-     * [$alert] (SttRefusals::alert) if an email should go out for it now, or null: none yet today (in the console's time
-     * zone), and a refusal came after the last one. Today's email is known by its cache key and by when it went out (kept in the settings),
-     * so a deploy that empties the cache does not send a second one the same day.
-     *
-     * @param  array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}  $alert
-     * @return array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
-     */
-    public function mailDue(array $alert): ?array
-    {
-        if (Cache::has($this->mailDayKey())) {
-            return null;
-        }
-        $mailed = $this->mailedAt();
-        $zone = $this->settings->displayTimezone();
-        if ($mailed !== null && $mailed->copy()->setTimezone($zone)->isSameDay(now($zone))) {
-            return null;
-        }
-        if ($mailed !== null && ! $alert['last_at']->greaterThan($mailed)) {
-            return null;
-        }
-
-        return $alert;
     }
 
     /**
@@ -332,6 +285,18 @@ final class SttRefusals
         arsort($seen);
 
         return array_keys($seen);
+    }
+
+    /** When a live session was last refused for [$kind], or null. */
+    public function lastAt(string $kind): ?Carbon
+    {
+        return SttRefusal::query()->where('kind', $kind)->orderByDesc('last_at')->first()?->last_at;
+    }
+
+    /** When somebody last said on the Overview that it is fixed (clear()), or null. */
+    public function clearedAt(): ?Carbon
+    {
+        return $this->cleared()['at'] ?? null;
     }
 
     /** @return array{at: Carbon, base: array<string, int>}|null */

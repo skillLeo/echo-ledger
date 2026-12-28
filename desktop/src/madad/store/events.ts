@@ -274,8 +274,16 @@ export interface CallState {
   recording_id?: string;
   app?: string;
   device?: string;
+  /** Where the computer lost the sound of a side although somebody spoke there, the oldest first. */
+  missing?: MissingSound[];
   message_key?: string;
   vars?: Record<string, unknown>;
+}
+
+export interface MissingSound {
+  side: Side;
+  start_ms: number;
+  end_ms: number;
 }
 
 type GoneReason = "replaced" | "closed" | "not_important" | "wrong" | "answered" | "expired" | "fact_changed" | "line_gone" | "file_changed" | "call_ended";

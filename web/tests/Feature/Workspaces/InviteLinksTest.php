@@ -166,7 +166,7 @@ describe('joining with a link', function () {
             return true;
         });
         $page->fillForm(['code' => $code])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-            ->fillForm(['name' => 'New Person', 'accept_terms' => true])->call('authenticate')->assertRedirect(GetTheApps::getUrl(panel: 'app'));
+            ->fillForm(['name' => 'New Person', 'accept_terms' => true, 'adult' => true])->call('authenticate')->assertRedirect(GetTheApps::getUrl(panel: 'app'));
 
         $person = User::query()->where('email', 'new.person@example.test')->sole();
         expect($team->roleOf($person))->toBe(WorkspaceRole::Viewer)->and($link->fresh()->uses)->toBe(1);
@@ -286,7 +286,7 @@ describe('a sign-up by invitation that cannot join', function () {
 
             return true;
         });
-        $page->fillForm(['code' => $code])->call('authenticate')->fillForm(['name' => 'Late', 'accept_terms' => true])->call('authenticate')
+        $page->fillForm(['code' => $code])->call('authenticate')->fillForm(['name' => 'Late', 'accept_terms' => true, 'adult' => true])->call('authenticate')
             ->assertNotified(PlanLimits::SEATS_MESSAGE);
         expect(User::query()->where('email', 'late@example.test')->exists())->toBeFalse();
     });

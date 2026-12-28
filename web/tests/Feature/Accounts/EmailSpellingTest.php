@@ -73,7 +73,7 @@ it('refuses a new account whose address has letters beyond A to Z before the @',
     $this->postJson('/api/auth/code', ['email' => 'zoë@example.test'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
 
     fakeGoogle(id: 'google-sub-zoe', email: 'zoë@example.test');
-    $this->get('/auth/google/callback');
+    googleSignUp($this)->assertStatus(422);
 
     Mail::assertNotQueued(EmailCodeMail::class);
     expect(User::query()->where('email', 'zoë@example.test')->get()->contains(fn (User $u): bool => $u->email === 'zoë@example.test'))->toBeFalse();

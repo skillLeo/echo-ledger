@@ -93,7 +93,7 @@ final class SitePricing
                 'key' => $plan->key,
                 'name' => $plan->name,
                 'description' => $description === null ? null : Brand::fill(__($description)),
-                'everything' => $below !== null && $below->key !== Plan::FREE && ! str_starts_with((string) $plan->description, 'Everything in') ? $below->name : null,
+                'everything' => $below !== null && $below->key !== Plan::FREE && ! str_starts_with((string) $description, 'Everything in') ? $below->name : null,
                 'lines' => $lines,
                 'limits' => self::limits($plan),
                 'prices' => self::prices($plan),

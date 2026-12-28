@@ -185,6 +185,7 @@ fun PairingScreen(vm: MainViewModel) {
             Step.PROFILE -> {
                 var name by rememberSaveable { mutableStateOf("") }
                 var accepted by rememberSaveable { mutableStateOf(false) }
+                var adult by rememberSaveable { mutableStateOf(false) }
                 OutlinedTextField(name, {
                     name = it.take(80)
                 }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -199,12 +200,16 @@ fun PairingScreen(vm: MainViewModel) {
                         openPage("/privacy")
                     }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Privacy") }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = adult, onCheckedChange = { adult = it })
+                    Text("I am 18 or older", color = Brand.Text, fontSize = 14.sp)
+                }
                 Button(
                     onClick = {
                         focus.clearFocus()
                         vm.signInCreateAccount(name)
                     },
-                    enabled = !busy && name.isNotBlank() && accepted,
+                    enabled = !busy && name.isNotBlank() && accepted && adult,
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) { Text(if (busy) "Creating…" else "Create account", fontSize = 16.sp) }
                 Text("You start on the Free plan. You can upgrade any time.", color = Brand.Muted, fontSize = 13.sp)

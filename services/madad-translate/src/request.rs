@@ -35,8 +35,7 @@ impl Request {
 
     /// The names of the call, each in its written forms.
     pub fn names(mut self, names: &[NameIn]) -> Self {
-        let forms = |name: &NameIn| name.forms.iter().map(|form| plain(form)).collect::<Vec<_>>().join(" = ");
-        self.names = names.iter().take(NAMES).map(forms).filter(|name| !name.is_empty()).collect();
+        self.names = rows_of(names);
         self
     }
 
@@ -73,12 +72,18 @@ impl Request {
     }
 }
 
+/// A row for each name, with its written forms.
+pub(crate) fn rows_of(names: &[NameIn]) -> Vec<String> {
+    let forms = |name: &NameIn| name.forms.iter().map(|form| plain(form)).collect::<Vec<_>>().join(" = ");
+    names.iter().take(NAMES).map(forms).filter(|name| !name.is_empty()).collect()
+}
+
 /// One row, without a sign that could close a tag.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.replace('<', "‹").replace('>', "›").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn language(tag: &str) -> String {
+pub(crate) fn language(tag: &str) -> String {
     match Lang::of(tag) {
         Some(Lang::En) => "English".to_string(),
         Some(Lang::Ar) => "Arabic".to_string(),

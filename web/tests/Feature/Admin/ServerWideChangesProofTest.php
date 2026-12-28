@@ -29,6 +29,7 @@ beforeEach(function () {
     $this->trial = fn (string $provider) => $this->rec->allTranscripts()->create(['kind' => TranscriptKind::Trial, 'provider' => $provider,
         'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => 'We agreed on Friday.', 'segments' => []]);
     $this->run = ($this->trial)('soniox');
+    elevenLabsHearsCustomers();
     $this->actingAs($this->admin, 'web');
     $this->page = fn () => Livewire::test(ViewCaptureSession::class, ['record' => $this->rec->id]);
     // The server's first engine for Urdu and its shared words, as stored now.

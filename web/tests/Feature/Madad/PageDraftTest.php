@@ -156,15 +156,16 @@ it('shows no words that only one model has seen', function () {
     expect($seen['state'])->toBe('failed')->and($seen['reason'])->toBe('refused')->and(json_encode($seen['page']['lines']))->not->toContain('colour');
 });
 
-it('leaves out what the second reader finds different, and tells the owner what no line holds', function () {
+it('leaves out what the second reader calls wrong, asks about what it is not sure of, and tells the owner what no line holds', function () {
     $w = draftCall([...DRAFT_CALL, ['Me', 'Maybe the logo is ready next week.']]);
-    $this->second->different = ['photos'];
+    $this->second->wrong = ['photos'];
+    $this->second->different = ['website'];
     $this->second->missing = [['line' => 'L5', 'quote' => 'the logo is ready next week'], ['line' => 'L5', 'quote' => 'nobody said this']];
     draftWanted($w);
     draftRun();
 
     $seen = draftSeen($w);
-    expect(draftLinesOf($seen))->toHaveCount(1)
+    expect(draftLinesOf($seen))->toHaveCount(1)->and($seen['page']['lines'][0]['asks'])->toContain(Problem::Agreed->value)
         ->and(array_map(fn (array $row): array => [$row['words'], $row['why']], $seen['page']['left_out']))->toContain(['the logo is ready next week', Problem::Maybe->value])
         ->and(array_column($seen['page']['left_out'], 'why'))->toContain(Problem::OtherMeaning->value);
 });

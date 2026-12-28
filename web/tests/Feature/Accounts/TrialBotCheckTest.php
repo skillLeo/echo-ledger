@@ -90,14 +90,14 @@ it('gives the trial to a sign-up that passed the check: an app that sends the an
     $page = Livewire::test(Register::class)->fillForm(['email' => 'web.person@example.test'])->call('authenticate')->assertSet('step', Login::STEP_HUMAN)
         ->set('data.turnstile', 'good-answer')->call('authenticate')->assertSet('step', Login::STEP_CODE);
     $page->fillForm(['code' => botCheckCode('web.person@example.test')])->call('authenticate')->assertSet('step', Login::STEP_PROFILE)
-        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true])->call('authenticate')->assertHasNoFormErrors();
+        ->fillForm(['name' => 'Zara Khan', 'accept_terms' => true, 'adult' => true])->call('authenticate')->assertHasNoFormErrors();
 
     expect(botCheckOnTrial(User::query()->where('email', 'web.person@example.test')->firstOrFail()))->toBeTrue();
 });
 
 it('still gives the trial to a Google sign-up', function () {
     fakeGoogle('google-new-person', 'new.person@example.test', 'New Person');
-    $this->get('/auth/google/callback')->assertRedirect();
+    googleSignUp($this)->assertRedirect('/app');
 
     expect(botCheckOnTrial(User::query()->where('email', 'new.person@example.test')->firstOrFail()))->toBeTrue();
 });

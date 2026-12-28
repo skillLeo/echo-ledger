@@ -1,5 +1,5 @@
 // Sign in to EchoLedger (v1.6, P1, docs/API.md "Sign-up and sign-in with an email code"): one flow in plain words. The
-// email first. A new email gets a 6-digit code, then the name and "I accept the Terms and Privacy", and is signed in on
+// email first. A new email gets a 6-digit code, then the name, "I accept the Terms and Privacy" and "I am 18 or older", and is signed in on
 // the Free plan; an existing one types its password or asks for a code by email, then the two-factor code when the
 // account has one. Under "or", "Continue with Google" and "Passkey" side by side (both the browser sign-in), and "Sign in with QR / code"
 // as a small link (pairing codes, for older servers and the console's "Sign in a device").
@@ -101,6 +101,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const [otp, setOtp] = useState("");
   const [name, setName] = useState("");
   const [accepted, setAccepted] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [deviceName, setDeviceName] = useState("");
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -109,7 +110,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const [pairing, setPairing] = useState<"chosen" | "only" | null>(null);
   const wait = useCountdown(resendAt);
   const options = useAuthOptions(server);
-  const ids = { server: useId(), device: useId(), accept: useId(), advanced: useId() };
+  const ids = { server: useId(), device: useId(), accept: useId(), adult: useId(), advanced: useId() };
   const parent = useRef({ onSignedIn, notify });
   parent.current = { onSignedIn, notify };
   const target = server.trim();
@@ -200,7 +201,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
 
   const createAccount = () => attempt(async () => {
     try {
-      signedIn(await api.signUp(name.trim(), accepted), WELCOME);
+      signedIn(await api.signUp(name.trim(), accepted && adult), WELCOME);
     } catch (err) {
       // The sign-up waited too long: back to the email, where a new code is one click away.
       const text = errorMessage(err);
@@ -338,6 +339,10 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
                   <input id={ids.accept} type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} aria-label={t("I accept the Terms and Privacy")} />
                   {accept}
                 </div>
+                <div className="sign-in-accept">
+                  <input id={ids.adult} type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+                  <label htmlFor={ids.adult} className="small">{t("I am 18 or older")}</label>
+                </div>
                 <p className="small muted">{t("Your account starts on the Free plan. You can ask for more any time in Settings → Account.")}</p>
               </>
             )}
@@ -348,7 +353,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
             {step.kind === "password" && primary("Sign in", "Signing in…", !password)}
             {step.kind === "code" && primary("Continue", "Checking…", code.replace(/\D/g, "").length !== 6)}
             {step.kind === "otp" && primary("Sign in", "Signing in…", !otp.trim())}
-            {step.kind === "profile" && primary("Create account", "Creating your account…", !name.trim() || !accepted)}
+            {step.kind === "profile" && primary("Create account", "Creating your account…", !name.trim() || !accepted || !adult)}
 
             {step.kind === "password" && step.methods.includes("code") && (
               <button type="button" className="btn ghost sign-in-secondary" disabled={busy} onClick={() => void attempt(() => sendCode("sign_in", step.methods))}>{t("Email me a code instead")}</button>

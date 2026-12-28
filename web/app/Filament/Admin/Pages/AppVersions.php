@@ -11,6 +11,7 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Services\System\PlatformNotices;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Brand;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -116,7 +117,7 @@ class AppVersions extends Page
     /** "3 signed in, the oldest 1.5.2". */
     private function inUse(string $platform): string
     {
-        $versions = Device::query()->withoutGlobalScopes()->counting()->where('platform', $platform)->whereNotNull('app_version')->pluck('app_version')->all();
+        $versions = TestWorkspaces::leaveOut(Device::query()->withoutGlobalScopes(), 'workspace_id')->counting()->where('platform', $platform)->whereNotNull('app_version')->pluck('app_version')->all();
         if ($versions === []) {
             return 'None signed in.';
         }

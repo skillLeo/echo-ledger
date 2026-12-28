@@ -1,7 +1,7 @@
 //! Everything this crate asks the shared comparison (`madad_core::compare` and `settle`), and nothing else does: when the
 //! comparison moves or grows, only this file changes.
 
-use madad_core::compare::{Doubt, limit_without_its_not, sounds_like_another, translation};
+use madad_core::compare::{Doubt, limit_without_its_not, says_total, sounds_like_another, translation};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::{NameList, Written};
@@ -162,6 +162,13 @@ pub(super) fn decided(mut fact: Core, line: &str, lang: &str) -> Core {
         fact.two_meanings.retain(|day| !others.contains(&day.as_str()));
     }
     fact
+}
+
+/// Where the other text says "in total" for the کل at this place, which may be tomorrow and may be that: کل کتنے جوڑے چاہییں.
+pub(super) fn total_for(line: &Text, at: (usize, usize), other: &Text) -> Option<(usize, usize)> {
+    let is_unclear = |f: &Core| f.or_total && (f.start as usize) < at.1 && (f.end as usize) > at.0;
+    let is_unclear = key_facts::read(&line.read, Some(line.lang)).iter().any(is_unclear);
+    is_unclear.then(|| says_total(&other.read, other.lang)).flatten()
 }
 
 /// Whether somebody could mishear this value for another one. Nobody knows it for a language without lists.

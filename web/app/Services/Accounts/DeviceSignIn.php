@@ -182,9 +182,10 @@ final class DeviceSignIn
     /**
      * POST /api/auth/sign-up (since v1.6): the account of the address the code proved (confirmed, Terms accepted), its
      * personal workspace on the default plan, and the device signed in. `name` is the person's; the device is named
-     * `device_name`, or after the platform when the app sends none.
+     * `device_name`, or after the platform when the app sends none. `adult` is the tick "I am 18 or older": an app from
+     * before it sends none, and its account is made all the same.
      *
-     * @param  array{sign_up_token: string, name: string, device_name?: string|null, platform: string, app_version?: string|null, os_version?: string|null, install_id?: string|null}  $data
+     * @param  array{sign_up_token: string, name: string, adult?: mixed, device_name?: string|null, platform: string, app_version?: string|null, os_version?: string|null, install_id?: string|null}  $data
      * @return array{0: Device, 1: NewAccessToken}
      */
     public function signUp(array $data, ?string $ip, ?string $country): array
@@ -200,7 +201,7 @@ final class DeviceSignIn
 
             // While the anti-bot check is on, the free trial only for a sign-up that passed it (the apps send no answer).
             return $this->signUp->create(['name' => $data['name'], 'email' => $email, 'password' => Str::password(40)], emailVerified: true, via: 'code', acceptedTerms: true,
-                humanChecked: $code->human_checked_at !== null, ip: $ip);
+                humanChecked: $code->human_checked_at !== null, ip: $ip, adult: isset($data['adult']));
         }));
         $deviceName = trim((string) ($data['device_name'] ?? ''));
         $device = [

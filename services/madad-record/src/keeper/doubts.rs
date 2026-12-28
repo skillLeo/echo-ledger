@@ -1154,6 +1154,10 @@ impl Keeper {
             self.release(i, None);
             self.end_line(i);
             if for_good {
+                // Nobody is asked any more.
+                let relay = std::mem::replace(&mut self.relay, crate::input::Relay::Away);
+                self.leave_every(i);
+                self.relay = relay;
                 self.settle_translation(i, true);
             }
         }

@@ -54,6 +54,7 @@ use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
+use App\Services\Health\ReservedFileStore;
 use App\Services\Health\ServerHealth;
 use App\Services\Health\Uptime;
 use App\Services\InterfaceFlags;
@@ -107,12 +108,14 @@ use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -216,6 +219,9 @@ class AppServiceProvider extends ServiceProvider
     {
         self::useAppUrl($this->app);
 
+        // The alarms' own file (config/cache.php `alerts`).
+        Cache::extend('reserved-file', fn ($app, array $config) => Cache::repository(new ReservedFileStore($config['path'])));
+
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
         // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner
         // and the "Storage full" sheet); outside a request (a queued job, a command) each use reads afresh.
@@ -317,8 +323,10 @@ class AppServiceProvider extends ServiceProvider
         // the preflight do not say the scheduler or a worker stopped until its next beat (Uptime::holdBeats).
         Event::listen('cache:clearing', static fn () => Uptime::holdBeats());
         Event::listen('cache:cleared', static fn () => Uptime::putBackBeats());
-        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
+        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts), one time: the error of each
+        // of its tries is the job's own, so it is no second problem.
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
+        Event::listen(JobExceptionOccurred::class, fn (JobExceptionOccurred $event) => ErrorAlerts::jobError($event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
         // When and how this session signed in: the admin panel opens on a recent sign-in only.

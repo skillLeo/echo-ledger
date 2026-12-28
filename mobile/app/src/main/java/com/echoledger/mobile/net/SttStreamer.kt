@@ -36,7 +36,12 @@ class SttStreamer(
     private val openTimeoutMs: Long = OPEN_TIMEOUT_MS,
     private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS,
     /** Every message of the provider as it came, before [onEvent] says what captions make of it. Nobody asks: null. */
-    private val onRaw: ((String) -> Unit)? = null
+    private val onRaw: ((String) -> Unit)? = null,
+    /**
+     * Its sound may have waited long for an engine with room: up to [WAITING_MS] of it are kept, and leave so that the
+     * engine has heard nearly all of it when the last piece goes. Else [KEEP_MS] are kept, and leave at once.
+     */
+    private val longWait: Boolean = grant.longWait
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
@@ -50,7 +55,25 @@ class SttStreamer(
     /** Soniox's key, for the connection, and its first frames without it (MA-01). */
     private val sonioxOpening = if (soniox != null) SttCapacity.sonioxOpening(grant) else null
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
-    private val pending = ByteArrayOutputStream()
+    private val pending = SoundQueue()
+
+    private val keepFrames = ((if (longWait) WAITING_MS else KEEP_MS) * HeldSound.BYTES_PER_MS / frameBytes).toInt()
+
+    /** What went to a Soniox that has not answered yet: it hears at once, and may still refuse. For the next stream. */
+    private val unanswered = ByteArrayOutputStream()
+
+    /**
+     * After a long wait the sound leaves faster than it was said, but not all at once: [AT_ONCE_MS] of it, then [SPEED]
+     * times as fast (AssemblyAI hears at about 1.25x, Soniox may drop a stream that is given much more). Sound as it is
+     * said never waits. What may leave now, in ms, and when that was so.
+     */
+    private var mayLeaveMs = AT_ONCE_MS
+    private var mayLeaveAt = nowMs()
+
+    @Volatile private var goesOn: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /** No more sound comes ([stopOnceSent]): it stops once all of it has left. */
+    @Volatile private var stopsOnceSent = false
 
     /** Bytes [capPending] let go: the provider's times don't count them. */
     @Volatile private var letGo = 0L
@@ -244,6 +267,7 @@ class SttStreamer(
 
     private fun startedNow() {
         if (!startTold.compareAndSet(false, true)) return
+        synchronized(this) { unanswered.reset() }
         openCheck?.cancel(false)
         onEvent(SttEvent.Started)
     }
@@ -281,50 +305,91 @@ class SttStreamer(
         onEnd(how)
     }
 
-    /** Queue PCM; frames are sent once the provider has started the session. */
+    /** Queue PCM; frames are sent once the provider has started the session. False: its sound goes to the next stream now. */
     @Synchronized
-    fun sendPcm(bytes: ByteArray) {
-        if (closed || handedOver) return
-        pending.write(bytes)
+    fun sendPcm(bytes: ByteArray): Boolean {
+        if (handedOver) return false
+        if (closed) return true
+        pending.add(bytes.copyOf())
         capPending()
         socket?.let { if (started) flush(it) }
+        return true
     }
 
-    /** Buffered audio before the start is capped (about 10 s): the newest stays. */
+    /** Buffered audio before the start is capped (at [keepFrames]): the newest stays. */
     private fun capPending() {
-        if (pending.size() <= frameBytes * 200) return
-        val all = pending.toByteArray()
-        pending.reset()
-        pending.write(all, all.size - frameBytes * 200, frameBytes * 200)
-        letGo += all.size - frameBytes * 200
+        val over = pending.size - frameBytes * keepFrames
+        if (over <= 0) return
+        pending.drop(over)
+        letGo += over
+    }
+
+    /** A frame may leave now; else [flush] comes again by itself. */
+    private fun mayLeave(): Boolean {
+        if (!longWait) return true
+        val now = nowMs()
+        mayLeaveMs = (mayLeaveMs + (now - mayLeaveAt) * SPEED).coerceAtMost(AT_ONCE_MS)
+        mayLeaveAt = now
+        val frameMs = frameBytes / HeldSound.BYTES_PER_MS
+        if (mayLeaveMs >= frameMs) {
+            mayLeaveMs -= frameMs
+            return true
+        }
+        if (goesOn?.isDone != false) goesOn = openChecks.schedule(::goOn, frameMs.toLong(), TimeUnit.MILLISECONDS)
+        return false
+    }
+
+    @Synchronized
+    private fun goOn() {
+        goesOn = null
+        if (closed || handedOver || !started) return
+        socket?.let { flush(it) }
     }
 
     @Synchronized
     private fun flush(ws: WebSocket) {
-        val data = pending.toByteArray()
-        var offset = 0
-        while (data.size - offset >= frameBytes) {
-            val frame = data.copyOfRange(offset, offset + frameBytes)
+        while (pending.size >= frameBytes && mayLeave()) {
+            val frame = pending.oldest(frameBytes)
             val ok = if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(frame)) else ws.send(frame.toByteString())
             if (!ok) break
-            offset += frameBytes
+            if (soniox != null && !startTold.get()) unanswered.write(frame)
+            pending.drop(frameBytes)
             lastSentAtMs = nowMs()
         }
-        pending.reset()
-        if (offset < data.size) pending.write(data, offset, data.size - offset)
+        if (stopsOnceSent && pending.size < frameBytes) {
+            // The last piece is shorter than a frame: silence makes it one, so no word's end is cut.
+            if (pending.size > 0) {
+                val last = pending.takeAll().copyOf(frameBytes)
+                if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(last)) else ws.send(last.toByteString())
+            }
+            stop()
+        }
+    }
+
+    /** All it was given has gone to a provider that has started: nothing waits any more. */
+    @Synchronized
+    fun allSent(): Boolean = providerStarted() && pending.size < frameBytes
+
+    /** No more sound comes: it stops as [stop] does, once it has started and all of its sound has left. */
+    @Synchronized
+    fun stopOnceSent() {
+        if (closed || handedOver) return
+        stopsOnceSent = true
+        socket?.let { if (started) flush(it) }
     }
 
     /**
-     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9): it takes no more after this and says
-     * nothing more of how it ended; [stop] still closes it.
+     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9), and before it what went to a Soniox
+     * that never answered: it takes no more after this and says nothing more of how it ended; [stop] still closes it.
      */
     @Synchronized
     fun handOver(): ByteArray {
         handedOver = true
         keepAliveCheck?.cancel(false)
         terms?.close()
-        val waiting = pending.toByteArray()
-        pending.reset()
+        goesOn?.cancel(false)
+        val waiting = unanswered.toByteArray() + pending.takeAll()
+        unanswered.reset()
         return waiting
     }
 
@@ -332,10 +397,7 @@ class SttStreamer(
     @Synchronized
     fun carry(audio: ByteArray) {
         if (closed || handedOver || audio.isEmpty()) return
-        val own = pending.toByteArray()
-        pending.reset()
-        pending.write(audio)
-        pending.write(own)
+        pending.addBefore(audio)
         capPending()
         socket?.let { if (started) flush(it) }
     }
@@ -347,6 +409,7 @@ class SttStreamer(
         openCheck?.cancel(false)
         limitCheck?.cancel(false)
         keepAliveCheck?.cancel(false)
+        goesOn?.cancel(false)
         // No names after Terminate.
         terms?.close()
         if (openedAtMs == null) {
@@ -371,6 +434,14 @@ class SttStreamer(
     }
 
     companion object {
+        /** So much sound waits for a stream's start, and so much for an engine with room (in memory only). */
+        const val KEEP_MS = 10_000L
+        const val WAITING_MS = 60_000L
+
+        /** Of a long wait's sound so much leaves at once, and the rest so many times as fast as it was said. */
+        private const val AT_ONCE_MS = 2_000.0
+        private const val SPEED = 1.25
+
         /** How long a provider gets to take the connection, and to answer it (its upgrade); an open stream is pinged. */
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val READ_TIMEOUT_MS = 15_000L

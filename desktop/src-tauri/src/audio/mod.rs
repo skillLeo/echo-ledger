@@ -15,6 +15,7 @@ pub mod health;
 pub mod in_time;
 pub mod live_feed;
 pub mod mic_only;
+pub mod missing_sound;
 pub mod mock;
 pub mod notes;
 pub mod opus;
@@ -380,6 +381,15 @@ impl Default for CaptureController {
     }
 }
 
+/// Keeps the holes that this backend found, in recorded time. It is asked while its clock runs: the time of a pause belongs to
+/// no hole.
+fn keep_missing(recording: &str, clock: &RecordingClock, backend: &mut dyn CaptureBackend) {
+    let at = |awake_ns: u64| clock.elapsed_ms(sleep::Reading { awake_ns, asleep_ns: 0 });
+    for hole in backend.take_missing() {
+        missing_sound::keep(recording, missing_sound::Missing { from_ms: at(hole.from_ns), to_ms: at(hole.to_ns) });
+    }
+}
+
 fn streams_for(mode: RecordingMode) -> Streams {
     match mode {
         RecordingMode::Call => Streams { mic: true, system: true },
@@ -572,9 +582,13 @@ impl CaptureController {
         }
     }
 
-    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B).
+    /// What the capture has to say about its devices since it was last asked (a headset came or went, Phase 1B). Asked every
+    /// second, so the holes of the other side are kept here too (`missing_sound`).
     pub fn take_device_notices(&self) -> Vec<devices::DeviceNotice> {
-        self.lock().as_mut().and_then(|a| a.backend.as_mut()).map(|b| b.take_notices()).unwrap_or_default()
+        let mut guard = self.lock();
+        let Some(Active { info, backend: Some(backend), clock, .. }) = guard.as_mut() else { return Vec::new() };
+        keep_missing(&info.client_ref, clock, backend.as_mut());
+        backend.take_notices()
     }
 
     /// Forgets the client of the current recording when it is `client_id` (deleted on the server, A6.DR7).
@@ -680,6 +694,9 @@ impl CaptureController {
             RecordingMode::VoiceNote => Some(Channel::System),
             RecordingMode::MicNote => Some(Channel::Mic),
         };
+        // Before the recorder's thread, which makes it too: whose a recording is and what it is are written beside its sound as
+        // soon as this returns. One that cannot be made is the thread's to say, as before.
+        let _ = std::fs::create_dir_all(&dir);
         let thread = spawn_recorder(dir, mono, rx, link.clone());
 
         let now = Instant::now();
@@ -713,6 +730,7 @@ impl CaptureController {
         self.end_opening(); // a resume that still opens the devices ends with it
         let Some(mut backend) = active.backend.take() else { return Ok(()) };
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
+        keep_missing(&active.info.client_ref, &active.clock, backend.as_mut());
         drop(backend);
         let _ = active.keepalive.send(pause_marker());
         let now = self.sleep_clock.read();
@@ -852,15 +870,11 @@ impl CaptureController {
     /// Stops the capture now and hands back what its writer still has to do ([`Stopping::finish`]): from here nothing
     /// records, and another recording may start at once (a call that starts during a voice note).
     pub fn detach(&self) -> Option<Stopping> {
-        let active = {
-            let mut guard = self.lock();
-            self.end_opening(); // a start or a resume that still opens the devices ends with it
-            guard.take()?
-        };
-        let Active { info, backend, keepalive, thread, notes, mut capture_notes, mut joined, missing_from, .. } = active;
-        // It may have answered since the last look.
-        if joined == Joined::NotYet && backend.as_deref().is_some_and(has_answered) {
-            joined = Joined::Refused;
+        let active = self.lock().take()?;
+        let Active { info, backend, keepalive, thread, clock, notes, capture_notes, .. } = active;
+        if let Some(mut backend) = backend {
+            backend.stop(); // drops the backend's senders
+            keep_missing(&info.client_ref, &clock, backend.as_mut());
         }
         capture_notes.extend(missing_from.map(|(from_ms, _)| missing_note(from_ms, None)));
         if let Some(mut backend) = backend {
@@ -1761,6 +1775,50 @@ mod sleep_tests {
         let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
         controller.start_on(root, RecordingMode::Call, "test", None, devices).unwrap();
         (controller, hand)
+    }
+
+    /// Devices that find these holes of the other side: a second asked, or when they stop.
+    struct Loses {
+        _tx: Sender<AudioChunk>,
+        found: Vec<missing_sound::Hole>,
+        at_the_end: Vec<missing_sound::Hole>,
+    }
+
+    impl CaptureBackend for Loses {
+        fn kind(&self) -> BackendKind {
+            BackendKind::CoreAudioTap
+        }
+        fn stop(&mut self) {
+            self.found.append(&mut self.at_the_end);
+        }
+        fn take_missing(&mut self) -> Vec<missing_sound::Hole> {
+            std::mem::take(&mut self.found)
+        }
+    }
+
+    #[test]
+    fn a_hole_stands_in_recorded_time_also_one_that_a_pause_or_the_stop_ends() {
+        // Seconds since the computer started; it began at 100.
+        let hole = |from: u64, to: u64| missing_sound::Hole { from_ns: from * 1_000_000_000, to_ns: to * 1_000_000_000, in_pieces: false };
+        let loses = |found: Vec<_>, at_the_end: Vec<_>| move |_: Streams, tx: Sender<AudioChunk>| Ok(Box::new(Loses { _tx: tx, found, at_the_end }) as Box<dyn CaptureBackend>);
+        let dir = tempfile::tempdir().unwrap();
+        let hand = Hand(Arc::new(Mutex::new(Reading { awake_ns: 100_000_000_000, asleep_ns: 7_000_000_000 })));
+        let controller = CaptureController { sleep_clock: Box::new(hand.clone()), ..CaptureController::default() };
+        let recording = controller.start_on(dir.path(), RecordingMode::Call, "test", None, loses(vec![hole(103, 111)], vec![hole(118, 120)])).unwrap().client_ref;
+        let so_far = || missing_sound::of(&recording).iter().map(|hole| (hole.from_ms, hole.to_ms)).collect::<Vec<_>>();
+        hand.awake(12);
+        hand.sleep(3_600);
+        assert_eq!((controller.take_device_notices().len(), so_far()), (0, vec![(3_000, 11_000)]));
+        hand.awake(8);
+        controller.pause().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000)], "the pause ends it");
+        // A minute of pause.
+        hand.awake(60);
+        assert_eq!((controller.take_device_notices().len(), so_far().len()), (0, 2));
+        controller.resume_on(loses(vec![], vec![hole(184, 189)])).unwrap();
+        hand.awake(9);
+        controller.detach().unwrap();
+        assert_eq!(so_far(), [(3_000, 11_000), (18_000, 20_000), (24_000, 29_000)], "and so does the stop");
     }
 
     #[test]

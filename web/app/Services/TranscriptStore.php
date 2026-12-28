@@ -17,6 +17,8 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Titles\AutoTitles;
 use App\Services\Usage\UsageLedger;
 use App\Services\Views\TranscriptViews;
@@ -79,6 +81,10 @@ final class TranscriptStore
             // Still Hindi letters after the forced run: flag those lines instead of showing Hindi.
             [$segments, $flagged] = self::flagDevanagari($segments);
             $text = TranscriptEditor::plainText($segments);
+        }
+        $asked = $transcript->submitted_at ?? $transcript->attempt_started_at;
+        if ($asked !== null && ($engine = self::ourEngine($transcript)) !== null) {
+            ErrorAlerts::companyWorks($engine->value, $asked->getTimestamp());
         }
         $meta = array_merge($result->meta, array_filter(['detected_language' => $result->language]), $flagged > 0 ? ['wrong_script_segments' => $flagged] : []);
 
@@ -480,6 +486,7 @@ final class TranscriptStore
         $transient = $final && $code?->retryable() === true
             ? ($response !== null ? EngineWait::fromResponse($response, $error) : EngineWait::transient($code, $error))
             : null;
+        $this->tellOfTheCompany($transcript, $code, $error, $transient, $response);
         if ($transient !== null && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
             return;
         }
@@ -528,5 +535,27 @@ final class TranscriptStore
     public function failWith(Transcript $transcript, TranscriptErrorCode $code): void
     {
         $this->fail($transcript, $code->message(), $code);
+    }
+
+    /**
+     * An engine that has no credit, takes no key or has no room for our account is the owner's to know (ErrorAlerts). Not when
+     * the run used the person's own key: that is between them and the engine.
+     */
+    private function tellOfTheCompany(Transcript $transcript, ?TranscriptErrorCode $code, string $error, ?string $transient, ?Response $response): void
+    {
+        $engine = self::ourEngine($transcript);
+        if ($engine === null || $code !== TranscriptErrorCode::ProviderRejected) {
+            return;
+        }
+        $kind = $transient === EngineWait::RATE_LIMITED ? AlarmKind::NoRoom : ($response !== null ? AlarmKind::ofStatus($response->status()) : null);
+        if ($kind !== null) {
+            ErrorAlerts::company($engine->value, $kind, $error);
+        }
+    }
+
+    /** The engine of [$transcript] when it ran on our own account. */
+    private static function ourEngine(Transcript $transcript): ?SttProviderKey
+    {
+        return (bool) (($transcript->meta ?? [])['own_key'] ?? false) ? null : $transcript->providerKey();
     }
 }

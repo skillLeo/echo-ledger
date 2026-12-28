@@ -26,6 +26,7 @@ use App\Services\WebSessions;
 use App\Support\Brand;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -40,7 +41,8 @@ use Throwable;
  * "Sign in with Google" on the console (since v1.5). A Google account already linked signs in (with the two-step code
  * when the account has two-step sign-in: Google stands in for the password, never for the second step). A verified
  * Google address that matches an account not linked yet links only after that account's password, or its two-step
- * code, is given here: never silently. A new address makes an account only while sign-up allows it. From the
+ * code, is given here: never silently. A new address makes an account only while sign-up allows it, and only after the
+ * tick "I am 18 or older" (Google says nothing about age). From the
  * profile, a signed-in person links the Google account they choose; on /account/delete, an account linked to Google
  * may confirm with it instead of a password (one made with Google has none it knows).
  */
@@ -114,6 +116,18 @@ final class GoogleController extends Controller
             return $this->confirmSignedIn($request, $signedIn, $profile['id']);
         }
 
+        return $this->enter($request, $profile, adult: false);
+    }
+
+    /**
+     * Signs in the person Google answered with, or makes their account. A new address is first asked for the tick "I am 18
+     * or older": its profile waits in the session (adultForm()), and with [$adult] it comes back here, through every check
+     * again.
+     *
+     * @param  array{id: string, email: string, name: string, verified: bool}  $profile
+     */
+    private function enter(Request $request, array $profile, bool $adult): Response
+    {
         $linked = User::query()->where('google_id', $profile['id'])->first();
         if ($linked instanceof User) {
             return match (true) {
@@ -147,10 +161,18 @@ final class GoogleController extends Controller
         $codes = app(EmailCodes::class);
         try {
             $codes->assertMaySignUp($profile['email']);
+            if (! $adult) {
+                $request->session()->put('google.new', [...$profile, 'until' => now()->addMinutes(self::PENDING_MINUTES)->getTimestamp()]);
+
+                return redirect()->route('auth.google.adult');
+            }
             $user = $codes->withSignUpPlace($request->ip(), fn (): User => $signUp->create(['name' => $profile['name'], 'email' => $profile['email'],
-                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip(), language: VisitorLanguage::of($request)));
+                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip(), language: VisitorLanguage::of($request), adult: true));
         } catch (ApiError $e) {
             return $this->message(...self::refusal($e));
+        } catch (UniqueConstraintViolationException $e) {
+            // The button pressed twice: the first press made this person's account a moment ago.
+            $user = User::query()->where('google_id', $profile['id'])->first() ?? throw $e;
         }
         if ($link !== null) {
             // Then the apps, as after the email code's sign-up (they joined already).
@@ -158,6 +180,28 @@ final class GoogleController extends Controller
         }
 
         return $this->signIn($request, $user);
+    }
+
+    /** "I am 18 or older" for the new address that waits. */
+    public function adultForm(Request $request): View|RedirectResponse
+    {
+        $profile = $this->newProfile($request);
+
+        return $profile === null ? redirect()->to(Filament::getPanel('app')->getLoginUrl() ?? '/app/login') : view('auth.google-adult', ['email' => $profile['email']]);
+    }
+
+    public function adult(Request $request): Response
+    {
+        $profile = $this->newProfile($request);
+        if ($profile === null) {
+            return redirect()->to(Filament::getPanel('app')->getLoginUrl() ?? '/app/login');
+        }
+        if (! $request->boolean('adult')) {
+            return response()->view('auth.google-adult', ['email' => $profile['email'], 'error' => __('You must be 18 or older to make an account.')], 422);
+        }
+        $request->session()->forget('google.new');
+
+        return $this->enter($request, $profile, adult: true);
     }
 
     public function confirmForm(Request $request): View|RedirectResponse
@@ -295,6 +339,19 @@ final class GoogleController extends Controller
         $user = User::query()->find((int) $state['user_id']);
 
         return $user instanceof User ? [$user, $state] : null;
+    }
+
+    /** @return array{id: string, email: string, name: string, verified: bool}|null the new address that waits for its tick */
+    private function newProfile(Request $request): ?array
+    {
+        $state = $request->session()->get('google.new');
+        if (! is_array($state) || (int) ($state['until'] ?? 0) < now()->getTimestamp()) {
+            $request->session()->forget('google.new');
+
+            return null;
+        }
+
+        return ['id' => (string) $state['id'], 'email' => (string) $state['email'], 'name' => (string) $state['name'], 'verified' => (bool) $state['verified']];
     }
 
     /** @param  array<string, mixed>  $state */

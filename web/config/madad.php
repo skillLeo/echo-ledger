@@ -72,14 +72,15 @@ return [
         // US cents (App\Services\Madad\Spending), as the owner decided on 26 December 2026. What the AI of one call may cost
         // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
         // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
-        'ticket_cents' => 150,
+        // MADAD_CALL_CENTS lets it be more on a server for our own trial (1 to 1000): never on the live one, there it is for everybody.
+        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]]),
         // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
         // questions of about 10 cents, and each one leaves only when its highest price is free.
         'after_call_cents' => 85,
         'after_call_question' => ['most' => 55, 'usual' => 10],
         // What one person's month may cost: the checks during calls.
         'month_cents' => 300,
-        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, sentences.
+        // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, pages, sentences.
         'month_cents_all' => ['pro' => 1000],
         'tickets_per_minute' => 30,
         // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one row open of these kinds at
@@ -95,6 +96,8 @@ return [
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
+            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -156,6 +159,7 @@ return [
             'munsit-en-ar' => ['name' => 'Munsit, Arabic with English', 'provider' => 'munsit'],
             'gemini-3.8-flash' => ['name' => 'Gemini 3.8 Flash', 'provider' => 'gemini'],
             'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
+            'gpt-6-luna' => ['name' => 'GPT-6 Luna', 'provider' => 'openai'],
             'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
             'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
             'claude-opus-5-5' => ['name' => 'Claude Opus 5.5', 'provider' => 'anthropic'],
@@ -238,7 +242,8 @@ return [
         // in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind that is not here
         // cannot be switched on.
         'asks' => [
-            'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
+            // Not Haiku: of 300 hard lines it had the most wrong ones (27 December 2026).
+            'translation' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card: until 3.5 s
             // there were 100 of 140 cards, until 5 s 123 (27 December 2026). The relay takes nothing later than 5 s.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
@@ -254,6 +259,34 @@ return [
             // One small question for each model whose cache is kept.
             'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 15],
         ],
+    ],
+
+    // Who translates each finished line of a call (App\Services\Madad\EveryLine).
+    'MX-59' => [
+        // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
+        // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
+        // both get each line at the same moment, and the second one stands in where the first is late, down or not right. A model of a third company also needs a way in the relay
+        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
+        // trial: not for customers before the owner says yes and our privacy page names the company.
+        'translates' => env('MADAD_TRANSLATES', 'soniox'),
+        // Models that nothing else in a call asks. Read on 2026-12-27: it keeps what it got for up to 30 days and does not train
+        // on it (https://developers.openai.com/api/docs/guides/your-data).
+        'models' => [
+            'gpt-6-luna' => ['company' => 'openai', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => false],
+        ],
+        // So long a line waits for the model, in the relay and in the app: 3000 at the most. The app counts from the last word, and
+        // the engine that hears calls a line finished about 0.9 s after it. Of 1,780 answers of gpt-6-luna nearly all came within
+        // 2000, of 1,097 of claude-sonnet-5-6 only 55 of 100, and within 3000 then 94 (27 December 2026).
+        // Of the two at once at least one is there within 2500 for nearly every line. What comes later, until 6 s, takes the place of a
+        // line with a mark only.
+        // The most questions are for each model that is named. And the most US cents of one call, for both together. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
+        // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
+        // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
+        // line keeps the translation of the engine that hears.
+        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
+        // A file with another question for the first model than the relay's own one, to try a text without building anything. Its shape
+        // is that of services/madad-translate/data/every_line_question.json (or …_long.json).
+        'question' => env('MADAD_TRANSLATES_QUESTION'),
     ],
 
     // Teach Madad: add, check, try.

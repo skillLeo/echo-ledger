@@ -278,6 +278,11 @@ class DictationTest : ScreenTest() {
         assertEquals("send it", keyboardStatus(DictationUi(DictationPhase.Listening, preview = "send it"), false))
         assertEquals("Listening… let go to insert", keyboardStatus(DictationUi(DictationPhase.Listening), true))
         assertEquals(DictationTokens.BUDGET, keyboardStatus(DictationUi(message = DictationTokens.BUDGET), false))
+        // Never "Listening" while nobody hears, and never without the reason, also once the finger has left.
+        assertEquals("Starting…", keyboardStatus(DictationUi(DictationPhase.Listening, unheard = true), true))
+        val waits = DictationUi(DictationPhase.Listening, preview = "send", unheard = true, waits = true)
+        assertEquals(DictationTokens.WAITS, keyboardStatus(waits, true))
+        assertEquals(DictationTokens.WAITS, keyboardStatus(waits.copy(phase = DictationPhase.Finishing), true))
     }
 
     @Test

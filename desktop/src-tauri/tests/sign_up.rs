@@ -113,6 +113,7 @@ async fn a_sign_up_sends_the_name_the_terms_and_the_install_id() {
     assert_eq!(body["sign_up_token"], "sut_once");
     assert_eq!(body["name"], "Sam Khan");
     assert_eq!(body["accept_terms"], true);
+    assert_eq!(body["adult"], true);
     assert_eq!(body["install_id"], INSTALL);
     assert_eq!(api.sign_up("sut_used", "Sam", &mac()).await.unwrap_err().to_string(), desktop_lib::account::SIGN_UP_EXPIRED);
 }

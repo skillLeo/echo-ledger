@@ -223,6 +223,9 @@ Route::middleware([AuthenticateSession::class, VisitorLanguage::class, AccountLa
     Route::get('/callback', [GoogleController::class, 'callback'])->name('callback');
     Route::get('/confirm', [GoogleController::class, 'confirmForm'])->name('confirm');
     Route::post('/confirm', [GoogleController::class, 'confirm'])->name('confirm.store');
+    // A new address: "I am 18 or older", then its account is made.
+    Route::get('/adult', [GoogleController::class, 'adultForm'])->name('adult');
+    Route::post('/adult', [GoogleController::class, 'adult'])->name('adult.store');
 });
 
 // Your account (v1.5): /account/delete without the app (Google Play links to it), and the "Export my data" link.

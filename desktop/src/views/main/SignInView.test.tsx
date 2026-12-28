@@ -193,6 +193,13 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     fireEvent.click(button("Privacy"));
     expect(callsOf("server_page_open")).toEqual([{ page: "terms", serverUrl: BUILT_IN }, { page: "privacy", serverUrl: BUILT_IN }]);
     fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));
+    // The Terms alone are not enough, nor the age alone: both ticks.
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "I am 18 or older" }));
+    expect(create).toBeEnabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));
     fireEvent.click(create);
 
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(signedIn));
@@ -211,6 +218,7 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     fireEvent.click(button("Continue"));
     fireEvent.change(await screen.findByLabelText(/Your name/), { target: { value: "Sam" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "I accept the Terms and Privacy" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "I am 18 or older" }));
     fireEvent.click(button("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent("This sign-up took too long.");
     expect(screen.getByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();

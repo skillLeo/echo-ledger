@@ -13,12 +13,13 @@
     .account input[type=password], .account input[type=text], .account input[type=email] { font: inherit; font-weight: 400; min-height: 40px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
     .account input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
     .account .check { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 400; }
-    .account .check input { margin-top: 4px; }
+    .account .check input { margin-top: 4px; accent-color: var(--brand); }
     .account .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
     .account .actions > .button, .account .actions > button.button { flex: 1 1 0; min-width: 140px; min-height: 40px; box-sizing: border-box; text-align: center; display: inline-flex; align-items: center; justify-content: center; padding: 8px 18px; font-size: 15px; }
     .account button.button { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
     .account button.danger { background: #CE2C31; }
     .account .error { color: #CE2C31; margin: 0; }
+    @media (prefers-color-scheme: dark) { .account .error { color: #FF9592; } }
     .account .hint { color: var(--muted); font-size: 14px; line-height: 20px; margin: 0; }
     /* An address stays in one piece: it goes to the next line whole and breaks only when it is longer than one. */
     .account .whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }

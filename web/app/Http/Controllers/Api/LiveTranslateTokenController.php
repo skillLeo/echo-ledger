@@ -10,10 +10,12 @@ use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\CredentialVault;
+use App\Services\Health\ErrorAlerts;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\BudgetGuard;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
@@ -63,9 +65,12 @@ final class LiveTranslateTokenController extends Controller
     /** What an app before 2.0.0-ck is told from Soniox's cutoff (MA-01). No "key" or "credit": older phones read those. */
     public const NEEDS_UPDATE = 'Live Translate needs the latest version of the app.';
 
+    /** The service takes no stream now. The phones out there show these words. */
+    private const NOT_NOW = 'Live Translate could not start right now. Try again in a minute.';
+
     private const TEMPORARY_KEY_URL = 'https://api.soniox.com/v1/auth/temporary-api-key';
 
-    public function __invoke(Request $request, CredentialVault $vault, LiveTranslateBudget $budget, StreamingGrants $grants, SttGrants $sttGrants): JsonResponse
+    public function __invoke(Request $request, CredentialVault $vault, LiveTranslateBudget $budget, StreamingGrants $grants, SttGrants $sttGrants, EngineRoom $room): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -115,6 +120,14 @@ final class LiveTranslateTokenController extends Controller
             // (v1.8.1, TranslateBudget.tokenProblem).
             throw new ApiError(503, 'provider_not_configured', self::NEEDS_KEY);
         }
+        // Its stream takes from the same places as captions, dictation and Madad, and never one of a call that is on
+        // (EngineRoom). Nothing else translates here, so without room it can't start now, in words the phones know.
+        $place = $room->take(SttProviderKey::Soniox->value, 1);
+        if ($place === null) {
+            throw new ApiError(502, 'provider_error', self::NOT_NOW);
+        }
+        // Its grant counts from then on by itself, or it got none.
+        app()->terminating(static fn () => $room->giveBack(SttProviderKey::Soniox->value, $place));
         // What the month's budget leaves (twice it once someone chose to continue), plus 5 minutes.
         $useCase = $data['mode'] === 'game' ? SttUseCase::GameTranslate : SttUseCase::WatchTranslate;
         $limit = $spending['limit_usd'];
@@ -124,14 +137,14 @@ final class LiveTranslateTokenController extends Controller
                 // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than
                 // one: the phone starts a new stream on it after a rest).
                 ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds'],
-                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))])
-                ->throw()
-                ->json();
+                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))]);
+            ErrorAlerts::liveAnswer(SttProviderKey::Soniox->value, $answer);
+            $answer = $answer->throw()->json();
         } catch (RequestException $e) {
             throw new ApiError(502, 'provider_error', match ($e->response->status()) {
                 401, 403 => 'The Live Translate service did not accept the key in API Credentials. Check it there, then try again.',
                 402 => 'The Live Translate service has no credit left. Add credit to its account, then try again.',
-                default => 'Live Translate could not start right now. Try again in a minute.',
+                default => self::NOT_NOW,
             });
         } catch (ConnectionException) {
             throw new ApiError(502, 'provider_error', "The Live Translate service could not be reached. Check the server's internet connection, then try again.");

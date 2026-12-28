@@ -44,6 +44,12 @@ const RIGHT: Rows = &[
     ("en", "ar", "Three days and two weeks.", "أسبوعان وثلاثة أيام.", "duration=وثلاثة أيام | duration=أسبوعان", "", ""),
     ("ur", "en", "کل بات ہوئی تھی۔", "We spoke yesterday.", "day=yesterday", "", ""),
     ("ur", "en", "کل ملیں گے۔", "We will meet tomorrow.", "day=tomorrow", "", ""),
+    // "In total" is written like "tomorrow", and here nobody can read which one it is.
+    ("ur", "en", "آپ کو کل کتنے جوڑے چاہییں؟", "How many sets do you need in total?", "day=total", "", ""),
+    ("ur", "en", "آپ کو کل کتنے جوڑے چاہییں؟", "How many sets do you need tomorrow?", "day=tomorrow", "", ""),
+    ("ur", "ar", "آپ کو کل کتنے جوڑے چاہییں؟", "كم طقما تحتاجون بالمجموع؟", "day=بالمجموع", "", ""),
+    ("en", "ur", "How many sets do you need in total?", "آپ کو کل کتنے جوڑے چاہییں؟", "", "", ""),
+    ("en", "ur", "How many sets do you need tomorrow?", "آپ کو کل کتنے جوڑے چاہییں؟", "day=کل", "", ""),
     // پرسوں is two days from today, on the side that the verb tells
     ("ur", "en", "میں پرسوں دوں گا۔", "I will give it the day after tomorrow.", "day=day after tomorrow", "", ""),
     ("ur", "en", "میں پرسوں دوں گا۔", "I will give it in two days.", "day=two days", "", ""),
@@ -464,6 +470,9 @@ const WRONG: Rows = &[
     ),
     ("ur", "en", "کل بات ہوئی تھی۔", "We will speak tomorrow.", "day=tomorrow", "day tomorrow", "کل"),
     ("ur", "en", "کل ملیں گے۔", "We met yesterday.", "day=yesterday", "day yesterday", "کل"),
+    ("ur", "en", "آپ کو کل کتنے جوڑے چاہییں؟", "How many sets do you need yesterday?", "day=yesterday", "day yesterday", "کل"),
+    ("ur", "en", "کل ملیں گے، دس لوگ۔", "We meet, ten people in total.", "day=- | number=ten", "day We", "کل"),
+    ("en", "ur", "How many sets do you need?", "آپ کو کل کتنے جوڑے چاہییں؟", "", "nobody کل", ""),
     ("en", "ar", "I need 15 pages.", "أحتاج 15%.", "number=15%", "number 15%", "15"),
     ("en", "ur", "SAR 9,000 per month.", "9,000 روپے ماہانہ۔", "amount=9,000 روپے | per=ماہانہ", "amount 9,000 روپے", "SAR 9,000"),
     ("en", "ur", "9,000 riyals per month.", "9,000 ریال۔", "amount=9,000 ریال | per=-", "per ریال", "per month"),
@@ -661,7 +670,9 @@ fn as_shared(fact: &Fact) -> Value {
 }
 
 fn equal(a: &Value, b: &Value) -> bool {
-    a == b || (a.is_number() && b.is_number() && (a.as_f64().unwrap() - b.as_f64().unwrap()).rem_euclid(720.0) == 0.0)
+    // The fact of a line keeps the word: which day it is stands in the verb.
+    let is_kal = a == "kal" && (b == "yesterday" || b == "tomorrow");
+    is_kal || a == b || (a.is_number() && b.is_number() && (a.as_f64().unwrap() - b.as_f64().unwrap()).rem_euclid(720.0) == 0.0)
 }
 
 /// Whether the marked words of the translation say this value.

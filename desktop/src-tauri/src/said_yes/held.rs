@@ -1,6 +1,8 @@
 //! What is kept between a start that waits for its yes and the end of the call: the step, what the start wanted, and the yes a
 //! recording that runs began with. Pure, as the rule beside it: `gate` puts it in front of the real start.
 
+use std::collections::HashSet;
+
 use super::{Kind, Now, Question, Step, Yes, may_start};
 
 /// What the start that waits wanted besides, so the start after the yes is the same one.
@@ -46,10 +48,11 @@ pub struct Held {
     /// The recording that is over and not decided yet: its files are being finished, and a no still finds it. Not once the next
     /// question stands in the window: from then on a no answers that one.
     over: Option<String>,
-    /// The last recording somebody said no to. It goes, whatever else was chosen for it.
-    goes: Option<String>,
+    /// The recordings of this run that somebody said no to. They go, whatever else was chosen for them. Each of them: one can
+    /// begin while the files of the one before are still being finished.
+    goes: HashSet<String>,
     /// That recording again, until somebody was told that it went.
-    untold: Option<String>,
+    untold: HashSet<String>,
     /// The app finds calls by itself now, so it tells the end of every call that has a name.
     finds_calls: bool,
 }
@@ -90,7 +93,8 @@ impl Held {
         opens
     }
 
-    fn round(&mut self) -> Option<super::Round> {
+    /// The question of the call that is there now.
+    pub fn round(&mut self) -> Option<super::Round> {
         self.now.step().map(|step| step.round)
     }
 
@@ -122,8 +126,10 @@ impl Held {
         }
         self.why = None;
         self.waits = true;
-        if recording.is_some() {
-            (self.stopped, self.goes, self.untold) = (recording.clone(), recording.clone(), recording.clone());
+        if let Some(recording) = &recording {
+            self.stopped = Some(recording.clone());
+            self.goes.insert(recording.clone());
+            self.untold.insert(recording.clone());
         }
         recording
     }
@@ -137,17 +143,17 @@ impl Held {
 
     /// Whether somebody said no to `recording`.
     pub fn goes(&self, recording: &str) -> bool {
-        self.goes.as_deref() == Some(recording)
+        self.goes.contains(recording)
     }
 
     /// Whether the person still has to be told that `recording` went after a no: its call is over, so no step says it. Once.
     pub fn must_tell(&mut self, recording: &str) -> bool {
-        self.untold.take_if(|untold| untold == recording).is_some() && !self.now.step().is_some_and(|step| step.refused())
+        self.untold.remove(recording) && !self.now.step().is_some_and(|step| step.refused())
     }
 
     /// Somebody signed out: nothing of their call stays, only a no to a recording that is still being finished.
     pub fn forget(&mut self) {
-        *self = Self { goes: self.goes.take(), ..Self::default() };
+        *self = Self { goes: std::mem::take(&mut self.goes), ..Self::default() };
     }
 
     pub fn ask_again(&mut self) {
@@ -469,6 +475,39 @@ mod tests {
         held.recording_over();
         assert!(held.decided("rec-1") && !held.decided("rec-2"));
         assert!(!held.after_a_stop() && !held.must_tell("rec-2"));
+    }
+
+    #[test]
+    fn a_no_to_the_next_recording_never_takes_back_the_no_to_the_one_before() {
+        // The files of the first are still being finished: a quit let go of it, and the next one began beside them.
+        let mut held = just_over("zoom", true);
+        assert_eq!(held.no().as_deref(), Some("rec-1"));
+        held.ask_again();
+        let start = held.yes(Q, 9).unwrap();
+        assert!(held.began("rec-2", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        assert_eq!(held.no().as_deref(), Some("rec-2"));
+        assert!(held.goes("rec-1") && held.goes("rec-2") && !held.goes("rec-3"));
+        assert!(held.decided("rec-1") && held.decided("rec-2"), "both go");
+        // Signed out meanwhile: a no stays a no.
+        held.forget();
+        assert!(held.goes("rec-1") && held.goes("rec-2"));
+    }
+
+    #[test]
+    fn whoever_said_no_to_two_recordings_is_told_of_both() {
+        let mut held = just_over("zoom", true);
+        assert_eq!(held.no().as_deref(), Some("rec-1"));
+        held.ask_again();
+        let start = held.yes(Q, 9).unwrap();
+        assert!(held.began("rec-2", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        assert_eq!(held.no().as_deref(), Some("rec-2"));
+        // The call is over, so no window says it any more.
+        held.recording_over();
+        held.call_over("zoom");
+        assert!(held.must_tell("rec-1") && held.must_tell("rec-2"));
+        assert!(!held.must_tell("rec-1") && !held.must_tell("rec-2"), "once each");
     }
 
     #[test]

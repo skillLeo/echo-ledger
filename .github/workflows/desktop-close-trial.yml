@@ -1,0 +1,126 @@
+# The installed Windows app is ended 200 times on each chip the way a setup or an update ends it, while it records, right
+# after a recording and without internet (desktop/scripts/close-trial.mjs, which says each step). It must never end in a
+# crash, and every recording must be whole. Nothing is built or published: the installers come from the runs of Desktop
+# (Windows) or Desktop (Windows, tests in parts) that built the commit. The app is signed in to a stand-in server on the
+# runner as an invented person. Kept for 14 days as close-<chip>-<part>: the counts and the app's own words, never any audio.
+#
+# Five machines a chip end it forty times each, side by side.
+#
+# Runs by hand, or by a push of a commit whose builds are there to a branch ci/close-<name>:
+# gh workflow run desktop-close-trial.yml --ref <branch> -f commit=<full sha>
+name: Desktop (close trial)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full commit whose builds are tried
+        required: true
+      chips:
+        description: The chips, each with an installer of that commit (x64 arm64)
+        required: false
+        default: x64 arm64
+  push:
+    branches: ['ci/close-*']
+
+permissions:
+  contents: read
+  # To read the build artifacts of the Desktop runs.
+  actions: read
+
+concurrency:
+  group: desktop-close-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  builds:
+    name: The builds of the commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.find.outputs.list }}
+    steps:
+      - name: Find the newest installers of the commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          CHIPS: ${{ inputs.chips || 'x64 arm64' }}
+        run: |
+          case "$COMMIT" in
+            *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
+          esac
+          # Only runs of this repository's own branches, pushed or started by hand: never a pull request's.
+          runs=$(for workflow in desktop-windows.yml desktop-windows-parts.yml; do
+            gh api -X GET "repos/$GH_REPO/actions/workflows/$workflow/runs" -f head_sha="$COMMIT" -f per_page=50 \
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | .id'
+          done | sort -rn)
+          list='[]'
+          for chip in $CHIPS; do
+            case "$chip" in x64|arm64) ;; *) echo "::error::No such chip"; exit 1 ;; esac
+            found=''
+            for run in $runs; do
+              there=$(ARTIFACT="EchoLedger-windows-$chip" gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == env.ARTIFACT and (.expired | not))] | length')
+              if [ "$there" -gt 0 ]; then
+                runner=windows-2025; [ "$chip" = arm64 ] && runner=windows-11-arm
+                for first in 0 40 80 120 160; do
+                  list=$(jq -c --arg chip "$chip" --arg run "$run" --arg runner "$runner" --argjson first "$first" '. + [{chip: $chip, run: $run, runner: $runner, first: $first}]' <<< "$list")
+                done
+                echo "Commit $COMMIT, $chip: run $run." | tee -a "$GITHUB_STEP_SUMMARY"
+                found=yes
+                break
+              fi
+            done
+            [ -n "$found" ] || { echo "::error::No $chip installer of $COMMIT"; exit 1; }
+          done
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  close:
+    name: Ended 40 times, ${{ matrix.chip }}, from ${{ matrix.first }}
+    needs: builds
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.builds.outputs.list) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            desktop/scripts
+            docs/api-samples
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-${{ matrix.chip }}
+          path: installer
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      # Its driver is for x64: on Arm the app records without a sound card, as on a computer that has none.
+      - name: A virtual sound card (VB-Cable)
+        id: sound
+        if: matrix.chip == 'x64'
+        shell: pwsh
+        run: ./desktop/scripts/install-test-audio.ps1
+      - name: End it forty times
+        shell: pwsh
+        env:
+          FIRST: ${{ matrix.first }}
+          SOUND: ${{ steps.sound.outputs.sound || 'false' }}
+        run: |
+          $setup = Get-ChildItem installer -Recurse -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'No installer in the artifact.' }
+          node desktop/scripts/close-trial.mjs --setup $setup.FullName --rounds 40 --first $env:FIRST --sound $env:SOUND --out "$env:RUNNER_TEMP/close-trial"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: close-${{ matrix.chip }}-${{ matrix.first }}
+          path: ${{ runner.temp }}/close-trial
+          if-no-files-found: warn
+          retention-days: 14

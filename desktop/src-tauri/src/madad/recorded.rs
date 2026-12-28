@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use madad_record::record::{CallState, Captions, Checks, Level, Moment, SideOf, Sides};
+use madad_record::record::{CallState, Captions, Checks, Level, MissingSound, Moment, Side, SideOf, Sides};
 use serde_json::{Map, Value};
 
 use crate::audio::sleep::{Awake, Reading};
@@ -89,10 +89,17 @@ impl Recorded {
             recording_id: None,
             app: self.app.clone(),
             device: None,
+            missing: missing(&self.recording),
             message_key: None,
             vars: None,
         }
     }
+}
+
+/// The holes of the computer's sound in this recording so far (`audio::missing_sound`), none when there is none.
+fn missing(recording: &str) -> Option<Vec<MissingSound>> {
+    let holes = crate::audio::missing_sound::of(recording);
+    (!holes.is_empty()).then(|| holes.iter().map(|hole| MissingSound { side: Side::Them, start_ms: hole.from_ms, end_ms: hole.to_ms }).collect())
 }
 
 /// What is different in `now`, `null` for what is gone: an `Input::Call`.

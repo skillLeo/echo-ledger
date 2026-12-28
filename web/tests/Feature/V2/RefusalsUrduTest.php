@@ -2,15 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Pages\Help;
 use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\Refusal;
 use App\Livewire\Labels\LabelWindows;
 use App\Livewire\Shell\Sidebar;
+use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Accounts\WebProof;
+use App\Services\EngineComparison;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Help\SupportMessages;
 use App\Services\InterfaceFlags;
@@ -138,6 +143,15 @@ it('has Urdu for every sentence a service refuses with on the console', function
         // A name or an amount is given apart (ApiError's values): put into the sentence, its Urdu is never found.
         ->and($refusals['joined'])->toBe([]);
 })->with(REFUSING_SERVICES);
+
+it('says of an engine that may not hear customers why it cannot be the first one, in both languages and without its name', function () {
+    $run = CaptureSession::factory()->create()->transcripts()->create(['kind' => TranscriptKind::Trial, 'provider' => SttProviderKey::ElevenLabs->value, 'status' => TranscriptStatus::Completed, 'language' => 'ar']);
+    $english = 'This engine may not hear customers now, so it cannot be the first engine of a language.';
+
+    expect(fn () => app(EngineComparison::class)->pick($run))->toThrow(RuntimeException::class, $english);
+    app()->setLocale('ur');
+    expect(Refusal::words(new RuntimeException($english)))->toMatch('/\p{Arabic}/u')->not->toContain('engine');
+});
 
 it('has Urdu for what a locked feature says, whatever the feature', function () {
     foreach ([...array_keys(Entitlements::LOCKED), 'something_new'] as $feature) {

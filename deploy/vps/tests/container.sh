@@ -38,7 +38,7 @@ expect "and lets no outside address past it for good" 'grep -qx "ignoreip = 127.
 expect "the watchdog timer fires on the minute" 'grep -q "AccuracySec=1s" /etc/systemd/system/echoledger-relay-watchdog.timer'
 expect "fail2ban guards SSH" 'fail2ban-client status sshd'
 expect "journal capped" 'grep -q SystemMaxUse=1G /etc/systemd/journald.conf.d/relay.conf'
-expect "three ops timers on" '[ "$(systemctl is-active echoledger-relay-watchdog.timer echoledger-resources.timer echoledger-backup.timer | grep -c ^active)" = 3 ]'
+expect "four ops timers on" '[ "$(systemctl is-active echoledger-relay-watchdog.timer echoledger-website-watch.timer echoledger-resources.timer echoledger-backup.timer | grep -c ^active)" = 4 ]'
 expect "alert.env is root's only" '[ "$(stat -c %a /etc/echoledger-ops/alert.env)" = 600 ]'
 expect "a first backup was made, with no secret" 'f=$(ls /var/backups/echoledger-relay/*.tar.gz | head -1) && tar -tzf "$f" | grep -q assist-relay.service && ! tar -tzf "$f" | grep -Eq "alert.env|credstore|\.key$"'
 

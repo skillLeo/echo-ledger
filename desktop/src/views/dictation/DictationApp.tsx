@@ -250,7 +250,7 @@ export default function DictationApp() {
 
   return (
     <div className={`overlay-root dictation-root ${shown ? "" : "overlay-hidden"}`}>
-      <div className={`dictation-capsule${state}`} data-hit={shown ? "" : undefined} onMouseDown={pressBody} onContextMenu={openMenu} title={ended ? undefined : plainHint}>
+      <div className={`dictation-capsule${state}`} data-hit={shown ? "" : undefined} onMouseDown={pressBody} onContextMenu={openMenu} title={ended ? undefined : message ? t(message) : plainHint}>
         {ended ? (
           <>
             <span className="dictation-alert" aria-hidden="true" />

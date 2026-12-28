@@ -39,6 +39,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $color_token a name from ProjectLooks::COLOR_TOKENS; null = the one picked from the name (2.0.0-cd)
  * @property string|null $description one line of at most 140 characters (2.0.0-cd)
  * @property string|null $kind one of KINDS, shown next to the name; it changes nothing in how the project works (People & projects)
+ * @property array<string, string>|null $spoken_to_as how a page after a call speaks to a person of the file (her, him, both), by name; who is not there was not asked about (App\Services\Madad\SpeakTo)
  * @property int|null $facts_saved_ms when something of what it knows was saved or taken away last
  */
 class Client extends Model
@@ -131,6 +132,6 @@ class Client extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['speaker_names' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'keep_forever' => 'boolean', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime', 'facts_saved_ms' => 'integer'];
+        return ['speaker_names' => 'array', 'spoken_to_as' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'keep_forever' => 'boolean', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime', 'facts_saved_ms' => 'integer'];
     }
 }

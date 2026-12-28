@@ -48,6 +48,19 @@ describe("the core's own words in the window's language (D-252)", () => {
     expect(lines[":count calls saved as audio"]).toBe(":count کال کی آڈیو محفوظ ہو گئی|:count کالز کی آڈیو محفوظ ہو گئی");
   });
 
+  it("a log-out that was called off: both notices have their Urdu, and begin with an Urdu letter", () => {
+    // Windows lays a notification out by its first letter: a line that begins with a Latin name would read left to right.
+    const source = readFileSync(join(__dirname, "../../src-tauri/src/app_life/goes_on.rs"), "utf8");
+    const notices = [...source.matchAll(/^pub const (?:GOES_ON|STOPPED): \(&str, &str\) = \(\s*"([^"]+)",\s*"([^"]+)",\s*\);/gm)].flatMap(([, title, body]) => [title, body]);
+    expect(notices).toHaveLength(4);
+    for (const line of notices) {
+      expect(CORE_LINES).toContain(line);
+      expect(UR[line], line).toMatch(/^[\u0600-\u06FF]/);
+    }
+    expect(notices[3]).toContain(" Press Record ");
+    expect(UR[notices[3]], "the button's own word").toContain(`“${UR["Record"]}”`);
+  });
+
   /** The main window's part that decides its language and sends the core's words (MainApp). */
   function Window(props: { urdu: boolean; known: boolean; signedIn: boolean | null; account?: { language: string | null } | null }) {
     const decided = useFollowLanguage(props.urdu, props.known, props.signedIn, props.account as never);

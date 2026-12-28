@@ -350,7 +350,7 @@ impl ReadOnly {
     /// rest of the same call by itself. A person can, always: this forgets that the call was read only.
     pub fn record(&mut self, by: StartedBy) -> Record {
         let by_itself = match by {
-            StartedBy::Auto | StartedBy::Backup => true,
+            StartedBy::Auto | StartedBy::Backup | StartedBy::CalledOff => true,
             StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::Chip | StartedBy::LiveAssist | StartedBy::Unnamed => false,
         };
         match (self.state, by_itself) {
@@ -401,7 +401,7 @@ mod tests {
     use super::*;
     use std::collections::{BTreeSet, HashSet};
 
-    const EVERYBODY: [StartedBy; 9] = [
+    const EVERYBODY: [StartedBy; 10] = [
         StartedBy::Press,
         StartedBy::Menu,
         StartedBy::Shortcut,
@@ -410,11 +410,12 @@ mod tests {
         StartedBy::Auto,
         StartedBy::Backup,
         StartedBy::LiveAssist,
+        StartedBy::CalledOff,
         StartedBy::Unnamed,
     ];
 
     fn by_itself(by: StartedBy) -> bool {
-        matches!(by, StartedBy::Auto | StartedBy::Backup)
+        matches!(by, StartedBy::Auto | StartedBy::Backup | StartedBy::CalledOff)
     }
 
     /// Reading, with the call "c1".

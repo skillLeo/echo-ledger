@@ -105,6 +105,9 @@ pub struct Translate {
     /// translation says every fact and still does not look right. It is only written when it is true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub again: bool,
+    /// It goes to the model that translates every finished line (`Input::Translates`). Only written when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
 }
 
 #[cfg(test)]

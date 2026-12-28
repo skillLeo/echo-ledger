@@ -33,6 +33,7 @@ use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageAdmin;
 use App\Services\Storage\StorageMeter;
+use App\Services\Workspaces\TestWorkspaces;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DateTimePicker;
@@ -69,7 +70,8 @@ class ViewCustomer extends ViewRecord
     {
         $user = $this->customer();
 
-        return $user->email.' · '.Customers::status($user).' · signed up '.$user->created_at?->format('M j, Y');
+        return $user->email.' · '.Customers::status($user).' · signed up '.$user->created_at?->format('M j, Y')
+            .(TestWorkspaces::isPerson($user->id) ? ' · Test account, in no customer number' : '');
     }
 
     protected function getHeaderWidgets(): array

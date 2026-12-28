@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Deletions\DeletionCopies;
+use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -35,12 +36,13 @@ final class SendDeletions extends Command
                 ErrorAlerts::problem('deletions-send', 'The list of deletions does not reach the off-site backup', [
                     $why,
                     'It is on the server and is tried again every minute. If the server were lost now, what was deleted since would come back with the backup.',
-                ]);
+                ], AlarmKind::Deletions);
             }
             $this->error('The list of deletions could not be sent: '.$why);
 
             return self::FAILURE;
         }
+        ErrorAlerts::over('deletions-send');
         $this->info($sent === 0 ? 'Nothing new to send.' : 'Sent: '.$sent.($sent === 1 ? ' day.' : ' days.'));
 
         return self::SUCCESS;

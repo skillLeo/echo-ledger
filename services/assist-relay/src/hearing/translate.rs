@@ -6,7 +6,12 @@
 //!
 //! **The time.** 3.0 seconds from [`Translations::ask`], all together: the wait for one of the four places of the call, the
 //! connection, the answer. Then the request is dropped. The app asks a second time itself, and says so: that one goes to
-//! the other model of relay.toml, `[translate]`.
+//! `again` of relay.toml, `[translate]`. It may be the model of the first try: every answer says which one wrote it, and the app
+//! counts two answers of one model as one opinion.
+//!
+//! **Every line.** When the server names a model for it, the app also asks for each finished line (`every_line` of the job). That
+//! goes another way beside this one, with a model, a key, a room, places, faults and money of its own ([`super::every_line`]): when
+//! that company is down, the doubtful lines do not wait for it, and the other way round.
 //!
 //! **The money.** Before a line leaves, the server's switch (`translation` in `asks`, docs/MADAD_API.md), the room at the
 //! company and the money of the call have to say yes. The highest price is set aside, and what it did not cost comes back.
@@ -32,23 +37,26 @@ use futures_util::future::BoxFuture;
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
+use madad_sound::Side;
 use madad_translate::{Request, ready, tidy};
-use reqwest::header::{CONTENT_TYPE, HeaderValue};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
+use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Way};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
 use super::room::{Pass, Rooms, Rows};
 use crate::checks::look::{FAULTS_IN_A_ROW, PAUSE};
-use crate::checks::used::{Books, COMPANY, CostLine, Costs, LogCosts, Row, WhyNot};
+use crate::checks::used::{Books, CostLine, Costs, LogCosts, Row, WhyNot};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::provider::anthropic::{API_VERSION, BASE_URL};
 use crate::provider::http::{self, Retry};
+use crate::provider::openai_compat::OPENAI_BASE_URL;
 use crate::provider::{ProviderError, Usage};
 use crate::text::{estimate_tokens, upper_tokens};
 
@@ -56,13 +64,17 @@ use crate::text::{estimate_tokens, upper_tokens};
 pub const TRANSLATION: &str = "translation";
 /// The longest wait for one line. The reader has the live translation until then, and after it nobody waits.
 pub const IN_TIME: Duration = Duration::from_millis(3_000);
+/// So long the answer of a model for every line may still come: the app waits less for it, and later uses it only in the place of a
+/// text with a mark, until 6 s after the last word. The engine that hears calls a line finished about 0.9 s after that word.
+pub const LATE: Duration = Duration::from_millis(5_000);
 /// Lines of one call that are with the model at the same moment, and lines that wait or are there.
 pub const AT_ONCE: usize = 4;
 pub const MOST_OPEN: usize = 20;
 /// Translations that are kept for an app that lost its connection and asks again.
 const MOST_KEPT: usize = 20;
-/// The models whose names and prices the server knows, and whether one of them can answer without thinking first.
-const MODELS: [(&str, bool); 2] = [("claude-haiku-5-5", true), ("claude-sonnet-5-6", false)];
+/// The models that may translate a doubtful line. Claude Haiku 5.5 is none of them: it had the most wrong ones of 300 hard lines
+/// (27 December 2026).
+const MODELS: [&str; 1] = ["claude-sonnet-5-6"];
 const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 /// The room for an answer beside twice the line, and for what a model thinks before it.
 const SPARE_TOKENS: u32 = 200;
@@ -95,7 +107,7 @@ pub struct TranslateConfig {
 pub struct Choice {
     pub model: String,
     pub effort: String,
-    /// `false`: it answers at once. Not every model can.
+    /// `false`: it answers at once, which none of [`MODELS`] can.
     #[serde(default = "thinks")]
     pub thinking: bool,
 }
@@ -106,14 +118,14 @@ fn thinks() -> bool {
 
 impl Default for TranslateConfig {
     fn default() -> Self {
-        let choice = |(model, can_be_quick): (&str, bool)| Choice {
-            model: model.to_owned(),
+        let choice = Choice {
+            model: MODELS[0].to_owned(),
             effort: "low".to_owned(),
-            thinking: !can_be_quick,
+            thinking: true,
         };
         TranslateConfig {
-            first: choice(MODELS[0]),
-            again: choice(MODELS[1]),
+            first: choice.clone(),
+            again: choice,
             in_time_ms: 3_000,
         }
     }
@@ -122,7 +134,7 @@ impl Default for TranslateConfig {
 impl TranslateConfig {
     pub fn check(&self) -> Result<(), String> {
         for (name, choice) in [("first", &self.first), ("again", &self.again)] {
-            let Some((model, can_be_quick)) = choice.known() else {
+            let Some(model) = choice.known() else {
                 return Err(format!(
                     "translate.{name} names a model that the server does not know for translations"
                 ));
@@ -132,7 +144,7 @@ impl TranslateConfig {
                     "translate.{name}.effort must be low, medium or high"
                 ));
             }
-            if !choice.thinking && !can_be_quick {
+            if !choice.thinking {
                 return Err(format!(
                     "translate.{name}: {model} cannot answer without thinking"
                 ));
@@ -149,23 +161,25 @@ impl TranslateConfig {
 }
 
 impl Choice {
-    fn known(&self) -> Option<(&'static str, bool)> {
-        MODELS.into_iter().find(|(model, _)| *model == self.model)
+    fn known(&self) -> Option<&'static str> {
+        MODELS.into_iter().find(|model| *model == self.model)
     }
+}
 
-    fn body(&self, request: &Request, most_tokens: u32) -> String {
-        let mut body = json!({
-            "model": self.model,
-            "output_config": {"effort": self.effort},
-            "system": [{"type": "text", "text": request.instruction()}],
-            "messages": [{"role": "user", "content": [{"type": "text", "text": request.text()}]}],
-            "max_tokens": most_tokens,
-        });
-        if !self.thinking {
-            body["thinking"] = json!({"type": "disabled"});
-        }
-        body.to_string()
+/// The question for Anthropic: what the model is told, and what it is asked.
+fn body(model: &str, effort: &str, (told, asked): &(String, String), most_tokens: u32, is_kept: bool) -> String {
+    let mut told = json!({"type": "text", "text": told});
+    if is_kept {
+        told["cache_control"] = json!({"type": "ephemeral"});
     }
+    json!({
+        "model": model,
+        "output_config": {"effort": effort},
+        "system": [told],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": asked}]}],
+        "max_tokens": most_tokens,
+    })
+    .to_string()
 }
 
 // ---- what comes back
@@ -186,11 +200,13 @@ struct Block {
     text: String,
 }
 
-/// A question asks for no cache, so nothing of it is written to one or read from one.
+/// `input_tokens` counts neither what was written to the cache nor what was read from it. Only the question about every line asks for one.
 #[derive(Deserialize)]
 struct Tokens {
     input_tokens: u32,
     output_tokens: u32,
+    cache_creation_input_tokens: Option<u32>,
+    cache_read_input_tokens: Option<u32>,
 }
 
 impl Reply {
@@ -198,6 +214,8 @@ impl Reply {
         self.usage.as_ref().map(|tokens| Usage {
             input_tokens: tokens.input_tokens,
             output_tokens: tokens.output_tokens,
+            cache_write_tokens: tokens.cache_creation_input_tokens.unwrap_or(0),
+            cached_input_tokens: tokens.cache_read_input_tokens.unwrap_or(0),
             ..Usage::default()
         })
     }
@@ -214,6 +232,50 @@ impl Reply {
         Some(text)
             .filter(|text| !text.is_empty())
             .ok_or(WhyNot::Unreadable)
+    }
+}
+
+/// Which model a line goes to. Each of the two has its own switch, places, faults and money. Two of the same company share its key and
+/// its room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum To {
+    /// The one for a doubtful line: `first` or `again` of relay.toml.
+    Doubtful,
+    /// The one that the server names for every line.
+    EveryLine,
+    /// The second one that it names there: it gets the same lines at the same moment.
+    StandIn,
+}
+
+impl To {
+    /// Its name on the line about its money.
+    fn kind(self) -> &'static str {
+        match self {
+            To::Doubtful => TRANSLATION,
+            To::EveryLine | To::StandIn => EVERY_LINE,
+        }
+    }
+
+    /// The longest wait for an answer.
+    fn longest(self) -> Duration {
+        match self {
+            To::Doubtful => IN_TIME,
+            To::EveryLine | To::StandIn => LATE,
+        }
+    }
+}
+
+/// What the company used, and its translation. `None`: nobody can read this answer.
+fn read(way: Way, answer: &[u8]) -> Option<(Option<Usage>, Result<String, WhyNot>)> {
+    match way {
+        Way::Anthropic => {
+            let reply: Reply = serde_json::from_slice(answer).ok()?;
+            Some((reply.used(), reply.text()))
+        }
+        Way::Openai => {
+            let reply: every_line::Response = serde_json::from_slice(answer).ok()?;
+            Some((reply.used(), reply.text()))
+        }
     }
 }
 
@@ -245,7 +307,7 @@ fn word(why: WhyNot) -> &'static str {
 /// The way to the models. The key is Madad's own, never the one of the live answers, and so are the connections.
 #[derive(Debug)]
 pub struct Translator {
-    url: String,
+    base: String,
     config: Arc<Shared<RelayConfig>>,
     key: Shared<Option<Secret>>,
     /// The server's switch with its limits. `None`: off.
@@ -254,7 +316,26 @@ pub struct Translator {
     books: Arc<Books>,
     costs: Arc<dyn Costs>,
     http: reqwest::Client,
+    every_line: EveryLine,
 }
+
+/// The same for the models of every line.
+#[derive(Debug)]
+struct EveryLine {
+    /// Whether this build asks it at all.
+    is_built: bool,
+    /// OpenAI's address and key, for a model of theirs.
+    base: String,
+    key: Shared<Option<Secret>>,
+    /// The one for every line, and the one that stands in for it.
+    named: Shared<Vec<Named>>,
+    http: reqwest::Client,
+    /// When the connection for each model was opened before a call needed it.
+    opened: Mutex<Vec<(&'static str, Instant)>>,
+}
+
+/// So long nobody opens the connection again: the relay keeps it a little longer when nobody uses it ([`http::STAYS`]).
+const OPENED_FOR: Duration = Duration::from_secs(240);
 
 impl Translator {
     /// Without a key and a switch, which come later, nobody translates.
@@ -265,7 +346,7 @@ impl Translator {
     /// The same with the models at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         Translator {
-            url: format!("{}/v1/messages", base.trim_end_matches('/')),
+            base: base.trim_end_matches('/').to_owned(),
             key: Shared::new(None),
             row: Shared::new(None),
             rooms: Arc::default(),
@@ -273,7 +354,27 @@ impl Translator {
             config,
             costs,
             http: http::client(),
+            every_line: EveryLine {
+                is_built: TRANSLATES_EVERY_LINE,
+                base: OPENAI_BASE_URL.to_owned(),
+                key: Shared::new(None),
+                named: Shared::new(Vec::new()),
+                http: http::client_that_stays(),
+                opened: Mutex::new(Vec::new()),
+            },
         }
+    }
+
+    /// The same with the model of every line, whatever this build is for, and with its company at another address.
+    pub fn with_every_line(mut self, base: &str) -> Self {
+        base.trim_end_matches('/').clone_into(&mut self.every_line.base);
+        self.every_line.is_built = true;
+        self
+    }
+
+    /// Whether this relay can translate every line at all. If not, no app hears of the right to it.
+    pub(super) fn has_every_line(&self) -> bool {
+        self.every_line.is_built
     }
 
     /// The key as the server has it now. `None`: it gives none.
@@ -281,34 +382,120 @@ impl Translator {
         self.key.set(key);
     }
 
+    /// The same for the company of the model for every line.
+    pub fn take_key_of_openai(&self, key: Option<Secret>) {
+        self.every_line.key.set(key);
+    }
+
     /// The switch and the room as the server has them now. Without a word on the room at the company nothing is asked: the
     /// transcripts of our customers run in the same account.
     pub fn take_rows(&self, rows: &Rows) {
-        let share = rows.share(COMPANY);
-        if let Some(share) = share {
-            self.rooms.told(COMPANY, share.for_translations());
+        for company in [Way::Anthropic, Way::Openai].map(Way::company) {
+            if let Some(share) = rows.share(company) {
+                self.rooms.told(company, share.for_translations());
+            }
         }
-        self.row
-            .set(share.and_then(|_| rows.asks.get(TRANSLATION).cloned()));
+        let has_room = |way: Way| rows.share(way.company()).is_some();
+        let row = rows.asks.get(TRANSLATION).cloned();
+        self.row.set(row.filter(|_| has_room(Way::Anthropic)));
+        let mut named = rows.asks.get(EVERY_LINE).map(|row| Named::all(row, |model| self.provider(model))).unwrap_or_default();
+        named.retain(|named| has_room(named.way));
+        self.every_line.named.set(named);
     }
 
-    fn row(&self, model: &str) -> Option<Row> {
-        let row = self.row.get();
-        (*row)
-            .clone()
-            .filter(|row| row.models.iter().any(|name| name == model))
+    /// Whose model this is. The server's list of models may leave it out.
+    fn provider(&self, model: &str) -> Option<ProviderKind> {
+        let known = self.config.get().model(model).map(|spec| spec.provider);
+        known.or_else(|| Some(RelayConfig::built_in().model(model)?.provider))
     }
 
-    fn key(&self) -> Option<HeaderValue> {
-        let key = self.key.get();
-        let value = HeaderValue::from_bytes((*key).as_ref()?.expose()).ok();
-        let mut value = value.filter(|value| !value.is_empty())?;
+    /// How long a line may wait for the model that the server names, in ms. The app waits as long. `None`: it names none.
+    pub(super) fn every_line_ms(&self) -> Option<u64> {
+        let most = u64::try_from(IN_TIME.as_millis()).unwrap_or(u64::MAX);
+        self.named().first().map(|named| named.row.timeout_ms.min(most))
+    }
+
+    fn named(&self) -> Vec<Named> {
+        if self.every_line.is_built { (*self.every_line.named.get()).clone() } else { Vec::new() }
+    }
+
+    /// Opens the connections to the companies of the models for every line, when a call begins that may use them: the first question on
+    /// a new one took 2 to 4 seconds (27 December 2026), and by then the line has its translation. Nothing of the call goes along, it
+    /// costs nothing, and whether it works nobody waits to hear.
+    fn open_every_line(&self) {
+        for named in self.named() {
+            self.open_way(named.way, named.model);
+        }
+    }
+
+    fn open_way(&self, way: Way, model: &'static str) {
+        let Some(key) = self.key(way) else { return };
+        {
+            let opened = self.every_line.opened.lock();
+            let mut opened = opened.unwrap_or_else(PoisonError::into_inner);
+            opened.retain(|(_, at)| at.elapsed() < OPENED_FOR);
+            if opened.iter().any(|(of, _)| *of == model) {
+                return;
+            }
+            opened.push((model, Instant::now()));
+        }
+        let get = self.every_line.http.get(format!("{}/v1/models/{model}", self.base(way)));
+        let get = signed(way, get, key).timeout(IN_TIME * 2);
+        tokio::spawn(async move {
+            // To its end: only then the connection is free for the first line.
+            if let Ok(answer) = get.send().await {
+                let _ = answer.bytes().await;
+            }
+        });
+    }
+
+    fn row(&self, to: To, model: &str) -> Option<Row> {
+        let row = match to {
+            To::Doubtful => (*self.row.get()).clone(),
+            To::EveryLine | To::StandIn => self.named().into_iter().find(|named| named.to() == to).map(|named| named.row),
+        };
+        row.filter(|row| row.models.iter().any(|name| name == model))
+    }
+
+    fn base(&self, way: Way) -> &str {
+        match way {
+            Way::Anthropic => &self.base,
+            Way::Openai => &self.every_line.base,
+        }
+    }
+
+    fn key(&self, way: Way) -> Option<HeaderValue> {
+        let key = match way {
+            Way::Anthropic => self.key.get(),
+            Way::Openai => self.every_line.key.get(),
+        };
+        let key = (*key).as_ref()?.expose();
+        let value = match way {
+            _ if key.is_empty() => return None,
+            Way::Anthropic => HeaderValue::from_bytes(key),
+            Way::Openai => HeaderValue::from_bytes(&[b"Bearer ".as_slice(), key].concat()),
+        };
+        let mut value = value.ok()?;
         value.set_sensitive(true);
         Some(value)
     }
 
+    fn post(&self, to: To, way: Way, key: HeaderValue) -> reqwest::RequestBuilder {
+        let http = match to {
+            To::Doubtful => &self.http,
+            To::EveryLine | To::StandIn => &self.every_line.http,
+        };
+        let path = match way {
+            Way::Anthropic => "/v1/messages",
+            Way::Openai => "/v1/responses",
+        };
+        let post = http.post(format!("{}{path}", self.base(way)));
+        signed(way, post, key).header(CONTENT_TYPE, "application/json")
+    }
+
     async fn ask(self: Arc<Self>, asker: Asker, question: Question) -> End {
-        let Some(key) = self.key() else {
+        let (to, way) = (question.to, question.way);
+        let Some(key) = self.key(way) else {
             return End::NotAsked(WhyNot::NoKey);
         };
         let body = question.body.clone();
@@ -316,13 +503,8 @@ impl Translator {
             Ok(sent) => sent,
             Err(why) => return End::NotAsked(why),
         };
-        let build = || {
-            let post = self.http.post(&self.url).header("x-api-key", key.clone());
-            let post = post.header("anthropic-version", API_VERSION);
-            post.header(CONTENT_TYPE, "application/json")
-                .body(body.clone())
-        };
-        let response = match http::send(ProviderKind::Anthropic, NO_RETRY, build).await {
+        let build = || self.post(to, way, key.clone()).body(body.clone());
+        let response = match http::send(way.provider(), NO_RETRY, build).await {
             Ok(response) => response,
             Err(error) => {
                 // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
@@ -338,12 +520,11 @@ impl Translator {
             sent.ended(None, Some(WhyNot::Down));
             return End::Fault(WhyNot::Down);
         };
-        let Ok(reply) = serde_json::from_slice::<Reply>(&answer) else {
+        let Some((used, text)) = read(way, &answer) else {
             sent.ended(None, Some(WhyNot::Unreadable));
             return End::Fault(WhyNot::Unreadable);
         };
-        let text = reply.text();
-        sent.ended(reply.used(), text.as_ref().err().copied());
+        sent.ended(used, text.as_ref().err().copied());
         text.map_or_else(End::NoText, End::Text)
     }
 
@@ -353,12 +534,12 @@ impl Translator {
             return Err(WhyNot::Late);
         }
         // Somebody may have switched it off while the line waited for its place.
-        let row = self.row(question.model).ok_or(WhyNot::Off)?;
+        let row = self.row(question.to, question.model).ok_or(WhyNot::Off)?;
         let price = self.books.price(question.model, &question.most);
         if price == 0 {
             return Err(WhyNot::Off);
         }
-        let pass = self.rooms.one(COMPANY).map_err(|_| WhyNot::Busy)?;
+        let pass = self.rooms.one(question.way.company()).map_err(|_| WhyNot::Busy)?;
         let counts_in = CountsIn {
             language: question.language,
             engine: question.model,
@@ -366,7 +547,7 @@ impl Translator {
         };
         let Some(held) = asker
             .used
-            .hold(&row, price, || asker.money.hold(counts_in, price))
+            .hold(question.to, &row, price, || asker.money.hold(counts_in, price))
         else {
             pass.unused();
             return Err(WhyNot::NoMoney);
@@ -384,26 +565,45 @@ impl Translator {
     }
 }
 
+/// The key where the company looks for it.
+fn signed(way: Way, request: reqwest::RequestBuilder, key: HeaderValue) -> reqwest::RequestBuilder {
+    match way {
+        Way::Anthropic => request.header("x-api-key", key).header("anthropic-version", API_VERSION),
+        Way::Openai => request.header(AUTHORIZATION, key),
+    }
+}
+
 // ---- one line on its way
 
 /// What the translations of one call have used: how many lines left, and what they cost or may still cost. A clone is the
-/// same count: it goes on when the call ends and comes back.
+/// same count: it goes on when the call ends and comes back. The questions about every line have a count of their own, one for both
+/// models.
 #[derive(Debug, Clone, Default)]
-pub struct Used(Arc<Mutex<(u32, u64)>>);
+pub struct Used(Arc<[Mutex<(u32, u64)>; 2]>);
 
 impl Used {
-    fn all(&self) -> MutexGuard<'_, (u32, u64)> {
+    fn all(&self, to: To) -> MutexGuard<'_, (u32, u64)> {
+        let [doubtful, every_line] = &*self.0;
+        let all = match to {
+            To::Doubtful => doubtful,
+            To::EveryLine | To::StandIn => every_line,
+        };
         // A panic while holding the lock leaves plain numbers behind; carry on with them.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// In millionths of a US dollar.
     pub fn so_far(&self) -> (u32, u64) {
-        *self.all()
+        *self.all(To::Doubtful)
     }
 
-    fn hold(&self, row: &Row, price: u64, money: impl FnOnce() -> Option<Held>) -> Option<Held> {
-        let mut all = self.all();
+    /// The same for the questions about every line.
+    pub fn every_line_so_far(&self) -> (u32, u64) {
+        *self.all(To::EveryLine)
+    }
+
+    fn hold(&self, to: To, row: &Row, price: u64, money: impl FnOnce() -> Option<Held>) -> Option<Held> {
+        let mut all = self.all(to);
         let (lines, micros) = *all;
         let after = micros.saturating_add(price);
         if lines >= row.most_asks || after > row.most_cents.saturating_mul(CENT) {
@@ -414,8 +614,8 @@ impl Used {
         Some(held)
     }
 
-    fn settle(&self, price: u64, cost: u64) {
-        let mut all = self.all();
+    fn settle(&self, to: To, price: u64, cost: u64) {
+        let mut all = self.all(to);
         all.1 = all.1.saturating_sub(price).saturating_add(cost);
     }
 }
@@ -431,6 +631,8 @@ struct Asker {
 }
 
 struct Question {
+    to: To,
+    way: Way,
     model: &'static str,
     /// The row of the line's language in the server's numbers.
     language: &'static str,
@@ -466,6 +668,7 @@ impl Drop for Sent {
     fn drop(&mut self) {
         let ms = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
         let Question {
+            to,
             model,
             guess,
             until,
@@ -484,13 +687,13 @@ impl Drop for Sent {
                 None => held.answered(cost),
                 Some(word) => held.failed(word, cost),
             }
-            self.asker.used.settle(self.price, cost);
+            self.asker.used.settle(to, self.price, cost);
             // After "too many" all calls leave the company alone for a while.
             pass.answered(failed == Some(word(WhyNot::Busy)));
         }
         self.translator.costs.wrote(&CostLine {
             call: self.asker.call.to_string(),
-            kind: TRANSLATION,
+            kind: to.kind(),
             model,
             at_ms: ms(self.at.saturating_duration_since(self.asker.clock)),
             input: usage.input_tokens,
@@ -516,6 +719,12 @@ impl Drop for Sent {
 pub struct Done {
     pub job: Translate,
     pub answer: Result<String, WhyNot>,
+    /// Which model wrote it. `None`: none did, a line that is only a "yes" has its translation here.
+    pub by: Option<&'static str>,
+    /// It is the one of the model that stands in for the other.
+    pub stands_in: bool,
+    /// The other model may still answer this job. Without it nothing more comes.
+    pub more: bool,
 }
 
 /// Which line, and why not. Never a word of it.
@@ -530,22 +739,52 @@ impl fmt::Debug for Done {
 
 struct Open {
     job: Translate,
+    to: To,
+    by: &'static str,
     bytes: usize,
     asking: BoxFuture<'static, End>,
 }
+
+/// The model of a question, how long the question is, and its way to an answer.
+type Started = (&'static str, usize, BoxFuture<'static, End>);
+
+/// The most tokens of an answer. Urdu and Arabic often take one for each letter, and the line may be in either.
+fn room_for(text: &str) -> u32 {
+    upper_tokens(text).saturating_mul(2).saturating_add(SPARE_TOKENS)
+}
+
+/// The job, its translation, who wrote it, and as which of the two.
+type Kept = (Translate, String, Option<&'static str>, To);
 
 /// The translations of one call. They live in its task, which waits for [`Translations::next`] beside its messages.
 pub struct Translations {
     translator: Arc<Translator>,
     asker: Asker,
-    places: Arc<Semaphore>,
+    doubtful: Gate,
+    every_line: Gate,
+    stand_in: Gate,
     /// In the order in which they were asked.
     open: Vec<Open>,
     ended: VecDeque<Done>,
     /// The newest ones that came: an app that lost its connection asks again for what it did not get.
-    kept: VecDeque<(Translate, String)>,
+    kept: VecDeque<Kept>,
+}
+
+/// The places of one call at one model, and whether the call leaves it alone for a while.
+struct Gate {
+    places: Arc<Semaphore>,
     faults: u32,
     closed_until: Option<Instant>,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate {
+            places: Arc::new(Semaphore::new(AT_ONCE)),
+            faults: 0,
+            closed_until: None,
+        }
+    }
 }
 
 /// Numbers only.
@@ -554,14 +793,14 @@ impl fmt::Debug for Translations {
         f.debug_struct("Translations")
             .field("open", &self.open.len())
             .field("used", &self.asker.used.so_far())
-            .field("faults", &self.faults)
+            .field("faults", &(self.doubtful.faults, self.every_line.faults, self.stand_in.faults))
             .finish_non_exhaustive()
     }
 }
 
 /// The same question, word for word.
 fn is_same(a: &Translate, b: &Translate) -> bool {
-    fn parts(job: &Translate) -> (&str, &str, Option<&str>, &str, &[String], bool) {
+    fn parts(job: &Translate) -> (&str, &str, Option<&str>, &str, &[String], bool, bool) {
         (
             &job.line_id,
             &job.text,
@@ -569,6 +808,7 @@ fn is_same(a: &Translate, b: &Translate) -> bool {
             &job.to,
             &job.keep,
             job.again,
+            job.every_line,
         )
     }
     parts(a) == parts(b)
@@ -592,37 +832,68 @@ impl Translations {
                 money,
                 used,
             },
-            places: Arc::new(Semaphore::new(AT_ONCE)),
+            doubtful: Gate::default(),
+            every_line: Gate::default(),
+            stand_in: Gate::default(),
             open: Vec::new(),
             ended: VecDeque::new(),
             kept: VecDeque::new(),
-            faults: 0,
-            closed_until: None,
         }
+    }
+
+    /// This call may ask for every line: the connection for it is there before the first one.
+    pub fn open_every_line(&self) {
+        self.translator.open_every_line();
     }
 
     /// Asks for a line. `before`: the lines before it, the oldest first. `names`: those that are said in any of them. What
     /// comes of it, also when nobody can be asked, [`Translations::next`] gives.
     pub fn ask(&mut self, job: Translate, before: &[&str], names: &[NameIn]) {
-        if self.open.iter().any(|open| is_same(&open.job, &job)) {
+        self.put(job, |all, job, from| vec![(To::Doubtful, all.start(job, from, before, names))]);
+    }
+
+    /// The same for a job with `every_line`, which goes to the model that the server names, and at the same moment to the one that stands
+    /// in for it, when it names two. `side`: who said the line, and `before`
+    /// also says it of each line before it.
+    pub fn ask_every_line(&mut self, job: Translate, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) {
+        self.put(job, |all, job, from| all.start_every_line(job, from, side, before, names));
+    }
+
+    fn put(&mut self, job: Translate, start: impl FnOnce(&Self, &Translate, &str) -> Vec<(To, Result<Started, WhyNot>)>) {
+        let kept = self.kept.iter().filter(|(kept, ..)| is_same(kept, &job));
+        let kept: Vec<Kept> = kept.cloned().collect();
+        let is_open = self.open.iter().any(|open| is_same(&open.job, &job));
+        if !is_open {
+            // Nobody waits any more for what the line was before.
+            self.gone(&job.line_id);
+        }
+        if is_open || !kept.is_empty() {
+            // One of the two may have answered while the app was away.
+            self.ended.retain(|done| !is_same(&done.job, &job));
+            for (job, text, by, to) in kept {
+                self.end((job, to), Ok(text), by);
+            }
             return;
         }
-        let known = self.kept.iter().find(|(kept, _)| is_same(kept, &job));
-        let known = known.map(|(_, text)| text.clone());
-        // Nobody waits any more for what the line was before.
-        self.gone(&job.line_id);
         let from = job
             .from
             .clone()
             .unwrap_or_else(|| guess_lang(&job.text).to_owned());
-        let at_once = known.or_else(|| ready(&job.text, &from, &job.to).map(str::to_owned));
-        let asked = match at_once {
-            Some(text) => Err(Ok(text)),
-            None => self.start(&job, &from, before, names).map_err(Err),
-        };
-        match asked {
-            Ok((bytes, asking)) => self.open.push(Open { job, bytes, asking }),
-            Err(answer) => self.end(job, answer),
+        if let Some(text) = ready(&job.text, &from, &job.to) {
+            let to = if job.every_line { To::EveryLine } else { To::Doubtful };
+            return self.end((job, to), Ok(text.to_owned()), None);
+        }
+        for (to, started) in start(self, &job, &from) {
+            match started {
+                Ok((by, bytes, asking)) => self.open.push(Open {
+                    job: job.clone(),
+                    to,
+                    by,
+                    bytes,
+                    asking,
+                }),
+                Err(why) => self.end((job.clone(), to), Err(why), None),
+            }
         }
     }
 
@@ -632,13 +903,7 @@ impl Translations {
         from: &str,
         before: &[&str],
         names: &[NameIn],
-    ) -> Result<(usize, BoxFuture<'static, End>), WhyNot> {
-        if self
-            .closed_until
-            .is_some_and(|until| Instant::now() < until)
-        {
-            return Err(WhyNot::Paused);
-        }
+    ) -> Result<Started, WhyNot> {
         let config = self.translator.config.get();
         let settings = &config.translate;
         let choice = if job.again {
@@ -646,19 +911,67 @@ impl Translations {
         } else {
             &settings.first
         };
-        let (model, _) = choice.known().ok_or(WhyNot::Off)?;
-        let row = self.translator.row(model).ok_or(WhyNot::Off)?;
+        let model = choice.known().ok_or(WhyNot::Off)?;
+        let row = self.translator.row(To::Doubtful, model).ok_or(WhyNot::Off)?;
         let keep: Vec<&str> = job.keep.iter().map(String::as_str).collect();
         let request = Request::new(&job.text, from, &job.to)
             .before(before)
             .names(names)
             .keep(&keep);
-        let thinking = if choice.thinking { THINKING_TOKENS } else { 0 };
-        // Urdu and Arabic often take a token for each letter, and the line may be in either.
-        let output_tokens = upper_tokens(&job.text)
-            .saturating_mul(2)
-            .saturating_add(SPARE_TOKENS + thinking);
-        let body = choice.body(&request, output_tokens);
+        let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
+        let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
+        let in_time = settings.in_time_ms.min(row.timeout_ms);
+        self.leave((To::Doubtful, Way::Anthropic), model, from, body, output_tokens, in_time)
+    }
+
+    fn start_every_line(
+        &self,
+        job: &Translate,
+        from: &str,
+        side: Option<Side>,
+        before: &[(Side, &str)],
+        names: &[NameIn],
+    ) -> Vec<(To, Result<Started, WhyNot>)> {
+        let named = self.translator.named();
+        if named.is_empty() {
+            return vec![(To::EveryLine, Err(WhyNot::Off))];
+        }
+        named.iter().map(|named| (named.to(), self.start_named(named, job, named.asks(job, from, side, before, names), from))).collect()
+    }
+
+    fn start_named(&self, named: &Named, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
+        let Named { way, model, .. } = *named;
+        let (body, output_tokens) = match way {
+            Way::Anthropic => {
+                let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
+                (body(model, EFFORTS[0], &question, output_tokens, true), output_tokens)
+            }
+            Way::Openai => {
+                let output_tokens = room_for(&job.text);
+                (every_line::body(model, &question, output_tokens), output_tokens)
+            }
+        };
+        self.leave((named.to(), way), model, from, body, output_tokens, u64::MAX)
+    }
+
+    /// Puts a question in the row of those that go to this model.
+    fn leave(
+        &self,
+        (to, way): (To, Way),
+        model: &'static str,
+        from: &str,
+        body: String,
+        output_tokens: u32,
+        in_time_ms: u64,
+    ) -> Result<Started, WhyNot> {
+        let gate = match to {
+            To::Doubtful => &self.doubtful,
+            To::EveryLine => &self.every_line,
+            To::StandIn => &self.stand_in,
+        };
+        if gate.closed_until.is_some_and(|until| Instant::now() < until) {
+            return Err(WhyNot::Paused);
+        }
         let bytes = body.len();
         let held: usize = self.open.iter().map(|open| open.bytes).sum();
         if self.open.len() >= MOST_OPEN || held + bytes > MAX_LINES_BYTES {
@@ -669,12 +982,17 @@ impl Translations {
             output_tokens,
             ..Usage::default()
         };
-        let in_time = Duration::from_millis(settings.in_time_ms.min(row.timeout_ms));
-        let until = Instant::now() + in_time;
+        let until = Instant::now() + Duration::from_millis(in_time_ms).min(to.longest());
         let question = Question {
+            to,
+            way,
             model,
             language: row_of(from, false),
-            most: used(upper_tokens(&body)),
+            most: match (to, way) {
+                // All of it may be written to the cache, and that costs more than reading it.
+                (To::EveryLine | To::StandIn, Way::Anthropic) => Usage { cache_write_tokens: upper_tokens(&body), ..used(0) },
+                _ => used(upper_tokens(&body)),
+            },
             guess: used(estimate_tokens(&body)),
             body: body.into(),
             until,
@@ -682,7 +1000,7 @@ impl Translations {
         let (translator, asker, places) = (
             self.translator.clone(),
             self.asker.clone(),
-            self.places.clone(),
+            gate.places.clone(),
         );
         let asking = Box::pin(async move {
             // Its time may be over before it has a place. Then it never left, and that is no fault of the company.
@@ -696,7 +1014,7 @@ impl Translations {
                 _ => End::Fault(WhyNot::Late),
             }
         });
-        Ok((bytes, asking))
+        Ok((model, bytes, asking))
     }
 
     /// The next job that ends. It may be dropped and called again at any time; without a job it waits for ever.
@@ -709,60 +1027,73 @@ impl Translations {
         let mut at = 0;
         while self.ended.is_empty() && at < self.open.len() {
             if let Poll::Ready(end) = self.open[at].asking.as_mut().poll(cx) {
-                let job = self.open.remove(at).job;
-                let answer = self.learn(end);
-                self.end(job, answer);
+                let Open { job, to, by, .. } = self.open.remove(at);
+                let answer = self.learn(to, end);
+                let by = answer.is_ok().then_some(by);
+                self.end((job, to), answer, by);
             } else {
                 at += 1;
             }
         }
-        self.ended.pop_front().map_or(Poll::Pending, Poll::Ready)
+        let Some(mut done) = self.ended.pop_front() else { return Poll::Pending };
+        let others = self.open.iter().map(|open| &open.job).chain(self.ended.iter().map(|done| &done.job));
+        done.more = others.into_iter().any(|job| is_same(job, &done.job));
+        Poll::Ready(done)
     }
 
     /// After five faults in a row the call asks nothing for a while, and then one more is enough for the next pause.
-    fn learn(&mut self, end: End) -> Result<String, WhyNot> {
+    fn learn(&mut self, to: To, end: End) -> Result<String, WhyNot> {
+        let gate = match to {
+            To::Doubtful => &mut self.doubtful,
+            To::EveryLine => &mut self.every_line,
+            To::StandIn => &mut self.stand_in,
+        };
         let (faults, answer) = match end {
             End::Text(text) => (0, Ok(text)),
             End::NoText(why) => (0, Err(why)),
-            End::Fault(why) => (self.faults + 1, Err(why)),
+            End::Fault(why) => (gate.faults + 1, Err(why)),
             End::NotAsked(why) => return Err(why),
         };
-        self.faults = faults;
-        self.closed_until = (faults >= FAULTS_IN_A_ROW).then(|| Instant::now() + PAUSE);
+        gate.faults = faults;
+        gate.closed_until = (faults >= FAULTS_IN_A_ROW).then(|| Instant::now() + PAUSE);
         answer
     }
 
-    fn end(&mut self, job: Translate, answer: Result<String, WhyNot>) {
+    fn end(&mut self, (job, to): (Translate, To), answer: Result<String, WhyNot>, by: Option<&'static str>) {
         if let Ok(text) = &answer {
-            self.kept.push_back((job.clone(), text.clone()));
-            let bytes = |kept: &VecDeque<(Translate, String)>| -> usize {
+            self.kept.retain(|(kept, _, _, of)| *of != to || !is_same(kept, &job));
+            self.kept.push_back((job.clone(), text.clone(), by, to));
+            let bytes = |kept: &VecDeque<Kept>| -> usize {
                 kept.iter()
-                    .map(|(job, text)| job.text.len() + text.len())
+                    .map(|(job, text, ..)| job.text.len() + text.len())
                     .sum()
             };
             while self.kept.len() > MOST_KEPT || bytes(&self.kept) > MAX_LINES_BYTES {
                 self.kept.pop_front();
             }
         }
-        self.ended.push_back(Done { job, answer });
+        self.ended.push_back(Done { job, answer, by, stands_in: to == To::StandIn, more: false });
     }
 
     /// The line is gone, or says something else: nothing of it is wanted any more.
     pub fn gone(&mut self, line_id: &str) {
         self.open.retain(|open| open.job.line_id != line_id);
         self.ended.retain(|done| done.job.line_id != line_id);
-        self.kept.retain(|(job, _)| job.line_id != line_id);
+        self.kept.retain(|(job, ..)| job.line_id != line_id);
     }
 
     /// Nobody may translate any more, or the names that went along are not ours any more. Whoever waits is told.
     pub fn stop(&mut self) {
         self.kept.clear();
         for done in &mut self.ended {
-            done.answer = Err(WhyNot::Off);
+            (done.answer, done.by) = (Err(WhyNot::Off), None);
         }
         let stopped = self.open.drain(..).map(|open| Done {
             job: open.job,
             answer: Err(WhyNot::Off),
+            by: None,
+            stands_in: open.to == To::StandIn,
+            more: false,
         });
         self.ended.extend(stopped);
     }

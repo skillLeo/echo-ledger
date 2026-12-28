@@ -129,7 +129,7 @@ support** in the console).
 **One way in, everywhere (since v1.6).** Type your email and press **Continue**.
 
 - **New here?** We email you a 6-digit code (it works for 10 minutes). Type it, then your name, accept the Terms and
-  the Privacy Policy, and your free account is ready, with its own private workspace. The console then shows **Get
+  the Privacy Policy, tick **I am 18 or older**, and your free account is ready, with its own private workspace. The console then shows **Get
   the apps**: the phone and computer apps, signed in with the same email.
 - **You have an account?** Type your password, or press **Email me a code** to sign in without it. When your account
   has two-step sign-in, the code from your authenticator app comes next.
@@ -137,8 +137,8 @@ support** in the console).
   one.
 
 **Sign in or make an account (phone, since v1.6).** The first screen, **Sign in or create an account**, asks only for
-your email: type it and tap **Continue**. A new email gets the 6-digit code, then your name and the Terms, and the
-account starts on **Free**; an account you have asks for the password (or **Forgot it? Email me a code instead**), then
+your email: type it and tap **Continue**. A new email gets the 6-digit code, then your name, the Terms and
+**I am 18 or older**, and the account starts on **Free**; an account you have asks for the password (or **Forgot it? Email me a code instead**), then
 the authenticator code if two-step sign-in is on. The phone already knows where to sign in: **Advanced → Use a different
 server** is only for another EchoLedger server. **Other ways to sign in** holds **Scan QR code**, the **One-time sign-in code** from
 the console, and **Sign in in the browser** (Google or a passkey: the browser opens, and the phone is signed in when you
@@ -161,8 +161,8 @@ recordings unless they are shared with them.
 **Continue**:
 
 - **A new email:** EchoLedger emails you a 6-digit code (it works for 10 minutes; **Send a new code** is offered after a
-  minute). Type it, then your name, tick **I accept the Terms and Privacy** (both open in your browser) and press
-  **Create account**. Your account starts on the **Free** plan, and the **Record** page opens with the **Ready check**.
+  minute). Type it, then your name, tick **I accept the Terms and Privacy** (both open in your browser) and
+  **I am 18 or older**, and press **Create account**. Your account starts on the **Free** plan, and the **Record** page opens with the **Ready check**.
 - **An account you already have:** type your password, or press **Email me a code instead**. If your account has
   two-step sign-in, the code from your authenticator app is asked for next.
 - Under **or**, **Continue with Google** (with Google's own "G") and **Passkey** sit side by side (since v1.6.2). Both
@@ -238,7 +238,7 @@ it ends you are on Free again, with every recording kept; there is nothing to ca
 **Upgrade to Pro** there. The trial is once per person. It starts when you sign up on the website or with Google; on
 some servers an account made in the apps with an email code starts on Free.
 
-**Student price (since 2.2).** Students get 30% off Pro. In **Account → Plan & billing → Student offer** press
+**Student price (since 2.2).** Students of 18 and over get 30% off Pro. In **Account → Plan & billing → Student offer** press
 **Add**, type your university email (ending in .edu, .edu.pk, .ac.uk and similar) and press **Send link**. Open the
 link in that inbox, signed in to the same EchoLedger account (it works for no other), and press **Confirm my
 university email**. For the next 12 months every Pro price you see is the
@@ -1201,7 +1201,7 @@ If you paid for it, write to us and we refund it.
   feature, in the same order in every app, with a line on what it does: a tick when your plan has it, otherwise its
   badge. The line at the top says how many your plan has ("Your plan has 6 of 15 features"). Locked features stay in
   view where they would be: the **AI notes** and **Screens** tabs of a project and **Ask** on its Notes, the **Keep
-  screen moments** switch, **Double-check**, **Screens**, **Ask an AI assistant** and **Premium engines** on a
+  screen moments** switch, **Double-check**, **Screens** and **Ask an AI assistant** on a
   recording, **Invite people** in the workspace menu and the command palette, and **Live Translate**. Clicking one opens
   the plans for that feature, never the feature itself.
 - **Your own Groq key.** Free includes 120 transcription minutes a month, so it needs no key; once they are used up, a

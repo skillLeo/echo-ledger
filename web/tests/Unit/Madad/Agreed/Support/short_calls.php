@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Madad\Agreed\Draft\DraftWords;
 use App\Services\Madad\Agreed\Draft\Points;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
@@ -58,17 +59,15 @@ function shortRead(array $call, array $claimed): array
 
 function shortCallPoints(array $call, bool $lies = false): Points
 {
-    $country = ['SAR' => 'SA', 'PKR' => 'PK', 'AED' => 'AE', 'KWD' => 'KW'][$call['currency']];
-
     return Points::of(shortRead($call, [...$call['facts'], ...$lies ? $call['traps'] : []]), shortLines($call), [
-        'day' => substr($call['start'], 0, 10), 'countries' => [$country], 'private' => [], 'topics' => array_map(static fn (array $topic): array => array_fill_keys(['en', 'ar', 'ur'], $topic['names'][0]), $call['topics']),
+        ...shortCallAbout($call), 'topics' => array_map(static fn (array $topic): array => array_fill_keys(['en', 'ar', 'ur'], $topic['names'][0]), $call['topics']),
     ]);
 }
 
 /** What the points of a short call are measured against (Points::of). */
 function shortCallAbout(array $call): array
 {
-    return ['day' => substr($call['start'], 0, 10), 'countries' => [['SAR' => 'SA', 'PKR' => 'PK', 'AED' => 'AE', 'KWD' => 'KW'][$call['currency']]], 'private' => [], 'topics' => []];
+    return ['day' => substr($call['start'], 0, 10), 'countries' => [array_search($call['currency'], DraftWords::said()['countries'], true) ?: null], 'private' => [], 'topics' => []];
 }
 
 /**
@@ -83,8 +82,8 @@ function honestLines(array $sent, array $languages): array
     return array_combine(array_column($sent, 'id'), array_map(static fn (array $point): array => array_fill_keys($languages, ['label' => array_first($point['about']) ?? 'It', 'text' => $point['program_writes'] === [] ? $point['quotes'][0]['words'] : '']), $sent));
 }
 
-/** @return array{same: array<string, bool>, missing: list<array{line: string, quote: string}>, work: null, talked: list<string>} a second reader that finds everything right */
+/** @return array{same: array<string, bool>, both: array<string, bool>, missing: list<array<string, mixed>>, work: null, talked: list<string>} a second reader that finds everything right */
 function allTheSame(array $lines, array $missing = []): array
 {
-    return ['same' => array_fill_keys(array_column($lines, 'id'), true), 'missing' => $missing, 'work' => null, 'talked' => []];
+    return ['same' => $all = array_fill_keys(array_column($lines, 'id'), true), 'both' => $all, 'missing' => $missing, 'work' => null, 'talked' => []];
 }

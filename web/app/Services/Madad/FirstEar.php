@@ -15,11 +15,15 @@ use App\Models\Device;
 use App\Models\SttGrant;
 use App\Models\UnsavedCall;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Services\Madad\Pack\LikelyNames;
 use App\Services\Madad\Pack\PackNames;
 use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\BudgetGuard;
+use App\Services\Usage\EngineRoom;
+use App\Services\Usage\LiveEngines;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
@@ -80,6 +84,9 @@ final class FirstEar
     /** When the app may ask again after a no that has no end of its own. */
     private const TRY_AGAIN_SECONDS = 30;
 
+    /** Why a stream waits when it is our account that has no room, not this person's own number. */
+    private const NO_ROOM = 'as many are open as there is room for';
+
     /** The same when the plan has not this engine: that does not change in the middle of a call. */
     private const PLAN_WAIT_SECONDS = 3600;
 
@@ -96,6 +103,8 @@ final class FirstEar
         private readonly PlanLimits $limits,
         private readonly SttManager $stt,
         private readonly UnsavedCalls $unsaved,
+        private readonly EngineRoom $room,
+        private readonly LiveEngines $engines,
     ) {}
 
     /**
@@ -121,10 +130,15 @@ final class FirstEar
         }
 
         $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        // It has just refused this device as full: the captions go on at another engine meanwhile.
+        if ($this->room->on() && $this->room->refusedLately($device, SttProviderKey::Soniox->value)) {
+            throw self::unavailable();
+        }
         // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
         $names = $file === null ? [] : LikelyNames::all($file);
-        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true));
+        $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true, workspaceId: $workspaceId));
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
+        $held = $this->atTheEngine($places, $call->id, count($sides));
         try {
             $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
                 useCase: SttUseCase::LiveCaptions,
@@ -146,6 +160,9 @@ final class FirstEar
             $this->change(static fn (array $open): array => array_diff_key($open, $places));
 
             throw $this->notStarted($e, count($sides));
+        } finally {
+            // From here on its grant counts, or nothing does.
+            $this->room->giveBack(SttProviderKey::Soniox->value, $held);
         }
         $started = 0;
         $this->change(static function (array $open) use ($userId, $places, $kept, &$started): array {
@@ -159,6 +176,10 @@ final class FirstEar
             Log::notice('One person started many translated streams in a quarter of an hour', ['person' => $userId, 'started' => $started]);
         }
 
+        // Should this engine refuse the streams as full, the app names it and its captions go on at another one at once.
+        $this->engines->given($call->id);
+        $other = $this->engines->besidesSoniox($device, count($sides), $call->language, $this->entitlements->engines($workspaceId, $userId), $call->id);
+
         return [
             ...$grant->toArray(),
             'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']], $names, $words), $grant->grants),
@@ -166,6 +187,7 @@ final class FirstEar
             'translate' => 'on',
             // An engine takes only so many: the others of this project are heard as they come.
             ...(count($names) > LikelyNames::MOST ? ['names_cut' => true] : []),
+            ...($other !== null ? ['other_engine' => $other] : []),
         ];
     }
 
@@ -258,7 +280,8 @@ final class FirstEar
         $userId = (int) $device->user_id;
         $places = [];
         $wait = null;
-        $done = $this->change(function (array $open) use ($userId, $callId, $sides, $seconds, $starts, &$places, &$wait): array {
+        $noRoom = false;
+        $done = $this->change(function (array $open) use ($userId, $callId, $sides, $seconds, $starts, &$places, &$wait, &$noRoom): array {
             foreach ($starts as $scope => $key) {
                 if (RateLimiter::tooManyAttempts($key, (int) config("madad.MA-06a.starts_per_minute.{$scope}"))) {
                     $wait = max(1, RateLimiter::availableIn($key));
@@ -281,6 +304,7 @@ final class FirstEar
             $full = self::full($running, $userId, $callId, $sides);
             if ($full !== null) {
                 $wait = self::TRY_AGAIN_SECONDS;
+                $noRoom = $full === self::NO_ROOM;
                 Log::notice("Translated streams held back: {$full}", ['open' => count($running), 'streams' => count($sides)]);
 
                 return $open;
@@ -295,11 +319,37 @@ final class FirstEar
 
             return $open;
         });
+        if ($noRoom) {
+            ErrorAlerts::company('soniox', AlarmKind::NoRoom, 'Translated streams held back: '.self::NO_ROOM);
+        }
         if (! $done || $wait !== null) {
             throw self::unavailable($wait ?? StreamingStarts::LOCK_BUSY_RETRY);
         }
 
         return $places;
+    }
+
+    /**
+     * The places at the engine itself, which captions, dictation and Live Translate take from too. A call that is on goes
+     * on without one: nothing else translates it, and the engine may have more room than we think.
+     *
+     * @param  array<string, int>  $places
+     */
+    private function atTheEngine(array $places, string $callId, int $streams): string
+    {
+        if (! $this->room->on()) {
+            return EngineRoom::NOT_COUNTED;
+        }
+        $before = array_diff_key((array) Cache::get(self::OPEN, []), $places);
+        $isOn = in_array($callId, array_column($this->stillOpen($before), 'call'), true);
+        $held = $this->room->take(SttProviderKey::Soniox->value, $streams, goesOn: $isOn);
+        if ($held === null && ! $isOn) {
+            $this->change(static fn (array $open): array => array_diff_key($open, $places));
+
+            throw self::unavailable();
+        }
+
+        return $held ?? EngineRoom::NOT_COUNTED;
     }
 
     /**
@@ -325,7 +375,7 @@ final class FirstEar
             $new += isset($streams[$side]) ? 0 : 1;
         }
 
-        return $new > 0 && count($open) + $new > (int) config('madad.MA-06a.open_streams') ? 'as many are open as there is room for' : null;
+        return $new > 0 && count($open) + $new > (int) config('madad.MA-06a.open_streams') ? self::NO_ROOM : null;
     }
 
     /**

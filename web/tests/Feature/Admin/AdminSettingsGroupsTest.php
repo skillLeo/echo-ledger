@@ -10,6 +10,7 @@ use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsSearch;
 use App\Services\SettingsTransfer;
+use App\Services\Workspaces\ChangeSwitch;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -187,8 +188,10 @@ it('exports exactly the settings that the page saves, and the Sign-up page\'s', 
     // Since v1.6 who can sign up, the domains and the network limit are saved on the admin panel's Sign-up page alone.
     $saved = [...Setting::query()->pluck('key')->all(), 'signup.allowed_domains', 'signup.mode', 'signup.per_ip_day'];
     // Since STO-A the retention dry run stays out of a settings file: an imported file never turns it off. Since launch
-    // (2.3) Turn off now too: an emergency stop is this server's, never copied to another or put back by an old file.
-    $saved = array_values(array_diff($saved, ['retention.dry_run', 'ai.off']));
+    // (2.3) Turn off now too: an emergency stop is this server's, never copied to another or put back by an old file. And
+    // since MX-70 whether ElevenLabs may hear customers: a file never turns it on. The changes that start with our test
+    // account (ChangeSwitch) neither: an old file would open one for customers.
+    $saved = array_values(array_diff($saved, ['retention.dry_run', 'ai.off', 'elevenlabs.hears_customers', ...array_keys(ChangeSwitch::CHANGES)]));
     sort($saved);
     $portable = SettingsTransfer::PORTABLE;
     sort($portable);
@@ -298,6 +301,10 @@ it('imports every value of a settings file', function () {
         'streaming.require_reports_all' => true,
         'streaming.grants_per_hour_free' => 30,
         'streaming.grants_per_hour_paid' => 90,
+        'streaming.count_open_streams' => true,
+        'streaming.open_streams.assemblyai' => 80,
+        'streaming.open_streams.soniox' => 50,
+        'streaming.open_streams_reserve' => 6,
         'budget.prices' => array_map(fn (array $prices): array => array_map(fn (float $usd): float => round($usd + 0.01, 4), $prices), SettingsRepository::DEFAULTS['budget.prices']),
         'live_translate.game_target' => 'ar',
         'live_translate.game_spoken' => ['ur', 'tr'],

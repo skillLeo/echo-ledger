@@ -75,6 +75,7 @@ use Laravel\Passport\HasApiTokens;
  * @property Carbon|null $suspended_at since v1.6: the super admin's suspend switch (signs in nowhere, devices refused)
  * @property string|null $suspended_reason
  * @property Carbon|null $terms_accepted_at when the Terms and the Privacy Policy were accepted at sign-up (since v1.6)
+ * @property Carbon|null $adult_confirmed_at when "I am 18 or older" was ticked at sign-up; null for an account from before the tick, or from an app too old to ask
  * @property bool $ui_classic the person's "Switch back to classic" (since 2.0.0-a: every ui_v2.* interface flag off)
  * @property string|null $ui_design since 2.0.0-g: classic | v2 | null (never chose); ui_classic is kept equal to "classic"
  * @property int|null $staff_role_id since v1.6 (P2.5): the person's staff role on the admin panel; null = not staff (the super admin needs none)
@@ -310,6 +311,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'transcription_key_checked_at' => 'datetime',
             'suspended_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
+            'adult_confirmed_at' => 'datetime',
             'support_access_until' => 'datetime',
             'student_sent_at' => 'datetime',
             'student_verified_at' => 'datetime',

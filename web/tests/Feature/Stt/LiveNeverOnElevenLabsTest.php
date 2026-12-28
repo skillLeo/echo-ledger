@@ -92,6 +92,7 @@ it('streams a language from Soniox where AssemblyAI is not on its list, and from
 });
 
 it('reads ElevenLabs stored for live captions or dictation as not chosen', function () {
+    elevenLabsHearsCustomers(lists: false); // also while it may hear a finished recording
     $this->configureAssemblyAi();
     app(SettingsRepository::class)->setMany(['provider.live_captions' => 'elevenlabs', 'provider.dictation' => 'elevenlabs', 'provider.final_transcript' => 'elevenlabs',
         'routing.live' => ['ur' => ['elevenlabs'], 'ar' => ['elevenlabs', 'assemblyai']]]);

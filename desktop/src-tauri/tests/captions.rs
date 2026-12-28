@@ -336,7 +336,7 @@ fn an_empty_buffer_has_no_text_and_no_segments() {
     let buf = CaptionBuffer::default();
     assert!(buf.is_empty());
     assert_eq!(buf.len(), 0);
-    assert_eq!(buf.text_since(1_000_000, 120_000), "");
+    assert_eq!(buf.text_since("", 1_000_000, 120_000), "");
     assert!(buf.segments().is_empty());
 }
 
@@ -345,12 +345,12 @@ fn the_window_includes_the_cutoff_instant_and_excludes_anything_older() {
     let mut buf = CaptionBuffer::default();
     buf.push(turn(1_000, Channel::Mic, "edge", 0, 1));
     assert_eq!(
-        buf.text_since(121_000, 120_000),
+        buf.text_since("", 121_000, 120_000),
         "Me: edge",
         "exactly on the cutoff"
     );
     assert_eq!(
-        buf.text_since(121_001, 120_000),
+        buf.text_since("", 121_001, 120_000),
         "",
         "one millisecond older than the window"
     );
@@ -360,8 +360,8 @@ fn the_window_includes_the_cutoff_instant_and_excludes_anything_older() {
 fn a_window_longer_than_the_clock_value_includes_everything() {
     let mut buf = CaptionBuffer::default();
     buf.push(turn(0, Channel::Mic, "a", 0, 1));
-    assert_eq!(buf.text_since(5_000, 120_000), "Me: a");
-    assert_eq!(buf.text_since(0, u64::MAX), "Me: a");
+    assert_eq!(buf.text_since("", 5_000, 120_000), "Me: a");
+    assert_eq!(buf.text_since("", 0, u64::MAX), "Me: a");
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn a_zero_length_window_keeps_only_turns_from_this_instant_on() {
     let mut buf = CaptionBuffer::default();
     buf.push(turn(9_999, Channel::Mic, "before", 0, 1));
     buf.push(turn(10_000, Channel::System, "now", 0, 1));
-    assert_eq!(buf.text_since(10_000, 0), "Client: now");
+    assert_eq!(buf.text_since("", 10_000, 0), "Client: now");
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn text_lists_turns_oldest_first_labelled_by_speaker() {
     buf.push(turn(20, Channel::System, "Fine, thanks.", 2, 3));
     buf.push(turn(30, Channel::Mic, "Great.\nSee you.", 4, 5));
     assert_eq!(
-        buf.text_since(40, 1_000),
+        buf.text_since("", 40, 1_000),
         "Me: How are you?\nClient: Fine, thanks.\nMe: Great.\nSee you."
     );
 }
@@ -402,7 +402,7 @@ fn the_two_minute_copy_scenario() {
         ));
     }
     let now = 180_000;
-    let text = buf.text_since(now, 120_000);
+    let text = buf.text_since("", now, 120_000);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 60, "turns finalised from 60 s up to 178 s");
     assert_eq!(lines[0], "Me: line 30");
@@ -418,7 +418,7 @@ fn the_buffer_keeps_the_newest_five_thousand_turns() {
         buf.push(turn(n, Channel::Mic, &format!("t{n}"), n, n + 1));
     }
     assert_eq!(buf.len(), 5_000);
-    let text = buf.text_since(10_000, 100_000);
+    let text = buf.text_since("", 10_000, 100_000);
     assert!(
         !text.contains("Me: t0\n") && !text.starts_with("Me: t0"),
         "the oldest turn is evicted"
@@ -427,7 +427,7 @@ fn the_buffer_keeps_the_newest_five_thousand_turns() {
     assert!(text.ends_with("Me: t5000"));
     buf.clear();
     assert!(buf.is_empty());
-    assert_eq!(buf.text_since(10_000, 100_000), "");
+    assert_eq!(buf.text_since("", 10_000, 100_000), "");
 }
 
 // ---- Buffer: live transcript segments --------------------------------------------------------------------------
@@ -607,7 +607,7 @@ mod echoes {
         let echo = turn(50_400, Channel::Mic, "can you send me the report before Friday", 10_080, 12_600);
         assert_eq!(buf.push_heard("call", echo, |_| CLIENT_LOUDER), Heard::Echo { of: said });
         assert_eq!(texts(&buf, "call"), [("Client".to_string(), "Can you send me the report before Friday?".to_string())]);
-        assert_eq!(buf.text_since(60_000, 120_000), "Client: Can you send me the report before Friday?");
+        assert_eq!(buf.text_since("call", 60_000, 120_000), "Client: Can you send me the report before Friday?");
     }
 
     #[test]
@@ -682,6 +682,17 @@ mod echoes {
         buf.push_heard("call", turn(40_000, Channel::System, "Agreed, let's do Friday then.", 8_000, 9_500), own);
         assert_eq!(buf.push_heard("call", turn(40_100, Channel::Mic, "agreed let's do Friday then", 8_100, 9_600), own), Heard::Kept);
         assert_eq!(buf.len(), 2);
+    }
+
+    #[test]
+    fn what_is_copied_of_a_call_never_has_a_word_of_another_one() {
+        // The lines of the call before stay until it is kept, also when the next one has begun beside its files.
+        let mut buf = CaptionBuffer::default();
+        buf.push_heard("before", turn(100_000, Channel::System, "That stays between the two of us.", 1_000, 3_000), |_| CLIENT_LOUDER);
+        buf.keep_only(&["before".to_string()]);
+        assert_eq!(buf.text_since("call", 110_000, 120_000), "", "nothing was said in the call that runs");
+        buf.push_heard("call", turn(120_000, Channel::System, "Good morning.", 1_000, 2_000), |_| CLIENT_LOUDER);
+        assert_eq!(buf.text_since("call", 130_000, 120_000), "Client: Good morning.");
     }
 
     #[test]

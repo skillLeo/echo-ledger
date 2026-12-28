@@ -43,7 +43,7 @@ final class CallWalk
         'sentence' => ['model' => 'claude-opus-5-5', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low']],
         'short_reply' => ['model' => 'claude-sonnet-5-6', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low']],
         'answer' => ['model' => 'claude-opus-5-5', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low'], 'tools' => [['type' => 'web_search']]],
-        'translation' => ['model' => 'claude-haiku-5-5', 'max_tokens' => 400, 'thinking' => ['type' => 'disabled']],
+        'translation' => ['model' => 'claude-sonnet-5-6', 'max_tokens' => 1400, 'output_config' => ['effort' => 'low']],
         'before_call' => ['model' => 'claude-opus-5-5', 'max_tokens' => 2000, 'output_config' => ['effort' => 'medium', 'format' => ['type' => 'json_schema']]],
         'after_call' => ['model' => 'claude-opus-5-5', 'max_tokens' => 32000, 'output_config' => ['effort' => 'high', 'format' => ['type' => 'json_schema']]],
     ];

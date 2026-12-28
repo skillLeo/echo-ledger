@@ -54,6 +54,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.dictation.DictationPhase
 import com.echoledger.mobile.dictation.DictationText
+import com.echoledger.mobile.dictation.DictationTokens
 import com.echoledger.mobile.dictation.DictationUi
 import com.echoledger.mobile.dictation.HistoryEntry
 import com.echoledger.mobile.dictation.Replacement
@@ -70,6 +71,9 @@ fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when {
     ui.unheard && ui.message != null -> ui.message
 
     ui.phase == DictationPhase.Connecting -> "Connecting…"
+
+    // The words wait for an engine with room, also after letting go.
+    ui.waits -> DictationTokens.WAITS
 
     ui.phase == DictationPhase.Listening -> ui.preview.ifBlank {
         when {

@@ -74,6 +74,9 @@ pub enum Input {
     FileNames(FileNames),
     /// Which lines of our user ear 2 hears from now on (`ears.mode`). While nobody says it, what the record began with counts.
     Ears(HearsMe),
+    /// Whether a model translates every finished line from now on. While nobody says it, only a line gets one whose translation is
+    /// missing or does not fit.
+    Translates(Translates),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -146,6 +149,14 @@ pub enum EarsMode {
     All,
     /// Only those with a fact, a name or an unsure word.
     Facts,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Translates {
+    pub every_line: bool,
+    /// How long a line waits for that model, from its end. Missing: 2 s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -339,6 +350,19 @@ pub struct Translated {
     /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// Which model wrote it. Both tries may be set to the same one, and then its two answers are one opinion. Missing (an older
+    /// relay): two tries are two models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The `every_line` of the job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
+    /// Two models may be asked for every line at the same moment. This is the answer of the one that stands in for the other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stands_in: bool,
+    /// The other one is still at work. Without it nothing more comes for this job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear
@@ -375,6 +399,11 @@ pub enum WhyNot {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct NotTranslated {
     pub line_id: String,
+    /// The `every_line` of the job, and then also its text: the line may have other words by now, and another question.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every_line: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_from: Option<String>,
 }
 
 /// A card, a sentence or the deal, as in sections 6.1 to 6.3.

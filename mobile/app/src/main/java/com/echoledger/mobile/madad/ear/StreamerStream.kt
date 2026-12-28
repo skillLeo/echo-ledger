@@ -24,7 +24,9 @@ internal class StreamerStream(
 
     override fun start() = streamer.start()
 
-    override fun send(pcm: ByteArray) = streamer.sendPcm(pcm)
+    override fun send(pcm: ByteArray) {
+        streamer.sendPcm(pcm)
+    }
 
     override fun stop() = streamer.stop()
 

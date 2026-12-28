@@ -28,9 +28,9 @@ use Throwable;
  * Double-check short notes (since v1.5, Phase 1C; Settings → Recording, on by default): a recording of at most
  * [MAX_MS] is heard by a second engine too, the cheapest other one that knows the language, and the two are lined up
  * word by word. Where they agree the text is plain; where they differ the word is marked unsure and keeps the other
- * engine's version (`alt`), so every app shows both on a tap. Only when they differ, and only when its key is set, a
- * paid engine (Gemini, else ElevenLabs Scribe) breaks the tie: two engines against one say which word it "probably"
- * is. The text itself always stays the first engine's: nothing is replaced by a guess.
+ * engine's version (`alt`), so every app shows both on a tap. Only when they differ, a third engine breaks the tie
+ * (tieBreakerFor): two engines against one say which word it "probably" is. The text itself always stays the first
+ * engine's: nothing is replaced by a guess.
  *
  * Every engine run is billed as its own usage row, so Usage shows what the check costs per note and per language.
  */
@@ -41,7 +41,7 @@ final class ShortNoteCheck
     /** Recordings up to 3 minutes. */
     public const MAX_MS = 180_000;
 
-    /** Engines used only to break a tie (they cost more): never the second engine. */
+    /** Engines asked first to break a tie, and only for that (they cost more): never the second engine. */
     public const TIE_BREAKERS = [SttProviderKey::Gemini, SttProviderKey::ElevenLabs];
 
     /** Below this share of matching words the second engine heard something else (a wrong language): nothing is marked. */
@@ -115,17 +115,13 @@ final class ShortNoteCheck
         return $this->cheapest($transcript->language, array_values(array_filter([$first, ...self::TIE_BREAKERS])))[0] ?? null;
     }
 
-    /** The tie-breaker: the cheapest paid engine with its key, other than the two already heard. */
+    /** The tie-breaker, never one of the two already heard: the cheapest of TIE_BREAKERS that may hear it here, else the next engine. */
     public function tieBreakerFor(Transcript $transcript, ?SttProviderKey $checker): ?SttProviderKey
     {
         $first = $transcript->providerKey();
-        foreach ($this->cheapest($transcript->language, array_values(array_filter([$first, $checker]))) as $engine) {
-            if (in_array($engine, self::TIE_BREAKERS, true)) {
-                return $engine;
-            }
-        }
+        $left = $this->cheapest($transcript->language, array_values(array_filter([$first, $checker])));
 
-        return null;
+        return array_values(array_filter($left, fn (SttProviderKey $e): bool => in_array($e, self::TIE_BREAKERS, true)))[0] ?? $left[0] ?? null;
     }
 
     /**
@@ -181,14 +177,16 @@ final class ShortNoteCheck
             $marked = self::mark($segments, $heard, $checker);
             if ($marked['stats']['disputed'] > 0) {
                 $tie = $this->tieBreakerFor($transcript, $checker);
-                if ($tie !== null) {
+                try {
                     $tieHeard = [];
-                    foreach ($channels as $channel) {
-                        if (in_array($channel, $marked['stats']['disputed_channels'], true)) {
-                            $tieHeard[$channel] = $this->hear($tie, $sidesFor()[$channel] ?? $sidesFor()[1] ?? null, $transcript, $billed);
-                        }
+                    foreach ($tie === null ? [] : $marked['stats']['disputed_channels'] as $channel) {
+                        $tieHeard[$channel] = $this->hear($tie, $sidesFor()[$channel] ?? $sidesFor()[1] ?? null, $transcript, $billed);
                     }
-                    $marked = self::mark($segments, $heard, $checker, $tieHeard, $tie);
+                    $marked = $tie === null ? $marked : self::mark($segments, $heard, $checker, $tieHeard, $tie);
+                } catch (Throwable $e) {
+                    // Nobody broke the tie: what the two engines heard stays, both versions of it.
+                    Log::warning('Short-note tie-breaker failed', ['transcript' => $transcript->id, 'engine' => $tie?->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                    $tie = null;
                 }
             }
         } catch (Throwable $e) {
@@ -311,7 +309,8 @@ final class ShortNoteCheck
             $stats['words'] += count($mine);
             $disputedBefore = $stats['disputed'];
             $other = WordAlign::tokens($text);
-            $ops = WordAlign::align($mine, $other);
+            // Compared with its prices written like the mended ones of the first engine (RiyalWords); shown as it wrote them.
+            $ops = WordAlign::align($mine, WordAlign::tokens(RiyalWords::asMended($text, $segments)));
             if ($other === [] || WordAlign::agreement($ops) < self::MIN_AGREEMENT) {
                 $stats['unreliable'][] = $channel; // it heard something else, or nothing: no word is marked on its say-so
 
@@ -320,7 +319,7 @@ final class ShortNoteCheck
             // What the third engine heard at each of my words (only when it is asked).
             $third = [];
             if (isset($tieHeard[$channel])) {
-                $tieTokens = WordAlign::tokens($tieHeard[$channel]);
+                $tieTokens = WordAlign::tokens(RiyalWords::asMended($tieHeard[$channel], $segments));
                 foreach (WordAlign::align($mine, $tieTokens) as $o) {
                     if ($o['a'] !== null) {
                         $third[$o['a']] = $o['b'] === null ? '' : $tieTokens[$o['b']];

@@ -1289,6 +1289,15 @@ describe('what one half of a sentence in the text says', () => {
       return rulesOf((refuse) => checkRecord(line, refuse));
     };
     assert.deepEqual([heard(undefined), heard(undefined, 7000).includes('readings')], [[], true]);
+    // Nobody can read the words that stand there, and the other ear wrote a value or heard nothing.
+    says('`missing` names the text', '`value: null` means "this ear did not hear it"');
+    const unread = (value, missing, other) => {
+      const line = heardTwice('them-3', 5000, 'It costs {amount:seven thou}.', { amount: {} });
+      line.state = line.facts[0].state = 'checking';
+      Object.assign(line.facts[0], { ...(value && { value }), ...(missing && { missing }), ears: 1, readings: [{ text: 'seven thou', ears: 1 }, { value: other, text: '7,000', ears: 1 }] });
+      return rulesOf((refuse) => checkRecord(line, refuse));
+    };
+    assert.deepEqual([unread(7000, ['heard', 'shown'], 7000), unread(7000, undefined, 7000).includes('covers'), unread(undefined, undefined, 7000).includes('readings'), unread(undefined, undefined, null)], [[], true, true, []]);
 
     says('| `number` | number | the thing counted, when said: the word as it was said, never translated. It is compared only within one language', '`half` is only `"am"` or `"pm"`');
     for (const unit of ['pages', 'صفحات', 'صفحے']) assert.deepEqual(good('valueByKind', { kind: 'number', value: 3, unit }), []);

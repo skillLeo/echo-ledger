@@ -17,9 +17,9 @@ use App\Support\FlagScope;
 final class CallRights
 {
     /** The rights by the names the relay reads (services/assist-relay), in the order a ticket lists them. */
-    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate', 'ear2_me'];
+    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate', 'ear2_me', EveryLine::ID];
 
-    public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements, private readonly Engines $engines) {}
+    public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements, private readonly Engines $engines, private readonly AiSteps $steps) {}
 
     /**
      * Reads the plans of many people at once, before a question about each of them (Entitlements::prime()).
@@ -63,6 +63,9 @@ final class CallRights
      */
     public function withEngine(array $rights): array
     {
+        // The model for every line is one that is named, and not any one of a company.
+        $rights = $this->steps->everyLine() === [] ? array_values(array_diff($rights, [EveryLine::ID])) : $rights;
+
         return self::keep($rights, fn (array $needs): bool => $this->engines->anyOpen((array) ($needs['engines'] ?? []), (array) ($needs['kinds'] ?? [])));
     }
 
@@ -77,7 +80,11 @@ final class CallRights
 
         $kept = array_values(array_filter($rights, static fn (string $right): bool => $has((array) ($needs[$right] ?? []))));
 
-        // More lines for the second ear are nothing without it.
-        return in_array('ear2', $kept, true) ? $kept : array_values(array_diff($kept, ['ear2_me']));
+        // More lines for the second ear are nothing without it, and more lines for a model nothing without a translation.
+        foreach (['ear2_me' => 'ear2', EveryLine::ID => 'translate'] as $more => $first) {
+            $kept = in_array($first, $kept, true) ? $kept : array_values(array_diff($kept, [$more]));
+        }
+
+        return $kept;
     }
 }
