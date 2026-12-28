@@ -1487,6 +1487,7 @@ final class Reader
         $this->lostAnd($facts);
         $this->oneBreath($facts);
         $facts = $this->perhapsAnother($facts);
+        $this->theDayOrTheOne($facts);
         foreach ([...$this->brokenWords(), ...$this->perhapsTwo()] as [$start, $end]) {
             foreach ([...$facts, ...$weak] as $f) { // "3hirtwo thousand": the thousand too
                 $f->odd = $f->odd || (($f->start < $end || ($f->bare && $f->start <= $end + 1)) && $f->end > $start);

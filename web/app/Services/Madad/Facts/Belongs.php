@@ -183,12 +183,31 @@ final class Belongs
             if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
                 $per[2] = null;
             }
+            if ($lang === 'ar' && $per[2] !== '' && self::isAsked($line, $per)) {
+                $per[2] = null;
+            }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }
         }
 
         return $known;
+    }
+
+    /**
+     * The number reader asks about it: «في اليوم 25» is that day or a price a day, «الواحد والعشرين ألف» is 21,000, or each one and 20,000. What it
+     * says of the price nobody can tell.
+     *
+     * @param  array{0: int, 1: int, 2: string|null}  $per
+     */
+    private static function isAsked(Line $line, array $per): bool
+    {
+        [$from, $to, $what] = $per;
+        $behind = $what === 'piece' && preg_match('/^\s*و\s*/u', mb_substr($line->text, $to, null, 'UTF-8'), $and) === 1 ? $to + mb_strlen($and[0], 'UTF-8') : null;
+
+        return array_any($line->facts(), static fn (Fact $fact): bool => $fact->odd && (in_array($fact->kind, ['per', 'day'], true)
+            ? $fact->start < $to && $fact->end > $from
+            : $behind !== null && $fact->start >= $to && $fact->start <= $behind));
     }
 
     /** "Not monthly", «مو شهرية», "monthly nahi": in Urdu the "not" stands behind it, and one in front answers somebody. */

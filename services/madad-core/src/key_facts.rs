@@ -2294,6 +2294,7 @@ impl<'a> Reader<'a> {
         self.odd_ranges(&mut out);
         self.lost_and(&mut out);
         self.one_breath(&mut out);
+        self.the_day_or_the_one(&mut out);
         for (start, end) in self.broken_words().into_iter().chain(self.perhaps_two()) {
             // "3hirtwo thousand": the thousand too
             let touches = |f: &Fact| (f.start < end as i64 || (f.bare && f.start <= end as i64 + 1)) && f.end > start as i64;

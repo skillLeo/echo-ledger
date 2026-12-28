@@ -9,6 +9,9 @@ namespace App\Services\Madad\KeyFacts;
  */
 trait OneBreath
 {
+    /** The first of the twenties, the thirties and so on that is no number word and no ordinal alone: الإحدى والعشرين, الأولى والعشرين. */
+    private const FIRST_OF_TENS = ['احدي', 'اولي'];
+
     /** Two numbers side by side that people say for "from ... to": 5 10, 10 15, 7 8, 10 12. */
     private static function isUsualRange(int|float $a, int|float $b): bool
     {
@@ -982,6 +985,182 @@ trait OneBreath
         }
 
         return $odd;
+    }
+
+    /**
+     * "On the 25th" and "the one and twenty thousand", في اليوم الخامس والعشرين and الواحد والعشرين ألف, in Arabic: the reader finds "per day" or "today" in the
+     * first and 20,000 in the second, and nobody can hear what was meant. This rule only takes certainty away: no fact is made, changed or left out here.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function theDayOrTheOne(array $facts): void
+    {
+        if ($this->lang !== 'ar') {
+            return;
+        }
+        $odd = array_filter($facts, fn (Fact $f): bool => $this->isOnADay($f, $facts));
+        for ($n = 0; $n < $this->n; $n++) {
+            $both = $this->oneAndTen($n, $facts);
+            if ($both === null) {
+                continue;
+            }
+            [$at, $day] = $both;
+            [$from, $to] = [$this->toks[$n]->start, $this->toks[$at]->end];
+            $k = $this->joined($at + 1) ? $this->look($at + 1) : null;
+            $bare = $k !== null && ! $k[2] && $k[0] === 'scale';
+            $counted = $bare || ($this->joined($at + 1) && $this->isAny(['currency', 'percent'], $at + 1));
+            foreach ($facts as $f) {
+                // read as one: الساعة الواحدة والعشرين دقيقة is twenty past one, الخامس والعشرين من مارس the 25th
+                $whole = $f->start < $this->toks[$n]->end && $f->end >= $to
+                    && ($f->kind === 'time' ? ! $counted : $f->kind === 'date' && explode('-', (string) $f->value)[0] === (string) $day);
+                // الخامس والعشرين ألف: the reader takes the thousand behind such a day for a number of its own
+                if (! $whole && (($f->start < $to && $f->end > $from) || ($bare && $this->tokenAt($f->start) === $at + 1))) {
+                    $odd[] = $f;
+                }
+            }
+        }
+        foreach ($odd as $f) {
+            $f->odd = true;
+        }
+    }
+
+    /**
+     * The words of [$f] are في اليوم, باليوم or لليوم, read as "per day" or as "today", and a day of the month stands behind them.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isOnADay(Fact $f, array $facts): bool
+    {
+        $per = $f->kind === 'per' && $f->value === 'day';
+        $last = $per || ($f->kind === 'day' && $f->value === 'today') ? $this->tokenAt($f->end - 1) : null;
+        if ($last === null) {
+            return false;
+        }
+
+        return match (preg_replace('/^[وف]/u', '', $this->word($last))) {
+            'باليوم', 'لليوم' => true,
+            'اليوم' => $per || ($last > 0 && $this->joined($last) && in_array($this->word($last - 1), ['في', 'وفي'], true)),
+            default => false,
+        } && $this->isDayOfMonth($last + 1, $facts);
+    }
+
+    /**
+     * A day of the month stands at word [$n], the first to the thirty first: الخامس, الواحد والعشرين, 25, 25/3, رقم خمسة وعشرين, الموافق 25. Not what is counted,
+     * and no weekday.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isDayOfMonth(int $n, array $facts): bool
+    {
+        $isNamed = fn (string $w): bool => in_array($w, ['رقم', 'الموافق', 'المصادف', 'ال'], true) || $this->b->has('date_word', (string) preg_replace('/^ب?(?:ال)?(?=.)/u', '', $w)) || $this->b->has('date_word', (string) preg_replace('/^ب(?=.)/u', '', $w));
+        for ($at = $n; $at < $n + 3 && $isNamed($this->word($at)); $at++);
+        for ($k = $n; $k <= $at; $k++) {
+            if (! isset($this->toks[$k]) || preg_match('/[.!?؟;؛۔…\n]/u', $this->toks[$k]->gap) === 1) {
+                return false;
+            }
+        }
+        if ($this->digitDate($at) !== null || $this->oneAndTen($at, $facts) !== null) {
+            return true;
+        }
+        // في اليوم الاثنين is Monday, and في اليوم الاثنين والعشرين the 22nd
+        if ($this->at('weekday', $at) !== null) {
+            return $this->tenBehind($at) !== null;
+        }
+        $day = str_starts_with($this->word($at), 'ال') ? $this->ordinal($at)[0] ?? 0 : 0;
+        if ($day >= 1 && $day <= 31) {
+            return true;
+        }
+        // في اليوم 25 ألف, باليوم 21 عامل, في اليوم 5 مساء
+        $day = $this->number($at);
+        if ($day === null || ! Text::isWhole($day['value']) || $day['value'] < 1 || $day['value'] > 31 || ($this->look($at)[2] ?? false)) {
+            return false;
+        }
+        $next = $day['next'];
+
+        return $this->monthBehind($next) !== null
+            || ! ($this->joined($next) && ($this->unitAt($next) || $this->isSize($next) || $this->partOfDay($next) !== null || $this->thingAfter($next - 1)));
+    }
+
+    /**
+     * والعشرين, و العشرين, وتسعين, و20 behind word [$n]: where the ten stands, and the ten. A comma may stand before it only where it has its ال.
+     *
+     * @return array{0: int, 1: int|float}|null
+     */
+    private function tenBehind(int $n): ?array
+    {
+        $at = $this->word($n + 1) === 'و' ? $n + 2 : $n + 1;
+        $ten = $this->word($at);
+        $own = str_starts_with($ten, 'و') ? substr($ten, strlen('و')) : null;
+        if (! isset($this->toks[$at]) || ($at === $n + 1 && $own === null) || ($at === $n + 2 && ! $this->joined($at))) {
+            return null;
+        }
+        $gap = Text::strip($this->toks[$n + 1]->gap);
+        if ($gap !== '' && ! (in_array($gap, ['،', ','], true) && str_starts_with($own ?? $ten, 'ال'))) {
+            return null;
+        }
+        $v = $this->oneNumber($at) ?? ($own !== null && Text::startsWithDigit($own) ? self::readDigits($own)[0] ?? null : null);
+
+        return $v !== null && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0 ? [$at, $v] : null;
+    }
+
+    /**
+     * الواحد والعشرين, الحادي والثلاثين, الخامس والعشرين, also with ب, ل or و in front: "the one" or "the fifth" at word [$n], and a ten behind its "and".
+     * Where the ten stands, and the number of the two together. Not where the ten is a second price.
+     *
+     * @param  list<Fact>  $facts
+     * @return array{0: int, 1: int|float}|null
+     */
+    private function oneAndTen(int $n, array $facts): ?array
+    {
+        $word = $this->word($n);
+        if ((! str_contains($word, 'ال') && ! str_contains($word, 'لل')) || $this->at('weekday', $n) !== null) {
+            return null;
+        }
+        $list = $this->b->words;
+        foreach (Text::arabicPrefixes($word) as [$front, $w]) {
+            if (! str_ends_with($front, 'ال') && ! str_ends_with($front, 'لل')) {
+                continue;
+            }
+            $each = Text::same($list->value[$w] ?? null, 1);
+            $one = $each || in_array($w, self::FIRST_OF_TENS, true) ? 1 : $list->ordinal[$w] ?? $list->ordinal[(string) preg_replace('/ه$/u', '', $w)] ?? 10;
+            if ($one < 10) {
+                $ten = $this->tenBehind($n);
+
+                return $ten === null || ($each && $this->isPriceForEach($n, $ten[0], $facts)) ? null : [$ten[0], $one + $ten[1]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not with a second
+     * ال, and not before a thousand.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function isPriceForEach(int $n, int $at, array $facts): bool
+    {
+        $isSecond = $this->joined($at + 1) && ($this->at('currency', $at + 1) !== null || str_starts_with($this->word($at + 1), 'لل'));
+        if (! $isSecond || preg_match('/^و?ال/u', $this->word($at)) === 1) {
+            return false;
+        }
+        $price = null;
+        foreach ($facts as $f) {
+            if ($f->kind === 'amount' && $f->end <= $this->toks[$n]->start) {
+                $price = max($price ?? 0, $this->tokenAt($f->end - 1) ?? 0);
+            }
+        }
+        if ($price === null) {
+            return false;
+        }
+        $isPer = fn (int $k): bool => array_any($facts, fn (Fact $f): bool => $f->kind === 'per' && $f->start <= $this->toks[$k]->start && $f->end >= $this->toks[$k]->end);
+        $isNoun = fn (int $k, string $front): bool => preg_match("/^(?:{$front})(.*)$/u", $this->word($k), $w) === 1 && ! $this->b->has('date_word', $w[1]);
+        $between = $n - $price - 1;
+
+        return $between === 0 || ($between === 1 && $isNoun($n - 1, 'لل|بال'))
+            || ($between === 2 && in_array($this->word($n - 2), ['في', 'على', 'عن'], true) && $isNoun($n - 1, 'ال'))
+            || array_all(range($price + 1, $n - 1), $isPer);
     }
 
     /** What a second price is for stands at word [$n]: خمسة آلاف ريال وخمسمية توصيل. In ألف درهم وخمسمية زيادة it is one price. */

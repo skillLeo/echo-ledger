@@ -498,6 +498,10 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own
     }
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
+    if lang == "ar" {
+        on_a_day(&mut la, &lb, &|own, other| beside.touch(own, other));
+        on_a_day(&mut lb, &la, &|own, other| beside.touch(other, own));
+    }
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
@@ -538,6 +542,17 @@ fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
             let per = std::mem::replace(&mut l.every[k].value, "delay".into());
             l.every.iter_mut().filter(|f| f.per.as_deref() == per.as_str()).for_each(|f| f.per = None);
         }
+    }
+}
+
+/// في اليوم of one ear and في اليوم 25 of the other are the same words: a price a day, or the 25th. The other ear's asks already, so this one does too.
+fn on_a_day(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, .. } = own;
+    let ends_so = |toks: &[Token], r: &Range<usize>| r.end > r.start && toks[r.end - 1].word.ends_with("اليوم");
+    for f in every.iter_mut().filter(|f| f.kind == "per" && !f.odd) {
+        let r = span(toks, f);
+        let asks = |g: &Fact| g.odd && matches!(g.kind.as_str(), "per" | "day") && Some(span(&other.toks, g)).is_some_and(|o| ends_so(&other.toks, &o) && touch(&r, &o));
+        f.odd = ends_so(toks, &r) && other.every.iter().any(asks);
     }
 }
 
