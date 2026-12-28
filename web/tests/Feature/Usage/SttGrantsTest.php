@@ -60,6 +60,12 @@ function sgDictation(object $test, bool $all = false): TestResponse
     return $test->postJson('/api/stt/token', ['use_case' => 'dictation', ...($all ? ['reports_all' => true] : [])]);
 }
 
+/** Seconds between two starts: one person starts at most ten sessions a minute (StreamingStartsTest), and these tests are about other limits. */
+function sgNextStart(object $test): void
+{
+    $test->travel(7)->seconds();
+}
+
 /** A Live Translate key for the signed-in device ([$all]: from an app that reports every key). */
 function sgTranslate(object $test, string $mode = 'game', bool $all = false): TestResponse
 {
@@ -257,6 +263,7 @@ describe('grants with no report yet', function () {
             $id = sgDictation($this, all: true)->assertOk()->json('grant_id');
             expect($id)->toBeString();
             sgReport($this, ['streamed_ms' => 0, 'grant_id' => $id, 'ended_at' => now()->toIso8601String()])->assertCreated()->assertJsonPath('report.billed_ms', 0);
+            sgNextStart($this);
         }
 
         expect(sgGrants($this)->whereNull('reported_at'))->toHaveCount(0);
@@ -682,8 +689,9 @@ describe('grants started in an hour', function () {
         expect($grants->perHour($this->device))->toBe(12);
         foreach (range(1, 12) as $_) {
             sgReport($this, ['streamed_ms' => 0, 'grant_id' => sgDictation($this, all: true)->assertOk()->json('grant_id')])->assertCreated();
+            sgNextStart($this);
         }
-        sgDictation($this)->assertStatus(429);
+        sgDictation($this)->assertStatus(429)->assertJsonPath('code', 'live_sessions_open');
 
         app(SettingsRepository::class)->set(SttGrants::HOUR_SETTING_PAID, null);
         expect($grants->perHour($this->device))->toBe(60);
@@ -700,6 +708,7 @@ describe('grants started in an hour', function () {
         $this->freezeTime();
         foreach (range(1, 15) as $_) {
             sgReport($this, ['streamed_ms' => 0, 'grant_id' => sgDictation($this, all: true)->assertOk()->json('grant_id')])->assertCreated();
+            sgNextStart($this);
         }
         Http::assertNotSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example'));
 
@@ -717,6 +726,7 @@ describe('grants started in an hour', function () {
         $this->freezeTime();
         foreach (range(1, 15) as $_) {
             sgReport($this, ['streamed_ms' => 0, 'grant_id' => sgDictation($this, all: true)->assertOk()->json('grant_id')])->assertCreated();
+            sgNextStart($this);
         }
 
         // The 16th is a Live Translate key: one person could also hold all of Soniox's streams.
