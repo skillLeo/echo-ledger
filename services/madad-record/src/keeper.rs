@@ -157,6 +157,8 @@ struct Entry {
     asked: Vec<doubts::Asked>,
     /// Facts whose value our user tapped, or the one who said it said again.
     picked: Vec<String>,
+    /// Numbers that are asked because another one of this call is ten times away ([`Keeper::find_far`]). Only our user's tap ends such a question.
+    far: Vec<String>,
     /// Facts that are clear by themselves and wait for another one.
     waiting: Vec<doubts::Waiting>,
     /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of
