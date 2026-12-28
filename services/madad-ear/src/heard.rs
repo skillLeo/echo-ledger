@@ -18,8 +18,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 
-use madad_core::hindi::has_hindi_letters;
-pub use madad_core::hindi::in_urdu_letters;
 use madad_core::names::NameList;
 use madad_record::input::{Break, End, Gone, GoneReason, HeardWord as KeptWord, Input, Live, OwnTranslation, Words as LineSoFar};
 use madad_record::record::Side;
@@ -1122,4 +1120,81 @@ impl Ears {
 /// answer.
 pub fn is_the_other_side(channel: Channel, levels: [Option<f32>; 2]) -> bool {
     levels.iter().all(Option::is_some) && echo::said_on(levels) != channel
+}
+
+/// Urdu speech that an engine took for Hindi.
+fn has_hindi_letters(text: &str) -> bool {
+    text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c))
+}
+
+/// `text` with Urdu that an engine wrote in Hindi letters in Urdu letters, letter by letter, as the caption window writes
+/// it (`desktop/src/lib/devanagari.ts`, whose own tests stand in `tests/heard.rs`). Anything else stays as it is.
+pub fn in_urdu_letters(text: &str) -> String {
+    if !has_hindi_letters(text) {
+        return text.to_string();
+    }
+    const DOT: char = '\u{093c}';
+    let is_letter = |c: Option<&char>| c.is_some_and(|c| ('\u{0900}'..='\u{0963}').contains(c) || ('\u{0971}'..='\u{097f}').contains(c));
+    let chars: Vec<char> = text.chars().collect();
+    let mut urdu = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        let starts = !is_letter(at.checked_sub(1).and_then(|before| chars.get(before)));
+        let dotted = chars.get(at + 1) == Some(&DOT);
+        let ends = !is_letter(chars.get(at + 1 + usize::from(dotted)));
+        at += 1;
+        // A consonant with a dot under it is another letter, written as one sign or as two.
+        if let Some(letter) = with_dot(c, dotted) {
+            urdu.push_str(letter);
+            at += usize::from(dotted);
+            continue;
+        }
+        let letter = match c {
+            'क' => "ک", 'ख' => "کھ", 'ग' => "گ", 'घ' => "گھ", 'ङ' | 'ञ' | 'ण' | 'न' => "ن",
+            'च' => "چ", 'छ' => "چھ", 'ज' => "ج", 'झ' => "جھ", 'ट' => "ٹ", 'ठ' => "ٹھ", 'ड' => "ڈ", 'ढ' => "ڈھ",
+            'त' => "ت", 'थ' => "تھ", 'द' => "د", 'ध' => "دھ", 'प' => "پ", 'फ' => "پھ", 'ब' => "ب", 'भ' => "بھ",
+            'म' => "م", 'य' => "ی", 'र' | 'ऋ' | 'ॠ' | '\u{0943}' | '\u{0944}' => "ر", 'ल' | 'ऌ' | 'ॡ' | '\u{0962}' | '\u{0963}' => "ل", 'व' => "و", 'श' | 'ष' => "ش", 'स' => "س",
+            'ह' | '\u{0903}' => "ہ", 'आ' | 'ऑ' | 'ऒ' => "آ", 'अ' | 'ऄ' | 'ॲ' | '\u{093e}' => "ا", '\u{0940}' => "ی",
+            'इ' => if starts { "ا" } else { "ئ" },
+            'ई' => if starts { "ای" } else { "ئی" },
+            'उ' => if starts { "ا" } else { "ؤ" },
+            'ऊ' | 'ओ' | 'औ' => if starts { "او" } else { "ؤ" },
+            'ए' | 'ऐ' | 'ऍ' | 'ऎ' => if starts { "اے" } else { "ئے" },
+            '\u{0942}' | '\u{0949}'..='\u{094c}' => "و",
+            '\u{0945}'..='\u{0948}' => if ends { "ے" } else { "ی" },
+            '\u{0902}' => if ends { "ں" } else { "ن" },
+            '\u{0901}' => "ں",
+            // Short vowels and the sign for no vowel are not written.
+            '\u{093f}' | '\u{0941}' | '\u{094d}' | DOT => "",
+            '।' | '॥' => "۔",
+            _ => {
+                urdu.push(match c {
+                    '\u{0966}'..='\u{096f}' => char::from(b'0' + (c as u32 - 0x0966) as u8),
+                    c => c,
+                });
+                continue;
+            }
+        };
+        urdu.push_str(letter);
+    }
+    urdu
+}
+
+/// The Urdu letter of a consonant with a dot under it.
+fn with_dot(c: char, dotted: bool) -> Option<&'static str> {
+    Some(match (c, dotted) {
+        ('क', true) | ('\u{0958}', _) => "ق",
+        ('ख', true) | ('\u{0959}', _) => "خ",
+        ('ग', true) | ('\u{095a}', _) => "غ",
+        ('ज', true) | ('\u{095b}', _) => "ز",
+        ('ड', true) | ('\u{095c}', _) => "ڑ",
+        ('ढ', true) | ('\u{095d}', _) => "ڑھ",
+        ('फ', true) | ('\u{095e}', _) => "ف",
+        ('य', true) | ('\u{095f}', _) => "ی",
+        ('न', true) | ('\u{0929}', _) => "ن",
+        ('र', true) | ('\u{0931}', _) => "ر",
+        ('ळ', true) | ('\u{0934}' | '\u{0933}', _) => "ل",
+        _ => return None,
+    })
 }

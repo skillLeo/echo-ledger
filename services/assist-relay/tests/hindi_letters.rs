@@ -1,6 +1,6 @@
 //! OpenAI hears Urdu and writes it in Hindi letters. The whole way from its answer over the wire to the windows, the question, the record
-//! and the log: the answer counts as a vote, and no Hindi letter is anywhere. The company only pretends, on 127.0.0.1, behind the real
-//! driver, so the clock is a real one. All words are invented.
+//! and the log: the answer is no vote and no fault, and no Hindi letter is anywhere. The company only pretends, on 127.0.0.1, behind the
+//! real driver, so the clock is a real one. All words are invented.
 
 mod stage;
 
@@ -19,10 +19,8 @@ use stage::{AGAIN, App, EAR2, Pretends, PretendsJudge, Relay, Says, Stage, signe
 const ROUTE: &str = "POST /v1/audio/transcriptions";
 const NINETY: &str = "قیمت نوے ہزار ریال ہے";
 const SIXTY: &str = "قیمت ساٹھ ہزار ریال ہے";
-/// 90,000. Letter by letter it would say 1,000.
+/// 90,000. Letter by letter in Urdu it would say 1,000.
 const HINDI: &str = "कीमत नब्बे हज़ार रियाल है।";
-/// "Isn't it", or "not": nobody can tell from these letters.
-const OPEN: &str = "है ना कीमत नब्बे हज़ार रियाल है।";
 
 fn has_hindi(text: &str) -> bool {
     text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c))
@@ -90,17 +88,6 @@ impl Call {
     }
 }
 
-#[tokio::test]
-async fn a_line_that_openai_wrote_in_hindi_letters_is_clear_and_stays_urdu() {
-    let mut call = Call::new(EAR2, HINDI).await;
-    call.line(NINETY, 1_500).await;
-    assert_eq!(call.asked(), 1);
-    assert_eq!(call.app.states().last().unwrap().1, "clear", "both ears heard 90,000");
-    let line = call.app.now_shown();
-    assert_eq!((&line["ear2"]["agrees"], &line["shown"]["text"]), (&json!(true), &json!(NINETY)));
-    assert!(!has_hindi(&call.told()));
-}
-
 /// Nothing of this opens OpenAI: a customer's line does not leave the relay.
 #[tokio::test]
 async fn openai_still_gets_no_sound_of_a_customer() {
@@ -110,14 +97,18 @@ async fn openai_still_gets_no_sound_of_a_customer() {
     assert!(!call.app.states().iter().any(|(_, state)| state == "clear"), "{:?}", call.app.states());
 }
 
+/// Hindi letters are no vote, so they make nothing sure and open no question, whether they say the same number or another one.
 #[tokio::test]
-async fn a_question_about_another_number_has_no_hindi_letter() {
-    let mut call = Call::new(EAR2, HINDI).await;
-    call.line(SIXTY, 3_000).await;
-    assert_eq!(call.app.states().last().unwrap().1, "ask");
-    let fact = call.app.now_shown()["facts"][0].to_string();
-    assert!(fact.contains("60000") && fact.contains("90000"), "both numbers stand in the question: {fact}");
-    assert!(!has_hindi(&call.told()));
+async fn an_answer_in_hindi_letters_says_nothing_about_a_number() {
+    for line in [NINETY, SIXTY] {
+        let mut call = Call::new(EAR2, HINDI).await;
+        call.line(line, 3_000).await;
+        assert_eq!(call.asked(), 1);
+        let states = call.app.states();
+        assert!(!states.iter().any(|(_, state)| state == "clear" || state == "ask"), "{line}: {states:?}");
+        assert_eq!(states.last().unwrap().1, "not_checked", "{line}: {states:?}");
+        assert!(!has_hindi(&call.told()));
+    }
 }
 
 /// The relay listens to the open number again, and a judge is asked about it.
@@ -133,8 +124,8 @@ async fn nobody_who_is_asked_again_gets_a_hindi_letter() {
 
 /// The third ask would not come any more if the first two had counted as faults of the company.
 #[tokio::test]
-async fn an_answer_that_nobody_can_read_for_sure_is_no_vote_and_no_fault() {
-    let mut call = Call::new(EAR2, OPEN).await;
+async fn answers_in_hindi_letters_are_no_faults() {
+    let mut call = Call::new(EAR2, HINDI).await;
     for n in 1..=3 {
         call.line(NINETY, 700).await;
         assert_eq!(call.asked(), n, "line {n}");
@@ -168,8 +159,8 @@ async fn no_hindi_letter_is_in_the_log() {
     let writer = log.clone();
     let subscriber = assist_relay::logging::with_reports("trace", move || writer.clone());
     tracing::subscriber::set_global_default(subscriber).unwrap();
-    for (answer, line) in [(HINDI, SIXTY), (OPEN, NINETY)] {
-        let mut call = Call::new(AGAIN, answer).await;
+    for line in [SIXTY, NINETY] {
+        let mut call = Call::new(AGAIN, HINDI).await;
         call.line(line, 2_000).await;
         assert!(call.asked() > 0);
     }

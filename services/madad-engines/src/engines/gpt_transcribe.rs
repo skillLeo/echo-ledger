@@ -18,10 +18,9 @@
 //! - There is no field for verbatim text or for numbers as words, only a free `prompt`. The guide wants it for what the
 //!   sound is about, not for the task, so none is sent: numbers may come as digits, and filler words may be missing.
 //! - Urdu speech may come back in Hindi letters, and is called `ur` all the same: 25 of 227 lines of real speakers on 28 Dec 2026, although
-//!   only `ur` was asked for. A `prompt` that said "in Urdu letters" changed none of the 25.
-//!   Our own code writes it in Urdu letters ([`madad_core::hindi`]), so it is a vote like any other, and no Hindi letter leaves this
-//!   file. Where a number, a "not", a day or a name may be another one than the letters say, the answer is empty: no vote, and no
-//!   fault of the vendor either.
+//!   only `ur` was asked for. A `prompt` that said "in Urdu letters" changed none of the 25. Such an answer is empty here: no vote, no Hindi
+//!   letter leaves this file, and it is no fault of the vendor. Letter by letter सत्तर, 70, would become ستتر, 77, and a list of words
+//!   never has every spelling, so a number that both ears lose could look sure.
 //! - Nothing to delete: for this path the vendor lists no training, no logs for abuse and no stored state.
 //! - The hosts `us` and `eu` need a project that may use them, and cost 10% more.
 //! - The file may have 25 MB. Raw sound is not among the formats, so the clip goes with a WAV header.
@@ -30,7 +29,6 @@
 
 use std::sync::Arc;
 
-use madad_core::hindi::{for_a_vote, has_hindi_letters};
 use reqwest::multipart::Form;
 use serde::Deserialize;
 
@@ -174,14 +172,9 @@ impl From<Transcript> for Answer {
     }
 }
 
-/// The answer without a Hindi letter: Urdu speech is written in Urdu letters, or the answer is empty. In a line of another language such
-/// letters are none of its words.
-fn in_letters_of_the_line(answer: Answer, language: &str, names: &[String]) -> Answer {
-    if !has_hindi_letters(&answer.text) {
-        return answer;
-    }
-    let urdu = if language == "ur" { for_a_vote(&answer.text, names) } else { None };
-    urdu.map_or_else(Answer::default, |text| Answer { text, ..answer })
+/// Whether a letter or a sign of Hindi stands in it.
+fn has_hindi_letters(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{0900}'..='\u{097f}' | '\u{1cd0}'..='\u{1cff}' | '\u{a8e0}'..='\u{a8ff}'))
 }
 
 impl Driver for GptTranscribe {
@@ -192,17 +185,18 @@ impl Driver for GptTranscribe {
             for code in call.language.codes() {
                 form = form.text("languages[]", code.to_owned());
             }
-            for term in &call.terms.0 {
-                form = form.text("keywords[]", term.clone());
+            for term in call.terms.0 {
+                form = form.text("keywords[]", term);
             }
             // The vendor knows the format by the file's name and its content type.
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/v1/audio/transcriptions").multipart(form)).await?;
             // Urdu in Hindi letters may be called Hindi too. That is no other language, only other letters.
-            let is_urdu = call.language.code == "ur" && has_hindi_letters(&transcript.text);
+            let is_in_hindi = has_hindi_letters(&transcript.text);
+            let is_urdu = is_in_hindi && call.language.code == "ur";
             let named = transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref());
             call.language.agrees(named.filter(|name| !(is_urdu && Language::new(name, false).code == "hi")))?;
-            Ok(in_letters_of_the_line(transcript.into(), &call.language.code, &call.terms.0))
+            Ok(if is_in_hindi { Answer::default() } else { transcript.into() })
         })
     }
 }

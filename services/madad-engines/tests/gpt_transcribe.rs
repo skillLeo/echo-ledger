@@ -241,34 +241,20 @@ async fn heard_in(language: &str, names: &[&str], text: &str, languages: &str) -
 }
 
 #[tokio::test]
-async fn urdu_in_hindi_letters_comes_back_in_urdu_letters() {
-    // Whatever the vendor calls the language of its Hindi letters.
+async fn an_answer_in_hindi_letters_is_empty_and_no_fault() {
+    // Two faults in a row would make the vendor rest for all calls. Whatever the vendor calls the language of its Hindi letters.
     for languages in [r#"[{"code": "ur"}]"#, r#"[{"code": "hi"}]"#, r#"[{"code": "hi-IN"}]"#, "[]", "null"] {
-        let heard = heard_in("ur-PK", &[], "कीमत सत्तर हज़ार रुपये है।", languages).await.unwrap();
-        assert_eq!(heard.text, "قیمت ستر ہزار روپے ہے۔", "{languages}: 70, not 77");
-        assert_eq!((heard.words.len(), heard.confidence.is_some(), heard.cost_micro_usd), (0, true, 300), "{languages}");
+        for text in ["कीमत सत्तर हज़ार रुपये है।", "है ना", "قیمت सत्तर ہزار روپے ہے", "SAR ७०", "ठीक"] {
+            let heard = heard_in("ur-PK", &["کاظم"], text, languages).await.unwrap();
+            assert_eq!((heard.text.as_str(), heard.words.len(), heard.confidence), ("", 0, None), "{languages}: {text}");
+            assert!(heard.cost_micro_usd > 0, "it is paid all the same");
+        }
     }
-    let both = heard_in("ur", &[], "SAR سات हज़ार", "null").await.unwrap();
-    assert_eq!(both.text, "SAR سات ہزار");
-}
-
-#[tokio::test]
-async fn an_answer_that_may_be_another_number_or_name_is_empty_and_no_fault() {
-    // Two faults in a row would make the vendor rest for all calls.
-    let answers: [(&str, &[&str], &str); 7] = [
-        ("ur", &[], "वो सो हज़ार है"),
-        ("ur", &[], "है ना"),
-        ("ur", &[], "कीमत चार रुपये बारा पैसे है"),
-        ("ur", &[], "launch के बाद سات हज़ार"),
-        ("ur", &["کاظم"], "काजिम ने कहा"),
-        ("ar", &[], "सात हज़ार"),
-        ("en", &[], "seven हज़ार"),
-    ];
-    for (language, names, text) in answers {
-        let heard = heard_in(language, names, text, "null").await.unwrap();
-        assert_eq!((heard.text.as_str(), heard.words.len(), heard.confidence), ("", 0, None), "{text}");
-        assert!(heard.cost_micro_usd > 0, "it is paid all the same");
+    for (language, text) in [("ar", "सात हज़ार"), ("en", "seven हज़ार")] {
+        assert_eq!(heard_in(language, &[], text, "null").await.unwrap().text, "", "{text}");
     }
+    let urdu = heard_in("ur", &[], "قیمت ستر ہزار روپے ہے۔", r#"[{"code": "ur"}]"#).await.unwrap();
+    assert_eq!(urdu.text, "قیمت ستر ہزار روپے ہے۔", "Urdu letters stay as they are");
     // Another language stays a fault, as before.
     assert_eq!(heard_in("ur", &[], "सत्तर", r#"[{"code": "mr"}]"#).await.err(), Some(EngineError::BadAnswer));
     assert_eq!(heard_in("ar", &[], "सत्तर", r#"[{"code": "hi"}]"#).await.err(), Some(EngineError::BadAnswer));

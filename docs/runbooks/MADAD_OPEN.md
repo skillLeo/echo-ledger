@@ -42,16 +42,12 @@ doubt. **While Microsoft and AssemblyAI are shut it hears every line of the othe
 hurt.** So it opens behind AssemblyAI, or the privacy page says that it can hear every sentence. It costs 0.27 US dollars an hour of
 sound, and that is in the money of the call. It opens for everybody at once too, so only in this order. What we know of it:
 
-- **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers, and was as good as Whisper or better in
-  numbers, dates, names and "not". 25 of 227 pieces of Urdu readers came back in Hindi letters. The relay writes them in Urdu letters
-  (`services/madad-core/src/hindi.rs`). An answer with a number, money, a time, a day or a "not" has a vote only when every word of it
-  stands in `services/madad-core/data/hindi_words.json` or in the number lists: one unknown word could be the number that ear 1 lost too.
-  Without a vote the line is asked further or "not checked". Of the 25 pieces 8 count, and none of these holds a number. So this helps in
-  short lines of common words, and each common word that is added to the list helps more. A word that is one letter from a number does not
-  belong there, and a test refuses it: बस (only) can be बीस, 20.
-- **Known limits of it.** ये यह वो वह आप ने को के से है थे तो हो न आज साल are in the list although they are one letter from a number, because
-  they stand in every line. And an engine that writes Urdu letters itself is not asked for known words: there a number word that both ears
-  lost can still leave a wrong number clear.
+- **Urdu in Hindi letters.** On 28 December 2026 it heard 877 short pieces of real speakers. Where it answered it was as good as Whisper
+  or better in numbers, dates, names and "not". But 25 of 227 pieces of Urdu readers came back in Hindi letters, although Urdu was asked
+  for, and a line in the request that asked for Urdu letters changed none of them. The relay takes that as no answer, without a fault of
+  the company: the line is asked further, and while no other company is open it is "not checked".
+  Writing such an answer in Urdu letters ourselves and letting it vote was built, and taken out again before the opening: a number, a
+  "not" or half a number that both ears lose could look sure.
 - **The time.** Its middle answer took 0.7 to 1.05 seconds, so the amber card comes 0.1 to 0.5 seconds later than it did with Groq. The
   owner said yes to that on 28 December 2026. Until the answer is there the number is grey, never clear.
 
