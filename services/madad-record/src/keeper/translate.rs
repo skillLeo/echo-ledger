@@ -178,8 +178,34 @@ pub struct Pending {
 /// Whether two names are the very same one, titles included: only capital letters and the spaces around it do not count. The server compares
 /// them alike (App\Services\Madad\SpeakTo), and both are held to tests/same_name.json.
 fn is_same_name(one: &str, other: &str) -> bool {
-    let key = |name: &str| name.trim_matches([' ', '\n', '\r', '\t', '\u{b}', '\0']).to_lowercase();
-    key(one) == key(other)
+    trimmed(one).to_lowercase() == trimmed(other).to_lowercase()
+}
+
+/// Without the spaces around it, as the server has it.
+fn trimmed(name: &str) -> &str {
+    name.trim_matches([' ', '\n', '\r', '\t', '\u{b}', '\0'])
+}
+
+/// What an unknown caller or a meeting has where others have a name, and nobody as a name of their own. The server has the same words.
+const NO_NAMES: [&str; 43] = [
+    "meeting", "meetings", "sync", "call", "standup", "stand", "up", "kickoff", "kick", "off", "catch", "weekly", "daily", "monthly",
+    "team", "project", "review", "planning", "demo", "interview", "zoom", "google", "whatsapp", "microsoft", "teams", "video",
+    "audio", "voice", "phone", "incoming", "outgoing", "missed", "unknown", "caller", "number", "private", "user", "contact",
+    "اجتماع", "الاجتماع", "مكالمة", "میٹنگ", "کال",
+];
+
+/// Whether what a call has for the other side is no person's name: nothing, a number, a code of Google Meet or Zoom, or a title made only
+/// of numbers and [`NO_NAMES`]. Everything else may name somebody. The server decides alike, and both are held to tests/same_name.json.
+fn names_nobody(name: &str) -> bool {
+    let is_between = |c: char| {
+        (c.is_ascii() && !c.is_ascii_alphanumeric())
+            || matches!(c, '\u{a0}' | '\u{b7}' | '\u{200e}' | '\u{200f}' | '\u{2013}' | '\u{2014}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let is_digit = |c: char| matches!(c, '0'..='9' | '٠'..='٩' | '۰'..='۹');
+    let parts: Vec<&str> = trimmed(name).split('-').collect();
+    let is_code = parts.iter().map(|part| part.len()).eq([3, 4, 3]) && parts.iter().all(|part| part.chars().all(|c| c.is_ascii_lowercase()));
+    let mut words = name.split(is_between).filter(|word| !word.is_empty());
+    is_code || words.all(|word| word.chars().all(is_digit) || NO_NAMES.contains(&word.to_lowercase().as_str()))
 }
 
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
@@ -695,12 +721,19 @@ impl Keeper {
         }
     }
 
-    /// Nobody of another file, and of this one only the person whose very name the call has, also when nobody else is in it: another caller
-    /// is somebody else. So a call without a name for the other side is with nobody that is known.
+    /// Nobody of another file. Of this one, which our user picked, it is the person whose very name the call has, also when nobody else is in
+    /// it: another caller is somebody else. A call that names nobody is with the one person of the file; with more nobody can tell.
     fn them_spoken_to(&self) -> Option<SpokenAs> {
         let said = &self.spoken_to;
-        let name = self.state.sides.them.name.as_ref().filter(|_| said.file_id.is_some() && said.file_id == self.state.file_id)?;
-        said.people.iter().find(|person| is_same_name(&person.name, name)).and_then(|person| person.spoken_to_as)
+        if said.file_id.is_none() || said.file_id != self.state.file_id {
+            return None;
+        }
+        let name = self.state.sides.them.name.as_deref().unwrap_or_default();
+        let person = match said.people.as_slice() {
+            [only] if names_nobody(name) => Some(only),
+            people => people.iter().find(|person| is_same_name(&person.name, name)),
+        };
+        person.and_then(|person| person.spoken_to_as)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.

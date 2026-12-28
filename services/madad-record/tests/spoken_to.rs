@@ -118,24 +118,32 @@ fn of_more_people_the_one_whose_name_the_call_has() {
     }
 }
 
-/// Whose name the call has, is who it is with: only when the whole name is the same, also when nobody else is in the file. The server is held
-/// to the same rows. A call without a name for the other side, or with the title of a meeting, is with nobody that is known.
+/// The form of the other side when the file has these people, all of them "her", and the call this name.
+fn form_of(people_of_it: &[&str], name: &Value) -> Value {
+    let mut call = call("ar", "en");
+    call.put(0, "call", with(name, "ar", "en"));
+    let rows: Vec<(&str, Option<&str>)> = people_of_it.iter().map(|name| (*name, Some("her"))).collect();
+    call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&rows)}));
+    let (them, me) = forms(&says(&mut call, "them", 1, "en"));
+    assert_eq!(me, "him", "our user is the same one in every call");
+    them
+}
+
+/// Whose name the call has, is who it is with: only when the whole name is the same, also when nobody else is in the file. A call that names
+/// nobody is with the one person of the file that our user picked, and with more people nobody can tell. The server is held to the same table.
 #[test]
-fn a_form_counts_only_for_the_very_same_name_as_on_the_server() {
+fn a_form_counts_for_the_very_same_name_or_for_the_only_one_when_the_call_names_nobody() {
     let table: Value = serde_json::from_str(include_str!("same_name.json")).unwrap();
-    let rows = table["rows"].as_array().unwrap();
-    let is_same = |row: &Value| row["same"].as_bool().unwrap();
-    assert!(rows.iter().any(is_same) && !rows.iter().all(is_same));
-    let nobody = json!({"person": "Sara", "call": null, "same": false});
-    for row in rows.iter().chain([&nobody]) {
-        let person = row["person"].as_str().unwrap();
-        for more in [&[][..], &[("Zeta", Some("him"))]] {
-            let mut call = call("ar", "en");
-            call.put(0, "call", with(&row["call"], "ar", "en"));
-            call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&[&[(person, Some("her"))], more].concat())}));
-            let wanted = if is_same(row) { json!("her") } else { Value::Null };
-            assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{row}, {} more", more.len());
-        }
+    let list = |name: &str| table[name].as_array().filter(|rows| !rows.is_empty()).unwrap().clone();
+    for row in list("rows") {
+        let (person, wanted) = (row["person"].as_str().unwrap(), if row["same"] == true { json!("her") } else { Value::Null });
+        assert_eq!((form_of(&[person], &row["call"]), form_of(&[person, "Zeta"], &row["call"])), (wanted.clone(), wanted), "{row}");
+    }
+    for name in [list("names_nobody"), list("words"), vec![Value::Null]].concat() {
+        assert_eq!((form_of(&["Sara"], &name), form_of(&["Sara", "Zeta"], &name), form_of(&[], &name)), (json!("her"), Value::Null, Value::Null), "{name}");
+    }
+    for name in list("may_name_somebody") {
+        assert_eq!((form_of(&["Sara"], &name), form_of(&["Sara", "Zeta"], &name)), (Value::Null, Value::Null), "{name}");
     }
 }
 

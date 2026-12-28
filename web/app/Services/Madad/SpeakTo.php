@@ -30,6 +30,17 @@ final class SpeakTo
     /** Nobody speaks to a product or a team, but to the people that stand in its file. */
     private const NO_PERSON = ['project', 'team'];
 
+    /**
+     * What an unknown caller or a meeting has where others have a name, and nobody as a name of their own. The apps have the same words
+     * (services/madad-record, keeper/translate.rs).
+     */
+    private const NO_NAMES = [
+        'meeting', 'meetings', 'sync', 'call', 'standup', 'stand', 'up', 'kickoff', 'kick', 'off', 'catch', 'weekly', 'daily',
+        'monthly', 'team', 'project', 'review', 'planning', 'demo', 'interview', 'zoom', 'google', 'whatsapp', 'microsoft', 'teams',
+        'video', 'audio', 'voice', 'phone', 'incoming', 'outgoing', 'missed', 'unknown', 'caller', 'number', 'private', 'user',
+        'contact', 'اجتماع', 'الاجتماع', 'مكالمة', 'میٹنگ', 'کال',
+    ];
+
     /** @return HeOrShe::HER|HeOrShe::HIM|null null: only words that fit both */
     public static function of(Client $file, string $person): ?string
     {
@@ -94,13 +105,38 @@ final class SpeakTo
     {
         $all = DB::transaction(static function () use ($file, $person, $form): array {
             $now = Client::acrossPeople()->lockForUpdate()->findOrFail($file->id);
-            $all = [...$now->spoken_to_as ?? [], self::key($person) => $form];
+            // One by one: spreading an array gives a name that is only digits another key.
+            $all = $now->spoken_to_as ?? [];
+            $all[self::key($person)] = $form;
             // Only for the pages: the apps have nothing new to fetch.
             Client::withoutTimestamps(static fn (): bool => $now->forceFill(['spoken_to_as' => $all])->saveQuietly());
 
             return $all;
         });
         $file->forceFill(['spoken_to_as' => $all])->syncOriginalAttribute('spoken_to_as');
+    }
+
+    /**
+     * Whose form counts in a call that has [$name] for the other side. A call that names nobody is with the one person of the file that our
+     * user picked for it. With more people nobody can tell, and a file where a rule or a match put the call says nothing of who it was.
+     */
+    public static function personOf(Client $file, string $name, bool $isPicked): string
+    {
+        $people = $isPicked && self::namesNobody($name) ? self::names($file) : [];
+
+        return count($people) === 1 ? $people[0] : $name;
+    }
+
+    /**
+     * Whether what a call has for the other side is no person's name: nothing, a number, a code of Google Meet or Zoom, or a title made only
+     * of numbers and [NO_NAMES]. Everything else may name somebody.
+     */
+    private static function namesNobody(string $name): bool
+    {
+        $words = preg_split('/[\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\x{A0}\x{B7}\x{200E}\x{200F}\x{2013}\x{2014}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
+        $is_none = static fn (string $word): bool => preg_match('/^[0-9٠-٩۰-۹]+$/Du', $word) === 1 || in_array(mb_strtolower($word), self::NO_NAMES, true);
+
+        return preg_match('/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/D', trim($name)) === 1 || ($words !== false && array_all($words, $is_none));
     }
 
     /**
