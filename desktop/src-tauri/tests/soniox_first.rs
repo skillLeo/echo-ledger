@@ -630,8 +630,9 @@ impl App {
                 app.set_live_sink(channel, Some(sound.kept.sink(channel, sound.inputs[channel.index()].clone())));
             } else {
                 let since = app.stream.resumes().then(|| app.stream.heard_until(CALL, channel));
+                let ahead = Some(timeline.ahead());
                 let begins: Arc<dyn Fn(u64, u64) + Send + Sync> = Arc::new(move |ms, behind| timeline.begins_at(ms, behind));
-                app.set_live_sink(channel, Some(LiveSink { to: input, begins: Some(begins), since, listens: Some(gate.clone()) }));
+                app.set_live_sink(channel, Some(LiveSink { to: input, begins: Some(begins), since, listens: Some(gate.clone()), ahead }));
             }
         }
         run.chain.set_relays(relays);
