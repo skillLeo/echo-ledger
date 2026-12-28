@@ -425,8 +425,10 @@ impl Pair<'_> {
             let of_it: Vec<usize> = (0..self.twos.len()).filter(|j| overlap(self.two.words_at(self.twos[*j].at), there)).collect();
             if of_it.iter().all(|j| right[*j]) {
                 of_it.iter().for_each(|j| right[*j] = false);
-                // "الأربعة أو الخميس": one more day of ear 2, which ear 1 has not, is asked as with the right spelling.
-                *is_free = (0..self.twos.len()).any(|j| right[j] && !["not", "name", "yesno"].contains(&self.twos[j].kind.as_str()));
+                // "الأربعة أو الخميس": one more day of ear 2 at this place, which ear 1 has not, is asked as with the right spelling.
+                let (kind, here) = (self.ones[i].kind.as_str(), self.one.words_at(self.ones[i].at));
+                let is_other = |other: &Piece| group(&other.kind) == group(kind) || (kind, other.kind.as_str()) == ("weekday", "date");
+                *is_free = (0..self.twos.len()).any(|j| right[j] && is_other(&self.twos[j]) && self.there.faces(here, self.two.words_at(self.twos[j].at)));
                 alone.extend((!*is_free).then_some(i));
             }
         }

@@ -135,8 +135,13 @@ fn a_wrong_spelling_of_one_word_is_not_read_so_in_another_line() {
 fn another_day_beside_a_wrong_spelling_is_still_asked() {
     all_end_so(&[
         row("ar", "ندفع يوم الأربعاء.", "ندفع يوم الأربعة أو الخميس.", &["الأربعاء أو الخميس؟"], &[]),
+        row("ar", "ندفع يوم الأربعاء.", "ندفع يوم الأربعة أو 5 مايو.", &["الأربعاء أو 5 مايو؟"], &[]),
         row("ur", "300 درہم روزانہ۔", "300 درہم روز آنا یا ماہانہ۔", &["روزانہ یا ماہانہ؟"], &[]),
+        // An hour behind the day is no other day, and neither is a price somewhere else.
+        row("ar", "ندفع لك 500 ريال في المكتب يوم الأربعاء.", "ندفع لك 600 ريال في المكتب يوم الأربعة.", &["500 أو 600 ريال؟"], &["الأربعاء"]),
     ]);
+    let (asks, facts) = played(&row("ar", "ندفع يوم الأربعاء.", "ندفع يوم الأربعة الساعة 5.", &[], &[]));
+    assert!(asks.len() == 1 && asks[0].contains("الساعة 5") && !asks[0].contains("الأربعاء"), "{facts:?}");
 }
 
 /// "جی بالکل نہیں" is "absolutely not", however an ear spells it, and never a yes.
