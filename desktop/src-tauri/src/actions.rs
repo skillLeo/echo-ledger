@@ -980,7 +980,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     ended
@@ -1063,7 +1063,7 @@ pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -1161,7 +1161,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         }
     }
     forget_captions(app, running.as_deref());
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -2365,7 +2365,7 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     // Live Assist first, at once: its session taken, so it sends nothing more of the call while captions finish (never
     // its unsent turns); only its end goes to the server, in the background. Then Live Translate, captions and the
     // capture stop.
-    crate::assist::live::end_without_last_turns(app);
+    crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));
     crate::translate::stop(app);
     let session = match end_capture(app).await {
         Ok(Some((_, session, _))) => session,
@@ -2665,7 +2665,7 @@ async fn end_after_problem(app: &AppHandle) {
         }
     }
     forget_captions(app, Some(info.client_ref.as_str()));
-    crate::assist::live::end_with_recording(app);
+    crate::assist::live::end_with_recording(app, Some(info.client_ref.as_str()));
     emit_status(app);
     emit_recording_state(app);
 }

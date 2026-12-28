@@ -397,6 +397,7 @@ mod tests {
             plan_without_deeper: false,
             card_v2: false,
             marked: false,
+            recording: None,
             started_recording: None,
             captions_were_on: false,
             practice: false,

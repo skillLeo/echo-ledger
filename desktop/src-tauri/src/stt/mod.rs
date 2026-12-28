@@ -1005,8 +1005,8 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
 fn practice_heard(app: &AppHandle, channel: Channel, kept: Option<&seam::Said>) {
     let state = app.state::<crate::AppState>();
     let line = match kept {
-        Some(seam::Said::Partial(text)) => state.assist.heard_partial(channel, text),
-        Some(seam::Said::Final(words)) => state.assist.heard_final(channel, &words.text, words.start_ms, words.end_ms),
+        Some(seam::Said::Partial(text)) => state.assist.heard_partial(shared::PRACTICE_RUN, channel, text),
+        Some(seam::Said::Final(words)) => state.assist.heard_final(shared::PRACTICE_RUN, channel, &words.text, words.start_ms, words.end_ms),
         None => return,
     };
     crate::assist::live::emit_line(app, line);
@@ -1015,7 +1015,7 @@ fn practice_heard(app: &AppHandle, channel: Channel, kept: Option<&seam::Said>) 
 /// `words`, a finished turn of `recording`, into its transcript, where one sentence heard on both channels (the
 /// microphone re-hearing the speakers) is kept once, on the side it was said on, judged by each channel's level over
 /// each line.
-fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words) -> Heard {
+pub(crate) fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words) -> Heard {
     let turn = FinalTurn { wall_ms: now_ms(), channel, text: words.text.clone(), start_ms: words.start_ms, end_ms: words.end_ms };
     let levels = |t: &FinalTurn| {
         let (from, to) = echo::heard_span(t);
@@ -1024,18 +1024,24 @@ fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::AppState, re
     captions.push_heard(recording, turn, levels)
 }
 
-/// Live Assist hears every finished turn kept, the microphone's as context; never an echo, and one sent before it was
-/// found to be one no longer goes with the session's turns. Screen help hears it too.
-fn assist_heard(app: &AppHandle, channel: Channel, words: &seam::Words, heard: &Heard) {
-    let state = app.state::<crate::AppState>();
-    if let Heard::Replaced { echo } = heard {
-        state.assist.unheard_final(echo.channel, &echo.text);
-    }
-    if !matches!(heard, Heard::Echo { .. }) {
-        let line = state.assist.heard_final(channel, &words.text, words.start_ms, words.end_ms);
+/// Live Assist hears every finished turn of its recording that is kept ([`session_hears`]). Screen help hears it too.
+fn assist_heard(app: &AppHandle, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) {
+    if let Some(line) = session_hears(&app.state::<crate::AppState>().assist, recording, channel, words, heard) {
         crate::assist::live::emit_line(app, line);
         crate::assist::screen_help::heard(app, channel, &words.text);
     }
+}
+
+/// A finished turn of `recording` for the session of that recording, the microphone's as context; never an echo, and one sent
+/// before it was found to be one no longer goes with the session's turns. None: nothing of it is the session's that runs.
+pub(crate) fn session_hears(assist: &crate::assist::Registry, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) -> Option<crate::assist::Line> {
+    if let Heard::Replaced { echo } = heard {
+        assist.unheard_final(recording, echo.channel, &echo.text);
+    }
+    if matches!(heard, Heard::Echo { .. }) || !assist.hears(recording) {
+        return None;
+    }
+    Some(assist.heard_final(recording, channel, &words.text, words.start_ms, words.end_ms))
 }
 
 /// A turn's half that a hand-over cut and nothing followed (`seam`): shown when it came, kept now on its own as any
@@ -1048,7 +1054,7 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
     let heard = push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);
-    assist_heard(app, channel, &words, &heard);
+    assist_heard(app, recording, channel, &words, &heard);
     let running = state.capture.info().map(|i| i.client_ref);
     if !shows_turn(Some(recording), running.as_deref(), state.recording_switch.load(Ordering::SeqCst)) {
         return;
@@ -1091,10 +1097,10 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     let mut heard = Heard::Kept;
     let mut partial = None;
     match (&caption, recording) {
-        (CaptionEvent::Partial { text, .. }, Some(_)) => {
-            // Live Assist (1.9.0-e): the other person's words as they come; never the microphone's.
+        (CaptionEvent::Partial { text, .. }, Some(recording)) => {
+            // Live Assist (1.9.0-e): the other person's words as they come, of its own recording; never the microphone's.
             if let Some(seam::Said::Partial(words)) = &kept {
-                let line = state.assist.heard_partial(channel, words);
+                let line = state.assist.heard_partial(recording, channel, words);
                 crate::assist::live::emit_line(app, line);
             }
             if shows {
@@ -1122,7 +1128,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
             }
             drop(captions);
             if let Some(words) = kept {
-                assist_heard(app, channel, words, &heard);
+                assist_heard(app, recording, channel, words, &heard);
             }
         }
         (CaptionEvent::Final { text, .. }, None) => state.dictation_text.lock().unwrap().push(text.clone()),
@@ -1429,16 +1435,16 @@ mod tests {
         assert!(on_caption.contains("let kept = treat.kept(&caption);"));
         assert!(on_caption.contains("practice_heard(app, channel, kept.as_ref());"));
         assert!(on_caption.contains("&& let Some(said) = &kept\n    {\n        state.screens.heard(said.text());"));
-        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = state.assist.heard_partial(channel, words);"));
+        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = state.assist.heard_partial(recording, channel, words);"));
         assert!(on_caption.contains("if let Some(words) = kept {\n                heard = push_kept(&mut captions, &state, recording, channel, words);"));
-        assert!(on_caption.contains("if let Some(words) = kept {\n                assist_heard(app, channel, words, &heard);"));
+        assert!(on_caption.contains("if let Some(words) = kept {\n                assist_heard(app, recording, channel, words, &heard);"));
         assert!(on_caption.contains("(CaptionEvent::Final { text, .. }, None) => state.dictation_text.lock().unwrap().push(text.clone()),"));
         for call in ["heard_final(", "push_heard(", "screen_help::heard(", "unheard_final("] {
             assert!(!on_caption.contains(call), "{call} only through what is kept");
         }
         // A cut half nothing followed is kept as any final is, and taken back from the windows when it was an echo.
         let half = &src[src.find("fn keep_cut_half(").unwrap()..src.find("fn on_caption(").unwrap()];
-        for step in ["practice_heard(app, channel, Some(&seam::Said::Final(words)));", "state.screens.heard(&words.text);", "push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);", "assist_heard(app, channel, &words, &heard);", "CaptionEvent::Retract {"] {
+        for step in ["practice_heard(app, channel, Some(&seam::Said::Final(words)));", "state.screens.heard(&words.text);", "push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);", "assist_heard(app, recording, channel, &words, &heard);", "CaptionEvent::Retract {"] {
             assert!(half.contains(step), "{step}");
         }
     }

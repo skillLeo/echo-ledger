@@ -1360,7 +1360,7 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
         from[..from.find("\n}\n").unwrap()].to_string()
     };
     let stop = body("async fn stop_for_contact_rule(");
-    let order = ["call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app);", "crate::translate::stop(app);", "end_capture(app).await", "drop_for_rule(app,"];
+    let order = ["call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app, Some(client_ref.as_str()));", "crate::translate::stop(app);", "end_capture(app).await", "drop_for_rule(app,"];
     let at: Vec<usize> = order.iter().map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{stop}");
     for never in ["decide_finished(", "enqueue_upload", "queue_call_end", "note_call_end", "refusal::say", "assist::live::end(app)"] {
@@ -1373,13 +1373,13 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
         from[..from.find("\n}\n").unwrap()].to_string()
     };
     // It takes the session, then ends what it took (end_taken_without_last_turns, shared with Stop and delete).
-    let quiet = part("pub fn end_without_last_turns(app: &AppHandle) {") + &part("fn end_taken_without_last_turns(");
+    let quiet = part("pub fn end_without_last_turns(app: &AppHandle, recording: Option<&str>) {") + &part("fn end_taken_without_last_turns(");
     let quiet = quiet.as_str();
     assert!(quiet.contains("assist_end(") && !quiet.contains("send_last_turns") && !quiet.contains("stop_recording"), "{quiet}");
     // Taken at once, the card closed before anything can fail (no server), and only the end sent, in the background.
     let at = |step: &str| quiet.find(step).unwrap_or_else(|| panic!("{step}"));
     // Only a call's session: a practice open beside the call goes on.
-    assert!(at(".assist.take_call()") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
+    assert!(at(".assist.take_call(recording)") < at("lifecycle::hide(app, WINDOW, \"assist\")"));
     // The server is told in the background (once more if it could not be at first: live::end_on_server).
     assert!(at("lifecycle::hide(app, WINDOW, \"assist\")") < at("tauri::async_runtime::spawn("));
     assert!(at("tauri::async_runtime::spawn(") < at("assist_end(") && at("assist_end(") < at("end_on_server("));

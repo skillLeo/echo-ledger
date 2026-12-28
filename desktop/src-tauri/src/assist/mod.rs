@@ -10,6 +10,8 @@ pub mod card;
 pub mod client;
 pub mod http;
 pub mod live;
+#[cfg(test)]
+mod of_its_recording;
 pub mod outbox;
 pub mod prep;
 pub mod project;
@@ -76,6 +78,9 @@ pub struct Running {
     pub card_v2: bool,
     /// The relay was asked to mark key words (card v2, and its `ready.key_words`): every settings send says `marked`.
     pub marked: bool,
+    /// The recording this session is for (its `client_ref`): it hears the words of that one alone, and ends with it. None for a
+    /// practice, which hears its own microphone.
+    pub recording: Option<String>,
     /// The recording this session started (its `client_ref`); none when the person's own recording was running.
     pub started_recording: Option<String>,
     /// Live captions were on before the session turned them on.
@@ -110,6 +115,14 @@ pub struct Running {
     pub phone: Phone,
 }
 
+impl Running {
+    /// Whether the words of `recording` are this session's: the call it is for, or, for a practice, its own microphone. Two
+    /// recordings can stand beside each other, one still being finished as the next one begins.
+    pub fn hears(&self, recording: &str) -> bool {
+        if self.practice { recording == crate::stt::shared::PRACTICE_RUN } else { self.recording.as_deref() == Some(recording) }
+    }
+}
+
 /// Show on my phone on a running session (V23-33): the relay's `ready.features` lists `companion` (`takes`), and the
 /// person offered the session to their phone (`on`), so a relay that lost it (`ready` with `resumed: false`) hears the
 /// offer again.
@@ -124,6 +137,8 @@ pub struct Phone {
 pub struct Taken {
     pub id: String,
     pub rows: Vec<card::TurnRow>,
+    /// [`Running::recording`].
+    pub recording: Option<String>,
     pub started_recording: Option<String>,
     pub captions_were_on: bool,
     /// It was a practice: its end leaves recordings and captions alone (one that started meanwhile is the person's).
@@ -199,9 +214,15 @@ impl Registry {
         self.take_if(|r| r.practice)
     }
 
-    /// [`Registry::take`] for a call's session only (its recording ended): a practice records nothing and goes on.
-    pub fn take_call(&self) -> Option<Taken> {
-        self.take_if(|r| !r.practice)
+    /// [`Registry::take`] for the session of `recording` only, which ended: another recording's goes on, and so does a
+    /// practice, which records nothing.
+    pub fn take_call(&self, recording: &str) -> Option<Taken> {
+        self.take_if(|r| !r.practice && r.recording.as_deref() == Some(recording))
+    }
+
+    /// [`Registry::take`] for a call's session whose recording is not the one `running` now.
+    pub fn take_call_beside(&self, running: Option<&str>) -> Option<Taken> {
+        self.take_if(|r| !r.practice && r.recording.as_deref() != running)
     }
 
     /// [`Registry::take`] for the session `id` only (its own end): none when another one runs.
@@ -226,14 +247,19 @@ impl Registry {
             while !running.batch.is_empty() {
                 rows.extend(running.batch.take(std::time::Instant::now()));
             }
-            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on, practice: running.practice }
+            Taken { id: running.id, rows, recording: running.recording, started_recording: running.started_recording, captions_were_on: running.captions_were_on, practice: running.practice }
         })
     }
 
-    /// A live captions partial: the relay hears the other person's ([`turns`]); the card hears both.
-    pub fn heard_partial(&self, channel: crate::audio::types::Channel, text: &str) -> Line {
+    /// Whether the session that runs is the one of `recording` ([`Running::hears`]).
+    pub fn hears(&self, recording: &str) -> bool {
+        self.lock().as_ref().is_some_and(|r| r.hears(recording))
+    }
+
+    /// A live captions partial of `recording`, for its own session alone: the relay hears the other person's ([`turns`]); the card hears both.
+    pub fn heard_partial(&self, recording: &str, channel: crate::audio::types::Channel, text: &str) -> Line {
         let mut running = self.lock();
-        let Some(running) = running.as_mut() else { return Line::default() };
+        let Some(running) = running.as_mut().filter(|r| r.hears(recording)) else { return Line::default() };
         let heard = running.turns.hear_partial(channel, text, std::time::Instant::now());
         if let Some(message) = heard.relay {
             running.handle.send(message);
@@ -245,11 +271,11 @@ impl Registry {
         Line { card, flush: false }
     }
 
-    /// A live captions final turn, on the recording's clock: to the relay (the microphone's as context), the card and
+    /// A live captions final turn of `recording`, on its clock, for its own session alone: to the relay (the microphone's as context), the card and
     /// the batch for the server.
-    pub fn heard_final(&self, channel: crate::audio::types::Channel, text: &str, start_ms: u64, end_ms: u64) -> Line {
+    pub fn heard_final(&self, recording: &str, channel: crate::audio::types::Channel, text: &str, start_ms: u64, end_ms: u64) -> Line {
         let mut running = self.lock();
-        let Some(running) = running.as_mut() else { return Line::default() };
+        let Some(running) = running.as_mut().filter(|r| r.hears(recording)) else { return Line::default() };
         let heard = running.turns.hear_final(channel, text, start_ms, end_ms);
         if let Some(message) = heard.relay {
             running.handle.send(message);
@@ -263,9 +289,9 @@ impl Registry {
 
     /// A final turn sent before was the echo of the other side's (`stt::echo`): it no longer goes to the server with the
     /// session's turns if it still waits. What the relay and the card were sent stays.
-    pub fn unheard_final(&self, channel: crate::audio::types::Channel, text: &str) {
+    pub fn unheard_final(&self, recording: &str, channel: crate::audio::types::Channel, text: &str) {
         let mut running = self.lock();
-        let Some(running) = running.as_mut() else { return };
+        let Some(running) = running.as_mut().filter(|r| r.hears(recording)) else { return };
         let word = if channel == crate::audio::types::Channel::Mic { "me" } else { "other" };
         running.batch.withdraw(word, text);
     }
