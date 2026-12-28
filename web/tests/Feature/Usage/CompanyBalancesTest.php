@@ -172,6 +172,21 @@ it('takes the number from the admin panel, with the time that it was read, and s
     expect(alarmMails())->toHaveCount(4)->and(alarmMails()[3]['subject'])->toContain('Over ');
 });
 
+it('takes the time in the zone of whoever writes it down, also where it is later than in UTC', function (): void {
+    $this->actingAs(Fx::superAdmin(['email' => 'boss@example.test', 'timezone' => 'Asia/Karachi']), 'web');
+    WebProof::remember();
+    Filament::setCurrentPanel('admin');
+    // The time that stands there is now. A limit in the page would be in UTC, five hours behind, and the browser would refuse it.
+    Livewire::test(ServerUsage::class)->mountAction('moneyLeft')->assertMountedActionModalDontSeeHtml('max="2027')
+        ->setActionData(['company' => 'soniox', 'usd' => 30])->callMountedAction()->assertHasNoActionErrors();
+    expect(app(CompanyBalances::class)->left('soniox')['at']->toDateTimeString())->toBe('2027-03-01 10:00:00');
+
+    Livewire::test(ServerUsage::class)->callAction('moneyLeft', ['company' => 'soniox', 'usd' => 31, 'at' => '2027-03-01 14:00'])->assertHasNoActionErrors();
+    expect(app(CompanyBalances::class)->left('soniox')['at']->toDateTimeString())->toBe('2027-03-01 09:00:00');
+    Livewire::test(ServerUsage::class)->callAction('moneyLeft', ['company' => 'soniox', 'usd' => 32, 'at' => '2027-03-01 15:30'])->assertHasActionErrors(['at']);
+    expect(app(CompanyBalances::class)->left('soniox')['read'])->toBe(31.0);
+});
+
 it('lets nobody write a number down who may not change settings, and none that is no balance', function (): void {
     $billing = Fx::user(['email' => 'billing@example.test']);
     $billing->forceFill(['staff_role_id' => StaffRole::query()->where('key', 'billing')->value('id')])->save();

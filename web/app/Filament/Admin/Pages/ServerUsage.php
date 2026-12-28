@@ -18,6 +18,7 @@ use App\Services\Usage\CompanyBalances;
 use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsageBreakdown;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -27,6 +28,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -131,13 +133,20 @@ class ServerUsage extends Page
                 }),
             Action::make('moneyLeft')->label('Money left')->icon(Heroicon::OutlinedBanknotes)->color('gray')
                 ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
-                ->modalDescription(fn (): string => 'These companies are paid in advance. Write down the balance that you read on the company\'s billing page, also after you added money. What customers use is taken off here, and one email goes out when it gets low. '
-                    .implode(' ', array_map(app(CompanyBalances::class)->sentence(...), array_keys(CompanyBalances::companies()))))
+                ->modalDescription('These companies are paid in advance. Write down the balance that you read on the company\'s billing page, also after you added money. What customers use is taken off here, and one email goes out when it gets low.')
+                ->modalSubmitActionLabel('Save')
                 ->fillForm(fn (): array => ['company' => null, 'usd' => null, 'at' => now()])
                 ->schema(fn (): array => [
+                    ...array_map(fn (string $company): Text => Text::make(app(CompanyBalances::class)->sentence($company)), array_keys(CompanyBalances::companies())),
                     Select::make('company')->label('Company')->options(CompanyBalances::companies())->required(),
                     TextInput::make('usd')->label('Balance (US$)')->numeric()->minValue(0)->maxValue(1000000)->required(),
-                    DateTimePicker::make('at')->label('When you read it')->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())->maxDate(fn () => now()->addMinute())->required(),
+                    // Not maxDate(): the browser would compare the time typed here with that moment in UTC.
+                    DateTimePicker::make('at')->label('When you read it')->seconds(false)->timezone($zone = app(SettingsRepository::class)->consoleTimezone())->required()
+                        ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($zone): void {
+                            if (Carbon::parse((string) $value, $zone)->gt(now()->addMinute())) {
+                                $fail('This time is not over yet.');
+                            }
+                        }),
                     ConfirmItsYou::field(),
                 ])
                 ->action(function (array $data, Schema $schema): void {
