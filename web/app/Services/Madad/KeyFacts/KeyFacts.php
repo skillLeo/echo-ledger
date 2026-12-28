@@ -187,7 +187,7 @@ final class KeyFacts
     private static function together(Book $book, string $list, array $toks, int $i, string $lang): ?array
     {
         for ($end = count($toks); ($hit = $book->at($list, array_slice($toks, 0, $end), $i)) !== null; $end = $i + $hit[1] - 1) {
-            if (($list === 'answer' && $hit[0] !== 'yes') || ! ShortAnswers::isApart(array_slice($toks, $i, $hit[1]), $lang)) {
+            if (in_array($hit[0], ['no', 'not yet'], true) || ! ShortAnswers::isApart(array_slice($toks, $i, $hit[1]), $lang)) {
                 return $hit;
             }
         }

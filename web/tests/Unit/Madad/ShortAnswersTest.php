@@ -50,6 +50,23 @@ it('takes no no and no open answer for a yes, whichever language the line is cal
     expect($wrong)->toBe([]);
 });
 
+it('takes no yes in front of a no for a yes, whatever the two are', function () {
+    $wrong = [];
+    foreach (['en', 'ar', 'ur', 'ur-Latn'] as $lang) {
+        $of = static fn (string $want): array => array_map(static fn (string $text): string => preg_replace('/[.۔]+$/u', '', $text), Book::table('short_answers')['answers'][$lang][$want]);
+        foreach ($of('yes') as $yes) {
+            foreach ($of('no') as $no) {
+                foreach (["{$yes}, {$no}.", "{$yes}. {$no}."] as $text) {
+                    if (KeyFacts::answer($text, $lang) === 'yes' || in_array(shortAnswerOf($text, $lang), [ShortAnswers::YES, ShortAnswers::WHY_NOT], true)) {
+                        $wrong[] = "{$lang}: {$text}";
+                    }
+                }
+            }
+        }
+    }
+    expect($wrong)->toBe([]);
+});
+
 it('takes a "why not" for a yes only behind a question that asks for one', function () {
     foreach (Book::table('short_answers')['after']['cases'] as $case) {
         $want = $case['answer'] === 'ask' ? 'not yet' : $case['answer'];

@@ -606,6 +606,15 @@
     "No, not possible, sorry."
    ],
    "ask": [
+    "Yeah, absolutely not.",
+    "Okay, of course not.",
+    "Yes. Absolutely not.",
+    "Absolutely not, sure.",
+    "Okay, definitely not.",
+    "Yes. No. Objection.",
+    "Yes, no, objection.",
+    "Okay, no, worries.",
+    "Yeah, absolutely not going to work.",
     "No sir, problem.",
     "No, sorry, problem.",
     "No, problem.",
@@ -708,6 +717,12 @@
     "مو تمام."
    ],
    "ask": [
+    "نعم، أكيد مو",
+    "تمام، أكيد مو",
+    "أكيد مو، تمام",
+    "نعم، طبعًا مو",
+    "نعم، لا، مانع",
+    "نعم. لا. مانع.",
     "لا والله مشكلة",
     "لا يا أخي، مشكلة.",
     "لا، مشكلة.",
@@ -808,6 +823,7 @@
     "یقیناً نہیں۔"
    ],
    "ask": [
+    "ہاں بالکل نہیں آئیں گے۔",
     "کیوں بھائی، نہیں۔",
     "کیوں جی، نہیں۔",
     "کوئی مسئلہ، نہیں۔",

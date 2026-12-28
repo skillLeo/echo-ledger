@@ -170,7 +170,7 @@ final class ShortAnswers
         }
         // Nothing but an answer: an engine writes a full stop where it likes, "Yeah. No."
         if (! array_any(array_slice($gaps, 1), self::isAsked(...)) && $this->isCovered($words, ...self::every())) {
-            $said = $this->answer($words);
+            $said = $this->answer($words, $apart);
             $isTorn = $said !== null && $this->isTorn($said[0], $words, $apart, 0, $count);
 
             return $said === null || ($said[1] && ! $isTorn) ? null : [$isTorn ? self::ASK : $said[0], $kept[0], $kept[$count - 1]];
@@ -181,16 +181,27 @@ final class ShortAnswers
             while ($pauses[$end] !== self::STOP) {
                 $end++;
             }
-            $said = self::isAsked($gaps[$end]) ? null : $this->atBegin($words, $pauses, $from, $end);
+            $said = self::isAsked($gaps[$end]) ? null : $this->atBegin($words, $apart, $pauses, $from, $end);
             if ($said !== null) {
                 $found[] = $this->isTorn($said[0], $words, $apart, $said[2], $said[3]) ? [self::ASK, false, $said[2], $said[3]] : $said;
+            }
+            // "Okay, bring it, no no": a no further on is one when it stands there alone.
+            $begins = array_values(array_filter(range($from + 1, $end), static fn (int $n): bool => $n === $end || $pauses[$n] !== 0));
+            $behind = $found === [] ? $from : $found[count($found) - 1][3];
+            foreach (self::isAsked($gaps[$end]) ? [] : array_slice($begins, 0, -1) as $n => $at) {
+                $part = array_slice($words, $at, $begins[$n + 1] - $at);
+                $isNo = $this->isCovered($part, 'no', 'no_words');
+                if ($at >= $behind && ($isNo || array_any(range(1, min(self::LONGEST, count($part))), fn (int $many): bool => isset($this->forms['goes_on'][implode(' ', array_slice($part, 0, $many))])))) {
+                    $found[] = [$isNo ? self::NO : self::GOES_ON, true, $at, $begins[$n + 1]];
+                }
             }
         }
         // Each part of the line says what it says; a yes here and a no there are both.
         $values = array_column($found, 0);
-        $isBoth = in_array(self::NO, $values, true) && array_intersect([self::YES, self::WHY_NOT], $values) !== [];
+        $isBoth = array_intersect([self::NO, self::GOES_ON], $values) !== [] && array_intersect([self::YES, self::WHY_NOT], $values) !== [];
         $one = array_find($found, static fn (array $said): bool => $said[0] === self::ASK && ! $said[1]) ?? array_find($found, static fn (array $said): bool => ! $said[1] && $said[0] !== self::GOES_ON)
-            ?? array_find($found, static fn (array $said): bool => ! $said[1]);
+            ?? array_find($found, static fn (array $said): bool => ! $said[1])
+            ?? ($isBoth ? array_find($found, static fn (array $said): bool => in_array($said[0], [self::NO, self::GOES_ON], true)) : null);
         if ($one === null) {
             return null;
         }
@@ -250,10 +261,11 @@ final class ShortAnswers
      * The answer that this part of a line begins with: up to a pause, "yeah, no, we can't", or a no whose sentence goes on.
      *
      * @param  list<string>  $words
+     * @param  array<int, bool>  $apart
      * @param  array<int, int>  $pauses
      * @return array{0: string, 1: bool, 2: int, 3: int}|null what, whether it holds only one of the two, from, to
      */
-    private function atBegin(array $words, array $pauses, int $from, int $to): ?array
+    private function atBegin(array $words, array $apart, array $pauses, int $from, int $to): ?array
     {
         $places = array_map(static fn (int $at): int => $from + $at, $this->reached(array_slice($words, $from, $to - $from), ...self::every()));
         $end = $places[count($places) - 1];
@@ -264,11 +276,17 @@ final class ShortAnswers
 
                 return [$isOne ? self::GOES_ON : self::ASK, false, $from, $end];
             }
+            // "Yeah, absolutely not going to work": the yes in front of it is none.
+            foreach (array_slice($places, 1, -1) as $at) {
+                if (isset($this->forms['goes_on'][implode(' ', array_slice($words, $at, $end - $at))]) && $this->holds(array_slice($words, $from, $at - $from), array_slice($apart, $from, $at - $from), true)[0]) {
+                    return [self::ASK, false, $from, $end];
+                }
+            }
             $before = array_filter($places, static fn (int $n): bool => $n > $from && $pauses[$n] !== 0);
             $end = $before === [] ? $from : max($before);
         }
         $part = array_slice($words, $from, $end - $from);
-        $said = $part === [] ? null : $this->answer($part);
+        $said = $part === [] ? null : $this->answer($part, array_slice($apart, $from, $end - $from));
         if ($said === null) {
             return null;
         }
@@ -278,29 +296,60 @@ final class ShortAnswers
     }
 
     /**
-     * What these words answer, and whether they hold only one of the two: then the reader of the whole line knows it already.
+     * Whether these words hold a yes and whether they hold a no. [$withForms]: "absolutely not" is a no there, and its "absolutely" no yes.
      *
      * @param  list<string>  $words
-     * @return array{0: string, 1: bool}|null
+     * @param  list<bool>  $apart
+     * @return array{0: bool, 1: bool}
      */
-    private function answer(array $words): ?array
+    private function holds(array $words, array $apart, bool $withForms): array
     {
-        $hasYes = $hasNo = false;
-        for ($at = 0; $at < count($words);) {
-            $step = 1;
-            for ($many = min(self::LONGEST, count($words) - $at); $many > 0; $many--) {
-                $phrase = implode(' ', array_slice($words, $at, $many));
-                $isYes = isset($this->forms['yes_words'][$phrase]) || isset($this->forms['why_not'][$phrase]);
-                $isNo = isset($this->forms['no_words'][$phrase]);
-                if ($isYes || $isNo || isset($this->forms['neither'][$phrase])) {
-                    $hasYes = $hasYes || $isYes;
-                    $hasNo = $hasNo || ($isNo && ! $isYes);
-                    $step = $many;
+        $count = count($words);
+        $isIn = fn (int $at, int $to, string ...$forms): bool => array_any($forms, fn (string $form): bool => isset($this->forms[$form][implode(' ', array_slice($words, $at, $to - $at))]));
+        $hasNo = fn (int $at, int $to): bool => array_any(array_slice($words, $at, $to - $at), fn (string $word): bool => isset($this->inside[$word]));
+        // "Yes. No. Objection." holds a no, and no "no objection".
+        $isOne = static fn (int $at, int $to): bool => ! in_array(true, array_slice($apart, $at + 1, $to - $at - 1), true) || ! $hasNo($at, $to);
+        $isYes = static fn (int $at, int $to): bool => $isOne($at, $to) && ($isIn($at, $to, 'yes_words', 'why_not') || ($withForms && $isIn($at, $to, 'yes')));
+        // "Yeah no problem" is no "yeah no".
+        $isCut = static function (int $at, int $end) use ($count, $hasNo, $isYes): bool {
+            for ($from = $at + 1; $from < $end; $from++) {
+                for ($to = $end + 1; $to <= min($count, $from + self::LONGEST); $to++) {
+                    if ($hasNo($from, $to) && $isYes($from, $to)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        };
+        $yes = $no = false;
+        for ($at = 0; $at < $count; $at = $next) {
+            $next = $at + 1;
+            for ($to = min($count, $at + self::LONGEST); $to > $at; $to--) {
+                $hereYes = $isYes($at, $to);
+                $hereNo = $isIn($at, $to, 'no_words') || ($withForms && $isIn($at, $to, 'no') && ! $isCut($at, $to));
+                if ($hereYes || $hereNo || ($isOne($at, $to) && $isIn($at, $to, 'neither'))) {
+                    $yes = $yes || $hereYes;
+                    $no = $no || ($hereNo && ! $hereYes);
+                    $next = $to;
                     break;
                 }
             }
-            $at += $step;
         }
+
+        return [$yes, $no];
+    }
+
+    /**
+     * What these words answer, and whether they hold only one of the two: then the reader of the whole line knows it already.
+     *
+     * @param  list<string>  $words
+     * @param  list<bool>  $apart
+     * @return array{0: string, 1: bool}|null
+     */
+    private function answer(array $words, array $apart): ?array
+    {
+        [$hasYes, $hasNo] = $this->holds($words, $apart, false);
         $yes = $this->isCovered($words, 'yes', 'yes_words');
         $no = $this->isCovered($words, 'no', 'no_words');
 
@@ -310,7 +359,9 @@ final class ShortAnswers
             $yes => [self::YES, ! array_any($words, fn (string $word): bool => isset($this->inside[$word]))],
             $this->isCovered($words, 'why_not') => [self::WHY_NOT, false],
             $this->isCovered($words, 'yes', 'yes_words', 'why_not') => [self::YES, false],
-            $hasYes && $hasNo => [self::ASK, false],
+            ($hasYes && $hasNo) || ($inForms = $this->holds($words, $apart, true)) === [true, true] => [self::ASK, false],
+            // "Yes, no objection."
+            $inForms[0] => [self::YES, true],
             default => null,
         };
     }

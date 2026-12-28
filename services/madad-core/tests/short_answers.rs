@@ -60,6 +60,24 @@ fn in_no_language_is_a_no_or_a_question_a_yes() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// "Yeah, absolutely not", "نعم، أكيد مو": whatever the yes and whatever the no.
+#[test]
+fn no_yes_in_front_of_a_no_is_a_yes() {
+    let rows = rows();
+    let of_lang = |lang: &'static str, want: &'static str| rows.iter().filter(move |row| row.lang == lang && row.want == want).map(|row| row.text.trim_end_matches(['.', '۔']));
+    let mut wrong = Vec::new();
+    for lang in LANGS {
+        for yes in of_lang(lang, "yes") {
+            for text in of_lang(lang, "no").flat_map(|no| [format!("{yes}, {no}."), format!("{yes}. {no}.")]) {
+                if answer(&text, Some(lang)) == Some("yes") || matches!(of(&text, Some(lang)), Some(Short::Yes | Short::WhyNot)) {
+                    wrong.push(format!("{lang}: {text}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// What nobody can know is asked, and never settled as a no either.
 #[test]
 fn a_question_is_known_as_one() {

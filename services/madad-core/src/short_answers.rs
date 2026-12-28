@@ -123,19 +123,31 @@ impl Lists {
         [&self.yes, &self.no, &self.why_not, &self.yes_words, &self.no_words, &self.neither]
     }
 
-    /// What these words answer, and whether they hold only one of the two: then the reader of the whole line knows it already.
-    fn answer(&self, words: &[String]) -> Option<(Short, bool)> {
-        let covered = |forms: &[&Forms]| reached(words, 0..words.len(), forms).last() == Some(&words.len());
-        let (mut has_yes, mut has_no, mut at) = (false, false, 0);
+    /// Whether these words hold a yes and whether they hold a no. `with_forms`: "absolutely not" is a no there, and its "absolutely" no yes.
+    fn holds(&self, words: &[String], apart: &[bool], with_forms: bool) -> (bool, bool) {
+        let is_in = |forms: &[&Forms], at: &Range<usize>| forms.iter().any(|forms| forms.contains(&words[at.clone()]));
+        let has_no = |at: &Range<usize>| words[at.clone()].iter().any(|word| self.inside.contains(word));
+        // "Yes. No. Objection." holds a no, and no "no objection".
+        let is_one = |at: &Range<usize>| !apart[at.start + 1..at.end].contains(&true) || !has_no(at);
+        let is_yes = |at: &Range<usize>| is_one(at) && (is_in(&[&self.yes_words, &self.why_not], at) || with_forms && is_in(&[&self.yes], at));
+        // "Yeah no problem" is no "yeah no".
+        let is_cut = |at: &Range<usize>| (at.start + 1..at.end).any(|from| (at.end + 1..=words.len().min(from + LONGEST)).any(|to| has_no(&(from..to)) && is_yes(&(from..to))));
+        let is_no = |at: &Range<usize>| is_in(&[&self.no_words], at) || with_forms && is_in(&[&self.no], at) && !is_cut(at);
+        let (mut has, mut at) = ((false, false), 0);
         while at < words.len() {
-            let is_in = |forms: &Forms, many: &usize| forms.contains(&words[at..at + many]);
-            let kinds = |many: &usize| [is_in(&self.yes_words, many) || is_in(&self.why_not, many), is_in(&self.no_words, many), is_in(&self.neither, many)];
-            let longest = (1..=LONGEST.min(words.len() - at)).rev().find(|many| kinds(many).contains(&true));
-            let [is_yes, is_no, _] = longest.map_or([false; 3], |many| kinds(&many));
-            has_yes |= is_yes;
-            has_no |= is_no && !is_yes;
-            at += longest.unwrap_or(1);
+            let kinds = |at: &Range<usize>| [is_yes(at), is_no(at), is_one(at) && is_in(&[&self.neither], at)];
+            let longest = (at + 1..=words.len().min(at + LONGEST)).rev().map(|to| (to, kinds(&(at..to)))).find(|(_, kinds)| kinds.contains(&true));
+            let (to, [yes, no, _]) = longest.unwrap_or((at + 1, [false; 3]));
+            has = (has.0 || yes, has.1 || no && !yes);
+            at = to;
         }
+        has
+    }
+
+    /// What these words answer, and whether they hold only one of the two: then the reader of the whole line knows it already.
+    fn answer(&self, words: &[String], apart: &[bool]) -> Option<(Short, bool)> {
+        let covered = |forms: &[&Forms]| reached(words, 0..words.len(), forms).last() == Some(&words.len());
+        let (has_yes, has_no) = self.holds(words, apart, false);
         let (yes, no) = (covered(&[&self.yes, &self.yes_words]), covered(&[&self.no, &self.no_words]));
         match (yes, no) {
             (true, true) => Some((Short::Ask, false)),
@@ -143,7 +155,12 @@ impl Lists {
             (true, _) => Some((Short::Yes, !words.iter().any(|word| self.inside.contains(word)))),
             _ if covered(&[&self.why_not]) => Some((Short::WhyNot, false)),
             _ if covered(&[&self.yes, &self.yes_words, &self.why_not]) => Some((Short::Yes, false)),
-            _ => (has_yes && has_no).then_some((Short::Ask, false)),
+            _ => match self.holds(words, apart, true) {
+                (true, true) => Some((Short::Ask, false)),
+                _ if has_yes && has_no => Some((Short::Ask, false)),
+                // "Yes, no objection."
+                (is_yes, _) => is_yes.then_some((Short::Yes, true)),
+            },
         }
     }
 }
@@ -261,7 +278,7 @@ pub fn read(toks: &[Token], tail: &str, lang: &str) -> Option<Said> {
     let judged = |(value, is_plain): (Short, bool), at: &Range<usize>| if lists.is_torn(value, &words, &apart, at) { (Short::Ask, false) } else { (value, is_plain) };
     // Nothing but an answer: an engine writes a full stop where it likes, "Yeah. No."
     if !gaps[1..].iter().any(|gap| asks(gap)) && reached(&words, 0..count, &lists.any()).last() == Some(&count) {
-        let said = lists.answer(&words).map(|said| judged(said, &(0..count)));
+        let said = lists.answer(&words, &apart).map(|said| judged(said, &(0..count)));
         return said.filter(|(_, is_plain)| !is_plain).map(|(value, _)| Said { value, words: of(0..count) });
     }
     let mut found: Vec<(Short, bool, Range<usize>)> = Vec::new();
@@ -269,18 +286,28 @@ pub fn read(toks: &[Token], tail: &str, lang: &str) -> Option<Said> {
     while from < count {
         let end = (from + 1..=count).find(|n| pauses[*n] == Pause::Stop).unwrap_or(count);
         if !asks(&gaps[end]) {
-            found.extend(at_begin(lists, &words, &pauses, from..end).map(|(value, is_plain, at)| {
+            found.extend(at_begin(lists, &words, &apart, &pauses, from..end).map(|(value, is_plain, at)| {
                 let (value, is_plain) = judged((value, is_plain), &at);
                 (value, is_plain, at)
             }));
+            // "Okay, bring it, no no": a no further on is one when it stands there alone.
+            let begins: Vec<usize> = (from + 1..end).filter(|n| pauses[*n] != Pause::None).chain([end]).collect();
+            let no = |at: Range<usize>| {
+                let is_no = reached(&words, at.clone(), &[&lists.no, &lists.no_words]).last() == Some(&at.end);
+                let goes_on = || (at.start + 1..=at.end.min(at.start + LONGEST)).any(|to| lists.goes_on.contains(&words[at.start..to]));
+                (is_no || goes_on()).then_some((if is_no { Short::No } else { Short::GoesOn }, true, at))
+            };
+            let behind = found.last().map_or(from, |(_, _, at)| at.end);
+            found.extend(begins.windows(2).filter(|at| at[0] >= behind).filter_map(|at| no(at[0]..at[1])));
         }
         from = end;
     }
     // Each part of the line says what it says; a yes here and a no there are both.
     let says = |values: &[Short]| found.iter().any(|(value, ..)| values.contains(value));
-    let is_both = says(&[Short::No]) && says(&[Short::Yes, Short::WhyNot]);
+    let is_both = says(&[Short::No, Short::GoesOn]) && says(&[Short::Yes, Short::WhyNot]);
     let first = |is: &dyn Fn(Short) -> bool| found.iter().find(|(value, is_plain, _)| !is_plain && is(*value));
-    let (value, _, at) = first(&|value| value == Short::Ask).or_else(|| first(&|value| value != Short::GoesOn)).or_else(|| first(&|_| true))?;
+    let any_no = || found.iter().find(|(value, ..)| is_both && matches!(value, Short::No | Short::GoesOn));
+    let (value, _, at) = first(&|value| value == Short::Ask).or_else(|| first(&|value| value != Short::GoesOn)).or_else(|| first(&|_| true)).or_else(any_no)?;
     let value = match value {
         _ if is_both => Short::Ask,
         // "Sure. I mean, why not."
@@ -291,7 +318,7 @@ pub fn read(toks: &[Token], tail: &str, lang: &str) -> Option<Said> {
 }
 
 /// The answer that this part of a line begins with: up to a pause, "yeah, no, we can't", or a no whose sentence goes on.
-fn at_begin(lists: &Lists, words: &[String], pauses: &[Pause], part: Range<usize>) -> Option<(Short, bool, Range<usize>)> {
+fn at_begin(lists: &Lists, words: &[String], apart: &[bool], pauses: &[Pause], part: Range<usize>) -> Option<(Short, bool, Range<usize>)> {
     let from = part.start;
     let places = reached(words, part.clone(), &lists.any());
     let mut end = *places.last()?;
@@ -301,6 +328,11 @@ fn at_begin(lists: &Lists, words: &[String], pauses: &[Pause], part: Range<usize
             let is_one = (from + 1..end).all(|n| pauses[n] == Pause::None);
             return Some((if is_one { Short::GoesOn } else { Short::Ask }, false, from..end));
         }
+        // "Yeah, absolutely not going to work": the yes in front of it is none.
+        let is_yes = |at: usize| lists.holds(&words[from..at], &apart[from..at], true).0;
+        if places.iter().any(|at| *at > from && *at < end && lists.goes_on.contains(&words[*at..end]) && is_yes(*at)) {
+            return Some((Short::Ask, false, from..end));
+        }
         end = places.into_iter().rfind(|n| *n > from && pauses[*n] != Pause::None)?;
     }
     if end == from {
@@ -308,7 +340,7 @@ fn at_begin(lists: &Lists, words: &[String], pauses: &[Pause], part: Range<usize
     }
     // "We have no problem. The price is not fixed": alone it is a yes, before another sentence nobody knows.
     let is_sure = || reached(words, from..end, &[&lists.yes, &lists.sure_yes]).last() == Some(&end);
-    lists.answer(&words[from..end]).map(|(value, is_plain)| (value, is_plain || (value == Short::Yes && !is_sure()), from..end))
+    lists.answer(&words[from..end], &apart[from..end]).map(|(value, is_plain)| (value, is_plain || (value == Short::Yes && !is_sure()), from..end))
 }
 
 /// [`read`] for a text.

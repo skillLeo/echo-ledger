@@ -4832,7 +4832,8 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
         let mut end = toks.len();
         loop {
             let (hit, n) = list.at(&toks[..end], i, false)?;
-            if !(is_yes || hit.name() == "yes") || !short_answers::is_apart(&toks[i..i + n], r.lang) {
+            let is_no = !is_yes && matches!(hit.name().as_str(), "no" | "not yet");
+            if is_no || !short_answers::is_apart(&toks[i..i + n], r.lang) {
                 return Some((hit, n));
             }
             end = i + n - 1;

@@ -51,6 +51,25 @@ fn one_ear_never_hears_a_yes_in_a_no() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// "Yeah, absolutely not": whatever the yes and whatever the no, no yes stands there that nobody asks about.
+#[test]
+fn no_yes_in_front_of_a_no_is_a_sure_yes() {
+    let rows = rows();
+    let of_lang = |lang: &'static str, want: &'static str| rows.iter().filter(move |row| row.0 == lang && row.1 == want).map(|row| row.2.trim_end_matches(['.', '۔']));
+    let mut wrong = Vec::new();
+    for lang in LANGS {
+        for yes in of_lang(lang, "yes") {
+            for text in of_lang(lang, "no").flat_map(|no| [format!("{yes}, {no}."), format!("{yes}. {no}.")]) {
+                let is_sure = |fact: &Fact| fact.kind == "yesno" && says(Some(fact)) == Some("yes") && fact.state != State::Checking;
+                if both(&text, &text, lang).iter().any(is_sure) {
+                    wrong.push(format!("{lang}: {text}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn two_ears_ask_what_nobody_can_know_and_nothing_else() {
     let mut wrong = Vec::new();
