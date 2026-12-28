@@ -180,6 +180,9 @@ type Older<'a> = (f64, usize, &'a Fact, &'a Reading);
 
 /// The last number for the same thing, when number `k` of the line is far away from it. `before`: the lines before it, the newest first.
 pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option<Reading> {
+    if NOFAR.with(std::cell::Cell::get) {
+        return None;
+    }
     let fact = line.facts.get(k)?;
     let value = fact.readings.first().and_then(|reading| size(&fact.kind, reading))?;
     // Only one reading, and in words that we can read.
@@ -410,3 +413,5 @@ mod tests {
         }
     }
 }
+
+thread_local! { pub static NOFAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }

@@ -2,6 +2,8 @@
 //! answers (contract, section 5).
 
 mod far;
+#[cfg(test)]
+mod talks;
 
 use super::line::{
     add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
