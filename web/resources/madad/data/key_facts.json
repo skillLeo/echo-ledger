@@ -28150,14 +28150,14 @@
      "riyal"
     ],
     [
-     "number",
-     20,
+     "date",
+     "21",
      null
     ]
    ],
    "never_clear": [
     false,
-    true
+    false
    ],
    "note": "on the day of the 21st"
   },
@@ -28167,8 +28167,8 @@
    "text": "نعطيك في اليوم عشرين ريال",
    "facts": [
     [
+     "per",
      "day",
-     "today",
      null
     ],
     [
@@ -28181,7 +28181,7 @@
     false,
     false
    ],
-   "note": "twenty riyals, and no 20th"
+   "note": "twenty riyals a day, and no 20th"
   },
   {
    "id": "R2013",
@@ -35593,6 +35593,3281 @@
       "amount",
       5000,
       "riyal"
+     ]
+    ]
+   }
+  ]
+ },
+ "three_meanings": {
+  "about": "A price ON A DATE, PER DAY or TODAY, in Arabic, Urdu and English. `rows`: all that is clear in the line, and all that asks, each in the order of the line; the first three are the lines of the order, letter by letter. `days` in `frames`: every day of the month, in digits and in words, before and behind the price, is that date and clear (`{}` in `clear` is the day). `pairs`: two ears that heard two of the meanings; only the price is clear.",
+  "rows": [
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 في اليوم",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "5000 اليوم",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25/3",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25-3",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25 مارس",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25-3",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم الخامس والعشرين",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "خمسة آلاف يوم الواحد والثلاثين",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "31",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25 الصبح",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم الاثنين",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "ريال 5000 يوم 25",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم 25 و3000 يوم 30",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ],
+     [
+      "number",
+      3000,
+      null
+     ],
+     [
+      "date",
+      "30",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "ندفع خمسة آلاف ريال يوم الثاني عشر",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "12",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "يوم الخامس والعشرين من مارس ندفع 5000 ريال",
+    "clear": [
+     [
+      "date",
+      "25-3",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "5000 يوم الخامس",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "date",
+      "5",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "date",
+    "text": "يوم الثاني ندفع 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "date",
+      "2",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم الـ25 الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم رقم 25 الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 21 مساء",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      21,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 الليل",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 العصر",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 المغرب",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 الفجر",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم 25 الظهر",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال باليوم خمسة وعشرين الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "5000 ريال كل يوم 25",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "5000 ريال لليوم 25",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع خمسة آلاف ريال في اليوم 25 الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "day",
+      "today",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "في اليوم ندفع 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "day",
+      "today",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "في اليوم 5000",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "day",
+      "today",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "في اليوم 25 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      25,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "30 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      30,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "5000 يوم واحد",
+    "clear": [],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "ندفع 5000 ريال في اليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 ريال باليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 ريال يوميا",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 ريال كل يوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 ريال لليوم الواحد",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "في اليوم خمسة آلاف ريال",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "في اليوم الواحد 5000 ريال",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "باليوم 5000 ريال",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "كل يوم 5000 ريال",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "5000 ريال كل يوم 25 عامل",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "ندفع خمسة آلاف ريال باليوم 5 الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "time",
+      300,
+      "am"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "length",
+    "text": "5000 يوم",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "length",
+    "text": "30 يوم 25 ألف ريال",
+    "clear": [
+     [
+      "duration",
+      30,
+      "day"
+     ],
+     [
+      "amount",
+      25000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "length",
+    "text": "5000 يوم 25 عامل",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "length",
+    "text": "الضمان 1000 يوم 20 بالمية",
+    "clear": [
+     [
+      "duration",
+      1000,
+      "day"
+     ],
+     [
+      "percent",
+      20,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "ندفع 5000 ريال اليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "اليوم ندفع 5000 ريال",
+    "clear": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "5000 ريال اليوم الصبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "today",
+    "text": "نوصل في اليوم. السعر 5000 ريال",
+    "clear": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 25 تاریخ",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 روپے یکم کو",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "date",
+      "1",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 روپے پیر کے روز",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 روپے 25 تاریخ کی صبح",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 دن 25 تاریخ کو",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 روپے روز 25 تاریخ کو",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "date",
+    "text": "5000 دن 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "پانچ ہزار پچیس تاریخ کو",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      5025,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "پانچ ہزار پچیس کو",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      5025,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "پانچ ہزار پانچ تاریخ کو",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      5005,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "دو ہزار اکتیس تاریخ کو",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      2031,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "5000 دن کے",
+    "clear": [],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "30 دن 25 تاریخ کو",
+    "clear": [
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      30,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "پانچ ہزار پچیس روپے",
+    "clear": [
+     [
+      "amount",
+      5025,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "دو ہزار پچیس کو",
+    "clear": [
+     [
+      "number",
+      2025,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "length",
+    "text": "5000 دن",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے روز",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روز",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے روز کے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے روز کا",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے روز دیتے ہیں",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 rupees roz",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے روزانہ",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے فی دن",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "5000 روپے ہر روز",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "روزانہ 5000 روپے",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "per",
+    "text": "دن کے 5000 روپے",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "today",
+    "text": "5000 روپے آج",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "today",
+    "text": "آج 5000 روپے",
+    "clear": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "today",
+    "text": "5000 آج",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "today",
+    "text": "5000 روپے آج کے دن",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "none",
+    "text": "5000 روپے اس روز",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "none",
+    "text": "اخراجات 5000 روپے روز بروز بڑھ رہے ہیں",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "none",
+    "text": "5000 روپے روز مرہ کے خرچے",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 the 25th",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 dollars on the 25th in the morning",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 dollars on the day of the 25th",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "date",
+      "25",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 dollars on Monday",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 day 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 days 25",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "date",
+    "text": "5000 dollars on day 25",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "five thousand twenty fifth",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      5020,
+      null
+     ],
+     [
+      "date",
+      "5",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "five thousand thirty first",
+    "clear": [],
+    "asks": [
+     [
+      "number",
+      5030,
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "on day 25 5000 dollars",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": [
+     [
+      "amount",
+      25,
+      "dollar"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "30 days 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      30,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "length",
+    "text": "five thousand twenty five",
+    "clear": [
+     [
+      "number",
+      5025,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "length",
+    "text": "5000 days 25 people",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "length",
+    "text": "5000 days, 25 people",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 dollars a day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 a day",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 dollars per day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 per day",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 dollars daily",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 daily",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 dollars every day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 every day",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 dollars each day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "5000 each day",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "per",
+      "day",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "per day 5000 dollars",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "daily 5000 dollars",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "per",
+    "text": "every day 5000 dollars",
+    "clear": [
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "today",
+    "text": "5000 today",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "today",
+    "text": "5000 dollars today",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "today",
+    "text": "today 5000 dollars",
+    "clear": [
+     [
+      "day",
+      "today",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "today",
+    "text": "5000 dollars today in the morning",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "day",
+      "today",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "none",
+    "text": "5000 dollars in the day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "none",
+    "text": "5000 dollars for the day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "en",
+    "means": "none",
+    "text": "5000 dollars that day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ],
+    "asks": []
+   }
+  ],
+  "days": {
+   "ar": [
+    [
+     "1",
+     1
+    ],
+    [
+     "2",
+     2
+    ],
+    [
+     "3",
+     3
+    ],
+    [
+     "4",
+     4
+    ],
+    [
+     "5",
+     5
+    ],
+    [
+     "6",
+     6
+    ],
+    [
+     "7",
+     7
+    ],
+    [
+     "8",
+     8
+    ],
+    [
+     "9",
+     9
+    ],
+    [
+     "10",
+     10
+    ],
+    [
+     "11",
+     11
+    ],
+    [
+     "12",
+     12
+    ],
+    [
+     "13",
+     13
+    ],
+    [
+     "14",
+     14
+    ],
+    [
+     "15",
+     15
+    ],
+    [
+     "16",
+     16
+    ],
+    [
+     "17",
+     17
+    ],
+    [
+     "18",
+     18
+    ],
+    [
+     "19",
+     19
+    ],
+    [
+     "20",
+     20
+    ],
+    [
+     "21",
+     21
+    ],
+    [
+     "22",
+     22
+    ],
+    [
+     "23",
+     23
+    ],
+    [
+     "24",
+     24
+    ],
+    [
+     "25",
+     25
+    ],
+    [
+     "26",
+     26
+    ],
+    [
+     "27",
+     27
+    ],
+    [
+     "28",
+     28
+    ],
+    [
+     "29",
+     29
+    ],
+    [
+     "30",
+     30
+    ],
+    [
+     "31",
+     31
+    ],
+    [
+     "ثلاثة",
+     3
+    ],
+    [
+     "أربعة",
+     4
+    ],
+    [
+     "خمسة",
+     5
+    ],
+    [
+     "ستة",
+     6
+    ],
+    [
+     "سبعة",
+     7
+    ],
+    [
+     "ثمانية",
+     8
+    ],
+    [
+     "تسعة",
+     9
+    ],
+    [
+     "عشرة",
+     10
+    ],
+    [
+     "عشرين",
+     20
+    ],
+    [
+     "ثلاثين",
+     30
+    ],
+    [
+     "واحد وثلاثين",
+     31
+    ],
+    [
+     "واحد وعشرين",
+     21
+    ],
+    [
+     "اثنين وعشرين",
+     22
+    ],
+    [
+     "ثلاثة وعشرين",
+     23
+    ],
+    [
+     "أربعة وعشرين",
+     24
+    ],
+    [
+     "خمسة وعشرين",
+     25
+    ],
+    [
+     "ستة وعشرين",
+     26
+    ],
+    [
+     "سبعة وعشرين",
+     27
+    ],
+    [
+     "ثمانية وعشرين",
+     28
+    ],
+    [
+     "تسعة وعشرين",
+     29
+    ],
+    [
+     "الحادي عشر",
+     11
+    ],
+    [
+     "الثاني عشر",
+     12
+    ],
+    [
+     "الثالث عشر",
+     13
+    ],
+    [
+     "الرابع عشر",
+     14
+    ],
+    [
+     "الخامس عشر",
+     15
+    ],
+    [
+     "السادس عشر",
+     16
+    ],
+    [
+     "السابع عشر",
+     17
+    ],
+    [
+     "الثامن عشر",
+     18
+    ],
+    [
+     "التاسع عشر",
+     19
+    ],
+    [
+     "الحادي والعشرين",
+     21
+    ],
+    [
+     "الثاني والعشرين",
+     22
+    ],
+    [
+     "الثالث والعشرين",
+     23
+    ],
+    [
+     "الرابع والعشرين",
+     24
+    ],
+    [
+     "الخامس والعشرين",
+     25
+    ],
+    [
+     "السادس والعشرين",
+     26
+    ],
+    [
+     "السابع والعشرين",
+     27
+    ],
+    [
+     "الثامن والعشرين",
+     28
+    ],
+    [
+     "التاسع والعشرين",
+     29
+    ],
+    [
+     "الحادي والثلاثين",
+     31
+    ],
+    [
+     "الواحد والعشرين",
+     21
+    ],
+    [
+     "الواحد والثلاثين",
+     31
+    ]
+   ],
+   "ur": [
+    [
+     "1",
+     1
+    ],
+    [
+     "2",
+     2
+    ],
+    [
+     "3",
+     3
+    ],
+    [
+     "4",
+     4
+    ],
+    [
+     "5",
+     5
+    ],
+    [
+     "6",
+     6
+    ],
+    [
+     "7",
+     7
+    ],
+    [
+     "8",
+     8
+    ],
+    [
+     "9",
+     9
+    ],
+    [
+     "10",
+     10
+    ],
+    [
+     "11",
+     11
+    ],
+    [
+     "12",
+     12
+    ],
+    [
+     "13",
+     13
+    ],
+    [
+     "14",
+     14
+    ],
+    [
+     "15",
+     15
+    ],
+    [
+     "16",
+     16
+    ],
+    [
+     "17",
+     17
+    ],
+    [
+     "18",
+     18
+    ],
+    [
+     "19",
+     19
+    ],
+    [
+     "20",
+     20
+    ],
+    [
+     "21",
+     21
+    ],
+    [
+     "22",
+     22
+    ],
+    [
+     "23",
+     23
+    ],
+    [
+     "24",
+     24
+    ],
+    [
+     "25",
+     25
+    ],
+    [
+     "26",
+     26
+    ],
+    [
+     "27",
+     27
+    ],
+    [
+     "28",
+     28
+    ],
+    [
+     "29",
+     29
+    ],
+    [
+     "30",
+     30
+    ],
+    [
+     "31",
+     31
+    ],
+    [
+     "ایک",
+     1
+    ],
+    [
+     "دو",
+     2
+    ],
+    [
+     "تین",
+     3
+    ],
+    [
+     "چار",
+     4
+    ],
+    [
+     "پانچ",
+     5
+    ],
+    [
+     "چھ",
+     6
+    ],
+    [
+     "سات",
+     7
+    ],
+    [
+     "آٹھ",
+     8
+    ],
+    [
+     "نو",
+     9
+    ],
+    [
+     "دس",
+     10
+    ],
+    [
+     "گیارہ",
+     11
+    ],
+    [
+     "بارہ",
+     12
+    ],
+    [
+     "تیرہ",
+     13
+    ],
+    [
+     "چودہ",
+     14
+    ],
+    [
+     "پندرہ",
+     15
+    ],
+    [
+     "سولہ",
+     16
+    ],
+    [
+     "سترہ",
+     17
+    ],
+    [
+     "اٹھارہ",
+     18
+    ],
+    [
+     "انیس",
+     19
+    ],
+    [
+     "بیس",
+     20
+    ],
+    [
+     "اکیس",
+     21
+    ],
+    [
+     "بائیس",
+     22
+    ],
+    [
+     "تئیس",
+     23
+    ],
+    [
+     "چوبیس",
+     24
+    ],
+    [
+     "پچیس",
+     25
+    ],
+    [
+     "چھبیس",
+     26
+    ],
+    [
+     "ستائیس",
+     27
+    ],
+    [
+     "اٹھائیس",
+     28
+    ],
+    [
+     "انتیس",
+     29
+    ],
+    [
+     "تیس",
+     30
+    ],
+    [
+     "اکتیس",
+     31
+    ]
+   ],
+   "en": [
+    [
+     "1st",
+     1
+    ],
+    [
+     "2nd",
+     2
+    ],
+    [
+     "3rd",
+     3
+    ],
+    [
+     "4th",
+     4
+    ],
+    [
+     "5th",
+     5
+    ],
+    [
+     "6th",
+     6
+    ],
+    [
+     "7th",
+     7
+    ],
+    [
+     "8th",
+     8
+    ],
+    [
+     "9th",
+     9
+    ],
+    [
+     "10th",
+     10
+    ],
+    [
+     "11th",
+     11
+    ],
+    [
+     "12th",
+     12
+    ],
+    [
+     "13th",
+     13
+    ],
+    [
+     "14th",
+     14
+    ],
+    [
+     "15th",
+     15
+    ],
+    [
+     "16th",
+     16
+    ],
+    [
+     "17th",
+     17
+    ],
+    [
+     "18th",
+     18
+    ],
+    [
+     "19th",
+     19
+    ],
+    [
+     "20th",
+     20
+    ],
+    [
+     "21st",
+     21
+    ],
+    [
+     "22nd",
+     22
+    ],
+    [
+     "23rd",
+     23
+    ],
+    [
+     "24th",
+     24
+    ],
+    [
+     "25th",
+     25
+    ],
+    [
+     "26th",
+     26
+    ],
+    [
+     "27th",
+     27
+    ],
+    [
+     "28th",
+     28
+    ],
+    [
+     "29th",
+     29
+    ],
+    [
+     "30th",
+     30
+    ],
+    [
+     "31st",
+     31
+    ],
+    [
+     "fourth",
+     4
+    ],
+    [
+     "fifth",
+     5
+    ],
+    [
+     "sixth",
+     6
+    ],
+    [
+     "seventh",
+     7
+    ],
+    [
+     "eighth",
+     8
+    ],
+    [
+     "ninth",
+     9
+    ],
+    [
+     "tenth",
+     10
+    ],
+    [
+     "eleventh",
+     11
+    ],
+    [
+     "twelfth",
+     12
+    ],
+    [
+     "thirteenth",
+     13
+    ],
+    [
+     "fourteenth",
+     14
+    ],
+    [
+     "fifteenth",
+     15
+    ],
+    [
+     "sixteenth",
+     16
+    ],
+    [
+     "seventeenth",
+     17
+    ],
+    [
+     "eighteenth",
+     18
+    ],
+    [
+     "nineteenth",
+     19
+    ],
+    [
+     "twentieth",
+     20
+    ],
+    [
+     "twenty first",
+     21
+    ],
+    [
+     "twenty second",
+     22
+    ],
+    [
+     "twenty third",
+     23
+    ],
+    [
+     "twenty fourth",
+     24
+    ],
+    [
+     "twenty fifth",
+     25
+    ],
+    [
+     "twenty sixth",
+     26
+    ],
+    [
+     "twenty seventh",
+     27
+    ],
+    [
+     "twenty eighth",
+     28
+    ],
+    [
+     "twenty ninth",
+     29
+    ],
+    [
+     "thirtieth",
+     30
+    ],
+    [
+     "thirty first",
+     31
+    ]
+   ]
+  },
+  "frames": [
+   {
+    "lang": "ar",
+    "text": "5000 يوم {}",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "text": "5000 ريال يوم {}",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "text": "ندفع خمسة آلاف يوم {}",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "text": "يوم {} ندفع 5000 ريال",
+    "clear": [
+     [
+      "date",
+      "{}",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "text": "5000 {} تاریخ کو",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "text": "5000 روپے {} تاریخ کو",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "text": "{} تاریخ کو 5000 روپے",
+    "clear": [
+     [
+      "date",
+      "{}",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "text": "5000 on the {}",
+    "clear": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "text": "5000 dollars on the {}",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "text": "on the {} 5000 dollars",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ],
+     [
+      "date",
+      "{}",
+      null
+     ]
+    ]
+   }
+  ],
+  "pairs": [
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال يوم 25",
+    "second": "ندفع 5000 ريال في اليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال يوم 25",
+    "second": "ندفع 5000 ريال اليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال في اليوم",
+    "second": "ندفع 5000 ريال اليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "في اليوم 5000 ريال",
+    "second": "اليوم 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال كل يوم 25",
+    "second": "ندفع 5000 ريال كل يوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال باليوم 25 الصبح",
+    "second": "ندفع 5000 ريال باليوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "5000 روپے 25 تاریخ کو",
+    "second": "5000 روپے روزانہ",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "5000 روپے 25 تاریخ کو",
+    "second": "5000 روپے آج",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "ur",
+    "first": "5000 روپے روزانہ",
+    "second": "5000 روپے آج",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "rupee"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "first": "5000 dollars on the 25th",
+    "second": "5000 dollars a day",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "first": "5000 dollars on the 25th",
+    "second": "5000 dollars today",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "first": "5000 dollars a day",
+    "second": "5000 dollars today",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "dollar"
      ]
     ]
    }

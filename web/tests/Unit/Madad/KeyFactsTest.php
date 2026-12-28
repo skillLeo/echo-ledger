@@ -118,6 +118,35 @@ it('is never sure of a price a day before a day of the month, nor of the ten in 
         ->and(array_values(array_unique(array_column($days, 1))))->toEqualCanonicalizing(range(1, 31))->and(count($pairs))->toBeGreaterThanOrEqual(74);
 });
 
+it('reads a price on a date, a price a day and a price today, each clear in its own meaning, and asks where it can be two', function () {
+    ['rows' => $rows, 'days' => $days, 'frames' => $frames, 'pairs' => $pairs] = Book::table('key_facts')['three_meanings'];
+    $facts = fn (string $text, string $lang, bool $asks): array => array_values(array_map(fn (Fact $f): array => $f->row(), array_filter(KeyFacts::read($text, $lang), fn (Fact $f): bool => ($f->odd || $f->late) === $asks)));
+    $lines = $wrong = [];
+    foreach ($rows as $row) {
+        $lines[] = [$row['lang'], $row['text'], $row['clear'], $row['asks']];
+    }
+    foreach ($frames as $frame) {
+        foreach ($days[$frame['lang']] as [$said, $day]) {
+            $clear = array_map(fn (array $fact): array => $fact[1] === '{}' ? ['date', (string) $day, null] : $fact, $frame['clear']);
+            $lines[] = [$frame['lang'], str_replace('{}', $said, $frame['text']), $clear, []];
+        }
+    }
+    foreach ($lines as [$lang, $text, $clear, $asks]) {
+        $got = [$facts($text, $lang, false), $facts($text, $lang, true)];
+        if (sharedValue($got) !== sharedValue([$clear, $asks])) {
+            $wrong[] = $text.' is '.json_encode($got, JSON_UNESCAPED_UNICODE);
+        }
+    }
+    foreach ($pairs as ['lang' => $lang, 'first' => $first, 'second' => $second]) {
+        foreach ([[$first, $second], [$second, $first]] as [$one, $two]) {
+            if (KeyFacts::compare($one, $two, $lang, odd: true) === []) {
+                $wrong[] = "{$one} beside {$two} is no doubt";
+            }
+        }
+    }
+    expect($wrong)->toBe([])->and(count($rows))->toBeGreaterThanOrEqual(120)->and(count($lines))->toBeGreaterThanOrEqual(771)->and(count($pairs))->toBeGreaterThanOrEqual(12);
+});
+
 it('says yes, no or not yet as the shared table does', function (array $row) {
     expect(KeyFacts::answer($row['text'], $row['lang']))->toBe($row['answer']);
 })->with(sharedRows('answer'));
@@ -133,10 +162,10 @@ it('finds the wrong letters as the shared table does', function (array $row) {
 it('runs every row of every shared table, or says why it does not', function () {
     $sections = fn (string $table): array => array_keys(array_filter(Book::table($table), is_array(...)));
     // A new section is read above, or this turns red. Two rows with one id would hide one of them.
-    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script', 'ordinary', 'only_a_mark'])
+    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script', 'ordinary', 'only_a_mark', 'three_meanings'])
         ->and($sections('note_cases'))->toBe(['cases'])->and($sections('translation_cases'))->toBe(['cases']);
     foreach (['key_facts', 'note_cases', 'translation_cases'] as $table) {
-        foreach (array_diff($sections($table), ['ordinary', 'only_a_mark']) as $section) {
+        foreach (array_diff($sections($table), ['ordinary', 'only_a_mark', 'three_meanings']) as $section) {
             $ids = array_column(Book::table($table)[$section], 'id');
             expect(array_unique($ids))->toHaveCount(count(Book::table($table)[$section]), "{$table}: {$section}");
         }

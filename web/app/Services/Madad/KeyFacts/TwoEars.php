@@ -173,7 +173,8 @@ final class TwoEars
     {
         foreach ($other->days === [] ? [] : $own->of(['per', 'day']) as $f) {
             $last = $own->span($f)[1] - 1;
-            if (! str_ends_with($own->toks[$last]->word ?? '', 'ليوم')) {
+            $word = $own->toks[$last]->word ?? '';
+            if (! str_ends_with($word, 'ليوم') && ($f->kind !== 'per' || $word !== 'يوم')) { // كل يوم of one ear and كل يوم 25 of the other
                 continue;
             }
             [$from, $to] = $this->beside->other($first, $last);

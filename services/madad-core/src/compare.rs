@@ -551,7 +551,8 @@ fn on_a_day(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<u
     let Line { every, toks, .. } = own;
     for f in every.iter_mut().filter(|f| matches!(f.kind.as_str(), "per" | "day")) {
         let r = span(toks, f);
-        let day = r.end > r.start && toks[r.end - 1].word.ends_with("ليوم");
+        // كل يوم of one ear and كل يوم 25 of the other
+        let day = r.end > r.start && (toks[r.end - 1].word.ends_with("ليوم") || f.kind == "per" && toks[r.end - 1].word == "يوم");
         f.odd |= day && other.days.iter().any(|(k, on)| (*on || f.kind == "per") && touch(&(r.end - 1..r.end), &(*k..k + 1)));
     }
 }
