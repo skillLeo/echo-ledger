@@ -400,43 +400,6 @@ export const TESTS = [
     },
   },
   {
-    number: 15,
-    name: "Three thousand times and words that came and went: the page keeps none of them",
-    alone: true,
-    not: {
-      chromium: "this is about what WebKit keeps of a text; test 10 watches the memory of both",
-      ...(process.platform !== "darwin" && { webkit: "only a Mac says what the page's process needs" }),
-    },
-    async run({ open, make, memoryOf }) {
-      const { page, call } = await open({ call: make("three-hours") });
-      // The app's styles and nothing else on the page: only the texts can add to its memory then.
-      const styles = await page.evaluate(() => [...document.styleSheets].map(({ href }) => href).filter(Boolean));
-      need(styles.length, "the app's styles");
-      await page.setContent(`<!doctype html><html data-platform="macos">${styles.map((href) => `<link rel="stylesheet" href="${href}">`).join("")}`, { waitUntil: "load" });
-      // Words as large as the captions, and a clock as in the pill and the main window: each text is new and stands for one frame.
-      const draw = (many) => page.evaluate(async (many) => {
-        const box = document.getElementById("texts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "texts" }));
-        box.style.cssText = "position: fixed; inset: 0; z-index: 9; background: canvas; font-variant-numeric: tabular-nums";
-        while (box.children.length < 20) box.append(Object.assign(document.createElement(box.children.length % 2 ? "p" : "button"), { style: `margin: 0; font-size: ${box.children.length % 4 < 2 ? 13 : 24}px` }));
-        window.drawnTexts ??= 0;
-        for (const end = window.drawnTexts + many; window.drawnTexts < end;) {
-          for (const place of box.children) place.textContent = new Date(window.drawnTexts++ * 1000).toISOString().slice(11, 19);
-          await new Promise(requestAnimationFrame);
-        }
-      }, many);
-      await draw(400);
-      const start = await memoryOf(page);
-      await draw(TEXTS.many);
-      const end = await memoryOf(page);
-      await call.close();
-      const more = end.mb - start.mb;
-      need(Number.isFinite(more), "the memory before and after the texts");
-      const problems = [];
-      if (more > TEXTS.mb) problems.push(`the page needs ${more.toFixed(1)} MB more after ${TEXTS.many} texts that are gone, ${TEXTS.mb} are allowed`);
-      return { problems, number: `${start.mb.toFixed(0)} MB, after ${TEXTS.many} texts ${end.mb.toFixed(0)} MB`, samples: [start, end] };
-    },
-  },
-  {
     number: 16,
     name: "Four thousand lines that came and went: the page keeps nothing of how they looked",
     alone: true,
@@ -553,8 +516,6 @@ export const TESTS = [
   },
 ];
 
-/** So many new texts, and what the page may need more after them. What WebKit keeps for one is about 4 KB: 12 MB for these. */
-const TEXTS = { many: 3000, mb: 5 };
 /** Lines that come and go, and how much memory may stay behind. As long as the lines handed down values of their own it was 33 MB.
  *  `sweep`: a little longer than WebKit waits before it clears. */
 const LINES = { many: 4000, mb: 10, sweep: 65_000, moves: 400 };

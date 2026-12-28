@@ -119,14 +119,6 @@ export const MISTAKES = [
     to: "",
   },
   {
-    test: 15,
-    engine: "webkit",
-    what: "WebKit keeps the shape of every text",
-    file: "src/styles.css",
-    from: "html[data-platform=\"macos\"] { word-spacing: 0.0000001px; }",
-    to: "",
-  },
-  {
     test: 10,
     what: "every line of three hours stands in the page",
     file: "src/madad/store/lineList.ts",

@@ -193,10 +193,6 @@ body { background: var(--bg); overflow: hidden; }
    - Pictures, icons and links can't be dragged out of the window by accident.
    - Focus rings for the keyboard only, never after a click. */
 html { background: var(--bg); }
-/* The engine of a Mac keeps the shape of every text it draws, up to 3,000 for each size and weight, about 4 KB each: every second
-   of a clock and every new word of a call. It does not when words stand a hair further apart. No line wraps differently by it;
-   here and there a word stands one pixel further aside. */
-html[data-platform="macos"] { word-spacing: 0.0000001px; }
 html, body { overscroll-behavior: none; }
 :where(button, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="switch"], [role="checkbox"], [role="radio"], label, summary, select) { cursor: default !important; }
 a[href] { cursor: pointer; }
@@ -210,7 +206,7 @@ html[data-window="overlay"], html[data-window="dictation"],
 html[data-window="pill"], html[data-window="review"], html[data-window="mic-prompt"], html[data-window="translate"], html[data-window="assist"] { background: transparent; }
 /* Window material (C2): the OS paints Mica / vibrancy behind a transparent page. */
 html[data-material] body, html[data-material] { background: transparent; }
-button, input, select, textarea { font: inherit; word-spacing: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
