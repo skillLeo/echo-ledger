@@ -16,17 +16,18 @@ function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 function Version { (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion }
 
 # The uninstaller copies itself to a folder ~nsu… of the temp folder and works from there; the setup starts it where it is.
-# Each process is asked for its path once, and those from before the setup never: asking all of them takes almost a second
-# on Windows 11 on Arm. One without a path starts or ends just now, and is asked again at the next look. They are known by
-# number and name: Windows gives the number of a program that just ended to the next one, and that can be the uninstaller.
+# Only processes that are there since the setup was started are asked for their path: asking all of them takes almost a second
+# on Windows 11 on Arm. They are asked at every look, because one that starts just now can have no path or a wrong one yet.
+# The others are known by number and name: Windows gives the number of a program that ended to the next one.
 $strangers = [System.Collections.Generic.HashSet[string]]::new()
 function Known($One) { "$($One.Id) $($One.ProcessName)" }
-function Workers([string]$File) {
+function Workers([string]$File, $Started) {
   $all = [System.Diagnostics.Process]::GetProcesses()
   $strangers.IntersectWith([string[]]@($all | ForEach-Object { Known $_ }))
   @(foreach ($one in $all) {
+    if ($one.Id -eq $Started.Id -and -not $Started.HasExited) { $one; continue }
     if ($strangers.Contains((Known $one)) -or -not $one.Path) { continue }
-    if ($one.Path -eq $File -or $one.Path -like '*~nsu*' -or $one.Path -like '*\uninstall.exe') { $one } else { $null = $strangers.Add((Known $one)) }
+    if ($one.Path -eq $File -or $one.Path -like '*~nsu*' -or $one.Path -like '*\uninstall.exe') { $one }
   })
 }
 
@@ -63,7 +64,7 @@ function Run-It($Order) {
   $lastHeld = $null; $atWork = ''; $read = ''; $pressed = 0; $looked = $begun; $workers = @($process)
   while ((Now) - $begun -lt 180000) {
     $now = Now
-    if ($now - $looked -ge 200) { $workers = Workers $Order.file; $looked = $now }
+    if ($now - $looked -ge 200) { $workers = Workers $Order.file $process; $looked = $now }
     $names = @($workers | ForEach-Object { try { $_.ProcessName } catch { 'one that just ended' } }) -join ' and '
     if ($names -ne $atWork) { Say "at work: $(if ($names) { $names } else { 'nobody' })"; $atWork = $names }
 
@@ -106,7 +107,7 @@ function Run-It($Order) {
     }
     Start-Sleep -Milliseconds 20
   }
-  if ($null -eq $ended) { Workers $Order.file | ForEach-Object { $_.Kill(); $_.WaitForExit() } }
+  if ($null -eq $ended) { Workers $Order.file $process | ForEach-Object { $_.Kill(); $_.WaitForExit() } }
   Say "done: $($null -ne $ended), exit $(if ($process.HasExited) { $process.ExitCode })"
   [ordered]@{
     begun = $begun; asked = $asked; free = $free; ended = $ended; held = @($held); questioned = $questioned; failed = $failed

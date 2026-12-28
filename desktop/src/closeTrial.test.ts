@@ -149,9 +149,11 @@ describe("the script and its watcher", () => {
     expect(watch).toMatch(/if \(\$null -eq \$empty -and \(Did-It\)\) \{ \$empty = \$now \}/);
     expect(watch).toMatch(/\$looked - \$empty -gt 500\) \{ \$ended = \$empty; break \}/);
     expect(watch).toMatch(/\$now - \$quiet -gt 15000\) \{ \$ended = \$quiet;/);
-    // A number alone is not enough: the uninstaller can get the one of a program that just ended (seen on Windows 11 on Arm).
+    // Seen on Windows 11 on Arm: a setup or an uninstaller that just started was taken for another program for good, and nobody
+    // pressed its button. So only what was there before is left out, by number and name, and never the setup itself.
     expect(watch).toMatch(/function Known\(\$One\) \{ "\$\(\$One\.Id\) \$\(\$One\.ProcessName\)" \}/);
-    expect(watch).not.toMatch(/\$strangers\.(?:Contains|Add)\(\$one\.Id\)/);
+    expect(watch).not.toMatch(/\$strangers\.(?:Add\(|Contains\(\$one\.Id\))/);
+    expect(watch).toMatch(/if \(\$one\.Id -eq \$Started\.Id -and -not \$Started\.HasExited\) \{ \$one; continue \}/);
   });
 
   it("run on GitHub's machines only", () => {
