@@ -236,9 +236,8 @@ fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let (goes, loads, saves) = (app.clone(), at.clone(), at.clone());
-    let own = at.clone();
-    let saved: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let (handle, own, saves) = (app.clone(), at.clone(), at.clone());
+    let (loads, saved) = (at.clone(), Mutex::new(None));
     let builder = crate::smoke::isolate(WebviewWindowBuilder::new(app, PAGE, WebviewUrl::External(at)))
         .title("EchoLedger")
         .inner_size(LEAST.0, LEAST.1)
@@ -247,44 +246,14 @@ fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
         .visible(false)
         .incognito(true)
         .initialization_script(script)
-        .on_navigation(move |to| {
-            let leads = leads(&own, to);
-            match leads {
-                Leads::On => return true,
-                Leads::Closed => later(&goes, move |app| if ends(number, false).is_some() { destroy(app) }),
-                Leads::Over => later(&goes, move |app| over(app, number, false)),
-                Leads::WhatsApp => {
-                    let to = to.to_string();
-                    later(&goes, move |app| in_browser(app, &to));
-                }
-                Leads::Nowhere => {}
-            }
-            false
-        })
+        .on_navigation(move |to| may_go(&handle, number, &own, to))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_page_load(move |_, load| {
             if load.event() == PageLoadEvent::Finished && is_inside(&loads, load.url()) {
                 came_in(number);
             }
         })
-        .on_download(move |webview, event| {
-            let mut saved = saved.lock().unwrap_or_else(|p| p.into_inner());
-            match event {
-                DownloadEvent::Requested { url, destination } => {
-                    let is_ours = is_file(&saves, &url);
-                    *saved = is_ours.then(|| destination.clone());
-                    is_ours
-                }
-                // It is in Downloads: shown there, as nothing else says so.
-                DownloadEvent::Finished { success: true, .. } => {
-                    if let Some(file) = saved.take() {
-                        later(webview.app_handle(), move |app| shows(app, file));
-                    }
-                    true
-                }
-                _ => true,
-            }
-        });
+        .on_download(move |webview, event| may_save(webview.app_handle(), &saves, &saved, event));
     let Ok(window) = crate::privacy::window(app, builder, PAGE, crate::privacy::kind_for(PAGE), |b| b) else { return false };
     crate::native_feel::quiet_browser(&window);
     // Where the call window is, as large as it is.
@@ -298,6 +267,41 @@ fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
         let _ = window.center();
     }
     let _ = window.set_focus();
+    true
+}
+
+/// A step of the page: only one to a page of this call is taken in the window.
+fn may_go(app: &AppHandle, number: u64, own: &Url, to: &Url) -> bool {
+    let leads = leads(own, to);
+    match leads {
+        Leads::On => return true,
+        Leads::Closed => later(app, move |app| if ends(number, false).is_some() { destroy(app) }),
+        Leads::Over => later(app, move |app| over(app, number, false)),
+        Leads::WhatsApp => {
+            let to = to.to_string();
+            later(app, move |app| in_browser(app, &to));
+        }
+        Leads::Nowhere => {}
+    }
+    false
+}
+
+/// A file from the page: only the page itself, and once it is in Downloads it is shown there, as nothing else says so.
+fn may_save(app: &AppHandle, own: &Url, saved: &Mutex<Option<PathBuf>>, event: DownloadEvent<'_>) -> bool {
+    let mut saved = saved.lock().unwrap_or_else(|p| p.into_inner());
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let is_ours = is_file(own, &url);
+            *saved = is_ours.then(|| destination.clone());
+            return is_ours;
+        }
+        DownloadEvent::Finished { success: true, .. } => {
+            if let Some(file) = saved.take() {
+                later(app, move |app| shows(app, file));
+            }
+        }
+        _ => {}
+    }
     true
 }
 
@@ -452,6 +456,10 @@ mod tests {
         }
         for log in ["diag::", "println!", "eprintln!", "log::", "dbg!", "tracing::"] {
             assert!(!source.contains(log), "{log}");
+        }
+        // However slow or broken the page is, the recording and the question about it are somewhere else.
+        for never in ["actions::", ".capture", "stop_recording", "pause_recording", "after_call", "crate::audio"] {
+            assert!(!source.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.contains(never)), "{never}");
         }
         for file in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities")).unwrap() {
             let capability: Value = serde_json::from_str(&std::fs::read_to_string(file.unwrap().path()).unwrap()).unwrap();
