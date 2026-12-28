@@ -50,8 +50,11 @@ final class AgreedDays
             return 0;
         }
         $file = Client::acrossPeople()->find($projectId);
-        $due = $file === null ? [] : AgreedInPack::due($known = Known::of($file), $now->toDateString(), $now->toDateString());
-        $pages = array_unique(array_column($due, 'page'));
+        if ($file === null) {
+            return 0;
+        }
+        $known = Known::of($file);
+        $pages = array_unique(array_column(AgreedInPack::due($known, $now->toDateString(), $now->toDateString()), 'page'));
         $rang = 0;
         foreach ($pages as $page) {
             $isToSign = array_find($known->pages, static fn (AgreedPage $one): bool => $one->id === $page)?->page->kind === Kind::Agreement;

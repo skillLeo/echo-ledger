@@ -203,7 +203,10 @@ final class PackNames
             static fn (string $text): bool => $text !== '' && $isName($text)), $names);
         $safe = array_slice(array_values(array_unique(array_filter($safe), SORT_REGULAR)), 0, self::PAGE_WORDS);
 
-        return array_map(static fn (int $n, array $words): array => ['id' => ($kind === 'person' ? 'n-yes' : 'n-page').$n, 'kind' => $kind, ...$words], array_keys($safe), $safe);
+        $id = $kind === 'person' ? 'n-yes' : 'n-page';
+
+        return array_map(static fn (int $n, array $words): array => array_filter(['id' => $id.$n, 'kind' => $kind, 'en' => $words['en'] ?? null, 'ar' => $words['ar'] ?? null, 'ur' => $words['ur'] ?? null],
+            static fn (?string $part): bool => $part !== null), array_keys($safe), $safe);
     }
 
     /** A name without what somebody wrote behind it: "Bilal, owes us money", "Khalid - do not trust him", "Noura (sister)". */

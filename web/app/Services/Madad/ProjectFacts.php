@@ -2390,7 +2390,7 @@ final class ProjectFacts
         if ($agreed !== null) {
             // What both sides said yes to on a page is stronger, as Pack\Known has it.
             $with = $agreed->over(array_map(self::light(...), $shown), array_map(self::light(...), array_values($doubts->all())),
-                $deals->mapWithKeys(fn (ClientFact $deal): array => [(string) $deal->topic_id => self::light($deal)])->all(), array_values($dismissed->all()));
+                $deals->mapWithKeys(fn (ClientFact $deal): array => [(string) $deal->topic_id => self::light($deal)])->all(), array_map(self::light(...), array_values($dismissed->all())));
             [$shown, $doubts, $deals] = [array_values(array_filter($with['facts'], static fn (array $fact): bool => $fact['replaced_at'] === null)), collect($with['doubts']), collect($with['deals'])->sortByDesc('happened_at')];
         }
         $open = (new OpenPoints($shown, array_values($dismissed->all()), array_values($doubts->all())))->all($today);
