@@ -157,3 +157,14 @@ it('counts Live Translate in the same places: it never takes one of a call that 
     app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
     $ask()->assertOk();
 });
+
+it('counts a start that moves to Soniox from an engine without a count, at a server for our own tests', function (?int $most, bool $moves) {
+    config(['echoledger.soniox_streams_at_most' => $most]);
+    $device = Device::factory()->create();
+    $room = app(EngineRoom::class);
+    app(SettingsRepository::class)->set(EngineRoom::setting('soniox'), 100);
+    $room->take('soniox', 2);
+
+    $seat = app(LiveEngines::class)->seat($device, SttProviderKey::AzureMai, 2, null, null, true);
+    expect($seat->moveTo(SttProviderKey::Soniox))->toBe($moves);
+})->with(['the customers\' server, as before' => [null, true], 'no room left for our tests' => [3, false], 'room for our tests' => [30, true]]);
