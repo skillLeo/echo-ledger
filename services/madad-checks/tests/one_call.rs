@@ -762,6 +762,34 @@ fn a_thing_that_comes_up_in_a_question_has_its_price_from_the_next_line() {
     assert!(out.iter().any(|out| out["card"]["item"]["check"] == 2), "another price for the same thing in this call: {out:?}, quiet {:?}", checks.counts().quiet);
 }
 
+/// The logo has a price in the first minute. Then they talk about ten other things for half an hour, and then about "the brand mark": only a model that is
+/// told of the logo can know that it is the same thing.
+#[test]
+fn a_thing_of_the_first_minute_is_known_half_an_hour_later() {
+    let mut checks = open_call();
+    let new = |name: &str| {
+        let mut look = answer("offer", &[("f1", "n1")]);
+        look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": name}}]);
+        look
+    };
+    let things = ["chair", "table", "lamp", "carpet", "mirror", "window", "door", "garden", "kitchen", "fence"];
+    say(&mut checks, &line("them-1", 0, "The logo is 900 riyals."), new("logo"));
+    for n in 2..=800_u32 {
+        let thing = things[n as usize % things.len()];
+        let topic = n as usize % things.len();
+        let words = format!("The {thing} is {} riyals.", 100 + n % 7);
+        let (side, at) = (if n % 2 == 0 { "me" } else { "them" }, u64::from(n) * 4_000);
+        let look = if n < 2 + things.len() as u32 { new(thing) } else { answer("statement", &[("f1", format!("c-{}", 2 + (topic + things.len() - 2) % things.len()).as_str())]) };
+        say(&mut checks, &line(&format!("{side}-{n}"), at, &words), look);
+        assert_eq!(checks.counts().lies, 0, "line {n}");
+    }
+    let id = asked(checks.line(&line("them-801", 3_204_000, "The brand mark is 800 riyals.")).0);
+    let logo = question(&checks, &id).1["topics"].as_array().into_iter().flatten().flat_map(|entry| entry["now"].as_array().into_iter().flatten()).find(|now| now["id"] == "c-1").cloned();
+    assert_eq!(logo, Some(json!({"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(900)})));
+    let out = json_of(checks.look(&id, Look::new(answer("offer", &[("f1", "c-1")]))));
+    assert!(out.iter().any(|out| out["card"]["item"]["check"] == 2), "{out:?}, quiet {:?}", checks.counts().quiet);
+}
+
 /// The name of a new topic was only pointed at by a model, so it must stand in the line, in words that nobody doubts.
 #[test]
 fn a_new_topic_of_this_call() {

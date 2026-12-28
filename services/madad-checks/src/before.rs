@@ -18,7 +18,7 @@ use crate::pack::{Topic, TopicKind};
 const LINES: usize = 40;
 const STEP: usize = 40;
 /// So much is kept of the steps before these: each counts as one, and every topic that came up or changed in it too. Then the `TOGETHER` oldest go,
-/// and only what holds for the file and by agreement stays of them.
+/// and only what holds behind them stays: every topic once, with its value.
 const ROOM: usize = 100;
 const TOGETHER: usize = 4;
 
@@ -133,11 +133,12 @@ impl<'a> Story<'a> {
         self.holds(topics, 0)
     }
 
-    /// What holds at line `at`, when nothing before it is told: the values of the file that have changed, and what was agreed.
+    /// What holds at line `at`, when nothing before it is told: the values of the file that have changed, and every topic that came up in this call. Its line
+    /// is gone, so only here a model still reads that it exists: "the brand mark" half an hour later is the logo.
     fn until(&mut self, at: usize) -> Vec<Holds<'a>> {
         let known = self.known;
-        let agreed = known.topics_of_call().iter().filter(|topic| known.deal(topic, at).is_some());
-        self.holds(known.topics_of_file().iter().chain(agreed).collect(), at)
+        let of_call = known.topics_of_call().iter().filter(|topic| known.newest_at(topic.since_ms).is_none_or(|line| line < at));
+        self.holds(known.topics_of_file().iter().chain(of_call).collect(), at)
     }
 
     /// What these lines have changed, as it stands behind the last one of them.
@@ -188,6 +189,7 @@ mod tests {
     }
 
     /// The same, read from the first entry to the last one: the last word about a topic counts.
+    /// Every topic of the call is named in it.
     fn one_by_one(known: &Known, before: &Before) -> (BTreeMap<String, Value>, Vec<Value>) {
         let (mut values, mut lines, mut named) = (BTreeMap::new(), Vec::new(), HashSet::new());
         for entry in before.topics.iter().chain(&before.lines) {
@@ -206,6 +208,8 @@ mod tests {
                 lines.push(json!({"side": entry["side"], "text": entry["text"]}));
             }
         }
+        let forgotten: Vec<&str> = known.topics_of_call().iter().map(|topic| topic.id.as_str()).filter(|id| !named.contains(*id)).collect();
+        assert!(forgotten.is_empty(), "{} of {} topics of the call are not in the question", forgotten.len(), known.topics_of_call().len());
         for topic in known.topics_of_file() {
             if values.get(&topic.id) == topic.value_before().map(|value| json!(value)).as_ref() {
                 values.remove(&topic.id);
@@ -280,7 +284,8 @@ mod tests {
         assert_eq!(anew, 5);
     }
 
-    /// Three hours of quick talk in which every second line brings a topic: the question stays small, and what is agreed or changed in the file stays in it.
+    /// Three hours of quick talk in which every second line brings a topic: all of them stay in the question with their newest value, and nothing else
+    /// makes it longer.
     #[test]
     fn three_hours_do_not_make_it_longer() {
         // Without a new topic too, when they speak about the price of the website again and again.
@@ -292,18 +297,15 @@ mod tests {
     fn three_hours(new_every: usize) {
         let (mut most, mut changes, mut last) = (0, 0, Vec::new());
         talk(2_500, new_every, |known, at, before| {
-            most = most.max(before.topics.iter().chain(&before.lines).map(String::len).sum());
+            let named: usize = known.topics_of_call().iter().map(|topic| json!({"id": topic.id, "kind": topic.kind, "names": topic.names_as_written, "value": known.value_now(topic, at)}).to_string().len() + 1).sum();
+            most = most.max(before.topics.iter().chain(&before.lines).map(String::len).sum::<usize>().saturating_sub(named));
             changes += usize::from(!before.topics.starts_with(&last));
             last.clone_from(&before.topics);
             if at % 37 == 0 {
-                let (now, _) = one_by_one(known, before);
-                for topic in known.topics_of_file() {
-                    let value = known.value_now(topic, at).filter(|value| Some(*value) != topic.value_before());
-                    assert_eq!(now.get(&topic.id), value.map(|value| json!(value)).as_ref(), "line {at}");
-                }
+                assert_eq!(one_by_one(known, before).0, all_at_once(known, at).0, "line {at}");
             }
         });
-        assert!(most < 30_000, "{most} letters");
+        assert!(most < 30_000, "{most} letters beside the topics");
         assert!(changes <= 2_500 / STEP / TOGETHER, "the topics are read anew {changes} times");
     }
 }
