@@ -88,7 +88,7 @@ it('does not send a mail to such an address, and it is no error', function () {
 
     expect($this->took)->toBe([['person@real-looking.io'], ['person@real-looking.io']]);
     // One line for each, never the address.
-    Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'can have no mailbox')
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'can have no mailbox')
         && ! str_contains($message.json_encode($context), 'person') && ! str_contains($message.json_encode($context), 'shop'))->twice();
 });
 
