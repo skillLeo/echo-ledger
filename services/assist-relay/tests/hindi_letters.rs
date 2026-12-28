@@ -103,6 +103,8 @@ async fn an_answer_in_hindi_letters_says_nothing_about_a_number() {
     for line in [NINETY, SIXTY] {
         let mut call = Call::new(EAR2, HINDI).await;
         call.line(line, 3_000).await;
+        // One ask, however slow the computer is: nobody is asked early about the first line of a call, as the relay knows only from a line before
+        // how this side speaks.
         assert_eq!(call.asked(), 1);
         let states = call.app.states();
         assert!(!states.iter().any(|(_, state)| state == "clear" || state == "ask"), "{line}: {states:?}");
@@ -127,7 +129,7 @@ async fn nobody_who_is_asked_again_gets_a_hindi_letter() {
 async fn answers_in_hindi_letters_are_no_faults() {
     let mut call = Call::new(EAR2, HINDI).await;
     for n in 1..=3 {
-        // On a real clock a quiet moment may bring one more ask for the same line.
+        // From the second line on the quiet before it may bring one more ask.
         let before = call.asked();
         call.line(NINETY, 700).await;
         assert!(call.asked() > before, "line {n}");

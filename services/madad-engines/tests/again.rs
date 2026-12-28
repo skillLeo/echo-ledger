@@ -1349,6 +1349,34 @@ fn the_judge_comes_from_a_family_that_has_not_listened() {
     assert_eq!(run(Says::Fails(EngineError::Network)), (State::Ask, 1, 2));
 }
 
+/// An engine that waits for ear 1's next line has no vote yet, and may still get one. The judge of its company would be the same voice twice, whether
+/// that line comes while the judge listens or when it has chosen.
+#[test]
+fn the_judge_is_not_of_a_family_that_waits_for_the_next_line() {
+    // How it ends, how often the judge was asked, and how many heard 15 and 50.
+    let run = |judge: &str, sounds_alike: bool, next_at: i64| {
+        let mut bench = Bench::new()
+            .engine("assemblyai-sync", [(500, words("The price is 50 riyals."))])
+            .engine("gpt-transcribe", [(700, words("The price is 50 riyals and the deposit is 900 riyals."))])
+            .judge(judge, [(400, words("50"))]);
+        bench.sound.next = Some((next_at, "And the deposit is 900 riyals.".to_owned()));
+        let mut place = place("en", "The price is 15 riyals.", "The price is 50 riyals.");
+        place.ear2.as_mut().unwrap().family = info("assemblyai-sync").family.to_owned();
+        place.sounds_alike = sounds_alike;
+        let done = bench.listen(&place).0;
+        (done.news.state, bench.asked(judge).len(), done.news.readings.iter().map(|reading| reading.ears).collect::<Vec<_>>())
+    };
+    // The judge would listen from 700 to 1,100. Two companies against one are not enough for two numbers that sound alike.
+    for (next_at, ears) in [(900, vec![1, 2]), (3_000, vec![1, 2]), (i64::MAX, vec![1, 1])] {
+        assert_eq!(run("gpt-6.3-astra", true, next_at), (State::Ask, 0, ears), "{next_at}");
+    }
+    // They are for two that do not, and a third company is a new voice at any time.
+    assert_eq!(run("gpt-6.3-astra", false, 3_000), (State::Clear, 0, vec![1, 2]));
+    for next_at in [900, 3_000] {
+        assert_eq!(run("gemini-3.8-flash", true, next_at), (State::Clear, 1, vec![1, 3]), "{next_at}");
+    }
+}
+
 // ---------------------------------------------------------------- money, loops, stop
 
 #[test]
