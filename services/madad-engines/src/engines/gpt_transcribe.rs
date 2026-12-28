@@ -17,7 +17,8 @@
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
 //! - There is no field for verbatim text or for numbers as words, only a free `prompt`. The guide wants it for what the
 //!   sound is about, not for the task, so none is sent: numbers may come as digits, and filler words may be missing.
-//! - Urdu speech may come back in Hindi letters: 25 of 227 lines of real speakers on 28 Dec 2026, although only `ur` was asked for.
+//! - Urdu speech may come back in Hindi letters, and is called `ur` all the same: 25 of 227 lines of real speakers on 28 Dec 2026, although
+//!   only `ur` was asked for. A `prompt` that said "in Urdu letters" changed none of the 25.
 //!   Our own code writes it in Urdu letters ([`madad_core::hindi`]), so it is a vote like any other, and no Hindi letter leaves this
 //!   file. Where a number, a "not", a day or a name may be another one than the letters say, the answer is empty: no vote, and no
 //!   fault of the vendor either.

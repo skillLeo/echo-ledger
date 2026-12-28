@@ -10,6 +10,7 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | `key_facts.json` | cases for reading facts, comparing two readings, readings that sound alike, yes/no answers, "kal", wrong script |
 | `number_forms.json` | every way to say a number, and what the reader makes of each with perfect ears: `right`, `asks` or `nothing`, never `lost` or `wrong`. Made by `tools/madad-bench/number_forms.py write`, never by hand |
 | `translation_cases.json` | a line and its translation, and the key facts that are not the same in both |
+| `hindi_words.json` | Urdu words as an engine writes them in Hindi letters (read by `src/hindi.rs` only): those that carry a fact, ordinary ones, and `open` ones that nobody can tell. A new spelling belongs here first |
 | `names.json` | a names list and cases for finding, writing and comparing names |
 | `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line, or with the words of the other ear for its button (`other`) |
 | `listen_again.json` | cases for the listen-again loop |
