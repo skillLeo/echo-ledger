@@ -7,6 +7,7 @@ namespace App\Services\Madad\Pack;
 use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientKeyterm;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Titles\GenericTitles;
@@ -17,8 +18,8 @@ use App\Stt\KeytermPolicy;
  * in it, also not as a word: an engine that waits for "fifty" hears it.
  *
  * An engine takes only so many, so they stand in the order in which they are likely to be said: the people of the file, who
- * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary, the newest word of it first: a
- * name that somebody adds in a call is said in it. The person's own rules move no name: the order would tell that there is one.
+ * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's own rules move no
+ * name: the order would tell that there is one.
  *
  * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
  * "Noura · my sister"), and no code can tell that from the name of a company.
@@ -65,12 +66,28 @@ final class PackNames
             ...array_map(static fn (array $topic): array => ['id' => "n-{$topic['id']}", 'kind' => 'person', ...array_filter($topic['names'], self::isSafe(...))], $people),
             ...array_slice($contacts, self::FIRST_CONTACTS),
             ...self::numbered('n-s', array_values($file->speaker_names ?? [])),
-            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), $file->keyterms()->orderByDesc('id')->get()->all()),
+            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), self::vocabulary($file, count($names) + count($people) + count($contacts) + count($file->speaker_names ?? []))),
         ];
         $said = array_map(self::plain(...), $promised);
         $isPromised = static fn (?array $name): bool => array_filter(self::words($name ?? []), static fn (string $word): bool => array_filter($said, static fn (string $text): bool => str_contains($text, self::plain($word))) !== []) !== [];
 
         return self::once([...$names, ...array_filter($later, $isPromised), ...$later], $forms);
+    }
+
+    /**
+     * The own words of the project. Where the engines do not take them all, those that came since our user's newest call began stand
+     * before the others: a name that is added in a call is said in it. [$before]: how many names stand in front of them.
+     *
+     * @return list<ClientKeyterm>
+     */
+    private static function vocabulary(Client $file, int $before): array
+    {
+        $terms = $file->keyterms()->orderBy('id')->get();
+        $began = $before + $terms->count() <= LikelyNames::MOST ? null : CaptureSession::acrossPeople()
+            ->where(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->latest('started_at')->first(['id', 'started_at'])?->started_at;
+        [$new, $others] = $terms->partition(static fn (ClientKeyterm $term): bool => $began !== null && $term->created_at?->gt($began) === true);
+
+        return [...$new->values()->all(), ...$others->values()->all()];
     }
 
     /**

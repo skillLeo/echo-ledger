@@ -1932,7 +1932,7 @@ for somebody else's page and for a page with nothing to sign every address answe
 - Answer: `201 {"name": "Zentrix"}`, the name as the list has it. The same name again gives the one that is there and writes nothing.
 - The name goes among the own words of this project (`client_keyterms`), never among the words of the workspace. Only the owner of the project can do it; anybody else's project is `404`.
 - Refusals: `422 validation_failed` (no letter, more than five words, too long, an address), `422 name_is_number` (a number, a day or a time: the call pack leaves those out, so nobody is told that it is known), `409 names_full`.
-- The call pack has the name at once (kind `product`, the newest word first), and its version goes up. In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
+- The call pack has the name at once (kind `product`; in a project with more words than the engines take, what came since the call began stands first), and its version goes up. In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
 - No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
 - **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
 

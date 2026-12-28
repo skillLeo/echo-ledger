@@ -12,6 +12,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\LikelyNames;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -73,12 +74,16 @@ it('gives it to nobody else: not to another project, not to another person, not 
 
     addName($this->file, 'Zentrix')->assertCreated();
 
-    expect(addedInPack($mine))->toBe([])->and(addedInPack($theirs))->toBe([])
+    expect(addedInPack($mine))->toBe([])->and($theirs->keyterms()->count())->toBe(0)
         ->and(app(SettingsRepository::class)->globalKeyterms())->toBe([]);
     // And nobody else can put one there: somebody of another workspace, or a teammate of the same one.
     addName($this->file, 'Qarvane', $stranger)->assertNotFound();
-    addName($this->file, 'Qarvane', $stranger, (int) $this->file->workspace_id)->assertStatus(404);
-    expect(addedInPack($this->file))->toBe(['Zentrix']);
+    app(Workspaces::class)->addMember($this->file->workspace, $stranger);
+    addName($this->file, 'Qarvane', $stranger->refresh(), (int) $this->file->workspace_id)->assertNotFound();
+    expect($this->file->keyterms()->pluck('term')->all())->toBe(['Zentrix']);
+    // Nor can our user reach the list of somebody else.
+    addName($theirs, 'Qarvane', $this->file->user)->assertNotFound();
+    expect($theirs->keyterms()->count())->toBe(0);
 });
 
 it('has a name once, however often it is pressed and from how many devices', function () {
@@ -89,7 +94,7 @@ it('has a name once, however often it is pressed and from how many devices', fun
 });
 
 it('says no when the pack would leave the name out, and keeps nothing', function (mixed $typed, string $code) {
-    addName($this->file, $typed)->assertStatus(422)->assertJsonPath('error.code', $code);
+    addName($this->file, $typed)->assertStatus(422)->assertJsonPath('code', $code);
     expect($this->file->keyterms()->count())->toBe(0);
 })->with([
     'a price' => ['5,000', 'name_is_number'], 'with a number in it' => ['Studio 54', 'name_is_number'], 'in Arabic digits' => ['٥٠٠٠', 'name_is_number'],
@@ -101,14 +106,18 @@ it('says no when the pack would leave the name out, and keeps nothing', function
 it('says that the list is full, and a name that is there already is still right', function () {
     $this->file->keyterms()->createMany(array_map(static fn (int $n): array => ['term' => 'Name'.strtr((string) $n, '0123456789', 'abcdefghij')], range(1, VocabularyController::MAX_CLIENT_KEYTERMS)));
 
-    addName($this->file, 'Zentrix')->assertStatus(409)->assertJsonPath('error.code', 'names_full');
+    addName($this->file, 'Zentrix')->assertStatus(409)->assertJsonPath('code', 'names_full');
     addName($this->file, 'Nameb')->assertCreated();
     expect($this->file->keyterms()->count())->toBe(VocabularyController::MAX_CLIENT_KEYTERMS);
 });
 
-it('is told to the engines also in a project with more words than they take: the newest word comes before the older ones', function () {
+it('is told to the engines also in a project with more words than they take: what came since the call began stands before the older words', function () {
     $this->file->contacts()->create(['name' => 'Farah']);
     $this->file->keyterms()->createMany(array_map(static fn (int $n): array => ['term' => 'Name'.strtr((string) $n, '0123456789', 'abcdefghij')], range(1, LikelyNames::MOST + 20)));
+    // The call that runs now. The server does not know yet whose file it is.
+    $this->travel(1)->hours();
+    CaptureSession::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id, 'client_id' => null, 'started_at' => now()]);
+    $this->travel(5)->minutes();
 
     addName($this->file, 'Zentrix')->assertCreated();
 
