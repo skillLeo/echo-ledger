@@ -183,7 +183,7 @@ final class EngineWait
             // A few minutes are the engine's normal pace. Longer is no room, and the owner's to know.
             $engine = $transcript->providerKey();
             if ($engine !== null && $since->lte(now()->subMinutes(self::NO_ROOM_AFTER_MINUTES)) && ! (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
-                ErrorAlerts::companyForTexts($engine->value, AlarmKind::NoRoom, 'A transcript waits for room since '.$since->toDateTimeString().' UTC.');
+                ErrorAlerts::company($engine->value, AlarmKind::NoRoom, 'A transcript waits for room since '.$since->toDateTimeString().' UTC.');
             }
         }
         $this->schedule($transcript, $at, self::RATE_LIMITED, $route);

@@ -40,7 +40,10 @@ final class ReservedFileStore implements LockProvider, Store
         }
     }
 
-    /** @param  array<int, string>  $keys */
+    /**
+     * @param  array<int, string>  $keys
+     * @return array<string, mixed>
+     */
     public function many(array $keys): array
     {
         return array_combine($keys, array_map($this->get(...), $keys));

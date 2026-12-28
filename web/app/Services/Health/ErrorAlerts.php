@@ -41,7 +41,7 @@ final class ErrorAlerts
             $where = self::where($e);
             [$key, $kind, $with] = AlarmKind::ofError($e) ?? ['error:'.$e::class.':'.$where, AlarmKind::Unknown, []];
             $alarms->raise($key, $kind, $with, class_basename($e).' on '.self::host(),
-                array_values(array_filter([class_basename($e).': '.self::clean($e->getMessage()), 'At '.$where, self::route()])));
+                array_filter([class_basename($e).': '.self::clean($e->getMessage()), 'At '.$where, self::route()]));
         });
     }
 
@@ -78,9 +78,9 @@ final class ErrorAlerts
     }
 
     /** The problem [$key] is gone: one mail says so, if one said that it was there. */
-    public static function over(string $key, bool $now = true): void
+    public static function over(string $key, bool $now = true, ?int $seenBy = null): void
     {
-        self::safely(static fn (Alarms $alarms) => $alarms->over($key, $now));
+        self::safely(static fn (Alarms $alarms) => $alarms->over($key, $now, $seenBy));
     }
 
     /** Whether the problem [$key] is there and not over. */
@@ -90,45 +90,46 @@ final class ErrorAlerts
     }
 
     /**
-     * Our account at [$company] (an engine's key, or `anthropic`) is refused or full, as [$kind] says. Never sent from here:
-     * a person or a recording may be waiting.
+     * Our account at [$company] (an engine's key, or `anthropic`) is refused or full, as [$kind] says. One account is one
+     * problem, wherever it is met. Never sent from here: a person or a recording may be waiting. [$live]: it was met when we
+     * asked for the key of a live stream.
      */
-    public static function company(string $company, AlarmKind $kind, string $why = ''): void
+    public static function company(string $company, AlarmKind $kind, string $why = '', bool $live = false): void
     {
         self::problem(Alarms::companyKey($company, $kind), AlarmKind::company($company)['company'].': '.str_replace('_', ' ', $kind->value),
-            $why === '' ? [] : [self::clean($why)], $kind, AlarmKind::company($company), now: false);
+            $why === '' ? [] : [self::clean($why)], $kind, [...AlarmKind::company($company), 'live' => $live], now: false);
     }
 
-    /** The same, met by the text of a recording: for the customer another thing than what company() is about. */
-    public static function companyForTexts(string $company, AlarmKind $kind, string $why): void
+    /** [$company] did what we asked it for at [$askedAt], and took our key and our credit for it. */
+    public static function companyWorks(string $company, int $askedAt): void
     {
-        self::problem(Alarms::companyKey($company, $kind, 'texts'), AlarmKind::company($company)['company'].' for texts: '.str_replace('_', ' ', $kind->value),
-            [self::clean($why)], $kind, [...AlarmKind::company($company), 'does' => AlarmKind::TEXTS], now: false);
+        self::safely(static function (Alarms $alarms) use ($company, $askedAt): void {
+            foreach ([AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
+                $alarms->over(Alarms::companyKey($company, $kind), now: false, seenBy: $askedAt - Alarms::SEEN_EVERY_SECONDS);
+            }
+        });
     }
 
-    /** [$company] wrote the text of a recording: it takes our key and our credit again. */
-    public static function companyWorksForTexts(string $company): void
-    {
-        self::companyWorks($company, 'texts');
-    }
-
-    /** What [$company] answered when we asked it for the key of a live stream: a no to our account is a problem, a yes ends it. */
+    /**
+     * What [$company] answered when we asked it for the key of a live stream. A no to our account is a problem. A yes says that
+     * it knows our key; that there is credit too only when it was this question that had been refused for it: a company may
+     * give keys to an empty account.
+     */
     public static function liveAnswer(string $company, Response $answer): void
     {
-        if ($answer->successful()) {
-            self::companyWorks($company, 'live');
-        } elseif (($kind = AlarmKind::ofStatus($answer->status())) !== null) {
-            self::problem(Alarms::companyKey($company, $kind, 'live'), AlarmKind::company($company)['company'].' for live streams: '.str_replace('_', ' ', $kind->value),
-                ['It answered HTTP '.$answer->status().' when asked for the key of a live stream.'], $kind, [...AlarmKind::company($company), 'does' => AlarmKind::LIVE], now: false);
-        }
-    }
+        if (! $answer->successful()) {
+            if (($kind = AlarmKind::ofStatus($answer->status())) !== null) {
+                self::company($company, $kind, 'It answered HTTP '.$answer->status().' when asked for the key of a live stream.', live: true);
+            }
 
-    /** Our account at [$company] is fine again where [$part] is about; not when somebody was refused there in the last ten minutes. */
-    private static function companyWorks(string $company, string $part): void
-    {
-        self::safely(static function (Alarms $alarms) use ($company, $part): void {
-            foreach ([AlarmKind::NoCredit, AlarmKind::BadKey] as $kind) {
-                $alarms->over(Alarms::companyKey($company, $kind, $part), now: false, notMetFor: 600);
+            return;
+        }
+        self::safely(static function (Alarms $alarms) use ($company): void {
+            $by = now()->getTimestamp() - Alarms::SEEN_EVERY_SECONDS;
+            $alarms->over(Alarms::companyKey($company, AlarmKind::BadKey), now: false, seenBy: $by);
+            $credit = Alarms::companyKey($company, AlarmKind::NoCredit);
+            if (($alarms->open()[$credit]['with']['live'] ?? false) === true) {
+                $alarms->over($credit, now: false, seenBy: $by);
             }
         });
     }

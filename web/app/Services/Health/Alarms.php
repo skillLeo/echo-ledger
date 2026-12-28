@@ -7,6 +7,7 @@ namespace App\Services\Health;
 use App\Models\User;
 use App\Support\Brand;
 use Closure;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +49,7 @@ final class Alarms
     private const MOST = 200;
 
     /** An open problem that is met again and again is written down at most this often. */
-    private const SEEN_EVERY_SECONDS = 300;
+    public const SEEN_EVERY_SECONDS = 300;
 
     private const STATE = 'alarms:problems';
 
@@ -63,13 +64,12 @@ final class Alarms
 
     private const QUIET = 'quiet';
 
-    /**
-     * The key of what [$kind] says of our account at [$company], the same wherever it is met. [$part]: only what the customer
-     * has from it there (`live`, `texts`), which can stand still while the other goes on.
-     */
-    public static function companyKey(string $company, AlarmKind $kind, string $part = ''): string
+    private const REPAIRED = 'repaired';
+
+    /** The key of what [$kind] says of our account at [$company], the same wherever it is met: one account, one problem. */
+    public static function companyKey(string $company, AlarmKind $kind): string
     {
-        return "company:{$company}:{$kind->value}".($part === '' ? '' : ':'.$part);
+        return "company:{$company}:{$kind->value}";
     }
 
     /**
@@ -109,16 +109,30 @@ final class Alarms
     }
 
     /**
-     * The problem [$key] is gone. Nothing happens when there is none, or when somebody met it in the last [$notMetFor] seconds.
-     * [$now] as in raise().
+     * The problem [$key] is gone: somebody saw that it works again. Nothing happens when there is none, or when it was met
+     * after [$seenBy]. [$now] as in raise().
      */
-    public function over(string $key, bool $now = true, int $notMetFor = 0): void
+    public function over(string $key, bool $now = true, ?int $seenBy = null): void
     {
         $known = $this->problems()[$key] ?? null;
-        if ($known === null || $known['over'] !== null || now()->getTimestamp() - $known['seen'] < $notMetFor) {
+        if ($known === null || $known['over'] !== null || ($seenBy !== null && $known['seen'] > $seenBy)) {
             return;
         }
         $this->end($key, self::WORKS, $now);
+    }
+
+    /** Somebody repaired the open problem with this [$number]: it is over, and the next time is a new one. False: there is none. */
+    public function repaired(string $number): bool
+    {
+        foreach ($this->open() as $key => $problem) {
+            if (strcasecmp($problem['number'], trim($number)) === 0) {
+                $this->end($key, self::REPAIRED);
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -261,11 +275,14 @@ final class Alarms
         }
         $kind = AlarmKind::tryFrom($problem['kind']) ?? AlarmKind::Unknown;
         $words = $kind->words($problem['with']);
-        $sent = $this->send($kind, "Over {$problem['number']}: {$words['subject']}", [
-            'Nothing any more. It was: '.$words['broken'],
-            $why === self::QUIET ? 'It did not happen again for a day.' : 'It works again.',
-            $why === self::QUIET ? 'We count it as over. If it comes back, you get a new mail.' : 'Nothing more to do. It lasted '.self::lasted(now()->getTimestamp() - $problem['since']).'.',
-        ], 'Over: '.($problem['title'] !== '' ? $problem['title'] : $words['subject']), []);
+        // Quiet is not repaired: what one failure left behind, a payment or a recording, may still wait for somebody.
+        [$over, $three] = match ($why) {
+            self::QUIET => ['Quiet', ['It did not happen again for a day. It was: '.$words['broken'], 'What went wrong then may still be open. Nobody has said that it is repaired.',
+                'We look at what is left of it on the server. If it happens again, you get a new mail.']],
+            self::REPAIRED => ['Over', ['Nothing any more. It was: '.$words['broken'], 'It works again.', 'Nothing more to do. We repaired it.']],
+            default => ['Over', ['Nothing any more. It was: '.$words['broken'], 'It works again.', 'Nothing more to do. It lasted '.self::lasted(now()->getTimestamp() - $problem['since']).'.']],
+        };
+        $sent = $this->send($kind, "{$over} {$problem['number']}: {$words['subject']}", $three, $over.': '.($problem['title'] !== '' ? $problem['title'] : $words['subject']), []);
         if ($sent) {
             $this->change(static function (array &$problems) use ($key): void {
                 if (isset($problems[$key])) {
@@ -428,7 +445,11 @@ final class Alarms
      */
     private function change(Closure $change, bool $wait = true): mixed
     {
-        $lock = $this->store()->lock(self::LOCK, 10);
+        $store = $this->store()->getStore();
+        if (! $store instanceof LockProvider) {
+            throw new RuntimeException('The store of the alarms has no locks.');
+        }
+        $lock = $store->lock(self::LOCK, 10);
         if (! ($wait ? $lock->block(3) : $lock->get())) {
             return null;
         }

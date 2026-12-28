@@ -220,7 +220,7 @@ class AppServiceProvider extends ServiceProvider
         self::useAppUrl($this->app);
 
         // The alarms' own file (config/cache.php `alerts`).
-        Cache::extend('reserved-file', static fn ($app, array $config) => Cache::repository(new ReservedFileStore($config['path'])));
+        Cache::extend('reserved-file', fn ($app, array $config) => Cache::repository(new ReservedFileStore($config['path'])));
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
         // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner

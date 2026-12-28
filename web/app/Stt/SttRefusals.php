@@ -287,6 +287,12 @@ final class SttRefusals
         return array_keys($seen);
     }
 
+    /** When somebody last said on the Overview that it is fixed (clear()), or null. */
+    public function clearedAt(): ?Carbon
+    {
+        return $this->cleared()['at'] ?? null;
+    }
+
     /** @return array{at: Carbon, base: array<string, int>}|null */
     private function cleared(): ?array
     {

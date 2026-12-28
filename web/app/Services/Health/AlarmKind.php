@@ -36,6 +36,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Jobs\UpdateLiveFactsJob;
 use App\Jobs\UpdateLiveSummaryJob;
 use App\Jobs\WriteSentencesJob;
+use App\Services\Usage\AiRest;
 use App\Stt\Exceptions\ProviderRefused;
 use Illuminate\Database\LostConnectionDetector;
 use Illuminate\Http\Client\RequestException;
@@ -109,15 +110,15 @@ enum AlarmKind: string
             'We look for the cause and complete the list.'],
         'no_credit' => ['{company} has no credit from us any more',
             '{company} takes nothing more from us: the credit is used up.',
-            'This stands still: {does}. Recordings are safe.',
+            'This can stand still now: {does}. Recordings are safe.',
             'Please add credit at {company}. Only you can pay. Then it works again by itself.'],
         'spend_limit' => ['the spending limit at {company} is reached',
             '{company} takes nothing more from us: the spending limit is reached.',
-            'This stands still: {does}. Recordings are safe.',
+            'This can stand still now: {does}. Recordings are safe.',
             'Please raise the limit at {company}, or wait until it starts again. Only you can decide about money.'],
         'bad_key' => ['{company} does not accept our key',
             '{company} does not accept our key.',
-            'This stands still: {does}. Recordings are safe.',
+            'This can stand still now: {does}. Recordings are safe.',
             'We check the key. If a new key is needed, we ask you for it.'],
         'no_room' => ['{company} has no room for more from us',
             '{company} has no room for more from us at this moment. Our account there is at its limit.',
@@ -212,17 +213,15 @@ enum AlarmKind: string
     /** What a company does for the customers, by its name; without one, turning recordings into text. */
     private const COMPANIES = [
         'anthropic' => ['Anthropic', 'titles, notes, reports and answers of the AI'],
-        'assemblyai' => ['AssemblyAI', 'live captions and dictation'],
-        'soniox' => ['Soniox', 'captions, translation, and the text of some recordings'],
+        'assemblyai' => ['AssemblyAI', 'live captions, dictation and the text of some recordings'],
+        'soniox' => ['Soniox', 'live captions, live translation and the text of some recordings'],
         'elevenlabs' => ['ElevenLabs', self::TEXTS],
         'groq' => ['Groq', self::TEXTS],
         'gemini' => ['Gemini', self::TEXTS],
         'azure_mai' => ['Microsoft Azure', self::TEXTS],
     ];
 
-    public const TEXTS = 'the text of some recordings';
-
-    public const LIVE = 'live captions and live translation';
+    private const TEXTS = 'the text of some recordings';
 
     /** A part of a company's address => its key in COMPANIES. */
     private const HOSTS = ['anthropic.com' => 'anthropic', 'assemblyai.com' => 'assemblyai', 'soniox.com' => 'soniox', 'elevenlabs.io' => 'elevenlabs',
@@ -308,7 +307,10 @@ enum AlarmKind: string
                 $company = SttProviderKey::AssemblyAi->value;
                 $kind = ['no_credit' => self::NoCredit, 'bad_key' => self::BadKey, 'too_many' => self::NoRoom][$at->kind] ?? null;
 
-                return $kind === null ? null : [Alarms::companyKey($company, $kind, $kind === self::NoRoom ? '' : 'live'), $kind, self::company($company)];
+                return $kind === null ? null : [Alarms::companyKey($company, $kind), $kind, self::company($company)];
+            }
+            if (($kind = AiRest::problem($at)) !== null) {
+                return [Alarms::companyKey('anthropic', $kind), $kind, self::company('anthropic')];
             }
             if ($at instanceof RequestException && ($kind = self::ofStatus($at->response->status())) !== null) {
                 $host = strtolower((string) $at->response->effectiveUri()?->getHost());

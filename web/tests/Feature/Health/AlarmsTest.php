@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Anthropic\Core\Exceptions\APIStatusException;
 use App\Services\Assist\RelayHealth;
 use App\Services\Health\AlarmKind;
 use App\Services\Health\Alarms;
@@ -11,11 +12,14 @@ use App\Services\Health\ReservedFileStore;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiRest;
 use App\Services\Usage\StreamingStarts;
+use GuzzleHttp\Psr7\Request as Psr7Request;
+use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\Response;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -96,7 +100,7 @@ describe('one mail for each problem', function (): void {
         expect(alarmMails())->toBe([]);
     });
 
-    it('counts an error as over when it did not come back for a day', function (): void {
+    it('says no more than that it was quiet when an error did not come back for a day', function (): void {
         Route::get('/__boom', fn () => throw new RuntimeException('Could not save for ali@example.com'));
         $this->get('/__boom')->assertStatus(500);
         $this->travel(20)->hours();
@@ -109,9 +113,27 @@ describe('one mail for each problem', function (): void {
         $this->travel(7)->hours();
         $this->artisan('echoledger:alarms')->assertSuccessful();
         $this->artisan('echoledger:alarms')->assertSuccessful();
-        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over')
-            ->and(alarmMails()[1]['lines'][1])->toBe('What the customer sees: It did not happen again for a day.');
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Quiet')->not->toContain('Over')
+            ->and(alarmMails()[1]['lines'][0])->toStartWith('What is broken: It did not happen again for a day. It was: ')
+            ->and(alarmMails()[1]['lines'][1])->toBe('What the customer sees: What went wrong then may still be open. Nobody has said that it is repaired.')
+            ->and(implode(' ', alarmMails()[1]['lines']))->not->toContain('works again');
         expectThreeLines(alarmMails()[1]);
+    });
+
+    it('is closed by whoever repaired it, by the number in the mail, and the next failure is told anew', function (): void {
+        ErrorAlerts::failedJob('App\\Jobs\\ProcessFreemiusWebhookJob', new RuntimeException('One customer'));
+        $number = array_values(app(Alarms::class)->open())[0]['number'];
+        expect(alarmMails()[0]['subject'])->toContain($number);
+        $this->artisan('echoledger:alarms --done=ZZZZ')->assertFailed();
+
+        $this->artisan('echoledger:alarms --done='.strtolower($number))->expectsOutputToContain($number.' is closed as repaired.')->assertSuccessful();
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain("Over {$number}")
+            ->and(alarmMails()[1]['lines'][2])->toBe('What we do: Nothing more to do. We repaired it.');
+        expectThreeLines(alarmMails()[1]);
+
+        $this->travel(20)->hours();
+        ErrorAlerts::failedJob('App\\Jobs\\ProcessFreemiusWebhookJob', new RuntimeException('Another customer'));
+        expect(alarmMails())->toHaveCount(3)->and(alarmMails()[2]['subject'])->not->toContain($number);
     });
 
     it('waits an hour before it says again that the same thing is broken, and then says it', function (): void {
@@ -258,6 +280,51 @@ describe('what kind of problem it is', function (): void {
         AiRest::answered((int) now()->getTimestampMs());
         $this->artisan('echoledger:alarms');
         expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over');
+    });
+
+    it('says it once when the AI company does not accept our key, in a question or in a job, and that it is over with the next answer', function (int $status): void {
+        $refused = APIStatusException::from(new Psr7Request('POST', 'https://api.anthropic.com/v1/messages'),
+            new Psr7Response($status, ['content-type' => 'application/json'], (string) json_encode(['type' => 'error', 'error' => ['type' => $status === 401 ? 'authentication_error' : 'permission_error', 'message' => 'invalid x-api-key']])));
+        expect(fn () => AiRest::ask(fn () => throw $refused))->toThrow(APIStatusException::class);
+        ErrorAlerts::failedJob('App\\Jobs\\MakeCallNotesJob', $refused);
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: Anthropic does not accept our key.');
+        expectThreeLines(alarmMails()[0]);
+
+        $this->travel(10)->minutes();
+        expect(AiRest::ask(fn () => 'an answer'))->toBe('an answer');
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(2)->and(alarmMails()[1]['subject'])->toContain('Over');
+    })->with([401, 403]);
+
+    it('is one mail for one account, wherever it is met, and it names all that the company does for us', function (): void {
+        ErrorAlerts::company('soniox', AlarmKind::NoCredit, 'A live stream', live: true);
+        ErrorAlerts::company('soniox', AlarmKind::NoCredit, 'The text of a recording');
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][1])->toContain('live captions, live translation and the text of some recordings');
+        expectThreeLines(alarmMails()[0]);
+    });
+
+    it('does not take a key for a live stream as proof of credit when it was the text of a recording that was refused', function (): void {
+        $gives = new Response(new Psr7Response(201, [], '{"api_key":"temp"}'));
+        ErrorAlerts::company('soniox', AlarmKind::NoCredit, 'The text of a recording');
+        ErrorAlerts::company('soniox', AlarmKind::BadKey, 'The text of a recording');
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(2);
+
+        $this->travel(11)->minutes();
+        ErrorAlerts::liveAnswer('soniox', $gives);
+        $this->artisan('echoledger:alarms');
+        // The key is known again; the credit is not.
+        expect(alarmMails())->toHaveCount(3)->and(alarmMails()[2]['lines'][0])->toContain('does not accept our key');
+
+        // A text that was asked for before the refusal proves nothing, one that was asked for after it does.
+        ErrorAlerts::companyWorks('soniox', now()->subMinutes(20)->getTimestamp());
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(3);
+        ErrorAlerts::companyWorks('soniox', now()->subMinute()->getTimestamp());
+        $this->artisan('echoledger:alarms');
+        expect(alarmMails())->toHaveCount(4)->and(alarmMails()[3]['lines'][0])->toContain('the credit is used up');
     });
 
     it('says when live captions have no room, without holding up the person who starts them', function (): void {

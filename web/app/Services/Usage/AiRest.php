@@ -135,6 +135,7 @@ final class AiRest
     /** The question asked at [$asked] got an answer: the account works again, unless one asked later was refused. */
     public static function answered(int $asked): void
     {
+        ErrorAlerts::companyWorks('anthropic', intdiv($asked, 1000));
         $state = self::open();
         if ($state !== null && $state['last_at'] < $asked) {
             self::forget();
@@ -146,6 +147,9 @@ final class AiRest
     {
         $kind = self::kind($e);
         if ($kind === null) {
+            if (($problem = self::problem($e)) !== null) {
+                ErrorAlerts::company('anthropic', $problem);
+            }
             Cache::forget(self::TRYING);
 
             return false;
@@ -181,6 +185,18 @@ final class AiRest
             $e->status === 402, $e->type === ErrorType::BILLING_ERROR, stripos($said, 'credit balance is too low') !== false => self::NO_CREDIT,
             $e->status === 400 && preg_match('/reached your specified (?:workspace )?API usage limits/i', $said) === 1,
             $e->status === 429 && str_contains($said, 'enforced_spend_limit_reached') => self::LIMIT,
+            default => null,
+        };
+    }
+
+    /** What [$e] says is wrong with our account for the owner's mail (ErrorAlerts), a key that is not accepted too; null for anything else. */
+    public static function problem(Throwable $e): ?AlarmKind
+    {
+        $kind = $e instanceof AiResting ? (self::open()['kind'] ?? null) : self::kind($e);
+
+        return match (true) {
+            $kind !== null => $kind === self::NO_CREDIT ? AlarmKind::NoCredit : AlarmKind::SpendLimit,
+            $e instanceof APIStatusException && (in_array($e->status, [401, 403], true) || in_array($e->type, [ErrorType::AUTHENTICATION_ERROR, ErrorType::PERMISSION_ERROR], true)) => AlarmKind::BadKey,
             default => null,
         };
     }

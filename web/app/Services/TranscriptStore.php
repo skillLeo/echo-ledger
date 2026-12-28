@@ -82,8 +82,9 @@ final class TranscriptStore
             [$segments, $flagged] = self::flagDevanagari($segments);
             $text = TranscriptEditor::plainText($segments);
         }
-        if (($engine = self::ourEngine($transcript)) !== null) {
-            ErrorAlerts::companyWorksForTexts($engine->value);
+        $asked = $transcript->submitted_at ?? $transcript->attempt_started_at;
+        if ($asked !== null && ($engine = self::ourEngine($transcript)) !== null) {
+            ErrorAlerts::companyWorks($engine->value, $asked->getTimestamp());
         }
         $meta = array_merge($result->meta, array_filter(['detected_language' => $result->language]), $flagged > 0 ? ['wrong_script_segments' => $flagged] : []);
 
@@ -548,7 +549,7 @@ final class TranscriptStore
         }
         $kind = $transient === EngineWait::RATE_LIMITED ? AlarmKind::NoRoom : ($response !== null ? AlarmKind::ofStatus($response->status()) : null);
         if ($kind !== null) {
-            ErrorAlerts::companyForTexts($engine->value, $kind, $error);
+            ErrorAlerts::company($engine->value, $kind, $error);
         }
     }
 

@@ -1119,8 +1119,8 @@ go to:
 Each problem is one mail with three lines (what is broken, what the customer sees, what we do), and one more when it is
 over; nothing in between. Broken again soon after, it is told an hour after the last mail at the earliest
 (`ERROR_ALERT_REPEAT_MINUTES`, 60). At most 10 mails go in an hour (`ERROR_ALERT_PER_HOUR`); the others wait for the next
-hour. The mail has no technical words: `php artisan echoledger:alarms` on the server lists the open problems with the kind
-of error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
+hour. The mail has no technical words: `php artisan echoledger:alarms` on the server lists the open problems (and with
+`--done=<number>` closes one that you repaired) with the kind of error, a short message with email addresses, links and long numbers taken out, the file and line and the route; never
 what anyone typed or uploaded. The webhook gets the same words, and the log has the rest.
 
 Also in `web/.env`: `LOG_STACK=daily` and `LOG_DAILY_DAYS=14`, so the log is a file a day kept two weeks instead of one

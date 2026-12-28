@@ -15,8 +15,8 @@ use Illuminate\Console\Command;
 
 /**
  * ADM-01: AssemblyAI refuses live sessions for no credit or a bad key: one mail to the super admins for each of the two, and
- * one when it is over: no such refusal for a day, or somebody said on the admin Overview that it is fixed
- * (SttRefusals::alert). The scheduler runs it every 15 minutes, so the first refusal is known within a quarter of an hour.
+ * one when it is over: somebody said on the admin Overview that it is fixed, a text came from AssemblyAI again, or it was
+ * quiet for a day (Alarms). The scheduler runs it every 15 minutes, so the first refusal is known within a quarter of an hour.
  * While no mail can be sent the super admins find it in their Activity, as a server problem.
  */
 final class SttRefusalAlert extends Command
@@ -29,10 +29,19 @@ final class SttRefusalAlert extends Command
     {
         $alert = $refusals->alert();
         $told = true;
+        $open = ErrorAlerts::safely(static fn (Alarms $alarms): array => $alarms->open()) ?? [];
         foreach (['no_credit' => AlarmKind::NoCredit, 'bad_key' => AlarmKind::BadKey] as $refusal => $kind) {
-            $key = Alarms::companyKey(SttProviderKey::AssemblyAi->value, $kind, 'live');
+            $key = Alarms::companyKey(SttProviderKey::AssemblyAi->value, $kind);
             if (! isset($alert['kinds'][$refusal])) {
-                ErrorAlerts::over($key);
+                // Only somebody who says that it is fixed ends it here. That nobody was refused for a day the alarms see themselves.
+                if (($fixed = $refusals->clearedAt()) !== null) {
+                    ErrorAlerts::over($key, seenBy: $fixed->getTimestamp());
+                }
+
+                continue;
+            }
+            if (isset($open[$key]) && $open[$key]['seen'] >= $alert['last_at']->getTimestamp()) {
+                $told = $open[$key]['told'] !== null && $told; // Known already, and nobody was refused since.
 
                 continue;
             }

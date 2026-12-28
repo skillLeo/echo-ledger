@@ -330,7 +330,7 @@ describe('the server\'s own token request', function () {
         expect(alarmMails())->toBe([]);
         Artisan::call('echoledger:alarms');
         expect(alarmMails())->toHaveCount(1)->and(alarmMails()[0]['lines'][0])->toBe('What is broken: '.$broken)
-            ->and(alarmMails()[0]['lines'][1])->toContain('live translation')->and(implode(' ', alarmMails()[0]['lines']))->not->toContain('Ali');
+            ->and(alarmMails()[0]['lines'][1])->toContain('live translation and the text of some recordings')->and(implode(' ', alarmMails()[0]['lines']))->not->toContain('Ali');
         expectThreeLines(alarmMails()[0]);
 
         $refuses = false;
@@ -622,9 +622,11 @@ describe('the email', function () {
         refused(1);
         expect($run())->toBe(2);
 
-        // A day without one: over.
-        $this->travelTo(Carbon::parse('2026-12-12 11:00:00'));
-        expect($run())->toBe(4)->and(alarmMails()[2]['subject'])->toContain('Over')->and($run())->toBe(4);
+        // A day without one says only that it was quiet: nobody has seen that it works.
+        $this->travelTo(Carbon::parse('2026-12-12 13:00:00'));
+        expect($run())->toBe(2);
+        Artisan::call('echoledger:alarms');
+        expect($run())->toBe(4)->and(alarmMails()[2]['subject'])->toContain('Quiet')->and($run())->toBe(4);
         expectThreeLines(alarmMails()[2]);
     });
 

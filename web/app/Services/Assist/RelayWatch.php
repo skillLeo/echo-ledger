@@ -33,7 +33,7 @@ final class RelayWatch
             return;
         }
         $ok ? ErrorAlerts::over(self::PROBLEM)
-            : ErrorAlerts::problem(self::PROBLEM, 'The Call Assistant\'s relay does not answer', array_values(array_filter([$error])), AlarmKind::RelayDown);
+            : ErrorAlerts::problem(self::PROBLEM, 'The Call Assistant\'s relay does not answer', array_filter([$error]), AlarmKind::RelayDown);
     }
 
     /** No relay is set any more: there is nothing that could be down. */

@@ -16,12 +16,23 @@ use Illuminate\Support\Carbon;
  */
 final class SendAlarms extends Command
 {
-    protected $signature = 'echoledger:alarms';
+    protected $signature = 'echoledger:alarms {--done= : the number of a problem that you repaired: it is closed, and the next time is told anew}';
 
     protected $description = 'Sends the waiting mails about problems of the server, ends those that are over, and lists the open ones';
 
     public function handle(): int
     {
+        $done = trim((string) $this->option('done'));
+        if ($done !== '') {
+            if (ErrorAlerts::safely(static fn (Alarms $alarms): bool => $alarms->repaired($done)) !== true) {
+                $this->error("There is no open problem {$done}.");
+
+                return self::FAILURE;
+            }
+            $this->info(strtoupper($done).' is closed as repaired.');
+
+            return self::SUCCESS;
+        }
         $open = ErrorAlerts::safely(static fn (Alarms $alarms): ?array => $alarms->sweep() ? $alarms->open() : null);
         if ($open === null) {
             $this->error('The open problems could not be kept or read: look at storage/framework/alerts and at the room on the disk.');
