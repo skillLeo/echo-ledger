@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Two numbers with nothing but a full stop between them. cut: one number that an engine cut in two where the voice made a short break; `value` is the whole. Both ears hear the same break, so it is never sure by itself: the question has the whole number first. two: really two numbers, for two things; a word or a coin between them, or what is left over behind the second one, says so, and both stay sure. asks: two numbers too, but nothing in the words says it for certain, so they are asked: a mark too much and no wrong number. All lines are invented. Arabic and Urdu still need a check by native speakers.",
+ "about": "Two numbers with nothing but a full stop between them. cut: one number that an engine cut in two where the voice made a short break; `value` is the whole. alone: so many pieces are in the list of numbers, for a word like \"for a thousand\" that is no number by itself. Both ears hear the same break, so it is never sure by itself: the question has the whole number first. two: really two numbers, for two things; a word or a coin between them, or what is left over behind the second one, says so, and both stay sure. asks: two numbers too, but nothing in the words says it for certain, so they are asked: a mark too much and no wrong number. All lines are invented. Arabic and Urdu still need a check by native speakers.",
  "cut": [
   {
    "lang": "ur",
@@ -285,7 +285,8 @@
   {
    "lang": "ar",
    "text": "التصميم بألف. خمسمية ريال.",
-   "value": 1500
+   "value": 1500,
+   "alone": 1
   },
   {
    "lang": "ar",

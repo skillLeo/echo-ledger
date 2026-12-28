@@ -21,7 +21,7 @@ it('is never sure of a piece of a number that was cut in two', function () {
     $wrong = [];
     foreach (Book::table('cut_numbers')['cut'] as $row) {
         $found = piecesOf($row['text'], $row['lang']);
-        if (count($found) !== 2 || array_filter($found, static fn (Fact $f): bool => ! $f->odd) !== []) {
+        if (count($found) !== ($row['alone'] ?? 2) || array_filter($found, static fn (Fact $f): bool => ! $f->odd) !== []) {
             $wrong[] = $row['text'];
         }
     }
