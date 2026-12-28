@@ -167,11 +167,12 @@ impl Speech {
 // ---------------------------------------------------------------- "15% or 50%?"
 
 /// The two readings to choose from: the first one, and of the others the one that most ears heard. Two whole dates go before a day without its month:
-/// "15 or 16 January?", when somebody else has only heard "the 15th". A date without a year fits every year, so two years are looked for by themselves.
+/// "15 or 16 January?", when somebody else has only heard "the 15th". And two dates with their years go before one without: that one says nothing about
+/// which year it is.
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
     let with = |part: &str| -> Vec<&'a Reading> { readings.iter().filter(|r| r.value.as_ref().is_some_and(|value| value.get(part).is_some())).collect() };
     let two_of = |readings: Vec<&'a Reading>| first_and_most(kind, &readings);
-    two_of(with("month")).or_else(|| two_of(with("year"))).or_else(|| two_of(readings.iter().collect()))
+    two_of(with("year")).or_else(|| two_of(with("month"))).or_else(|| two_of(readings.iter().collect()))
 }
 
 fn first_and_most<'a>(kind: &str, readings: &[&'a Reading]) -> Option<Pair<'a>> {
@@ -468,6 +469,8 @@ fn ask(kind: &str, (a, b): Pair, lang: &str) -> Option<String> {
         (_, Some(Value::Null)) => did_you_say(kind, a, lang, speech),
         (Some(x), Some(y)) if same_kind && counts(&one(a)) && !in_pieces => two_numbers((a, x), (b, y), speech),
         (Some(x), Some(y)) if same_kind && one(a) == "time" => two_times(x, y, speech),
+        // The date itself is sure, and nobody else has heard its year.
+        _ if same_kind && value::is_year_in_one(kind, a, b) => did_you_say(kind, if value::has_year(a) { a } else { b }, lang, speech),
         (Some(x), Some(y)) if same_kind && one(a) == "date" => two_dates(x, y, speech),
         (Some(x), Some(y)) if same_kind && one(a) == "yesno" && [x, y].iter().all(|v| matches!(v.as_str(), Some("yes" | "no"))) => {
             speech.table["yes_or_no"].as_str().map(str::to_string)

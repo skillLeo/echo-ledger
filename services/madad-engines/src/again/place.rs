@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use madad_core::compare::{Doubt, TOO_DIFFERENT, is_month_in_one, nearly, same, sounds_like_another, two_ears, two_prices};
+use madad_core::compare::{Doubt, TOO_DIFFERENT, is_part_in_one, nearly, same, sounds_like_another, two_ears, two_prices};
 use madad_core::data::{number_words, strings};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
@@ -118,8 +118,8 @@ impl Place {
     /// The same line at the place of `doubt`: what each ear heard there.
     pub fn at(mut self, doubt: &Doubt) -> Self {
         // "The 14th" and "14 August" do not sound alike: a word is missing.
-        let is_month = doubt.first.as_ref().zip(doubt.second.as_ref()).is_some_and(|(one, two)| is_month_in_one(one, two));
-        self.sounds_alike = !is_month && sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
+        let is_part = doubt.first.as_ref().zip(doubt.second.as_ref()).is_some_and(|(one, two)| is_part_in_one(one, two));
+        self.sounds_alike = !is_part && sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
         self.ear1.fact = doubt.first.clone();
         if let Some(ear2) = &mut self.ear2 {
             ear2.fact = doubt.second.clone();

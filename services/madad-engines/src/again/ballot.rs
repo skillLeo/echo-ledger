@@ -9,7 +9,7 @@
 //! for it, and still the date is sure only when two of them wrote the whole of it ([`Ballot::is_open`]). An engine that listens once more and leaves
 //! out the month or the year that it wrote before takes nothing back.
 
-use madad_core::compare::{is_month_in_one, month_of};
+use madad_core::compare::{is_month_in_one, month_of, year_of};
 use madad_core::key_facts::Fact;
 use madad_core::value::Value;
 
@@ -214,8 +214,8 @@ impl<'a> Ballot<'a> {
         let is_whole = has_month(&day) && self.wrote_date(&day) > 1;
         let votes = self.votes.iter().filter_map(|(_, vote)| vote.as_ref());
         let wrote_a_month = ears.iter().copied().chain(votes).any(has_month);
-        let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
-        let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
+        let wrote_year = |year: i64| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && year_of(fact) == Some(year)).count();
+        let is_one_year = |ear: &&Fact| year_of(ear).is_some_and(|year| wrote_year(year) == 1);
         let is_year_open = day.kind == "date" && ears.iter().any(is_one_year);
         (wrote_a_month && !is_whole) || is_year_open
     }

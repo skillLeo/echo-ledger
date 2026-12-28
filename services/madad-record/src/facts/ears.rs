@@ -12,7 +12,7 @@ use super::text::{Text, has_lists};
 use super::words::lists;
 use crate::input::HeardWord;
 
-pub(super) use madad_core::compare::{is_month_in_one, same};
+pub(super) use madad_core::compare::{is_month_in_one, is_part_in_one, is_year_in_one, same};
 
 /// The same kind and the same unit: "riyal" and SAR are one, "riyal" and "dollar" are two, and so are "9,000" and "9,000 riyals".
 pub(super) fn one_kind(a: &Core, b: &Core) -> bool {
