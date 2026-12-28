@@ -101,7 +101,7 @@ describe('compare engines', function () {
         foreach (['assemblyai', 'elevenlabs', 'soniox'] as $provider) {
             app(CredentialVault::class)->put($provider, 'api_key', $provider.'_key_1234567890');
         }
-        elevenLabsHearsCustomers();
+        elevenLabsHearsCustomers(lists: false);
         $this->session = $this->sessionWithTranscript($this->admin, [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 2000, 'text' => 'नमस्ते आप कैसे हैं']],
             ['status' => SessionStatus::Completed, 'language' => 'ur']);
         $this->readyRecording($this->session);

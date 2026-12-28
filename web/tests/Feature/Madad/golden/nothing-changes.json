@@ -3191,7 +3191,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         },
@@ -3631,7 +3632,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         }
@@ -6847,7 +6849,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         },
@@ -7287,7 +7290,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         }

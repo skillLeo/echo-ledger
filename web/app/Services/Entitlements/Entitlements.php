@@ -365,12 +365,13 @@ final class Entitlements
     public function engines(int $workspaceId, ?int $userId): array
     {
         $platform = $this->platformTranscription($workspaceId, $userId);
-        // A premium engine that is off here is none of the plan's engines (LanguageRouter::premiumOn).
-        $premium = $this->allows($workspaceId, $userId, 'premium_engines')
-            ? array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn()) : [];
+        $premium = $this->allows($workspaceId, $userId, 'premium_engines');
+        // One that may not hear customers is nobody's. Whether an engine has its key is asked by who starts it, not here: a
+        // call's live captions ask the database nothing more for it.
+        $settings = app(SettingsRepository::class);
 
         return array_values(array_filter($this->plan($workspaceId)->engineList(), fn (string $engine): bool => in_array($engine, Features::OWN_ENGINES, true)
-            || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || in_array($engine, $premium, true)))));
+            || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || ($premium && $settings->mayHear(SttProviderKey::from($engine)))))));
     }
 
     /**
@@ -501,7 +502,7 @@ final class Entitlements
                 // the apps offer a feature only where it is listed.
                 'server_features' => AssistPrepWork::SERVER_FEATURES,
             ],
-            'engines' => $this->engines($workspaceId, $user->id),
+            'engines' => Features::enginesOn($this->engines($workspaceId, $user->id)),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),
             'upgrade_request' => app(UpgradeRequests::class)->latestPayload($user),
             // Since PR-H06: the student offer and whether this person has it (null while it is off).

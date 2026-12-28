@@ -29,7 +29,8 @@ use Throwable;
  * [MAX_MS] is heard by a second engine too, the cheapest other one that knows the language, and the two are lined up
  * word by word. Where they agree the text is plain; where they differ the word is marked unsure and keeps the other
  * engine's version (`alt`), so every app shows both on a tap. Only when they differ, a third engine breaks the tie
- * (tieBreakerFor): two engines against one say which word it "probably" is. The text itself always stays the first engine's: nothing is replaced by a guess.
+ * (tieBreakerFor): two engines against one say which word it "probably" is. The text itself always stays the first
+ * engine's: nothing is replaced by a guess.
  *
  * Every engine run is billed as its own usage row, so Usage shows what the check costs per note and per language.
  */
@@ -176,14 +177,16 @@ final class ShortNoteCheck
             $marked = self::mark($segments, $heard, $checker);
             if ($marked['stats']['disputed'] > 0) {
                 $tie = $this->tieBreakerFor($transcript, $checker);
-                if ($tie !== null) {
+                try {
                     $tieHeard = [];
-                    foreach ($channels as $channel) {
-                        if (in_array($channel, $marked['stats']['disputed_channels'], true)) {
-                            $tieHeard[$channel] = $this->hear($tie, $sidesFor()[$channel] ?? $sidesFor()[1] ?? null, $transcript, $billed);
-                        }
+                    foreach ($tie === null ? [] : $marked['stats']['disputed_channels'] as $channel) {
+                        $tieHeard[$channel] = $this->hear($tie, $sidesFor()[$channel] ?? $sidesFor()[1] ?? null, $transcript, $billed);
                     }
-                    $marked = self::mark($segments, $heard, $checker, $tieHeard, $tie);
+                    $marked = $tie === null ? $marked : self::mark($segments, $heard, $checker, $tieHeard, $tie);
+                } catch (Throwable $e) {
+                    // Nobody broke the tie: what the two engines heard stays, both versions of it.
+                    Log::warning('Short-note tie-breaker failed', ['transcript' => $transcript->id, 'engine' => $tie?->value, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+                    $tie = null;
                 }
             }
         } catch (Throwable $e) {

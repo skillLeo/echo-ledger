@@ -153,6 +153,20 @@ it('breaks a tie of two engines with Gemini, else with the next engine that has 
         ->and($check->checkerFor($transcript))->not->toBe(SttProviderKey::ElevenLabs);
 });
 
+it('keeps the second opinion of a short note when the engine that breaks the tie cannot answer', function () {
+    Http::fake(['*' => Http::response([], 500)]);
+    $note = ($this->recording)('en', ['status' => 'completed', 'source_app' => 'voice_note', 'duration_ms' => 2000])->transcripts()->create([
+        'kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'Bring the red folder',
+        'segments' => [['id' => 's1', 'channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 2000, 'text' => 'Bring the red folder']],
+        'meta' => ['first_run' => ['provider' => 'groq', 'channels' => ['1' => 'Bring the wet folder']]]]);
+    $check = app(ShortNoteCheck::class);
+    expect($check->tieBreakerFor($note, SttProviderKey::Groq))->toBe(SttProviderKey::Soniox);
+
+    expect($check->run($note))->toMatchArray(['provider' => 'groq', 'tie_breaker' => null, 'reused_first_run' => true, 'disputed' => 1, 'cost_usd' => 0.0])
+        ->and($note->refresh()->segments[0]['check']['text'] ?? null)->toBe('Bring the wet folder')
+        ->and($note->meta['short_check']['disputed'])->toBe(1);
+});
+
 it('runs Improve and Re-transcribe on the next engine', function () {
     Queue::fake();
     ($this->first)();

@@ -146,6 +146,19 @@ final class Features
     }
 
     /**
+     * [$engines] as the apps may show them: without a premium engine that is off here.
+     *
+     * @param  list<string>  $engines
+     * @return list<string>
+     */
+    public static function enginesOn(array $engines): array
+    {
+        $on = array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn());
+
+        return array_values(array_diff($engines, array_diff(self::PREMIUM_ENGINES, $on)));
+    }
+
+    /**
      * A plan's own sentence (Admin › Plans) as people may read it: it speaks of premium engines only while one is on, and
      * names only those that are on. While none is, the words go with their bracket ("…, premium engines (…), Live Translate"
      * loses that part); a sentence that still speaks of them, or of an engine that is off, stays away: null.
