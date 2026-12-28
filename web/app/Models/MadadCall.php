@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property int $tickets how many tickets it got: the number of the newest one
  * @property list<string>|null $rights what its newest ticket allows
+ * @property array{me: string|null, them: string|null}|null $langs the language of each side, as its newest ticket was asked for; null: from before this was kept
  * @property string|null $client_id the file chosen for the call
  * @property int $file_version which choice of a file it is, from 1
  * @property int|null $file_chosen_ms when a file was chosen last, in ms of the server's clock, also by a move on the website that left this row as it was; null: before this was kept
@@ -43,12 +44,12 @@ class MadadCall extends Model
 
     public $incrementing = false;
 
-    protected $fillable = ['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'live_cents', 'ticket_ends_at'];
+    protected $fillable = ['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'langs', 'client_id', 'file_version', 'held_cents', 'live_cents', 'ticket_ends_at'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['tickets' => 'integer', 'rights' => 'array', 'file_version' => 'integer', 'held_cents' => 'integer', 'live_cents' => 'integer', 'ticket_ends_at' => 'datetime',
+        return ['tickets' => 'integer', 'rights' => 'array', 'langs' => 'array', 'file_version' => 'integer', 'held_cents' => 'integer', 'live_cents' => 'integer', 'ticket_ends_at' => 'datetime',
             'checks_came' => 'integer', 'checks_wrong' => 'integer', 'file_chosen_ms' => 'integer'];
     }
 

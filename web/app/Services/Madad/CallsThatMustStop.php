@@ -16,7 +16,8 @@ use stdClass;
 /**
  * Which of the relay's running calls must stop now, and which lost only a part (docs/MADAD_API.md). A ticket lasts 15
  * minutes; with this question, asked every few seconds for all calls at once, a person who was removed, signed out or
- * lost the plan loses the checks within a minute, and so does everybody when Madad in calls is switched off (CallSwitch).
+ * lost the plan loses the checks within a minute, and so does everybody when Madad in calls is switched off (CallSwitch), and a
+ * customer whose language is closed (LanguageSwitch).
  * What a person may use is asked of CallRights, as for a new ticket. It writes nothing.
  */
 final class CallsThatMustStop
@@ -27,7 +28,7 @@ final class CallsThatMustStop
     /** Beside the rights, in `without`: the file chosen for the call. */
     public const FILE = 'file';
 
-    public function __construct(private readonly CallRights $rights, private readonly CallSwitch $calls) {}
+    public function __construct(private readonly CallRights $rights, private readonly CallSwitch $calls, private readonly LanguageSwitch $languages) {}
 
     /**
      * @param  list<string>  $calls  ids of running calls
@@ -59,6 +60,16 @@ final class CallsThatMustStop
     }
 
     /**
+     * The languages of both sides as the call's row has them ([$langs]). From a row that has none, nobody has said them.
+     *
+     * @return array{me: mixed, them: mixed}
+     */
+    public static function spoken(mixed $langs): array
+    {
+        return ['me' => is_array($langs) ? $langs['me'] ?? null : null, 'them' => is_array($langs) ? $langs['them'] ?? null : null];
+    }
+
+    /**
      * Everything about each call, in one question.
      *
      * @param  list<string>  $calls
@@ -69,9 +80,10 @@ final class CallsThatMustStop
         return DB::table('madad_calls as m')->whereIn('m.capture_session_id', $calls)
             ->join('capture_sessions as c', 'c.id', '=', 'm.capture_session_id')
             ->join('users as u', 'u.id', '=', 'm.user_id')
+            ->leftJoin('workspaces as s', 's.id', '=', 'm.workspace_id')
             ->leftJoin('workspace_user as w', fn (JoinClause $on) => $on->on('w.workspace_id', '=', 'm.workspace_id')->on('w.user_id', '=', 'm.user_id'))
             ->leftJoin('devices as d', fn (JoinClause $on) => $on->on('d.id', '=', 'c.device_id')->on('d.workspace_id', '=', 'm.workspace_id')->on('d.user_id', '=', 'm.user_id'))
-            ->select(['m.capture_session_id', 'm.workspace_id', 'm.user_id', 'm.rights', 'm.client_id', 'm.file_version', 'c.status', 'c.created_at', 'c.deleted_at', 'u.suspended_at', 'w.role'])
+            ->select(['m.capture_session_id', 'm.workspace_id', 'm.user_id', 'm.rights', 'm.langs', 'm.client_id', 'm.file_version', 'c.status', 'c.created_at', 'c.deleted_at', 'u.suspended_at', 'u.is_super_admin', 's.is_test', 'w.role'])
             // Signed out, the device's row stays and its tokens go; removed, both go.
             ->selectRaw('exists (select 1 from personal_access_tokens t where t.tokenable_type = ? and t.tokenable_id = d.id and (t.expires_at is null or t.expires_at > ?)) as signed_in',
                 [(new Device)->getMorphClass(), now()])
@@ -90,6 +102,7 @@ final class CallsThatMustStop
             || WorkspaceRole::tryFrom((string) $row->role)?->records() !== true
             || ! $row->signed_in
             || $row->deleted_at !== null
+            || (! $row->is_super_admin && ! $row->is_test && ! $this->languages->isOpenFor(self::spoken(json_decode((string) $row->langs, true))))
             || ! CallTicket::runs(SessionStatus::tryFrom((string) $row->status), Carbon::parse($row->created_at))) {
             return null;
         }

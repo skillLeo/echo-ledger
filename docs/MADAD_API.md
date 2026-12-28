@@ -165,7 +165,8 @@ missing:
   Left out, `file_id` counts in any case. So an app sends a pick once without `file_v`, because the newest pick counts; again with
   it, when the answer was lost; and no `file_id` when it only asks for the next ticket. When it told more than one pick without an
   answer, the choice that counts can be an older one of its own: then it sends the newest once more, without `file_v`.
-- `langs`: the language of each side, when known.
+- `langs`: the language of each side, `null` for one that nobody has said. Send it with every ticket, and ask for a new ticket when
+  a language changes: for a customer's call it decides whether there is one ([MX-42](#mx-42)).
 
 `200`, never kept by a cache:
 
@@ -187,6 +188,7 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `403 not_allowed` | The person may only view in this workspace |
 | `403 turned_off`, `feature`: `call_checks` | Every part is turned off for this person |
 | `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language` | A side speaks a language that is not open for customers ([MX-42](#mx-42)) |
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
@@ -409,6 +411,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language` | A side speaks a language that is not open for customers ([MX-42](#mx-42)) |
 | `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
 | `403 budget_exceeded` | The server's month is used up |
@@ -1379,6 +1382,36 @@ captions, and then the translated streams are closed and reported.
 This is not the pause of the AI features (`ai_paused`): that one ends no running call and no captions.
 
 A new address that gives a call something of Madad asks `CallSwitch::check()` right before it asks the plan.
+
+## MX-42
+
+Which languages are open for customers in calls: Admin › AI in calls, five switches, one for each kind of talk that has its own
+quality number: English, Arabic, Urdu, Arabic with English, Urdu with English. All are closed at the start, and also when what is
+saved is missing or broken (`App\Services\Madad\LanguageSwitch`, the settings `madad.open.<kind>`). The super admin and our test
+accounts (`workspaces.is_test`) are never asked: they have every language.
+
+What the two sides speak decides, and both have to be open:
+
+| A side speaks | It needs |
+|---|---|
+| English | English |
+| Arabic, Urdu | the language, and the language with English: English words can come at any time, and nobody knows it before |
+| nobody has said it (`null`, or an app that sends no languages) | all five |
+| any other language | never open: nobody measured it |
+
+Closed, `ticket` and `ear1` answer as while Madad in calls is off (MM-14d), so an app that knows only that switch does the right
+thing: it hands the captions over to today's and closes the translated streams. `reason` says that it is about this call:
+
+```json
+{"message": "The translation and the checks aren’t ready for the language of this call yet, but everything else in your call goes on.", "code": "turned_off", "feature": "madad", "reason": "language"}
+```
+
+It comes after the switch for everybody and before the plan: nobody is offered a plan for a language that is closed. A running call
+keeps the languages of its newest ticket (`madad_calls.langs`). When one of them is closed, `must-stop` names the call and it loses
+the checks within 20 seconds; the translated streams end as in MM-14d. When the language of a call becomes an open one, the next
+ticket is given. `POST /api/stt/token` and the recording never ask this switch.
+
+Into which language a call is translated is not asked. What Madad reads after a call is not asked yet either.
 
 ## MM-01b
 

@@ -96,6 +96,7 @@ final class FirstEar
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly CallSwitch $calls,
+        private readonly LanguageSwitch $languages,
         private readonly Entitlements $entitlements,
         private readonly SttGrants $grants,
         private readonly StreamingGrants $reports,
@@ -129,7 +130,7 @@ final class FirstEar
             return ['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => [], 'translate' => 'off'];
         }
 
-        $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        $longest = $this->longest($device, array_map(static fn (string $side): ?string => $asked['sides'][$side]['language'] ?? null, $sides), (bool) ($asked['reports_all'] ?? false));
         // It has just refused this device as full: the captions go on at another engine meanwhile.
         if ($this->room->on() && $this->room->refusedLately($device, SttProviderKey::Soniox->value)) {
             throw self::unavailable();
@@ -227,11 +228,14 @@ final class FirstEar
      * What the person may do and what they have left, as for today's captions: how many seconds each stream may last. Never
      * longer than a short grant, also while the server gives long ones: only the engine itself ends a stream for certain,
      * so a place that was given back too early is wrong for that long at most. The apps move to the next stream by then.
+     *
+     * @param  list<string|null>  $spoken  the language of each stream, null when nobody has said it
      */
-    private function longest(Device $device, int $streams, bool $reportsAll): int
+    private function longest(Device $device, array $spoken, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
         $this->calls->check();
+        $this->languages->check($device->user, $workspaceId, $spoken);
         if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
             throw Entitlements::locked(self::FEATURE);
         }
@@ -250,7 +254,7 @@ final class FirstEar
         }
         $this->grants->assertRoom($device, SttGrants::KIND_CAPTIONS);
 
-        return min(SttGrants::MAX_SESSION_SECONDS, $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, $streams));
+        return min(SttGrants::MAX_SESSION_SECONDS, $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, count($spoken)));
     }
 
     /** The project of the call, when it is the person's own in this workspace. */

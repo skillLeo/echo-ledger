@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AuditLog;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallSwitch;
+use App\Services\Madad\LanguageSwitch;
 use App\Services\SettingsRepository;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -31,7 +32,8 @@ use UnitEnum;
 /**
  * Admin panel → AI in calls: each kind of question a call may ask a model (AiSteps), with its switch, its time limit, and how
  * many questions and how much money one call may take of it. A kind whose model is not open cannot be switched on; one that is
- * on can always be switched off. Above them stands the one switch for all of Madad in calls (CallSwitch).
+ * on can always be switched off. Above them stands the one switch for all of Madad in calls (CallSwitch), and under it which
+ * languages are open for customers (LanguageSwitch).
  *
  * @property-read Schema $form
  */
@@ -58,7 +60,14 @@ class CallAiSteps extends Page
         'help' => 'While it is off, the switches below do nothing. They stay as they are.',
     ];
 
-    /** The second row: what a limit does and what all of them together can cost; and why a kind that was saved as on is off. */
+    /** The row of the languages: what a closed one stops and for whom, and why a mixed kind counts beside its language. */
+    public const LANGUAGES = [
+        'name' => 'Languages open for customers',
+        'about' => 'Open a language only when its quality was measured and is good enough. Closed: a customer’s call in it gets no translated captions and no checks, and a call that runs now loses the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on. You and our test accounts keep every language.',
+        'mixed' => 'English words can come into a call in Arabic or Urdu at any time. So a call in Urdu needs “Urdu” and “Urdu with English”, and a call in Arabic needs “Arabic” and “Arabic with English”. While nobody has said the language of a call, it needs all five.',
+    ];
+
+    /** The third row: what a limit does and what all of them together can cost; and why a kind that was saved as on is off. */
     public const LIMITS = [
         'name' => 'The limits of one call',
         'reached' => 'When a kind has used up its questions or its money, it is quiet for the rest of that call. The other kinds, the captions and the checks by code go on.',
@@ -111,6 +120,10 @@ class CallAiSteps extends Page
     #[Locked]
     public bool $inCalls = false;
 
+    /** @var array<string, bool> which languages are open, as the page showed them when it was opened */
+    #[Locked]
+    public array $open = [];
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -126,7 +139,7 @@ class CallAiSteps extends Page
     public function form(Schema $schema): Schema
     {
         // "Confirm it's you" before a switch changes (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
-        return $schema->statePath('data')->components([$this->inCallsRow(), $this->limitsRow(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
+        return $schema->statePath('data')->components([$this->inCallsRow(), $this->languagesRow(), $this->limitsRow(), ...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
     }
 
     public function content(Schema $schema): Schema
@@ -179,13 +192,23 @@ class CallAiSteps extends Page
             $calls->set($inCalls, $by);
             app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.self::IN_CALLS['name'].($inCalls ? ' off → on' : ' on → off'));
         }
+        $languages = app(LanguageSwitch::class);
+        $turned = [];
+        foreach ($this->open as $kind => $before) {
+            $isOpen = (bool) ($state['languages'][$kind] ?? $before);
+            if ($isOpen !== $before && $isOpen !== $languages->isOpen($kind)) {
+                $languages->set($kind, $isOpen);
+                $turned[] = $kind;
+                app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.LanguageSwitch::KINDS[$kind].' for customers '.($isOpen ? 'closed → open' : 'open → closed'));
+            }
+        }
         foreach ($rows as $id => $row) {
             $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by, $row['fast'] ?? false);
             // A line for each kind, right after it is saved: all of them in one are longer than a line of the log can be.
             app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.($steps->row($id)['name'] ?? $id).' '.self::change($were[$id], $row));
         }
         $this->fillForm($steps);
-        Notification::make()->title($rows === [] && ! $switched ? 'Nothing to save' : 'Saved')->success()->send();
+        Notification::make()->title($rows === [] && $turned === [] && ! $switched ? 'Nothing to save' : 'Saved')->success()->send();
     }
 
     private function inCallsRow(): Section
@@ -193,6 +216,14 @@ class CallAiSteps extends Page
         return Section::make(__(self::IN_CALLS['name']))->description(__(self::IN_CALLS['about']))->schema([
             Toggle::make('in_calls')->label(fn (Get $get): string => $get('in_calls') ? __('On') : __('Off'))->live()->helperText(__(self::IN_CALLS['help'])),
             Text::make(fn (CallSwitch $calls): string => self::changed($calls->row()))->visible(fn (CallSwitch $calls): bool => $calls->row()['at'] !== null),
+        ]);
+    }
+
+    private function languagesRow(): Section
+    {
+        return Section::make(__(self::LANGUAGES['name']))->description(__(self::LANGUAGES['about']))->schema([
+            ...array_map(static fn (string $kind, string $name): Toggle => Toggle::make("languages.{$kind}")->label(__($name)), array_keys(LanguageSwitch::KINDS), LanguageSwitch::KINDS),
+            Text::make(__(self::LANGUAGES['mixed'])),
         ]);
     }
 
@@ -370,6 +401,8 @@ class CallAiSteps extends Page
             }
         }
         $this->inCalls = app(CallSwitch::class)->on();
-        $this->form->fill(['in_calls' => $this->inCalls, 'asks' => $this->shown]);
+        $languages = app(LanguageSwitch::class);
+        $this->open = array_map($languages->isOpen(...), array_combine(array_keys(LanguageSwitch::KINDS), array_keys(LanguageSwitch::KINDS)));
+        $this->form->fill(['in_calls' => $this->inCalls, 'languages' => $this->open, 'asks' => $this->shown]);
     }
 }
