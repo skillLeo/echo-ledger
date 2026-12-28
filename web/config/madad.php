@@ -34,11 +34,12 @@ return [
         // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' numbers are
         // those of the free plan, its first paid plan has 12 and 9. Groq's page names these for its paid Developer plan.
         // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
-        // (CompanyRoom). Not here: what a company's page does not name, and what no clip counts for: Soniox takes 100 new
-        // live streams a minute (the starts of translated calls have a limit of their own, MA-06a), EchoNova 10 live streams
-        // at the same time (calls open none there).
+        // (CompanyRoom). Soniox's numbers are what it gave our own account on 28 December 2026, more than its pages name for
+        // everybody: 100 live streams, 1,000 requests a minute (the starts of translated calls have a limit of their own too,
+        // MA-06a), and 25 finished recordings at the same time. Not here: what a company's page does not name, and what no
+        // clip counts for: EchoNova takes 10 live streams at the same time (calls open none there).
         'limits' => [
-            'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
+            'soniox' => ['at_once' => 25, 'streams' => 100, 'a_minute' => 1000, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-28'],
             'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-27'],
             'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
             'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
@@ -107,13 +108,13 @@ return [
     // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for
     // each side.
     'MA-06a' => [
-        // Everybody together: 50 streams, half of what Soniox opens in a minute for an account. The other half is for calls that
-        // connect again and for the captions of the launch.
-        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 25],
-        // Open at the same time, for everybody together: two calls. Under half of what Soniox gives an account (10, `limits`
-        // in MA-14a), as Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here. It
+        // Everybody together: 200 streams, a fifth of what Soniox opens in a minute for our account, so that each of the calls
+        // below may connect again as often as its device may. The rest is for the captions of the launch.
+        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 100],
+        // Open at the same time, for everybody together: 24 calls. Under half of what Soniox gives our account (100, `limits`
+        // in MA-14a), as Live Translate and the captions of a busy minute take theirs from the same 100, uncounted here. It
         // goes up with that number, never alone.
-        'open_streams' => 4,
+        'open_streams' => 48,
         // One person's translated calls at the same time, so that nobody takes every place.
         'calls_per_person' => 1,
         // One person's streams started in the last 15 minutes (SttGrants::MAX_SESSION_SECONDS), also those reported as

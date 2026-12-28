@@ -184,7 +184,7 @@ final class SettingsRepository
         // the number of the account at Soniox (none: no such limit), and how many of them only calls that are on may take.
         'streaming.count_open_streams' => false,
         'streaming.open_streams.assemblyai' => null,
-        'streaming.open_streams.soniox' => 10,
+        'streaming.open_streams.soniox' => 70,
         'streaming.open_streams_reserve' => 2,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [

@@ -886,8 +886,8 @@ person waits without captions or loses a dictation.
 - **Soniox: live sessions at the same time** and **AssemblyAI: live sessions at the same time**: what your account
   there allows. Change the number on the day the account changes. Empty for AssemblyAI means no such limit.
 - A call uses one session for each side, a dictation or a practice one. **Kept for calls that are on** holds some back
-  for calls that already run, 2 by default. So 10 at Soniox are four calls at the same time; the fifth goes to
-  AssemblyAI.
+  for calls that already run, 2 by default. So 70 at Soniox, the default, are 34 calls at the same time; the next
+  one goes to AssemblyAI. Our account has 100 since 28 December 2026: the other 30 are for our own tests, below.
 - No engine has room: the newer apps keep up to a minute of what is said, in memory only, and show "Captions come back
   as soon as there is room. Your recording goes on and will have every word." Older apps show "Starting…". The recording
   is never touched.
@@ -895,6 +895,9 @@ person waits without captions or loses a dictation.
   about 15 minutes after its last sign.
 - Sessions started with the same key outside this server (a test, another server) are not counted. Lower the number while
   such a test runs.
+- A server for our own tests gets `ECHOLEDGER_SONIOX_STREAMS_AT_MOST=30` in its environment. Then it never has more than 30
+  sessions open at Soniox, whatever stands on this page, and 70 stay free for customers. Two servers do not see each other's
+  sessions, so the numbers of all of them together stay at 100 or less. Never set it on the customers' server.
 
 ### When AssemblyAI refuses live sessions (since 2.1)
 

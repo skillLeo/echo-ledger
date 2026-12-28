@@ -331,7 +331,8 @@ final class FirstEar
 
     /**
      * The places at the engine itself, which captions, dictation and Live Translate take from too. A call that is on goes
-     * on without one: nothing else translates it, and the engine may have more room than we think.
+     * on without one: nothing else translates it, and the engine may have more room than we think. Not at a server of our own
+     * tests: what it takes too much is missing for the customers.
      *
      * @param  array<string, int>  $places
      */
@@ -343,7 +344,7 @@ final class FirstEar
         $before = array_diff_key((array) Cache::get(self::OPEN, []), $places);
         $isOn = in_array($callId, array_column($this->stillOpen($before), 'call'), true);
         $held = $this->room->take(SttProviderKey::Soniox->value, $streams, goesOn: $isOn);
-        if ($held === null && ! $isOn) {
+        if ($held === null && (! $isOn || $this->room->cap(SttProviderKey::Soniox->value) !== null)) {
             $this->change(static fn (array $open): array => array_diff_key($open, $places));
 
             throw self::unavailable();
