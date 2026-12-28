@@ -46,13 +46,8 @@ final readonly class AfterCall
         $known = Known::of($file);
         $heard = $known->door->heardIn($call->id);
         $of = new self($known, $heard['facts']);
-        $isReading = self::isReading($call, true, $heard['state']);
-        // It waits until somebody opens its language: nobody reads it in the next minutes, and "nothing was agreed" would be a guess.
-        if ($heard['state'] === 'waiting' && $known->door->whyItWaits($call->id) === LanguageSwitch::REASON) {
-            [$page['reason'], $isReading] = [LanguageSwitch::REASON, false];
-        }
 
-        return [...$page, 'state' => $isReading ? 'reading' : 'ready', 'steps' => $of->steps(), 'open' => $of->open(), 'learned' => $of->learned()];
+        return [...$page, 'state' => self::isReading($call, true, $heard['state']) ? 'reading' : 'ready', 'steps' => $of->steps(), 'open' => $of->open(), 'learned' => $of->learned()];
     }
 
     /**

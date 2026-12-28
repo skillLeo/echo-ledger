@@ -63,7 +63,7 @@ class CallAiSteps extends Page
     /** The row of the languages: what a closed one stops and for whom, and why a mixed kind counts beside its language. */
     public const LANGUAGES = [
         'name' => 'Languages open for customers',
-        'about' => 'Open a language only when its quality was measured and is good enough. Closed: a customer’s call in it gets no translated captions and no checks, and a call that runs now loses the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on. A finished call in it is not read for its file until the language is open. You and our test accounts keep every language.',
+        'about' => 'Open a language only when its quality was measured and is good enough. Closed: a customer’s call in it gets no translated captions and no checks, and a call that runs now loses the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on. You and our test accounts keep every language.',
         'mixed' => 'English words can come into a call in Arabic or Urdu at any time. So a call in Urdu needs “Urdu” and “Urdu with English”, and a call in Arabic needs “Arabic” and “Arabic with English”. While nobody has said the language of a call, it needs all five.',
     ];
 
