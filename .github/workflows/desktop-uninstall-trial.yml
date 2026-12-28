@@ -4,14 +4,12 @@
 # the same released program packed once more with this branch's installer hooks (desktop/src-tauri/windows): that one has
 # to do its work, or its job is red. Nothing is compiled, published or signed in.
 #
-# Runs by hand, or by a push to a branch ci/uninstall-<name>:
+# Runs by hand only, after a change to the installer hooks (GitHub offers that once this file is on the default branch):
 # gh workflow run desktop-uninstall-trial.yml --ref <branch>
 name: Desktop (uninstall trial)
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['ci/uninstall-*']
 
 permissions:
   contents: read

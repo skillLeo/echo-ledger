@@ -17,9 +17,9 @@ describe("the uninstall trial of the published Windows app", () => {
     expect(refused).toBeLessThan(trial.indexOf("Start-Process"));
   });
 
-  it("starts only by hand or on its own branches, and is given no secret", () => {
+  it("starts only by hand, and is given no secret", () => {
     const on = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
-    expect(on.trim()).toBe("on:\n  workflow_dispatch:\n  push:\n    branches: ['ci/uninstall-*']");
+    expect(on.trim()).toBe("on:\n  workflow_dispatch:");
     expect(workflow).not.toMatch(/secrets\.|github\.token/);
   });
 
