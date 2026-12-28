@@ -1062,8 +1062,8 @@ fn a_month_of_one_ear_needs_a_second_engine_that_writes_it() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Ear 1 has another date or none, the second ear has the day alone, and two others write that day with its month. The reading that wins is the whole
-/// date, not the day as the first of them wrote it. A year that only one of them wrote is not in it.
+/// Ear 1 has another date or none, the second ear has the day alone and rests, so two others are asked, and both write that day with its month. The
+/// reading that wins is the whole date, not the day as the first of them wrote it. A year that only one of them wrote is not in it.
 #[test]
 fn the_reading_that_wins_has_the_month_that_two_engines_wrote() {
     let mut wrong = Vec::new();
@@ -1075,13 +1075,14 @@ fn the_reading_that_wins_has_the_month_that_two_engines_wrote() {
         for one in others {
             for [third, fourth] in [[whole, whole], [with_year, whole], [whole, with_year]] {
                 let bench = Bench::new()
-                    .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                    .engine("mai-2.5", [(0, Says::Fails(EngineError::Off))])
                     .engine("gpt-transcribe", [(500, words(third))])
                     .engine("scribe-v3", [(600, words(fourth))]);
-                let done = bench.listen(&place(lang, one, bare)).0;
+                let done = bench.listen(&Place { sounds_alike: true, ..place(lang, one, bare) }).0;
                 let won = done.news.readings.iter().max_by_key(|reading| reading.ears).and_then(|reading| reading.fact.as_ref());
                 let won = won.map(|fact| (fact.value.py_str(), fact.unit.clone()));
-                if date_of(&done).1.as_deref() != Some("14-8") || won != Some(("14-8".to_owned(), None)) {
+                let has_year = done.news.words.as_ref().is_none_or(|words| words.contains("2027"));
+                if date_of(&done).1.as_deref() != Some("14-8") || won != Some(("14-8".to_owned(), None)) || has_year {
                     wrong.push(format!("{one} / {bare}, then {third} / {fourth}: {:?}, won {won:?}", date_of(&done)));
                 }
             }

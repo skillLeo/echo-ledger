@@ -48,13 +48,16 @@ const OTHERS: [&str; 3] = ["groq-whisper", "gpt-transcribe", "scribe-v3"];
 /// As the second answer of the second ear: it does not come.
 const FAILS: &str = "-";
 
+/// The same, because it rests or is switched off. That is no try: the next engine is asked in its place.
+const OFF: &str = "off";
+
 /// `judge`: a word of the reading that the judge chooses. `None`: there is no judge.
 async fn play_judged(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, ear2_ms: u64, judge: Option<&'static str>) -> End {
     play_all(lang, one, ear2, third, &OTHERS, ear2_ms, judge).await
 }
 
-/// `who`: only these of [`OTHERS`] write `third`, nothing comes from the rest.
-async fn play_all(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, who: &[&str], ear2_ms: u64, judge: Option<&'static str>) -> End {
+/// `who`: only these of [`OTHERS`] write `third`, nothing comes from the rest. An engine that is not among them writes it too when it is named.
+async fn play_all(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, who: &[&'static str], ear2_ms: u64, judge: Option<&'static str>) -> End {
     let relay = relay();
     if let Some(judge) = judge {
         relay.stage.judge_says(500, Says::Reading(judge));
@@ -63,11 +66,15 @@ async fn play_all(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<
     let once_more = match ear2[1] {
         "" => again(700),
         FAILS => fails(700, EngineError::Network),
+        OFF => fails(0, EngineError::Off),
         text => says(700, text),
     };
     relay.stage.does_first("mai-2.5", &[says(ear2_ms, ear2[0]), once_more]);
     for engine in OTHERS {
         relay.stage.does(engine, if who.contains(&engine) { again(900) } else { fails(900, EngineError::Network) });
+    }
+    for engine in who.iter().copied().filter(|engine| !OTHERS.contains(engine)) {
+        relay.stage.does(engine, again(900));
     }
     let mut app = App::new(&relay, AGAIN).await;
     app.line(one, lang, "").await;
@@ -294,28 +301,30 @@ async fn a_date_that_one_engine_wrote_is_asked_with_each_whole_date() {
     assert!(with_both > 0, "nobody was asked for the second date");
 }
 
-/// Ear 1 has another date, the second ear has the day alone and cannot listen again, and others write that day with its month. The line gets the
-/// whole date. The day alone is never clear there: a card would work out a month that nobody said.
+/// Ear 1 has another date, the second ear has the day alone and rests, and the two that are asked for it write that day with its month. The line gets
+/// the whole date. The day alone is never clear there: a card would work out a month that nobody said. And with one of the two, no date is clear.
 #[tokio::test(start_paused = true)]
 async fn a_month_that_two_engines_wrote_is_not_lost_behind_the_day_alone() {
-    let [groq, gpt, scribe] = OTHERS;
     let mut wrong = Vec::new();
-    for (lang, others, bare, whole) in [
-        ("en", ["We leave on the 15th of August.", "We leave on the 22nd of September."], "We leave on the 14th.", "We leave on the 14th of August."),
-        ("ar", ["نطلع يوم 15 أغسطس.", "نطلع يوم 22 سبتمبر."], "نطلع يوم 14.", "نطلع يوم 14 أغسطس."),
-        ("ur", ["ہم 15 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔"),
+    // The first day of each language is one that sounds like another number, so one vote more is not enough.
+    for (lang, who, others, bare, whole) in [
+        ("en", ["groq-whisper", "gpt-transcribe"], ["We leave on the 15th of August.", "We leave on the 22nd of September."], "We leave on the 14th.", "We leave on the 14th of August."),
+        ("ar", ["groq-whisper", "sada"], ["نطلع يوم 15 أغسطس.", "نطلع يوم 22 سبتمبر."], "نطلع يوم 14.", "نطلع يوم 14 أغسطس."),
+        ("ur", ["groq-whisper", "gpt-transcribe"], ["ہم 17 اگست کو نکلیں گے۔", "ہم 22 ستمبر کو نکلیں گے۔"], "ہم 14 تاریخ کو نکلیں گے۔", "ہم 14 اگست کو نکلیں گے۔"),
     ] {
         for one in others {
             for ear2_ms in EAR2_MS {
-                for who in [&OTHERS[..], &[groq, gpt], &[groq, scribe], &[gpt, scribe]] {
-                    let end = play_all(lang, one, [bare, FAILS], Some(whole), who, ear2_ms, None).await;
-                    let is_day_alone = |(kind, state, value, _): &(String, String, Value, Vec<Value>)| {
-                        kind == "date" && (state == "clear" || state == "held") && value["month"] == Value::Null
+                for who in [&who[..], &who[..1]] {
+                    let end = play_all(lang, one, [bare, OFF], Some(whole), who, ear2_ms, None).await;
+                    let clear: Vec<&Value> = end.facts.iter().filter(|(kind, state, ..)| kind == "date" && (state == "clear" || state == "held")).map(|(_, _, value, _)| value).collect();
+                    let is_whole = |date: &&Value| date["day"] == 14 && date["month"] == 8;
+                    let is_right = match (who.len(), ear2_ms == EAR2_MS[0]) {
+                        (1, _) => clear.is_empty(),
+                        (_, true) => clear.len() == 1 && clear.iter().all(is_whole) && end.text == whole,
+                        // The second ear was late, and one of the two has stood in for it.
+                        (_, false) => clear.iter().all(is_whole),
                     };
-                    // In time, and everybody answers: three have the day, two of them the month.
-                    let is_whole = || end.text == whole && matches!(end.clear_months()[..], [date] if date["day"] == 14 && date["month"] == 8);
-                    let must_be_clear = ear2_ms == EAR2_MS[0] && who.len() == OTHERS.len();
-                    if end.facts.iter().any(is_day_alone) || (must_be_clear && !is_whole()) {
+                    if !is_right {
                         wrong.push(format!("@{ear2_ms} {one} | {bare} | {who:?} {whole}: {}", end.told()));
                     }
                 }
