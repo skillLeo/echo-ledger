@@ -291,6 +291,9 @@ After a break the keeper gives the jobs for every line that is still open again.
   the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.
 - An open question closes when the side that said it says exactly one of the readings again and both ears hear it, or with a tap
   (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
+- A number that is ten times away from an earlier one of the call is a question too, also when both ears heard it alike (`facts/far.rs`): the same
+  digits but for zeros or the point, whatever they were for, or 8 to 12 times as much for the same thing. It offers no other number, and only a tap
+  ends it. After that the same number for the same thing is quiet, until the other one is said again.
 - Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.
   `card.not_important`, `card.wrong` and `card.close` close it at once and go on to the relay. This card (its `id`) never comes again, also when
   a question had just taken its place.

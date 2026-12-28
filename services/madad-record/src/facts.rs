@@ -12,6 +12,7 @@ use crate::record::{Fact, Place, Question, Reading, Shown, Worth};
 
 mod answer;
 mod ears;
+mod far;
 mod line;
 mod read;
 mod say;
@@ -21,6 +22,7 @@ mod translate;
 mod value;
 mod words;
 
+pub use far::{SaidLine, TenTimes, nothing_else};
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.

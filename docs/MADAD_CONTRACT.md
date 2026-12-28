@@ -292,6 +292,9 @@ fact:  held ─► clear
 - **An open question closes** when the side that said it says exactly one of the readings again, in a later line where it is clear and both ears heard
   it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
+- **Ten times too large or too small:** both ears can hear 500 where 5,000 was said. So a price, a percent, a time that something takes or a count is a
+  question when an earlier one of the call has the same digits but for its zeros or its point, or is 8 to 12 times as large or as small. It is asked
+  alone, "Did you say 500 riyals?": its second reading is `null`, as if an ear had heard nothing there, and no text says the other number.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.
@@ -654,6 +657,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.15.0 | 2026-12-28 | Said exactly, no new field: a number that is ten times away from an earlier one of the call is a question with one number. Both ears had heard 500 for 5,000, and it stood there as sure |
 | 1.15.0 | 2026-12-28 | `trial` on a card: a check that finds too few problems is off for customers, and the people of our trial have to see which cards those are · `looks` is `off` too while one of the checks 1 to 6 is off for this person: without its card a wrong price stood under "Nothing to fix" |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |
