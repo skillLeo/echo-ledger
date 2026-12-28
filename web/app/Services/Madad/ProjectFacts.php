@@ -1188,10 +1188,8 @@ final class ProjectFacts
                 $this->one(ClientAgreement::class, $version['id'], lock: true)->update(['capture_session_id' => null]);
             }
         }
-        // A page after a call stands as it was sent, but from here it opens no call that is filed elsewhere.
         if ($call->client_id !== $this->projectId) {
-            $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('capture_session_id', $call->id)->lockForUpdate()->get()
-                ->each(static fn (ClientAgreement $version) => $version->update(['capture_session_id' => null]));
+            $this->pagesLeft($call);
         }
         $agreed = [];
         foreach ($only === null ? $roots : array_intersect_key($roots, [$only => true]) as $root => $versions) {
@@ -1224,6 +1222,39 @@ final class ProjectFacts
         }
 
         return $agreed;
+    }
+
+    /**
+     * A call was filed: under another person or project, in the Inbox, or back where it was. A page after it stands as it was sent,
+     * but what it says is no agreement with the person the call left (agreedPages), also when the call is deleted later. When the
+     * call comes back, it is one again.
+     *
+     * @param  CaptureSession  $recording  its whole row, as it is filed now
+     */
+    public static function callFiled(CaptureSession $recording): void
+    {
+        $pages = static fn (): Builder => ClientAgreement::acrossPeople()->whereNotNull('kind');
+        $left = $pages()->where('capture_session_id', $recording->id)->when($recording->client_id !== null, static fn (Builder $q) => $q->where('client_id', '!=', $recording->client_id));
+        $back = $recording->client_id === null ? null : $pages()->where(['left_call' => $recording->id, 'client_id' => $recording->client_id]);
+        // Most calls have no page: it is only asked for, and no row is locked.
+        $files = collect([$left, $back])->filter()->flatMap(static fn (Builder $of) => $of->toBase()->distinct()->get(['client_id', 'workspace_id', 'user_id']))->sortBy('client_id');
+        foreach ($files as $of) {
+            $door = new self($of->client_id, (int) $of->workspace_id, (int) $of->user_id);
+            $door->saving(static fn () => $recording->client_id === $door->projectId ? $door->pagesBack($recording) : $door->pagesLeft($recording));
+        }
+    }
+
+    /** From here a page opens no call that is filed elsewhere, and it remembers which one it was. */
+    private function pagesLeft(CaptureSession $call): void
+    {
+        $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('capture_session_id', $call->id)->lockForUpdate()->get()
+            ->each(static fn (ClientAgreement $version) => $version->forceFill(['capture_session_id' => null, 'left_call' => $call->id])->save());
+    }
+
+    private function pagesBack(CaptureSession $call): void
+    {
+        $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('left_call', $call->id)->lockForUpdate()->get()
+            ->each(static fn (ClientAgreement $version) => $version->forceFill(['capture_session_id' => $call->id, 'left_call' => null])->save());
     }
 
     /**
@@ -1346,9 +1377,12 @@ final class ProjectFacts
     {
         $row = PageRows::columns(Page::draft($body, $owner, $others, $kind), 1);
 
-        return $this->saving(function () use ($row, $recordingId, $once): string {
+        // The page itself: every text has a random key of its own.
+        $says = json_decode($row['text'], true, flags: JSON_THROW_ON_ERROR)['page'];
+
+        return $this->saving(function () use ($row, $says, $recordingId, $once): string {
             $same = $once ? $this->rows(ClientAgreement::class)->where(['kind' => $row['kind'], 'version' => 1, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId])->oldest('id')->get()
-                ->first(static fn (ClientAgreement $page): bool => $page->text === $row['text']) : null;
+                ->first(static fn (ClientAgreement $page): bool => $page->fits() && $page->page() === $says) : null;
 
             return $same->id ?? ClientAgreement::query()->create([...$row, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId, ...$this->keys()])->id;
         }, ['capture_session_id' => $recordingId], isKnown: false);
@@ -1398,7 +1432,7 @@ final class ProjectFacts
         if ($owner === null || ! app(PageSwitch::class)->isOn($owner, $this->workspaceId)) {
             return [];
         }
-        $pages = PageRows::agreed($this->rows(ClientAgreement::class, $everyFile), $this->rows(ClientAgreementEvent::class, $everyFile));
+        $pages = PageRows::agreed($this->rows(ClientAgreement::class, $everyFile)->whereNull('left_call'), $this->rows(ClientAgreementEvent::class, $everyFile));
         $calls = array_filter(array_map(static fn (array $one): ?string => $one[0]->capture_session_id, $pages));
         // Wherever that call is now, also in another workspace: only its place is asked.
         $calls = $calls === [] ? collect() : CaptureSession::acrossPeople()->withTrashed()->where('user_id', $this->userId)->whereKey($calls)->toBase()->get(['id', 'client_id', 'deleted_at'])->keyBy('id');

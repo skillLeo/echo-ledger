@@ -27,11 +27,14 @@ use Illuminate\Support\Carbon;
 final readonly class CallPack
 {
     /** Another first number is another format: the relay takes such a pack as none. */
-    public const FORMAT = '1.3';
+    public const FORMAT = '1.4';
 
     private const MAX_BYTES = 256 * 1024;
 
-    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50];
+    private const MAX = ['topics' => 200, 'words' => 20, 'names' => 400, 'promises' => 100, 'rules' => 50, 'agreed' => 60];
+
+    /** The room for what the pages say, all lists together: the topics of the person's rules have theirs before it. */
+    private const AGREED_BYTES = 32 * 1024;
 
     /** The values a later call can be compared with. "Tomorrow" and "Thursday" mean another day by then. */
     private const LASTING = ['amount', 'percent', 'number', 'duration', 'date', 'month', 'time'];
@@ -98,18 +101,21 @@ final readonly class CallPack
             'money' => (object) $this->money($rules),
             'topics' => [],
             'promises' => $open,
-            ...AgreedInPack::of($this->known, $known),
             'names' => array_slice($names, 0, self::MAX['names']),
             'private' => ['rules' => $this->rules(array_slice($rules, 0, self::MAX['rules']))],
             ...($silent ? ['silent_rule' => true] : []),
         ];
         // The topics of the rules have their room first, or a rule would be silent. The order stays one for all.
         $ruled = array_flip(array_column($pack['private']['rules'], 'topic'));
-        $kept = self::fit(array_filter($topics, static fn (array $topic): bool => isset($ruled[$topic['id']])) + $topics,
-            self::MAX_BYTES - self::size([...$pack, 'cut' => true]), self::MAX['topics']);
+        $first = array_filter($topics, static fn (array $topic): bool => isset($ruled[$topic['id']]));
+        $room = self::MAX_BYTES - self::size([...$pack, 'cut' => true]);
+        $agreed = AgreedInPack::of($this->known, $known);
+        $points = self::inTheirRoom($agreed, min(self::AGREED_BYTES, $room - self::size(self::fit($first, $room, self::MAX['topics']))));
+        $pack += $points;
+        $kept = self::fit($first + $topics, self::MAX_BYTES - self::size([...$pack, 'cut' => true]), self::MAX['topics']);
         ksort($kept);
         $pack['topics'] = array_values($kept);
-        $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics)
+        $cut = count($open) < count($promises) || count($names) > self::MAX['names'] || count($rules) > self::MAX['rules'] || count($kept) < count($topics) || $points !== $agreed
             || array_filter($known, static fn (array $topic): bool => max([0, ...array_map(count(...), $topic['words'])]) > self::MAX['words']) !== [];
         $there = array_column($pack['topics'], 'id');
         $heard = array_values(array_filter($pack['private']['rules'], static fn (array $rule): bool => ! isset($rule['topic']) || in_array($rule['topic'], $there, true)));
@@ -121,6 +127,9 @@ final readonly class CallPack
         foreach ($pack['topics'] as $n => $topic) {
             // Of what it holds only what is in this pack too.
             $pack['topics'][$n] = array_filter([...$topic, 'holds' => array_values(array_intersect($topic['holds'] ?? [], $there))], static fn (mixed $part): bool => $part !== []);
+        }
+        foreach ($points as $list => $lines) {
+            $pack[$list] = array_map(static fn (array $line): array => isset($line['topic']) && ! in_array($line['topic'], $there, true) ? array_diff_key($line, ['topic' => 0]) : $line, $lines);
         }
 
         return array_filter([...$pack, 'cut' => $cut ?: null], static fn (mixed $part): bool => $part !== null);
@@ -317,6 +326,27 @@ final readonly class CallPack
         $units = array_values(array_filter($units, is_string(...)));
 
         return array_combine($units, $units);
+    }
+
+    /**
+     * Of each of these lists what fits into so many bytes, all together; the first list has its room first.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $lists
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private static function inTheirRoom(array $lists, int $bytes): array
+    {
+        $fits = [];
+        foreach ($lists as $name => $list) {
+            // Its name and its brackets need room as well.
+            $some = array_values(self::fit($list, $bytes - self::size([$name => []]) - 1, self::MAX['agreed']));
+            if ($some !== []) {
+                $fits[$name] = $some;
+                $bytes -= self::size([$name => $some]) + 1;
+            }
+        }
+
+        return $fits;
     }
 
     /**

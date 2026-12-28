@@ -1,6 +1,6 @@
 # The call pack
 
-Version 1.3. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
+Version 1.4. What the server knows about one person or project, prepared before a call so that nothing has to be searched while people talk.
 The server makes it, the checks in the relay read it. It never goes to an app, a window or a page: they get cards, sentences and the deal
 ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)). How the relay asks for it: [MADAD_API.md](MADAD_API.md), MM-05.
 
@@ -38,7 +38,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 ```json
 {
-  "pack": "1.3",
+  "pack": "1.4",
   "version": 1798185600000,
   "workspace_id": 12, "user_id": 31, "file_id": "p_james",
   "kind": "client",
@@ -190,7 +190,8 @@ After a call its owner can send a page, and the other side says yes to it. That 
 | `signed` | both signed the page | "You both signed this on 5 January" |
 
 1. **Nothing of it is saved with a fact.** The server works it out from the presses on the page each time it makes a pack. A page that was only sent, has open changes, got a no, was taken back or closed gives nothing: no
-   deal, no change, no point. The same is true while the pages after a call are switched off (`md_page`), and for a page whose call was moved to another file.
+   deal, no change, no point. The same is true while the pages after a call are switched off (`md_page`), and for a page whose call was moved to another file,
+   also when that call is deleted later. When the call comes back, its page counts again.
 2. **One thing, one fact.** A line of the page raises the fact of its own call that says the same: `fact_id` stays, the page is the first `proof` and the words of the call come after it. A line without such a fact has an id of
    its own, `<page>.<line>`.
 3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
@@ -201,7 +202,8 @@ After a call its owner can send a page, and the other side says yes to it. That 
 6. **The proof** is a `document`: `file_id` is the page, `name` says which version and who said yes in the person's language, `quote` is the line as the page shows it, with every number written by code. `page_id`, `version` and `strength` stand
    beside it; a reader that does not know them leaves them out.
 7. **`confirmed`** has every line that stands, **`open`** what was still a question on the page, **`due`** what has its day today or in the next seven days, the first day first. Each has `text` and `lang` as the page shows it, `about` (its name by
-   language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each.
+   language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each, and 32 KiB in all three together: `due` has its room first, then `open`. The topics
+   of the person's own rules have theirs before them. When something did not fit, `cut` says so.
 
 ## Changes
 

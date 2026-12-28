@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Agreed;
 
-/** A page that everybody said yes to, as the door of its project (ProjectFacts) gives it for what is remembered of it. */
+/** A page that everybody said yes to, as the door of a project (ProjectFacts) gives it for what is remembered of it. */
 final readonly class AgreedPage
 {
     /**

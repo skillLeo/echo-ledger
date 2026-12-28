@@ -18,7 +18,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * "Send a page with only this change" (docs/MADAD_API.md, AG-12): one press of the owner of a page that both sides said yes to. It
- * makes a draft and leads to Send, where they read it first; nothing goes to anybody.
+ * makes a draft and leads to Send, where they can open it before it goes out; nothing goes to anybody.
  */
 final class OnlyThisChangeController extends Controller
 {

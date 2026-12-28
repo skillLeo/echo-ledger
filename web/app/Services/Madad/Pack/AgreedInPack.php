@@ -22,14 +22,14 @@ use Illuminate\Support\Carbon;
  */
 final class AgreedInPack
 {
-    /** Of each list at most so many: the newest page first. */
-    private const MOST = 60;
-
     private const DUE_DAYS = 7;
 
     /**
+     * All of it, in the order in which it matters when there is not enough room: what is due first, then what is open. Each list has
+     * the newest page first.
+     *
      * @param  array<string, TopicRow>  $topics  those that are in the pack, by id
-     * @return array<string, list<array<string, mixed>>>
+     * @return array{due?: list<array<string, mixed>>, open?: list<array<string, mixed>>, confirmed?: list<array<string, mixed>>}
      */
     public static function of(Known $known, array $topics): array
     {
@@ -49,9 +49,9 @@ final class AgreedInPack
             'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']]], static fn (mixed $part): bool => $part !== null && $part !== []);
 
         return array_filter([
-            'confirmed' => array_map($say, array_slice(array_values($confirmed), 0, self::MOST)),
-            'open' => array_map($say, array_slice(array_values($open), 0, self::MOST)),
-            'due' => array_map(static fn (array $line): array => $say($line, true), array_slice($due, 0, self::MOST)),
+            'due' => array_map(static fn (array $line): array => $say($line, true), $due),
+            'open' => array_map($say, array_values($open)),
+            'confirmed' => array_map($say, array_values($confirmed)),
         ]);
     }
 

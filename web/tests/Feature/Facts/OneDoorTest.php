@@ -33,7 +33,8 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
     'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
     'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php',
-    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php', 'database/migrations/2027_03_21_000001_an_agreement_keeps_its_signatures.php', 'database/migrations/2027_03_22_000001_a_signed_agreement_keeps_its_pdf.php'];
+    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php', 'database/migrations/2027_03_21_000001_an_agreement_keeps_its_signatures.php', 'database/migrations/2027_03_22_000001_a_signed_agreement_keeps_its_pdf.php',
+    'database/migrations/2027_03_28_000001_a_page_knows_that_its_call_left.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -84,6 +85,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Rules.php',
     // "Send" of a page after a call: the asking person's own page, and who must say yes with the press that sends it.
     'app/Services/Madad/Sending/SendPage.php',
+    // The tab Agreed of one person: it takes the shape of a fact, and asks for nothing.
+    'app/Services/Madad/Shown/AgreedView.php',
     // An agreement to sign: the asking person's own confirmed page, the agreement made from it with their signature, and where its lines come from.
     'app/Services/Madad/Signing/AgreementMaker.php', 'app/Services/Madad/Signing/LineTags.php', 'app/Services/Madad/Signing/OwnerSigns.php',
     // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.

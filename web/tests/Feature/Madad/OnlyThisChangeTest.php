@@ -22,6 +22,7 @@ require_once __DIR__.'/Support/agreed_world.php';
 */
 
 beforeEach(function () {
+    madadOpen(base_path('routes/madad'));
     test()->travelTo(packTime('2026-12-25 11:00'));
     pageSwitch(true);
     $this->person = User::factory()->create(['timezone' => 'Asia/Riyadh']);
@@ -123,7 +124,15 @@ it('makes one page of two presses', function () {
     $fact = ($this->ask)();
     $first = ($this->post)($page, $fact->id)->assertStatus(303)->headers->get('Location');
     expect(($this->post)($page, $fact->id)->assertStatus(303)->headers->get('Location'))->toBe($first)->and(($this->pages)())->toBe(2);
-    $this->get($first)->assertOk()->assertSee('4,500 SAR');
+    $this->get($first)->assertOk();
+    // What its owner opens there before they send it.
+    $word = tempnam(sys_get_temp_dir(), 'page');
+    file_put_contents($word, (string) $this->get(str_replace('/send', '/file/word', (string) parse_url((string) $first, PHP_URL_PATH)))->assertOk()->getContent());
+    $zip = new ZipArchive;
+    $zip->open($word);
+    expect(strip_tags((string) $zip->getFromName('word/document.xml')))->toContain('4,500')->not->toContain('5,000');
+    $zip->close();
+    unlink($word);
 
     // The first one went out: a press after that is a new page, and never changes what James has.
     $made = basename(dirname((string) parse_url((string) $first, PHP_URL_PATH)));
@@ -138,6 +147,8 @@ it('is there for nobody else, and says no when there is nothing to send any more
     $stranger = User::factory()->create();
     ($this->post)($page, $fact->id, $stranger)->assertNotFound();
 
+    // The other project is made with nobody signed in: the door opens only for the person who is.
+    app('auth')->forgetGuards();
     $file = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Omar']);
     $website = packTopic($file, 'website', 'price', ['en' => 'Website']);
     $omars = agreedYesPage($file, null, [agreedLine('price', $website, agreedMoney(9000))], '2026-12-02 10:00');

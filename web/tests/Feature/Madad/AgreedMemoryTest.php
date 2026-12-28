@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
+use App\Models\MadadCall;
 use App\Models\User;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Strength;
@@ -14,8 +15,10 @@ use App\Services\Madad\Pack\BeforeCall;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\People;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\TwoValues;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 require_once __DIR__.'/Support/agreed_world.php';
 
@@ -39,6 +42,15 @@ function agreedHeard(CaptureSession $call, ClientTopic $topic, int $riyals, arra
 {
     return packSaid($call, $topic, 60_000, 'A price that was said.', ['status' => 'accepted', 'said_by' => 'me', 'value' => ['kind' => 'amount', 'value' => $riyals, 'unit' => 'riyal'],
         'answer' => ['said_by' => 'them', 'quote' => 'Yes, agreed.', 'start_ms' => 64_000, 'end_ms' => 65_000], ...$more]);
+}
+
+/** [$call] had a live window: when it is moved, what it agreed is taken back too, which is another way through the door. */
+function agreedLiveWindow(CaptureSession $call): void
+{
+    // Only pages from after the recording are looked at there, and a page is always made after it.
+    DB::table('capture_sessions')->where('id', $call->id)->update(['created_at' => $call->started_at]);
+    $call->refresh();
+    MadadCall::query()->create([...$call->only(['workspace_id', 'user_id', 'client_id']), 'capture_session_id' => $call->id, 'tickets' => 1, 'held_cents' => 0, 'ticket_ends_at' => now()->addMinutes(10)]);
 }
 
 /** @return array<string, mixed> what the pack of [$file] says about the topic [$slug] */
@@ -185,14 +197,60 @@ it('stays sure while a later call is not read, and when its own call is gone', f
     expect(array_column($deal['proof'], 'kind'))->toBe(['document'])->and($deal['source']['recording_id'])->toBeNull();
 });
 
-it('gives nothing of a page to a file whose call was moved to another one, and nothing to that one', function (bool $toInbox) {
+it('gives nothing of a page to a file whose call was moved to another one, and nothing to that one, also when the call is deleted later', function (bool $toInbox, bool $isLive, Kind $kind) {
     agreedHeard($this->call, $this->website, 5000);
-    agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00', kind: $kind);
+    $isLive ? agreedLiveWindow($this->call) : null;
     $other = Client::factory()->create(['user_id' => $this->person->id, 'workspace_id' => $this->file->workspace_id, 'name' => 'Omar']);
+    $none = function () use ($other): void {
+        foreach ([$this->file, $other] as $file) {
+            $known = Known::of($file);
+            expect([$known->agreed->lines, $known->deals, $known->pages, CallPack::of($file)['confirmed'] ?? null])->toBe([[], [], [], null]);
+        }
+        expect(ProjectFacts::countsFor((int) $this->file->workspace_id, (int) $this->person->id)[$this->file->id]['agreed'])->toBe(0);
+    };
+    $saved = (int) $this->file->refresh()->facts_saved_ms;
+    test()->travel(1)->minutes();
     $this->call->update(['client_id' => $toInbox ? null : $other->id]);
+    $none();
+    // A call that runs reads its pack again.
+    expect((int) $this->file->refresh()->facts_saved_ms)->toBeGreaterThan($saved);
 
-    expect(Known::of($this->file)->agreed->lines)->toBe([])->and(Known::of($this->file)->deals)->toBe([])->and(Known::of($other)->agreed->lines)->toBe([])->and(Known::of($other)->deals)->toBe([]);
-})->with([true, false]);
+    $this->call->delete();
+    $none();
+    $this->call->forceDelete();
+    $none();
+    // The page itself stands as it was sent.
+    expect(agreedDoor($this->file)->page($page)?->state()->isAgreed())->toBeTrue();
+})->with(['to the Inbox' => true, 'to another person' => false])->with(['with a live window' => true, 'without one' => false])->with([Kind::Confirm, Kind::Agreement]);
+
+it('counts a page again when its call comes back, and never for the one it was with meanwhile', function (bool $isLive) {
+    $page = agreedYesPage($this->file, $this->call, [agreedLine('price', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
+    $isLive ? agreedLiveWindow($this->call) : null;
+    $other = Client::factory()->create(['user_id' => $this->person->id, 'workspace_id' => $this->file->workspace_id, 'name' => 'Omar']);
+    $this->call->update(['client_id' => $other->id]);
+    $this->call->update(['client_id' => null]);
+    expect(Known::of($this->file)->deals)->toBe([]);
+    $this->call->update(['client_id' => $this->file->id]);
+
+    expect(Known::of($this->file)->deals[$this->website->id]['agreed_page']['id'])->toBe($page)->and(agreedDoor($this->file)->callOfPage($page))->toBe($this->call->id)->and(Known::of($other)->pages)->toBe([]);
+
+    // A page that was made without a call is of nobody's call, whatever is moved.
+    $free = agreedYesPage($other, null, [agreedLine('live', packTopic($other, 'go-live', 'date', ['en' => 'Go live']), ['date' => '2027-01-18'], 'Go live')], '2026-12-03 10:00');
+    $this->call->update(['client_id' => $other->id]);
+    expect(array_column(Known::of($other)->pages, 'id'))->toBe([$free]);
+})->with(['with a live window' => true, 'without one' => false]);
+
+it('asks one question more for a recording that is filed and has no page, and locks nothing for it', function () {
+    $other = Client::factory()->create(['user_id' => $this->person->id, 'workspace_id' => $this->file->workspace_id, 'name' => 'Omar']);
+    $saved = [$this->file->refresh()->facts_saved_ms, $other->refresh()->facts_saved_ms];
+    DB::enableQueryLog();
+    $this->call->update(['client_id' => $other->id]);
+    $asked = array_filter(array_column(DB::getQueryLog(), 'query'), static fn (string $query): bool => str_contains($query, 'client_agreements'));
+
+    expect(count($asked))->toBeLessThanOrEqual(2)->and(array_filter($asked, static fn (string $query): bool => ! str_starts_with($query, 'select')))->toBe([])
+        ->and([$this->file->refresh()->facts_saved_ms, $other->refresh()->facts_saved_ms])->toBe($saved);
+});
 
 it('is as before with the pages switched off: nothing of a page is in anything', function () {
     $fact = packDeal($this->call, $this->website, 60_000, 'Five thousand is fine.', 5000);
@@ -251,4 +309,34 @@ it('asks the database as often for many pages as for two', function () {
     }
 
     expect($asked())->toBe($few);
+});
+
+it('leaves the rules and the topics their room in a pack, however much was agreed on', function () {
+    $size = static fn (array $part): int => strlen((string) json_encode($part, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $long = Str::repeat('sends the logo files to the printer ', 9);
+    foreach (range(1, 6) as $page) {
+        $lines = [];
+        foreach (range(1, 25) as $n) {
+            $topic = packTopic($this->file, "part-{$page}-{$n}", 'price', ['en' => "Part {$page} {$n}"]);
+            $lines[] = agreedLine("l{$n}", $topic, $n > 20 ? [] : ['date' => '2026-12-28'], 'Something', $n > 20 ? ['text' => ['en' => trim($long)], 'group' => 'open'] : ['text' => ['en' => trim($long)], 'group' => 'tasks', 'who' => 'them']);
+        }
+        agreedYesPage($this->file, null, $lines, "2026-12-0{$page} 10:00");
+    }
+    factsRule(['client' => $this->file], ['op' => 'at_least', 'topic_id' => $this->website->id, 'text' => 'Not below 4,321', 'value' => ['kind' => 'amount', 'value' => 4321, 'unit' => 'riyal']]);
+    $pack = CallPack::of($this->file);
+    $points = array_intersect_key($pack, ['due' => 0, 'open' => 0, 'confirmed' => 0]);
+
+    expect($size($points))->toBeLessThanOrEqual(32 * 1024)->toBeGreaterThan(28 * 1024)->and($pack['cut'])->toBeTrue()
+        ->and(array_map(count(...), $points))->each->toBeLessThanOrEqual(60)
+        ->and($size($pack))->toBeLessThanOrEqual(256 * 1024)->and(array_column($pack['topics'], 'id'))->toContain('website', 'part-1-1', 'part-6-20')
+        ->and(array_column($pack['private']['rules'], 'text'))->toBe(['Not below 4,321'])->and($pack)->not->toHaveKey('silent_rule');
+
+    // What was promised has a quarter of the pack as before. The topic of a rule fills nearly all of the rest: the rule stays, and what
+    // was agreed gets only what is left.
+    $this->website->update(['names' => ['en' => Str::repeat('long name ', 18_000)]]);
+    $pack = CallPack::of($this->file);
+    expect(array_column($pack['private']['rules'], 'text'))->toBe(['Not below 4,321'])->and(array_column($pack['topics'], 'id'))->toContain('website')->and($pack)->not->toHaveKey('silent_rule')
+        ->and($size($pack))->toBeLessThanOrEqual(256 * 1024)->and($size(array_intersect_key($pack, ['due' => 0, 'open' => 0, 'confirmed' => 0])))->toBeGreaterThan(1024)->toBeLessThan(18 * 1024)->and($pack['cut'])->toBeTrue()
+        // No point names a topic that is not in this pack.
+        ->and(array_diff(array_column([...$pack['due'] ?? [], ...$pack['open'] ?? [], ...$pack['confirmed'] ?? []], 'topic'), array_column($pack['topics'], 'id')))->toBe([]);
 });

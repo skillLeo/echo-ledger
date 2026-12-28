@@ -528,6 +528,10 @@ class CaptureSession extends Model
         // and at the moment its facts leave the old project, which show only while their call is filed there.
         static::updated(function (CaptureSession $session): void {
             [$from, $to] = [$session->getOriginal('client_id'), $session->client_id];
+            if ($session->wasChanged('client_id')) {
+                // Also of a call without a live window: a page can be made of every recording.
+                ProjectFacts::callFiled($session);
+            }
             // A contact or a rule files only what is in the Inbox: nobody said then whose call it is.
             $isMoved = $session->wasChanged('client_id') && ($to === null || $session->filed_by === self::FILED_BY_USER);
             $call = $isMoved ? MadadCall::acrossPeople()->whereKey($session->id)->lockForUpdate()->first() : null;
