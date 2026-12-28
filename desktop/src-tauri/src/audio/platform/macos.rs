@@ -704,7 +704,8 @@ fn door(tap_empty: Arc<AtomicU64>) -> Door<Stream> {
         // Held until this returns: our own stream runs by then.
         let _warm = before_tap(asked.streams);
         let opened_at = (!asked.quickly).then(Instant::now);
-        unsafe { open_with_parts(asked, &tap_empty, opened_at, wanted) }
+        let open = |route: &Route| unsafe { open_stream(route, asked.streams, asked.with_tap, tap_empty.clone(), opened_at, wanted) };
+        opens_without_parts(asked, wanted, Combined::read, open)
     };
     // Some rounds, so that the stream it takes the place of has had the same moment.
     Door::new(open, close_stream, |stream| stream.packets.load(Ordering::Relaxed) >= 3, &OPENINGS, OPENS_WITHIN)
@@ -933,15 +934,14 @@ fn counts_on(macos: u32, rate: u32) -> Option<Arc<Counts>> {
     breaks_taps(macos).then(|| Arc::new(Counts::new(rate)))
 }
 
-/// [`open_stream`], and when it fails with the parts of a combined microphone in it, once more without them: the other side is
-/// recorded meanwhile, and the next look takes another microphone ([`MacHost::look_at_mic`]).
-unsafe fn open_with_parts(asked: &Asked, tap_empty: &Arc<AtomicU64>, opened_at: Option<Instant>, wanted: &dyn Fn() -> bool) -> Result<Stream, CaptureError> {
-    let open = |route: &Route| unsafe { open_stream(route, asked.streams, asked.with_tap, tap_empty.clone(), opened_at, wanted) };
+/// Opens the stream that is `asked` for, and when that fails with the parts of a combined microphone in it, once more without them: the
+/// other side is recorded meanwhile, and the next look takes another microphone ([`MacHost::look_at_mic`]).
+fn opens_without_parts(asked: &Asked, wanted: &dyn Fn() -> bool, read: impl Fn(&str) -> Option<Combined>, open: impl Fn(&Route) -> Result<Stream, CaptureError>) -> Result<Stream, CaptureError> {
     let error = match open(&asked.route) {
         Ok(stream) => return Ok(stream),
         Err(error) => error,
     };
-    let Some(mic) = asked.route.mic.as_deref().filter(|_| asked.streams.mic && wanted()).and_then(Combined::read) else { return Err(error) };
+    let Some(mic) = asked.route.mic.as_deref().filter(|_| asked.streams.mic && wanted()).and_then(read) else { return Err(error) };
     eprintln!("[echoledger] capture: it could not open with the combined microphone ({error}); once more without it");
     let mut stream = open(&Route { mic: None, output: asked.route.output.clone() })?;
     stream.taken_apart = Some(TakenApart { mic, has_place: false, brought: Arc::default(), since: Instant::now() });
@@ -2182,17 +2182,33 @@ mod tests {
 
     #[test]
     fn a_combined_microphone_that_cannot_open_never_keeps_the_other_side_from_being_recorded() {
-        // No test can open a real one: the order stands here.
-        let code = include_str!("macos.rs");
-        let part = |from: &str| {
-            let part = &code[code.find(from).unwrap()..];
-            &part[..part.find("\n}\n").unwrap()]
+        let asked = |mic: &str, streams: Streams| Asked { route: Route { mic: Some(mic.into()), output: Some("speakers".into()) }, streams, with_tap: true, quickly: false };
+        let (both, computer) = (Streams { mic: true, system: true }, Streams { mic: false, system: true });
+        let read = |id: &str| (id == "all").then(|| combined_of("all", &[("usb", 1)]));
+        // What is tried, and what of it opens: everything without the combined one, or nothing at all.
+        let tries = |asked: &Asked, wanted: bool, opens: bool| {
+            let tried = std::cell::RefCell::new(Vec::new());
+            let opened = opens_without_parts(asked, &|| wanted, read, |route| {
+                tried.borrow_mut().push(route.mic.clone());
+                if opens && route.mic.as_deref() != Some("all") { Ok(a_stream(None)) } else { Err(CaptureError::Device("busy".into())) }
+            });
+            (opened, tried.into_inner())
         };
-        let open = part("unsafe fn open_with_parts(");
-        let (first, again) = open.split_once("else { return Err(error) };").unwrap();
-        assert!(first.contains("open(&asked.route)") && first.contains("asked.streams.mic && wanted()") && first.contains("and_then(Combined::read)"), "{first}");
-        assert!(again.contains("open(&Route { mic: None, output: asked.route.output.clone() })?") && again.contains("has_place: false"), "{again}");
-        assert!(part("fn door(").contains("open_with_parts(asked, &tap_empty, opened_at, wanted)"));
+        let (opened, tried) = tries(&asked("all", both), true, true);
+        let stream = opened.unwrap_or_else(|error| panic!("the other side is recorded: {error}"));
+        assert_eq!(tried, [Some("all".to_string()), None]);
+        let mut host = a_host();
+        host.look_at_mic(&stream);
+        assert_eq!(host.gives_nothing.map(|mic| mic.id).as_deref(), Some("all"), "the next look takes another microphone");
+        // Nothing opens: two tries, and the error is told as always.
+        let (opened, tried) = tries(&asked("all", both), true, false);
+        assert!(opened.is_err() && tried.len() == 2);
+        // An ordinary microphone, one that opens, a recording without a microphone, and one that is over: one try, as always.
+        assert_eq!(tries(&asked("built-in", both), true, false).1.len(), 1);
+        let (opened, tried) = tries(&asked("built-in", both), true, true);
+        assert!(opened.is_ok_and(|stream| stream.taken_apart.is_none()) && tried.len() == 1);
+        assert_eq!(tries(&asked("all", computer), true, false).1.len(), 1);
+        assert_eq!(tries(&asked("all", both), false, false).1.len(), 1);
         // An ordinary device is asked for nothing new: there is none with this id at all.
         assert_eq!(Combined::read("there is no such device"), None);
         assert_eq!(microphone_for("there is no such device".into(), None), "there is no such device");
