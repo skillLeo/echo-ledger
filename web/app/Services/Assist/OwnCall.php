@@ -40,9 +40,10 @@ final class OwnCall
 
     /**
      * @param  Collection<int, AssistTurn>  $turns  its own lines, in the order they were said
+     * @param  int  $stored  how many lines the session has in all
      * @param  int|null  $until  what was written from then on (Unix seconds) may know the next call; null: nothing does
      */
-    private function __construct(public readonly Collection $turns, private readonly AssistSession $session, private readonly ?int $until) {}
+    private function __construct(public readonly Collection $turns, private readonly int $stored, private readonly AssistSession $session, private readonly ?int $until) {}
 
     public static function of(AssistSession $session): self
     {
@@ -50,7 +51,7 @@ final class OwnCall
         $all = $session->turns()->orderBy('id')->get()->toBase();
         [$own, $until] = $session->practice || $session->platform !== 'desktop' ? [$all, null] : self::split($session, $all);
 
-        return new self($own->sortBy([['start_ms', 'asc'], ['end_ms', 'asc'], ['id', 'asc']])->values(), $session, $until);
+        return new self($own->sortBy([['start_ms', 'asc'], ['end_ms', 'asc'], ['id', 'asc']])->values(), $all->count(), $session, $until);
     }
 
     /** The summary written during the call, unless the next call may be in it. */
@@ -75,20 +76,23 @@ final class OwnCall
     }
 
     /**
-     * The report made before, unless it was made from more than is its own (before this guard): its words are not taken
-     * over then.
+     * The report made before. When something of another call is left out here, it is taken over only if it was made from
+     * the same (by this guard), as it may hold that call's words too.
      *
      * @param  array<string, mixed>|null  $report
      * @return array<string, mixed>|null
      */
     public function before(?array $report): ?array
     {
-        $isSame = $this->until === null || (($report['turns'] ?? null) === $this->turns->count()
+        $hints = $this->suggestions();
+        $hasLeftOut = $this->turns->count() < $this->stored || $hints->count() < $this->session->suggestions()->count()
+            || $this->summary() !== $this->session->summary || $this->facts() !== ($this->session->facts ?? []);
+        $isSame = ($report['turns'] ?? null) === $this->turns->count()
+            && count((array) ($report['suggestions'] ?? [])) === $hints->whereNotNull('text')->count()
             && (($report['facts'] ?? []) === []) === ($this->facts() === [])
-            && (($report['running_summary'] ?? null) === null) === ($this->summary() === null)
-            && count((array) ($report['suggestions'] ?? [])) === $this->suggestions()->whereNotNull('text')->count());
+            && (($report['running_summary'] ?? null) === null) === ($this->summary() === null);
 
-        return $isSame ? $report : null;
+        return $isSame || ! $hasLeftOut ? $report : null;
     }
 
     /** Whether what was written at [$at] knows its own call alone. */
@@ -122,10 +126,9 @@ final class OwnCall
 
             return $came < $known || $began < $nextClock - self::LATE_SECONDS;
         });
-        // Over before the next one could be heard: nothing of it came.
-        $isOver = $session->ended_at !== null && $session->ended_at->getTimestamp() <= $known;
 
-        return [$own, $isOver ? null : $known];
+        // Never the session's end instead: the session of an app that went silent is ended back in time.
+        return [$own, $known];
     }
 
     /**

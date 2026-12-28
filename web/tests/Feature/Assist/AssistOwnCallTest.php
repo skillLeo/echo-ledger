@@ -242,6 +242,40 @@ it('leaves out what was written since the next call was known, also when no line
     expect(ownText($session, $input))->not->toContain('OTHER')->and($input['transcript'])->toHaveCount(60);
 })->with(['no line' => [[]], 'a line 20 seconds late' => [[[1, 4, 20]]]]);
 
+it('leaves out the next call also when the session of an app that went silent is ended back in time', function () {
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    // Its last token ran out before the next call began; the words went on, and only the next start ended it.
+    $session->forceFill(['last_token_at' => ownAt(10)])->save();
+    ownRecording($device, 1003, 1005);
+    ownLines($session, 'OWN', 0, ownTalk(0, 900));
+    ownLines($session, 'OTHER', 1003, ownTalk(0, 300));
+    $session->forceFill(['summary' => 'OTHER summary', 'summary_at' => ownAt(1100), 'facts' => ['OTHER fact'], 'facts_at' => ownAt(1100)])->save();
+    (new AssistSuggestion(['assist_session_id' => $session->id, 'suggestion_id' => 's-late', 'turn_id' => 'o-late', 'kind' => 'answer', 'mode' => 'fast', 'text' => 'OTHER hint']))
+        ->forceFill(['created_at' => ownAt(1100)])->save();
+    $ai = fakeAssistReportAi();
+    Carbon::setTestNow(ownAt(3000));
+    $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['mode' => 'fast', 'practice' => true, 'platform' => 'desktop']);
+
+    expect($session->fresh()->ended_at?->equalTo(ownAt(910)))->toBeTrue()
+        ->and(ownText($session, $ai->inputs[0] ?? null))->not->toContain('OTHER')
+        ->and($ai->inputs[0]['transcript'])->toHaveCount(90);
+});
+
+it('keeps the report made before when a last line came after it and nothing of another call is there', function () {
+    config(['assist.report.max_runs' => 0]);
+    $device = assistPerson('pro');
+    $session = ownSession($device);
+    ownRecording($device, 4000, 4001);
+    ownLines($session, 'OWN', 0, ownTalk(0, 600));
+    $session->forceFill(['status' => 'ended', 'ended_at' => ownAt(620)])->save();
+
+    $report = app(AssistReport::class)->make($session->fresh(), ['turns' => 59, 'ai' => ['status' => 'ready', 'model' => 'a-model', 'runs' => 1], 'suggestions' => [['id' => 's']],
+        'running_summary' => 'OWN words', 'facts' => ['OWN fact'], 'memory_added' => 0, 'summary' => 'OWN summary']);
+
+    expect($report['summary'])->toBe('OWN summary');
+});
+
 it('does not take over a report made before from the next call\'s facts, when no line of it was stored', function () {
     config(['assist.report.max_runs' => 0]);
     $device = assistPerson('pro');
