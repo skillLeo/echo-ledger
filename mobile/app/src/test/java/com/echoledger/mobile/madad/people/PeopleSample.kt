@@ -130,8 +130,10 @@ internal class FakePeople(var list: PeopleAnswer = PeopleSample.list(), var pers
     /** What our user said of the people of the file; null: this server has no such part. */
     var forms: Map<String, String?>? = mapOf("James" to null)
 
-    override suspend fun speak(id: String): SpeakAnswer =
-        SpeakAnswer(null, (forms ?: throw ApiException(404, "Not found.", "not_found")).map { (name, form) -> SpeakAnswer.Person(name, form) })
+    override suspend fun speak(id: String): SpeakAnswer {
+        val said = forms ?: throw ApiException(404, "Not found.", "not_found")
+        return SpeakAnswer(null, said.map { (name, form) -> SpeakAnswer.Person(name, form) })
+    }
 
     override suspend fun sayForm(id: String, name: String, form: String?): SpeakAnswer {
         refuses?.let { throw it }
