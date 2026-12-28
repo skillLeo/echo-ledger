@@ -26,8 +26,10 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\RunIsFull;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\GroqPacer;
 use App\Stt\LanguageChoice;
@@ -59,6 +61,8 @@ use RuntimeException;
  *
  * Since v1.5 every request stays within Groq's rate limits for its key ([GroqPacer]): one that would go over them is
  * not sent, the transcript waits for room and goes on later where it stopped (the parts already answered are kept).
+ * A piece that gets no answer within the limit made from its length ([EngineLimits]) ends the run: the next engine
+ * takes the recording.
  */
 final class GroqWhisperDriver implements ClipTranscriber, SttProvider
 {
@@ -75,6 +79,11 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
 
     /** The transcript being made, whose finished parts are kept (PartCache); null for a Double-check clip. */
     private ?string $transcriptId = null;
+
+    /** When this run of a transcript began (microtime), and whether Groq answered a piece in it. */
+    private float $began = 0.0;
+
+    private bool $answered = false;
 
     /** The temperature of the one retry of an answer that failed WhisperChecks. */
     public const GUARD_RETRY_TEMPERATURE = '0.2';
@@ -129,6 +138,8 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         $language = LanguageChoice::normalize($request->language);
         $this->transcriptId = $request->transcript->id;
         $this->guardRetries = 0;
+        $this->began = now()->getPreciseTimestamp(3) / 1000;
+        $this->answered = false;
         // The chip changed during the recording: each chunk takes the language in effect where it starts (the user's
         // marks win over detection); without marks every chunk has the recording's language.
         $this->marks = SessionMarkers::cleanLanguageMarks($request->session->language_marks ?? []);
@@ -399,6 +410,12 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         if ($wait > 0) {
             throw new ProviderBusy("Groq's rate limit leaves no room for this part for {$wait} s.", $wait);
         }
+        $limit = EngineLimits::answerSeconds($chunk['end'] - $chunk['start']);
+        // A long recording: its pieces are answered, but one more could outlast the job. The next run goes on from here.
+        $ran = now()->getPreciseTimestamp(3) / 1000 - $this->began;
+        if ($part !== null && $this->answered && EngineLimits::runIsFull($ran, $limit)) {
+            throw new RunIsFull($ran);
+        }
         $fields = [
             'model' => $this->model(),
             'response_format' => 'verbose_json',
@@ -411,7 +428,7 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         if ($prompt !== '') {
             $fields['prompt'] = $prompt;
         }
-        $http = Http::withToken($key)->acceptJson()->connectTimeout(15)->timeout(600)->asMultipart();
+        $http = Http::withToken($key)->acceptJson()->connectTimeout(EngineLimits::connectSeconds())->timeout($limit)->asMultipart();
         $fieldParts = [];
         foreach ($fields as $name => $value) {
             foreach ((array) $value as $v) {
@@ -442,6 +459,7 @@ final class GroqWhisperDriver implements ClipTranscriber, SttProvider
         }
         if ($part !== null) {
             $this->parts->put((string) $this->transcriptId, $part, $json);
+            $this->answered = true;
         }
 
         return $json;

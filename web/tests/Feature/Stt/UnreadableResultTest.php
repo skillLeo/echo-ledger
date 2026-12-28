@@ -16,6 +16,7 @@ use App\Services\Health\Alarms;
 use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Stt\EngineLimits;
 use App\Stt\LanguageRouter;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -33,8 +34,9 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * An engine took the recording, and its result cannot be read (stt:reconcile): the recording never stays "Transcribing".
- * A refused key fails that engine at once, anything else after six hours. Then the next engine takes the recording over,
- * or the person can try again, and the copy the engine kept stays on the list of deletes.
+ * A refused key fails that engine at once, anything else after the time limit for its length (EngineLimits). Then the
+ * next engine takes the recording over, or the person can try again, and the copy the engine kept stays on the list of
+ * deletes.
  */
 
 const ENGINES_THAT_ANSWER_LATER = ['assemblyai', 'soniox'];
@@ -74,8 +76,8 @@ beforeEach(function () {
     };
 });
 
-it('gives the recording to the next engine when no read worked for six hours', function (string $engine, int|string $answer) {
-    $transcript = ($this->taken)($engine, 5 * 60 + 50);
+it('gives the recording to the next engine when no read worked until its time limit', function (string $engine, int|string $answer) {
+    $transcript = ($this->taken)($engine, EngineLimits::finishMinutes(60_000) - 10);
     $this->answer = $answer;
 
     ($this->reconcile)();

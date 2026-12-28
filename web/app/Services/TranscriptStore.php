@@ -474,8 +474,9 @@ final class TranscriptStore
      * Marks the transcript (and, for a final one, its session) failed with a readable reason and its error code.
      * Since v1.5 the final transcript of an Urdu or Auto recording whose engine failed for a reason that passes by
      * itself waits for that engine instead (EngineWait); [$response] is the provider's refusal, when there was one.
+     * [$mayWait] false: the engine hung until its time limit (EngineLimits), so the next one takes the recording at once.
      */
-    public function fail(Transcript $transcript, string $error, ?TranscriptErrorCode $code = null, ?Response $response = null): void
+    public function fail(Transcript $transcript, string $error, ?TranscriptErrorCode $code = null, ?Response $response = null, bool $mayWait = true): void
     {
         // A provider that found no speech at all: the recording is silent (every engine would say the same).
         if ($code === TranscriptErrorCode::ProviderRejected && TranscriptErrorCode::saysNoSpeech($error)) {
@@ -487,7 +488,7 @@ final class TranscriptStore
             ? ($response !== null ? EngineWait::fromResponse($response, $error) : EngineWait::transient($code, $error))
             : null;
         $this->tellOfTheCompany($transcript, $code, $error, $transient, $response);
-        if ($transient !== null && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
+        if ($transient !== null && $mayWait && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
             return;
         }
         // Since GT-01: the second run of a recording on Auto stopped; its finished first result is the transcript.

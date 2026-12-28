@@ -147,7 +147,7 @@ final class ProviderCopyEraser
         } elseif (! $transcript->status->isTerminal()) {
             return false;
         } elseif ($job?->keepsCopy === true && ($transcript->provider_deleted_at === null || ($job->copyId !== null && ($transcript->provider_transcript_id ?? '') === ''))) {
-            // Finished without this callback (given up after 6 hours): the copy is still there, or nobody could ask for it
+            // Finished without this callback (given up after its time limit): the copy is still there, or nobody could ask for it
             // because the company had not told us its id.
             $this->schedule($company, (string) $transcript->provider_job_id, $job->copyId ?? $transcript->provider_transcript_id);
         }

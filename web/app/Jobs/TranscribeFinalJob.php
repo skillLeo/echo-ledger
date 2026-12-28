@@ -30,15 +30,19 @@ use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
+use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\Exceptions\RunIsFull;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
+use App\Stt\Support\PartCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use League\Flysystem\FilesystemException;
@@ -91,6 +95,13 @@ final class TranscribeFinalJob implements ShouldQueue
         }
         if (! EngineWait::mayRun($transcript, $this->retryToken)) {
             return; // waiting for its engine: the run scheduled for later goes on then
+        }
+
+        if (self::longRun($transcript) !== [] && ! self::stillThere($transcript)) {
+            // Deleted between two runs of a long recording: no further piece of it is sent. Undone, it can be tried again.
+            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: false);
+
+            return;
         }
 
         $session = $transcript->captureSession;
@@ -332,6 +343,10 @@ final class TranscribeFinalJob implements ShouldQueue
             if (! app(EngineWait::class)->pace($transcript, $e->retryAfterSeconds)) {
                 $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
             }
+        } catch (RunIsFull $e) {
+            if (! $this->goesOn($transcript, $e->ranSeconds)) {
+                $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: false);
+            }
         } catch (ProviderNotConfigured $e) {
             $store->fail($transcript, $e->getMessage(), TranscriptErrorCode::ProviderNotConfigured);
         } catch (ProviderJobFailed $e) {
@@ -345,12 +360,64 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::ProviderRejected, $e->response);
-        } catch (ConnectionException) {
-            $store->failWith($transcript, TranscriptErrorCode::ProviderUnreachable);
+        } catch (ConnectionException $e) {
+            // An engine that took the sound and let its time limit run out (EngineLimits) is not asked again first.
+            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: ! EngineLimits::ranOut($e));
         } catch (Throwable $e) {
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);
         }
+    }
+
+    /**
+     * Queues the next run of a long recording whose engine answers piece by piece (RunIsFull); the caller holds its row, so
+     * this run is over before the next one can claim it. False when it cannot go on so: the recording was deleted meanwhile,
+     * this run brought no new piece, or all of its runs together have taken too long for its length.
+     */
+    private function goesOn(Transcript $transcript, float $ranSeconds): bool
+    {
+        $now = $this->running($transcript);
+        if ($now === null) {
+            return true; // another run or engine has it
+        }
+        if (! self::stillThere($now)) {
+            return false;
+        }
+        $before = self::longRun($now);
+        $since = Carbon::parse($before['since'] ?? now()->subSeconds((int) $ranSeconds));
+        $kept = app(PartCache::class)->count($now->id);
+        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(EngineLimits::soundMs($now->captureSession)))->isPast()) {
+            return false;
+        }
+        $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept, 'of' => self::startOf($now)]]]);
+        self::dispatch($now->id)->afterCommit();
+
+        return true;
+    }
+
+    /**
+     * What the run before noted for this one, when both belong to one start of the transcript. Heard again in another
+     * language, by another engine or after Try again, it begins anew: what an earlier start took does not count.
+     *
+     * @return array{since?: string, kept?: int, of?: string}
+     */
+    private static function longRun(Transcript $transcript): array
+    {
+        $noted = ($transcript->meta ?? [])['long_run'] ?? null;
+
+        return is_array($noted) && ($noted['of'] ?? null) === self::startOf($transcript) ? $noted : [];
+    }
+
+    /** One start of a transcript: `attempts` counts its runs, and `meta.earlier_runs` changes when they begin at 0 again. */
+    private static function startOf(Transcript $transcript): string
+    {
+        return $transcript->provider.':'.$transcript->earlierRunCount();
+    }
+
+    /** Neither deleted nor in Trash; the relation also finds a recording in Trash, so it is asked directly. */
+    private static function stillThere(Transcript $transcript): bool
+    {
+        return $transcript->captureSession()->first()?->trashed() === false;
     }
 
     /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */

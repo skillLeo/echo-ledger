@@ -26,7 +26,8 @@ use Throwable;
  * after 2, 4, 8, 16 and then every 30 minutes (sooner or later when the provider sends Retry-After), until
  * `routing.urdu_wait_hours` (6) have passed since the first failure. Then the next engine of the routing table takes
  * it as a backup (`meta.route.backup`, reason `waited`); an engine that refuses the recording hands it on at once
- * (reason `rejected`, EngineFallbackJob). English, Arabic and the other languages keep the immediate fallback.
+ * (reason `rejected`, EngineFallbackJob). English, Arabic and the other languages keep the immediate fallback. So does an
+ * engine that hangs: one that took the sound and did not answer within its time limit (App\Stt\EngineLimits) is not waited for.
  *
  * Pacing (Groq's limits, any language and kind): an engine with no room right now is tried again when it has room.
  * That is never a failure; for Urdu and Auto it counts towards the same wait.

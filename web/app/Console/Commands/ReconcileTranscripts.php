@@ -16,6 +16,7 @@ use App\Services\Health\ErrorAlerts;
 use App\Services\ProviderCopyEraser;
 use App\Services\TempFileSweeper;
 use App\Services\TranscriptStore;
+use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\SttManager;
@@ -29,9 +30,6 @@ use Throwable;
  */
 final class ReconcileTranscripts extends Command
 {
-    /** A job without a usable result this long after it was sent has failed (TranscriptErrorCode::ProviderTimeout). */
-    public const GIVE_UP_HOURS = 6;
-
     /** Answers to a read that stay the same however often it is asked: the key is refused, its account is empty, or it knows no such job (it was replaced by another account's). */
     private const REFUSED = [400, 401, 402, 403, 404, 410];
 
@@ -64,7 +62,8 @@ final class ReconcileTranscripts extends Command
                         $store->complete($transcript, $result);
                         $this->info("Recovered transcript {$transcript->id}");
                     } elseif (self::overdue($transcript)) {
-                        $store->failWith($transcript, TranscriptErrorCode::ProviderTimeout);
+                        // It hangs: the next engine is asked at once, whatever an Urdu or Auto recording may wait for this one.
+                        $store->fail($transcript, TranscriptErrorCode::ProviderTimeout->message(), TranscriptErrorCode::ProviderTimeout, mayWait: false);
                     } else {
                         return; // still working on it
                     }
@@ -138,9 +137,10 @@ final class ReconcileTranscripts extends Command
         return self::SUCCESS;
     }
 
+    /** No usable result after the time that a recording of this length may take (EngineLimits): its job has failed. */
     private static function overdue(Transcript $transcript): bool
     {
-        return $transcript->submitted_at?->lt(now()->subHours(self::GIVE_UP_HOURS)) === true;
+        return $transcript->submitted_at?->lt(now()->subMinutes(EngineLimits::finishMinutes(EngineLimits::soundMs($transcript->captureSession)))) === true;
     }
 
     /**

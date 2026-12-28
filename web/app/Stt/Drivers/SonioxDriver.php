@@ -24,6 +24,7 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\DialectHint;
+use App\Stt\EngineLimits;
 use App\Stt\EngineNames;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\NoTemporaryKey;
@@ -36,16 +37,19 @@ use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
 /**
  * Soniox async transcription (docs checked 2026-10-27: soniox.com/docs/stt/api-reference):
- * - `POST /v1/files` (multipart `file`) → file id; `POST /v1/transcriptions` with `model` (`stt-async-v6`), `file_id`,
- *   `language_hints` (+ `language_hints_strict` when the user chose the language), `context.terms`, `webhook_url`
- *   and `webhook_auth_header_name` / `_value`; the webhook body is `{id, status}` with status completed or error.
+ * - `POST /v1/files` (multipart `file`, `client_reference_id`: a random mark of ours) → file id; `GET /v1/files` lists
+ *   the files with their marks; `POST /v1/transcriptions` with `model` (`stt-async-v6`), `file_id`, `language_hints`
+ *   (+ `language_hints_strict` when the user chose the language), `context.terms`, `webhook_url` and
+ *   `webhook_auth_header_name` / `_value`; the webhook body is `{id, status}` with status completed or error.
  * - `GET /v1/transcriptions/{id}` (status queued | processing | completed | error), `GET …/{id}/transcript`
  *   (`text`, `tokens[]` with `text`, `start_ms`, `end_ms`, `confidence`, `speaker` when diarized), and DELETE of the
  *   transcription and the file.
@@ -200,7 +204,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         $files = [];
         try {
             foreach ($channels as [$path, $mime]) {
-                $fileId = $this->upload((string) $path, $mime);
+                $fileId = $this->upload((string) $path, $mime, count($channels));
                 $files[] = $fileId;
                 $id = (string) $this->http()->post('/v1/transcriptions', $this->transcriptionBody($fileId, $request, $diarize, $rid))->throw()->json('id');
                 if ($id === '') {
@@ -217,26 +221,34 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         return SubmitResult::submitted(implode(',', $jobs), implode(',', $files));
     }
 
-    private function upload(string $path, string $mime): string
+    /** Sends one of the [$files] files of a recording and gives back its id. */
+    private function upload(string $path, string $mime, int $files = 1): string
     {
+        $http = $this->http()->timeout(EngineLimits::sendSeconds((int) @filesize($path), $files)); // no key: stops here, nothing is sent
+        $mark = Str::random(40); // says nothing about the person or the recording
         $stream = fopen($path, 'rb');
         if ($stream === false) {
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $id = (string) $this->http()->timeout(900)
-                ->attach('file', $stream, 'recording', ['Content-Type' => $mime])
-                ->post('/v1/files')->throw()->json('id');
+            $id = (string) $http->attach('file', $stream, 'recording', ['Content-Type' => $mime])
+                ->post('/v1/files', ['client_reference_id' => $mark])->throw()->json('id');
+            if ($id === '') {
+                throw new RuntimeException('Soniox returned no file id.');
+            }
+
+            return $id;
+        } catch (Throwable $e) {
+            // Unless Soniox refused it, it may have the file and only its answer was lost: found by the mark (deleteMarked).
+            if (! $e instanceof RequestException || ! $e->response->clientError()) {
+                app(ProviderCopyEraser::class)->schedule(SttProviderKey::Soniox, self::MARK_PREFIX.$mark, null, ProviderCopyEraser::reason($e));
+            }
+            throw $e;
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
             }
         }
-        if ($id === '') {
-            throw new RuntimeException('Soniox returned no file id.');
-        }
-
-        return $id;
     }
 
     /** Stateless per-recording webhook secret: base64url(HMAC-SHA256(secret, "soniox|{rid}")). */
@@ -522,14 +534,52 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     /** Before the id of an uploaded file that waits for its delete without a job (`provider_deletions`). */
     private const FILE_PREFIX = 'files/';
 
+    /** Before our own mark of a file whose id we were never told (`provider_deletions`). */
+    private const MARK_PREFIX = 'marked/';
+
+    /** A marked file that is not listed this long after it was sent never arrived. */
+    private const MARK_LOOKED_FOR_MINUTES = 15;
+
     public function deleteRemote(Transcript $transcript): void
     {
         $jobs = self::ids($transcript->provider_job_id);
+        if (count($jobs) === 1 && str_starts_with($jobs[0], self::MARK_PREFIX)) {
+            $this->deleteMarked(mb_substr($jobs[0], mb_strlen(self::MARK_PREFIX)), $transcript->created_at->lte(now()->subMinutes(self::MARK_LOOKED_FOR_MINUTES)));
+
+            return;
+        }
         $files = array_filter($jobs, fn (string $id): bool => str_starts_with($id, self::FILE_PREFIX));
         $failed = $this->deleteIds(array_values(array_diff($jobs, $files)), [
             ...array_map(fn (string $id): string => mb_substr($id, mb_strlen(self::FILE_PREFIX)), array_values($files)),
             ...self::ids($transcript->provider_transcript_id),
         ]);
+        if ($failed !== []) {
+            throw reset($failed);
+        }
+    }
+
+    /**
+     * Deletes the file that carries exactly [$mark], never one by its age or name. Not listed: it may still be on its way,
+     * so it is looked for again, unless this is the [$last] look.
+     */
+    private function deleteMarked(string $mark, bool $last): void
+    {
+        $found = [];
+        $cursor = null;
+        do {
+            $page = (array) $this->http()->connectTimeout(5)->timeout(10)->get('/v1/files', ['limit' => 1000] + ($cursor !== null ? ['cursor' => $cursor] : []))->throw()->json();
+            foreach (array_filter((array) ($page['files'] ?? []), 'is_array') as $file) {
+                if (($file['client_reference_id'] ?? null) === $mark && is_string($file['id'] ?? null)) {
+                    $found[] = $file['id'];
+                }
+            }
+            $before = $cursor;
+            $cursor = is_string($page['next_page_cursor'] ?? null) && $page['next_page_cursor'] !== '' ? $page['next_page_cursor'] : null;
+        } while ($found === [] && $cursor !== null && $cursor !== $before);
+        if ($found === [] && ! $last) {
+            throw new RuntimeException('The file is not listed yet.');
+        }
+        $failed = $this->deleteIds([], $found);
         if ($failed !== []) {
             throw reset($failed);
         }

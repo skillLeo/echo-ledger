@@ -44,6 +44,14 @@ final class PartCache
         Cache::put(self::key($transcriptId, $part), Crypt::encryptString((string) json_encode($answer)), $until);
     }
 
+    /** How many parts of the transcript are kept. */
+    public function count(string $transcriptId): int
+    {
+        $index = Cache::get(self::indexKey($transcriptId));
+
+        return is_array($index) ? count($index) : 0;
+    }
+
     public function forget(string $transcriptId): void
     {
         $index = Cache::pull(self::indexKey($transcriptId));
