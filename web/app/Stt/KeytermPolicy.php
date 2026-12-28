@@ -61,6 +61,25 @@ final class KeytermPolicy
     ];
 
     /**
+     * Words that name a currency and nothing else, and the three-letter codes of the ones people deal in. Letters that also
+     * mean something else (CAD, QR, BD, US, TRY) and pounds, which are a weight too, are not here: they are sent as before.
+     */
+    private const CURRENCIES = [
+        'riyal', 'riyals', 'rial', 'rials', 'dirham', 'dirhams', 'dhs', 'dinar', 'dinars', 'rupee', 'rupees', 'rupay', 'rupaye', 'rupiya',
+        'dollar', 'dollars', 'euro', 'euros', 'yen', 'yuan', 'franc', 'francs', 'fils', 'halala', 'halalas', 'paisa', 'paise',
+        'sar', 'aed', 'qar', 'omr', 'bhd', 'kwd', 'jod', 'egp', 'pkr', 'inr', 'usd', 'eur', 'gbp', 'aud', 'sgd', 'hkd', 'chf', 'cny', 'jpy',
+        'ريال', 'ريالا', 'ريالات', 'درهم', 'درهما', 'دراهم', 'درہم', 'دينار', 'دينارا', 'دنانير', 'جنيه', 'جنيها', 'هللة', 'دولار', 'دولارا', 'يورو',
+        'روبية', 'روپے', 'روپیہ', 'روپیے', 'پیسے', 'پیسہ', 'ڈالر',
+    ];
+
+    /** Whose currency it is: "Saudi riyals", "ريال سعودي". Alone they are no currency, and are sent. */
+    private const WHOSE = [
+        'saudi', 'qatari', 'omani', 'emirati', 'uae', 'kuwaiti', 'bahraini', 'jordanian', 'iraqi', 'yemeni', 'iranian', 'egyptian', 'pakistani', 'indian',
+        'us', 'american', 'canadian', 'australian', 'swiss', 'chinese', 'japanese', 'and', 'or',
+        'سعودي', 'قطري', 'عماني', 'إماراتي', 'كويتي', 'بحريني', 'أردني', 'عراقي', 'يمني', 'إيراني', 'مصري', 'باكستاني', 'هندي', 'أمريكي', 'پاکستانی', 'امریکی',
+    ];
+
+    /**
      * @param  iterable<mixed>  $terms
      * @return list<string>
      */
@@ -102,16 +121,52 @@ final class KeytermPolicy
     /**
      * What an engine is sent of [$terms]: without numbers (forEngines()) while the server's switch for it is on
      * (NumberChecks), as people wrote them while it is off. The switch is asked only when there is a number to take out.
+     * A term that is only a currency never goes, whatever the switch says.
      *
      * @param  iterable<mixed>  $terms
      * @return list<string>
      */
     public static function toSend(iterable $terms): array
     {
-        $written = self::sanitize($terms);
-        $without = self::forEngines($written);
+        $written = self::withoutCurrencies(self::sanitize($terms));
+        // Once more after the numbers: "100 Saudi riyals" leaves "Saudi riyals".
+        $without = self::withoutCurrencies(self::forEngines($written));
 
         return $without === $written || NumberChecks::on() ? $without : $written;
+    }
+
+    /**
+     * [$terms] without those that are only a currency. An engine that is given "riyals" writes riyals where rupees were said:
+     * with six such words in the list, five of 132 prices got a wrong currency that were right without it (AssemblyAI 3.7, English).
+     *
+     * @param  list<string>  $terms
+     * @return list<string>
+     */
+    public static function withoutCurrencies(array $terms): array
+    {
+        return array_values(array_filter($terms, fn (string $term): bool => ! self::isCurrency($term)));
+    }
+
+    /** Whether [$term] names a currency and nothing else ("riyals", "Saudi riyals", "SAR"); "Dinar Trading" is a name. */
+    public static function isCurrency(string $term): bool
+    {
+        /** @var array{0: array<string, int>, 1: array<string, int>}|null $known */
+        static $known = null;
+        $known ??= [array_flip(array_map(UrduText::fold(...), self::CURRENCIES)), array_flip(array_map(UrduText::fold(...), self::WHOSE))];
+
+        preg_match_all('/['.self::OF_WORDS.']+/u', UrduText::fold($term), $words);
+        $currency = false;
+        foreach ($words[0] as $word) {
+            // Arabic writes "the" onto the word: "الدرهم" is "درهم".
+            $bare = (string) preg_replace('/^ال/u', '', $word);
+            $is = isset($known[0][$word]) || isset($known[0][$bare]);
+            if (! $is && ! isset($known[1][$word]) && ! isset($known[1][$bare])) {
+                return false;
+            }
+            $currency = $currency || $is;
+        }
+
+        return $currency;
     }
 
     /** Whether forEngines() takes a number out of [$term]: a digit of any script, a percent or currency sign, or a number in words. */

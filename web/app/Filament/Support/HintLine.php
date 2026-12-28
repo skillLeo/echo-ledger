@@ -8,15 +8,18 @@ use App\Stt\KeytermPolicy;
 
 /**
  * The quiet line under a name that carries a number: the engines get the name without it, so the person knows what is
- * listened for. It asks the rule itself (KeytermPolicy::toSend), so the line and what is sent never say two things: no line
+ * listened for. A word that is only a currency has one too: no engine gets it. It asks the rule itself (KeytermPolicy::toSend), so the line and what is sent never say two things: no line
  * while the server sends names as they are written.
  * The apps have the same line (desktop hintWords.ts, phone HintWords.kt).
  */
 final class HintLine
 {
-    /** Null for a name without a number: nothing is taken out of it. */
+    /** Null for a name without a number that is no currency: nothing is taken out of it. */
     public static function for(?string $typed): ?string
     {
+        if (KeytermPolicy::isCurrency((string) $typed)) {
+            return __('Currencies are never suggested to the engine. This is saved, but not used for listening.');
+        }
         $written = KeytermPolicy::sanitize([$typed]);
         $sent = KeytermPolicy::toSend([$typed]);
         if ($sent === $written) {
@@ -32,7 +35,7 @@ final class HintLine
     }
 
     /**
-     * The same, once for a list of names just added; null when none of them carries a number.
+     * The same, once for a list of names just added; null when none of them carries a number or is a currency.
      *
      * @param  list<string>  $terms
      */

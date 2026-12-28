@@ -3359,6 +3359,13 @@ run once more as Urdu. New fields:
   plays from there; the text stays as heard. With Double-check on (console setting, off by default) a line a second
   engine heard differently carries `check: {"provider": "groq", "label": "Groq Whisper large-v3", "text": "…"}`,
   shown under the line and never merged; editing the line removes `uncertain` and `check`.
+- A line of a finished English transcript in which an engine wrote "reals" or "reels" directly behind a number, where
+  "riyals" was said, has the word mended, and carries `mended: [{"heard": "7,500 reals", "shown": "7,500 riyals"}]`: what
+  the engine wrote and what the line says now, in the order of the line. "rials" when the call is about Oman; nothing is
+  changed when it is about Brazil, or about Oman and Saudi Arabia or Qatar. "reels" is changed only from 1,000 on beside a
+  word of a price, and in "a 60-reel repair". The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
+  recording by both (the highlight is on the word shown). An edit that takes the price out of the line removes its entry.
+  The console shows it under the line; an app that does not know the field shows the text as it is.
 - Library items: `transcript.final_error_code` (since v1.1.2; `no_audio` when nothing was heard),
   `alternate_transcript_id`, `alternate_status` and `alternate_language` (the other version: the previous
   transcript after "Re-transcribe as", or a second engine's run), and `final_progress`.
