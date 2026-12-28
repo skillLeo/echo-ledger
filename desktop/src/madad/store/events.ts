@@ -284,6 +284,8 @@ export interface MissingSound {
   side: Side;
   start_ms: number;
   end_ms: number;
+  /** For a part of it nobody can say whether anything is missing: it is as long as it can be. */
+  maybe?: boolean;
 }
 
 type GoneReason = "replaced" | "closed" | "not_important" | "wrong" | "answered" | "expired" | "fact_changed" | "line_gone" | "file_changed" | "call_ended";

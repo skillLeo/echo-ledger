@@ -292,7 +292,7 @@ impl Default for CaptureController {
 fn keep_missing(recording: &str, clock: &RecordingClock, backend: &mut dyn CaptureBackend) {
     let at = |awake_ns: u64| clock.elapsed_ms(sleep::Reading { awake_ns, asleep_ns: 0 });
     for hole in backend.take_missing() {
-        missing_sound::keep(recording, missing_sound::Missing { from_ms: at(hole.from_ns), to_ms: at(hole.to_ns) });
+        missing_sound::keep(recording, missing_sound::Missing { from_ms: at(hole.from_ns), to_ms: at(hole.to_ns), maybe: hole.maybe });
     }
 }
 
@@ -1557,7 +1557,7 @@ mod sleep_tests {
     #[test]
     fn a_hole_stands_in_recorded_time_also_one_that_a_pause_or_the_stop_ends() {
         // Seconds since the computer started; it began at 100.
-        let hole = |from: u64, to: u64| missing_sound::Hole { from_ns: from * 1_000_000_000, to_ns: to * 1_000_000_000, in_pieces: false };
+        let hole = |from: u64, to: u64| missing_sound::Hole { from_ns: from * 1_000_000_000, to_ns: to * 1_000_000_000, in_pieces: false, maybe: from == 118 };
         let loses = |found: Vec<_>, at_the_end: Vec<_>| move |_: Streams, tx: Sender<AudioChunk>| Ok(Box::new(Loses { _tx: tx, found, at_the_end }) as Box<dyn CaptureBackend>);
         let dir = tempfile::tempdir().unwrap();
         let hand = Hand(Arc::new(Mutex::new(Reading { awake_ns: 100_000_000_000, asleep_ns: 7_000_000_000 })));

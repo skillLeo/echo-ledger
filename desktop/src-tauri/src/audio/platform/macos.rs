@@ -587,7 +587,8 @@ impl MacBackend {
                     for hole in holes {
                         told += 1;
                         if told <= missing_sound::MOST {
-                            eprintln!("[echoledger] capture: the other side was missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
+                            let was = if hole.maybe { "may have been" } else { "was" };
+                            eprintln!("[echoledger] capture: the other side {was} missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
                         }
                         missed.lock().unwrap_or_else(|p| p.into_inner()).push(hole);
                     }

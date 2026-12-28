@@ -400,6 +400,7 @@ impl<S> Supervisor<S> {
         self.missing.look(counted, beside);
         let Some(broken) = self.mending.look(counted, beside, now) else { return Vec::new() };
         self.mending.opens_anew(broken, counted);
+        self.missing.opens_anew();
         self.quick = QUICK_OPENINGS;
         self.restart(host, now);
         self.tick(host, now)

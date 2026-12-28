@@ -5508,7 +5508,7 @@ mod missing_sound_tests {
         let flags = |on: bool| UiFlags::read_with(Some(&serde_json::json!({ crate::madad::FLAG: on, "live_assist": true })), false, false);
         let own = vec![MarkerDto { at_ms: 1_000, tag: None, note: Some("Price".into()) }];
         let of = "missing-sound-with-the-switch";
-        keep(of, Missing { from_ms: 5_000, to_ms: 13_000 });
+        keep(of, Missing { from_ms: 5_000, to_ms: 13_000, maybe: false });
         assert_eq!(with_missing_sound(&flags(false), own.clone(), of, "en"), own, "off: as before");
         assert_eq!(with_missing_sound(&UiFlags::default(), own.clone(), of, "en"), own, "before the first answer of the server: as before");
         let marked = with_missing_sound(&flags(true), own.clone(), of, "en");
