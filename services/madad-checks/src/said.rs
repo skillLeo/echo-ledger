@@ -69,7 +69,7 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
 }
 
 /// The same with the words that say on which side of a number the value lies: "more than", "at most". Such a number is no price,
-/// but a limit, and for the caller neither these words nor a "not" keep it back.
+/// but a limit, and for the caller neither these words nor a "not" nor an "around" keep it back.
 pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usize) -> Option<Range<usize>>) -> (Vec<Counted<'a>>, Vec<&'static str>) {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Default::default() };
@@ -100,7 +100,10 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         others.sort_unstable();
         others.dedup();
         // "How long for the photos? You said two weeks after the event": a time is no price of the event.
-        let could_be_its = |id: &&str| known.topic(id).and_then(|topic| known.deal(topic, at)).is_none_or(|deal| deal.value.kind == fact.kind || matches!(fact.kind.as_str(), "number" | "percent"));
+        // "Can we put up 44 panels for the same money?": the word is the name of the panels and of their price, and a bare number that counts
+        // them is none of the two prices.
+        let is_a_count = topic.kind == TopicKind::Quantity && fact.kind == "number";
+        let could_be_its = |id: &&str| known.topic(id).is_none_or(|other| known.deal(other, at).is_none_or(|deal| deal.value.kind == fact.kind || matches!(fact.kind.as_str(), "number" | "percent")) && !(is_a_count && other.kind == TopicKind::Price));
         others.retain(could_be_its);
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
         let rules = [
@@ -113,7 +116,8 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && *is_of_the_past),
         ];
-        let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
+        let is_rough = |rule: &(&str, bool)| rule.0 != "roughly" || side(pointed.fact).is_none();
+        let mut rules = rules.into_iter().chain(unclear(fact).into_iter().filter(is_rough)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
             if UNCLEAR.contains(&rule) {
@@ -328,7 +332,15 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // 2,000 today" sends the money, whatever the first look makes of the line: the word stands right before the number, in Urdu behind it.
     let is_offered = seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
     let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN && seen.clause(place).contains(&word.start)) || (seen.lang == "ur" && word.start == place.end);
-    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word);
+    // "I can send today, 2,000 riyals for the website": nothing is named that is sent, so it is the money behind the comma.
+    let is_day = |word: usize| seen.line.facts.iter().zip(&seen.places).any(|(fact, at)| matches!(fact.kind.as_str(), "date" | "day" | "weekday" | "time" | "month") && at.contains(&word));
+    let beside_the_sending = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Filler, List::Plain, List::CallsYou, List::AsksFor], &seen.words, seen.lang)));
+    let is_same_sentence = |word: &Range<usize>| seen.sentence_of(place.start).is_some_and(|sentence| sentence.words.contains(&word.start));
+    let is_right_before = |word: &Range<usize>| {
+        let own = seen.clause(place);
+        own.start == place.start && word.end <= own.start && seen.clause(word).end == own.start && is_same_sentence(word) && (word.end..own.start).all(|word| is_day(word) || beside_the_sending[word])
+    };
+    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word) || is_right_before(word);
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     // The first look has called the number the whole value. A word takes that back only in the same part of the sentence: "I put six
     // thousand on it, you just sign it and send it back" sends no money.
@@ -341,7 +353,7 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // may be about anything, so it has to stand beside the number.
     let sent = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Sends], &seen.words, seen.lang)));
     let is_of_parts = |list: List, at: &Range<usize>| list == List::Part && !sent[at.clone()].contains(&true);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at) || (list == List::Sends && is_right_before(at))) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
@@ -428,6 +440,11 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
     if fact.kind == "date" {
         return Some(with_its_year(known, seen, said));
     }
+    // "Ten hours", when the file says 8 and calls it "Hours of photography": the word behind the number is the name of what is counted.
+    let is_its_unit = |unit: &str| topic.names_as_written.get("en").is_some_and(|name| tokens(name, "en").iter().any(|word| word.word.strip_suffix('s').unwrap_or(&word.word) == unit));
+    if fact.kind == "duration" && deal.is_some_and(|deal| deal.kind == "number") && fact.unit.as_deref().is_some_and(is_its_unit) {
+        return Some(Worth { kind: "number".into(), unit: None, ..said });
+    }
     if fact.kind != "number" {
         return value::of(&said).is_some().then_some(said);
     }
@@ -486,7 +503,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
         speaker: seen.line.speaker.clone(),
         topic: topic.label(),
         value,
-        asked: seen.is_asked(words, is_question),
+        asked: fact.map_or_else(|| seen.is_asked(words, is_question), |fact| seen.is_wanted(fact, is_question)),
         act: Some(answer.act.word().to_owned()),
     };
     let mut all: Vec<Said> = numbers.iter().map(|number| say(number.topic, Some(number.fact), number.value.clone(), &seen.places[number.fact])).collect();

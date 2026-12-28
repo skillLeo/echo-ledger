@@ -9,7 +9,8 @@ use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
-use crate::look::{Act, Answer, Looked, Use};
+use crate::days::EXPLAINED_LATER;
+use crate::look::{Act, Answer, Looked, OurYes, Stance, Use};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
 use crate::value::{self, is_day, is_number};
@@ -27,7 +28,11 @@ pub(crate) struct Seen {
     pub places: Vec<Range<usize>>,
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
+    /// The hash of what the first look is asked about it: its text, and the facts that it can point at. A name that is found later changes nothing of that.
+    pub asks: u64,
     pub look: Looked,
+    /// What they had asked for when the first look was asked about this line of ours, and what it said to that.
+    pub yes: OurYes,
     /// The pack of its file came later, so the first look sees it once more.
     pub again: bool,
     /// The answer of the first look came when the line had gone the way without it already.
@@ -51,7 +56,7 @@ pub(crate) struct Seen {
     /// How many cards it had, for their ids. The private ones are counted for themselves: the id of another card would tell of them.
     pub cards: u32,
     pub private_cards: u32,
-    /// About the memory it takes.
+    /// About the memory it takes, without `yes`: [`Seen::bytes`].
     pub bytes: usize,
 }
 
@@ -82,6 +87,10 @@ const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
 fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
+}
+
+fn is_pointable(fact: &Fact) -> bool {
+    is_number(fact) || is_day(fact)
 }
 
 /// What the letters of a short word take beyond their number.
@@ -143,10 +152,12 @@ impl Seen {
             lang,
             sentences,
             places,
-            hash: hash(&line),
+            hash: hash(&line, |_| true),
+            asks: hash(&line, is_pointable),
             words,
             line,
             look: Looked::NotAsked,
+            yes: OurYes::default(),
             again: false,
             is_late: false,
             closed: Vec::new(),
@@ -160,6 +171,11 @@ impl Seen {
             cards: 0,
             private_cards: 0,
         }
+    }
+
+    /// About the memory it takes.
+    pub fn bytes(&self) -> usize {
+        self.bytes + self.yes.bytes()
     }
 
     /// Its words at this place as they were written, with one space between them.
@@ -197,6 +213,11 @@ impl Seen {
         self.is_spoken() && self.line.facts.iter().all(|fact| is_word(fact) || matches!(fact.state, State::Clear | State::Held))
     }
 
+    /// A question about it is open: about the whole line, or only once more about its yes.
+    pub fn is_asked_about(&self) -> bool {
+        self.yes.is_asked_again || matches!(self.look, Looked::Waiting | Looked::Slow)
+    }
+
     /// The second ear or the first look has not answered yet, but soon will. Only for a line that the first look has to see: no
     /// other one changes what a later line means.
     pub fn is_on_its_way(&self) -> bool {
@@ -218,7 +239,7 @@ impl Seen {
 
     /// What the first look can point at: its numbers and its days.
     pub fn pointable(&self) -> impl Iterator<Item = (usize, &Fact)> {
-        self.line.facts.iter().enumerate().filter(|(_, fact)| is_number(fact) || is_day(fact))
+        self.line.facts.iter().enumerate().filter(|(_, fact)| is_pointable(fact))
     }
 
     /// What the first look says, when it was asked and its answer fits.
@@ -226,13 +247,18 @@ impl Seen {
         if let Looked::Answer(answer) = &self.look { Some(answer) } else { None }
     }
 
-    /// What the line does, as soon as somebody has read it: its topics may still be without their ids.
-    pub fn act(&self) -> Option<(Act, Use)> {
+    /// What the first look says, as soon as somebody has read the line: its topics may still be without their ids.
+    pub fn reading(&self) -> Option<&Answer> {
         match &self.look {
-            Looked::Answer(answer) => Some((answer.act, answer.when)),
-            Looked::Fits(fitting) => Some((fitting.answer.act, fitting.answer.when)),
+            Looked::Answer(answer) => Some(answer),
+            Looked::Fits(fitting) => Some(&fitting.answer),
             _ => None,
         }
+    }
+
+    /// What the line does.
+    pub fn act(&self) -> Option<(Act, Use)> {
+        self.reading().map(|answer| (answer.act, answer.when))
     }
 
     /// `f1` for `them-5/f1`.
@@ -356,7 +382,9 @@ impl Seen {
                     // «خمسة أيام، فلا تعزمون أحد»: a new part begins, and the "not" belongs to its verb. «قبل لا نبدأ» is "before we begin".
                     let is_of_a_verb = |i: usize| place.end < self.words.len() && !self.begins_a_part(place.end) && sign(self.places[i].end, place.start, &[&COMMAS, &ENDS]);
                     let is_before = place.start > 0 && self.words[place.start - 1].word == "قبل";
-                    do_not.or(before.filter(|(i, _)| !is_of_a_verb(*i) && !is_before))
+                    // «بسبعة عشر ألف ولا تقول لأحد» is "and don't tell anybody", without a comma. Before a number «ولا» is an "or".
+                    let is_and_not = matches!(self.words[place.start].word.as_str(), "ولا" | "فلا") && place.end < self.words.len() && !self.begins_a_part(place.end) && !self.places.iter().any(|at| at.start == place.end);
+                    do_not.or(before.filter(|(i, _)| !is_of_a_verb(*i) && !is_before && !is_and_not))
                 }
                 Some(_) => before,
                 None => after.filter(|(i, _)| self.places[*i].start == place.end),
@@ -382,6 +410,30 @@ impl Seen {
         !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
 
+    /// Whether this number is only asked for: by the signs and words of the line, or because the first look says that it is only a wish. People
+    /// wish without a question mark: "the shop, make it 5,000 for me. And could Urdu come first?".
+    pub fn is_wanted(&self, fact: usize, is_question: bool) -> bool {
+        self.is_asked(&self.places[fact], is_question) || self.is_wished(fact)
+    }
+
+    /// The first look says that they only wish for this number. A line that it calls a statement asks for nothing, "I told my family to come, in
+    /// eight days it is all painted", unless they wait for an answer.
+    pub fn is_wished(&self, fact: usize) -> bool {
+        self.stance(fact) == Some(Stance::Wish) && self.reading().is_some_and(|answer| answer.act != Act::Statement || answer.asks_me)
+    }
+
+    /// No answer comes any more. An explanation that waited for one has its turn.
+    pub fn explains_now(&mut self) {
+        if self.kept_quiet.contains(&EXPLAINED_LATER) {
+            self.is_checked = false;
+        }
+    }
+
+    /// What the speaker does with this number, by the first look.
+    pub fn stance(&self, fact: usize) -> Option<Stance> {
+        self.reading()?.facts.iter().find(|pointed| pointed.fact == fact)?.stance
+    }
+
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
@@ -393,15 +445,6 @@ impl Seen {
         let mut begins = vec![false; self.words.len()];
         words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).for_each(|at| begins[at.start] = true);
         self.sentences.iter().filter(move |sentence| sentence.has_question_mark() || begins.get(sentence.words.start) == Some(&true))
-    }
-
-    /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
-    pub fn asks_anew(&self) -> bool {
-        const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
-        let known = words::marks(self.words.len(), words::places(&POINTS_BACK, &self.words, self.lang));
-        let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
-        let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
-        self.questions().any(|sentence| !is_back(sentence))
     }
 
     /// The number is said, and only what stands behind it is asked: "4,500 riyals, when can you start?", "4,500 riyals, can you do that?".
@@ -518,10 +561,10 @@ impl Seen {
     }
 }
 
-fn hash(line: &Line) -> u64 {
+fn hash(line: &Line, counts: fn(&Fact) -> bool) -> u64 {
     let mut hasher = DefaultHasher::new();
     line.shown.text.hash(&mut hasher);
-    for fact in &line.facts {
+    for fact in line.facts.iter().filter(|fact| counts(fact)) {
         let value = fact.value.as_ref().map(ToString::to_string);
         let range = fact.range.as_ref().map(|range| &range.with);
         (&fact.id, &fact.kind, value, &fact.unit, &fact.per, range, fact.soft, &fact.two_meanings, fact.also.len(), fact.in_shown).hash(&mut hasher);

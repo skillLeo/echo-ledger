@@ -17,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
 use crate::line::Seen;
-use crate::look::{Act, Is, Use};
+use crate::look::{Act, Is, Stance, Use};
 use crate::pack::{self, Topic, TopicKind, text, topic_kind};
 use crate::promises;
 use crate::said::{self, Counted};
@@ -83,7 +83,7 @@ impl Rules {
     pub fn check(&mut self, case: &Case) -> Found {
         let mut found = Found::default();
         let rules = case.known.pack.as_ref().map(|pack| &pack.rules[..]).unwrap_or_default();
-        let limits = if rules.is_empty() || case.seen.line.side != Side::Them { Vec::new() } else { limits(case) };
+        let limits = if rules.is_empty() { Vec::new() } else { limits(case) };
         let numbers: Vec<&Counted> = case.numbers.iter().chain(&limits).collect();
         for rule in rules {
             let (mut breaks, mut keeps) = (None, Vec::new());
@@ -146,15 +146,20 @@ impl Rule {
             // "No job under 1,000" says nothing about a discount of 600.
             None => number.topic.kind == self.kind && is_near(limit, &number.value) && !is_a_change(case, number),
         };
-        if !is_meant {
+        if !is_meant || is_for_several(case, limit, number) {
             return None;
         }
+        let limit = &value::with_the_next_year(limit, case.known.today(case.seen.line.start_ms))?;
         let order = value::compare(case.known, limit, &number.value)?;
-        let bound = Bound::of(case.seen, number.fact);
+        let bound = match Bound::of(case.seen, number.fact) {
+            // «ما يضرني لو خلصتوا يوم 29»: the "not" is about the harm, and the day is theirs all the same.
+            Bound::Denied if is_on_the_table(case.seen, number.fact) => Bound::Exact,
+            bound => bound,
+        };
         match (self.op, order) {
-            (_, _) if bound == Bound::Denied => None,
-            // "5,850 is the lowest I can go": now they know it.
+            // "5,850 is the lowest I can go", "I can't go below 5,850": now they know it. The "not" denies going there, not the number.
             (_, Ordering::Equal) | ("at_least", Ordering::Less) | ("at_most", Ordering::Greater) if tells_his_limit(case, number.fact) => Some(true),
+            (_, _) if bound == Bound::Denied => None,
             // Less than the least price for one of two things is too little for both, with or without a tax in it.
             ("at_least", Ordering::Less) => (bound != Bound::AtLeast).then_some(true),
             // Whether more for two things is too much for one of them, nobody knows. The same with a tax in it.
@@ -192,6 +197,18 @@ impl Rule {
     }
 }
 
+/// "Two bags on top, that's 190 euros": what several cost says nothing about a rule for one piece, unless it is called the price of one.
+fn is_for_several(case: &Case, limit: &Worth, number: &Counted) -> bool {
+    let is_of_one = || number.value.per.is_some() || case.seen.answer().is_some_and(|answer| answer.facts.iter().any(|pointed| pointed.fact == number.fact && pointed.is == Is::Unit));
+    let is_a_count = |(at, fact): (usize, &Fact)| at != number.fact && fact.kind == "number" && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|count| count > 1.0);
+    limit.per.as_deref() == Some(said::PIECE) && !is_of_one() && case.seen.numbers().any(is_a_count)
+}
+
+/// The speaker offers this number or asks for it, by the first look: whatever a "not" or an "around" beside it is about, it can come true.
+fn is_on_the_table(seen: &Seen, fact: usize) -> bool {
+    matches!(seen.stance(fact), Some(Stance::Gives | Stance::Wish))
+}
+
 /// Our user says how low or how high he can go.
 fn tells_his_limit(case: &Case, fact: usize) -> bool {
     let is_it = |pointed: &crate::look::Pointed| pointed.fact == fact && pointed.is == Is::Limit;
@@ -204,16 +221,24 @@ fn is_offered(case: &Case, fact: Option<usize>) -> bool {
     let seen = case.seen;
     let Some(answer) = seen.answer() else { return false };
     let asks = || fact.is_some_and(|fact| seen.is_asked(&seen.places[fact], false));
-    match seen.line.side {
+    let stance = fact.and_then(|fact| seen.stance(fact));
+    match (seen.line.side, stance) {
+        // "What if we paid you 1,600?", "I'll give you sixty for a bag, what do you say?": he offers it, and only asks for their yes. The first
+        // look has read that it is his own offer; "four thousand?" is none.
+        (Side::Me, Some(Stance::Gives | Stance::Wish)) => answer.act != Act::SmallTalk,
+        (_, Some(Stance::Against)) if !matches!(fact.map(|fact| Bound::of(seen, fact)), Some(Bound::AtMost | Bound::AtLeast)) => fact.is_some_and(|fact| tells_his_limit(case, fact)),
         // "We don't need 35 pages" is no offer. "No, we can't pay more than 3,000" is one.
-        Side::Them => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
+        (Side::Them, _) => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
         _ => (matches!(answer.act, Act::Offer | Act::Accept | Act::Promise | Act::Condition) || (answer.act != Act::SmallTalk && fact.is_some_and(|fact| tells_his_limit(case, fact)))) && !asks(),
     }
 }
 
-/// "We can't pay more than 3,000" names no price, so no other check reads it. For a rule it says enough: 5,000 is too much.
+/// "We can't pay more than 3,000" names no price, so no other check reads it. For a rule it says enough: 5,000 is too much. The same with
+/// our own limit behind a "not", and with "let's say three thousand".
 fn limits<'a>(case: &Case<'a>) -> Vec<Counted<'a>> {
-    let side = |fact: usize| Bound::beside(case.seen, fact).map(|(at, _)| at);
+    let seen = case.seen;
+    let counts = |fact: usize| is_on_the_table(seen, fact) || tells_his_limit(case, fact);
+    let side = |fact: usize| if seen.line.side == Side::Them || counts(fact) { Bound::beside(seen, fact).map(|(at, _)| at).or_else(|| counts(fact).then(|| seen.places[fact].clone())) } else { None };
     let (mut limits, _) = said::counted_beside(case.known, case.at, &side);
     limits.retain(|limit| side(limit.fact).is_some() && case.numbers.iter().all(|number| number.fact != limit.fact));
     limits

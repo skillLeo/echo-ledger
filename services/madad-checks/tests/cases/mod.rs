@@ -37,6 +37,8 @@ pub fn worth(short: &str) -> Value {
         (_, Some((value, unit))) if number(value).is_some() => {
             let kind = if ["day", "week", "month", "year"].contains(&unit) { "duration" } else { "amount" };
             let (unit, per) = unit.split_once('/').map_or((unit, None), |(unit, per)| (unit, Some(per)));
+            // A file knows a price for a time or for one of many (docs/MADAD_CONTRACT.md, section 4.3): the server writes "a metre" as a piece.
+            let per = per.map(|per| if ["hour", "day", "week", "month", "year"].contains(&per) { per } else { "piece" });
             let mut worth = json!({"kind": kind, "value": number(value), "unit": unit});
             if let Some(per) = per {
                 worth["per"] = json!(per);
@@ -273,7 +275,7 @@ pub fn describe(card: &Value) -> String {
 }
 
 /// The answer of the first look. `"offer website"`: the act, and the topic of every number. `{"act", "facts": [[number, topic, is, use,
-/// covers, better]], "includes", "use", "new"}`: everything it can say; `new` is the name of a new topic, `kind` its kind when it is no price, and `new` stands for it as a topic.
+/// covers, better, stance]], "includes", "use", "yes_to", "new"}`: everything it can say; `new` is the name of a new topic, `kind` its kind when it is no price, and `new` stands for it as a topic.
 fn answer(line: &Line, look: &Value) -> Value {
     let numbers: Vec<&str> = line.facts.iter().filter(|fact| is_number(&fact.kind)).map(|fact| fact.id.rsplit('/').next().unwrap_or_default()).collect();
     answer_for(&numbers, &line.shown.text, look)
@@ -291,11 +293,12 @@ pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     let facts = look["facts"].as_array().into_iter().flatten().map(|fact| {
         let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {said:?}", fact[0]));
         let word = |at: usize, or: &str| fact[at].as_str().unwrap_or(or).to_string();
-        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")})
+        // The stance "fixed" changes nothing: then only the signs and the words of the line count.
+        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "stance": word(6, "fixed"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")})
     });
     let facts: Vec<Value> = facts.collect();
     let list = |field: &str| look.get(field).cloned().unwrap_or(json!([]));
     let new = look["new"].as_str().map(|name| json!({"key": "new", "kind": look["kind"].as_str().unwrap_or("price"), "names": {"en": name}}));
-    json!({"act": text(look, "act"), "use": look["use"].as_str().unwrap_or("now"), "facts": facts, "includes": list("includes"), "open": list("open"), "new_topics": new.into_iter().collect::<Vec<_>>(),
-           "asks_me": false, "answer_from": "none"})
+    json!({"act": text(look, "act"), "use": look["use"].as_str().unwrap_or("now"), "facts": facts, "includes": list("includes"), "open": list("open"), "yes_to": list("yes_to"), "new_topics": new.into_iter().collect::<Vec<_>>(),
+           "asks_me": look["asks_me"] == true, "answer_from": "none"})
 }

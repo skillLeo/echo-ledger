@@ -26958,6 +26958,625 @@
     false
    ],
    "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R1654",
+   "lang": "ar",
+   "text": "معك أدفع الواحد وعشرين ألف وأنا مرتاح",
+   "facts": [
+    [
+     "number",
+     21000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the 21,000, not each one and 20,000"
+  },
+  {
+   "id": "R1655",
+   "lang": "ar",
+   "text": "بالواحد وثلاثين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     31000,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1656",
+   "lang": "ar",
+   "text": "الواحد والعشرين من يناير",
+   "facts": [
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "not the 20th"
+  },
+  {
+   "id": "R1657",
+   "lang": "ar",
+   "text": "الواحد وعشرين يوم",
+   "facts": [
+    [
+     "duration",
+     21,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1658",
+   "lang": "ar",
+   "text": "الواحد بعشرين ريال",
+   "facts": [
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "each one costs 20"
+  },
+  {
+   "id": "R1659",
+   "lang": "ar",
+   "text": "الواحد، وعشرين ألف للثاني",
+   "facts": [
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a comma: the one, and 20,000"
+  },
+  {
+   "id": "R1660",
+   "lang": "ar",
+   "text": "الواحد يدفع عشرين ألف",
+   "facts": [
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ]
+  },
+  {
+   "id": "R1661",
+   "lang": "ar",
+   "text": "أدفع عشرة آلاف يوم الاثنين وعشرين ألف يوم الخميس",
+   "facts": [
+    [
+     "number",
+     10000,
+     null
+    ],
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ],
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "note": "Monday and 20,000, never the 22,000"
+  },
+  {
+   "id": "R1662",
+   "lang": "ar",
+   "text": "خمسين ريال الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "behind a price: each one, and 20 for the delivery"
+  },
+  {
+   "id": "R1663",
+   "lang": "ar",
+   "text": "خمسة آلاف الواحد وعشرين ألف التركيب",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same without the money"
+  },
+  {
+   "id": "R1664",
+   "lang": "ar",
+   "text": "50 ريال سعودي الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "SAR"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with digits"
+  },
+  {
+   "id": "R1665",
+   "lang": "ar",
+   "text": "للمكيف الواحد وعشرين ريال للتركيب",
+   "facts": [
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "behind a thing: for each one, and 20 for the work"
+  },
+  {
+   "id": "R1666",
+   "lang": "ar",
+   "text": "اليوم الواحد وعشرين من يناير",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "today, the 21st"
+  },
+  {
+   "id": "R1667",
+   "lang": "ar",
+   "text": "يوم الاثنين الواحد وعشرين يناير",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "Monday the 21st"
+  },
+  {
+   "id": "R1668",
+   "lang": "ar",
+   "text": "الكرتون بخمسين الواحد وعشرين التوصيل",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ],
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "at fifty each, and 20 for the delivery"
+  },
+  {
+   "id": "R1669",
+   "lang": "ar",
+   "text": "يوم الاثنين وعشرين ريال",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "Monday stays Monday"
+  },
+  {
+   "id": "R1670",
+   "lang": "ar",
+   "text": "شو رأيك نعمل العقد سنة كاملة؟",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full year is one year"
+  },
+  {
+   "id": "R1671",
+   "lang": "ar",
+   "text": "بدل الست أشهر نخليها سنة كاملة",
+   "facts": [
+    [
+     "duration",
+     6,
+     "month"
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "six months, and one year"
+  },
+  {
+   "id": "R1672",
+   "lang": "ar",
+   "text": "أحتاج شهر كامل للدهان",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full month"
+  },
+  {
+   "id": "R1673",
+   "lang": "ar",
+   "text": "ألفين ريال لمدة شهر كامل",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "riyal"
+    ],
+    [
+     "duration",
+     1,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the price and how long"
+  },
+  {
+   "id": "R1674",
+   "lang": "ar",
+   "text": "العقد عام كامل ونص",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full year and a half"
+  },
+  {
+   "id": "R1675",
+   "lang": "ar",
+   "text": "اشتغلنا عشرين سنة كاملة",
+   "facts": [
+    [
+     "duration",
+     20,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the number stands before it: twenty, not one"
+  },
+  {
+   "id": "R1676",
+   "lang": "ar",
+   "text": "سنتين كاملة",
+   "facts": [
+    [
+     "duration",
+     2,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "two years stay two"
+  },
+  {
+   "id": "R1677",
+   "lang": "ar",
+   "text": "ينفع تخليها مية صورة بدل اللي كاتبينه؟",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a hundred photos, and no water"
+  },
+  {
+   "id": "R1678",
+   "lang": "ar",
+   "text": "أبشري، مية صورة",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same behind a comma"
+  },
+  {
+   "id": "R1679",
+   "lang": "ar",
+   "text": "أبي مية باردة",
+   "facts": [],
+   "never_clear": [],
+   "note": "cold water is no hundred"
+  },
+  {
+   "id": "R1680",
+   "lang": "ar",
+   "text": "نكتب الضمان سنة وحدة بس",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one year, with its number behind it"
+  },
+  {
+   "id": "R1681",
+   "lang": "ar",
+   "text": "العقد سنة واحدة",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same, as it is written"
+  },
+  {
+   "id": "R1682",
+   "lang": "ar",
+   "text": "الساعة وحدة",
+   "facts": [
+    [
+     "time",
+     60,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one o'clock is no hour long"
+  },
+  {
+   "id": "R1683",
+   "lang": "ar",
+   "text": "أدفع خمسين ريال في اليوم الواحد وعشرين ريال للتوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "fifty a day, and 20 for the delivery: never 21"
+  },
+  {
+   "id": "R1684",
+   "lang": "ar",
+   "text": "خمسين ريال بس الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "a small word between changes nothing"
+  },
+  {
+   "id": "R1685",
+   "lang": "ar",
+   "text": "خمسة آلاف بس الواحد وعشرين ألف التركيب",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in thousands"
+  },
+  {
+   "id": "R1686",
+   "lang": "ar",
+   "text": "خمسين ريال الواحد والعشرين ريال للتوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "fifty each, and the twenty"
   }
  ],
  "compare": [

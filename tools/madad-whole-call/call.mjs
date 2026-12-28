@@ -104,8 +104,8 @@ function waysToWrite(text) {
  */
 export function looksOf(call, { voices = false } = {}) {
   const answer = ({ topic, new_topic, ...look } = {}, language) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', better: 'unknown', covers: [] }] : [],
-    includes: [], open: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', better: 'unknown', stance: 'fixed', covers: [] }] : [],
+    includes: [], open: [], yes_to: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
     engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look, call.sides[line.side].speaks),

@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.10. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.12. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -23,12 +23,13 @@ impl Checks {
     pub fn look(&mut self, id: &LookId, a: Look) -> Vec<Out>;    // an answer for other words or another file is dropped
     pub fn not_yet(&mut self, id: &LookId) -> Vec<Out>;          // after 1.2 s: the way without the model, and `look` still takes the answer
     pub fn no_look(&mut self, id: &LookId) -> Vec<Out>;          // too late, down, refused, unreadable: the way without the model, and it is over
+    pub fn ask_again(&mut self) -> Vec<LookId>;                  // after each of these: our lines whose yes has to be read once more (section 8, point 7)
     pub fn shown(&mut self, card_id: &str);                      // its check.card came back in the stream: the user can see it
     pub fn tap(&mut self, card_id: &str, t: Tap) -> Vec<Out>;    // not important, wrong, close
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
     pub fn counts(&self) -> Counts;                              // how often which rule kept it quiet. Never a word, a name or a value
 }
-enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick, again }
+enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick, again, wishes: hash }
 enum Out { Card(FromChecks<Card>), Gone(Away),                   // the types of madad-record
            Said(Said), Unsaid(String),                           // what a side said for a topic; all of this line (its id) counts no more
            NoDay { line_id, topic: Option<String> }, NoDayGone(String) }   // a soft yes without a day (section 10); it asks for none any more
@@ -56,7 +57,13 @@ It needs the first look when one of these is true. Everything else is `Quiet`, a
 4. their side asks something: a sentence of at least three words that ends with a question mark (`?`, `؟`) or begins with a question word ("how", "when", "كيف", "متى", "کب", "kab"). "How do we do the payment?" holds
    no number, and still the answer stands in the file. "Right?" and "You know?" alone are no question. The checks of sections 4 to 6 make no card from this reason alone: it is there for `asks_me` and `answer_from`.
 
+5. our side answers, and in the last six lines they asked for a number that has no card because it was only asked for (section 8, point 7). Not when it is only a "hmm", and not when our lists know it as a yes already.
+   When they have said anything in between ("can it be 4,000?", "without the hosting?", "yes, without", "okay"), a plain yes is asked about too: it may be one to that.
+
 A word that belongs to a fact in doubt does not count as a word of a topic.
+
+The same question is asked once. When a name is found later in the words of a line, or only a state changes, the open question stays and its answer counts, because the question holds only the text and what the first look can point at: numbers and
+days (`LookId.words`). Other words, another number or another file are another question.
 
 ## 3. Which number counts
 
@@ -120,7 +127,10 @@ The card: `before`, `now`. Proof: the earlier line (`this_call`).
 Nobody sees its cards today (`SHOWS_EXTRA_WORK` in `checks.rs`, on only in a build with MADAD_ALL_ON). In 168 talks that were never seen before, 11 of 12 such problems were found, but lines that change nothing had a card too. This holds for "the app is included, you said" as well, because it is the same card. What they say about the parts of a price still counts for the other checks.
 
 Their side puts a topic inside a price, and that topic is `apart` or has a deal of its own. The first look must say so (`includes`, or an equal price that `covers` it) with `use: now`. The word "included" alone
-only asks the question, it never makes a card. Quiet when our side gave it away in this call, and when check 1 shows for the same line.
+only asks the question, it never makes a card. Quiet when our side gave it away in this call, also in words that nobody has read, and when check 1 shows for the same line. Quiet too when they **give** it: who offers or
+promises something in a line without any number (`a_gift`: "the assembly is on us") does not claim it. "The website is 5,000 with the app" is no gift. Real extra work is always claimed, in a statement or a question.
+
+Also while nobody sees this card, it ends the card about an older price of the same thing: "the app is 1,500", then "the app is included". A question ends nothing: "can the app be included?" says nothing yet.
 
 The card: `part`, `own_price` (missing when it is only "not included"). It works without a number.
 
@@ -135,10 +145,11 @@ is the other way round, as with a yes (section 9): one word more, and nothing is
 taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
 the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
-**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 5 seconds from the start (`no_look`). An answer in between is checked like any other,
+**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 5 seconds from the start (`no_look`). An answer in between is checked like any other (a word explanation of the line waits for it, because the app shows one card at a time and the answer may bring one that matters more),
 in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
 - A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
 - No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
+- What our user said before his own yes to that number is older than the yes ("With ten? No." and then "ten it is"). Only a sure yes does that: it says the number, or the first look has read that it agrees to it. What makes a yes is the same as in section 8, point 7, so the order of the answers changes nothing.
 
 **The newest number wins (`newer_was_said`).** While the same side has said a later number that may be about the same thing, no card about the older one comes new, is sent again or stays: no card is better than one with an old price.
 - It counts when nobody has read that line yet, or ever will: a number of the same kind that stands beside no name of another thing, and is not ten times more or less. And it counts when a rule keeps the number itself from having a card: "around 4,500", "4,500 to 4,600", another money, and "not 4,000" about the 4,000 of the card.
@@ -166,10 +177,21 @@ in the order of speech, and the lines behind it are checked once more. What it s
 7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
    - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?"). A question that began with a question word does not hang on ("what do I get for 4,000, only the website?");
    - at once when it is no question at all, although the first look calls it one: a sentence with a full stop that tells what was said or written ("you wrote 4,000 for the website", list `tells`) and has no asking word. A full stop alone proves nothing, because the ear loses question marks;
-   - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
-     what only the first look calls a yes is none here: it says yes to something, and nobody knows to what;
+   - when our side answers with a yes (section 9) right behind the wish, with nothing of theirs in between: within two lines, and later when the yes names the number again. To a day it may say the weekday: "the 31st, a Thursday", "Thursday is fine";
+     that the first look calls the line a yes is not enough: it says yes to something, and nobody knows to what;
+   - when the first look says that a line of ours, up to six lines later, agrees to this very number (`yes_to`, docs/MADAD_PACK.md, section 4). It was given the numbers they asked for, so a yes to another thing they asked for
+     has none of them. It is no yes all the same when the line is a refusal or names another value for the same thing, when their line was heard again with another number, and when he takes it back in the same breath;
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
 
+   **As soon as they have said anything between the wish and our yes, only the first look decides**, in whatever order its answers come: with the id of the wish in `yes_to` it is a yes, with an empty `yes_to` or without an answer it is none, whatever our
+   lists say. No list can tell "I need it for the app too" from "I need it for the app", and "I mean the budget is tight" from "I meant the app". So a plain "okay" is asked about there too, and until its answer has come there is no card: one that comes 3 seconds later is better than a wrong one.
+   It is not asked about when they have named a newer value for the same thing in between: the yes is one to that. A value that they refuse is none ("5,000 is too much for me"), and neither is one of another kind ("in 3 weeks").
+   A line with a number or a "not" in doubt, their wish itself or one that stands in between, is not shown to the first look, so nobody who reads our yes has seen all of the talk: as long as the doubt lasts, that wish is not asked about and no yes counts for it. When it ends, our line is asked about.
+   **A line of ours is asked about once more** when more is known of what stands before it (`Checks::ask_again`, after everything that the checks are told): a line of theirs that they began before our yes is finished only now, one of them, also the wish, is heard as something else, or only the first look could
+   tell that they wished for it ("my budget for the website is 4,000") and its answer came after our "okay". Until the new answer is there, the old one is no yes to that wish, so its card goes and comes back. Only the yes is read anew: whatever else the line said stays as it was.
+   Only the last 24 lines are looked at, and no wish is asked about twice with the same words behind it. A question holds at most six wishes, twelve are kept for a line, and they count in the memory of the call. An id of a fact that belongs to another line names no wish.
+
+   A wish needs no question mark: "make it 4,000 for me" is only asked for as well, when the first look says so (`stance`). And "so 4,000 does not work for you?" asks for nothing: our "right" is no yes to it (`not_wished`). A claim is not meant by that: "you said 4,000, didn't you?" has its card at once, also when the first look sees no wish in it.
    What was said must be said, of this number and to us. "What if you gave us the website for 4,000?" and "I wish you offered it" only suppose it, and in "you said the website is nice, but could it be 4,000?" something new is asked behind it. "We never agreed on 4,000" says the opposite, "did we not agree on 4,000?" says it.
    The few phrases of the list `asks_what_was_given` ("you gave us", "did you write", «عطيتني», "likhe thay") also fit other things and other people ("you gave me a good offer", "you gave my friend the website for 4,000"). They count only when every word of the part is known: the number, the topic, small words. A name or "my friend" is not, and then it stays quiet.
    A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
@@ -178,7 +200,7 @@ in the order of speech, and the lines behind it are checked once more. What it s
    card too. In here both stay apart, because each has its own answer: when they come back to a value that only the rule allows, the same card says again only that the price changed. A tap closes both.
    What else stands in the line (a day off, another price) has its own card. A sentence to say is made from the second line; whoever writes it never learns that there is a rule.
 
-Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
+Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's. The cards of one line leave here in the app's own order of weight (`rank_of_check`): the app shows the first that comes and lets the next one wait, so a word that is only explained would keep a broken rule back.
 
 ## 9. The words
 
@@ -238,6 +260,8 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.12 | 2026-12-28 | A name that is found later in the same words asks the first look no second time (section 2). In a recorded call of 20 minutes that was 27 of 204 questions, and 27 of the 42 that were stopped · a stopped question is paid with what the company counted, no longer with the most it could cost (`checks/look.rs`) |
+| 1.11 | 2026-12-27 | Our own yes is read, not only looked up: the question about our line holds what they asked for (`wishes`), and the first look says which of it our user agrees to (`yes_to`), up to six lines later (section 8, point 7) · a wish without a question mark is a wish (`stance`) · "so 4,000 does not work for you?" is none (`not_wished`) · a cousin in another sentence does not make it the cousin's price · "ten hours" is compared with an agreed 8 when the file calls it hours · "ولا تقول لأحد" behind a price takes nothing away · our user's own rules: an offer counts in the form of a question too, the limit also behind a "not", "around" counts, a day without a year is the one that comes next, counted from today, and what several cost says nothing about a rule for one · a late answer brings no card behind a "no" of theirs without a number, or behind "alright, then we keep the old price" · "they can do it for 4,000, what do you say?" is somebody else's price · "I can send today, 2,000 riyals" is money that is sent · the cards of one line leave in the order of their weight · a "no" that answers another question of ours ("anything else?") takes no price back · our yes counts from where it stands: our own "With ten? No." before it is older, also when the answers come late · a wish counts only in a line that asks for something, and never in "something else than a few minutes ago": "so write it down, the gate for 38,000" is news when it was 45,000 · a question in which the first look sees no wish brings no price · "a full year" («سنة كاملة») is one year · extra work: who gives something does not claim it (section 6) · the app's record lets a card through whose price was said short ("seventeen and a half" for 17,500), whose number of hours the file only counts, or whose price is that of one piece: until now it threw them away · as soon as they have said anything between the wish and our yes, only the first look decides whether it is one (section 8, point 7), and a line of ours is asked about once more when more is known of what stands before it (`ask_again`) · a claim keeps its card when the first look sees no wish in it · a question ends no card about an older price (section 6) · a plain yes behind a question of our own goes to the first look (section 2) · a yes may name the weekday of their day · in Arabic "each one, and 20" («خمسين ريال في اليوم الواحد وعشرين ريال للتوصيل») is no 21 when a price stands before it in the same part |
 | 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. An answer of the first look counts until 5 seconds, no longer 3.5: that brought 23 more of 140 cards (section 7) · the first look is not told any more to say nothing when it is not sure, the checks decide what counts · a late answer brings no card behind "forget it" or "leave it as we agreed" · the agreed price said again hides no extra work · the cards of check 3 are switched off (section 6) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
 | 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
