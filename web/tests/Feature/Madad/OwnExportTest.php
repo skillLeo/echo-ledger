@@ -241,7 +241,7 @@ const OWN_EXPORT_NOT = [
     'signing in' => ['devices', 'device_pairing_codes', 'device_sign_in_codes', 'email_codes', 'password_reset_tokens', 'sessions', 'known_browsers', 'passkeys',
         'personal_access_tokens', 'client_agreement_codes', 'connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_refresh_tokens'],
     // Counts and orders, on the person's own pages about the plan.
-    'plans, minutes and money' => ['usage_ledger', 'stt_grants', 'assist_uncharged', 'assist_prep_voice_counts', 'practice_speech_grants', 'madad_calls', 'trial_claims', 'upgrade_requests',
+    'plans, minutes and money' => ['usage_ledger', 'stt_grants', 'assist_uncharged', 'assist_prep_voice_counts', 'practice_speech_grants', 'madad_calls', 'madad_pages_made', 'trial_claims', 'upgrade_requests',
         'upgrade_request_proofs', 'freemius_licenses', 'promo_codes', 'promo_code_uses', 'user_addons', 'storage_addons', 'storage_bonuses'],
     // That something was asked, read, opened or missed, without what was said in it.
     'marks of the work' => ['account_exports', 'ai_exports', 'client_fact_sources', 'retranscribe_jobs', 'webhook_events', 'session_opens', 'unsaved_calls', 'missed_recordings', 'call_declined_offers',

@@ -92,6 +92,15 @@
             sound.play().catch(stop);
         }
     });
+    // "Copy the notes". The button is there only with a script; without one the text can be marked by hand.
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-copy]');
+        const from = button && document.getElementById(button.dataset.copy);
+        if (!from) return;
+        const done = () => { button.querySelector('span').textContent = button.dataset.done; };
+        const byHand = () => { from.focus(); from.select(); if (document.execCommand('copy')) done(); };
+        navigator.clipboard ? navigator.clipboard.writeText(from.value).then(done, byHand) : byHand();
+    });
     const stop = () => {
         sound?.pause();
         document.querySelectorAll('.minute.on').forEach((one) => one.classList.remove('on'));
@@ -106,6 +115,7 @@
         clearTimeout(again);
         const form = document.getElementById('edit');
         last = form ? text(form) : '';
+        document.querySelectorAll('[data-copy]').forEach((button) => { button.hidden = false; });
         const wait = Number(all().dataset.again || 0);
         if (wait) again = setTimeout(() => { document.visibilityState === 'visible' ? go(location.href, {}, true) : null; begin(); }, wait);
     };

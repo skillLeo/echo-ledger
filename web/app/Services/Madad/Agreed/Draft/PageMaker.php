@@ -19,6 +19,7 @@ use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\PageDrafts;
+use App\Services\Madad\PagesAMonth;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\NotRead;
@@ -82,6 +83,7 @@ final class PageMaker
         private readonly ClientWorkspace $workspace,
         private readonly SettingsRepository $settings,
         private readonly EngineWait $engines,
+        private readonly PagesAMonth $month,
     ) {}
 
     /**
@@ -128,6 +130,9 @@ final class PageMaker
         }
         if ($draft->busy_at?->isAfter(now()->subMinutes(self::LOST_MINUTES))) {
             return self::SOON;
+        }
+        if (! $this->month->take($session->id, $owner, (int) $file->workspace_id)) {
+            return $this->fail($draft, 'month'); // Nothing stood on it, so it was given back, and others took the last one meanwhile.
         }
         $wait = $this->untilRead($draft, $world, $transcript);
         if ($wait !== false) {
@@ -295,7 +300,7 @@ final class PageMaker
      */
     private function save(ClientPageDraft $draft, array $world, string $state, array $body): bool
     {
-        return DB::transaction(static function () use ($draft, $world, $state, $body): bool {
+        return DB::transaction(function () use ($draft, $world, $state, $body): bool {
             $row = ClientPageDraft::query()->withoutGlobalScopes()->lockForUpdate()->find($draft->id);
             $now = CaptureSession::acrossPeople()->find($draft->capture_session_id);
             if ($row === null || $now?->client_id !== $world['file']->id || $row->languages !== $draft->languages) {
@@ -306,6 +311,10 @@ final class PageMaker
                 $row->fill(['busy_at' => null, 'tries' => 0, 'text_hash' => $world['hash']])->save(); // the next step sees that the words are others
 
                 return false;
+            }
+
+            if ($state === 'ready' && $body['lines'] === []) {
+                $this->month->giveBack($row->capture_session_id); // Madad found nothing. When its owner writes a line, "Next" counts it.
             }
 
             return $row->fill(['state' => $state, 'reason' => null, 'tries' => 0, 'busy_at' => null, 'text_hash' => $world['hash'], 'body' => $body])->save();
@@ -329,6 +338,8 @@ final class PageMaker
     private function fail(ClientPageDraft $draft, string $why): null
     {
         ClientPageDraft::query()->withoutGlobalScopes()->whereKey($draft->id)->where('state', '!=', 'ready')->update(['state' => 'failed', 'reason' => $why, 'busy_at' => null]);
+        $now = $draft->fresh();
+        $now?->state === 'failed' && ($now->body['lines'] ?? []) === [] ? $this->month->giveBack($now->capture_session_id) : null;
 
         return null;
     }

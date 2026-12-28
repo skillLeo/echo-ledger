@@ -38,6 +38,7 @@ final class PageDrafts
         private readonly InterfaceFlags $flags,
         private readonly ClientWorkspace $workspace,
         private readonly ReadForFacts $reading,
+        private readonly PagesAMonth $month,
     ) {}
 
     /**
@@ -45,13 +46,13 @@ final class PageDrafts
      * begins again, and so does one in other languages.
      *
      * @param  list<string>  $languages  one, or two when they do not speak the same: en, ar, ur
-     * @return Seen|null null: there is no page for this call and this person
+     * @return Seen|null null: there is no page for this call and this person, or none is left in this month (PagesAMonth)
      */
     public function want(CaptureSession $session, User $owner, array $languages): ?array
     {
         $languages = array_values(array_unique(array_intersect($languages, Body::LANGUAGES)));
         $file = $this->fileOf($session, $owner);
-        if ($file === null || $languages === [] || count($languages) > 2 || ! $this->mayMake($file, $owner)) {
+        if ($file === null || $languages === [] || count($languages) > 2 || ! $this->mayMake($file, $owner) || ! $this->month->take($session->id, $owner, (int) $file->workspace_id)) {
             return null;
         }
         $begin = static fn (): ClientPageDraft => ClientPageDraft::query()->withoutGlobalScopes()->createOrFirst(['capture_session_id' => $session->id], [
