@@ -17,12 +17,14 @@ struct App {
     asked: Mutex<Vec<String>>,
     /// So many of the next ears are refused.
     refuses: Mutex<u8>,
+    /// What our user was heard to speak, each time it was told.
+    ours: Mutex<Vec<String>>,
 }
 
 impl App {
     fn records(recording: &'static str, speaks: Option<&str>, is_picked: bool) -> Arc<Self> {
         let now = Asked { pair: Pair { reads: "en".into(), speaks: speaks.map(str::to_string) }, is_picked };
-        Arc::new(Self { recording, now: Mutex::new(now), asked: Mutex::default(), refuses: Mutex::default() })
+        Arc::new(Self { recording, now: Mutex::new(now), asked: Mutex::default(), refuses: Mutex::default(), ours: Mutex::default() })
     }
 
     /// Once nothing has been asked for a while.
@@ -53,6 +55,11 @@ impl Around for Of {
 
     fn keeps(&self, _: &str, pair: &Pair, by: By, _: Option<u64>) {
         *self.0.now.lock().unwrap() = Asked { pair: pair.clone(), is_picked: by == By::Person };
+    }
+
+    fn hears_us(&self, recording: &str, language: &str) {
+        assert_eq!(recording, self.0.recording);
+        self.0.ours.lock().unwrap().push(language.to_string());
     }
 }
 
@@ -106,6 +113,45 @@ async fn our_own_language_changes_nothing_and_a_new_call_begins_from_nothing() {
         next_watch.hears(&told("c_2", Side::Them, "ar", 0.9, at));
     }
     assert_eq!(next.asked().await, ["en read, ar spoken, Heard { from_ms: 1000 }"]);
+}
+
+/// Nobody says what our user speaks when the call is in another language than he reads. It is heard, by the same count of lines,
+/// and told once: for the server alone, and no ear is asked for because of it.
+#[tokio::test]
+async fn our_own_language_is_told_once_it_is_heard_and_opens_no_ear() {
+    let app = App::records("c_1", Some("en"), false);
+    app.now.lock().unwrap().pair.reads = "ur".into();
+    let ours = || app.ours.lock().unwrap().clone();
+    let watch = watch(&app);
+    says(&watch, Side::Me, "en", 1..5).await;
+    assert!(ours().is_empty(), "many begin in English");
+    says(&watch, Side::Me, "en", 5..9).await;
+    assert_eq!(ours(), ["en"], "once");
+    says(&watch, Side::Me, "ur", 10..12).await;
+    assert_eq!(ours(), ["en"], "two lines may be an accident");
+    says(&watch, Side::Me, "ur", 12..14).await;
+    assert_eq!(ours(), ["en", "ur"], "he goes on in his own language");
+    says(&watch, Side::Me, "en", 14..24).await;
+    assert_eq!(ours(), ["en", "ur"], "English among Urdu is no change");
+    assert!(app.asked().await.is_empty(), "his ear hears any language already");
+
+    // A line of a call that nobody records any more says nothing about this one.
+    for at in 30..34 {
+        watch.hears(&told("c_0", Side::Me, "ar", 0.9, at));
+    }
+    assert_eq!(ours(), ["en", "ur"]);
+}
+
+/// He reads what the call is in, so he is thought to speak it too. He does not.
+#[tokio::test]
+async fn our_own_language_is_told_too_when_he_was_thought_to_speak_that_of_the_call() {
+    let app = App::records("c_1", Some("en"), false);
+    let watch = watch(&app);
+    says(&watch, Side::Me, "en", 1..9).await;
+    assert!(app.ours.lock().unwrap().is_empty(), "as it was thought");
+    says(&watch, Side::Me, "ur", 9..12).await;
+    assert_eq!(*app.ours.lock().unwrap(), ["ur"]);
+    assert!(app.asked().await.is_empty());
 }
 
 #[tokio::test]

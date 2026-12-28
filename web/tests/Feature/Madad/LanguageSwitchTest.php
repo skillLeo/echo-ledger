@@ -208,6 +208,30 @@ it('opens a call only when every language that can be in it is open', function (
     'a language the app does not offer' => [['en', 'ar', 'ur', 'ar-en', 'ur-en'], 'sw', 'en', false],
 ]);
 
+it('counts what our user was heard to speak, and asks the engine as before', function (array $open, ?string $language, ?string $speaks, bool $isOpen): void {
+    openForCustomers(...$open);
+    $device = talkPerson('customer');
+    $call = talkCall($device);
+    $answer = $this->api(Fx::token($device))->postJson("/api/madad/calls/{$call->id}/ear1", [
+        'sides' => ['me' => ['language' => $language, 'into' => 'en', 'speaks' => $speaks], 'client' => ['language' => 'en', 'into' => 'ur']], 'reports_all' => true,
+    ]);
+
+    if (! $isOpen) {
+        $answer->assertForbidden()->assertExactJson(LANGUAGE_REFUSAL);
+        Http::assertNothingSent();
+
+        return;
+    }
+    expect($answer->assertOk()->json('grants.0.init_messages.0.language_hints'))->toBe($language === null ? ['ar', 'ur', 'en'] : ['en'])->and(json_encode($answer->json()))->not->toContain('"speaks"');
+})->with([
+    'nobody knows it' => [['en'], null, null, false],
+    'heard in an open one' => [['en'], null, 'en', true],
+    'heard in a closed one' => [['en', 'ur'], null, 'ur', false],
+    'thought to speak an open one, and heard in a closed one' => [['en'], 'en', 'ur', false],
+    'heard in one that nobody measured' => [['en', 'ar', 'ur', 'ar-en', 'ur-en'], null, 'fr', false],
+    'an app that says nothing of it' => [['en'], 'en', null, true],
+]);
+
 it('closes a call of an app that does not say its languages, until every kind is open', function (): void {
     $device = talkPerson('customer');
     $call = talkCall($device);

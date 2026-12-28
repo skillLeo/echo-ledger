@@ -3,7 +3,8 @@
 //! asked for, and [`Changes::heard`] does the change: the ear before goes on until the new one hears, and no line is lost.
 //!
 //! Only their language is changed by it. The engine hears our user in any language, and what he reads is his to say. What he
-//! picks for a call always counts more: then nothing is changed but how strictly the ear keeps to it.
+//! picks for a call always counts more: then nothing is changed but how strictly the ear keeps to it. What he is heard to speak
+//! himself is told to the server alone ([`Changes::heard_us`]).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -29,11 +30,13 @@ struct Known {
     asked: Option<Asked>,
 }
 
-/// They speak `speaks` since `from_ms`.
+/// What the lines say now.
 #[derive(Debug, PartialEq, Eq)]
-struct Now {
-    speaks: String,
-    from_ms: u64,
+enum Now {
+    /// They speak `speaks` since `from_ms`.
+    They { speaks: String, from_ms: u64 },
+    /// Our user speaks this one.
+    We(&'static str),
 }
 
 impl Known {
@@ -50,8 +53,9 @@ impl Known {
             self.asked = Some(asked.clone());
         }
         match self.speaks.line(line)? {
-            Heard::Speaks { lang, since_ms } => (line.side == Side::Them).then(|| Now { speaks: lang.to_string(), from_ms: since_ms }),
-            Heard::Open => Some(Now { speaks: asked.pair.speaks.clone()?, from_ms: line.start_ms }),
+            Heard::Speaks { lang, .. } if line.side == Side::Me => Some(Now::We(lang)),
+            Heard::Speaks { lang, since_ms } => Some(Now::They { speaks: lang.to_string(), from_ms: since_ms }),
+            Heard::Open => Some(Now::They { speaks: asked.pair.speaks.clone()?, from_ms: line.start_ms }),
         }
     }
 
@@ -74,9 +78,13 @@ impl Watch {
         let Input::End(line) = &told.input else { return };
         let Some(asked) = self.changes.asked(&told.recording) else { return };
         let Some(now) = self.known().line(&told.recording, line, &asked) else { return };
+        let (speaks, from_ms) = match now {
+            Now::We(language) => return self.changes.heard_us(&told.recording, language),
+            Now::They { speaks, from_ms } => (speaks, from_ms),
+        };
         let (watch, of, side) = (self.clone(), told.recording.clone(), line.side);
         tauri::async_runtime::spawn(async move {
-            if watch.changes.heard(&of, &asked, &now.speaks, now.from_ms).await.is_err() {
+            if watch.changes.heard(&of, &asked, &speaks, from_ms).await.is_err() {
                 watch.known().failed(&of, side);
             }
         });

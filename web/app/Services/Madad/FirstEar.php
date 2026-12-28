@@ -111,7 +111,7 @@ final class FirstEar
     /**
      * The streams for the sides [$asked] of the call [$callId] of [$device].
      *
-     * @param  array{sides: array<string, array{into: string, language?: string|null, chosen?: bool}>, file_id?: string|null, sample_rate?: int|null, reports_all?: bool}  $asked
+     * @param  array{sides: array<string, array{into: string, language?: string|null, chosen?: bool, speaks?: string|null}>, file_id?: string|null, sample_rate?: int|null, reports_all?: bool}  $asked
      * @return array<string, mixed>
      */
     public function for(Device $device, string $callId, array $asked): array
@@ -130,7 +130,8 @@ final class FirstEar
             return ['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => [], 'translate' => 'off'];
         }
 
-        $longest = $this->longest($device, array_map(static fn (string $side): ?string => $asked['sides'][$side]['language'] ?? null, $sides), (bool) ($asked['reports_all'] ?? false));
+        // What a side was heard to speak counts for the switch alone; the engine is asked with `language`.
+        $longest = $this->longest($device, array_map(static fn (string $side): ?string => $asked['sides'][$side]['speaks'] ?? $asked['sides'][$side]['language'] ?? null, $sides), (bool) ($asked['reports_all'] ?? false));
         // It has just refused this device as full: the captions go on at another engine meanwhile.
         if ($this->room->on() && $this->room->refusedLately($device, SttProviderKey::Soniox->value)) {
             throw self::unavailable();

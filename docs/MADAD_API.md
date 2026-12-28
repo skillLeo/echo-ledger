@@ -378,6 +378,8 @@ right `stt:token`, and the flag `gt_captions` or `md_window`.
   server does not compare it with `language`: a side that already speaks it gets a translated stream all the same.
 - `language`: what this side speaks. Missing or `null`: nobody knows yet, and the engine listens for Arabic, Urdu and
   English. English may always be mixed in.
+- `speaks`: what this side was heard to speak, when that is not what `language` says. It counts for the languages that are open
+  for customers (MX-42) and for nothing else: the engine is asked with `language`. Leave it out when nobody knows it.
 - `chosen`: the user picked this language. Only then does the engine keep to it. Leave it out for a language that was
   guessed, or words in another one are lost.
 - `file_id`: the project of the call. Its names are heard better and are never translated.

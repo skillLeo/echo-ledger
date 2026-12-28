@@ -221,6 +221,18 @@ fn a_side_nobody_named_is_shown_in_the_language_our_user_reads() {
     assert_ne!(pair("en", None).shown(), pair("en", Some("ar")).shown());
 }
 
+/// What our user was heard to speak belongs to one call. A language he picks takes it back.
+#[test]
+fn what_was_heard_of_us_is_of_one_call_alone() {
+    assert_eq!(heard_of_us("c_of_us"), None);
+    heard_of_us_now("c_of_us", Some("ur"));
+    assert_eq!((heard_of_us("c_of_us").as_deref(), heard_of_us("c_next")), (Some("ur"), None));
+    heard_of_us_now("c_next", None);
+    assert_eq!(heard_of_us("c_of_us").as_deref(), Some("ur"), "another call takes nothing back");
+    heard_of_us_now("c_of_us", None);
+    assert_eq!(heard_of_us("c_of_us"), None);
+}
+
 /// Whoever asks for the languages of a call has to get those of the call. One that still asked for the app's would turn the
 /// translation back with the next word.
 #[test]
@@ -238,7 +250,12 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     assert_eq!(keeps.matches("translate(").count(), 1, "never twice");
     // The server decides by the languages whether the call has checks, so it hears of them there too.
     assert!(keeps[itself..].contains("crate::madad::languages_known();"));
-    assert!(engine.contains("self.pair(recording).map(|pair| spoken(&pair))") && engine.contains("pair.map(spoken)"), "compared with what the ticket says");
+    assert!(engine.matches("spoken(&pair, languages::heard_of_us(recording))").count() == 1 && engine.contains("self.recording().and_then(|recording| self.spoken(&recording))"), "compared with what the ticket says");
+    // What our user was heard to speak goes to the server at once, and what he picks counts more.
+    let hears_us = &engine[engine.find("fn hears_us(").unwrap()..];
+    let hears_us = &hears_us[..hears_us.find("\n    }\n").unwrap()];
+    assert!(hears_us.contains("self.translate(Some(recording));") && hears_us.contains("crate::madad::languages_known();"));
+    assert!(keeps.contains("if takes_back(by, pair) {\n            languages::heard_of_us_now(recording, None);"));
     // What is picked in the window is a wall for the engine, and it is marked where the new ear hears.
     assert!(include_str!("../languages.rs").contains("change(&call, Pair { reads: me, speaks: them }, By::Person)"));
     assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));

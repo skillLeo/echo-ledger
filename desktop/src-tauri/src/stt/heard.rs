@@ -259,7 +259,7 @@ impl Recording {
     /// The same with `languages`, whatever the call has now.
     pub fn sides(&self, languages: &Languages, channels: &[Channel]) -> Vec<(&'static str, EarSide)> {
         let side = |channel: &Channel| match channel {
-            _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone() },
+            _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone(), speaks: None },
             Channel::Mic => languages.me.clone(),
             Channel::System => languages.them.clone(),
         };
@@ -369,7 +369,7 @@ mod tests {
         let ears = Arc::<Ears>::default();
         let of = ears.start("r-1", false);
         assert_eq!(of.languages(), None, "with the switch off nothing is translated, whatever is picked");
-        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into() };
+        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into(), speaks: None };
         let urdu = Languages { me: side("ur"), them: side("ur") };
         ears.translate(Some(urdu.clone()));
         ears.not_open(Instant::now());
@@ -386,7 +386,7 @@ mod tests {
     async fn a_late_no_for_the_language_before_ends_nothing_of_the_one_after_it() {
         let ears = Arc::<Ears>::default();
         let of = ears.start("r-1", false);
-        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into() };
+        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into(), speaks: None };
         let speaks = |language: &str| ears.translate(Some(Languages { me: side(language), them: side(language) }));
         let is_asked = || of.translated(&[Channel::System], Instant::now()).is_some();
 

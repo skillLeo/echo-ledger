@@ -306,11 +306,15 @@ fn the_stt_token_body_is_built_from_what_is_known() {
 #[tokio::test]
 async fn a_call_s_translated_streams_are_asked_for_at_their_own_address_and_answered_as_a_token_is() {
     use desktop_lib::net::api::{EarSide, call_ear_body};
-    let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };
+    let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into(), speaks: None };
     let sides = [("me", side(Some("ur"), true, "ar")), ("client", side(None, true, "ur"))];
     let asked = json!({"sides": {"me": {"language": "ur", "chosen": true, "into": "ar"}, "client": {"language": null, "into": "ur"}}, "file_id": "F1", "sample_rate": 16000, "reports_all": true});
     assert_eq!(call_ear_body(&sides, Some("F1")), asked, "nobody picked a language that isn't known");
     assert_eq!(call_ear_body(&sides[1..], None), json!({"sides": {"client": {"language": null, "into": "ur"}}, "sample_rate": 16000, "reports_all": true}));
+
+    // What a side was heard to speak goes beside it, and only when there is something to say.
+    let heard = [("me", EarSide { speaks: Some("en".into()), ..side(None, false, "ar") })];
+    assert_eq!(call_ear_body(&heard, None)["sides"], json!({"me": {"language": null, "into": "ar", "speaks": "en"}}));
 
     let mut answer = fixture("stt_token_soniox_header.json");
     answer["translate"] = json!("on");
