@@ -17,8 +17,8 @@ use App\Stt\KeytermPolicy;
  * in it, also not as a word: an engine that waits for "fifty" hears it.
  *
  * An engine takes only so many, so they stand in the order in which they are likely to be said: the people of the file, who
- * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's own rules move no
- * name: the order would tell that there is one.
+ * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary, the newest word of it first: a
+ * name that somebody adds in a call is said in it. The person's own rules move no name: the order would tell that there is one.
  *
  * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
  * "Noura · my sister"), and no code can tell that from the name of a company.
@@ -65,7 +65,7 @@ final class PackNames
             ...array_map(static fn (array $topic): array => ['id' => "n-{$topic['id']}", 'kind' => 'person', ...array_filter($topic['names'], self::isSafe(...))], $people),
             ...array_slice($contacts, self::FIRST_CONTACTS),
             ...self::numbered('n-s', array_values($file->speaker_names ?? [])),
-            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), $file->keyterms()->orderBy('id')->get()->all()),
+            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), $file->keyterms()->orderByDesc('id')->get()->all()),
         ];
         $said = array_map(self::plain(...), $promised);
         $isPromised = static fn (?array $name): bool => array_filter(self::words($name ?? []), static fn (string $word): bool => array_filter($said, static fn (string $text): bool => str_contains($text, self::plain($word))) !== []) !== [];

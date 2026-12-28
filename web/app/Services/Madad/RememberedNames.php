@@ -134,21 +134,29 @@ final class RememberedNames
         if (! self::mayBeName($words)) {
             return null;
         }
-        $name = KeytermPolicy::sanitize([$words])[0];
 
-        return DB::transaction(function () use ($person, $name): string {
-            // Two answers at the same moment follow each other: no word twice, and never one more than fit.
+        return $this->add($person, KeytermPolicy::sanitize([$words])[0]) === null ? self::FULL : self::LISTED;
+    }
+
+    /**
+     * Puts [$name] among the own words of [$person], once. Gives the name as it stands there now, and null when no other word fits.
+     * Two at the same moment follow each other: no word twice, and never one more than fit.
+     */
+    public function add(Client $person, string $name): ?string
+    {
+        return DB::transaction(function () use ($person, $name): ?string {
             Client::query()->whereKey($person->getKey())->lockForUpdate()->first();
             $known = $person->keytermList();
-            if (in_array(mb_strtolower($name), array_map(mb_strtolower(...), $known), true)) {
-                return self::LISTED;
+            foreach ($known as $one) {
+                if (mb_strtolower($one) === mb_strtolower($name)) {
+                    return $one;
+                }
             }
             if (count($known) >= VocabularyController::MAX_CLIENT_KEYTERMS) {
-                return self::FULL;
+                return null;
             }
-            $person->keyterms()->create(['term' => $name]);
 
-            return self::LISTED;
+            return $person->keyterms()->create(['term' => $name])->term;
         });
     }
 }

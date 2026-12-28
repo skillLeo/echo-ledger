@@ -3675,6 +3675,8 @@ export const api = {
   madadPeople: () => invoke<{ id: string; name: string; kind: string | null }[]>("madad_people"),
   /** "Add new" in that list. `validation_failed`: there is one with this name already. */
   madadPersonNew: (name: string) => invoke<{ id: string; name: string; kind: string | null }>("madad_person_new", { name }),
+  /** "Add this name": it goes among the words of the project the call is with, and both ears know it from the next line on. Gives the name as the list has it. */
+  madadNameAdd: (call: string, file: string, name: string) => invoke<string>("madad_name_add", { call, file, name }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).

@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\Madad;
+
+use App\Exceptions\ApiError;
+use App\Http\Controllers\Controller;
+use App\Models\Client;
+use App\Models\Device;
+use App\Services\Madad\Pack\PackNames;
+use App\Services\Madad\RememberedNames;
+use App\Stt\KeytermPolicy;
+use App\Support\Api\FieldErrors;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/**
+ * `POST /api/madad/projects/{project}/names` (docs/MADAD_API.md, MX-44): "Add this name" on a word of the captions. The name goes
+ * among the words of this project of our user, where they also see it and can take it away again. The call pack reads them, so the
+ * relay has it with its next look. A name the pack would leave out is refused: nobody is told that something is known that is not.
+ */
+final class NamesController extends Controller
+{
+    public function __invoke(Request $request, string $project, RememberedNames $names): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->user();
+        $file = Client::query()->whereKey($project)->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->first() ?? throw new NotFoundHttpException;
+        ['name' => $typed] = FieldErrors::validate($request->all(), ['name' => ['required', 'string', 'max:200']]);
+
+        $name = KeytermPolicy::sanitize([$typed])[0] ?? '';
+        if (preg_match('/[\p{L}\p{N}]/u', $name) !== 1 || KeytermPolicy::validate($name) !== null || PackNames::isAddress($name)) {
+            throw FieldErrors::fail(['name' => [['invalid', 'Type one name, at most five words.']]]);
+        }
+        if (KeytermPolicy::carriesNumber($name) || ! PackNames::isSafe($name)) {
+            throw new ApiError(422, 'name_is_number', 'A name with a number, a day or a time in it cannot be added.');
+        }
+        $kept = $names->add($file, $name) ?? throw new ApiError(409, 'names_full', 'This project has as many words as fit. Remove one first.');
+
+        return response()->json(['name' => $kept], 201)->header('Cache-Control', 'no-store, private');
+    }
+}

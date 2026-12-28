@@ -1018,6 +1018,7 @@ pub fn run() {
             madad::after::madad_who,
             madad::after::madad_people,
             madad::after::madad_person_new,
+            madad::names::madad_name_add,
             madad::after::madad_open_recording,
             madad::after::madad_open_file,
             madad::madad_captions,
