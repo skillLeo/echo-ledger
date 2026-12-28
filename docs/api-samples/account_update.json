@@ -28,6 +28,7 @@
     "pending_email_expires_at": null,
     "passkeys_available": true,
     "language": "en",
+    "spoken_to_as": null,
     "retention": {
         "days": 14,
         "scope": "audio",

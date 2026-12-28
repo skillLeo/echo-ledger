@@ -95,6 +95,8 @@ describe('GET /api/account', function () {
             'avatar_color' => $user->avatarColor(), 'language' => 'en',
             // Since 2.0.0-am: Keep recordings for and What to delete (STO-A).
             'retention' => app(RetentionChoice::class)->payload($user->fresh(), $device->workspace_id),
+            // Since 2.0.0-dc: how Arabic and Urdu speak of the person; null until they say it.
+            'spoken_to_as' => null,
         ]);
     });
 });
