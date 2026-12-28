@@ -74,6 +74,9 @@ pub fn look(question: &Value, says: &Value) -> Value {
     for (at, fact) in look["facts"].as_array_mut().into_iter().flatten().enumerate() {
         fact["use"] = says["uses"].get(at).cloned().unwrap_or(field("fact_use", "now"));
         fact["is"] = says["are"].get(at).cloned().unwrap_or(field("is", "total"));
+        if says["stance"].is_string() {
+            fact["stance"] = says["stance"].clone();
+        }
         fact["covers"] = says.get("covers").cloned().unwrap_or(json!([]));
     }
     look

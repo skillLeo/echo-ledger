@@ -150,6 +150,12 @@ fn could_be(known: &Known, said: &Fact, now: &Worth) -> bool {
     (said.kind == "number" || said.kind == now.kind || (is_date(&said.kind) && is_date(&now.kind))) && !value::is_out_of_reach(known, now, &value)
 }
 
+/// Both may be values of one thing: 4,500 beside 4,000 riyals, and no "3 weeks" and no "5 pages".
+pub(crate) fn is_like(known: &Known, said: &Fact, wished: &Fact) -> bool {
+    let worth = |fact: &Fact| known.in_code(&Worth { kind: fact.kind.clone(), value: fact.value.clone(), unit: fact.unit.clone(), per: fact.per.clone(), names: None });
+    could_be(known, said, &as_like(known, wished, &worth(said)))
+}
+
 /// A bare number is one of what it is compared with.
 fn as_like(known: &Known, said: &Fact, like: &Worth) -> Worth {
     if said.kind == "number" {

@@ -122,7 +122,8 @@ A small model points; it never writes a number. The relay asks it about a line o
 
 1. Before the cache mark, and the same to the letter as long as this file is open: the instruction, then `topics`: those of the pack only (id, names, kind, and the value from before the call: the deal, else `last`).
 2. Behind the mark: `in_this_call`: the topics that came up in this call (`c-1`, …), and for a topic of the pack the value that was said in this call (id and value); the last lines; the new line with the
-   numbers of its facts (`f1`, `f2`, as in the call record). For a topic that stands in both, the value of `in_this_call` counts.
+   numbers of its facts (`f1`, `f2`, as in the call record). For a topic that stands in both, the value of `in_this_call` counts. In front of a line of our own also `wishes`, when there are any: the values that they
+   asked for in the last six lines (`{"w": "w1", "text": "4,000 riyals"}`), at most six.
 
 Never anything of `private`, never the file's name. Nothing that a line changes may stand before the mark: one value more there, and the whole file is written anew.
 
@@ -130,9 +131,10 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 
 ```json
 {"act": "question", "use": "now",
- "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "better": "no", "covers": ["website", "mobile-app"]}],
+ "facts": [{"f": "f1", "topic": "none", "is": "total", "use": "now", "stance": "wish", "better": "no", "covers": ["website", "mobile-app"]}],
  "includes": ["mobile-app"],
  "open": [],
+ "yes_to": [],
  "new_topics": [],
  "asks_me": true, "answer_from": "file"}
 ```
@@ -143,10 +145,12 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 | `use` | for the whole line, and again for each fact: `now` (this deal, also when they say what was agreed or what somebody said about it before), `past` (another deal or another year), `example`, `other_person`, and only for a fact `not_this` (the number they take back or deny) |
 | `facts[].topic` | the id of a topic it was given, the `key` of one in `new_topics`, or `none` |
 | `facts[].is` | what the number is for this topic: `total` (its whole value), `part` (a deposit, an instalment, what is sent today), `change` (so much less or more), `tax`, `unit` (the price of one piece), `limit` (the most or the least that the speaker takes: "4,500 is the bottom for me"), `other`. Compared are `total`, `limit`, and `unit` where the file has a price for one piece. A deposit is a `part` of a price, but the `total` of a topic that is the deposit itself |
+| `facts[].stance` | what the speaker does with the number: `wish` (asks the other side for it, with a question mark or without one), `gives` (offers it, agrees to it, "what if I paid you 1,600?"), `fixed` (says it as what holds), `against` (refuses it, or says that it does not work), `other` (only names it, asks it back, or tells what somebody else said). Missing: nobody knows, and only the signs and words of the line count |
 | `facts[].better` | `yes`, `no` or `unknown`: is this value better for our user than the one before? Sooner or later, more or less, cannot be told from the number alone. A `yes` only ever keeps a card away, a `no` makes none. Missing: `unknown` |
 | `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
 | `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
 | `open` | topics whose thing was promised and is still to come, by what the line says ("my designer is ill"). Missing: none |
+| `yes_to` | the ids of those `wishes` that our user agrees to with this line, in any words. Empty when that yes is one to something else that they asked for, or to what they have said since: that they meant another thing, or that they take the wish back. An id that was not in the question makes the whole answer invalid. Missing: none |
 | `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken. On a card this name stands for all three languages |
 | `asks_me` | they wait for an answer from our user |
 | `answer_from` | `file`, `web`, `user`, `none` |
@@ -185,3 +189,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.2 | 2026-12-26 | `names[].contact`: which names are contacts of the file, so that "what did James say" can be answered when James is its only contact. Nothing else changed; a reader that does not know it leaves it out |
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
+| 1.4 | 2026-12-27 | The first look says what our own yes is a yes to: the question about a line of ours holds `wishes`, the answer has `yes_to`. And what the speaker does with a number: `facts[].stance`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |

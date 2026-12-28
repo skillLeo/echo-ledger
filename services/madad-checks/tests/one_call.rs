@@ -88,7 +88,90 @@ fn what_matters_is_asked_once() {
     // Without a number: a topic beside "included", and their word for the app, which has a price of its own.
     assert!(checks.line(&line("me-2", 5_000, "The website is included.")).0 != Step::Quiet);
     assert!(checks.line(&line("them-2", 7_000, "And you do the app too, right?")).0 != Step::Quiet);
-    assert!(checks.line(&line("me-3", 9_000, "And we do the app too.")).0 == Step::Quiet);
+    // They asked for 4,000, so whatever our user says next may be his yes to it. Before anybody asked for anything nobody needs to know.
+    assert!(checks.line(&line("me-3", 9_000, "And we do the app too.")).0 != Step::Quiet);
+    assert!(open_call().line(&line("me-1", 0, "And we do the app too.")).0 == Step::Quiet);
+}
+
+/// The second ear finds a name in the same words. The question holds no name, so it stays the one that is on its way, and its answer still knows which
+/// number it speaks of, although that stands behind the name now.
+#[test]
+fn a_name_that_is_found_later_asks_nothing_anew() {
+    let heard = later(&line("them-1", 0, "Tell Omar the website is 4,000 riyals."), 1, State::Held);
+    let with_a_name = |rev: u32, state: State| {
+        let mut line = later(&heard, rev, State::Clear);
+        let mut name = line.facts[0].clone();
+        (name.id, name.kind, name.value, name.unit, name.in_shown, name.state) = ("them-1/f2".into(), "name".into(), Some(json!("Omar")), None, [5, 9], state);
+        line.facts.insert(0, name);
+        line
+    };
+    let look = || Look::new(answer("offer", &[("f1", "t-website")]));
+    let price = said("them-1", Some(1), "t-website", riyals(4000));
+    for state in [State::Clear, State::Checking] {
+        // The name comes while the question is on its way.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        let before = question(&checks, &id);
+        assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet, "the same question leaves only once");
+        assert_eq!(question(&checks, &id), before);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), std::slice::from_ref(&price));
+        // It comes when the line has gone on without its answer.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        checks.not_yet(&id);
+        assert!(checks.line(&with_a_name(2, state)).0 == Step::Quiet);
+        assert_eq!(no_cards(json_of(checks.look(&id, look()))), std::slice::from_ref(&price));
+        // The answer was there first.
+        let mut checks = open_call();
+        let id = asked(checks.line(&heard).0);
+        assert!(checks.look(&id, look()).is_empty(), "the second ear has not answered yet");
+        let (step, out) = checks.line(&with_a_name(2, state));
+        assert!(step == Step::Quiet && checks.counts().looks == 1);
+        assert_eq!(no_cards(json_of(out)), std::slice::from_ref(&price));
+        // The line had its turn already, and the name goes again.
+        assert_eq!(no_cards(json_of(checks.line(&later(&heard, 3, State::Clear)).1)), [json!({"unsaid": "them-1"}), price.clone()]);
+        assert_eq!((checks.counts().looks, checks.counts().answers), (1, 1));
+    }
+    // Another number in the same line is another question.
+    let mut checks = open_call();
+    let id = asked(checks.line(&heard).0);
+    let mut other = with_a_name(2, State::Clear);
+    other.facts[1].value = Some(json!(5_000));
+    assert!(checks.line(&other).0 != Step::Quiet && checks.question(&id).is_none());
+}
+
+/// The question about our own line holds what they asked for, and nothing else says which of it our user agreed to.
+#[test]
+fn our_line_is_read_together_with_what_they_asked_for() {
+    let wish = |checks: &mut Checks| say(checks, &line("them-1", 0, "Can the website be 4,000 riyals? And can you call me tonight?"), answer("question", &[("f1", "t-website")]));
+    let ours = line("me-1", 4_000, "For you I would do anything.");
+    let mut checks = open_call();
+    assert!(cards_of(&wish(&mut checks)).is_empty(), "they only ask");
+    let id = asked(checks.line(&ours).0);
+    let (_, rest) = question(&checks, &id);
+    assert_eq!(rest["wishes"], json!([{"w": "w1", "text": "4,000 riyals"}]));
+    let read = |yes_to: Value| {
+        let mut look = answer("accept", &[]);
+        look["yes_to"] = yes_to;
+        look
+    };
+    assert_eq!(cards_of(&json_of(checks.look(&id, Look::new(read(json!(["w1"])))))).len(), 1, "our yes to the 4,000");
+    // A yes to the call, and an answer about something that nobody asked for: that one is thrown away as a whole.
+    for (yes_to, answers) in [(json!([]), 2), (json!(["w2"]), 1), (json!(["w1", "w2"]), 1), (json!(["website"]), 1)] {
+        let mut checks = open_call();
+        wish(&mut checks);
+        let id = asked(checks.line(&ours).0);
+        assert!(cards_of(&json_of(checks.look(&id, Look::new(read(yes_to.clone()))))).is_empty(), "{yes_to}");
+        assert_eq!(checks.counts().answers, answers, "{yes_to}");
+    }
+    // Heard again, they asked for 4,500: nobody said yes to that.
+    let mut checks = open_call();
+    wish(&mut checks);
+    let id = asked(checks.line(&ours).0);
+    let again = line("them-1", 0, "Can the website be 4,500 riyals? And can you call me tonight?");
+    let second = asked(checks.line(&Line { rev: 2, ..again }).0);
+    checks.look(&second, Look::new(answer("question", &[("f1", "t-website")])));
+    assert!(cards_of(&json_of(checks.look(&id, Look::new(read(json!(["w1"])))))).is_empty(), "a yes to 4,000 is none to 4,500");
 }
 
 /// A model keeps the long part, so not a letter of it may change while the file is open.
@@ -160,6 +243,57 @@ fn one_price_for_two_topics_and_something_for_free() {
     let mut asks = said("them-2", None, "t-app", included);
     asks["said"]["asked"] = json!(true);
     assert_eq!(no_cards(say(&mut checks, &line("them-2", 3_000, "Can the app be included?"), look)), [asks]);
+}
+
+/// "The app is 1,500", and a moment later "then the app is included": the card about 1,500 speaks of nothing any more. It goes, also
+/// when nobody is shown the card that takes its place, and when they give the app away, which is never a card.
+#[test]
+fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
+    let mut pack = pack();
+    pack["topics"][1]["deal"] = pack["topics"][0]["deal"].clone();
+    pack["topics"][1]["deal"]["value"]["value"] = json!(2_000);
+    let new = |mut checks: Checks| {
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &pack);
+        checks
+    };
+    let mut switched_off = new(Checks::new().with_extra_work());
+    switched_off.switch_off(&[3]);
+    let all = [
+        ("shown", new(Checks::new().with_extra_work()), "statement", true),
+        ("a gift", new(Checks::new().with_extra_work()), "offer", false),
+        ("not shown to anybody", new(Checks::new()), "statement", false),
+        ("a gift, not shown to anybody", new(Checks::new()), "offer", false),
+        ("switched off", switched_off, "statement", false),
+    ];
+    for (name, mut checks, act, is_shown) in all {
+        let first = say(&mut checks, &line("them-1", 1_000, "The app is 1,500 riyals."), answer("offer", &[("f1", "t-app")]));
+        let id = first.iter().find_map(|out| out["card"]["item"]["id"].as_str()).expect("a card about the price").to_owned();
+        let mut look = answer(act, &[]);
+        look["includes"] = json!(["t-app"]);
+        let out = say(&mut checks, &line("them-2", 9_000, "Then the app is included in the website."), look);
+        let is_gone = out.iter().any(|out| out["gone"]["id"] == *id);
+        let card = out.iter().find_map(|out| out.get("card")).map(|card| &card["item"]);
+        assert_eq!(card.map(|card| &card["check"]), is_shown.then_some(&json!(3)), "{name}: {out:?}");
+        assert!(is_gone || card.is_some_and(|card| card["id"] == *id), "{name}: {out:?}");
+    }
+}
+
+/// They only ask whether the app can be included, and nobody is shown a card about that: the one about its price stays.
+#[test]
+fn a_question_ends_no_card_when_its_own_is_not_shown() {
+    let mut pack = pack();
+    pack["topics"][1]["deal"] = pack["topics"][0]["deal"].clone();
+    pack["topics"][1]["deal"]["value"]["value"] = json!(2_000);
+    let mut checks = Checks::new();
+    state(&mut checks, &call(Some("p_test")), 0);
+    give_pack(&mut checks, &pack);
+    let first = say(&mut checks, &line("them-1", 1_000, "The app is 1,500 riyals."), answer("offer", &[("f1", "t-app")]));
+    assert!(first.iter().any(|out| out.get("card").is_some()));
+    let mut look = answer("question", &[]);
+    look["includes"] = json!(["t-app"]);
+    let out = say(&mut checks, &line("them-2", 9_000, "Can the app be included?"), look);
+    assert!(out.iter().all(|out| out.get("card").is_none() && out.get("gone").is_none()), "{out:?}");
 }
 
 /// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For

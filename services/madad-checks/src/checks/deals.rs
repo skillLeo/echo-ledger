@@ -13,7 +13,7 @@ use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
 use crate::known::{Known, Named};
 use crate::line::Seen;
-use crate::look::{Act, Answer, Is, Looked, Pointed, Use};
+use crate::look::{Act, Answer, Is, Looked, Pointed, Stance, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
 use crate::quiet;
 use crate::said::{self, Counted};
@@ -108,7 +108,7 @@ impl<'a> Price<'a> {
     }
 
     fn is_asked(&self, act: Act) -> bool {
-        self.case.seen.is_asked(&self.case.seen.places[self.number.fact], act == Act::Question)
+        self.case.seen.is_wanted(self.number.fact, act == Act::Question)
     }
 
     /// The open cards about its topic from checks 1 to 3, but for those of a later line.
@@ -148,6 +148,17 @@ impl<'a> Price<'a> {
         }
         // The first look may take somebody else's price for this one. "You told me last time" is about ours.
         if found.stays_quiet("somebody_elses_price", !is_ours && self.is_somebody_elses(act) && !seen.holds(List::Agreed)) {
+            return false;
+        }
+        // "So 4,000 does not work for you?" · "Right.": they ask, but not for this price, and our yes gives them nothing. "So it is 4,000, right?" only
+        // looks like it: that question hangs on, and says the price.
+        let is_no_wish = || match seen.stance(self.number.fact) {
+            Some(Stance::Against) => true,
+            // "You said 4,000, didn't you?" wishes for nothing either, and it is the claim that our user has to see.
+            Some(Stance::Other) => !quiet::is_about_what_was_said(seen, self.number.fact) && (act == Act::Question || self.is_asked(act)),
+            _ => false,
+        };
+        if found.stays_quiet("not_wished", !is_ours && is_no_wish()) {
             return false;
         }
         let is_more = stands == Stands::More;
@@ -222,8 +233,13 @@ impl<'a> Price<'a> {
         let clause = seen.clause(&seen.places[self.number.fact]);
         let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
         let asks_for_it = || words::places(&[List::AsksFor, List::AsksFirst], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
-        let is_asked_of_us = || act == Act::Offer && asks_for_it() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
-        quiet::is_elsewhere(seen) && (!is_asked_of_us() || is_here())
+        // "They can do it for 4,000, what do you say?": what they ask stands behind the number, and the "can" is not about us.
+        let is_only_told = || seen.asks_behind(&seen.places[self.number.fact]) || seen.stance(self.number.fact) == Some(Stance::Other);
+        let is_asked_of_us = || act == Act::Offer && asks_for_it() && !is_only_told() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
+        // "Can the website be 4,000? And can my cousin join us tomorrow?", «السوق نايم، ما تمشيها لنا بأربعة آلاف؟»: the first look says that they wish for it
+        // from us. That brings no card before our user agrees.
+        let is_wished = || seen.is_wished(self.number.fact);
+        quiet::is_elsewhere(seen) && !is_wished() && (!is_asked_of_us() || is_here())
     }
 
     // ---- check 2
@@ -420,8 +436,10 @@ fn extra_work(case: &Case, answer: &Answer, found: &mut Found) {
         {
             continue;
         }
+        // Who gives something does not claim it: "the assembly is on us, a gift". With a price it is an offer to pay no more for both.
+        let is_a_gift = found.stays_quiet("a_gift", case.numbers.is_empty() && matches!(answer.act, Act::Offer | Act::Promise));
         // The card names the part, and it is about no deal of its own.
-        found.cards.push(Finding { topic: None, fact_id, what: What::Extra { part: part.label(), own_price, proof } });
+        found.cards.push(Finding { topic: None, fact_id, what: What::Extra { part: part.label(), own_price, is_a_gift, proof } });
     }
 }
 
@@ -462,7 +480,8 @@ fn says_the_deal(case: &Case, pointed: &Pointed) -> bool {
 /// Our side has put it inside a price itself in this call, or perhaps did in a line that nobody has read.
 fn is_given(case: &Case, part: &Topic) -> bool {
     case.known.lines[..case.at].iter().filter(|seen| seen.line.side == Side::Me).any(|seen| {
-        let is_unread = || seen.is_spoken() && seen.answer().is_none() && (seen.holds(List::Included) || seen.holds(List::ForFree)) && case.known.named(seen).iter().any(|named| named.topic.id == part.id);
+        // No list knows every way to give something, so whatever our user told about it counts.
+        let is_unread = || seen.is_spoken() && seen.answer().is_none() && !seen.holds_a_question() && case.known.named(seen).iter().any(|named| named.topic.id == part.id);
         seen.said.iter().any(|said| said.topic.id == part.id && said.value == value::included() && !said.asked) || is_unread()
     })
 }

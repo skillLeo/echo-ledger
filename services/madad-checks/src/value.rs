@@ -5,8 +5,9 @@ use std::cmp::Ordering;
 use madad_core::key_facts::{Fact as Core, same as core_same};
 use madad_core::value::{Value as Raw, tidy};
 use madad_days::date::Date;
+use madad_record::keeper::LEFT_AWAY;
 use madad_record::record::{Fact, Names, Worth};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::known::Known;
 
@@ -59,9 +60,6 @@ pub(crate) fn is_near(size: f64, number: f64) -> bool {
     (size / 10.0..=size * 10.0).contains(&number)
 }
 
-/// People leave the thousands away: "seventeen" for 17,000, «تسعة وعشرين ونص» for 29,500, and in rupees the lakhs.
-const LEFT_AWAY: [f64; 2] = [1_000.0, 100_000.0];
-
 /// What a bare number stands for beside a price of this size, when it is far too small itself: between half and double of the price.
 pub(crate) fn as_a_short_one(size: f64, number: f64) -> Option<f64> {
     LEFT_AWAY.iter().map(|by| number * by).find(|whole| !is_near(size, number) && (size / 2.0..=size * 2.0).contains(whole))
@@ -95,7 +93,7 @@ pub(crate) fn compare(known: &Known, limit: &Worth, said: &Worth) -> Option<Orde
         }
         "date" | "month" if same(limit, said) => Some(Ordering::Equal),
         // Without a year nobody knows which of two days comes first.
-        "date" => Some(day(said)?.cmp(&day(limit)?)),
+        "date" => Some(day_of(said)?.cmp(&day_of(limit)?)),
         _ => None,
     }
 }
@@ -128,7 +126,7 @@ pub(crate) fn distance(known: &Known, a: &Worth, b: &Worth) -> Option<f64> {
         return None;
     }
     if a.kind == "date" {
-        let date = |worth: &Worth| day(worth).and_then(|[year, month, day]| Date::new(year.try_into().ok()?, month.try_into().ok()?, day.try_into().ok()?));
+        let date = |worth: &Worth| day_of(worth).and_then(|[year, month, day]| Date::new(year.try_into().ok()?, month.try_into().ok()?, day.try_into().ok()?));
         return Some(f64::from(date(a)?.since(date(b)?).abs()));
     }
     sizes(known, a, b).map(|(a, b)| (a - b).abs())
@@ -176,10 +174,33 @@ fn minutes(unit: &str) -> Option<f64> {
     })
 }
 
+/// "monday" for a day whose year is known.
+pub(crate) fn weekday_of(date: &Worth) -> Option<&'static str> {
+    const NAMES: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    let [year, month, day] = day_of(date).filter(|_| date.kind == "date")?;
+    let date = Date::new(i32::try_from(year).ok()?, u32::try_from(month).ok()?, u32::try_from(day).ok()?)?;
+    NAMES.get(date.weekday() as usize).copied()
+}
+
 /// Year, month and day, when all three are known as numbers.
-fn day(date: &Worth) -> Option<[i64; 3]> {
+fn day_of(date: &Worth) -> Option<[i64; 3]> {
     let part = |name: &str| date.value.as_ref()?.get(name)?.as_i64();
     Some([part("year")?, part("month")?, part("day")?])
+}
+
+/// So long a day without a year is still the one that has just been, and not the one of next year.
+const JUST_BEEN_DAYS: i32 = 60;
+
+/// A day without a year ("not after 27 January") as the one that comes next. Which one that is depends on today and never on the day that was
+/// said: "20 August 2027" lies nearer to the January behind it. `None`: nobody knows what day it is.
+pub(crate) fn with_the_next_year(limit: &Worth, today: Option<Date>) -> Option<Worth> {
+    let part = |name: &str| limit.value.as_ref()?.get(name)?.as_i64();
+    let ([Some(day), Some(month)], None) = ([part("day"), part("month")], part("year")) else { return Some(limit.clone()) };
+    let (day_of_month, month_of_year) = (u32::try_from(day).ok()?, u32::try_from(month).ok()?);
+    let from = today?.plus(-JUST_BEEN_DAYS);
+    // The 29th of February is not in every year.
+    let year = (from.year()..=from.year() + 8).find(|year| Date::new(*year, month_of_year, day_of_month).is_some_and(|date| date.since(from) >= 0))?;
+    Some(Worth { value: Some(json!({"day": day, "month": month, "year": year})), ..limit.clone() })
 }
 
 /// Between two prices of the same money and the same time.

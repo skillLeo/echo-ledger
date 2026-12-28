@@ -286,6 +286,40 @@ final class Reader
         return in_array($this->lang, ['ar', 'ur', 'en'], true) ? [$this->b->en] : [$this->b->words, $this->b->en];
     }
 
+    /** وعشرين, والثلاثين: tens right behind the ones they belong to. */
+    private function andTens(int $i, Words $l): bool
+    {
+        $tens = static fn (string $w): bool => ($l->value[$w] ?? 0) >= 20 && $l->value[$w] <= 90;
+
+        return isset($this->toks[$i]) && $this->joined($i)
+            && array_any(Text::arabicPrefixes($this->word($i)), static fn (array $form): bool => in_array($form[0], ['و', 'وال'], true) && $tens($form[1]));
+    }
+
+    /**
+     * خمسين ريال الواحد, للمكيف الواحد: a price stands before it, or a thing, and "the one" is each of them. Anywhere before it in the same part:
+     * خمسين ريال بس الواحد, خمسين ريال في اليوم الواحد.
+     */
+    private function hasItsPriceOrName(int $i, Words $l): bool
+    {
+        if ($i < 1 || ! $this->joined($i)) {
+            return false;
+        }
+        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals"
+        if ($this->word($i - 1) === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
+            return $this->at('currency', $i + 2) !== null || $this->isSize($i + 2);
+        }
+        $number = static fn (string $w): bool => isset($l->value[$w]) || isset($l->scale[$w]) || isset($l->hundred[$w]);
+        $aPrice = fn (int $k): bool => $this->at('currency', $k) !== null || Text::startsWithDigit($this->word($k)) || $number($this->word($k))
+            || array_any(Text::arabicPrefixes($this->word($k)), static fn (array $form): bool => $number($form[1]));
+        $from = $i;
+        while ($from > 0 && $this->joined($from)) {
+            $from--;
+        }
+        $theThing = array_any(Text::arabicPrefixes($this->word($i - 1)), static fn (array $form): bool => str_ends_with($form[0], 'ال') || str_ends_with($form[0], 'لل'));
+
+        return $this->afterNumber($i, $l) || array_any(range($from, $i - 1), $aPrice) || $theThing;
+    }
+
     /**
      * One form of word [$i] in one list; [$front] is what Arabic wrote in front of it.
      *
@@ -294,8 +328,8 @@ final class Reader
     private function find(Words $l, string $front, string $w, int $i, int $ahead): ?array
     {
         $and = str_starts_with($front, 'و');
-        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1)) {
-            return null; // الوحدة = the unit, الواحد = each one
+        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1) && ! ($w === 'واحد' && $this->andTens($i + 1, $l) && ! $this->hasItsPriceOrName($i, $l))) {
+            return null; // الوحدة = the unit, الواحد = each one. But الواحد وعشرين ألف = the 21,000
         }
         if ($l->lang === 'ar' && in_array($w, self::TEEN_FIRST, true) && in_array($this->word($i + 1), ['عشر', 'عشره'], true)) {
             return ['teen', str_starts_with($w, 'احد') ? 11 : 12, $and];

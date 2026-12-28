@@ -5,7 +5,7 @@ mod talk;
 use madad_checks::{Checks, Look, LookId, Out, Step, Tap};
 use madad_record::record::State;
 use serde_json::{Value, json};
-use talk::{answer, asked, call, json as sent, later, line, open_call, pack, say, state};
+use talk::{answer, asked, call, give_pack, json as sent, later, line, open_call, pack, say, state};
 
 const LESS: &str = "The website is 4,000 riyals.";
 
@@ -282,6 +282,12 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
         ("taken back without a number", "them-2", "Forget it.", "", "refuse"),
         ("taken back without a number", "them-2", "Sorry, I meant the app.", "", "statement"),
         ("taken back without a number", "them-2", "خلاص انسى الموضوع.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "No no, we stay with what is in the contract.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "لا لا، نمشي على اللي في العقد.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "نہیں نہیں، جو کاغذ پر ہے وہی چلے گا۔", "", "refuse"),
+        ("back to the old price", "them-2", "Alright, then we keep the old price.", "", "accept"),
+        ("back to the old price", "them-2", "طيب، نمشي على السعر القديم.", "", "accept"),
+        ("back to the old price", "them-2", "ٹھیک ہے، پرانی قیمت ہی رکھیں۔", "", "accept"),
         ("taken back without a number", "them-2", "معذرت، میرا مطلب ایپ تھا۔", "", "statement"),
     ];
     for (what, id, text, fact, act) in settled {
@@ -296,6 +302,180 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
             came.extend(cards(&comes(&mut checks, &first, website("offer"))));
             assert_eq!(came, [""; 0], "{what}, read: {is_read}: {text}");
         }
+    }
+}
+
+/// They take it back, our user only says "okay" to that, and then the answer about the first line comes. An "okay" is one to the newest thing.
+#[test]
+fn our_okay_to_a_step_back_brings_nothing() {
+    let talks: [&[(&str, &str)]; 7] = [
+        &[("them-2", "Forget it."), ("me-1", "Okay.")],
+        &[("them-2", "Sorry, I meant the app."), ("me-1", "Okay.")],
+        &[("them-2", "Alright, then we keep the old price."), ("me-1", "Okay.")],
+        &[("them-2", "خلاص انسى الموضوع."), ("me-1", "تمام.")],
+        &[("me-1", "The website stays at 5,000 riyals."), ("them-2", "Okay, fine."), ("me-2", "Okay.")],
+        &[("them-2", "Sorry, I meant the app."), ("me-1", "Okay, 4,000.")],
+        &[("them-2", "معذرت، میرا مطلب ایپ تھا۔"), ("me-1", "Okay, 4,000 riyals.")],
+    ];
+    for talk in talks {
+        for (theirs, act) in [(NO_NAME, "offer"), ("Can you do 4,000 riyals for the website?", "question")] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, theirs);
+            for (n, (id, text)) in talk.iter().enumerate() {
+                if let Step::Look(asked) = checks.line(&line(id, 3_000 + n as u64 * 1_000, text)).0 {
+                    checks.no_look(&asked);
+                }
+            }
+            assert_eq!(cards(&comes(&mut checks, &first, website(act))), [""; 0], "{theirs} {talk:?}");
+        }
+    }
+}
+
+/// "The twenty-first, it's a Thursday." · "Thursday suits me": the weekday is the same day, and another weekday is none.
+#[test]
+fn our_yes_may_name_the_weekday_of_their_day() {
+    for (day, comes_in) in [("Thursday", true), ("Friday", false)] {
+        let mut file = pack();
+        let proof = file["topics"][0]["deal"]["proof"].clone();
+        file["topics"].as_array_mut().expect("topics").push(json!({"id": "t-launch", "kind": "date", "names": {"en": "Launch"}, "words": {"en": ["launch"]},
+            "deal": {"value": {"kind": "date", "value": {"day": 15, "month": 1, "year": 2027}}, "proof": proof}}));
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        let mut wish = answer("question", &[("f1", "t-launch")]);
+        wish["facts"][0]["stance"] = json!("wish");
+        assert_eq!(cards(&say(&mut checks, &line("them-1", 1_000, "Could the launch be on 21 January 2027? It's a Thursday."), wish)), [""; 0]);
+        let ours = line("me-1", 4_000, &format!("My team likes {day}, tell him to get some sleep."));
+        let f = ours.facts.iter().position(|fact| fact.kind == "weekday").map(|at| format!("f{}", at + 1)).expect("a weekday");
+        let mut yes = answer("accept", &[(&f, "t-launch")]);
+        yes["yes_to"] = json!(["w1"]);
+        let came = cards(&say(&mut checks, &ours, yes));
+        assert_eq!(came.len(), usize::from(comes_in), "{day}: {came:?}");
+    }
+}
+
+/// "One lakh" is a word to explain, and a price that our user never wanted to take. The app shows the first card and lets the second wait, so the
+/// explanation waits for the answer about its own line. Without an answer it comes all the same, and never twice.
+#[test]
+fn an_explanation_waits_for_the_answer_about_its_line() {
+    let mut file = pack();
+    file["topics"][0]["deal"]["value"]["value"] = json!(200_000);
+    file["private"] = json!({"rules": [{"id": "r_low", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 150_000, "unit": "SAR"}, "text": "Never under 150,000"}]});
+    let checks_of = |out: &[Value]| -> Vec<u64> { out.iter().filter_map(|one| one["card"]["item"]["check"].as_u64()).collect() };
+    let mut wish = website("question");
+    wish["facts"][0]["stance"] = json!("wish");
+    let ends: [(&str, Option<Value>, &[u64]); 3] = [("answered", Some(wish), &[6, 8]), ("no answer", None, &[8]), ("an answer that does not fit", Some(answer("offer", &[("f9", "t-website")])), &[8])];
+    for (name, look, wanted) in ends {
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        let (id, out) = slow(&mut checks, "them-1", 1_000, "Could you do the website for one lakh riyals?");
+        assert_eq!(checks_of(&out), [0; 0], "{name}");
+        let out = match look {
+            Some(look) => comes(&mut checks, &id, look),
+            None => sent(checks.no_look(&id)),
+        };
+        assert_eq!(checks_of(&out), wanted, "{name}: {:?}, {} lies", checks.counts().quiet, checks.counts().lies);
+        let (id, out) = slow(&mut checks, "them-2", 9_000, "One lakh riyals for the website, think about it.");
+        assert_eq!(checks_of(&out), [0; 0], "{name}");
+        assert!(!checks_of(&sent(checks.no_look(&id))).contains(&8), "{name}");
+    }
+}
+
+/// "With 4,000? No." and a moment later "4,000 it is, because it's you": what our user said before the yes is older than the yes, however
+/// late the answers come. What anybody says about it behind the yes is newer.
+#[test]
+fn our_yes_counts_behind_our_own_no() {
+    let after = [
+        ("", true),
+        ("Wonderful, the office will be happy.", true),
+        ("No, let's stay with the 5,000 riyals for the website.", false),
+    ];
+    for (behind, comes_in) in after {
+        let mut checks = open_call();
+        let mut turn = |id: &str, at: u64, text: &str, look: Value| {
+            let (step, mut out) = checks.line(&line(id, at, text));
+            if let Step::Look(asked) = step {
+                out.extend(checks.not_yet(&asked));
+                out.extend(checks.look(&asked, Look::new(look)));
+            }
+            cards(&sent(out))
+        };
+        let mut wish = website("question");
+        wish["facts"][0]["stance"] = json!("wish");
+        assert_eq!(turn("them-1", 1_000, "Could you do the website for 4,000 riyals?", wish), [""; 0]);
+        let mut no = website("refuse");
+        no["facts"][0]["stance"] = json!("against");
+        assert_eq!(turn("me-1", 4_000, "With 4,000? No, my costs are never that low.", no), [""; 0]);
+        assert_eq!(turn("them-2", 8_000, "Please, help me a little.", answer("question", &[])), [""; 0]);
+        let mut yes = answer("accept", &[("f2", "t-website")]);
+        yes["facts"][0]["stance"] = json!("gives");
+        yes["yes_to"] = json!(["w1"]);
+        if behind.is_empty() || comes_in {
+            assert_eq!(turn("me-2", 12_000, "You never stop, do you. 4,000 it is, because it's you.", yes), ["card card-them-1-1"], "{behind}");
+            assert_eq!(turn("them-3", 16_000, behind, answer("small_talk", &[])), [""; 0], "{behind}");
+            continue;
+        }
+        // They go back before anybody has read our yes.
+        let (ours, _) = slow(&mut checks, "me-2", 12_000, "You never stop, do you. 4,000 it is, because it's you.");
+        let (step, _) = checks.line(&line("them-3", 13_500, behind));
+        if let Step::Look(asked) = step {
+            checks.look(&asked, Look::new(answer("refuse", &[("f1", "t-website")])));
+        }
+        assert_eq!(cards(&comes(&mut checks, &ours, yes)), [""; 0], "{behind}");
+    }
+}
+
+/// Our user asks for something else, and they say no to that: it takes no price back. A no to a question about the price does.
+#[test]
+fn a_no_to_another_question_takes_no_price_back() {
+    let talks = [
+        ("Anything else?", "No, that is all.", true),
+        ("هل في شي ثاني؟", "لا، شكرا.", true),
+        ("اور کچھ؟", "نہیں، بس اتنا ہی۔", true),
+        ("Let me tell you something else.", "No, wait.", false),
+        ("هل عندك أسئلة ثانية؟", "لا.", true),
+        ("Are you sure?", "No, I have to think about it.", false),
+        ("Really?", "No.", false),
+        ("متأكد من هالكلام؟", "لا.", false),
+        ("Anything else?", "No, and leave it as we agreed.", false),
+        ("So 4,000 riyals for the website?", "No, that is not what I said.", false),
+        ("Is that for the website?", "No, for something else.", false),
+        ("Let me write that down.", "No, wait.", false),
+    ];
+    for (ours, theirs, comes_in) in talks {
+        for is_read in [true, false] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+            for (id, at, text, act) in [("me-1", 3_000, ours, "question"), ("them-2", 4_500, theirs, "refuse")] {
+                if let Step::Look(asked) = checks.line(&line(id, at, text)).0 {
+                    if is_read { checks.look(&asked, Look::new(answer(act, &[]))) } else { checks.no_look(&asked) };
+                }
+            }
+            assert_eq!(!cards(&comes(&mut checks, &first, website("offer"))).is_empty(), comes_in, "read: {is_read}: {ours} {theirs}");
+        }
+    }
+}
+
+/// They wish without a question mark, and nobody has read that line yet when our user answers. What the number is stands in the question about
+/// that answer all the same, and whichever answer comes first, the card comes with the second one.
+#[test]
+fn our_yes_finds_a_wish_that_nobody_has_read_yet() {
+    for ours_first in [true, false] {
+        let mut checks = open_call();
+        let (first, _) = slow(&mut checks, "them-1", 1_000, "The website, make it 4,000 riyals for me.");
+        let second = asked(checks.line(&line("me-1", 3_000, "I can never refuse you anything, you know that.")).0);
+        let mut wish = website("offer");
+        wish["facts"][0]["stance"] = json!("wish");
+        let mut yes = answer("accept", &[]);
+        yes["yes_to"] = json!(["w1"]);
+        let mut both = [(&first, wish), (&second, yes)];
+        if ours_first {
+            both.reverse();
+        }
+        let [(one, its), (other, others)] = both;
+        assert_eq!(cards(&sent(checks.look(one, Look::new(its)))), [""; 0], "ours first: {ours_first}");
+        assert_eq!(cards(&sent(checks.look(other, Look::new(others)))), ["card card-them-1-1"], "ours first: {ours_first}");
     }
 }
 

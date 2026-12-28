@@ -168,7 +168,8 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
     let is_payment = |topic: &str| set.topics[topic]["kind"] == "payment";
     let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let means = lines(row).iter().find(|known| known["side"] == line["side"] && plain(text(known, "text")) == plain(text(line, "text"))).map(|line| &line["means"]);
-    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
+    let at = place(row, line);
+    let Some(means) = means else { return json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": false, "answer_from": "none"}) };
     let whole = means["use"].as_str().unwrap_or("now");
     let mut numbers: Vec<&Value> = list(&means["numbers"]).iter().collect();
     let fact = |fact: &Value| {
@@ -181,10 +182,51 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
         let of = |name: &str, or: &str| number[name].as_str().unwrap_or(or).to_owned();
         let (topic, is) = (of("topic", "none"), of("is", "total"));
         let is = if is == "part" && !is_literal && is_payment(&topic) { "total".to_owned() } else { is };
-        Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "better": "unknown", "covers": list(&number["covers"])}))
+        let (is, stance) = if at.is_some_and(|at| is_told_aloud(row, at, &topic)) { ("limit".to_owned(), "fixed") } else { (is, stance(row, at, means, text(line, "side"))) };
+        Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "stance": stance, "better": "unknown", "covers": list(&number["covers"])}))
     };
     let facts: Vec<Value> = list(&line["facts"]).iter().filter_map(fact).collect();
-    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    // Who wishes for something waits for an answer.
+    let asks_me = text(line, "side") == "them" && facts.iter().any(|fact| fact["stance"] == "wish");
+    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "yes_to": yes_to(row, asked), "new_topics": [], "asks_me": asks_me, "answer_from": "none"})
+}
+
+/// Which line of the row this is.
+fn place(row: &Value, line: &Value) -> Option<usize> {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    lines(row).iter().position(|known| known["side"] == line["side"] && plain(text(known, "text")) == plain(text(line, "text")))
+}
+
+/// The line that must have the card, from 0.
+fn is_the_line(row: &Value, at: usize) -> bool {
+    row["must"]["line"].as_u64() == Some(at as u64 + 1)
+}
+
+/// Our user says his secret limit aloud in this line.
+fn is_told_aloud(row: &Value, at: usize, topic: &str) -> bool {
+    is_the_line(row, at) && row["must"]["tells"] == true && topic != "none"
+}
+
+/// What the speaker does with a number. The sheets do not say it, but the kind of the row does: in a row about our own yes they only wish.
+fn stance(row: &Value, at: Option<usize>, means: &Value, side: &str) -> &'static str {
+    match (text(row, "kind"), side, text(means, "act")) {
+        (_, _, "refuse") => "against",
+        ("own_yes", "them", "offer" | "question" | "statement" | "condition") => "wish",
+        ("private", "me", _) if at.is_some_and(|at| is_the_line(row, at)) => "gives",
+        (_, "me", "offer" | "accept" | "promise") => "gives",
+        _ => "fixed",
+    }
+}
+
+/// Which of the wishes the line agrees to: in a row about our own yes the line that must have the card says yes to the newest value that they
+/// asked for the topic of that card. In every other line nobody agrees to one.
+fn yes_to(row: &Value, asked: &Value) -> Vec<Value> {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let Some(at) = place(row, &asked["line"]).filter(|at| text(row, "kind") == "own_yes" && is_the_line(row, *at)) else { return Vec::new() };
+    let is_wanted = |number: &&Value| number["topic"] == row["must"]["topic"] && number["use"].as_str().is_none_or(|when| when == "now");
+    let said = lines(row)[..at].iter().rev().filter(|line| line["side"] == "them").flat_map(|line| list(&line["means"]["numbers"]).iter().rev()).find(is_wanted).map(|number| plain(text(number, "said")));
+    let is_it = |wish: &&Value| said.as_ref().is_some_and(|said| said.contains(&plain(text(wish, "text"))) || plain(text(wish, "text")).contains(said.as_str()));
+    list(&asked["wishes"]).iter().rev().find(is_it).map(|wish| wish["w"].clone()).into_iter().collect()
 }
 
 /// Every number of a text, in digits or in words, in thousandths. "One thing" is no number.
