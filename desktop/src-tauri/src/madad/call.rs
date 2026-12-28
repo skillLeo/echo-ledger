@@ -165,14 +165,23 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The languages that the questions for a ticket name.
+#[derive(Default)]
+struct AskedIn {
+    /// Those of the last question.
+    last: Option<Spoken>,
+    /// Those a question is wanted for that is not asked yet.
+    next: Option<Spoken>,
+}
+
 /// One record's way to the relay.
 struct Run {
     recording: Arc<str>,
     way: Arc<Way>,
     sender: Sender,
     picked: Arc<Mutex<Picked>>,
-    /// The languages the last question for a ticket named.
-    asked_in: Arc<Mutex<Option<Spoken>>>,
+    /// The languages the questions for a ticket name.
+    asked_in: Arc<Mutex<AskedIn>>,
     over: Arc<AtomicBool>,
     /// Its other end goes with the connection.
     gone: Mutex<Receiver<()>>,
@@ -244,15 +253,24 @@ impl Calls {
     /// always show it: without a chosen language it shows the one our user reads (`super::recorded`).
     fn names_the_languages(&self, run: &Run) {
         if self.are_named(run) == Some(false) {
-            run.sender.wants_another();
+            self.wants_to_name(run);
         }
     }
 
-    /// Whether the last question for a ticket named the languages the call has now. `None`: there was none, or the app says
-    /// nothing of them.
+    /// Whether the last question for a ticket named the languages the call has now, or one that does is on its way. `None`: there
+    /// was none, or the app says nothing of them.
     fn are_named(&self, run: &Run) -> Option<bool> {
         let now = self.here.spoken(&run.recording)?;
-        lock(&run.asked_in).as_ref().map(|asked| *asked == now)
+        let asked = lock(&run.asked_in);
+        if asked.next.as_ref() == Some(&now) { Some(true) } else { asked.last.as_ref().map(|last| *last == now) }
+    }
+
+    /// The next question names the languages the call has now. A press and the state that shows it may both ask for it before it
+    /// is asked, and it is one question.
+    fn wants_to_name(&self, run: &Run) {
+        let now = self.here.spoken(&run.recording);
+        lock(&run.asked_in).next = now;
+        run.sender.wants_another();
     }
 
     /// The names of the call that runs, the likeliest first.
@@ -320,7 +338,7 @@ impl Calls {
             Own { folder, format: self.policy.format, can }
         });
         let way = Arc::new(Way::with_older(call.clone(), door, own));
-        let (picked, asked_in) = (Arc::<Mutex<Picked>>::default(), Arc::<Mutex<Option<Spoken>>>::default());
+        let (picked, asked_in) = (Arc::<Mutex<Picked>>::default(), Arc::<Mutex<AskedIn>>::default());
         let (held, gone) = channel();
         let sender = {
             let _within = self.runtime.enter();
@@ -340,14 +358,15 @@ impl Calls {
         Box::new(Line { calls: self.clone(), run, sides: None })
     }
 
-    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>, asked_in: Arc<Mutex<Option<Spoken>>>, way: Arc<Way>) -> Tickets {
+    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>, asked_in: Arc<Mutex<AskedIn>>, way: Arc<Way>) -> Tickets {
         let here = self.here.clone();
         let was_closed = Arc::new(AtomicBool::new(false));
         Arc::new(move || {
             let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
             let person = lock(&picked).ask();
             // Before the question itself: a change between the two brings one ticket too many, never one too few.
-            *lock(&asked_in) = here.spoken(&recording);
+            let last = here.spoken(&recording);
+            *lock(&asked_in) = AskedIn { last, next: None };
             let (answer, picked, way) = (here.ticket(session, person.clone()), picked.clone(), way.clone());
             let (here, recording, was_closed) = (here.clone(), recording.clone(), was_closed.clone());
             Box::pin(async move {
@@ -446,7 +465,7 @@ impl Link for Line {
             // Whether the call has checks is decided by its languages, so the server hears of the new ones at once.
             let is_another = self.sides.as_ref().is_some_and(|before| (&before.me.lang, &before.them.lang) != (&sides.me.lang, &sides.them.lang));
             if is_another && self.calls.are_named(&self.run) != Some(true) {
-                self.run.sender.wants_another();
+                self.calls.wants_to_name(&self.run);
             }
             self.sides = Some(sides);
             if self.run.way.is_over() {
