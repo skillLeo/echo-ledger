@@ -261,7 +261,14 @@ jobs:
           [ -z "$SHARD" ] || init+=(--init-script "$RUNNER_TEMP/part.gradle")
           start=$SECONDS
           status=0
-          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon "${init[@]}" ":app:$TASK" || status=$?
+          log="$RUNNER_TEMP/gradle.log"
+          : > "$log"
+          # A part that gives nothing for 5 minutes says what every thread of its tests does (here and in its reports).
+          JAVA_HOME="$JAVA_HOME_17_X64" bash scripts/threads-when-quiet.sh "$log" app/build/test-threads "app/build/test-results/$TASK" &
+          watch=$!
+          set -o pipefail
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon "${init[@]}" ":app:$TASK" 2>&1 | tee "$log" || status=$?
+          kill "$watch" 2> /dev/null || true
           echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
           exit "$status"
 
@@ -336,6 +343,7 @@ jobs:
           name: android-test-reports-${{ matrix.part }}
           path: |
             mobile/app/build/reports/tests/
+            mobile/app/build/test-threads/
             mobile/app/build/test-results/
             !mobile/app/build/test-results/*/binary/
           if-no-files-found: ignore
