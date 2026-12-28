@@ -1539,6 +1539,15 @@ impl<'a> Reader<'a> {
     }
 
     // ---- a whole number phrase
+    /// الساعة خمسة إلا خمس, إلا عشر دقايق, إلا عشرين دقيقة: the word at `at` says the minutes before the hour at word `i`. Not behind من, where إلا may be
+    /// a misheard إلى ("from five to ten"), and not إلا عشرة, which may be the hour ten.
+    fn minutes_before(&self, i: usize, at: usize) -> bool {
+        let minutes = self.look(at).is_some_and(|k| k.kind == K::Value && !k.and && matches!(k.v as i64, 5 | 10 | 20)) && !first_is_digit(self.word(at));
+        let unit = self.b.duration.at(&self.toks, at + 1, false).is_some_and(|(unit, _)| unit.name() == "minute");
+        let alone = || self.ends_part(at + 1) || self.part_of_day(at + 1).is_some() || !self.has_unit_after(at + 1) && !self.thing_after(at) && self.look(at + 1).is_none();
+        minutes && !(i > 1 && self.b.range_from.contains(self.word(i - 2))) && (unit || !self.word(at).ends_with('ه') && alone())
+    }
+
     /// Reads the number that starts at token i (`Reader.number`).
     fn number(&self, i: usize) -> Option<NumberRead> {
         self.phrase(i, true)
@@ -1767,9 +1776,13 @@ impl<'a> Reader<'a> {
                             (cur, step) = (cur.map(|c| c - 1.0 / 3.0), Some(2));
                         } else if let Some(c) = cur.filter(|_| n.kind == K::Part && (hour || !self.is_not_before(i))) {
                             (cur, step) = (Some(c - n.v), Some(2));
-                        } else if let Some(scale) = last_scale.filter(|s| *s != 0.0 && cur.is_none() && n.kind == K::Part)
-                            // not مليونين إلا ربع مليون, and nothing goes on behind it
-                            && self.look(j + 2).is_none_or(|k| !matches!(k.kind, K::Scale | K::Hundred))
+                        } else if let Some(c) = cur.filter(|c| hour && is_int(*c) && (1.0..=12.0).contains(c) && self.minutes_before(i, j + 1)) {
+                            (cur, step) = (Some(c - n.v / 60.0), Some(2)); // الساعة خمسة إلا خمس دقايق
+                        } else if let Some(scale) = last_scale.filter(|s| *s != 0.0 && cur.is_none() && n.kind == K::Part && n.v == 0.25)
+                            // Only where the quarter can belong to nothing else: in خمسة آلاف إلا ربع المبلغ it is a quarter of the price, in
+                            // عشرة آلاف إلا ربع ساعة one of an hour. Nobody says مية ألف إلا ربع for 99,750
+                            && total < 100.0 * scale
+                            && (self.ends_part(j + 2) || self.b.currency.at(&self.toks, j + 2, false).is_some())
                             && !self.is_not_before(i)
                         {
                             total -= n.v * scale;
@@ -4053,11 +4066,14 @@ impl<'a> Reader<'a> {
             let n2 = if k < t.len() && self.may_join(k, None) { self.number(k) } else { None };
             // نو سے پانچ بجے: nine is an hour here
             let hour = k > j && n2.as_ref().is_some_and(|n| b.clock_after.at(t, n.next, false).is_some() || self.part_of_day(n.next).is_some());
-            if n2.is_none_or(|n2| n2.value <= value) && !hour {
+            if n2.as_ref().is_none_or(|n2| n2.value <= value) && !hour {
                 fact.weak = true;
                 return Some((Some(fact), nxt));
             }
             fact.maybe = true; // دو تین دن: "two" counts only as the start of "two or three days"
+            // "between two and three thousand" is plain. "Between one and one fifty" may be 100 and 150, and "between one and two hundred" one, or a hundred
+            let far = |n: &NumberRead| n.value / if n.size >= 1000.0 { n.size } else { 1.0 } > 12.0;
+            fact.odd = between() && n2.as_ref().is_some_and(far);
         }
         Some((Some(fact), nxt))
     }
@@ -4395,11 +4411,12 @@ impl<'a> Reader<'a> {
         if j >= t.len() {
             return None;
         }
-        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest"
+        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a year and a quarter million dollars"
+        let goes_on = |n: usize| self.word(n) == "of" || self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Scale)) || self.b.percent.at(t, n, false).is_some();
         let a_part = |n: usize| match [self.word(n), self.word(n + 1), self.word(n + 2)] {
             ["and", "a", "half"] => Some(0.5),
-            ["and", "a", "quarter"] if self.word(n + 3) != "of" => Some(0.25),
-            ["and", "three", "quarters"] if self.word(n + 3) != "of" => Some(0.75),
+            ["and", "a", "quarter"] if !goes_on(n + 3) => Some(0.25),
+            ["and", "three", "quarters"] if !goes_on(n + 3) => Some(0.75),
             _ => None,
         };
         // السعر بدرهم ونص

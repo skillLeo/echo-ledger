@@ -1,15 +1,16 @@
 """sure_numbers.py <dump of the base> <dump of the new state> <seed> <lines> [show]
 
-The rule: the reader gives a value that stands nowhere in the line only where somebody said a half or a quarter in words beside a unit (sawa, derh,
-dhai, saarhe, paune, "and a half", "and a quarter", "less a quarter"). Everywhere else both numbers stay as they stand, and the line asks. So this
-makes lines of two numbers in many shapes, plays them through two readers (`cargo build --example dump` in services/madad-core of each state), both ears
-alike, and prints by shape:
+The rule: the reader gives a value that stands nowhere in the line only for the exact spoken forms of the table (sawa, derh, dhai, saarhe, paune, "and a
+half", "and a quarter", "less a quarter" as words beside a unit). Everywhere else both numbers stay as they stand, and the line asks. So this makes
+lines in many shapes, plays them through two readers (`cargo build --example dump` in services/madad-core of each state), both ears alike, and prints
+by shape:
 
-1. sure now with a value that the base did not have, and that is neither the half or quarter nor the number that somebody said in words,
+1. sure now with a value that the base did not have, that does not stand in the line and is no exact form (`stands`, `exact`),
 2. sure now with a value that the base asked,
-3. a number that was sure in the base and is gone now without any question.
+3. a number that was sure in the base and is gone now, without a question and without a better value in its place.
 
-The program ends with 1 when one of the three lists is not empty. Then somebody reads it, shape by shape."""
+It ends with 0 only when the three lists are empty. A number word that the base cannot read at all would fill the first list with right values: such
+words are played alone first, printed, and left out of the lines."""
 from __future__ import annotations
 
 import collections
@@ -61,28 +62,62 @@ def words(n: int, lang: str) -> str:
     return {"ar": lambda: F.arabic(n, hour=n < 11 and random.random() < .4), "ur": lambda: F.urdu(n), "ur-Latn": lambda: F.urdu(n, F.URL), "en": lambda: F.english(n, None, random.choice(("", " and")))}[lang]()
 
 
-def number(lang: str, big: float = .4):
-    """(the words, how it is written, the values that are allowed: the number of the words, and what a half or a quarter in words makes of it)"""
-    n = random.choice(BIG if random.random() < big else SMALL)
+# (language, word) that the base cannot read alone
+UNREAD: set = set()
+
+
+def spoken(lang: str, numbers: list) -> tuple:
+    """A number and its words, only such as the base reads too."""
+    while True:
+        n = random.choice(numbers)
+        said = words(n, lang)
+        if not any((lang, w) in UNREAD for w in said.split()):
+            return n, said
+
+
+class Number:
+    """How it is written, and its value: `n` is None where a part is said with it."""
+
+    def __init__(self, text: str, way: str, n: float | None, exact: tuple = (), less: tuple = ()):
+        self.text, self.way, self.n, self.exact, self.less = text, way, n, exact, less
+
+
+def last_scale(n: float) -> int:
+    return next((s for s in (10_000_000, 1_000_000, 100_000, 1000) if n >= s and n % s == 0), 1)
+
+
+def number(lang: str, big: float = .4, plain: bool = False) -> Number:
+    numbers = BIG if random.random() < big else SMALL
+    n = random.choice(numbers)
     way = random.choices(("digits", "commas", "point", "words", "part", "clock", "own digits"), (30, 12, 16, 24, 14, 3, 3))[0]
+    if plain and way in ("point", "part", "clock"):
+        way = "words"
     if way == "commas":
-        return f"{n:,}", way, ()
+        return Number(f"{n:,}", way, n)
     if way == "point":
-        return random.choice(POINT), way, ()
+        said = random.choice(POINT)
+        return Number(said, way, float(said))
     if way == "clock":
-        return f"{random.randint(1, 12)}:{random.choice(('00', '15', '30', '45'))}", way, ()
+        hour, minutes = random.randint(1, 12), random.choice(("00", "15", "30", "45"))
+        return Number(f"{hour}:{minutes}", way, None, (hour + int(minutes) / 60,))
     if way == "own digits" and lang in ("ar", "ur"):
-        return str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩" if lang == "ar" else "۰۱۲۳۴۵۶۷۸۹")), way, ()
+        return Number(str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩" if lang == "ar" else "۰۱۲۳۴۵۶۷۸۹")), way, n)
     if way == "words":
-        return words(n, lang), way, (n,)
+        n, said = spoken(lang, numbers)
+        return Number(said, way, n)
     if way == "part" and (PART[lang] or BEFORE[lang]):
-        said = str(n) if random.random() < .4 else words(n, lang)
+        in_digits = random.random() < .4
+        n, said = (n, str(n)) if in_digits else spoken(lang, numbers)
         behind = random.random() < .5 if PART[lang] and BEFORE[lang] else bool(PART[lang])
         word, more = random.choice(PART[lang] if behind else BEFORE[lang])
-        # of the number itself, of its last scale, and as an hour
-        scales = [s for s in (1, 100, 1000, 100_000, 1_000_000, 10_000_000) if n % s == 0]
-        return f"{said} {word}" if behind else f"{word} {said}", f"{'digits' if said[0].isdigit() else 'words'} {word}", tuple(n + more * s for s in scales)
-    return str(n), "digits", ()
+        way = f"{'digits' if in_digits else 'words'} {word}"
+        # of the number itself, and of its last thousand, lakh or million, when that is said as a word
+        values = tuple(n + more * s for s in ({1} if in_digits and behind else {1, last_scale(n)}))
+        if more < 0 and behind:
+            # خمسة إلا ربع and ألفين إلا ربع; nobody says مية ألف إلا ربع
+            return Number(f"{said} {word}", way, None, (), (n + more * last_scale(n),) if n < 100 or n / last_scale(n) < 100 and not in_digits else ())
+        return Number(f"{said} {word}" if behind else f"{word} {said}", way, None, values)
+    return Number(str(n), "digits", n)
 
 
 def join(*parts: str) -> str:
@@ -92,49 +127,140 @@ def join(*parts: str) -> str:
     return text.replace("لـ ", "ل")
 
 
-def cents(ok_a: tuple, a: str, b: str, ok_b: tuple) -> tuple:
-    """Forty eight rupees and ninety nine paise: 48.99. The coin itself is said with its number, "a dollar and fifty cents" is not here."""
-    big = ok_a or ((float(a.replace(",", "")),) if a.replace(",", "").replace(".", "", 1).isdigit() else ())
-    small = ok_b or ((float(b),) if b.isdigit() else ())
-    return tuple(x + y / size for x in big for y in small for size in (100, 1000) if x == int(x) and y == int(y) and y < size)
+SIZES = {"مية": 100, "ألف": 1000, "آلاف": 1000, "مليون": 1_000_000, "سو": 100, "ہزار": 1000, "لاکھ": 100_000, "کروڑ": 10_000_000, "sau": 100, "hazar": 1000, "lakh": 100_000, "hundred": 100, "thousand": 1000, "million": 1_000_000}
 
 
-def pointed(a: str, ok_a: tuple, ok_b: tuple) -> tuple:
-    """30 point forty eight is 30.48."""
-    big = ok_a or ((float(a.replace(",", "")),) if a.replace(",", "").isdigit() else ())
-    return tuple((x + y / 100) * scale for x in big for y in ok_b for scale in (1, 1000, 1e5, 1e6) if x == int(x) and 10 <= y < 100)
+def stands(one: Number, behind: str) -> tuple:
+    """The values of a number as it stands: alone, and with the thousand that is said right behind it."""
+    size = SIZES.get(behind.split()[0], 1) if behind else 1
+    # 48.000 is 48,000 or 48
+    dots = 1000 if one.way == "point" and len(one.text.split(".")[1]) == 3 else 1
+    return tuple(v * s for v in ((one.n,) if one.n is not None else one.exact) for s in {1, size, dots})
 
 
-def line(lang: str):
-    """(text, its shape, allowed values)"""
+def is_over(behind: str) -> bool:
+    """Nothing that could own a quarter stands behind it."""
+    return not behind or behind[0] in "،.؛"
+
+
+def less(one: Number, behind: str) -> tuple:
+    """Less a quarter: of a small number always, of a thousand with nothing behind it. أربعة إلا ربع مليون is of the million."""
+    size = SIZES.get(behind.split()[0], 0) if behind else 0
+    return tuple(v for v in one.less if v < 100 or is_over(behind)) + tuple(v * size for v in one.less if size and v < 100)
+
+
+OWNER = ["المبلغ", "القسط الأخير", "البضاعة", "ساعة", "يوم", "بالمية", "دينار", "ريال", "درهم", "الشقة", "للعميل", "", "", "، تمام؟", ". شكرا"]
+ONE_LENGTH = {
+    "en": (["a year", "a month", "a week", "a day", "an hour", "a dollar"], [("and a quarter", 1.25), ("and three quarters", 1.75), ("and a half", 1.5)],
+           ["", ", okay?", "million dollars", "thousand people", "hundred boxes", "percent", "of the rest", "lakh rupees"]),
+    "ar": (["سنة", "شهر", "أسبوع", "يوم", "ساعة", "درهم", "دينار"], [("وربع", 1.25), ("ونص", 1.5)], ["", "، تمام؟", "مليون درهم", "ألف شخص", "المبلغ", "بالمية"]),
+}
+PRICE_AND = {"ar": [("و", ["يوم", "يوم إجازة", "أيام", "شهر", "بالمية", "دقيقة"])], "ur": [("اور ", ["دن", "مہینے", "فیصد", "منٹ", "سال"])], "ur-Latn": [("aur ", ["din", "mahine", "feesad", "saal"])],
+             "en": [("and ", ["days", "days notice", "months", "percent", "minutes", "years"])]}
+TAKEN = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
+
+def owned(lang: str, front: str, tail: str) -> tuple:
+    """A quarter that belongs to the next word, a length before a million, "between one and one fifty", a price with a length, 1.250 million."""
     pick = random.choice
-    kind = random.choices(("two", "cut", "odd", "cents", "three"), (62, 14, 10, 8, 6))[0]
+    ways = [w for w in ("less", "length", "between", "price and", "point", "three quarter") if not (w == "less" and lang != "ar" or w == "length" and lang not in ONE_LENGTH or w in ("between", "three quarter") and lang != "en")]
+    way = pick(ways)
+    if way == "less":
+        n, said = spoken(lang, [2, 5, 7, 12, 40, 1000, 2000, 3000, 5000, 7000, 10_000, 40_000, 100_000, 200_000, 1_000_000, 5_000_000, 100_000_000])
+        (word, part), owner, size = pick([("ربع", .25), ("ثلث", 1 / 3), ("نص", .5)]), pick(OWNER), last_scale(n)
+        # a third or a half less is said of a small number only
+        fits = size == 1 or part == .25 and is_over(owner) and n / size < 100
+        return join(front, said, "إلا", word, owner, tail if owner else ""), (way, word, owner), (n, *((n - part * size,) if fits else ()))
+    if way == "length":
+        units, parts, behind = ONE_LENGTH[lang]
+        unit, (part, value), last = pick(units), pick(parts), pick(behind)
+        # the million, and what is a part of it: the length is one, and the quarter a quarter of a million
+        size = SIZES.get(last.split()[0], 0) if last else 0
+        return join(front, unit, part, last, tail if last else ""), (way, part, last), ((1, (value - 1) * size) if size else (value,) if is_over(last) or last[0] == "," else (1, (value - 1) * 100))
+    if way == "between":
+        a, b, end = random.randint(1, 9), random.randint(1, 9), pick(["dollars", "thousand dollars", "", "thousand", "people", "days"])
+        size = 1000 if "thousand" in end else 1
+        second, value = pick([(TAKEN[b - 1], b), (f"{TAKEN[b - 1]} fifty", b * 100 + 50), (f"{TAKEN[b - 1]} hundred", b * 100), (str(b), b)])
+        return join(front, "between", TAKEN[a - 1], "and", second, end, tail), (way, "fifty" if value % 100 == 50 else "plain" if value < 10 else "hundred", end), (value * size, *((a, a * size) if value < 10 else ()))
+    if way == "price and":
+        and_, units = pick(PRICE_AND[lang])
+        big, small, unit = number(lang, 1, True), pick([2, 5, 7, 10, 20, 30, 45]), pick(units)
+        said = str(small) if random.random() < .5 else spoken(lang, [small])[1]
+        return join(front, big.text, and_ + said, unit, tail), (way, big.way, unit), (big.n, small)
+    if way == "point":
+        point, scale = pick(["1.250", "1.750", "2.500", "12.500", "1.25", "2.5"]), pick(SCALE[lang])
+        return join(front, point, scale, pick(END[lang][:4]), tail), (way, point, scale), (float(point) * SIZES.get(scale, 1),)
+    a, part = random.randint(1, 9), pick(["three quarter", "three quarters", "a quarter", "a half", "quarter"])
+    value = {"t": .75, "a q": .25, "a h": .5, "q": .25}
+    more = next(v for k, v in value.items() if part.startswith(k))
+    return join(front, TAKEN[a - 1], "and", part, pick(["million", "thousand"]), pick(["dollars", "", "people"]), tail), (way, part), tuple((a + more) * s for s in (1000, 1_000_000))
+
+
+def line(lang: str) -> tuple:
+    """(text, its shape, the values that may be sure)"""
+    pick = random.choice
+    kind = random.choices(("two", "cut", "odd", "cents", "three", "owned"), (56, 13, 9, 7, 6, 9))[0]
     front = pick(FRONT[lang])
     no = pick(NOT[lang]) if random.random() < .16 else ""
-    a, how_a, ok_a = number(lang)
-    b, how_b, ok_b = number(lang)
     tail = pick(TAIL[lang])
+    if kind == "owned":
+        text, shape, allowed = owned(lang, front, tail)
+        return text, (kind, *shape), allowed
+    a, b = number(lang), number(lang)
     if kind == "odd":
         word, scale, end = pick(ODD[lang]), pick(SCALE[lang]), pick(END[lang][:6])
         return join(front, word, scale, end, tail), (kind, word, scale), ()
     if kind == "cut":
         stop, scale, end = pick(["", " ", *STOP[lang]]), pick(["000", "000", "500", *SCALE[lang]]), pick(END[lang][:6])
         n = pick(SMALL + [120, 200, 250])
-        return join(front, f"{n}{stop} {scale}", end, tail), (kind, stop, "zeros" if scale == "000" else scale), ()
+        return join(front, f"{n}{stop} {scale}", end, tail), (kind, stop, "zeros" if scale == "000" else scale), (n,)
     if kind == "cents":
         coins = {"ar": [("دينار", "فلس"), ("درهم", "فلس"), ("ريال", "هللة")], "ur": [("روپے", "پیسے"), ("درہم", "فلس")], "ur-Latn": [("rupay", "paise")], "en": [("dollars", "cents"), ("a dollar", "cents"), ("dirhams", "fils"), ("pounds", "pence")]}[lang]
         big, small = pick(coins)
         has_one = big.startswith("a ") or random.random() < .3
         and_ = {"ar": "و", "ur": "اور ", "ur-Latn": "aur ", "en": "and "}[lang]
-        return join(front, "" if has_one else a, big, and_ + b, pick([small, small, ""]), tail), (kind, "one" if has_one else how_a, big, how_b), (*ok_a, *ok_b, *cents(ok_a if not has_one else (), a, b, ok_b))
+        text = join(front, "" if has_one else a.text, big, and_ + b.text, pick([small, small, ""]), tail)
+        # forty eight rupees and ninety nine paise: 48.99. "A dollar and fifty cents" asks
+        coin = tuple(a.n + b.n / size for size in (100, 1000) if not has_one and a.n and b.n and a.n == int(a.n) and b.n == int(b.n) and b.n < size)
+        return text, (kind, "one" if has_one else a.way, big, b.way), (*(() if has_one else stands(a, big)), *stands(b, ""), *less(b, join(text[text.index(b.text) + len(b.text):].strip())), *coin)
     head = pick(FROM[lang]) if random.random() < .55 else ""
     link, end, unit = pick(LINK[lang]), pick(END[lang]), pick(END[lang]) if random.random() < .3 else ""
     comma = pick(STOP[lang][:2]) if random.random() < .12 else ""
-    glue = "" if link == "و" and lang == "ar" and random.random() < .7 else None
-    second = link + b if glue == "" else join(link, pick(BETWEEN[lang]), b)
-    third = join(pick(LINK[lang]), number(lang)[0]) if kind == "three" else ""
-    text = join(*pick(((front, no), (no, front))), head, a, unit, comma, second, third, end, tail)
-    return text, (kind, "not" if no else "", head and "from", how_a, link, how_b, "unit" if unit else ""), (*ok_a, *ok_b, *(pointed(a, ok_a, ok_b) if link == "point" else ()))
+    between = pick(BETWEEN[lang])
+    third = None
+    if link == "point":
+        # "thirty point forty eight": nobody says a unit, a comma or a half in the middle of it
+        a, unit, comma, between = number(lang, 0, True), "", "", ""
+        n, said = spoken(lang, [x for x in SMALL if x >= 10])
+        b = Number(said, "words", n)
+    elif kind == "three":
+        third = number(lang)
+    glue = link == "و" and lang == "ar" and random.random() < .7
+    second = link + b.text if glue else join(link, between, b.text)
+    links = [x for x in LINK[lang] if x != "point"]
+    behind_b = join(pick(links), third.text) if third else ""
+    text = join(*pick(((front, no), (no, front))), head, a.text, unit, comma, second, behind_b, end, tail)
+    rest_a, rest_b = join(unit, comma, second), join(behind_b, end, tail)
+    allowed = [*stands(a, unit or (b.text if not link else "")), *stands(b, behind_b or end), *less(a, comma or rest_a), *less(b, rest_b)]
+    if third:
+        allowed += [*stands(third, end), *less(third, join(end, tail))]
+    if link == "point":
+        allowed += [v * s for v in (a.n + b.n / 100, b.n / 100) for s in {1, SIZES.get(end.split()[0], 1) if end else 1}]
+    last, near = (third, b) if third else (b, a)
+    size = SIZES.get(end.split()[0], 1) if end else 1
+    # "between two and three thousand", "two to three thousand": the first one has the thousand of the second one
+    for x in (a, b):
+        for v in stands(x, ""):
+            for y in (b, third):
+                if y is not None and y is not x:
+                    own = [s for w in stands(y, "") for s in (1000, 100_000, 1_000_000, 10_000_000) if w >= s and w % s == 0] + [size]
+                    allowed += [v * s for s in own if v < 1000 and s > 1]
+    # المدة شهر ويومين: the bare unit in front of a smaller one is one, and a bare مية behind a time a hundred
+    if unit in ("شهر", "سنة", "يوم") or front == "يوم":
+        allowed.append(1)
+    if a.way == "clock" and unit in SIZES:
+        allowed.append(SIZES[unit])
+    return text, (kind, "not" if no else "", head and "from", a.way, link, b.way, "unit" if unit else ""), tuple(allowed)
 
 
 def play(dump: str, rows: list) -> list:
@@ -153,36 +279,69 @@ def values(facts: list, sure: bool | None = None) -> collections.Counter:
     return out
 
 
+def find_unread(base: str) -> None:
+    """The number words of the lines that the base does not read as their number."""
+    rows = []
+    for lang in LANGS:
+        for n in SMALL:
+            for _ in range(4):
+                rows.append((lang, words(n, lang), n))
+    rows = list(dict.fromkeys(rows))
+    # beside a unit, so that a word such as "one" is no weak one
+    unit = {"ar": "درهم", "ur": "روپے", "ur-Latn": "rupay", "en": "dollars"}
+    for (lang, said, n), facts in zip(rows, play(base, [(lang, f"{said} {unit[lang]}") for lang, said, _ in rows])):
+        if " " not in said and str(n) not in {v for _, v in values(facts)}:
+            UNREAD.add((lang, said))
+
+
 def main() -> int:
     base, new, seed, count = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     show = int(sys.argv[5]) if len(sys.argv) > 5 else 60
     random.seed(seed)
+    find_unread(base)
+    print("left out, the base cannot read them:", ", ".join(f"{word} ({lang})" for lang, word in sorted(UNREAD)) or "-")
     rows = [(lang, *line(lang)) for lang in random.choices(LANGS, (5, 3, 1, 3), k=count)]
     rows = list({(lang, text): (lang, text, shape, ok) for lang, text, shape, ok in rows}.values())
     with ThreadPoolExecutor(2) as two:
         olds, news = two.map(lambda dump: play(dump, rows), (base, new))
     lists = {"sure now with a value of its own": {}, "sure now, a question in the base": {}, "gone without a question": {}}
-    spoken = 0
+    better = 0
     for (lang, text, shape, ok), old, now in zip(rows, olds, news):
-        allowed = {str(F.tidy(v)) for v in ok} | {str(F.tidy(v * 60)) for v in ok}
-        was, asked, sure = values(old, True), values(old, False), values(now, True)
+        # as an hour, a number is its minutes
+        plain, hours = {str(F.tidy(round(v, 6))) for v in ok}, {str(F.tidy(round(v * 60, 4))) for v in ok}
+        was, asked, sure, all_now = values(old, True), values(old, False), values(now, True), values(now)
         known = {v for _, v in was} | {v for _, v in asked}
-        own = [k for k in sure if k[1] not in known and k not in was]
-        spoken += sum(k[1] in allowed for k in own)
-        said = any(k[1] in allowed for k in own)
-        found = {"sure now with a value of its own": [k for k in own if k[1] not in allowed],
-                 "sure now, a question in the base": [k for k in sure if k[1] in {v for _, v in asked} and k[1] not in {v for _, v in was} and k[1] not in allowed],
-                 "gone without a question": [k for k in was if k[1] not in {v for _, v in values(now)}] if not said and all(f[0] == "clear" for f in now) else []}
+        may = lambda k: k[1] in (hours if k[0] else plain) or near(k[1], hours if k[0] else plain)
+        own = [k for k in sure if k[1] not in known]
+        right = [k for k in own if may(k)]
+        better += len(right)
+        # seven and a half, as an hour, is 450 minutes
+        stay = {v for _, v in all_now} | {str(F.tidy(float(v) / 60)) for kind, v in all_now if kind}
+        gone = [k for k in was if k[1] not in stay and not may(k)]
+        lost = [k for k in was if k[1] not in stay and may(k)]
+        quiet = all(f[0] == "clear" for f in now)
+        found = {"sure now with a value of its own": [k for k in own if not may(k)],
+                 "sure now, a question in the base": [k for k in sure if k[1] in {v for _, v in asked} and k[1] not in {v for _, v in was} and not may(k)],
+                 # a right number may not go; a wrong one may, when a right one came for it
+                 "gone without a question": (lost if len(lost) > len(right) else []) + (gone if not right else []) if quiet else []}
         for name, what in found.items():
             if what:
                 lists[name].setdefault((lang, *shape), []).append((text, sorted(v for _, v in was), sorted(v for _, v in sure)))
-    print(f"{len(rows)} lines, {spoken} times a value that the base did not have and that somebody said in words")
+    print(f"{len(rows)} lines, {better} times a value that the base did not have and that stands in the line or is an exact form")
     for name, shapes in lists.items():
         print(f"\n== {name}: {sum(map(len, shapes.values()))} lines, {len(shapes)} shapes")
         for shape, found in sorted(shapes.items(), key=lambda x: -len(x[1]))[:show]:
             text, was, sure = min(found, key=lambda x: len(x[0]))
             print(f"{len(found):5} {' · '.join(x or '-' for x in shape)} | {text} | base {', '.join(was) or '-'} | now {', '.join(sure) or '-'}")
     return int(any(lists.values()))
+
+
+def near(value: str, allowed: set) -> bool:
+    """The reader writes a third with two or four digits behind the point."""
+    try:
+        return any(abs(float(value) - float(x)) < .06 for x in allowed if "." in x)
+    except ValueError:
+        return False
 
 
 if __name__ == "__main__":

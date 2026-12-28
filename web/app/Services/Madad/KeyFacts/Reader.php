@@ -846,8 +846,14 @@ final class Reader
                     } elseif ($nextKind === 'part' && $cur !== null && ($clock || ! $this->isNotBefore($i))) {
                         $cur -= $next[1];
                         $step = 2;
-                    } elseif ($nextKind === 'part' && $cur === null && $lastScale && ! in_array($this->look($j + 2)[0] ?? '', ['scale', 'hundred'], true) && ! $this->isNotBefore($i)) {
-                        $total -= $next[1] * $lastScale; // ألفين إلا ربع is 1,750, and nothing goes on behind it. Not مليونين إلا ربع مليون
+                    } elseif ($clock && $cur !== null && Text::isWhole($cur) && $cur >= 1 && $cur <= 12 && $this->isMinutesBefore($i, $j + 1)) {
+                        $cur -= $next[1] / 60; // الساعة خمسة إلا خمس دقايق
+                        $step = 2;
+                    } elseif ($nextKind === 'part' && $next[1] == 0.25 && $cur === null && $lastScale && $total < 100 * $lastScale
+                        && ($this->endsPart($j + 2) || $this->at('currency', $j + 2) !== null) && ! $this->isNotBefore($i)) {
+                        // ألفين إلا ربع is 1,750, only where the quarter can belong to nothing else: in خمسة آلاف إلا ربع المبلغ it is a quarter of the
+                        // price, in عشرة آلاف إلا ربع ساعة one of an hour. Nobody says مية ألف إلا ربع for 99,750
+                        $total -= $next[1] * $lastScale;
                         $j += 2;
                         break 2;
                     }
@@ -1149,6 +1155,22 @@ final class Reader
         $single = $k !== null && $k[0] === 'value' && $k[1] < 10;
 
         return ! $arabic || ! $single || in_array($this->look($j + 1)[0] ?? '', ['hundred', 'scale'], true);
+    }
+
+    /**
+     * الساعة خمسة إلا خمس, إلا عشر دقايق, إلا عشرين دقيقة: word [$at] says the minutes before the hour at word [$i]. Not behind من, where إلا may be a
+     * misheard إلى ("from five to ten"), and not إلا عشرة, which may be the hour ten.
+     */
+    private function isMinutesBefore(int $i, int $at): bool
+    {
+        $k = $this->look($at);
+        $word = $this->word($at);
+        if ($k === null || $k[0] !== 'value' || $k[2] || ! in_array($k[1], [5, 10, 20]) || Text::startsWithDigit($word) || ($i > 1 && $this->b->has('range_from', $this->word($i - 2)))) {
+            return false;
+        }
+        $alone = $this->endsPart($at + 1) || $this->partOfDay($at + 1) !== null || (! $this->hasUnitAfter($at + 1) && ! $this->thingAfter($at) && $this->look($at + 1) === null);
+
+        return ($this->at('duration', $at + 1)[0] ?? null) === 'minute' || (! str_ends_with($word, 'ه') && $alone);
     }
 
     /** A "not" stands in the line before word [$i], also as ولا, and also behind a comma: ما حضر أحد، من 30 إلا 5. */
@@ -3290,6 +3312,8 @@ final class Reader
             $hour = $k > $j && $second !== null && ($this->at('clock_after', $second['next']) !== null || $this->partOfDay($second['next']) !== null);
             $fact->weak = ($second === null || $second['value'] <= $value) && ! $hour;
             $fact->maybe = ! $fact->weak; // دو تین دن: "two" counts only as the start of "two or three days"
+            // "between two and three thousand" is plain. "Between one and one fifty" may be 100 and 150, and "between one and two hundred" one, or a hundred
+            $fact->odd = $between && $fact->maybe && $second !== null && $second['value'] / ($second['size'] >= 1000 ? $second['size'] : 1) > 12;
         }
 
         return [$fact, $behind];
@@ -3567,11 +3591,12 @@ final class Reader
         }
         $next = ($a ? $i + 1 : $i) + $hit[1];
         $half = $this->partAnd($next);
-        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest"
+        // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a year and a quarter million dollars"
+        $goesOn = fn (int $n): bool => $this->word($n) === 'of' || in_array($this->look($n)[0] ?? '', ['hundred', 'scale'], true) || $this->at('percent', $n) !== null;
         $said = $half !== null || ! $a ? null : match (implode(' ', [$this->word($next), $this->word($next + 1), $this->word($next + 2)])) {
             'and a half' => 0.5,
-            'and a quarter' => $this->word($next + 3) === 'of' ? null : 0.25,
-            'and three quarters' => $this->word($next + 3) === 'of' ? null : 0.75,
+            'and a quarter' => $goesOn($next + 3) ? null : 0.25,
+            'and three quarters' => $goesOn($next + 3) ? null : 0.75,
             default => null,
         };
         if ($coin !== null && (($half === null && $said === null) || ($this->isUnknownBefore($i) && $this->looksLikeNumber($this->word($i - 1))))) {

@@ -395,24 +395,9 @@
    "facts": [
     [
      "time",
-     420,
-     null
-    ],
-    [
-     "not",
-     "not",
-     null
-    ],
-    [
-     "number",
-     10,
+     410,
      null
     ]
-   ],
-   "never_clear": [
-    true,
-    true,
-    true
    ]
   },
   {
@@ -8700,25 +8685,11 @@
    "facts": [
     [
      "time",
-     300,
-     null
-    ],
-    [
-     "not",
-     "not",
-     null
-    ],
-    [
-     "number",
-     10,
+     290,
      null
     ]
    ],
-   "never_clear": [
-    true,
-    true,
-    true
-   ]
+   "note": ""
   },
   {
    "id": "R656",
@@ -22217,7 +22188,7 @@
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
    "note": "less a quarter of a thousand, and never 2,000 and 0.25"
   },
@@ -22233,7 +22204,7 @@
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
    "note": "the same"
   },
@@ -22249,7 +22220,7 @@
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
    "note": "the same with a million"
   },
@@ -26004,6 +25975,696 @@
     true
    ],
    "note": "forty, or 40,000 beside a number that asks"
+  },
+  {
+   "id": "R1898",
+   "lang": "ar",
+   "text": "دفع خمسة آلاف إلا ربع المبلغ",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "percent",
+     25,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "a quarter of the price: nothing is taken away"
+  },
+  {
+   "id": "R1899",
+   "lang": "ar",
+   "text": "دفع خمسة آلاف إلا ربع القسط الأخير",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1900",
+   "lang": "ar",
+   "text": "دفع أربعة آلاف إلا ثلث المبلغ",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "percent",
+     33.33,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "the same with a third"
+  },
+  {
+   "id": "R1901",
+   "lang": "ar",
+   "text": "دفع خمسة آلاف إلا نص المبلغ",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "the same with a half"
+  },
+  {
+   "id": "R1902",
+   "lang": "ar",
+   "text": "عشرة آلاف إلا ربع ساعة",
+   "facts": [
+    [
+     "number",
+     10000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "duration",
+     0.25,
+     "hour"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "a quarter of an hour, and no 9,750 hours"
+  },
+  {
+   "id": "R1903",
+   "lang": "ar",
+   "text": "ألفين إلا ربع بالمية",
+   "facts": [
+    [
+     "number",
+     2000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "percent",
+     0.25,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "a quarter of a percent"
+  },
+  {
+   "id": "R1904",
+   "lang": "ar",
+   "text": "السعر ألفين إلا ربع",
+   "facts": [
+    [
+     "number",
+     1750,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "1,750 where the quarter can belong to nothing else"
+  },
+  {
+   "id": "R1905",
+   "lang": "ar",
+   "text": "السعر ألفين إلا ربع دينار",
+   "facts": [
+    [
+     "amount",
+     1750,
+     "dinar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1,750, or 2,000 without a quarter of a dinar"
+  },
+  {
+   "id": "R1906",
+   "lang": "ar",
+   "text": "السعر مية ألف إلا ربع",
+   "facts": [
+    [
+     "number",
+     100000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "nobody says 99,750 so"
+  },
+  {
+   "id": "R1907",
+   "lang": "ar",
+   "text": "الساعة خمسة إلا خمس دقايق",
+   "facts": [
+    [
+     "time",
+     295,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "minutes in words before the hour"
+  },
+  {
+   "id": "R1908",
+   "lang": "ar",
+   "text": "الساعة سبعة إلا عشر دقائق",
+   "facts": [
+    [
+     "time",
+     410,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1909",
+   "lang": "ar",
+   "text": "الساعة خمسة إلا عشرين دقيقة",
+   "facts": [
+    [
+     "time",
+     280,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1910",
+   "lang": "ar",
+   "text": "من الساعة خمسة إلا عشر",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "five to ten with a misheard \"to\", or ten minutes before five"
+  },
+  {
+   "id": "R1911",
+   "lang": "ar",
+   "text": "الساعة خمسة إلا عشرة",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true,
+    true
+   ],
+   "note": "the hour ten, or ten minutes"
+  },
+  {
+   "id": "R1912",
+   "lang": "en",
+   "text": "The price is between one and one fifty dollars",
+   "facts": [
+    [
+     "amount",
+     1,
+     "dollar"
+    ],
+    [
+     "amount",
+     150,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    false
+   ],
+   "note": "1 and 150, 100 and 150, or 1 and 1.50"
+  },
+  {
+   "id": "R1913",
+   "lang": "en",
+   "text": "between two and two fifty thousand dollars",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "dollar"
+    ],
+    [
+     "amount",
+     250000,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    false
+   ],
+   "note": "the same with a thousand"
+  },
+  {
+   "id": "R1914",
+   "lang": "en",
+   "text": "between one and two hundred dollars",
+   "facts": [
+    [
+     "amount",
+     100,
+     "dollar"
+    ],
+    [
+     "amount",
+     200,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    false
+   ],
+   "note": "one dollar, or a hundred"
+  },
+  {
+   "id": "R1915",
+   "lang": "en",
+   "text": "between two and three thousand dollars",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "dollar"
+    ],
+    [
+     "amount",
+     3000,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the thousand belongs to both"
+  },
+  {
+   "id": "R1916",
+   "lang": "en",
+   "text": "a year and a quarter million dollars",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ],
+    [
+     "amount",
+     250000,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "one year, and 250,000 dollars"
+  },
+  {
+   "id": "R1917",
+   "lang": "en",
+   "text": "a month and a quarter million dollars",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ],
+    [
+     "amount",
+     250000,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1918",
+   "lang": "en",
+   "text": "a year and a quarter",
+   "facts": [
+    [
+     "duration",
+     1.25,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one year and three months"
+  },
+  {
+   "id": "R1919",
+   "lang": "en",
+   "text": "The price is 1.250 million",
+   "facts": [
+    [
+     "number",
+     1250000000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1.25 million, or 1,250 of them"
+  },
+  {
+   "id": "R1920",
+   "lang": "ur",
+   "text": "قیمت 1.250 ملین ہے",
+   "facts": [
+    [
+     "number",
+     1250000000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1921",
+   "lang": "ar",
+   "text": "السعر 1.750 مليون",
+   "facts": [
+    [
+     "number",
+     1750000000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1922",
+   "lang": "en",
+   "text": "one and three quarter million",
+   "facts": [
+    [
+     "number",
+     750000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1.75 million: the one is not left out without a question"
+  },
+  {
+   "id": "R1923",
+   "lang": "en",
+   "text": "twenty thousand and five days notice",
+   "facts": [
+    [
+     "duration",
+     20005,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a price and a length"
+  },
+  {
+   "id": "R1924",
+   "lang": "en",
+   "text": "1500 and five days",
+   "facts": [
+    [
+     "duration",
+     1505,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same in digits"
+  },
+  {
+   "id": "R1925",
+   "lang": "ar",
+   "text": "خمسة آلاف وثلاثين يوم إجازة",
+   "facts": [
+    [
+     "duration",
+     5030,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1926",
+   "lang": "ur",
+   "text": "بیس ہزار اور دو مہینے",
+   "facts": [
+    [
+     "duration",
+     20002,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1927",
+   "lang": "ur",
+   "text": "دو لاکھ اور دس فیصد",
+   "facts": [
+    [
+     "percent",
+     200010,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a price and a percent"
+  },
+  {
+   "id": "R1928",
+   "lang": "en",
+   "text": "one hundred and five days",
+   "facts": [
+    [
+     "duration",
+     105,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one number"
+  },
+  {
+   "id": "R1929",
+   "lang": "en",
+   "text": "come at four point thirty pm",
+   "facts": [
+    [
+     "time",
+     258,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "half past four, and no 4.3 hours"
+  },
+  {
+   "id": "R1930",
+   "lang": "ar",
+   "text": "ولا المجموع من مية وأربعين إلى 1000000 إلا ربع مية وخمسين وربع مليون",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     140,
+     null
+    ],
+    [
+     "number",
+     1000000,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     25000000,
+     null
+    ],
+    [
+     "number",
+     50250000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    false,
+    true,
+    true,
+    true,
+    true
+   ],
+   "note": "behind a question about \"less\" the piece with its \"and\" asks too"
   },
   {
    "id": "R1652",

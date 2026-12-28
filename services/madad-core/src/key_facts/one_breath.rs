@@ -419,9 +419,10 @@ impl Reader<'_> {
         } else if matches!(f.kind.as_str(), "amount" | "duration") && self.near(to + 1) && and_part(to + 1) && !(f.kind == "amount" && v >= 100.0 && f.size.is_none_or(|s| s <= 1.0)) {
             hit(odd, over_word(to + 1));
         }
-        // two and three quarters dollars
+        // two and three quarters dollars, one and three quarter million
         let and = |k: usize| k > 0 && self.near(k) && (self.is_and(k - 1) && k > 1 && self.near(k - 1));
-        if counts(f) && 0.0 < v && v < 1.0 && and(from) && (first_is_digit(self.word(from - 2)) || self.look(from - 2).is_some_and(|k| !matches!(k.kind, K::And | K::Small))) {
+        let below = || (from..=to).any(|k| self.look(k).is_some_and(|k| k.kind == K::Scale && v < k.v));
+        if counts(f) && v > 0.0 && (v < 1.0 || below()) && and(from) && (first_is_digit(self.word(from - 2)) || self.look(from - 2).is_some_and(|k| !matches!(k.kind, K::And | K::Small))) {
             hit(odd, over_word(from - 2));
         }
         // the next number, right behind this one or behind an "and"
@@ -526,7 +527,7 @@ impl Reader<'_> {
             hit(odd, None);
         }
         // تسع عشر أيام: nine or ten
-        if self.lang == "ar" && to > from + 1 && list.few.contains(self.word(to)) && matches!(self.word(to - 1), "عشر" | "عشره") {
+        if self.lang == "ar" && to > from + 1 && list.few.contains(self.word(to)) && matches!(self.word(to - 1), "عشر" | "عشره") && self.look(to - 2).is_none_or(|k| k.kind != K::Less) {
             hit(odd, None);
         }
         // ون هندرد ون درهم, ون ہنڈرڈ اینڈ ون روپے: the "one" behind the hundred was not read
@@ -640,6 +641,28 @@ impl Reader<'_> {
         }
         // ألف و 5 مية: 1,500 with its five in digits
         if counts(f) && (from + 2..=to).any(|k| self.look(k).is_some_and(|k| k.kind == K::Hundred) && first_is_digit(self.word(k - 1)) && (from..k - 1).any(|k| self.look(k).is_some_and(|k| k.kind == K::Scale))) {
+            hit(odd, None);
+        }
+        // ألفين إلا ربع درهم: 1,750, or 2,000 without a quarter of a dirham
+        let quarter = |k: usize| self.look(k).is_some_and(|k| k.kind == K::Less) && self.look(k + 1).is_some_and(|k| k.kind == K::Part) && b.currency.at(&self.toks, k + 2, false).is_some();
+        if ar && counts(f) && v >= 100.0 && (from + 1..to).any(quarter) {
+            hit(odd, None);
+        }
+        // "four point thirty pm" is half past four, and no 4.3 hours
+        let point = |k: usize| self.look(k).is_some_and(|k| k.kind == K::Point) && self.look(k + 1).is_some_and(|k| k.v >= 10.0);
+        if f.kind == "time" && (from..to).any(point) {
+            hit(odd, None);
+        }
+        // "1.250 million", 1.750 مليون: 1.25 million, or 1,250 of them
+        let big = |k: usize| self.look(k).is_some_and(|k| k.kind == K::Scale) || matches!(self.word(k), "k" | "m" | "mn" | "bn");
+        if counts(f) && (from..=to).any(|k| small_point(self.word(k)).is_some() && big(k + 1)) {
+            hit(odd, None);
+        }
+        // "twenty thousand and five days notice", "1500 and five days", دو لاکھ اور دس فیصد: a price and a length, and no 20,005 days
+        let small = |rest: f64| 0.0 < rest && rest < 100.0;
+        let price = |k: usize| self.look(k).is_some_and(|k| k.kind == K::Scale) && small(py_mod(v, 1000.0)) || read_digits(self.word(k)).is_some_and(|(d, _)| d >= 1000.0 && small(v - d));
+        let and_behind = |k: usize| (self.is_and(k) || self.look(k).is_some_and(|k| k.and)) && price(k - 1);
+        if matches!(f.kind.as_str(), "duration" | "percent") && v >= 1000.0 && (from + 1..=to).any(and_behind) {
             hit(odd, None);
         }
         // سواتین لاکھ, ریثة ألف, "dirh lakh": a word that nobody knows, right before a bare thousand, is a number that was misheard. بألف is "for a thousand"
@@ -771,10 +794,15 @@ impl Reader<'_> {
         if self.look(k).is_some_and(|k| k.kind == K::Less) && !is_kind(k, &kinds) {
             let number = self.look(k + 1).is_some_and(|k| !matches!(k.kind, K::And | K::Small | K::Point | K::Less));
             // المدة شهر إلا يومين: a month less two days, and no two days. من 9 إلا 5, ما دفع من 5000 درهم إلا بس 2000: less, "to" or "only"
-            let front = if is_kind(k - 1, &kinds) || self.unit_at(k - 1) { Some(k - 1) } else { k.checked_sub(2).filter(|k| is_kind(*k, &kinds)) };
+            let front = if is_kind(k - 1, &kinds) || self.unit_at(k - 1) || self.one_number(k - 1).is_some() { Some(k - 1) } else { k.checked_sub(2).filter(|k| is_kind(*k, &kinds)) };
             let back = if number || is_kind(k + 1, &kinds) { Some(k + 1) } else { Some(k + 2).filter(|k| is_kind(*k, &kinds)) };
             if let (Some(front), Some(back)) = (front, back) {
                 all(odd, &[front, k, back]);
+                // إلا ربع مية وخمسين ألف: what goes on behind it with an "and" is a part of the same question
+                let end = over.get(back).copied().flatten().and_then(|m| self.token_at(facts[m].end - 1)).unwrap_or(back);
+                if self.near(end + 1) && self.look(end + 1).is_some_and(|k| k.and) {
+                    all(odd, &[end + 1]);
+                }
             }
         }
         // من ثمان لست: to six

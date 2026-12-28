@@ -450,8 +450,9 @@ trait OneBreath
         } elseif ($unit && $this->joined($to + 1) && $andPart($to + 1) && ! ($f->kind === 'amount' && $v >= 100 && ($f->size ?? 1) <= 1)) {
             array_push($odd, $n, $over[$to + 1] ?? null);
         }
-        // two and three quarters dollars
-        if ($counts && $v > 0 && $v < 1 && $from > 1 && $this->joined($from) && $this->isAnd($from - 1) && $this->joined($from - 1)
+        // two and three quarters dollars, one and three quarter million
+        $below = fn (): bool => array_any(range($from, $to), fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale' && $v < $this->look($k)[1]);
+        if ($counts && $v > 0 && ($v < 1 || $below()) && $from > 1 && $this->joined($from) && $this->isAnd($from - 1) && $this->joined($from - 1)
             && (Text::startsWithDigit($this->word($from - 2)) || ! in_array($this->look($from - 2)[0] ?? 'and', ['and', 'small'], true))) {
             array_push($odd, $n, $over[$from - 2] ?? null);
         }
@@ -566,7 +567,7 @@ trait OneBreath
             $odd[] = $n;
         }
         // تسع عشر أيام: nine or ten
-        if ($this->lang === 'ar' && $to > $from + 1 && $this->b->has('breath_few', $this->word($to)) && in_array($this->word($to - 1), ['عشر', 'عشره'], true)) {
+        if ($this->lang === 'ar' && $to > $from + 1 && $this->b->has('breath_few', $this->word($to)) && in_array($this->word($to - 1), ['عشر', 'عشره'], true) && ($this->look($to - 2)[0] ?? '') !== 'less') {
             $odd[] = $n;
         }
         // ون هندرد ون درهم, ون ہنڈرڈ اینڈ ون روپے: the "one" behind the hundred was not read
@@ -694,6 +695,32 @@ trait OneBreath
         $k = array_find($to > $from + 1 ? range($from + 2, $to) : [], fn (int $k): bool => ($this->look($k)[0] ?? '') === 'hundred' && Text::startsWithDigit($this->word($k - 1)));
         // ألف و 5 مية: 1,500 with its five in digits
         if ($counts && $k !== null && array_any(range($from, $k - 2), fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale')) {
+            $odd[] = $n;
+        }
+        // ألفين إلا ربع درهم: 1,750, or 2,000 without a quarter of a dirham
+        $quarter = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'less' && ($this->look($k + 1)[0] ?? '') === 'part' && $this->at('currency', $k + 2) !== null;
+        if ($ar && $counts && $v >= 100 && $to > $from + 1 && array_any(range($from + 1, $to - 1), $quarter)) {
+            $odd[] = $n;
+        }
+        // "four point thirty pm" is half past four, and no 4.3 hours
+        $point = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'point' && ($this->look($k + 1)[1] ?? 0) >= 10;
+        if ($f->kind === 'time' && array_any(range($from, $to), $point)) {
+            $odd[] = $n;
+        }
+        // "1.250 million", 1.750 مليون: 1.25 million, or 1,250 of them
+        $big = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale' || in_array($this->word($k), ['k', 'm', 'mn', 'bn'], true);
+        if ($counts && array_any(range($from, $to), fn (int $k): bool => self::smallPoint($this->word($k)) !== null && $big($k + 1))) {
+            $odd[] = $n;
+        }
+        // "twenty thousand and five days notice", "1500 and five days", دو لاکھ اور دس فیصد: a price and a length, and no 20,005 days
+        $small = static fn (int|float $rest): bool => $rest > 0 && $rest < 100;
+        $price = function (int $k) use ($v, $small): bool {
+            $d = Text::startsWithDigit($this->word($k)) ? self::readDigits($this->word($k))[0] ?? 0 : 0;
+
+            return (($this->look($k)[0] ?? '') === 'scale' && $small(Text::mod($v, 1000))) || ($d >= 1000 && $small($v - $d));
+        };
+        $andBehind = fn (int $k): bool => ($this->isAnd($k) || ($this->look($k)[2] ?? false)) && $price($k - 1);
+        if (in_array($f->kind, ['duration', 'percent'], true) && $v >= 1000 && $to > $from && array_any(range($from + 1, $to), $andBehind)) {
             $odd[] = $n;
         }
         $free = $from > 0 && $this->joined($from) && ! isset($over[$from - 1]);
@@ -843,10 +870,15 @@ trait OneBreath
         if ($isLess && ! $isKind($k, $counted)) {
             $number = ! in_array($this->look($k + 1)[0] ?? 'and', ['and', 'small', 'point', 'less'], true);
             // المدة شهر إلا يومين: a month less two days, and no two days. من 9 إلا 5, ما دفع من 5000 درهم إلا بس 2000: less, "to" or "only"
-            $front = $isKind($k - 1, $counted) || $this->unitAt($k - 1) ? $k - 1 : ($isKind($k - 2, $counted) ? $k - 2 : null);
+            $front = $isKind($k - 1, $counted) || $this->unitAt($k - 1) || $this->oneNumber($k - 1) !== null ? $k - 1 : ($isKind($k - 2, $counted) ? $k - 2 : null);
             $back = $number || $isKind($k + 1, $counted) ? $k + 1 : ($isKind($k + 2, $counted) ? $k + 2 : null);
             if ($front !== null && $back !== null) {
                 array_push($odd, $front, $k, $back);
+                // إلا ربع مية وخمسين ألف: what goes on behind it with an "and" is a part of the same question
+                $end = isset($over[$back]) ? $this->tokenAt($facts[$over[$back]]->end - 1) ?? $back : $back;
+                if ($this->joined($end + 1) && ($this->look($end + 1)[2] ?? false)) {
+                    $odd[] = $end + 1;
+                }
             }
         }
         // من ثمان لست: to six
