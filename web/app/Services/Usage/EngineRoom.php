@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 
 /**
  * How many live streams each speech engine has open now, for the whole account, and whether one more has room. Soniox
- * takes only so many at the same time (100 for our account) and refuses the next one at its socket, after the app was
+ * takes only so many at the same time (100 for our account, 70 of them here) and refuses the next one at its socket, after the app was
  * given a good key; so a start that finds no room here goes to the next engine before that.
  *
  * What is open is read from the kept grants (SttGrants): captions, dictation, practices, Live Translate and translated
@@ -31,8 +31,11 @@ final class EngineRoom
     /** Whether starts are counted at all. Off, the default: every start goes on as it did before there was a count. */
     public const SETTING = 'streaming.count_open_streams';
 
-    /** The most streams at the same time when Admin has no number: what Soniox gave our account on 28 December 2026; none for the others. */
-    public const DEFAULTS = ['soniox' => 100];
+    /**
+     * The most streams at the same time when Admin has no number; none for the others. Soniox gives our account 100 since 28
+     * December 2026, and a server of our own tests takes up to 30 of them, which this one cannot see (cap()).
+     */
+    public const DEFAULTS = ['soniox' => 70];
 
     public const MIN = 2;
 

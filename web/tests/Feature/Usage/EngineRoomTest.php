@@ -129,7 +129,7 @@ it('lets as many calls start at the same time as the number in Admin leaves: a c
     }
 
     expect($started)->toBe($calls);
-})->with(['Soniox\'s first limit' => [10, 4], 'since 28 December 2026' => [100, 49]]);
+})->with(['Soniox\'s first limit' => [10, 4], 'what the customers\' server takes of the 100' => [70, 34], 'all of them' => [100, 49]]);
 
 it('counts a stream once when its place has become a grant', function () {
     $room = app(EngineRoom::class);
@@ -163,11 +163,12 @@ it('reads a number that makes no sense as the engine\'s own, and never lets the 
 
     expect(app(EngineRoom::class)->limit('soniox'))->toBe($limit)
         ->and(app(EngineRoom::class)->take('soniox', 2))->toBeString();
-})->with([[0, 100], [-3, 100], ['many', 100], [null, 100], ['4', 4], [2, 2], [200, 200]]);
+})->with([[0, 70], [-3, 70], ['many', 70], [null, 70], ['4', 4], [2, 2], [200, 200]]);
 
-it('knows the 100 streams of our account before anybody opens the Admin page', function () {
-    expect(EngineRoom::DEFAULTS['soniox'])->toBe(100)->and(SettingsRepository::DEFAULTS[EngineRoom::setting('soniox')])->toBe(100)
-        ->toBe(config('madad.MA-14a.limits.soniox.streams'));
+it('leaves 30 of the 100 streams of our account to a server for our own tests, which it cannot see', function () {
+    expect(EngineRoom::DEFAULTS['soniox'])->toBe(70)->toBe(config('madad.MA-14a.limits.soniox.streams') - 30)
+        ->and(SettingsRepository::DEFAULTS[EngineRoom::setting('soniox')])->toBe(70)
+        ->and(config('madad.MA-06a.open_streams'))->toBeLessThan(70);
 });
 
 it('never opens more than the number of a server for our own tests, whatever Admin says', function (bool $on) {
