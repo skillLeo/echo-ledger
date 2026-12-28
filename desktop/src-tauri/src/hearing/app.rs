@@ -54,9 +54,8 @@ impl Here for App {
         let api = state.api();
         let choice = self.1.clone();
         // As they are now: with the ticket after a change of language the server hears of it.
-        let recording = self.recording();
-        let now = recording.as_deref().and_then(|recording| self.spoken(recording));
-        let names = recording.as_deref().and_then(|recording| self.names_language(recording)) == Some(true);
+        let now = self.recording().and_then(|recording| self.spoken(&recording));
+        let names = self.recording().and_then(|recording| self.names_language(&recording)) == Some(true);
         {
             let mut choice = choice.lock().unwrap_or_else(PoisonError::into_inner);
             choice.speak(now);
