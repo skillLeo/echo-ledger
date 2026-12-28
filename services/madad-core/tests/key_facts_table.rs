@@ -1,7 +1,6 @@
 //! Runs the shared table `data/key_facts.json`, row for row as the Python reference test does.
 
 use madad_core::key_facts::{self as kf, Fact};
-use madad_core::settle::{State, settle};
 use madad_core::value::Value;
 use serde_json::Value as J;
 
@@ -219,85 +218,4 @@ fn any_text_is_safe() {
         }
         kf::wrong_script(text, "ar");
     }
-}
-
-/// The lines of a section that is made of parts, with their facts and which of them ask. `{}` in a frame is one of `said`.
-fn lines_of<'a>(frames: &'a J, said: &'a str, whole: &'a J, word: &'a str) -> impl Iterator<Item = (String, Vec<J>, &'a J)> {
-    frames.as_array().unwrap().iter().map(move |frame| {
-        let put = |f: &J| if f == word || f[1] == word { whole.clone() } else { f.clone() };
-        (frame["text"].as_str().unwrap().replace("{}", said), frame["facts"].as_array().unwrap().iter().map(put).collect(), &frame["asks"])
-    })
-}
-
-/// One ear and two: the facts, and which of them are never clear.
-fn is_read(text: &str, want: &[J], asks: &J, bad: &mut Vec<String>) {
-    let got = kf::read(text, Some("ar"));
-    if !are(&got, want) || J::from(got.iter().map(|f| f.odd).collect::<Vec<_>>()) != *asks {
-        bad.push(format!("{text:?} got {} asks {:?}", show_facts(&got), got.iter().map(|f| f.odd).collect::<Vec<_>>()));
-        return;
-    }
-    let open: Vec<bool> = settle(text, Some(text), "ar", &[], None, None).facts.iter().map(|f| f.state != State::Clear).collect();
-    if serde_json::json!(open) != *asks {
-        bad.push(format!("{text:?} with two ears asks {open:?}"));
-    }
-}
-
-/// في اليوم الخامس والعشرين is a day, and never "per day".
-#[test]
-fn a_day_of_the_month_is_no_price_a_day() {
-    let t = table();
-    let (section, mut bad, mut lines) = (&t["on_the_day"], Vec::new(), 0);
-    for day in section["days"].as_array().unwrap() {
-        let whole = serde_json::json!(["date", day[1].to_string(), null]);
-        for (text, want, asks) in lines_of(&section["frames"], day[0].as_str().unwrap(), &whole, "DAY") {
-            is_read(&text, &want, asks, &mut bad);
-            lines += 1;
-        }
-    }
-    let pairs = section["two_ears"].as_array().unwrap();
-    for (one, two) in pairs.iter().flat_map(|p| [(&p[0], &p[1]), (&p[1], &p[0])]) {
-        let facts = settle(one.as_str().unwrap(), Some(two.as_str().unwrap()), "ar", &[], None, None).facts;
-        let sure = |f: &madad_core::settle::Stood| f.state == State::Clear;
-        if facts.iter().all(sure) || facts.iter().any(|f| sure(f) && f.ear1.iter().chain(&f.ear2).any(|f| f.kind == "per")) {
-            bad.push(format!("{one} beside {two}"));
-        }
-    }
-    let days: std::collections::BTreeSet<i64> = section["days"].as_array().unwrap().iter().filter_map(|d| d[1].as_i64()).collect();
-    assert!(lines >= 690 && pairs.len() >= 7 && days.into_iter().eq(1..=31), "the table lost days: {lines}");
-    assert!(bad.is_empty(), "{} of {lines} lines differ:\n{}", bad.len(), bad.join("\n"));
-}
-
-/// الواحد والعشرين ألف is 21,000, never a sure 20,000, and it always asks. Also when the other ear wrote the digits.
-#[test]
-fn the_one_and_twenty_always_asks() {
-    let t = table();
-    let (section, mut bad, mut lines) = (&t["the_one_and"], Vec::new(), 0);
-    let words = |key: &str| section[key].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect::<Vec<_>>();
-    let (ones, with_a_unit) = (words("ones"), words("ones_with_a_unit"));
-    for one in ones.iter().chain(&with_a_unit) {
-        for ten in section["tens"].as_array().unwrap() {
-            for unit in section["units"].as_array().unwrap() {
-                let (behind, tail) = (unit[0].as_str().unwrap(), ten[0].as_str().unwrap());
-                if behind.is_empty() && with_a_unit.contains(one) {
-                    continue; // الحادي والعشرين alone is an ordinal
-                }
-                let value = (ten[1].as_i64().unwrap() + 1) * unit[2].as_i64().unwrap();
-                let whole = serde_json::json!([unit[1], value, unit[3]]);
-                let said = format!("{one} {tail} {behind}");
-                for (text, want, asks) in lines_of(&section["frames"], said.trim(), &whole, "NUMBER") {
-                    is_read(&text, &want, asks, &mut bad);
-                    let digits = text.replace(said.trim(), format!("{} {behind}", ten[1].as_i64().unwrap() + 1).trim());
-                    for (first, second) in [(&text, &digits), (&digits, &text)] {
-                        let settled = settle(first, Some(second), "ar", &[], None, None);
-                        if settled.facts.iter().all(|f| f.state == State::Clear) {
-                            bad.push(format!("{first:?} beside {second:?} is clear"));
-                        }
-                    }
-                    lines += 1;
-                }
-            }
-        }
-    }
-    assert!(lines >= 3000, "the table lost lines: {lines}");
-    assert!(bad.is_empty(), "{} of {lines} lines differ:\n{}", bad.len(), bad[..bad.len().min(60)].join("\n"));
 }

@@ -1276,8 +1276,6 @@ struct Whole {
     first_until: Option<usize>,
     /// The English numbers from one to nine that stand in the line.
     english: Vec<f64>,
-    /// Money, a percent or a hundred and more stands in the line.
-    priced: bool,
 }
 
 struct Reader<'a> {
@@ -1318,7 +1316,6 @@ impl<'a> Reader<'a> {
                 question: self.chars.iter().rev().find(|c| !c.is_whitespace()).is_some_and(|c| matches!(c, '?' | '؟')),
                 first_until: (0..t.len()).find(|n| b.until.at(t, *n, false).is_some()),
                 english: t.iter().filter(|x| x.latin).filter_map(|x| b.en.value.get(&x.word).copied()).filter(|v| *v < 10.0).collect(),
-                priced: (0..t.len()).any(|n| self.is_size(n) || [&b.currency, &b.percent].iter().any(|p| p.at(t, n, self.lang == "ar").is_some()) || read_digits(&t[n].word).is_some_and(|(v, _)| v >= 100.0)),
             }
         })
     }
@@ -1400,8 +1397,8 @@ impl<'a> Reader<'a> {
     /// One form of word `i` in one list. `joined`: what Arabic wrote in front of it.
     fn find(&self, l: &Words, joined: &str, w: &str, i: usize, ahead: usize) -> Option<Look> {
         let has_and = joined.starts_with('و');
-        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) || l.lang == "ar" && one_breath::FIRST_OF_TENS.contains(&w) {
-            return self.the_one_and(i).and_then(|_| look(K::Value, 1.0, has_and)); // الوحدة = the unit, الواحد = each one
+        if joined.ends_with("ال") && l.value.get(w) == Some(&1.0) {
+            return None; // الوحدة = the unit, الواحد = each one
         }
         if l.lang == "ar" && TEEN_FIRST.contains(&w) && matches!(self.word(i + 1), "عشر" | "عشره") {
             return look(K::Teen, if w.starts_with("احد") { 11.0 } else { 12.0 }, has_and);
@@ -2240,7 +2237,6 @@ impl<'a> Reader<'a> {
             }
             let got = self
                 .skip_phrase(i)
-                .or_else(|| self.on_the_day(i, &out))
                 .or_else(|| self.how_often(i, &out))
                 .or_else(|| self.clock_words(i, &out))
                 .or_else(|| self.named_day(i))
@@ -2850,13 +2846,11 @@ impl<'a> Reader<'a> {
         }
         let (per, n) = self.b.per_after_amount.at(&self.toks, i, false)?;
         let next = i + n;
-        // في الشهر الواحد والعشرين ريال: in one month, and twenty, or the 21
-        let the_one = self.the_one_and(next).is_some();
-        if next < self.toks.len() && (self.b.per_not_before.contains(self.word(next)) || !the_one && self.number(next).is_some()) {
+        if next < self.toks.len() && (self.b.per_not_before.contains(self.word(next)) || self.number(next).is_some()) {
             return None;
         }
         let mut f = Fact::new("per", per.name(), None);
-        (f.maybe, f.odd) = (true, the_one);
+        f.maybe = true;
         Some((Some(f), next))
     }
 
@@ -3205,9 +3199,6 @@ impl<'a> Reader<'a> {
             return Some((Some(Fact::new("time", minutes, Some(&half))), i + n)); // midnight, noon
         }
         let said = self.b.clock_before.at(t, i, false).map_or(0, |(_, n)| n);
-        if said > 0 && self.the_one_and(i + said).is_some() {
-            return None; // سعر الساعة الواحدة والعشرين ألف
-        }
         // المرحلة الثانية مساء: the second phase
         let after_noun = said == 0 && i > 0 && strip(&t[i].gap).is_empty() && self.word(i - 1).starts_with("ال") && self.word(i - 1).ends_with('ه');
         if let Some((hit, n)) = self.b.clock_hours.at(t, i + said, false).or_else(|| self.b.clock_hours.at(t, i + said, true))
@@ -3912,7 +3903,7 @@ impl<'a> Reader<'a> {
         if let Some(part) = self.part_of_payment(i, out) {
             return Some(part);
         }
-        if let Some((day, after)) = self.ordinal(i).filter(|_| self.the_one_and(i).is_none()) {
+        if let Some((day, after)) = self.ordinal(i) {
             return self.ordinal_fact(i, day, after);
         }
         let Some(n) = self.number(i) else {
@@ -4316,9 +4307,7 @@ impl<'a> Reader<'a> {
             let (left, right) = facts.split_at_mut(idx + 1);
             let (a, b) = (&mut left[idx], &mut right[0]);
             let in_front = a.kind == "amount" && b.kind == "number" && self.money_in_front(a) && !self.token_at(b.end - 1).is_some_and(|n| self.thing_after(n));
-            // 30 الواحد والعشرين ألف: "the one" begins a number of its own
-            let own = || self.token_at(b.start).is_some_and(|n| self.the_one_and(n).is_some());
-            if !(a.kind == "number" || in_front) || !matches!(b.kind.as_str(), "number" | "amount" | "percent" | "duration" | "time") || own() {
+            if !(a.kind == "number" || in_front) || !matches!(b.kind.as_str(), "number" | "amount" | "percent" | "duration" | "time") {
                 continue;
             }
             // "10.500 to 12.500 KWD": both ends have three digits after the point

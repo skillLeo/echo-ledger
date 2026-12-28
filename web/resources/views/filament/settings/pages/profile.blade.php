@@ -72,6 +72,24 @@
             </span>
         </div>
     @endif
+    @if ($spokenAs !== null)
+        <div class="el-set-row is-stacked" id="setting-profile.spoken_to_as" tabindex="-1" data-setting="profile.spoken_to_as" x-data="{ value: @js($spokenAs), saved: false,
+                pick(v) { const before = this.value; this.value = v; this.saved = false; $wire.setSpokenAs(v).then((ok) => { this.saved = ok; if (! ok) this.value = before }) } }">
+            <span class="el-set-text">
+                <span class="el-set-title" id="el-profile-spoken">{{ __('Man or woman') }}</span>
+                <span class="el-set-sub">{{ __('Arabic and Urdu have different words for each.') }}</span>
+            </span>
+            <span class="el-set-control el-profile-colors-row">
+                <span class="el-set-saved" x-show="saved" x-cloak aria-hidden="true">@svg('heroicon-m-check')</span>
+                <span class="el-segmented" role="radiogroup" aria-labelledby="el-profile-spoken" data-radio-keys>
+                    @foreach (['' => 'Not said', 'him' => 'Man', 'her' => 'Woman'] as $value => $label)
+                        <button type="button" role="radio" x-bind:aria-checked="value === '{{ $value }}' ? 'true' : 'false'" x-bind:tabindex="value === '{{ $value }}' ? 0 : -1"
+                            x-on:click="pick('{{ $value }}')">{{ __($label) }}</button>
+                    @endforeach
+                </span>
+            </span>
+        </div>
+    @endif
 </x-el.section>
 @if ($team)
     <x-el.section>

@@ -132,6 +132,7 @@ impl Fed {
                 Input::Sentences(one) => format!("sentences {:?}", one.state),
                 Input::Looks(one) => format!("looks {:?}", one.state),
                 Input::Pack(one) => format!("pack {:?}", one.state),
+                Input::SpokenTo(one) => format!("spoken_to, {} people", one.people.len()),
                 Input::Agreed(one) => format!("agreed {:?} {} items", one.item.state, one.item.items.len()),
                 Input::Command(one) => format!("command {} {}", one.command, one.command_id),
             },
@@ -946,6 +947,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::Looks(_) => "looks",
         Input::Pack(_) => "pack",
         Input::FileNames(_) => "file_names",
+        Input::SpokenTo(_) => "spoken_to",
         Input::Agreed(_) => "agreed",
         Input::Command(_) => "command",
     }

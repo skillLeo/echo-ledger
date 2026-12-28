@@ -271,7 +271,9 @@ return [
     'MX-59' => [
         // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
         // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
-        // both get each line at the same moment, and the second one stands in where the first is late, down or not right. A model of a third company also needs a way in the relay
+        // both get each line at the same moment, and the second one stands in where the first is late, down or not right.
+        // A direction may have its own: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6` is Sonnet for every line from Arabic and from
+        // Urdu into Arabic, and Luna for all others. A model of a third company also needs a way in the relay
         // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
         // trial: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),

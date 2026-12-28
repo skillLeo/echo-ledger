@@ -12,7 +12,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts::{self, InTranslation};
-use crate::input::{NotTranslated, OwnTranslation, Relay, Translated};
+use crate::input::{NotTranslated, OwnTranslation, Relay, SpokenAs, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -173,6 +173,54 @@ pub struct Pending {
     /// The words of the line with all of them.
     pub made_from: String,
     pub until: u64,
+}
+
+/// Whether two names are the very same one, titles included: only capital letters and the spaces around it do not count, and in a number only
+/// the digits do. The server compares them alike (App\Services\Madad\SpeakTo), and both are held to tests/same_name.json.
+fn is_same_name(one: &str, other: &str) -> bool {
+    trimmed(one).to_lowercase() == trimmed(other).to_lowercase() || number_in(one).is_some_and(|number| number_in(other) == Some(number))
+}
+
+/// Without the spaces around it, as the server has it.
+fn trimmed(name: &str) -> &str {
+    name.trim_matches([' ', '\n', '\r', '\t', '\u{b}', '\0'])
+}
+
+fn words_in(name: &str) -> impl Iterator<Item = &str> {
+    let is_between = |c: char| {
+        (c.is_ascii() && !c.is_ascii_alphanumeric())
+            || matches!(c, '\u{a0}' | '\u{b7}' | '\u{200e}' | '\u{200f}' | '\u{2013}' | '\u{2014}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    name.split(is_between).filter(|word| !word.is_empty())
+}
+
+fn is_digits(word: &str) -> bool {
+    word.chars().all(|c| matches!(c, '0'..='9' | '٠'..='٩' | '۰'..='۹'))
+}
+
+/// The digits of a number that somebody calls from, or of a meeting. Fewer than seven can be what somebody is called ("786").
+fn number_in(name: &str) -> Option<String> {
+    let all: String = words_in(name).collect();
+    (is_digits(&all) && all.chars().count() > 6).then_some(all)
+}
+
+/// What an unknown caller or a meeting has where others have a name. No word is here that is the name of a person, a firm or a group by
+/// itself ("Daily", "Google", "Team"). The server has the same words.
+const NO_NAMES: [&str; 20] = [
+    "meeting", "meetings", "sync", "standup", "kickoff", "weekly", "monthly", "review", "planning", "interview", "incoming",
+    "outgoing", "missed", "unknown", "caller", "number", "private", "اجتماع", "الاجتماع", "میٹنگ",
+];
+
+/// Whether what a call has for the other side is no person's name: nothing, a number, a code of Google Meet or Zoom, or a title made only
+/// of [`NO_NAMES`] and digits. Everything else may name somebody. The server decides alike, and both are held to tests/same_name.json.
+fn names_nobody(name: &str) -> bool {
+    let name = trimmed(name);
+    let parts: Vec<&str> = name.split('-').collect();
+    let is_code = parts.iter().map(|part| part.len()).eq([3, 4, 3]) && parts.iter().all(|part| part.chars().all(|c| c.is_ascii_lowercase()));
+    let lower = name.to_lowercase();
+    let is_known = |word: &str| NO_NAMES.contains(&word);
+    let is_title = lower == "zoom meeting" || (words_in(&lower).any(is_known) && words_in(&lower).all(|word| is_known(word) || is_digits(word)));
+    name.is_empty() || is_code || is_title || number_in(name).is_some()
 }
 
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
@@ -444,7 +492,8 @@ impl Keeper {
     /// The translation of a line that is nothing but "yes", "thank you" or a greeting: nobody has to be asked for it. It ends as
     /// the line does, like every other translation: "Okay." is "تمام." and "ٹھیک ہے۔".
     fn ready(&self, line: &Line, to: &str) -> Option<String> {
-        let text = madad_translate::ready(&line.shown.text, &self.lang_of(line), to)?;
+        let is_her = self.spoken_in(line.side, to).map(|form| form == Some(SpokenAs::Her));
+        let text = madad_translate::ready_for(&line.shown.text, &self.lang_of(line), to, is_her)?;
         let end = match line.shown.text.trim_end().chars().next_back() {
             _ if !text.ends_with(char::is_alphanumeric) => "", // "How are you?" has its own
             Some('.' | '۔') if is_same_language(to, "ur") => "۔",
@@ -644,9 +693,11 @@ impl Keeper {
         let entry = &self.lines[i];
         let from = entry.line.lang.clone();
         let line_id = entry.line.id.clone();
+        let side = entry.line.side;
         let (Some(to), true) = (entry.line.translation.as_ref().map(|translation| translation.lang.clone()), self.relay == Relay::On) else { return false };
         let until = self.now.steady_ms + ANSWER_MS;
         let late = until.min(self.ended(i) + limit::HELD);
+        let [said_by, said_to] = self.spoken_in(side, &to);
         let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return false };
         if translating.was_asked_for(&text) || translating.is_last {
             return translating.was_asked_for(&text);
@@ -654,7 +705,7 @@ impl Keeper {
         let keep = std::mem::take(&mut translating.keep);
         translating.is_last = !keep.is_empty() || translating.first.is_some();
         let every_line = self.every_line && !translating.is_last && translating.every == Every::Not;
-        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
+        let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line, said_by, said_to };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
             true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,
@@ -669,6 +720,36 @@ impl Keeper {
         translating.asked = Some((job.clone(), until));
         self.hand_out(Job::Translate(job));
         true
+    }
+
+    /// Whether the one who says a line of this side and the one it is said to are a woman or a man, as far as our user has said it. English
+    /// has no such forms, so nothing of it leaves this computer for a translation into it.
+    fn spoken_in(&self, side: Side, to: &str) -> [Option<SpokenAs>; 2] {
+        if is_same_language("en", to) {
+            return [None, None];
+        }
+        let (me, them) = (self.spoken_to.me, self.them_spoken_to());
+        match side {
+            Side::Me => [me, them],
+            Side::Them => [them, me],
+            _ => [None, None],
+        }
+    }
+
+    /// Nobody of another file. Of this one, which our user picked, it is the person whose very name the call has, also when nobody else is in
+    /// it: another caller is somebody else. A call that names nobody is with the one person of the file, when that one has a name: whoever
+    /// stands there as a number is not another number. With more people nobody can tell.
+    fn them_spoken_to(&self) -> Option<SpokenAs> {
+        let said = &self.spoken_to;
+        if said.file_id.is_none() || said.file_id != self.state.file_id {
+            return None;
+        }
+        let name = self.state.sides.them.name.as_deref().unwrap_or_default();
+        let person = said.people.iter().find(|person| is_same_name(&person.name, name)).or(match said.people.as_slice() {
+            [only] if names_nobody(name) && !names_nobody(&only.name) => Some(only),
+            _ => None,
+        });
+        person.and_then(|person| person.spoken_to_as)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.

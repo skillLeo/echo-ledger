@@ -36,6 +36,12 @@ for (const lang of ["en", "ur"]) {
   SHOTS.push([`23-where-ask-${lang}-dark`, `page=person&lang=${lang}`, 1440, 900, [["press", words.other], ["type", words.place, words.uni]]]);
   SHOTS.push([`23-where-clock-${lang}-light`, `page=person&lang=${lang}&theme=light`, 1440, 900, [["press", words.other], ["type", words.place, words.city], ["key", "Enter"]]]);
 }
+// Whether the person is a man or a woman: not said yet, with the choice open, and an answered one.
+const FORM = { en: /man or a woman/, ar: /رجل أم امرأة/, ur: /مرد یا خاتون/ };
+for (const lang of ["en", "ar", "ur"]) for (const theme of ["dark", "light"]) {
+  SHOTS.push([`23-form-asks-${lang}-${theme}`, `page=person&lang=${lang}&theme=${theme}`, 1440, 900, [["press", FORM[lang]]]]);
+  SHOTS.push([`23-form-said-${lang}-${theme}`, `page=person&id=ahmed&lang=${lang}&theme=${theme}`, 1440, 900]);
+}
 // A rule whose words do not say everything is asked about; then what is shown when only the calls are there, and Teach as it is in the app.
 for (const lang of ["en", "ar", "ur"]) {
   const { rule, silent } = wordsFor[lang];

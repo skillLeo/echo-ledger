@@ -5,17 +5,18 @@
 // profile · Opens the website" (the language waits for BE-06's profile).
 import { useEffect, useState } from "react";
 import { api, type Account, type AppStatus } from "../../../lib/ipc";
+import { call, replyText } from "../../../lib/account";
 import { rowDateWithYear } from "../../../lib/format";
-import { setting } from "../../../lib/settingsRegistry";
+import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { accountNative, workspaceLine } from "../../../views/main/AccountSettings";
 import { AccountFlow, choosePicture, ROWS, useAvatar, useFlows } from "../../../views/main/AccountFlows";
 import { Avatar, Badge, ListRow } from "../../components";
 import { initials } from "../initials";
 import { V2_KIT } from "../accountKit";
-import { Group, type Run } from "./rows";
+import { Group, SelectSetting, type Run } from "./rows";
 import { t } from "../../../i18n";
 
-export function ProfilePageV2({ account: given, status, run }: { account: Account; status: AppStatus; run: Run }) {
+export function ProfilePageV2({ account: given, status, run, available = () => true }: { account: Account; status: AppStatus; run: Run; available?: (entry: SettingEntry) => boolean }) {
   const [account, setAccount] = useState(given);
   useEffect(() => setAccount(given), [given]);
   const workspace = workspaceLine(account, status);
@@ -32,6 +33,16 @@ export function ProfilePageV2({ account: given, status, run }: { account: Accoun
       setAccount((a) => ({ ...a, ...answer.account }));
       void run(() => Promise.resolve(), answer.message);
     } else void run(() => Promise.reject(new Error(answer.message)));
+  };
+  /** Shown at once; what could not be saved goes back. */
+  const speakOf = (form: string) => {
+    const before = account.spoken_to_as ?? null;
+    const show = (spoken_to_as: string | null) => setAccount((a) => ({ ...a, spoken_to_as }));
+    show(form || null);
+    void run(async () => {
+      const reply = await call<Account>("spoken_to_as", { spoken_to_as: form || null }).catch((e: unknown) => { show(before); throw e; });
+      if (!reply.ok) { show(before); throw new Error(replyText(reply)); }
+    });
   };
   const row = (id: string, value: string) => <ListRow compact anchor={id} title={setting(id).title} value={value} />;
   const name = account.name || account.email.split("@")[0];
@@ -55,6 +66,7 @@ export function ProfilePageV2({ account: given, status, run }: { account: Accoun
           ? <ListRow compact anchor="profile.email" title={setting("profile.email").title} label={account.pending_email ? ROWS.pendingEmail : ROWS.email} value={account.email}
             badge={badge} chevron onClick={() => flows.open({ kind: "email" })} />
           : <ListRow compact anchor="profile.email" title={setting("profile.email").title} value={account.email} badge={badge} />}
+        {native && available(setting("profile.spoken_to_as")) && <SelectSetting id="profile.spoken_to_as" value={account.spoken_to_as ?? ""} onChange={speakOf} />}
         {workspace && row("profile.workspace", workspace)}
         {account.created_at && row("profile.since", rowDateWithYear(account.created_at))}
         {!native && (

@@ -83,55 +83,6 @@ it('reads nothing into everyday words that sound a little like a number', functi
     expect($wrong)->toBe([])->and($lines)->toBeGreaterThan(250);
 });
 
-/**
- * The lines of a section that is made of parts: every frame with [$said] in it, its facts and which of them are never sure.
- *
- * @return list<string> the lines that the reader reads in another way
- */
-function readOtherwise(array $frames, string $said, array $whole, string $word): array
-{
-    $wrong = [];
-    foreach ($frames as $frame) {
-        $text = str_replace('{}', $said, $frame['text']);
-        $want = array_map(fn (mixed $f): array => $f === $word || $f[1] === $word ? $whole : $f, $frame['facts']);
-        $facts = KeyFacts::read($text, 'ar');
-        $got = [array_map(fn (Fact $f): array => $f->row(), $facts), array_map(fn (Fact $f): bool => $f->odd, $facts)];
-        if (sharedValue($got[0]) !== sharedValue($want) || $got[1] !== $frame['asks']) {
-            $wrong[] = $text.' got '.json_encode($got, JSON_UNESCAPED_UNICODE);
-        }
-    }
-
-    return $wrong;
-}
-
-it('takes a day of the month for no price a day, and is never sure of it', function () {
-    ['days' => $days, 'frames' => $frames, 'two_ears' => $ears] = Book::table('key_facts')['on_the_day'];
-    $wrong = array_filter([...$ears, ...array_map(array_reverse(...), $ears)], static fn (array $pair): bool => KeyFacts::compare($pair[0], $pair[1], 'ar', odd: true) === []);
-    foreach ($days as [$said, $day]) {
-        array_push($wrong, ...readOtherwise($frames, $said, ['date', (string) $day, null], 'DAY'));
-    }
-    expect($wrong)->toBe([])->and(count($days) * count($frames))->toBeGreaterThanOrEqual(690)
-        ->and(array_values(array_unique(array_column($days, 1))))->toEqualCanonicalizing(range(1, 31));
-});
-
-it('reads the one and twenty as the whole number, and is never sure of it', function () {
-    ['ones' => $ones, 'ones_with_a_unit' => $withAUnit, 'tens' => $tens, 'units' => $units, 'frames' => $frames] = Book::table('key_facts')['the_one_and'];
-    $wrong = [];
-    $lines = 0;
-    foreach ([...$ones, ...$withAUnit] as $one) {
-        foreach ($tens as [$ten, $value]) {
-            foreach ($units as [$unit, $kind, $times, $of]) {
-                if ($unit === '' && in_array($one, $withAUnit, true)) {
-                    continue; // الحادي والعشرين alone is an ordinal
-                }
-                array_push($wrong, ...readOtherwise($frames, trim("{$one} {$ten} {$unit}"), [$kind, ($value + 1) * $times, $of], 'NUMBER'));
-                $lines += count($frames);
-            }
-        }
-    }
-    expect($wrong)->toBe([])->and($lines)->toBeGreaterThanOrEqual(3000);
-});
-
 it('says yes, no or not yet as the shared table does', function (array $row) {
     expect(KeyFacts::answer($row['text'], $row['lang']))->toBe($row['answer']);
 })->with(sharedRows('answer'));
@@ -147,10 +98,10 @@ it('finds the wrong letters as the shared table does', function (array $row) {
 it('runs every row of every shared table, or says why it does not', function () {
     $sections = fn (string $table): array => array_keys(array_filter(Book::table($table), is_array(...)));
     // A new section is read above, or this turns red. Two rows with one id would hide one of them.
-    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script', 'ordinary', 'on_the_day', 'the_one_and'])
+    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script', 'ordinary'])
         ->and($sections('note_cases'))->toBe(['cases'])->and($sections('translation_cases'))->toBe(['cases']);
     foreach (['key_facts', 'note_cases', 'translation_cases'] as $table) {
-        foreach (array_diff($sections($table), ['ordinary', 'on_the_day', 'the_one_and']) as $section) {
+        foreach (array_diff($sections($table), ['ordinary']) as $section) {
             $ids = array_column(Book::table($table)[$section], 'id');
             expect(array_unique($ids))->toHaveCount(count(Book::table($table)[$section]), "{$table}: {$section}");
         }

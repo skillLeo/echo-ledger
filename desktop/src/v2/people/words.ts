@@ -120,6 +120,13 @@ const LINES = {
   change: ["Change", "تغيير", "بدلیں"],
   takeAway: ["Take away", "إزالة", "ہٹائیں"],
   placeGone: ["The place is taken away", "تمت إزالة المكان", "جگہ ہٹا دی گئی"],
+  // Whether the person is a man or a woman, for Arabic and Urdu.
+  formAsk: ["Is {name} a man or a woman?", "هل {name} رجل أم امرأة؟", "{name}: مرد یا خاتون؟"],
+  formOfThem: ["Man or woman?", "رجل أم امرأة؟", "مرد یا خاتون؟"],
+  "form.him": ["Man", "رجل", "مرد"],
+  "form.her": ["Woman", "امرأة", "خاتون"],
+  "form.none": ["Not said", "لم يُحدَّد", "نہیں بتایا"],
+  formWhy: ["Arabic and Urdu have different words for each.", "للعربية والأردية كلمات مختلفة لكل منهما.", "عربی اور اردو میں دونوں کے لیے الفاظ الگ ہیں۔"],
   whichCity: ["Which city?", "أي مدينة؟", "کون سا شہر؟"],
   place: ["City or country", "المدينة أو البلد", "شہر یا ملک"],
   placeHint: ["Type the first letters", "اكتب الحروف الأولى", "پہلے حروف لکھیں"],

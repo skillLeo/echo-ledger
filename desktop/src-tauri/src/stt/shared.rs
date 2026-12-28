@@ -1363,10 +1363,11 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
             own |= kept.is_some();
             let sink = kept.unwrap_or_else(|| {
                 let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());
+                let ahead = timeline.as_ref().map(|timeline| timeline.ahead());
                 let begins = timeline.map(|timeline| Arc::new(move |ms, behind| timeline.begins_at(ms, behind)) as Arc<dyn Fn(u64, u64) + Send + Sync>);
                 // After a break: what was said since the side's last finished line comes first.
                 let since = resumes.then(|| state.stream.heard_until(&info.client_ref, channel));
-                LiveSink { to, begins, since, listens: Some(listens.clone()) }
+                LiveSink { to, begins, since, listens: Some(listens.clone()), ahead }
             });
             state.capture.set_live_sink(channel, Some(sink));
         }

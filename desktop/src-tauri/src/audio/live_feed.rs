@@ -7,6 +7,10 @@
 //! after it. What is silence, and what is sound that a busy computer holds up, `quiet_side` says. And a stream begins some
 //! time after it was asked for: it is told where in the recording ([`LiveSink`]).
 //!
+//! Sound that comes later than anybody could know stands behind the silence that was given for it, and so does all that follows.
+//! The sound is never cut or moved for it: the stream says how far it is ahead ([`Ahead`]), and the times of its words are put
+//! right by that (`stt::handover::Timeline`).
+//!
 //! A stream that breaks is opened again after some seconds. What was said since its last finished line is in no caption
 //! then, so each side keeps its newest sound ([`KEPT`], in memory only, and only what a stream was meant to hear): the
 //! next stream begins there.
@@ -19,7 +23,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::dsp::f32_to_i16;
 use super::quiet_side::QuietSides;
-use super::timeline::nanos_to_frames;
+use super::timeline::{Ahead, nanos_to_frames};
 use super::types::{Channel, TARGET_RATE};
 
 /// The most a side keeps for a stream that goes on where a broken one stopped, in frames (15 s). It holds a long
@@ -40,11 +44,13 @@ pub struct LiveSink {
     pub since: Option<u64>,
     /// While this is false nobody listens, and nothing is kept.
     pub listens: Option<Arc<AtomicBool>>,
+    /// Told before the sound: how far the stream is ahead of the recording, for the times of its words.
+    pub ahead: Option<Arc<Ahead>>,
 }
 
 impl From<UnboundedSender<Vec<u8>>> for LiveSink {
     fn from(to: UnboundedSender<Vec<u8>>) -> Self {
-        Self { to, begins: None, since: None, listens: None }
+        Self { to, begins: None, since: None, listens: None, ahead: None }
     }
 }
 
@@ -68,6 +74,8 @@ struct Stream {
     listens: Option<Arc<AtomicBool>>,
     /// The newest sound up to `given`, at most [`KEPT`], as it goes to a stream.
     kept: VecDeque<u8>,
+    /// How far it is ahead of the recording, at each of its places.
+    ahead: Arc<Ahead>,
 }
 
 impl Stream {
@@ -123,7 +131,7 @@ impl LiveFeed {
     pub fn attach(&mut self, channel: Channel, sink: Option<LiveSink>, written: u64, awake_ns: u64) {
         let from = written.max(self.quiet_to(channel.index(), awake_ns));
         let side = &mut self.streams[channel.index()];
-        let Some(LiveSink { to, begins, since, listens }) = sink else {
+        let Some(LiveSink { to, begins, since, listens, ahead }) = sink else {
             *side = None;
             return;
         };
@@ -136,8 +144,14 @@ impl LiveFeed {
         if side.as_ref().is_some_and(|s| s.to.as_ref().is_some_and(|old| old.same_channel(&to))) {
             return;
         }
-        let mut stream = Stream { to: None, given: from, listens, kept: VecDeque::new() };
-        if let (Some(since), Some(broken)) = (since, side.take()) {
+        let mut stream = Stream { to: None, given: from, listens, kept: VecDeque::new(), ahead: ahead.unwrap_or_default() };
+        let goes_on = since.zip(side.take());
+        stream.ahead.begins(goes_on.as_ref().map(|(_, broken)| &*broken.ahead));
+        if let Some((since, broken)) = goes_on {
+            // Its last line ended there in the recording, and later in a stream that was ahead of it. Late sound that begins in
+            // the last 0.1 s of a word belongs to what comes behind it (`Ahead::said_ms`): that bit is given once more, for else
+            // the beginning of the next word could be missing.
+            let (_, since) = broken.ahead.heard_ms(since, since);
             let heard = (since * TARGET_RATE as u64 / 1000).saturating_sub(broken.kept_from()) as usize * 2;
             (stream.given, stream.kept) = (broken.given, broken.kept);
             stream.kept.drain(..heard.min(stream.kept.len()));
@@ -151,9 +165,13 @@ impl LiveFeed {
         *side = Some(stream);
     }
 
-    /// `silence` frames, then `sound`.
-    fn send(&mut self, side: usize, silence: u64, sound: &[f32]) {
+    /// `silence` frames, then `sound`. The stream is `ahead` frames ahead of the recording with it.
+    fn send(&mut self, side: usize, silence: u64, sound: &[f32], ahead: u64) {
         let Some(stream) = &mut self.streams[side] else { return };
+        if silence > 0 || !sound.is_empty() {
+            // Before the sound: no word of it comes back sooner than this is known.
+            stream.ahead.is(stream.given, ahead);
+        }
         let mut bytes = Vec::with_capacity((silence as usize + sound.len()) * 2);
         bytes.resize(silence as usize * 2, 0);
         for &sample in sound {
@@ -169,13 +187,13 @@ impl LiveFeed {
     fn fill_to(&mut self, side: usize, frame: u64) {
         let missing = self.streams[side].as_ref().map_or(0, |s| frame.saturating_sub(s.given));
         if missing > 0 {
-            self.send(side, missing, &[]);
+            self.send(side, missing, &[], 0);
         }
     }
 
     /// The recorder wrote `sound` at frame `start` of this side. Sound is never cut: one that comes later than
     /// `quiet_side` waits for goes behind the silence already given. The next long pause of digital silence is shorter by as
-    /// much, and so is the next moment in which this side sends nothing; until then its words stand that much later. A packet
+    /// much, and so is the next moment in which this side sends nothing; until then the stream is that much [`Ahead`]. A packet
     /// of quiet sound is sound here too. One that came without a time (Windows, now and then) after such a moment is late in
     /// the same way: the file has it at the end of what this side had written, the captions behind the silence, which is
     /// about when it was said.
@@ -184,7 +202,7 @@ impl LiveFeed {
         self.quiet.sound(side, start, start + sound.len() as u64);
         let given = self.streams[side].as_ref().map_or(start, |s| s.given);
         let away = self.quiet.stays_away(side, sound, given.saturating_sub(start));
-        self.send(side, start.saturating_sub(given), &sound[away..]);
+        self.send(side, start.saturating_sub(given), &sound[away..], given.saturating_sub(start + away as u64));
     }
 
     /// The recording stands at frame `front` now: a side that sent nothing for a while is given its silence.
@@ -393,7 +411,7 @@ mod tests {
         let (to, mut from) = unbounded_channel();
         let begins = Arc::new(Mutex::new((0, 0)));
         let told = begins.clone();
-        call.recorder.attach_live(Channel::System, Some(LiveSink { to, begins: Some(Arc::new(move |ms, behind| *told.lock().unwrap() = (ms, behind))), since, listens }));
+        call.recorder.attach_live(Channel::System, Some(LiveSink { to, begins: Some(Arc::new(move |ms, behind| *told.lock().unwrap() = (ms, behind))), since, listens, ahead: None }));
         let bytes: Vec<u8> = std::iter::from_fn(|| from.try_recv().ok()).flatten().collect();
         let levels = bytes.chunks(PACKET as usize * 2).map(|packet| i16::from_le_bytes([packet[0], packet[1]])).collect();
         let begins = *begins.lock().unwrap();
@@ -697,6 +715,195 @@ mod tests {
                 let after = |all: Vec<u64>| all.into_iter().filter(|at| *at >= 14_500).collect::<Vec<_>>();
                 all_right(&after(stream.heard().0), &after(words(channel, 30)), &format!("{channel:?}, a gap in {gap_in:?}"));
             }
+        }
+    }
+
+    /// The faintest room, between the words of [`word`].
+    fn in_a_room(channel: Channel, at_ms: u64) -> Option<f32> {
+        word(channel, at_ms).map(|loud| if loud > 0.0 { loud } else { 0.001 })
+    }
+
+    /// A stream that says how far it is ahead: its sound, that, and where it begins (ms).
+    type Right = (UnboundedReceiver<Vec<u8>>, Arc<Ahead>, u64);
+
+    /// A stream of `channel` from now on. `since`: it goes on for one that broke.
+    fn listen_right(call: &mut Call, channel: Channel, since: Option<u64>) -> Right {
+        let (to, from) = unbounded_channel();
+        let (ahead, begins) = (Arc::new(Ahead::default()), Arc::new(AtomicU64::new(0)));
+        let told = begins.clone();
+        let begins_at = Arc::new(move |ms, _| told.store(ms, Ordering::SeqCst));
+        call.recorder.attach_live(channel, Some(LiveSink { to, begins: Some(begins_at), since, listens: None, ahead: Some(ahead.clone()) }));
+        (from, ahead, begins.load(Ordering::SeqCst))
+    }
+
+    /// When the words of a stream were said, as a caption's time is worked out (ms), each from its first loud sample to its last.
+    /// A pause in it shorter than 0.1 s, or one that is digital silence, is none.
+    fn lines((from, ahead, begins): &mut Right) -> Vec<(u64, u64)> {
+        let (mut words, mut at, mut quiet): (Vec<(u64, u64)>, u64, u64) = (Vec::new(), *begins * RATE / 1_000, RATE);
+        while let Ok(bytes) = from.try_recv() {
+            for sample in bytes.as_chunks::<2>().0 {
+                match i16::from_le_bytes(*sample) {
+                    loud if loud > 1_000 => {
+                        if quiet > RATE / 10 {
+                            words.push((at, at));
+                        }
+                        words.last_mut().unwrap().1 = at + 1;
+                        quiet = 0;
+                    }
+                    0 => {}
+                    _ => quiet += 1,
+                }
+                at += 1;
+            }
+        }
+        let ms = |frame: u64| Some(frame * 1_000 / RATE);
+        words.into_iter().map(|(from, to)| ahead.said_ms(ms(from), ms(to))).map(|(from, to)| (from.unwrap(), to.unwrap())).collect()
+    }
+
+    /// Both ends of each word where it was said.
+    fn lines_right(heard: &[(u64, u64)], said: &[u64], what: &str) {
+        assert_eq!(heard.len(), said.len(), "{what}: {heard:?}");
+        for ((from, to), said) in heard.iter().zip(said) {
+            assert!(from.abs_diff(*said) <= 100 && to.abs_diff(said + 400) <= 100, "{what}: a word said from {said} to {} ms stands from {from} to {to} ms", said + 400);
+        }
+    }
+
+    #[test]
+    fn a_room_that_is_never_silent_does_not_keep_the_words_too_late() {
+        // Only the sound is late, in the first seconds of a side: nobody can know that it still comes.
+        for (at_ms, ms) in [200, 700, 1_200, 1_700, 2_200, 2_700].into_iter().flat_map(|at| [500, 1_000, 2_000].map(|ms| (at, ms))) {
+            for sides in [[true, true], [true, false], [false, true]] {
+                let hold = Hold { sides, ..Hold::new(at_ms, ms, false) };
+                let mut call = Call::new();
+                let mut streams = BOTH.map(|channel| listen_right(&mut call, channel, None));
+                call.play(30, in_a_room, &[hold]);
+                for (stream, channel) in streams.iter_mut().zip(BOTH) {
+                    lines_right(&lines(stream), &words(channel, 30), &format!("{channel:?}, {hold:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_words_stand_right_in_a_room_without_a_microphone_too() {
+        for (at_ms, ms) in [200, 700, 1_200, 2_200, 9_100].into_iter().flat_map(|at| [500, 1_000, 2_000].map(|ms| (at, ms))) {
+            let mut call = Call::new();
+            let mut stream = listen_right(&mut call, Channel::System, None);
+            call.play(30, |channel, at_ms| in_a_room(channel, at_ms).filter(|_| channel == Channel::System), &[Hold::new(at_ms, ms, false)]);
+            lines_right(&lines(&mut stream), &words(Channel::System, 30), &format!("{ms} ms late at {at_ms}"));
+        }
+    }
+
+    #[test]
+    fn the_words_stand_right_in_a_room_soon_after_a_gap() {
+        for gap_in in BOTH {
+            for ms in [800, 1_000] {
+                let says = |channel, at_ms: u64| in_a_room(channel, at_ms).filter(|_| channel != gap_in || !(8_500..8_900).contains(&at_ms));
+                let hold = Hold { sides: BOTH.map(|channel| channel == gap_in), ..Hold::new(9_700, ms, false) };
+                let mut call = Call::new();
+                let mut streams = BOTH.map(|channel| listen_right(&mut call, channel, None));
+                call.play(30, says, &[hold]);
+                for (stream, channel) in streams.iter_mut().zip(BOTH) {
+                    let heard: Vec<_> = lines(stream).into_iter().filter(|(from, _)| *from >= 9_500).collect();
+                    let said: Vec<_> = words(channel, 30).into_iter().filter(|at| *at >= 9_500).collect();
+                    lines_right(&heard, &said, &format!("{channel:?}, a gap in {gap_in:?}, then {ms} ms late"));
+                }
+            }
+        }
+    }
+
+    /// The far side is late by a second at the beginning, and its room is never silent: it stays ahead.
+    fn late_at_first() -> Hold {
+        Hold { sides: [false, true], ..Hold::new(1_200, 1_000, false) }
+    }
+
+    #[test]
+    fn a_stream_that_breaks_while_it_is_ahead_goes_on_with_every_word_once_at_its_time() {
+        let mut call = Call::new();
+        let mut first = listen_right(&mut call, Channel::System, None);
+        call.play(12, in_a_room, &[late_at_first()]);
+        let mut heard = lines(&mut first);
+        // Its last finished line ends with the word before the last one, in the time of the recording.
+        heard.pop();
+        let last_line = heard.last().unwrap().1;
+        drop(first);
+        let (to, _) = unbounded_channel();
+        call.recorder.attach_live(Channel::System, Some(LiveSink::from(to).broken()));
+        call.play(16, in_a_room, &[]);
+        let mut next = listen_right(&mut call, Channel::System, Some(last_line));
+        call.play(24, in_a_room, &[]);
+        heard.extend(lines(&mut next));
+        lines_right(&heard, &words(Channel::System, 24), "one stream after the other");
+        // And once more: what the second one knew of the first, the third one knows too.
+        call.recorder.attach_live(Channel::System, Some(LiveSink::from(unbounded_channel().0).broken()));
+        let mut third = listen_right(&mut call, Channel::System, Some(21_400));
+        call.play(30, in_a_room, &[]);
+        let said: Vec<_> = words(Channel::System, 30).into_iter().filter(|at| *at > 21_400).collect();
+        lines_right(&lines(&mut third), &said, "a third one");
+    }
+
+    #[test]
+    fn a_break_behind_a_word_that_came_in_two_parts_gives_a_bit_of_it_again_at_most_and_all_that_follows() {
+        for at_ms in [1_050, 1_200, 1_290, 1_310, 1_350, 1_390] {
+            let mut call = Call::new();
+            let mut first = listen_right(&mut call, Channel::System, None);
+            call.play(4, in_a_room, &[Hold { sides: [false, true], ..Hold::new(at_ms, 1_000, false) }]);
+            // Its last finished line ends with the word that was held up in its middle.
+            let last_line = lines(&mut first)[0].1;
+            drop(first);
+            call.recorder.attach_live(Channel::System, Some(LiveSink::from(unbounded_channel().0).broken()));
+            call.play(6, in_a_room, &[]);
+            let mut next = listen_right(&mut call, Channel::System, Some(last_line));
+            call.play(12, in_a_room, &[]);
+            let (again, new): (Vec<_>, Vec<_>) = lines(&mut next).into_iter().partition(|(from, _)| *from < 2_000);
+            let again: u64 = again.into_iter().map(|(from, to)| to - from).sum();
+            assert!(again <= 100, "held up at {at_ms}: {again} ms of the word once more");
+            lines_right(&new, &words(Channel::System, 12)[1..], &format!("behind a word that was held up at {at_ms}"));
+        }
+    }
+
+    #[test]
+    fn a_stream_that_begins_in_the_middle_of_late_sound_or_after_it_has_the_right_times() {
+        for begins_at in [1_500, 1_900, 2_100, 2_300, 9_000] {
+            let mut call = Call::new();
+            let _first = BOTH.map(|channel| listen_right(&mut call, channel, None));
+            call.play_steps(begins_at / 10, in_a_room, &[late_at_first()]);
+            // What waits comes when the hold is over, as in a call without a change.
+            let still_late = Hold { from: begins_at / 10, steps: 220_u64.saturating_sub(begins_at / 10), ..late_at_first() };
+            let mut next = listen_right(&mut call, Channel::System, None);
+            call.play(20, in_a_room, &[still_late]);
+            let said: Vec<_> = words(Channel::System, 20).into_iter().filter(|at| *at > begins_at + 500).collect();
+            let heard: Vec<_> = lines(&mut next).into_iter().filter(|(from, _)| *from > begins_at + 500).collect();
+            lines_right(&heard, &said, &format!("begun at {begins_at}"));
+        }
+    }
+
+    #[test]
+    fn a_pause_does_not_change_how_far_a_stream_is_ahead() {
+        let mut call = Call::new();
+        let mut streams = BOTH.map(|channel| listen_right(&mut call, channel, None));
+        call.play(10, in_a_room, &[late_at_first()]);
+        call.recorder.mark_resume().unwrap();
+        call.step += 600;
+        call.clock.0.store(call.step * PACKET_NS, Ordering::SeqCst);
+        call.recorder.look();
+        call.play(36, |channel, at_ms| in_a_room(channel, at_ms - if at_ms >= 10_000 { 6_000 } else { 0 }), &[]);
+        for (stream, channel) in streams.iter_mut().zip(BOTH) {
+            lines_right(&lines(stream), &words(channel, 30), &format!("{channel:?} over a pause"));
+        }
+    }
+
+    #[test]
+    fn holds_one_after_the_other_in_a_room_do_not_add_up() {
+        // The far side has a short gap again and again, and is late soon after each: every time it can be a program that stopped.
+        let gap = |at_ms: u64| at_ms > 3_000 && (1_500..1_900).contains(&(at_ms % 6_000));
+        let says = |channel, at_ms: u64| in_a_room(channel, at_ms).filter(|loud| channel == Channel::Mic || *loud > 0.01 || !gap(at_ms));
+        let holds: Vec<Hold> = (1..10).map(|n| Hold { sides: [false, true], ..Hold::new(n * 6_000 + 2_300, 700 + n % 3 * 500, false) }).collect();
+        let mut call = Call::new();
+        let mut streams = BOTH.map(|channel| listen_right(&mut call, channel, None));
+        call.play(66, says, &holds);
+        for (stream, channel) in streams.iter_mut().zip(BOTH) {
+            lines_right(&lines(stream), &words(channel, 66), &format!("{channel:?}, nine holds"));
         }
     }
 

@@ -178,9 +178,11 @@ object SettingsIndex {
 
     /**
      * The settings shown only while a server flag is on, with that flag: Bottom bar only while the person can arrange
-     * the bar (`sidebar_custom`, the bar's own flag), Restore default labels only with the new labels (`labels_v2`).
+     * the bar (`sidebar_custom`, the bar's own flag), Restore default labels only with the new labels (`labels_v2`),
+     * Man or woman only with the call window (`md_window`), whose translations need it.
      */
-    val flagged: Map<String, String> = mapOf("appearance.bottom_bar" to "sidebar_custom", "labels.restore" to "labels_v2")
+    val flagged: Map<String, String> =
+        mapOf("appearance.bottom_bar" to "sidebar_custom", "labels.restore" to "labels_v2", "profile.spoken_to_as" to "md_window")
 
     /** Whether [item] shows, given which server flags are on ([isOn]); a setting without a flag always does. */
     fun shown(item: Item, isOn: (String) -> Boolean): Boolean = flagged[item.id]?.let(isOn) ?: true

@@ -1258,6 +1258,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `GET /api/madad/projects/{project}/speak`: how the people of a file are spoken to, and our user.
+    pub async fn file_speak(&self, file: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("madad/projects/{file}/speak"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/madad/calls/who` (MM-16b): who may be on the call, by its `app`, `name` and `number`. A question, never an
     /// answer; a POST, so neither stands in an address.
     pub async fn who_may_be_on_the_call(&self, known: &serde_json::Value) -> AppResult<serde_json::Value> {

@@ -161,6 +161,21 @@ for older words is dropped.
 
 `Counts::every_line` says how many were asked, taken, late, refused by these checks, and came to nothing at the relay.
 
+Arabic and Urdu have other words for a man and a woman. The app says what our user has said of themselves and of the people of the
+file; nobody guesses it, and null is "not said". Only the app may say it:
+
+```json
+{"in": "spoken_to", "data": {"file_id": "p_1", "me": "her", "people": [{"name": "James", "spoken_to_as": "him"}]}}
+```
+
+A job to translate into one of these languages then says `said_by` and `said_to`, `her` or `him`, each only when it is known. The people
+count only while `file_id` is the file of the call. The other side is the one whose very name the call shows for them, titles included, also when
+nobody else is in the file: "Mr. Khan" is not "Mrs. Khan", and "Sara" is not "Sara Khan". Capital letters and the spaces around a name do
+not count. In a number only the digits count. A call that names nobody is with the one person of the file, when that one has a name and
+is not a number too: the call has no name for the other side, a number, a code of Google Meet or Zoom, or a title made only of words such
+as "weekly sync". What can be a person, a firm or a group ("Daily", "Google", "Team", "786") names somebody. With more people in the file, and with any other name, nothing is said of
+them. The server decides alike; both are held to `tests/same_name.json`. `me` counts in every call. It is in no message, no snapshot and no saved record.
+
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 
 ```json

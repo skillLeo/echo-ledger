@@ -199,6 +199,7 @@ it('knows every place of the website that can show a fact', function (): void {
         'app/Filament/Support/PeoplePages.php' => 'finds the file and the door for the answers, draws nothing',
         'app/Livewire/Madad/OwnRules.php' => 'the person\'s own rules, no fact',
         'resources/views/filament/madad/people.blade.php' => 'walked over',
+        'resources/views/filament/madad/person.blade.php' => 'prints the facts of Person.php with their mark, walked over; itself it only shortens a name',
         'app/Mail/PageAfterCallMail.php' => 'the client\'s page: the person sends each line of it themselves',
     ];
     $shows = [];

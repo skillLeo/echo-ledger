@@ -1010,6 +1010,36 @@ with `where`, `where_guess` and `where_ask`.
 The place goes with the file when it is deleted, and stands in the account's own export (`projects[].where` in
 `manifest.json`). Nobody else sees it, also not a teammate the file is shared with.
 
+### `GET /api/madad/projects/{project}/speak`
+
+Whether the people of a file, and our user, are men or women. Arabic and Urdu have other words for each ("I will do it", "you
+said"), so a line of a call that is translated into them is asked for in the right form. Only our user says it; nobody guesses it,
+and no program fills it in. The apps ask when a call gets its person, so what is changed during a call counts from the next one, or when
+the person is picked again. The form of a person counts only in a call that has the very same name for the other side, titles
+included; capital letters and the spaces around it do not count. In a number only the digits count. A call that names nobody (no name, a
+number, a code of Google Meet or Zoom, a title made only of words such as "weekly sync") has the form of the one person of the file that
+our user picked, when that person stands there with a name and not as a number too. In every other
+call nothing is said of them: another caller, a shorter name, a title that may name somebody, or no name while the file has more people.
+The server and the apps are held to the same table (`services/madad-record/tests/same_name.json`). The same flags, right and `404` as `where`.
+
+```json
+{"me": "him", "people": [{"name": "Sara", "spoken_to_as": "her"}, {"name": "Omar", "spoken_to_as": null}]}
+```
+
+| Field | Rule |
+|---|---|
+| `me` | our user, as they say it in their profile (`spoken_to_as` of `GET /api/account`): `her`, `him`, or null, which is "not said" |
+| `people` | the contacts of the file, at most 20. Without contacts it is the person the file is named after; a file of the kinds `project` and `team` without contacts has nobody |
+| `spoken_to_as` | `her`, `him`, or null: not said. Then a translation takes the polite form that fits both |
+
+### `PUT /api/madad/projects/{project}/speak`
+
+`{"name": "Omar", "spoken_to_as": "him"}`, or `null` to take it back. The answer is the one of `GET`. The same rights as
+`PUT …/where`. `422 validation_failed` with `error_codes` for another word, or for a name that is not in the file.
+
+It is the same answer that a page after a call asks for ("How should the page speak to Sara?"). It goes with the file when it is
+deleted, stands in the account's own export, and is seen by nobody else.
+
 ## MM-06c
 
 No address yet.
@@ -1289,6 +1319,12 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   When only one of the two is open, that one is asked alone. For a model of a third company the relay needs a way first, and
   then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
   price in `config/assist.php`.
+- A direction may have a translator of its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Then `asks` also has
+  `"by_direction": {"ar-en": ["claude-sonnet-5-6"], "ar-ur": ["claude-sonnet-5-6"], "ur-ar": ["claude-sonnet-5-6"]}`, and `models` is for every
+  direction that is not in it. The six are `en-ar`, `en-ur`, `ar-en`, `ar-ur`, `ur-en` and `ur-ar`, each with one model or two with a
+  comma. An empty list is nobody: the setting says `soniox` there, or the model of that direction is shut, and no other one takes its
+  place that was not named for it. Then the translation of the engine that hears stays. A direction that is none, or that stands there
+  twice, shuts all of it. A relay that does not know `by_direction` asks `models` for every line.
 - `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
   the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
   that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000. An answer
@@ -1296,7 +1332,7 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   the second one stood in because the first was late, the first one's text takes its place as soon as it comes. A good text gives way
   only to one that our check calls right, and a line changes once. When our user has decided about something in the line, a good text
   stays, and one with a mark gives way only to a right one.
-- `most_asks` counts the questions of each model: two models have twice as many, 5000 at the most.
+- `most_asks` counts the questions of each model: two models for one line have twice as many, 5000 at the most.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
   about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
@@ -1307,12 +1343,15 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   together, and a share of the call ("the last fifth is for lines with a fact") is a share of that. Without the setting there is no
   `keeps_cents`, and all is paid from one purse. When the money of the look is over the relay says `looks: "off"` once; the checks
   by code, the second ear, the translation and the captions go on.
-- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
-  anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
+- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model of `models` without building
+  anything (in every direction where that one is asked; a setting that names nobody there is shut by a file): `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
   what `<line>` is. It may also have `text_into_english` (another text for a translation into English), `to_whom: true` (it also wants to
-  know who is spoken to) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it, and `last`, which
-  stands behind all of it.
+  know who is spoken to, and of both whether that is a man or a woman), `when_known` (what one without `to_whom` is told as well when our
+  user has said that of one of them), `when_not_known` (the same when they have said it of nobody), `rules` (`{"ur": "…"}`: what else
+  counts for a translation into this language; `text` needs the place `{rules}` for it, and without rules nothing stands there),
+  `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur`, perhaps `who`, and perhaps `into`, a list of the only languages it is
+  for), which stand behind it, and `last`, which stands behind all of it.
   All together have 6,000 letters at the most. The relay's own two have the same shape
   (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is
   none shuts the models.

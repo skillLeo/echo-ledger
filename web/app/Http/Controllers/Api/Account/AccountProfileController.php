@@ -17,6 +17,7 @@ use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\AuditLog;
+use App\Services\Madad\SpeakTo;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Api\AccountRules;
 use App\Support\Api\FieldErrors;
@@ -47,7 +48,9 @@ final class AccountProfileController extends Controller
     {
         $user = $this->owner($request);
         // Since 2.0.0-r §6 (BE-06) the language and the initials' colour beside the name: each optional, one at least.
-        if (! $request->has('name') && ! $request->exists('language') && ! $request->exists('avatar_color')) {
+        // Since 2.0.0-dc how they are spoken to, where Madad is open for them; elsewhere it is a word the server does not know.
+        $saysForm = $request->exists('spoken_to_as') && SpeakTo::isOpen($user, $this->device($request)->workspace_id);
+        if (! $request->has('name') && ! $request->exists('language') && ! $request->exists('avatar_color') && ! $saysForm) {
             throw FieldErrors::fail(['name' => [['required', 'Enter your name.']]]);
         }
         $problems = [];
@@ -66,6 +69,10 @@ final class AccountProfileController extends Controller
         if ($request->exists('avatar_color') && ! (is_int($colour) && $colour >= 0 && $colour < User::AVATAR_COLORS)) {
             $problems['avatar_color'] = [['invalid', 'Choose one of the 8 colours.']];
         }
+        $form = $request->input('spoken_to_as');
+        if ($saysForm && $form !== null && ! in_array($form, SpeakTo::FORMS, true)) {
+            $problems['spoken_to_as'] = [['invalid', 'Choose a man, a woman or not said.']];
+        }
         // Nothing is saved unless all of it is right.
         if ($problems !== []) {
             throw FieldErrors::fail($problems);
@@ -76,6 +83,9 @@ final class AccountProfileController extends Controller
         }
         if (is_int($colour) && $colour !== $user->avatar_color) {
             $user->forceFill(['avatar_color' => $colour])->save();
+        }
+        if ($saysForm) {
+            SpeakTo::sayOurs($user, $form);
         }
         if (is_string($language)) {
             Shell::remember($user, 'app_language', $language);

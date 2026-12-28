@@ -18,9 +18,6 @@ final class Belongs
     /** Right behind a week or a month: the first, the fifth, the last one. */
     private const RANK = '/^\s+ال(?:[أا]ول[ىي]?|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|[أا]خير)ة?(?!\p{L})/u';
 
-    /** The words of a day of the month and of "the one and twenty", which are no "per day" and no "per piece". */
-    private const NO_PER = '/^و?(?:في\s+ال|بال|لل)يوم(?!\p{L})|(?:ال|لل)(?:واحد|وحد|حادي)[ةه]?\s+و/u';
-
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
@@ -150,9 +147,8 @@ final class Belongs
         $lang = $line->lang();
         $found = [];
         foreach ($line->facts() as $fact) {
-            // «في اليوم الخامس والعشرين» is that day and no price a day, «الواحد والعشرين» is 21, or each one and 20: nobody can tell what it says of a price.
-            if (($fact->kind === 'per' || self::isNoPer($fact, $lang)) && $area->holds($fact->start, $fact->end)) {
-                $found[] = [$fact->start, $fact->end, $fact->late || $fact->odd ? null : (string) $fact->value];
+            if ($fact->kind === 'per' && $area->holds($fact->start, $fact->end)) {
+                $found[] = [$fact->start, $fact->end, $fact->late ? null : (string) $fact->value];
             }
         }
         $times = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['duration', 'day', 'month', 'date'], true)));
@@ -184,10 +180,7 @@ final class Belongs
                 continue;
             }
             // «في الأسبوع الخامس» is one week, not each week: what else it says of the price nobody can tell.
-            // «في اليوم 25/3», «في اليوم الموافق 25 مارس»: that day too.
-            $isDate = $per[2] === 'day' && array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'date' && $fact->start >= $per[1]
-                && preg_match('/^\s*(?:(?:الموافق|رقم|ب?تاريخ)\s+)*$/u', mb_substr($line->text, $per[1], $fact->start - $per[1], 'UTF-8')) === 1);
-            if ($lang === 'ar' && ($isDate || preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1)) {
+            if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
                 $per[2] = null;
             }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
@@ -196,11 +189,6 @@ final class Belongs
         }
 
         return $known;
-    }
-
-    private static function isNoPer(Fact $fact, string $lang): bool
-    {
-        return $lang === 'ar' && $fact->odd && preg_match(self::NO_PER, $fact->text) === 1;
     }
 
     /** "Not monthly", «مو شهرية», "monthly nahi": in Urdu the "not" stands behind it, and one in front answers somebody. */
@@ -395,7 +383,7 @@ final class Belongs
     {
         $line = new Span(new Line(ref: '', text: $text, language: $lang), 0, mb_strlen($text, 'UTF-8'));
         $pers = self::pers($line);
-        if (($pers === [] && ! Words::has('tax', $text, $lang)) || array_any($line->line->facts(), static fn (Fact $fact): bool => self::isNoPer($fact, $lang))) {
+        if ($pers === [] && ! Words::has('tax', $text, $lang)) {
             return false;
         }
         $free = array_map(static fn (array $per): array => [$per[0], $per[1]], $pers);

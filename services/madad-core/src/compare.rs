@@ -476,9 +476,6 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own
         every_nor(&l.toks, &mut l.every, lang);
     }
     delay_or_daily(&mut la, &mut lb, lang);
-    if lang == "ar" {
-        day_of_one_ear(&mut la, &mut lb);
-    }
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
@@ -540,29 +537,6 @@ fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
         for k in (0..l.every.len()).filter(|k| is_delay(&l.every[*k])).collect::<Vec<usize>>() {
             let per = std::mem::replace(&mut l.every[k].value, "delay".into());
             l.every.iter_mut().filter(|f| f.per.as_deref() == per.as_str()).for_each(|f| f.per = None);
-        }
-    }
-}
-
-/// في اليوم of one ear and في اليوم الخامس of the other: a price a day or the fifth, so the "a day" asks. And الحادي والعشرين is a weak word alone, but beside
-/// الواحد والعشرين, which always asks, it is the same question.
-fn day_of_one_ear(la: &mut Line, lb: &mut Line) {
-    let count = |l: &Line, is: &dyn Fn(&Fact) -> bool| l.every.iter().filter(|f| is(f)).count();
-    let a_day = |f: &Fact| f.kind == "per" && ["اليوم", "لليوم"].iter().any(|w| f.text.ends_with(w));
-    let date = |f: &Fact| f.kind == "date";
-    let (days, dates) = ([count(la, &a_day), count(lb, &a_day)], [count(la, &date), count(lb, &date)]);
-    let first = |l: &Line| l.every.iter().filter(|f| f.odd && matches!(f.kind.as_str(), "number" | "amount")).filter_map(|f| f.value.num()).filter(|v| matches!(*v, 21.0 | 31.0)).collect::<Vec<f64>>();
-    let weak = |l: &Line| l.every.iter().filter(|f| f.weak && f.kind == "number").filter_map(|f| f.value.num()).collect::<Vec<f64>>();
-    let (asked, said) = ([first(la), first(lb)], [weak(la), weak(lb)]);
-    for (own, l) in [la, lb].into_iter().enumerate() {
-        let other = 1 - own;
-        for f in &mut l.every {
-            if a_day(f) && days[own] > days[other] && dates[own] < dates[other] {
-                f.odd = true;
-            }
-            if f.weak && f.kind == "number" && f.value.num().is_some_and(|v| asked[other].contains(&v) && !said[other].contains(&v)) {
-                (f.weak, f.odd) = (false, true);
-            }
         }
     }
 }

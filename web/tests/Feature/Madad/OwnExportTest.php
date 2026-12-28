@@ -277,6 +277,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     $w = DeletionWorld::of('Nadia');
     $holder = factsTopic(['client' => $w->project], 'everything', 'scope', 'HOLDS');
     SpeakTo::say($w->project, 'Sara', 'her');
+    SpeakTo::sayOurs($w->person, 'him');
     $holder->cover(ClientTopic::acrossPeople()->findOrFail($w->topic->id));
     ClientBrief::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'client_id' => $w->project->id, 'sections' => ['habits' => ['Pays on Fridays']], 'status' => 'ready']);
     ClientSentences::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'mark' => hash('sha256', 'one'), 'state' => 'written',
@@ -318,7 +319,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
         $found = array_filter($files, fn (string $text, string $file): bool => Str::is($name, $file) && str_contains($text, $words), ARRAY_FILTER_USE_BOTH);
         expect($found)->not->toBe([], "{$table}: “{$words}” is not in {$name}");
     }
-    expect(array_find($files, static fn (string $text, string $file): bool => $file === 'manifest.json'))->toMatch('/"spoken_to_as": \{\s*"sara": "her"\s*\}/');
+    expect(array_find($files, static fn (string $text, string $file): bool => $file === 'manifest.json'))->toMatch('/"spoken_to_as": \{\s*"sara": "her"\s*\}/')->toContain('"spoken_to_as": "him"');
     // What the other person said is theirs until they send it: that they spoke is there, the words are not.
     expect(implode("\n", $files))->not->toContain('Between us, I would pay more');
     expect(implode("\n", $files))->not->toContain('203.0.113.7');

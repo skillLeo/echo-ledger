@@ -221,7 +221,7 @@ fn switches() -> Value {
 
 fn job(n: u32, text: &str) -> Translate {
     let line_id = format!("them-{n}");
-    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false, every_line: false }
+    Translate { line_id, text: text.to_owned(), from: Some("ur".to_owned()), to: "en".to_owned(), keep: Vec::new(), again: false, every_line: false, said_by: None, said_to: None }
 }
 
 fn person(forms: &[&str]) -> NameIn {

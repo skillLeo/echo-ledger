@@ -21,9 +21,6 @@ final class Reader
 
     private const ORDINAL = ['st', 'nd', 'rd', 'th'];
 
-    /** The first of the twenties, the thirties and so on: الحادي والعشرين, الحادية والعشرين. */
-    private const FIRST_OF_TENS = ['حادي', 'حاديه'];
-
     private const PRICES = ['amount', 'number', 'percent'];
 
     private const COUNTED = ['amount', 'number', 'percent', 'duration'];
@@ -58,7 +55,7 @@ final class Reader
     /**
      * What the whole line says about one word of it, found once: every word asks, and a line can be long.
      *
-     * @var array{question: bool, until: int, english: array<int, true>, priced: bool}|null
+     * @var array{question: bool, until: int, english: array<int, true>}|null
      */
     private ?array $whole = null;
 
@@ -156,7 +153,7 @@ final class Reader
         return array_any($lists, fn (string $list): bool => $this->at($list, $i, $strip) !== null);
     }
 
-    /** @return array{question: bool, until: int, english: array<int, true>, priced: bool} */
+    /** @return array{question: bool, until: int, english: array<int, true>} */
     private function whole(): array
     {
         if ($this->whole === null) {
@@ -173,8 +170,6 @@ final class Reader
                 'until' => array_find($places, fn (int $n): bool => $this->at('until', $n) !== null) ?? PHP_INT_MAX,
                 // the English numbers from one to nine that stand in the line
                 'english' => $english,
-                // money, a percent or a hundred and more stands in the line
-                'priced' => array_any($places, fn (int $n): bool => $this->isSize($n) || $this->isAny(['currency', 'percent'], $n, $this->lang === 'ar') || (self::readDigits($this->word($n))[0] ?? 0) >= 100),
             ];
         }
 
@@ -299,8 +294,8 @@ final class Reader
     private function find(Words $l, string $front, string $w, int $i, int $ahead): ?array
     {
         $and = str_starts_with($front, 'و');
-        if ((str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1)) || ($l->lang === 'ar' && in_array($w, self::FIRST_OF_TENS, true))) {
-            return $this->theOneAnd($i) === null ? null : ['value', 1, $and]; // الوحدة = the unit, الواحد = each one
+        if (str_ends_with($front, 'ال') && Text::same($l->value[$w] ?? null, 1)) {
+            return null; // الوحدة = the unit, الواحد = each one
         }
         if ($l->lang === 'ar' && in_array($w, self::TEEN_FIRST, true) && in_array($this->word($i + 1), ['عشر', 'عشره'], true)) {
             return ['teen', str_starts_with($w, 'احد') ? 11 : 12, $and];
@@ -1433,7 +1428,7 @@ final class Reader
                 continue;
             }
             $last = $out === [] ? null : $out[count($out) - 1];
-            $got = $this->skipPhrase($i) ?? $this->onTheDay($i, $last) ?? $this->perWord($i, $last) ?? $this->perAfterAmount($i, $last) ?? $this->clockWords($i, $last)
+            $got = $this->skipPhrase($i) ?? $this->perWord($i, $last) ?? $this->perAfterAmount($i, $last) ?? $this->clockWords($i, $last)
                 ?? $this->namedDay($i) ?? $this->dualWord($i) ?? $this->numberFact($i, $last, $out) ?? $this->wrongGroups($i)
                 ?? $this->lostPercent($i) ?? $this->noWord($i);
             if ($got === null) {
@@ -1983,13 +1978,11 @@ final class Reader
         }
         $hit = $this->at('per_after_amount', $i);
         $next = $i + ($hit[1] ?? 0);
-        // في الشهر الواحد والعشرين ريال: in one month, and twenty, or the 21
-        $theOne = $this->theOneAnd($next) !== null;
-        if ($hit === null || $this->b->has('per_not_before', $this->word($next)) || (! $theOne && $this->number($next) !== null)) {
+        if ($hit === null || $this->b->has('per_not_before', $this->word($next)) || $this->number($next) !== null) {
             return null;
         }
 
-        return [new Fact('per', $hit[0], maybe: true, odd: $theOne), $next];
+        return [new Fact('per', $hit[0], maybe: true), $next];
     }
 
     /** @return Got */
@@ -2392,9 +2385,6 @@ final class Reader
             return [new Fact('time', $named[0][1], $named[0][0]), $i + $named[1]];
         }
         $said = $this->at('clock_before', $i)[1] ?? 0;
-        if ($said > 0 && $this->theOneAnd($i + $said) !== null) {
-            return null; // سعر الساعة الواحدة والعشرين ألف
-        }
         // المرحلة الثانية مساء: the second phase
         $noun = $said === 0 && $i > 0 && $this->joined($i) && preg_match('/^ال.*ه$/us', $this->word($i - 1)) === 1;
         $hour = $noun ? null : $this->at('clock_hours', $i + $said, true);
@@ -3211,7 +3201,7 @@ final class Reader
         if ($part !== null) {
             return $part;
         }
-        $ordinal = $this->theOneAnd($i) === null ? $this->ordinal($i) : null;
+        $ordinal = $this->ordinal($i);
         if ($ordinal !== null) {
             return $this->ordinalFact($i, ...$ordinal);
         }
@@ -3739,8 +3729,7 @@ final class Reader
             $a = $facts[$n];
             [$av, $bv] = [Text::number($a->value), Text::number($b->value)];
             $inFront = $a->kind === 'amount' && $b->kind === 'number' && $this->isMoneyInFront($a) && ! $this->thingAfter($this->tokenAt($b->end - 1) ?? $this->n);
-            if (($a->kind !== 'number' && ! $inFront) || ! in_array($b->kind, [...self::COUNTED, 'time'], true) || $av === null || $bv === null
-                || $this->theOneAnd($this->tokenAt($b->start) ?? $this->n) !== null) { // 30 الواحد والعشرين ألف: "the one" begins a number of its own
+            if (($a->kind !== 'number' && ! $inFront) || ! in_array($b->kind, [...self::COUNTED, 'time'], true) || $av === null || $bv === null) {
                 continue;
             }
             // "10.500 to 12.500 KWD": both ends have three digits after the point

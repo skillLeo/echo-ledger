@@ -4363,5 +4363,10 @@
   "Only your microphone is recorded. The other person is not recorded yet.": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے۔ دوسرا شخص ابھی ریکارڈ نہیں ہو رہا۔",
   "Stopped before it began: nothing was recorded.": "شروع ہونے سے پہلے روک دیا گیا: کچھ ریکارڈ نہیں ہوا۔",
   "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.": "ریکارڈنگ ابھی اس کمپیوٹر کا انتظار کر رہی ہے۔ اگر اسکرین پر کوئی سوال ہے تو اس کا جواب دیں، پھر ریکارڈنگ خود شروع ہو جائے گی۔",
-  "Nothing is recorded now. The microphone is off for EchoLedger, and this computer has not opened its sound yet.": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے، اور اس کمپیوٹر نے ابھی اپنی آواز نہیں کھولی۔"
+  "Nothing is recorded now. The microphone is off for EchoLedger, and this computer has not opened its sound yet.": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے، اور اس کمپیوٹر نے ابھی اپنی آواز نہیں کھولی۔",
+  "Man or woman": "مرد یا خاتون",
+  "Man": "مرد",
+  "Woman": "خاتون",
+  "Not said": "نہیں بتایا",
+  "Arabic and Urdu have different words for each.": "عربی اور اردو میں دونوں کے لیے الفاظ الگ ہیں۔"
 }

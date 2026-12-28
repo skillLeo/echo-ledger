@@ -119,6 +119,18 @@ class Fact(
     }
 }
 
+/** `/speak` of a file: how Arabic and Urdu speak of our user ([me]) and of each of its people. Null: not said. */
+@Serializable
+class SpeakAnswer(val me: String? = null, val people: List<Person> = emptyList()) {
+    @Serializable
+    class Person(val name: String, @SerialName("spoken_to_as") val form: String? = null)
+
+    companion object {
+        const val HER = "her"
+        const val HIM = "him"
+    }
+}
+
 /** What our user says about a fact. */
 enum class Verdict(val wire: String) { Right("right"), Fix("fix"), NotImportant("not_important") }
 

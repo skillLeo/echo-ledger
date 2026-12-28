@@ -7,7 +7,7 @@ import { calledName, COMMA, entriesIn, isUnchecked, type Entry, type OpenEntry }
 import type { CardValue, Names, Proof as Given } from "../../madad/store/events";
 import { recordingSourceLabel } from "../../lib/format";
 import type {
-  CallRow, DocumentRow, FactToCheck, Look, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Teaching, Topic, TopicState, Where,
+  CallRow, DocumentRow, FactToCheck, Form, Look, LooseCall, PeopleList, Person, PersonLabel, PersonRow, Proof, Rule, RuleKind, RuleMeaning, RuleOp, Said, SourceRow, Spoken, Teaching, Topic, TopicState, Where,
 } from "./data";
 import { ALL_LINES, type Words } from "./words";
 
@@ -142,6 +142,10 @@ export function listFrom(answer: ListAnswer, words: Words): PeopleList {
   };
 }
 
+/** `GET /api/madad/projects/{project}/speak`: the people of the file, and our user. */
+export interface SpeakAnswer { me: string | null; people: { name: string; spoken_to_as: string | null }[] }
+const formOf = (said: string | null): Form | null => (said === "her" || said === "him" ? said : null);
+
 type Somewhere = NonNullable<WhereAnswer["where"]>;
 const placeOf = (place: Somewhere | null, words: Words): Where | undefined => (place ? {
   id: place.city ? `${place.country}/${place.city}` : place.country,
@@ -158,8 +162,8 @@ const ruleOf = (rule: RuleAnswer, words: Words): Rule => ({
 
 const READ = { ready: "read", extracting: "reading", failed: "unread" } as const;
 
-/** One person's page. `where` and `rules` are null when the server has no such part for this account. */
-export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules: RuleAnswer[] | null, words: Words): Person {
+/** One person's page. `where`, `rules` and `speak` are null when the server has no such part for this account. */
+export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules: RuleAnswer[] | null, words: Words, speak: SpeakAnswer | null = null): Person {
   const { project, counts } = answer;
   const name = calledName(project);
   return {
@@ -172,6 +176,7 @@ export function personFrom(answer: PageAnswer, where: PlaceAnswer | null, rules:
       // Asked before, or a team: the question stays away. It can still be said by hand.
       where_guess: where.where_ask ? placeOf(where.where_guess, words) : undefined,
     }),
+    ...(speak && { forms: speak.people.map((one): Spoken => ({ name: one.name, form: formOf(one.spoken_to_as) })) }),
     topics: answer.topics.flatMap((row) => topicOf(row, words, name) ?? []),
     calls: answer.calls.map((call): CallRow => ({ ...callOf(call, words), facts: call.facts ?? 0 })),
     documents: answer.documents.map((d): DocumentRow => ({ id: d.id, name: d.name, pages: d.pages, rows: null, addedAt: d.added_at, usedIn: 0, facts: d.facts, state: READ[d.status] ?? "read" })),
