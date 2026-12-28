@@ -27189,6 +27189,22 @@
    "note": "1.25, or a dinar and a quarter of the amount"
   },
   {
+   "id": "R1958",
+   "lang": "ar",
+   "text": "ساعة و نص دفعة",
+   "facts": [
+    [
+     "duration",
+     0.5,
+     "installment"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "half an instalment is no smaller part of an hour"
+  },
+  {
    "id": "R1652",
    "lang": "en",
    "text": "3 days and half past 6",

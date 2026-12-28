@@ -1209,7 +1209,8 @@ type Got = Option<(Option<Fact>, usize)>;
 fn is_shorter(unit: &str, than: &str) -> bool {
     const UNITS: [&str; 7] = ["second", "minute", "hour", "day", "week", "month", "year"];
     let place = |u: &str| UNITS.iter().position(|x| *x == u);
-    place(unit) < place(than)
+    // an instalment has no place here, and is no shorter than an hour
+    place(unit).is_some_and(|at| Some(at) < place(than))
 }
 
 fn never_clear((mut f, next): (Option<Fact>, usize), odd: bool) -> (Option<Fact>, usize) {
