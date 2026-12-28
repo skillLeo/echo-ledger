@@ -148,6 +148,12 @@ describe("the script and its watcher", () => {
     expect(round.indexOf("setup();")).toBeGreaterThan(round.indexOf("app.code === null"));
   });
 
+  it("count how long a recording ran until the keys that stop it were pressed", () => {
+    expect(script).toMatch(/recording\.ran = Date\.now\(\) - recording\.at;\n +await ask\("shortcut"\);\n +recording\.until = Date\.now\(\) - recording\.at;/);
+    // Only a start and stop() press them.
+    expect(script.match(/ask\("shortcut"\)/g)).toHaveLength(2);
+  });
+
   it("prove on every run that an app which does not end is red", () => {
     expect(workflow).toMatch(/--never-ends true/);
     expect(script).toMatch(/if \(neverEnds\)/);

@@ -184,6 +184,13 @@ async function record() {
   throw new Error("The shortcut started no recording.");
 }
 
+/** Stops it by the shortcut. It ran until the keys were pressed at the most: a busy machine takes seconds for them now and then. */
+async function stop(recording) {
+  recording.ran = Date.now() - recording.at;
+  await ask("shortcut");
+  recording.until = Date.now() - recording.at;
+}
+
 /** A log-out asks while a recording runs, and is called off: the recording it stopped, and the one that goes on. */
 async function calledOff(number) {
   const stopped = await record();
@@ -214,8 +221,7 @@ async function round(number) {
   if (state === "upload waits") {
     const waits = await record();
     await sleep(RECORD_MS);
-    waits.ran = Date.now() - waits.at;
-    await ask("shortcut");
+    await stop(waits);
     if (!(await until(60, () => finished(waits.folder)))) fail(`${number} (${state}): the first recording was not finished within 60 s.`);
     mine.push(waits);
   }
@@ -223,11 +229,10 @@ async function round(number) {
   else mine.push(await record());
   const runs = mine.at(-1);
   await sleep(RECORD_MS);
-  runs.ran = Date.now() - runs.at;
   if (state === "just ended") {
-    await ask("shortcut");
+    await stop(runs);
     await sleep((number * 97) % 1200);
-  }
+  } else runs.ran = Date.now() - runs.at;
   const from = Date.now();
   let keptAt = null;
   const look = setInterval(() => { if (keptAt === null && kept(runs)) keptAt = Date.now(); }, 100);

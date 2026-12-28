@@ -38,8 +38,8 @@ export function times(seen, goneAt, keptAt) {
 export const SLACK_MS = 2500;
 
 /**
- * What is wrong with the length of a recording's file. `ran`: how long it had run when somebody stopped it, or when the end was
- * begun; `until`: how long it ran at most. One that the end stops runs on until the setup has asked and the app is gone: a
+ * What is wrong with the length of a recording's file. `ran`: how long it had run when somebody began to stop it, or when
+ * the end was begun; `until`: how long it ran at most. One that the end stops runs on until the setup has asked and the app is gone: a
  * setup with a window waits for a person.
  */
 export function wrongLength(fileMs, ran, until = ran) {
