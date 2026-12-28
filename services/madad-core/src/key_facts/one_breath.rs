@@ -174,7 +174,7 @@ impl Reader<'_> {
         if !per && !(f.kind == "day" && f.value.as_str() == Some("today")) {
             return false;
         }
-        self.token_at(f.end - 1).is_some_and(|last| self.day_word(last).is_some_and(|on| per || on) && self.is_day_of_month(last + 1, facts, false))
+        self.token_at(f.end - 1).is_some_and(|last| self.day_word(last).is_some_and(|on| per || on) && (self.is_day_of_month(last + 1, facts, false) || self.is_weekday(last + 1)))
     }
 
     /// Word `n` is باليوم, لليوم, اليوم or the يوم of كل يوم, and whether "on" or "each" stands in it or before it: في اليوم.
@@ -191,7 +191,12 @@ impl Reader<'_> {
     /// The words of [`Reader::day_word`] that have a day of the month behind them, for the comparison with another ear.
     pub(super) fn words_before_a_day(&self, facts: &[Fact]) -> Vec<(usize, bool)> {
         let words = if self.lang == "ar" { self.toks.len() } else { 0 };
-        (0..words).filter_map(|n| Some((n, self.day_word(n)?))).filter(|(n, _)| self.is_day_of_month(n + 1, facts, false)).collect()
+        (0..words).filter_map(|n| Some((n, self.day_word(n)?))).filter(|(n, _)| self.is_day_of_month(n + 1, facts, false) || self.is_weekday(n + 1)).collect()
+    }
+
+    /// A weekday right behind the word "day", كل يوم جمعة: every Friday, and no price a day. Without its ال the reader leaves some of them out.
+    fn is_weekday(&self, n: usize) -> bool {
+        self.near(n) && (self.b.weekday.at(&self.toks, n, false).is_some() || matches!(self.word(n), "احد" | "اثنين" | "ثلاثا" | "اربعا" | "خميس" | "جمعه" | "سبت"))
     }
 
     /// A sentence ends before word `n`. A comma ends none.
@@ -237,7 +242,11 @@ impl Reader<'_> {
                 // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
                 ("amount", Some(v)) if v <= 31.0 => first > 0 && self.near(first) && (A_DAY.contains(&self.word(first - 1)) || self.lang == "ar" && self.day_word(first - 1).is_some()) && self.has_no_own_coin(first, last),
                 // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
-                ("duration", Some(v)) => v >= 1000.0 && f.unit.as_deref() == Some("day") && matches!(next, "كي" | "كا" | "ke" | "ka" | "kay"),
+                ("duration", Some(v)) => {
+                    // 5000 أو 6000 يوم 25: the first has its "days" from the second, so it asks as that one does
+                    let borrowed = || !A_DAY.contains(&self.word(last)) && facts.get(m + 1).is_some_and(|g| g.odd && g.kind == "duration" && g.unit == f.unit);
+                    f.unit.as_deref() == Some("day") && (v >= 1000.0 && matches!(next, "كي" | "كا" | "ke" | "ka" | "kay") || borrowed())
+                }
                 ("number", Some(v)) if v > 31.0 && self.hides_a_day(v, first, last, next) => {
                     let behind = self.toks.get(last + 1).map(|t| t.start as i64);
                     odd.extend(facts.iter().position(|g| self.lang == "en" && Some(g.start) == behind));

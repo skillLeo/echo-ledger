@@ -1058,18 +1058,25 @@ trait OneBreath
                 continue;
             }
             $next = $this->joined($last + 1) ? $this->word($last + 1) : '';
-            $f->odd = $f->odd || match (true) {
+            $asks = match (true) { // also where the number asks already: the day behind it may have to ask too
                 // في اليوم الواحد 5000 ريال: a price for each day, and never sure "today"
                 $f->kind === 'day' => $this->lang === 'ar' && $f->value === 'today' && $this->dayWord($last) === true && $this->hasPriceBeside($last, $facts),
                 $v === null || ! Text::isWhole($v) => false,
                 // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
                 $f->kind === 'amount' && $v <= 31 => $first > 0 && $this->joined($first) && (in_array($this->word($first - 1), self::A_DAY, true) || ($this->lang === 'ar' && $this->dayWord($first - 1) !== null)) && $this->hasNoOwnCoin($first, $last),
                 // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
-                $f->kind === 'duration' => $v >= 1000 && $f->unit === 'day' && in_array($next, ['كي', 'كا', 'ke', 'ka', 'kay'], true),
+                $f->kind === 'duration' => $f->unit === 'day' && (($v >= 1000 && in_array($next, ['كي', 'كا', 'ke', 'ka', 'kay'], true)) || $this->borrowsItsDays($last, $facts[$m + 1] ?? null)),
                 $f->kind === 'number' && $v > 31 => $this->hidesADay($v, $first, $last, $next, $facts[$m + 1] ?? null),
                 default => false,
             };
+            $f->odd = $f->odd || $asks;
         }
+    }
+
+    /** 5000 أو 6000 يوم 25: the first number, up to word [$last], has its "days" from the second, so it asks as that one does. */
+    private function borrowsItsDays(int $last, ?Fact $behind): bool
+    {
+        return ! in_array($this->word($last), self::A_DAY, true) && $behind !== null && $behind->odd && $behind->kind === 'duration' && $behind->unit === 'day';
     }
 
     /**
@@ -1231,7 +1238,13 @@ trait OneBreath
         $last = $per || ($f->kind === 'day' && $f->value === 'today') ? $this->tokenAt($f->end - 1) : null;
         $on = $last === null ? null : $this->dayWord($last);
 
-        return $on !== null && ($per || $on) && $this->isDayOfMonth($last + 1, $facts);
+        return $on !== null && ($per || $on) && ($this->isDayOfMonth($last + 1, $facts) || $this->isWeekday($last + 1));
+    }
+
+    /** A weekday right behind the word "day", كل يوم جمعة: every Friday, and no price a day. Without its ال the reader leaves some of them out. */
+    private function isWeekday(int $n): bool
+    {
+        return $this->joined($n) && ($this->at('weekday', $n) !== null || in_array($this->word($n), ['احد', 'اثنين', 'ثلاثا', 'اربعا', 'خميس', 'جمعه', 'سبت'], true));
     }
 
     /** Word [$n] is باليوم, لليوم, اليوم or the يوم of كل يوم, and whether "on" or "each" stands in it or before it: في اليوم. */
@@ -1256,7 +1269,7 @@ trait OneBreath
         $out = [];
         for ($n = 0; $this->lang === 'ar' && $n < $this->n; $n++) {
             $on = $this->dayWord($n);
-            if ($on !== null && $this->isDayOfMonth($n + 1, $facts)) {
+            if ($on !== null && ($this->isDayOfMonth($n + 1, $facts) || $this->isWeekday($n + 1))) {
                 $out[$n] = $on;
             }
         }

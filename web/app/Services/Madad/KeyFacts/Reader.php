@@ -1944,12 +1944,15 @@ final class Reader
 
         $noPrice = $delay && ! $behindPrice && ! $money($i + $hit[1]);
 
-        return [new Fact('per', $noPrice ? 'delay' : $hit[0], weak: $noPrice, late: $delay || $behindWale), $i + $hit[1]];
+        $within = ! $behindPrice && $this->lang === 'ar' && in_array($this->word($i), ['في', 'وفي'], true) && $this->word($i + 1) === 'اليوم';
+
+        return [new Fact('per', $noPrice ? 'delay' : $hit[0], weak: $noPrice, late: $delay || $behindWale, odd: $within), $i + $hit[1]];
     }
 
     /**
      * دن کے پانچ ہزار روپے, ہفتے کے صرف دس ہزار روپے: the price for each day stands right behind it, or behind one more word. في اليوم خمسة آلاف ريال and
-     * في اليوم الواحد خمسة آلاف ريال: right behind it.
+     * في اليوم الواحد خمسة آلاف ريال: right behind it. That may be the price for what is done within the day too, نوصل في اليوم 50 ريال, so it asks where no
+     * price stands before it.
      *
      * @return array{0: mixed, 1: int}|null
      */

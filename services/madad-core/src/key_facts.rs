@@ -2877,7 +2877,8 @@ impl<'a> Reader<'a> {
             return Some((Some(Fact::new("per", unit.name(), None)), i + n));
         }
         let before_money = || {
-            // في اليوم خمسة آلاف ريال, في اليوم الواحد خمسة آلاف ريال: the price for each day stands right behind it
+            // في اليوم خمسة آلاف ريال, في اليوم الواحد خمسة آلاف ريال: the price for each day stands right behind it, or نوصل في اليوم 50 ريال, the
+            // price for what is done within the day. So it asks where no price stands before it
             if let Some(n) = self.arabic_day_before(i) {
                 return self.number(i + n).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some()).then(|| ("day".to_string(), n));
             }
@@ -2905,6 +2906,7 @@ impl<'a> Reader<'a> {
         }
         let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per }, None);
         (f.late, f.weak) = (delay || behind_wale, no_price);
+        f.odd = !behind_price && self.arabic_day_before(i).is_some();
         Some((Some(f), i + n))
     }
 

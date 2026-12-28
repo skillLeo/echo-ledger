@@ -28178,10 +28178,10 @@
     ]
    ],
    "never_clear": [
-    false,
+    true,
     false
    ],
-   "note": "twenty riyals a day, and no 20th"
+   "note": "twenty riyals a day or within the day, and no 20th"
   },
   {
    "id": "R2013",
@@ -36242,6 +36242,320 @@
    {
     "lang": "ar",
     "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم جمعة",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم الجمعة",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم الاثنين",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "weekday",
+      "monday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم خميس",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم سبت",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم أحد",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم ثلاثاء",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال كل يوم أربعاء",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال باليوم الجمعة",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "ندفع 5000 ريال في اليوم الجمعة",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "ندفع 5000 ريال كل يوم، الجمعة إجازة",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "weekday",
+      "friday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "per",
+    "text": "ندفع 5000 ريال كل يوم من الأحد إلى الخميس",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "per",
+      "day",
+      null
+     ],
+     [
+      "weekday",
+      "sunday",
+      null
+     ],
+     [
+      "weekday",
+      "thursday",
+      null
+     ]
+    ],
+    "asks": []
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "5000 أو 6000 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "duration",
+      6000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "من 5000 إلى 6000 يوم 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "duration",
+      6000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
     "text": "5000 ريال لليوم 25",
     "clear": [
      [
@@ -36321,6 +36635,82 @@
      [
       "day",
       "today",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "في اليوم خمسة آلاف ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "في اليوم الواحد 5000 ريال",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "نوصل في اليوم 50 ريال",
+    "clear": [
+     [
+      "amount",
+      50,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
+      null
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "means": "asks",
+    "text": "وفي اليوم 50 ريال",
+    "clear": [
+     [
+      "amount",
+      50,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     [
+      "per",
+      "day",
       null
      ]
     ]
@@ -36493,26 +36883,13 @@
    {
     "lang": "ar",
     "means": "per",
-    "text": "في اليوم خمسة آلاف ريال",
+    "text": "5000 ريال في اليوم 3000 ريال بالليل",
     "clear": [
-     [
-      "per",
-      "day",
-      null
-     ],
      [
       "amount",
       5000,
       "riyal"
-     ]
-    ],
-    "asks": []
-   },
-   {
-    "lang": "ar",
-    "means": "per",
-    "text": "في اليوم الواحد 5000 ريال",
-    "clear": [
+     ],
      [
       "per",
       "day",
@@ -36520,7 +36897,7 @@
      ],
      [
       "amount",
-      5000,
+      3000,
       "riyal"
      ]
     ],
@@ -37386,6 +37763,30 @@
      ]
     ],
     "asks": []
+   },
+   {
+    "lang": "ur",
+    "means": "asks",
+    "text": "5000 یا 6000 دن 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "duration",
+      6000,
+      "day"
+     ]
+    ]
    },
    {
     "lang": "ur",
@@ -38314,6 +38715,48 @@
       "day"
      ]
     ]
+   },
+   {
+    "lang": "en",
+    "means": "asks",
+    "text": "5000 or 6000 day 25",
+    "clear": [
+     [
+      "number",
+      25,
+      null
+     ]
+    ],
+    "asks": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "duration",
+      6000,
+      "day"
+     ]
+    ]
+   },
+   {
+    "lang": "en",
+    "means": "length",
+    "text": "5000 or 6000 days",
+    "clear": [
+     [
+      "duration",
+      5000,
+      "day"
+     ],
+     [
+      "duration",
+      6000,
+      "day"
+     ]
+    ],
+    "asks": []
    },
    {
     "lang": "en",
@@ -39938,6 +40381,30 @@
    {
     "lang": "ar",
     "first": "ندفع 5000 ريال كل يوم 25",
+    "second": "ندفع 5000 ريال كل يوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال كل يوم خميس",
+    "second": "ندفع 5000 ريال كل يوم",
+    "clear": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ]
+   },
+   {
+    "lang": "ar",
+    "first": "ندفع 5000 ريال كل يوم سبت",
     "second": "ندفع 5000 ريال كل يوم",
     "clear": [
      [
