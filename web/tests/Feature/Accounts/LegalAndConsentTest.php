@@ -29,7 +29,7 @@ it('serves the final Terms and Privacy Policy, phone-sized, without signing in',
 it('lists every processor of recordings and what each receives', function () {
     $page = (string) $this->get('/privacy')->getContent();
 
-    foreach (['AssemblyAI', 'Groq', 'Anthropic', 'Google Gemini', 'ElevenLabs', 'Soniox', 'Microsoft Azure Speech', 'hosting provider'] as $processor) {
+    foreach (['AssemblyAI', 'Groq', 'Anthropic', 'ElevenLabs', 'Soniox', 'Microsoft Azure Speech', 'hosting provider'] as $processor) {
         expect($page)->toContain($processor);
     }
     expect($page)->toContain('What it receives')->toContain(RecordingConsent::TEXT);
@@ -38,6 +38,8 @@ it('lists every processor of recordings and what each receives', function () {
 it('names every other service that gets data, says what screen help sends, and claims no certificate pinning', function () {
     $page = (string) $this->get('/privacy')->getContent();
 
+    // No sound goes to Google since 28 December 2026: the page names it again before it comes back.
+    expect($page)->not->toContain('Gemini');
     foreach (['Cloudflare R2 (backup storage)', 'Sentry (EU)', 'Have I Been Pwned', '<h2>Screen help</h2>', '<h2>Connecting Claude or ChatGPT</h2>'] as $part) {
         expect($page)->toContain($part);
     }
@@ -53,7 +55,8 @@ it('names every engine that can get live audio in the Live audio paragraph', fun
     $page = (string) $this->get('/privacy')->getContent();
     preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
 
-    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->not->toContain('ElevenLabs')->toContain('Microsoft Azure Speech')
+        ->and(strip_tags($live[1] ?? ''))->toContain('Since 28 December 2026, AssemblyAI may not use new sound from us to train its models.');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {

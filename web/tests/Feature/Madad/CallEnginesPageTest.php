@@ -87,12 +87,12 @@ it('says of our privacy page only what is true there', function () {
             ? expect($text)->toContain('Our privacy page names it, but does not say yet all that it has to say.')->not->toContain('does not name it')
             : expect($text)->toContain('Our privacy page does not name it.')->not->toContain('names it, but');
     }
-    // Named there, without the 55 days.
-    expect($privacy)->toContain('<td>Google Gemini')->not->toContain('55 days')
+    // Not named there since 28 December 2026: nothing goes to Google. Before it comes back the page names it, with the 55 days.
+    expect($privacy)->not->toContain('Gemini')->not->toContain('55 days')
         ->and(($this->section)($page, 'Google Gemini'))->toContain('Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.');
-    // The page says that live captions can go there; what it does not say is how long a copy stays.
-    expect($privacy)->toContain('live captions can go to ElevenLabs')
-        ->and(($this->section)($page, 'ElevenLabs'))->not->toContain('live sound')->toContain('Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.');
+    // Since 28 December 2026 no live sound goes there and the page does not say so: it has to say it again first, and how long a copy stays.
+    expect($privacy)->toContain('<td>ElevenLabs')->not->toContain('can go to ElevenLabs')
+        ->and(($this->section)($page, 'ElevenLabs'))->toContain('Our privacy page has to say again that live captions can go there.')->toContain('Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.');
 });
 
 it('shows what hears a call live, without a switch, and where that is set', function () {
