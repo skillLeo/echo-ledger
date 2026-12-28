@@ -242,7 +242,7 @@ async fn heard_in(language: &str, names: &[&str], text: &str, languages: &str) -
 
 #[tokio::test]
 async fn an_answer_in_hindi_letters_is_empty_and_no_fault() {
-    // Two faults in a row would make the vendor rest for all calls. Whatever the vendor calls the language of its Hindi letters.
+    // Whatever the vendor calls the language of its Hindi letters.
     for languages in [r#"[{"code": "ur"}]"#, r#"[{"code": "hi"}]"#, r#"[{"code": "hi-IN"}]"#, "[]", "null"] {
         for text in ["कीमत सत्तर हज़ार रुपये है।", "है ना", "قیمت सत्तर ہزار روپے ہے", "SAR ७०", "ठीक"] {
             let heard = heard_in("ur-PK", &["کاظم"], text, languages).await.unwrap();

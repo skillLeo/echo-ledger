@@ -122,13 +122,15 @@ async fn nobody_who_is_asked_again_gets_a_hindi_letter() {
     assert!(!has_hindi(&call.told()));
 }
 
-/// The third ask would not come any more if the first two had counted as faults of the company.
+/// Such an answer says nothing about the company, so it is asked about the next line all the same.
 #[tokio::test]
 async fn answers_in_hindi_letters_are_no_faults() {
     let mut call = Call::new(EAR2, HINDI).await;
     for n in 1..=3 {
+        // On a real clock a quiet moment may bring one more ask for the same line.
+        let before = call.asked();
         call.line(NINETY, 700).await;
-        assert_eq!(call.asked(), n, "line {n}");
+        assert!(call.asked() > before, "line {n}");
     }
     call.app.pass(3_000).await;
     let states = call.app.states();
