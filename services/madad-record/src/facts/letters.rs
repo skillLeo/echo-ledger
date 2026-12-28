@@ -47,12 +47,12 @@ fn is_same((before, latin): &(Before, Vec<Word>), (there, arabic): (&Before, &[W
         return false;
     }
     if latin.len() == arabic.len() {
-        return sounds.iter().zip(arabic).all(|(word, arabic)| word.ends(vec![0], arabic).is_some_and(|ends| ends.contains(&arabic.len())));
+        return sounds.iter().zip(arabic).all(|(word, arabic)| word.has_vowel(arabic) && word.ends(vec![0], arabic).is_some_and(|ends| ends.contains(&arabic.len())));
     }
     // "Make-up" is two words in one alphabet and one in the other.
     let arabic = arabic.concat();
     let ends = sounds.iter().try_fold(vec![0], |from, word| word.ends(from, &arabic));
-    ends.is_some_and(|ends| ends.contains(&arabic.len()))
+    sounds.iter().any(|word| word.has_vowel(&arabic)) && ends.is_some_and(|ends| ends.contains(&arabic.len()))
 }
 
 type Word = Vec<char>;
@@ -133,6 +133,8 @@ fn before_arabic(words: &[Word]) -> Vec<(Before, Vec<Word>)> {
 struct Sounds {
     ways: Vec<&'static [&'static str]>,
     consonants: usize,
+    /// So many of them may be a و or a ي: the w of "warranty".
+    glides: usize,
     how: How,
 }
 
@@ -142,7 +144,7 @@ fn is_vowel(c: char) -> bool {
 
 impl Sounds {
     fn of(word: &[char], how: How) -> Self {
-        let mut all = Sounds { ways: Vec::new(), consonants: 0, how };
+        let mut all = Sounds { ways: Vec::new(), consonants: 0, glides: 0, how };
         let mut at = 0;
         while at < word.len() {
             let taken = all.vowels(word, at).or_else(|| all.consonant(word, at)).unwrap_or(1);
@@ -173,6 +175,12 @@ impl Sounds {
         Some(from)
     }
 
+    /// Arabic writes a vowel in nearly every word that it takes from English, and none in many of its own: ولكم is "and to you" and no "welcome",
+    /// مركز a centre and no "marks".
+    fn has_vowel(&self, arabic: &[char]) -> bool {
+        self.how.is_urdu || arabic.iter().filter(|c| matches!(c, 'ا' | 'و' | 'ي')).count() > self.glides
+    }
+
     /// The vowels at this place and how many letters they are. A short one may be left out, as Arabic does.
     fn vowels(&mut self, word: &[char], at: usize) -> Option<usize> {
         let is_in = |k: usize| word.get(k).is_some_and(|c| is_vowel(*c) || (k > at && matches!(c, 'y' | 'w') && !word.get(k + 1).is_some_and(|c| is_vowel(*c))));
@@ -186,6 +194,11 @@ impl Sounds {
         let is_long = matches!((word.get(end), word.get(end + 1), word.get(end + 2)), (Some(c), Some('e'), None | Some('s' | 'd' | 'r')) if !is_vowel(*c))
             || word[end..].starts_with(&['t', 'i', 'o', 'n'])
             || word[end..] == ['n', 'g', 'e'];
+        // Where two English words are near each other, the one vowel tells them apart: "sample" is سیمپل and "simple" سمپل, "print" is پرنٹ and never
+        // "parent".
+        let is_first_one = !word[..at].iter().any(|c| is_vowel(*c));
+        let (next, then) = (word.get(end).copied(), word.get(end + 1).copied());
+        let is_urdu = self.how.is_urdu;
         let ways: &'static [&'static str] = match letters.as_str() {
             _ if is_first => match letters.as_str() {
                 "a" => &["ا", "اي"],
@@ -200,12 +213,21 @@ impl Sounds {
             "y" | "ey" | "ie" | "i" | "ee" if is_last => &["ي"],
             "a" if is_last => &["ا", "ه"],
             "o" | "ow" if is_last => &["و"],
-            "a" if is_long => &["", "ا", "ي", "اي"],
+            "a" if next == Some('r') && then.is_some_and(|c| c != 'r' && !is_vowel(c)) => &["ا"],
+            "a" if next == Some('r') && is_first_one && then.is_some_and(is_vowel) => &["ا", "ي", "اي"],
+            "a" if word[end..].starts_with(&['l', 'l']) => &["ا", "و"],
+            // "Storage"
+            "a" if is_long && !is_first_one && word[end..] == ['g', 'e'] => &["", "ا", "ي", "اي"],
+            "a" if is_long => &["ا", "ي", "اي"],
             // "Warranty", "install"
             "a" if word[at - 1] == 'w' || word[end..].starts_with(&['l']) => &["", "ا", "و"],
+            "a" if is_urdu && is_first_one => &["ا", "ي"],
             "a" => &["", "ا"],
             "e" => &["", "ي"],
+            "i" if next == Some('r') && then == Some('e') => &["اي"],
+            "i" if is_urdu && is_first_one => &["", "اي"],
             "i" | "y" => &["", "ي", "اي"],
+            "o" if is_first_one && next.is_some_and(|c| !is_vowel(c)) && then == Some('e') => &["و"],
             "o" => &["", "و", "ا"],
             "u" => &["", "و", "ا", "يو"],
             "ee" | "ea" | "ei" | "ey" => &["ي"],
@@ -228,6 +250,7 @@ impl Sounds {
         let is_soft = matches!(next, Some('e' | 'i' | 'y'));
         let is_last = |count: usize| at + count == word.len();
         let is_urdu = self.how.is_urdu;
+        self.glides += usize::from(matches!(rest[0], 'w' | 'y') || begins("qu"));
         let mut say = |ways: &'static [&'static str], count: usize| {
             self.ways.push(ways);
             self.consonants += 1;
@@ -296,7 +319,8 @@ impl Sounds {
             'f' => &["ف"],
             'v' if is_urdu => &["و"],
             'v' => &["ف", "ڤ"],
-            // "Photos" ends like a z, and "ingest" does not.
+            // "Covers" ends like a z, and "course" does not.
+            's' if count == 1 && is_last(1) && before.is_some_and(|c| "eaoybdglmnrvw".contains(c)) => &["ز"],
             's' if count == 1 && !matches!(next, Some('t' | 'p' | 'k' | 'c' | 'q')) => &["س", "ز"],
             's' => S,
             'z' => &["ز"],
@@ -334,7 +358,7 @@ mod tests {
             ("Printer", "برينتير"), ("الـ Printer", "البرينتر"), ("The Contract", "الكونتراكت"),
         ];
         assert_eq!(is_wrong(&arabic, "ar", true), []);
-        let urdu = [("printer", "پرنٹر"), ("discount", "ڈسکاؤنٹ"), ("delivery", "ڈلیوری"), ("service", "سروس"), ("exchange", "ایکسچینج"), ("concrete", "کانکریٹ")];
+        let urdu = [("printer", "پرنٹر"), ("discount", "ڈسکاؤنٹ"), ("delivery", "ڈلیوری"), ("service", "سروس"), ("exchange", "ایکسچینج"), ("concrete", "کانکریٹ"), ("sample", "سیمپل"), ("simple", "سمپل"), ("print", "پرنٹ"), ("orders", "آرڈرز")];
         assert_eq!(is_wrong(&urdu, "ur", true), []);
     }
 
@@ -360,6 +384,10 @@ mod tests {
             // In debt, do, a crane, a drone, let him drink, a dozen, bright, right, entrusted, the day after tomorrow, neighbours, an estimate, denial, I finished
             ("building", "بالدين"), ("carrying", "کریں"), ("carrying", "كرين"), ("drawing", "درون"), ("playing", "پلائیں"), ("duration", "درجن"), ("revision", "روشن"), ("dearest", "درست"),
             ("spread", "سپرد"), ("person", "پرسوں"), ("privacy", "پڑوسی"), ("together", "تقدير"), ("threaded", "تردید"), ("ingest", "أنجزت"),
+            // And to you, I finished, a centre, a compound
+            ("welcome", "ولكم"), ("forgot", "فرغت"), ("marks", "مركز"), ("markup", "مركب"),
+            // Simple, sample, print, a course, commerce, corrupt, classes, start, a service, express
+            ("sample", "سمپل"), ("simple", "سیمپل"), ("parent", "پرنٹ"), ("covers", "کورس"), ("cameras", "کامرس"), ("carpet", "کرپٹ"), ("closes", "کلاسز"), ("stored", "سٹارٹ"), ("serves", "سيرفيس"), ("expires", "إكسبرس"),
             // One of the two words is too short to be sure of.
             ("cable contract", "كيبل كونتراكت"), ("security guard", "سكيورتي جارد"),
             // Two people
