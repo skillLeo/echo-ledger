@@ -141,10 +141,10 @@ Then the same seven switches, first a list of a few accounts for a day, then a p
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.
 
 **Who translates the lines of customers** (decided on 28 December 2026): Claude Sonnet every line from Arabic and from Urdu, GPT-6 Luna
-every line from English. In the settings of the website, with the quotes, because there are spaces in it:
+every line from English. Luna also stands in for Sonnet where that one is late. In the settings of the website, with the quotes, because there are spaces in it:
 
 ```
-MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6"
+MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna"
 ```
 
 **This line alone changes nothing for customers, and it opens nothing.** What we ship stays `soniox`. Before the line does anything:
@@ -157,5 +157,7 @@ MADAD_TRANSLATES="gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6"
 4. The money of a call is decided, in US cents. `MADAD_TRANSLATES_CENTS` is 20 when it is not set: Sonnet uses that up after about 10 minutes of
    talk, and an hour of it takes about 110. A call may cost 150 all together, checks and all. When the money is over, a line keeps the
    translation of Soniox.
-5. The time is decided. `MADAD_TRANSLATES_MS` is 2000 when it is not set: 55 of 100 answers of Sonnet came within that, 94 within
-   3000, the most it can be. In this setting no second model stands in: a line that waits too long keeps the translation of Soniox.
+5. When Sonnet's line comes after Luna's and has another number, date or name, or a "not" more or less, the person sees that it
+   changed: they may have said it already.
+6. The time is looked at. `MADAD_TRANSLATES_MS` is 2000 when it is not set, 3000 at the most: 55 of 100 answers of Sonnet came within
+   2000, 94 within 3000. Until then Luna's text stands, and Sonnet's takes its place once, up to 6 s after the last word.
