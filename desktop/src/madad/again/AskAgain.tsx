@@ -38,7 +38,9 @@ export const PRESS_AGAIN_MS = 5000;
 
 const NONE: readonly Right[] = [];
 
-const textOf = (row: Row | undefined) => row?.segments.map(({ text }) => text).join("");
+/** An older line keeps a number and its word together with a space that does not break (paintLine.ts): the same words, sign for sign. */
+const sameSpaces = (text: string) => text.replace(/\u00A0/g, " ");
+const textOf = (row: Row | undefined) => sameSpaces(row?.segments.map(({ text }) => text).join("") ?? "");
 
 /** Of all buttons of a column only the newest is a stop of the Tab key; the arrow keys go on from there. It is one that asks
  *  again, if there is any: that makes nothing clear. */
@@ -102,11 +104,11 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     const leave = (event: Event) => {
       if (event instanceof KeyboardEvent ? event.key === "Escape" : !place.current?.closest(".mdw-line")?.contains(event.target as Node)) choose(undefined);
     };
-    document.addEventListener("pointerdown", leave);
-    document.addEventListener("keydown", leave);
+    // "focusin": the keyboard has gone on to something else.
+    const ways = ["pointerdown", "keydown", "focusin"];
+    for (const way of ways) document.addEventListener(way, leave);
     return () => {
-      document.removeEventListener("pointerdown", leave);
-      document.removeEventListener("keydown", leave);
+      for (const way of ways) document.removeEventListener(way, leave);
     };
   }, [chosen]);
 
@@ -144,7 +146,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   useEffect(() => {
     const here = can || offered.length ? place.current?.closest<HTMLElement>(".mdw-line") : null;
     if (!here) return;
-    const spokenIsBig = textOf(painted.big) === record.shown.text;
+    const spokenIsBig = textOf(painted.big) === sameSpaces(record.shown.text);
     const facts = record.facts as Fact[];
     const onClick = ({ target, clientX: x, clientY: y }: MouseEvent) => {
       const row = (target as Element).closest(".mdw-big, .mdw-small");

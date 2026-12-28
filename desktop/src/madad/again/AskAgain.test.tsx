@@ -329,6 +329,29 @@ describe("a grey value in a line that was cut", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(buttons()[1]);
   });
+
+  it("finds the pressed place in an older line too, where a number and its word are kept together", () => {
+    const spoken = "I pay 5 thousand riyals now, 50% later.";
+    const price = { ...grey("f1", 5000, [6, 23], [5, 15]), kind: "amount", unit: "SAR", readings: [{ value: 5000, unit: "SAR", text: "5 thousand riyals", ears: 2 }] } as FinishedLine["facts"][number];
+    const mine = cutLine(1, { side: "me", heard: { text: spoken }, shown: { text: spoken, from: "ear1" }, translation: { lang: "ar", text: "أدفع 5 آلاف ريال الآن و50% لاحقًا.", state: "settled" }, facts: [price, grey("f2", 50, [29, 32], [23, 26])] });
+    show([mine, lineOf(2)]);
+    press("big", 30);
+    expect(seen()).toEqual(["Right: 50%"]);
+    // Any other word is heard again where it was said, not where the translation has a value.
+    press("big", 25);
+    expect(ask).toHaveBeenCalledExactlyOnceWith("them-1", [24, 27]);
+  });
+
+  it("goes away when the keyboard goes on to another line, and stays while it is in its own", () => {
+    show([cutLine(1), cutTwo(2)]);
+    const open = () => document.querySelectorAll("[data-pinned]").length;
+    act(() => rights()[2].focus());
+    expect(open()).toBe(1);
+    act(() => rights()[1].focus());
+    expect([open(), seen()[1]]).toEqual([1, "Right: 15%"]);
+    act(() => buttons()[0].focus());
+    expect(open()).toBe(0);
+  });
 });
 
 describe("with the keyboard", () => {
