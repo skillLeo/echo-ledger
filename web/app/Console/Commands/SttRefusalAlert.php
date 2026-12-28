@@ -30,7 +30,7 @@ final class SttRefusalAlert extends Command
 {
     protected $signature = 'stt:refusal-alert';
 
-    protected $description = 'Emails the super admins, at most once a calendar day, while AssemblyAI refuses live sessions for no credit or a bad key, or Soniox has no credit left';
+    protected $description = 'Emails the super admins, at most once a calendar day, while AssemblyAI refuses live sessions for no credit or a bad key, or Soniox has no credit or budget left';
 
     public function handle(SttRefusals $refusals, ActivityFeed $activity): int
     {
@@ -101,14 +101,14 @@ final class SttRefusalAlert extends Command
             return;
         }
         $text = implode("\n", [
-            'What is broken: Soniox says that our account has no credit left (last time: '.$refusals->shown($at).').',
+            'What is broken: Soniox takes nothing from us, our account there has no credit left or its monthly budget is reached (last time: '.$refusals->shown($at).').',
             'What the customer sees: finished recordings still get their text, from the next engine. Live captions and translations that need Soniox may not start.',
-            'What to do: add credit at https://console.soniox.com. The next recording goes to Soniox again by itself. This email comes at most once in 24 hours.',
+            'What to do: at https://console.soniox.com add credit, or raise the monthly budget if that is reached. The next recording goes to Soniox again by itself. This email comes at most once in 24 hours.',
         ]);
         $sent = false;
         User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($text, &$sent): void {
             try {
-                Mail::raw($text, fn (Message $mail) => $mail->to($admin->email)->subject('['.Brand::name().'] Soniox has no credit left'));
+                Mail::raw($text, fn (Message $mail) => $mail->to($admin->email)->subject('['.Brand::name().'] Soniox has no credit or budget left'));
                 $sent = true;
             } catch (Throwable $e) {
                 report($e);

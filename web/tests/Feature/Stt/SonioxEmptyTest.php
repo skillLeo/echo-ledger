@@ -55,7 +55,7 @@ describe('the mail', function () {
         $mails = ($this->mails)();
         expect($mails)->toHaveCount(1);
         [$subject, $broken, $sees, $do] = explode("\n", $mails[0]);
-        expect($subject)->toBe('['.config('app.name').'] Soniox has no credit left')
+        expect($subject)->toBe('['.config('app.name').'] Soniox has no credit or budget left')
             ->and($broken)->toStartWith('What is broken: ')->toContain('Dec 28, 2:00 PM PKT')
             ->and($sees)->toStartWith('What the customer sees: ')
             ->and($do)->toStartWith('What to do: ')->toContain('https://console.soniox.com')
@@ -86,6 +86,28 @@ describe('the mail', function () {
         $this->travel(25)->hours();
         ($this->alert)();
         expect(($this->mails)())->toHaveCount(2);
+    });
+
+    it('does not come a second time when it works again, however late the last refusal was on the first day', function (int $minutes) {
+        ($this->empty)();
+        ($this->alert)();
+        // Refused again after the mail, then credit was added: the next two days, every hour.
+        $this->travel($minutes)->minutes();
+        ($this->empty)();
+        foreach (range(1, 48) as $_) {
+            $this->travel(1)->hours();
+            ($this->alert)();
+        }
+
+        expect(($this->mails)())->toHaveCount(1);
+    })->with([30, 12 * 60, 23 * 60 + 59]);
+
+    it('names the monthly budget too: Soniox answers the same when that is reached', function () {
+        ($this->empty)();
+        ($this->alert)();
+
+        [$subject, $broken, , $do] = explode("\n", ($this->mails)()[0]);
+        expect($subject)->toContain('budget')->and($broken)->toContain('monthly budget')->and($do)->toContain('add credit')->toContain('raise the monthly budget');
     });
 
     it('is not sent again when a deploy empties the cache', function () {
@@ -179,7 +201,7 @@ describe('a recording', function () {
         expect(($this->mails)())->toBe([], 'the recording never waits for a mail');
 
         ($this->alert)();
-        expect(($this->mails)())->toHaveCount(1)->and(($this->mails)()[0])->toContain('Soniox has no credit left');
+        expect(($this->mails)())->toHaveCount(1)->and(($this->mails)()[0])->toContain('Soniox has no credit or budget left');
     });
 
     it('that is refused when it is sent goes to the next engine at once, and the super admins hear of it', function () {
@@ -190,7 +212,7 @@ describe('a recording', function () {
         expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
 
         ($this->alert)();
-        expect(($this->mails)())->toHaveCount(1)->and(($this->mails)()[0])->toContain('Soniox has no credit left');
+        expect(($this->mails)())->toHaveCount(1)->and(($this->mails)()[0])->toContain('Soniox has no credit or budget left');
     });
 
     it('goes to the next engine all the same when the note cannot be written, and no mail goes out on its way', function () {

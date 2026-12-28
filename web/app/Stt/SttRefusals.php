@@ -26,8 +26,8 @@ use Throwable;
  * person. Which accounts reported a no-credit or bad-key refusal is kept apart, in the cache for two days, so a report
  * that was not true can be traced to its account.
  *
- * Soniox has a note of its own here, apart from all that: only when it last said that our account is empty (HTTP 402).
- * The same command mails the super admins about it, at most once in 24 hours and only after Soniox said it again.
+ * Soniox has a note of its own here, apart from all that: only when it last said that our account has no credit or budget
+ * left (HTTP 402). The same command mails the super admins about it, at most once in 24 hours while Soniox says it.
  */
 final class SttRefusals
 {
@@ -65,7 +65,7 @@ final class SttRefusals
      */
     public const GRANT_SECONDS = SttTokenController::MAX_SESSION_HOURS * 3600 + AssemblyAiDriver::REDEEM_SECONDS;
 
-    /** Setting: when Soniox last said that our account has no credit left. */
+    /** Setting: when Soniox last said that our account has no credit or budget left. */
     public const SONIOX_EMPTY = 'stt_refusals.soniox_empty_at';
 
     /** Setting: when the last email about that went out. */
@@ -252,13 +252,14 @@ final class SttRefusals
         try {
             $this->settings->set(self::SONIOX_EMPTY, now()->toIso8601String());
         } catch (Throwable $e) {
-            Log::warning('Soniox has no credit left, and that could not be noted', ['error' => $e::class]);
+            Log::warning('The speech provider answered that our account is empty, and that could not be noted', ['provider' => 'soniox', 'error' => $e::class]);
         }
     }
 
     /**
      * When Soniox last said that our account is empty, if an email should go out for it now, else null: it said so in the
-     * last 24 hours, after the last email, and that one is 24 hours old. Once it works again it says so no more.
+     * last 24 hours, and at least 24 hours after the last email. A refusal from the first day never sends a second one:
+     * Soniox may work again since then.
      */
     public function sonioxMailDue(): ?Carbon
     {
@@ -267,9 +268,8 @@ final class SttRefusals
 
             return is_string($at) ? Carbon::parse($at) : null;
         }, [self::SONIOX_EMPTY, self::SONIOX_MAILED]);
-        $dayAgo = now()->subDay();
 
-        return $empty?->greaterThan($dayAgo) === true && ($mailed === null || ($mailed->lessThanOrEqualTo($dayAgo) && $empty->greaterThan($mailed))) ? $empty : null;
+        return $empty !== null && $empty->greaterThan(now()->subDay()) && ($mailed === null || $empty->greaterThanOrEqualTo($mailed->addDay())) ? $empty : null;
     }
 
     public function markSonioxMailed(): void
