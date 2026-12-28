@@ -6,25 +6,44 @@
 
 use madad_core::text::fold;
 
-/// With fewer consonants two other words are often written alike: "bait" and بيت (house).
-const CONSONANTS: usize = 3;
+/// With fewer consonants another word is often written alike: "cable" and قبل (before), "later" and ليتر (a litre), "guard" and كارد (a card). So each
+/// word needs as many, and a shorter one stays a doubt.
+const CONSONANTS: usize = 4;
 /// No word that anybody says is longer.
 const LONGEST: usize = 40;
 
-/// Whether these are the same words, one side in Latin letters and the other in Arabic ones.
-pub(super) fn same_word(one: &str, two: &str) -> bool {
+/// Whether these are the same words, one side in Latin letters and the other in Arabic ones. `lang`: of the line.
+pub(super) fn same_word(one: &str, two: &str, lang: &str) -> bool {
     let (latin, arabic) = if one.chars().any(|c| c.is_ascii_alphabetic()) { (one, two) } else { (two, one) };
+    // An English line may have an Urdu ear too, and its letters show it.
+    let is_urdu = lang.starts_with("ur") || arabic.contains(['ٹ', 'ڈ', 'ڑ', 'پ', 'چ', 'گ', 'ں', 'ے', 'ہ', 'ھ', 'ک', 'ی']);
+    let how = How { is_urdu, is_name: may_be_a_name(latin) };
     let (Some(latin), Some(arabic)) = (words_of(latin, true).and_then(before_latin), words_of(arabic, false)) else { return false };
     // بالانس is "balance", and it begins like "with the".
-    before_arabic(&arabic).iter().any(|(before, arabic)| before.joined == latin.0.joined && is_same(&latin, (before, arabic)))
+    before_arabic(&arabic).iter().any(|(before, arabic)| before.joined == latin.0.joined && is_same(&latin, (before, arabic), how))
 }
 
-fn is_same((before, latin): &(Before, Vec<Word>), (there, arabic): (&Before, &[Word])) -> bool {
+#[derive(Clone, Copy)]
+struct How {
+    /// Urdu has a letter of its own for p, ch and g, and Arabic has none.
+    is_urdu: bool,
+    /// Salman and Suleman are two people, and Arabic writes no short vowel. So here none may be left out.
+    is_name: bool,
+}
+
+/// A name that no list knows comes here as a word. It is written with a capital, and nobody says "the" before it. "Al" and "El" may be a part of it.
+fn may_be_a_name(latin: &str) -> bool {
+    let mut words = latin.split(|c: char| !c.is_alphanumeric() && c != '\u{0640}').filter(|word| !word.is_empty()).peekable();
+    let is_the = words.peek().is_some_and(|word| word.eq_ignore_ascii_case("the") || !word.starts_with(|c: char| c.is_ascii()));
+    !is_the && words.any(|word| word.starts_with(|c: char| c.is_ascii_uppercase()) && !matches!(word, "El" | "Al"))
+}
+
+fn is_same((before, latin): &(Before, Vec<Word>), (there, arabic): (&Before, &[Word]), how: How) -> bool {
     if latin.is_empty() && arabic.is_empty() {
         return before.the && there.the;
     }
-    let sounds: Vec<Sounds> = latin.iter().map(|word| Sounds::of(word)).collect();
-    if sounds.iter().map(|word| word.consonants).sum::<usize>() < CONSONANTS {
+    let sounds: Vec<Sounds> = latin.iter().map(|word| Sounds::of(word, how)).collect();
+    if sounds.iter().any(|word| word.consonants < CONSONANTS) {
         return false;
     }
     if latin.len() == arabic.len() {
@@ -113,6 +132,7 @@ fn before_arabic(words: &[Word]) -> Vec<(Before, Vec<Word>)> {
 struct Sounds {
     ways: Vec<&'static [&'static str]>,
     consonants: usize,
+    how: How,
 }
 
 fn is_vowel(c: char) -> bool {
@@ -120,8 +140,8 @@ fn is_vowel(c: char) -> bool {
 }
 
 impl Sounds {
-    fn of(word: &[char]) -> Self {
-        let mut all = Sounds { ways: Vec::new(), consonants: 0 };
+    fn of(word: &[char], how: How) -> Self {
+        let mut all = Sounds { ways: Vec::new(), consonants: 0, how };
         let mut at = 0;
         while at < word.len() {
             let taken = all.vowels(word, at).or_else(|| all.consonant(word, at)).unwrap_or(1);
@@ -165,7 +185,7 @@ impl Sounds {
         let is_long = matches!((word.get(end), word.get(end + 1), word.get(end + 2)), (Some(c), Some('e'), None | Some('s' | 'd' | 'r')) if !is_vowel(*c))
             || word[end..].starts_with(&['t', 'i', 'o', 'n'])
             || word[end..] == ['n', 'g', 'e'];
-        self.ways.push(match letters.as_str() {
+        let ways: &'static [&'static str] = match letters.as_str() {
             _ if is_first => match letters.as_str() {
                 "a" => &["ا", "اي"],
                 "e" | "i" => &["ا", "اي"],
@@ -193,7 +213,9 @@ impl Sounds {
             "oo" | "ou" | "ow" | "au" | "aw" | "oa" => &["و", "او", "ا"],
             "oi" | "oy" => &["وي", "واي"],
             _ => &["ي", "و", "ا", "يا", "يو", "وا"],
-        });
+        };
+        // The way without any letter is the first one, and the only one for a letter that is not said.
+        self.ways.push(if self.how.is_name && ways.len() > 1 { ways.strip_prefix(&[""]).unwrap_or(ways) } else { ways });
         Some(end - at)
     }
 
@@ -204,19 +226,21 @@ impl Sounds {
         let (before, next) = (at.checked_sub(1).map(|k| word[k]), rest.get(1).copied());
         let is_soft = matches!(next, Some('e' | 'i' | 'y'));
         let is_last = |count: usize| at + count == word.len();
+        let is_urdu = self.how.is_urdu;
         let mut say = |ways: &'static [&'static str], count: usize| {
             self.ways.push(ways);
             self.consonants += 1;
             Some(count)
         };
-        const S: &[&str] = &["س", "ص"];
-        const K: &[&str] = &["ك", "ق"];
+        // Never ق, ص, ط or ح: they stand in words of Arabic and Urdu themselves, قسط and شرط, and only seldom in an English one. ق is a "g" in the Gulf.
+        const S: &[&str] = &["س"];
+        const K: &[&str] = &["ك"];
         const SH: &[&str] = &["ش"];
-        const CH: &[&str] = &["تش", "چ", "ش"]; // Arabic has no letter for it
         const N: &[&str] = &["ن"];
-        const G: &[&str] = &["ج", "غ", "ق", "ك", "گ"];
         const R: &[&str] = &["ر", "ڑ"];
-        for (letters, ways) in [("tch", CH), ("ch", CH), ("sh", SH), ("ph", &["ف"][..]), ("th", &["ث", "ذ", "ت", "ته", "د"]), ("ck", K), ("wh", &["و"]), ("dg", &["ج", "دج"])] {
+        let ch: &'static [&'static str] = if is_urdu { &["چ"] } else { &["تش", "چ", "ش"] };
+        let g: &'static [&'static str] = if is_urdu { &["گ", "ج"] } else { &["ج", "غ", "ق", "گ"] };
+        for (letters, ways) in [("tch", ch), ("ch", ch), ("sh", SH), ("ph", &["ف"][..]), ("th", &["ث", "ذ", "ت", "ته", "د"]), ("ck", K), ("wh", &["و"]), ("dg", &["ج", "دج"])] {
             if begins(letters) {
                 return say(ways, letters.len());
             }
@@ -262,17 +286,19 @@ impl Sounds {
         let count = if next == Some(rest[0]) { 2 } else { 1 };
         let ways: &'static [&'static str] = match rest[0] {
             'b' => &["ب"],
+            'p' if is_urdu => &["پ"],
             'p' => &["ب", "پ"],
-            't' => &["ت", "ط", "ٹ"],
+            't' => &["ت", "ٹ"],
             'd' => &["د", "ڈ"],
             'c' if is_soft => S,
             'c' | 'k' | 'q' => K,
-            'g' => G,
+            'g' => g,
             'j' => &["ج"],
             'f' => &["ف"],
-            'v' => &["ف", "ڤ", "و"],
+            'v' if is_urdu => &["و"],
+            'v' => &["ف", "ڤ"],
             // "Photos" ends like a z.
-            's' if count == 1 => &["س", "ص", "ز"],
+            's' if count == 1 => &["س", "ز"],
             's' => S,
             'z' => &["ز"],
             'l' => &["ل"],
@@ -281,7 +307,7 @@ impl Sounds {
             'r' => R,
             'w' => &["و"],
             'y' => &["ي"],
-            'h' => &["ه", "ح"],
+            'h' => &["ه"],
             _ => return None,
         };
         say(ways, count)
@@ -292,21 +318,25 @@ impl Sounds {
 mod tests {
     use super::*;
 
+    fn is_wrong(rows: &[(&'static str, &'static str)], lang: &str, want: bool) -> Vec<(&'static str, &'static str)> {
+        rows.iter().copied().filter(|(one, two)| same_word(one, two, lang) != want || same_word(two, one, lang) != want).collect()
+    }
+
     #[test]
     fn a_word_is_the_same_in_both_alphabets() {
-        let same = [
-            ("printer", "برينتر"), ("printer", "پرنٹر"), ("catering", "كيترينج"), ("catering", "كيترينغ"), ("invoice", "إنفويس"), ("presentation", "بريزنتيشن"),
-            ("discount", "ڈسکاؤنٹ"), ("discount", "ديسكاونت"), ("meeting", "میٹنگ"), ("delivery", "ڈلیوری"), ("delivery", "ديليفري"), ("service", "سروس"),
-            ("contract", "كونتراكت"), ("budget", "بجٹ"), ("budget", "بدجت"), ("location", "لوكيشن"), ("taxi", "تاكسي"), ("manager", "مانجر"), ("sample", "سامبل"),
-            ("make-up", "ميك أب"), ("make-up", "ميكاب"), ("الـ printer", "البرينتر"), ("security guard", "سكيورتي جارد"), ("license", "لايسنس"), ("quality", "كواليتي"),
+        let arabic = [
+            ("printer", "برينتر"), ("catering", "كيترينج"), ("catering", "كيترينغ"), ("presentation", "بريزنتيشن"), ("discount", "ديسكاونت"), ("delivery", "ديليفري"),
+            ("contract", "كونتراكت"), ("location", "لوكيشن"), ("sample", "سامبل"), ("agreement", "أقريمنت"), ("furnished", "فرنيشت"), ("chairman", "شيرمان"), ("chairman", "تشيرمان"),
             // An "and" or a "for" of Arabic is one piece with the word, and both ears have it.
-            ("balance", "بالانس"), ("الـ balance", "البالانس"), ("wallet", "والت"), ("والـ client", "والكلاينت"), ("للprinter", "للبرينتر"), ("بالـ invoice", "بالإنفويس"),
+            ("balance", "بالانس"), ("الـ balance", "البالانس"), ("الـ printer", "البرينتر"), ("والـ client", "والكلاينت"), ("للprinter", "للبرينتر"), ("بالـ discount", "بالديسكاونت"),
             // The Arabic "the" as an engine writes it among English words.
-            ("El printer", "البرينتر"), ("The printer", "البرينتر"), ("الـ", "The"),
-            ("designer", "ديزاينر"), ("signature", "سيجنتشر"), ("furnished", "فرنيشت"), ("exchange", "ایکسچینج"), ("chairs", "چیئرز"), ("chairman", "شيرمان"), ("chairman", "تشيرمان"), ("supplier", "سبلاير"),
+            ("El printer", "البرينتر"), ("The printer", "البرينتر"), ("الـ", "The"), ("security contract", "سكيورتي كونتراكت"),
+            // With a capital, and every vowel written or a "the" before it
+            ("Printer", "برينتير"), ("الـ Printer", "البرينتر"), ("The Contract", "الكونتراكت"),
         ];
-        let wrong: Vec<_> = same.iter().filter(|(latin, arabic)| !same_word(latin, arabic) || !same_word(arabic, latin)).collect();
-        assert!(wrong.is_empty(), "{wrong:?}");
+        assert_eq!(is_wrong(&arabic, "ar", true), []);
+        let urdu = [("printer", "پرنٹر"), ("discount", "ڈسکاؤنٹ"), ("delivery", "ڈلیوری"), ("service", "سروس"), ("exchange", "ایکسچینج"), ("concrete", "کانکریٹ")];
+        assert_eq!(is_wrong(&urdu, "ur", true), []);
     }
 
     #[test]
@@ -321,9 +351,21 @@ mod tests {
             // The "the" of Arabic became an English word or a part of one: that is wrong on the screen.
             ("I'll printer", "البرينتر"), ("Elprinter", "البرينتر"), ("Elvira", "الفيرا"),
             ("برينتر", "برينتر"),
+            // Words of Arabic and Urdu that have the same letters: before, instalment, only, condition, paper, parcel, income, nearness
+            ("cable", "قبل"), ("cost", "قسط"), ("fact", "فقط"), ("short", "شرط"), ("shirt", "شرط"), ("work", "ورق"), ("trade", "طرد"), ("risk", "رزق"), ("grab", "قرب"),
+            // Other English words: card, class, coast, current, metre, pound, litre, shares, bills, jeans
+            ("guard", "كارد"), ("glass", "كلاس"), ("guest", "كوست"), ("grant", "كرنت"), ("matter", "متر"), ("bound", "باوند"), ("later", "ليتر"), ("chairs", "شيرز"), ("chairs", "شیئرز"),
+            ("pills", "بلز"), ("guard", "کارڈ"), ("glass", "کلاس"), ("gains", "جينز"),
+            // One of the two words is too short to be sure of.
+            ("cable contract", "كيبل كونتراكت"), ("security guard", "سكيورتي جارد"),
+            // Two people
+            ("Majed", "مجيد"), ("Suleman", "سلمان"), ("Salman", "سليمان"), ("Al Suleman", "السلمان"), ("Hamdan", "حمدون"),
         ];
-        let wrong: Vec<_> = others.iter().filter(|(latin, arabic)| same_word(latin, arabic) || same_word(arabic, latin)).collect();
-        assert!(wrong.is_empty(), "{wrong:?}");
+        for lang in ["ar", "ur"] {
+            assert_eq!(is_wrong(&others, lang, false), [], "{lang}");
+        }
+        // Urdu has a letter for p, ch and g, so another one is another word.
+        assert_eq!(is_wrong(&[("printer", "برنٹر"), ("chairman", "شیئرمین"), ("agreement", "ایکریمنٹ")], "ur", false), []);
     }
 
     /// Whatever stands there, nothing breaks and nothing takes long.
@@ -331,7 +373,7 @@ mod tests {
     fn any_letters_can_be_compared() {
         for text in ["a".repeat(5_000), "yw".repeat(3_000), "\u{0640}ال".into(), "ßé漢 🙂".into(), "x-".repeat(20), "ghghgh".into()] {
             for other in ["ا".repeat(5_000), "ككسكس".into(), "ي".into(), String::new(), text.clone()] {
-                same_word(&text, &other);
+                same_word(&text, &other, "ar");
             }
         }
     }

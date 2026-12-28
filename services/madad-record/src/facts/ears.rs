@@ -123,7 +123,7 @@ fn other_word(settled: &settle::Settled, one: &Text, two: &Text, words: &[HeardW
     let low = || not_sure(words).iter().flat_map(|(word, _)| tokens(&part(word, one.lang, Some(names)).text, one.lang)).map(|token| token.word).collect();
     let mut unsure = None;
     while let (Some(first), Some(second)) = (&word.first, &word.second)
-        && same_word(&first.text, &second.text)
+        && same_word(&first.text, &second.text, one.lang)
     {
         taken.push((first.start, first.end));
         word = settle::word_doubt(&one.read, &two.read, one.lang, unsure.get_or_insert_with(low), &taken)?;
