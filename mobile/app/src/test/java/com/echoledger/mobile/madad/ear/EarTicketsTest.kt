@@ -63,7 +63,10 @@ class EarTicketsTest {
 
     @Test
     fun `a language that was only guessed is never one that was chosen`() {
-        val guessed = EarTickets.body(EarLanguages(SideLanguages("ur", false, "ar"), SideLanguages(null, true, "ur")), everybody = false)
+        val guessed = EarTickets.body(
+            EarLanguages(SideLanguages("ur", false, "ar"), SideLanguages(null, true, "ur")),
+            everybody = false,
+        )
         assertEquals("""{"me":{"language":"ur","into":"ar","speaks":"auto"},"client":{"language":null,"into":"ur"}}""", guessed["sides"].toString())
     }
 
