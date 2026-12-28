@@ -276,6 +276,8 @@ class ApiSamplesTest {
         "activity.data[0].missed_recording_id",
         // Only a request_received item carries its submission (contract 2.0.0-cc).
         "activity.data[0].request_submission_id",
+        // Only an agreement_answered or page_waits item carries its page (docs/MADAD_API.md): the test below reads one.
+        "activity.data[0].agreement_id",
         // A token's grant (API 2.0.0-bx), until the server's samples carry it; stt/token has it only for an engine the
         // server pays for, and an older server never.
         "stt_token.grant_id",
@@ -329,6 +331,20 @@ class ApiSamplesTest {
         val items = ApiJson.decodeFromString(ActivityResponse.serializer(), text("activity")).data
         assertTrue(items.isNotEmpty())
         assertEquals(List(items.size) { null }, items.map { it.actor })
+    }
+
+    @Test
+    fun `an item about a page after a call carries its page, and no other item does`() {
+        fun item(kind: String, more: String = "") = ApiJson.decodeFromString(
+            ActivityResponse.serializer(),
+            """{"data":[{"id":"a1","kind":"$kind","title":"An answer to your page"$more}]}"""
+        ).data.single()
+        for (kind in listOf("agreement_answered", "page_waits")) {
+            assertEquals("p1", item(kind, ""","agreement_id":"p1","client_id":"c1"""").agreementId)
+        }
+        assertEquals(null, item("transcript_ready").agreementId)
+        val samples = ApiJson.decodeFromString(ActivityResponse.serializer(), text("activity")).data
+        assertEquals(List(samples.size) { null }, samples.map { it.agreementId })
     }
 
     @Test
