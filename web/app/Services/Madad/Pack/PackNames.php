@@ -66,7 +66,7 @@ final class PackNames
             ...array_map(static fn (array $topic): array => ['id' => "n-{$topic['id']}", 'kind' => 'person', ...array_filter($topic['names'], self::isSafe(...))], $people),
             ...array_slice($contacts, self::FIRST_CONTACTS),
             ...self::numbered('n-s', array_values($file->speaker_names ?? [])),
-            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), self::vocabulary($file, count($names) + count($people) + count($contacts) + count($file->speaker_names ?? []))),
+            ...array_map(static fn ($term): ?array => self::name("n-k{$term->id}", 'product', $term->term), self::vocabulary($file)),
         ];
         $said = array_map(self::plain(...), $promised);
         $isPromised = static fn (?array $name): bool => array_filter(self::words($name ?? []), static fn (string $word): bool => array_filter($said, static fn (string $text): bool => str_contains($text, self::plain($word))) !== []) !== [];
@@ -75,15 +75,15 @@ final class PackNames
     }
 
     /**
-     * The own words of the project. Where the engines do not take them all, those that came since our user's newest call began stand
-     * before the others: a name that is added in a call is said in it. [$before]: how many names stand in front of them.
+     * The own words of the project. Those that came since our user's newest call began stand before the others: a name that is added
+     * in a call is said in it, and an engine takes only the first ones, some of them ten.
      *
      * @return list<ClientKeyterm>
      */
-    private static function vocabulary(Client $file, int $before): array
+    private static function vocabulary(Client $file): array
     {
         $terms = $file->keyterms()->orderBy('id')->get();
-        $began = $before + $terms->count() <= LikelyNames::MOST ? null : CaptureSession::acrossPeople()
+        $began = $terms->count() < 2 ? null : CaptureSession::acrossPeople()
             ->where(['workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->latest('started_at')->first(['id', 'started_at'])?->started_at;
         [$new, $others] = $terms->partition(static fn (ClientKeyterm $term): bool => $began !== null && $term->created_at?->gt($began) === true);
 

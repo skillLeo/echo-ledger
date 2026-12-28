@@ -33,7 +33,7 @@ class CallNamesTest {
     }
 
     @Test
-    fun `somebody else was picked meanwhile, or the call is over: nothing leaves the phone`() = runTest {
+    fun `nothing leaves the phone when somebody else was picked meanwhile or the call is over`() = runTest {
         with = "p_2"
         assertEquals(NameAdded.Not("names.person"), names.add("p_1", "Zentrix"))
         with = null

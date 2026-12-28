@@ -111,9 +111,9 @@ it('says that the list is full, and a name that is there already is still right'
     expect($this->file->keyterms()->count())->toBe(VocabularyController::MAX_CLIENT_KEYTERMS);
 });
 
-it('is told to the engines also in a project with more words than they take: what came since the call began stands before the older words', function () {
+it('is told to the engines also in a project with more words than they take: what came since the call began stands before the older words', function (int $words, int $takes) {
     $this->file->contacts()->create(['name' => 'Farah']);
-    $this->file->keyterms()->createMany(array_map(static fn (int $n): array => ['term' => 'Name'.strtr((string) $n, '0123456789', 'abcdefghij')], range(1, LikelyNames::MOST + 20)));
+    $this->file->keyterms()->createMany(array_map(static fn (int $n): array => ['term' => 'Name'.strtr((string) $n, '0123456789', 'abcdefghij')], range(1, $words)));
     // The call that runs now. The server does not know yet whose file it is.
     $this->travel(1)->hours();
     CaptureSession::factory()->create(['user_id' => $this->file->user_id, 'workspace_id' => $this->file->workspace_id, 'client_id' => null, 'started_at' => now()]);
@@ -121,9 +121,9 @@ it('is told to the engines also in a project with more words than they take: wha
 
     addName($this->file, 'Zentrix')->assertCreated();
 
-    $told = array_slice(LikelyNames::all($this->file->fresh()), 0, LikelyNames::MOST);
+    $told = array_slice(LikelyNames::all($this->file->fresh()), 0, $takes);
     expect(array_column($told, 'en'))->toContain('Farah', 'Zentrix');
-});
+})->with(['the first ear' => [LikelyNames::MOST + 20, LikelyNames::MOST], 'the second ear, which takes ten at least' => [25, 10]]);
 
 it('is not there while the call window is off, and keeps nothing', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_WINDOW, false, 0, [], []);

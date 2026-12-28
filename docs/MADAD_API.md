@@ -1932,10 +1932,10 @@ for somebody else's page and for a page with nothing to sign every address answe
 - Answer: `201 {"name": "Zentrix"}`, the name as the list has it. The same name again gives the one that is there and writes nothing.
 - The name goes among the own words of this project (`client_keyterms`), never among the words of the workspace. Only the owner of the project can do it; anybody else's project is `404`.
 - Refusals: `422 validation_failed` (no letter, more than five words, too long, an address), `422 name_is_number` (a number, a day or a time: the call pack leaves those out, so nobody is told that it is known), `409 names_full`.
-- The call pack has the name at once (kind `product`; in a project with more words than the engines take, what came since the call began stands first), and its version goes up. In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
+- The call pack has the name at once (kind `product`; an engine takes only the first names, some of them ten, so the words that came since the newest call began stand before the older words), and its version goes up. In a call the app then asks for a new ticket (`Calls::knows_more`); its later `pack_v` makes the relay read the file again. From the next line on both the second ear and the captions know the name. The first ear takes it with its next stream.
 - No model is asked: a name is compared by its sound over all three alphabets. Its other spellings are made when they always were, before the next call.
 - **A line that is there already stays as it was heard.** No language model and no list corrects it backwards.
 
-In the window the command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
+The phone does the same (`CallNames`, `CallChecks.knowsMore`). In the window the command is `madad_name_add(call, file, name)`. It goes out only while this computer records that call and the call is with that file at this moment; else `call_over` or `not_picked`.
 
 A name counts as known only from the list: a fact of the kind `name` with a `ref`, in the state `clear`. The captions draw a fine dotted line under it. Every other word stays plain.
