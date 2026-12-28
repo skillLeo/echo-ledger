@@ -3505,9 +3505,15 @@ pub fn import_voice_note(app: &AppHandle, source: &std::path::Path, client_id: O
     stored
 }
 
+/// The recording whose captions the person has before them: the one that runs, else the one that was stopped last.
+fn whose_captions(state: &crate::AppState) -> Option<String> {
+    let runs = state.capture.info().map(|info| info.client_ref);
+    runs.or_else(|| state.session_link.lock().unwrap_or_else(|p| p.into_inner()).last_stopped().map(str::to_owned))
+}
+
 pub fn copy_last_minutes(app: &AppHandle, minutes: u64) -> AppResult<String> {
     let state = app.state::<crate::AppState>();
-    let text = state.captions.lock().unwrap().text_since(crate::stt::now_ms(), minutes * 60_000);
+    let text = whose_captions(&state).map(|of| state.captions.lock().unwrap_or_else(|p| p.into_inner()).text_since(&of, crate::stt::now_ms(), minutes * 60_000)).unwrap_or_default();
     if text.is_empty() {
         return Err(AppError::msg("No captions in the last minutes yet."));
     }
@@ -5479,6 +5485,7 @@ pub(crate) mod press_tests {
     #[test]
     fn the_live_turns_of_a_recording_stay_until_it_is_kept_however_many_begin_beside_its_files() {
         let app = app();
+        assert_eq!(whose_captions(&app.state), None);
         let first = app.begins();
         let files = app.quit_lets_go();
         assert_eq!(still_read(&app.state), std::slice::from_ref(&first), "a second one begins: `clear_captions` leaves the first one's");
@@ -5486,9 +5493,15 @@ pub(crate) mod press_tests {
         let short = app.quit_lets_go();
         assert_eq!(app.decided(short), None);
         assert_eq!(still_read(&app.state), [first], "and a third one");
+        let third = app.begins();
+        assert_eq!(whose_captions(&app.state), Some(third.clone()));
+        let last = app.quit_lets_go();
+        assert_eq!(whose_captions(&app.state), Some(third), "the last one the person saw, not the one that takes longest");
+        assert_eq!(app.decided(last), None);
         assert_eq!(app.decided(files), None);
         assert!(still_read(&app.state).is_empty());
         assert!(body("pub fn clear_captions(").contains(".keep_only(&still_read(&state));"));
+        assert!(body("pub fn copy_last_minutes(").contains("whose_captions(&state).map(|of| "), "and nobody copies them with another one's");
     }
 
     #[test]
