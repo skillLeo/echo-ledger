@@ -45,7 +45,7 @@ final class SpeakTo
      */
     public static function people(Client $file): array
     {
-        return array_map(static fn (string $name): array => ['name' => $name, 'spoken_to_as' => self::of($file, self::called($file, $name))], self::names($file));
+        return array_map(static fn (string $name): array => ['name' => $name, 'spoken_to_as' => self::of($file, $name)], self::names($file));
     }
 
     /**
@@ -58,7 +58,7 @@ final class SpeakTo
     {
         $there = array_find(self::names($file), static fn (string $one): bool => self::key($one) === self::key($name));
         if ($there !== null) {
-            self::say($file, self::called($file, $there), $form ?? self::BOTH);
+            self::say($file, $there, $form ?? self::BOTH);
         }
 
         return $there !== null;
@@ -84,22 +84,6 @@ final class SpeakTo
         return $contacts !== [] || in_array($file->kind, self::NO_PERSON, true) ? $contacts : [trim($file->name)];
     }
 
-    /**
-     * The one person of a file without contacts may be known by the name that a call had for them ("James" for "James · Harbor Foods").
-     * Theirs is the one that stands in the file's own; another caller is somebody else, also when nobody else ever called.
-     */
-    private static function called(Client $file, string $name): string
-    {
-        $known = array_map(strval(...), array_keys($file->spoken_to_as ?? []));
-        if (in_array(self::key($name), $known, true) || self::key($name) !== self::key($file->name) || $file->contacts()->exists()) {
-            return $name;
-        }
-        $words = static fn (string $of): array => preg_split('/[^\p{L}\p{N}]+/u', self::key($of), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $theirs = array_values(array_filter($known, static fn (string $one): bool => $words($one) !== [] && array_diff($words($one), $words($file->name)) === []));
-
-        return count($theirs) === 1 ? $theirs[0] : $name;
-    }
-
     public static function isAnswered(Client $file, string $person): bool
     {
         return isset($file->spoken_to_as[self::key($person)]);
@@ -119,7 +103,10 @@ final class SpeakTo
         $file->forceFill(['spoken_to_as' => $all])->syncOriginalAttribute('spoken_to_as');
     }
 
-    /** One person is one name in a file, as "Check" has it. */
+    /**
+     * One person is one name in a file, as "Check" has it, and only the very same name is that person, titles included: another caller is
+     * somebody else. The apps compare names alike, and both are held to services/madad-record/tests/same_name.json.
+     */
     private static function key(string $person): string
     {
         return mb_strtolower(trim($person));

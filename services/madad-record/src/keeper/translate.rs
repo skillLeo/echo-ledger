@@ -175,24 +175,11 @@ pub struct Pending {
     pub until: u64,
 }
 
-/// The apps in which a call has the title of the meeting where others have the name of a person.
-const NAMES_A_MEETING: [&str; 2] = ["Google Meet", "Zoom"];
-/// They stand before many names, and say nobody's.
-const TITLES: [&str; 20] = [
-    "dr", "mr", "mrs", "ms", "miss", "prof", "engr", "eng", "sir", "madam", "ڈاکٹر", "جناب", "محترمہ", "انجینئر", "دكتور", "دكتورة", "الدكتور", "الدكتورة", "السيد", "السيدة",
-];
-
-/// Whether a call that has this name is with that person. Of the shorter one of the two every word stands in the other, and the first word
-/// of the person is among them: a family, a title or a company in common is not the same person.
-fn is_name_of(person: &str, name: &str) -> bool {
-    let words = |name: &str| -> Vec<String> {
-        let name = name.to_lowercase();
-        let words = name.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().nth(1).is_some() && !TITLES.contains(word));
-        words.map(str::to_string).collect()
-    };
-    let (person, name) = (words(person), words(name));
-    let (short, long) = if person.len() < name.len() { (&person, &name) } else { (&name, &person) };
-    person.first().is_some_and(|first| name.contains(first)) && short.iter().all(|word| long.contains(word))
+/// Whether two names are the very same one, titles included: only capital letters and the spaces around it do not count. The server compares
+/// them alike (App\Services\Madad\SpeakTo), and both are held to tests/same_name.json.
+fn is_same_name(one: &str, other: &str) -> bool {
+    let key = |name: &str| name.trim_matches([' ', '\n', '\r', '\t', '\u{b}', '\0']).to_lowercase();
+    key(one) == key(other)
 }
 
 /// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
@@ -708,23 +695,12 @@ impl Keeper {
         }
     }
 
-    /// Nobody of another file, and of more people only the one whose name the call has. The only one of a file is not everybody who calls:
-    /// when the call has the name of a person, it has to be theirs.
+    /// Nobody of another file, and of this one only the person whose very name the call has, also when nobody else is in it: another caller
+    /// is somebody else. So a call without a name for the other side is with nobody that is known.
     fn them_spoken_to(&self) -> Option<SpokenAs> {
         let said = &self.spoken_to;
-        let same = |one: &str, other: &str| one.trim().to_lowercase() == other.trim().to_lowercase();
-        let person = match said.people.as_slice() {
-            _ if said.file_id.is_none() || said.file_id != self.state.file_id => None,
-            [only] => Some(only).filter(|only| self.name_of_them().is_none_or(|name| is_name_of(&only.name, name))),
-            people => self.state.sides.them.name.as_ref().and_then(|name| people.iter().find(|person| same(&person.name, name))),
-        };
-        person.and_then(|person| person.spoken_to_as)
-    }
-
-    /// The name that the call has for the other side, where it is one of a person and not of a meeting.
-    fn name_of_them(&self) -> Option<&str> {
-        let is_meeting = self.state.app.as_deref().is_some_and(|app| NAMES_A_MEETING.contains(&app));
-        self.state.sides.them.name.as_deref().filter(|_| !is_meeting)
+        let name = self.state.sides.them.name.as_ref().filter(|_| said.file_id.is_some() && said.file_id == self.state.file_id)?;
+        said.people.iter().find(|person| is_same_name(&person.name, name)).and_then(|person| person.spoken_to_as)
     }
 
     /// The relay is back: what it was asked for may be lost, so the same job goes out once more.

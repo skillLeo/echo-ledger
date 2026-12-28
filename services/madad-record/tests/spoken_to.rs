@@ -18,6 +18,11 @@ fn call(mine: &str, theirs: &str) -> Call {
     call
 }
 
+/// The call has this name for the other side.
+fn with(name: &Value, mine: &str, theirs: &str) -> Value {
+    json!({"sides": {"me": {"lang": mine}, "them": {"lang": theirs, "name": name}}})
+}
+
 fn people(rows: &[(&str, Option<&str>)]) -> Value {
     rows.iter().map(|(name, form)| json!({"name": name, "spoken_to_as": form})).collect()
 }
@@ -49,6 +54,7 @@ fn a_line_goes_with_what_our_user_said_of_the_two_in_all_six_directions() {
     let known = json!({"file_id": "p_1", "me": "her", "people": people(&[("James", Some("him"))])});
     for (mine, theirs) in [("en", "ar"), ("en", "ur"), ("ar", "en"), ("ar", "ur"), ("ur", "en"), ("ur", "ar")] {
         let mut call = call(mine, theirs);
+        call.put(0, "call", with(&json!("James"), mine, theirs));
         call.put(0, "spoken_to", known.clone());
         // Into English nothing goes along: it has no such forms.
         let wanted = |by: &str, to: &str, into: &str| if into == "en" { (Value::Null, Value::Null) } else { (json!(by), json!(to)) };
@@ -82,22 +88,22 @@ fn not_said_is_the_message_of_yesterday() {
 fn another_person_takes_the_form_of_the_first_one_away_at_once() {
     let mut call = call("ar", "ar");
     let sara = json!({"file_id": "p_1", "me": "him", "people": people(&[("Sara", Some("her"))])});
-    let job = |call: &mut Call, n| {
-        call.put(u64::from(n) * 10_000 - 3_000, "call", json!({"sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}}));
+    let job = |call: &mut Call, n, name: &str| {
+        call.put(u64::from(n) * 10_000 - 3_000, "call", with(&json!(name), "ar", "en"));
         forms(&says(call, "them", n, "en"))
     };
     let pick = |call: &mut Call, at, file: Value| call.put(at, "command", json!({"command": "file.pick", "command_id": format!("k-{at}"), "call": "c_1", "data": {"file_id": file}}));
     call.put(0, "spoken_to", sara.clone());
-    assert_eq!(job(&mut call, 1), (json!("her"), json!("him")));
+    assert_eq!(job(&mut call, 1, "Sara"), (json!("her"), json!("him")));
     pick(&mut call, 11_000, json!("p_2"));
-    assert_eq!(job(&mut call, 2), (Value::Null, json!("him")), "our user is the same one");
+    assert_eq!(job(&mut call, 2, "Sara"), (Value::Null, json!("him")), "our user is the same one");
     // The answer for the first one comes only now.
     call.put(21_000, "spoken_to", sara);
-    assert_eq!(job(&mut call, 3), (Value::Null, json!("him")));
+    assert_eq!(job(&mut call, 3, "Sara"), (Value::Null, json!("him")));
     call.put(31_000, "spoken_to", json!({"file_id": "p_2", "me": "him", "people": people(&[("Omar", Some("him"))])}));
-    assert_eq!(job(&mut call, 4), (json!("him"), json!("him")));
+    assert_eq!(job(&mut call, 4, "Omar"), (json!("him"), json!("him")));
     pick(&mut call, 41_000, Value::Null);
-    assert_eq!(job(&mut call, 5), (Value::Null, json!("him")));
+    assert_eq!(job(&mut call, 5, "Omar"), (Value::Null, json!("him")));
 }
 
 /// A company has more people: the call says who of them speaks, and nobody is taken for another one.
@@ -106,46 +112,30 @@ fn of_more_people_the_one_whose_name_the_call_has() {
     let both = people(&[("Sara", Some("her")), ("Omar", Some("him")), ("Noor", None)]);
     for (name, wanted) in [(json!("sara "), json!("her")), (json!("OMAR"), json!("him")), (json!("Noor"), Value::Null), (json!("Zoom meeting"), Value::Null), (Value::Null, Value::Null)] {
         let mut call = call("ar", "en");
-        call.put(0, "call", json!({"sides": {"me": {"lang": "ar"}, "them": {"lang": "en", "name": name}}}));
+        call.put(0, "call", with(&name, "ar", "en"));
         call.put(0, "spoken_to", json!({"file_id": "p_1", "people": both}));
         assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, Value::Null), "{name}");
     }
 }
 
-/// The only person of a file is not everybody who calls. The name that the call has for the other side must be theirs, and a family, a title
-/// or a company in common is not that. Without a name it is the one whom our user picked, and the title of a meeting is no name.
+/// Whose name the call has, is who it is with: only when the whole name is the same, also when nobody else is in the file. The server is held
+/// to the same rows. A call without a name for the other side, or with the title of a meeting, is with nobody that is known.
 #[test]
-fn another_caller_does_not_get_the_form_of_the_only_person_of_the_file() {
-    let rows = [
-        ("WhatsApp", Value::Null, "Sara", true),
-        ("WhatsApp", json!("Sara"), "Sara", true),
-        ("WhatsApp", json!("sara khan (work)"), "Sara", true),
-        ("WhatsApp", json!("Sara"), "Dr. Sara Khan", true),
-        ("WhatsApp", json!("Dr. Sara Khan"), "Sara Khan", true),
-        ("WhatsApp", json!("Khan, Sara"), "Sara Khan", true),
-        ("WhatsApp", json!("James"), "James · Harbor Foods", true),
-        ("WhatsApp", json!("سارة"), "سارة خان", true),
-        ("WhatsApp", json!("Omar Aziz"), "Sara", false),
-        ("WhatsApp", json!("Saranya"), "Sara", false),
-        ("WhatsApp", json!("O. S."), "Sara S.", false),
-        ("WhatsApp", json!("Omar Khan"), "Sara Khan", false),
-        ("WhatsApp", json!("Khan"), "Sara Khan", false),
-        ("WhatsApp", json!("Dr. Omar Aziz"), "Dr. Sara Khan", false),
-        ("WhatsApp", json!("Dr."), "Dr. Sara", false),
-        ("WhatsApp", json!("Omar Al Hassan"), "Sara Al Maktoum", false),
-        ("WhatsApp", json!("Muhammad Omar"), "Muhammad Ali", false),
-        ("WhatsApp", json!("Omar · Harbor Foods"), "James · Harbor Foods", false),
-        ("WhatsApp", json!("Harbor Foods"), "James · Harbor Foods", false),
-        ("Microsoft Teams", json!("Weekly sync"), "Sara", false),
-        ("Google Meet", json!("Weekly sync"), "Sara", true),
-        ("Zoom", json!("Weekly sync"), "Sara", true),
-    ];
-    for (app, name, person, is_theirs) in rows {
-        let mut call = call("ar", "en");
-        call.put(0, "call", json!({"app": app, "sides": {"me": {"lang": "ar"}, "them": {"lang": "en", "name": name}}}));
-        call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&[(person, Some("her"))])}));
-        let wanted = if is_theirs { json!("her") } else { Value::Null };
-        assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{app}: {name}, {person}");
+fn a_form_counts_only_for_the_very_same_name_as_on_the_server() {
+    let table: Value = serde_json::from_str(include_str!("same_name.json")).unwrap();
+    let rows = table["rows"].as_array().unwrap();
+    let is_same = |row: &Value| row["same"].as_bool().unwrap();
+    assert!(rows.iter().any(is_same) && !rows.iter().all(is_same));
+    let nobody = json!({"person": "Sara", "call": null, "same": false});
+    for row in rows.iter().chain([&nobody]) {
+        let person = row["person"].as_str().unwrap();
+        for more in [&[][..], &[("Zeta", Some("him"))]] {
+            let mut call = call("ar", "en");
+            call.put(0, "call", with(&row["call"], "ar", "en"));
+            call.put(0, "spoken_to", json!({"file_id": "p_1", "me": "him", "people": people(&[&[(person, Some("her"))], more].concat())}));
+            let wanted = if is_same(row) { json!("her") } else { Value::Null };
+            assert_eq!(forms(&says(&mut call, "them", 1, "en")), (wanted, json!("him")), "{row}, {} more", more.len());
+        }
     }
 }
 
