@@ -9,6 +9,7 @@ import androidx.work.workDataOf
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.notify.NoticeWords
 import com.echoledger.mobile.notify.Notifications
 import com.echoledger.mobile.notify.ReadyWatchWorker
 import com.echoledger.mobile.recording.LiveRecording
@@ -184,7 +185,7 @@ class WhatNowTest : AppTest() {
         settings { it.copy(accountLanguage = "ur") }
         serve("ready")
         run()
-        assertEquals("اب کیا کریں؟", title(notices().single()))
+        assertEquals("drawn from the right, as every notice in Urdu", NoticeWords.RLM + "اب کیا کریں؟", title(notices().single()))
         assertEquals("ur", server.requestsTo("GET", page).last().url.queryParameter("lang"))
     }
 
