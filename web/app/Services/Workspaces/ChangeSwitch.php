@@ -48,7 +48,7 @@ final class ChangeSwitch
         ],
         self::LIVE_ARABIC => [
             'Arabic chosen: Soniox hears live captions first',
-            'Real people read 200 sentences: 3.3 of 100 words wrong with Soniox, 9.0 with AssemblyAI. Wrong or missing numbers: 8 with Soniox, 12 with AssemblyAI, of 110. All of them read written Arabic; nobody from the Gulf was heard yet, so not for customers before that.',
+            'Real people read 200 sentences: 3.3 of 100 words wrong with Soniox, 9.0 with AssemblyAI. Wrong or missing numbers: 8 with Soniox, 12 with AssemblyAI, of 110. All of them read written Arabic; nobody from the Gulf was heard yet, so not for customers before that. Soniox writes a number as it is spoken, “5 and 70,000”: the captions show 75,000 where it can be nothing else (computer voices, 532 numbers: 20 wrong this way, 40 without it, 22 with AssemblyAI).',
         ],
     ];
 

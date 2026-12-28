@@ -154,6 +154,7 @@ fn grant(protocol: &str, port: u16, frame_ms: u32, init: Vec<Value>) -> Grant {
         }),
         init_messages: init,
         api_key: None,
+        join_numbers: None,
     }
 }
 

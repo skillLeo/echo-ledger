@@ -168,8 +168,10 @@ object NumberParts {
         if (small.any { it.thousand }) return null
         val rest = when {
             small.isEmpty() -> 0
+
             // "2,000 and 5" stays: too short to be sure.
             small.size == 1 && thousands > 0 -> small[0].value.takeIf { it >= 10 } ?: return null
+
             else -> belowThousand(small) ?: return null
         }
         val high = when (big.size) {
