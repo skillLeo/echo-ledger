@@ -94,7 +94,7 @@ jobs:
   core:
     name: The core (Rust)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -125,7 +125,7 @@ jobs:
           cargo check --locked --all-targets --keep-going
 
       # Compiled in a step of its own, so the limits of the next two are about the tests alone. One that never ended held the
-      # machine for the job's 45 minutes, run after run (25 Dec 2026).
+      # machine for the job's whole time, run after run (25 Dec 2026).
       - name: Compile its tests
         working-directory: desktop/src-tauri
         run: cargo test --locked --no-run

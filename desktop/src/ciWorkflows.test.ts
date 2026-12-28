@@ -798,6 +798,10 @@ describe("a test that never ends gives its machine back after minutes and is nam
     expect(passes[1].guard).toBe("${{ !cancelled() && steps.core-tests.outcome != 'skipped' }}");
     expect(passes[1].text).toContain("ECHOLEDGER_TEST_CA_FLAGS_ON: 1\n");
     expect(passes[1].text).toContain('run: cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log"');
+    // The job's own limit leaves room for the build before them and for the step that names the tests after them.
+    const job = minutes(read("workflows/desktop-tests.yml").split("\n  core:\n")[1].split("\n    steps:\n")[0]);
+    expect(job - passes.reduce((all, one) => all + minutes(one.text), 0)).toBeGreaterThanOrEqual(30);
+    expect(job).toBeLessThanOrEqual(60);
     for (const pass of passes) {
       expect(pass.text, "a fault before the pipe counts").toContain("\n        shell: bash\n");
     }
