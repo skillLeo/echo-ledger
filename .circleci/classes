@@ -1,0 +1,12 @@
+com.echoledger.mobile.ui.PairingScreenTest
+com.echoledger.mobile.ui.v2.V2SignInParityTest
+com.echoledger.mobile.core.SignInFlowTest
+*TokensOnlyTest
+*MotionAndIconsTest
+*ContrastAndRtlTest
+*CopyRulesTest
+*VendorNamesTest
+*WorkspaceParityTest
+*V2WordsTest
+*ApiSamplesTest
+*ActionsJsonTest
