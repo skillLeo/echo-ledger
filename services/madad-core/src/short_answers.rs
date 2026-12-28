@@ -80,7 +80,8 @@ impl Lists {
         let not_in = strings(&shared["not_in"][lang]);
         let words = |phrase: &String| tokens(phrase, lang).into_iter().map(|token| token.word).collect::<Vec<_>>();
         let known = |list: &J| strings(list).into_iter().filter(|phrase| !not_in.contains(phrase)).collect::<Vec<_>>();
-        let all = |lists: &J| LANGS.iter().flat_map(|lang| known(&lists[*lang])).collect::<Vec<_>>();
+        // Nothing is left out here: لا is "bring" in Urdu, but an Arabic line that is called Urdu says no with it.
+        let all = |lists: &J| LANGS.iter().flat_map(|lang| strings(&lists[*lang])).collect::<Vec<_>>();
         let beside: Forms = all(&own["beside"]).iter().map(words).filter(|words| !words.is_empty()).collect();
         let forms = |phrases: Vec<String>| -> Forms { phrases.iter().map(|phrase| without(&beside, &words(phrase))).filter(|words| !words.is_empty()).collect() };
         let singles = |phrases: Vec<String>| -> HashSet<String> { phrases.iter().filter_map(|phrase| words(phrase).into_iter().next()).collect() };

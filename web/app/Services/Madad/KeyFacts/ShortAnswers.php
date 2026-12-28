@@ -57,7 +57,8 @@ final class ShortAnswers
         $notIn = array_map('strval', $shared['not_in'][$lang] ?? []);
         $words = static fn (string $phrase): array => array_map(static fn (Token $token): string => $token->word, Text::tokens($phrase, $lang));
         $known = static fn (array $list): array => array_values(array_diff(array_map('strval', $list), $notIn));
-        $all = static fn (array $lists): array => array_merge(...array_map(static fn (string $one): array => $known($lists[$one]), self::LANGS));
+        // Nothing is left out here: لا is "bring" in Urdu, but an Arabic line that is called Urdu says no with it.
+        $all = static fn (array $lists): array => array_merge(...array_map(static fn (string $one): array => array_map('strval', $lists[$one]), self::LANGS));
         $beside = [];
         foreach ($all($own['beside']) as $phrase) {
             $beside[implode(' ', $words($phrase))] = true;
