@@ -101,8 +101,9 @@ return [
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
-            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
-            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
+            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one, and
+            // only for the people of its own switch, which is off for everybody by itself.
+            'every_line' => ['flag' => 'md_every_line', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -296,8 +297,8 @@ return [
         // both get each line at the same moment, and the second one stands in where the first is late, down or not right.
         // A direction may have its own: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6` is Sonnet for every line from Arabic and from
         // Urdu into Arabic, and Luna for all others. A model of a third company also needs a way in the relay
-        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
-        // trial: not for customers before the owner says yes and our privacy page names the company.
+        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. A person has it only with
+        // the switch `md_every_line`: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),
         // Models that nothing else in a call asks. Read on 2026-12-27: it keeps what it got for up to 30 days and does not train
         // on it (https://developers.openai.com/api/docs/guides/your-data).

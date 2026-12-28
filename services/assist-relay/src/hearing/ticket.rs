@@ -52,8 +52,8 @@ pub enum Right {
     /// The second engine hears every line of our user too, not only one with a fact, a name or an unsure word. It stands for nothing
     /// without [`Right::Ear2`].
     Ear2Me,
-    /// A model translates every finished line, not only a doubtful one. It stands for nothing without [`Right::Translate`], and only
-    /// our own trial has it ([`super::every_line`]).
+    /// A model translates every finished line, not only a doubtful one. It stands for nothing without [`Right::Translate`]
+    /// ([`super::every_line`]).
     EveryLine,
 }
 

@@ -46,7 +46,7 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
-use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Team, Way, is};
+use super::every_line::{self, EVERY_LINE, Named, Team, Way, is};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
@@ -324,8 +324,6 @@ pub struct Translator {
 /// The same for the models of every line.
 #[derive(Debug)]
 struct EveryLine {
-    /// Whether this build asks it at all.
-    is_built: bool,
     /// OpenAI's address and key, for a model of theirs.
     base: String,
     key: Shared<Option<Secret>>,
@@ -357,7 +355,6 @@ impl Translator {
             costs,
             http: http::client(),
             every_line: EveryLine {
-                is_built: TRANSLATES_EVERY_LINE,
                 base: OPENAI_BASE_URL.to_owned(),
                 key: Shared::new(None),
                 team: Shared::new(Team::default()),
@@ -367,16 +364,10 @@ impl Translator {
         }
     }
 
-    /// The same with the model of every line, whatever this build is for, and with its company at another address.
+    /// The same with the company of the models for every line (OpenAI) at another address.
     pub fn with_every_line(mut self, base: &str) -> Self {
         base.trim_end_matches('/').clone_into(&mut self.every_line.base);
-        self.every_line.is_built = true;
         self
-    }
-
-    /// Whether this relay can translate every line at all. If not, no app hears of the right to it.
-    pub(super) fn has_every_line(&self) -> bool {
-        self.every_line.is_built
     }
 
     /// The key as the server has it now. `None`: it gives none.
@@ -417,7 +408,7 @@ impl Translator {
     }
 
     fn team(&self) -> Arc<Team> {
-        if self.every_line.is_built { self.every_line.team.get() } else { Arc::default() }
+        self.every_line.team.get()
     }
 
     /// Opens the connections to the companies of the models for every line, when a call begins that may use them: the first question on

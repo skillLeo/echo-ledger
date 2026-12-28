@@ -175,6 +175,9 @@ final class InterfaceFlags
     /** The second ear also hears our user's lines without a number or a name (App\Services\Madad\CallRights, `ear2_me`). */
     public const MD_EAR2_ME = 'md_ear2_me';
 
+    /** A model translates every finished line of a call, not only a doubtful one (App\Services\Madad\EveryLine). */
+    public const MD_EVERY_LINE = 'md_every_line';
+
     public const MD_CHECK = 'md_check';
 
     public const MD_PEOPLE = 'md_people';
@@ -206,7 +209,7 @@ final class InterfaceFlags
     public const SERVER_ONLY = [
         self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
         self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::MD_SIGN, self::GT_NUMBERS,
-        self::MD_EAR2_ME, self::MADAD_TRIAL,
+        self::MD_EAR2_ME, self::MD_EVERY_LINE, self::MADAD_TRIAL,
     ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
@@ -286,6 +289,7 @@ final class InterfaceFlags
         'md_window' => 'Madad: the new call window',
         'md_ear2' => 'Madad: a second engine also hears every finished line, to catch wrong amounts, dates and names',
         'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. The privacy page says so from the moment the second engine is on for anybody',
+        'md_every_line' => 'Madad: an AI model translates every finished line of a call, not only a line in doubt. Which one is a setting of the server, and it is asked only while the privacy page names its company',
         'md_check' => 'Madad: Check (warnings with their proof) and What to say, in a strip in the call window',
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',

@@ -208,7 +208,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word. `every_line`, never without `translate`: a model translates every finished line, not only a doubtful one (below, "Every line"). It is in no ticket unless the server names that model |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`, `every_line`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word. `every_line`, never without `translate`: a model translates every finished line, not only a doubtful one (below, "Every line"). It is in no ticket unless the server names that model and the person has the switch `md_every_line` |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |
@@ -1311,9 +1311,9 @@ while Madad in calls is switched off (MM-14d).
 ### Every line
 
 `MADAD_TRANSLATES` says who translates each finished line of a call (`config/madad.php`, `MX-59`). `soniox`, also when it is
-not set: the engine that hears, and a model only for a line in which the app finds a doubt. Or the name of a model, for our own
-trial only. Then, while the row of that model is open on Admin › Engines for calls, a ticket with `translate` also has the right
-`every_line`, and `asks` has one more kind:
+not set: the engine that hears, and a model only for a line in which the app finds a doubt. Or the name of a model. Then, while the
+row of that model is open on Admin › Engines for calls, `asks` has one more kind, and a ticket with `translate` also has the right
+`every_line`, but only for the people of the switch `md_every_line` (Admin › Interface flags), which is off for everybody by itself:
 
 ```json
 "every_line": {"models": ["gpt-6-luna"], "timeout_ms": 2000, "most_asks": 3000, "most_cents": 20}
@@ -1361,8 +1361,11 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   All together have 6,000 letters at the most. The relay's own two have the same shape
   (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is
   none shuts the models.
-- `gpt-6-luna` is shut for customers twice: OpenAI is in `engines_not_allowed`, and our privacy page does not name it.
-- A relay that is not built for the trial (MADAD_ALL_ON) passes the right to nobody.
+- `gpt-6-luna` is shut twice, for everybody: OpenAI is in `engines_not_allowed`, and our privacy page does not name it (`privacy_page` in
+  `MX-59`). While one of the two stands, neither its name nor the key of OpenAI reaches the relay, whoever has the switch, and a model of
+  another company that is named beside it is asked alone.
+- The switch is read again for each ticket, and for a call that runs with the others that it may lose: taken from a person, their call goes
+  on, and only a doubtful line goes to a model.
 
 ### What the server asks itself
 

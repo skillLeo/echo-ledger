@@ -189,7 +189,7 @@ impl Companies {
         self.inside.doubtful.lock().unwrap().len()
     }
 
-    /// A relay that is built for it, with both keys and the server's switches.
+    /// A relay with both keys and the server's switches.
     fn translator(&self, config: Arc<Shared<RelayConfig>>, bills: Arc<Bills>) -> Translator {
         let translator = Translator::at(&self.base, config, bills).with_every_line(&self.base);
         translator.take_key(Some(Secret::new(OTHER_KEY)));
@@ -833,18 +833,18 @@ async fn nobody_is_asked_without_the_row_the_key_the_room_the_money_or_a_way_to_
     assert_eq!(poor.answer(every(1, LINE)).await, Err(WhyNot::NoMoney));
     assert_eq!(companies.times(), 1);
 
-    // A relay that is not built for it asks nobody, whatever the server says.
-    if option_env!("MADAD_ALL_ON").is_none_or(str::is_empty) {
-        let config = Arc::new(Shared::new(RelayConfig::built_in()));
-        let plain = Arc::new(Translator::at(&companies.base, config, Arc::new(Bills::default())));
-        plain.take_key_of_openai(Some(Secret::new(KEY)));
-        plain.take_rows(&serde_json::from_value(switches()).expect("rows"));
-        let mut lines = Translations::new(plain, "c-1", Instant::now(), Money::of(1_000), Used::default());
-        lines.open_every_line();
-        lines.ask_every_line(every(1, LINE), None, &[], &[]);
-        assert_eq!(lines.next().await.answer, Err(WhyNot::Off));
-        assert_eq!((companies.times(), companies.inside.opened.lock().unwrap().len()), (1, 0));
-    }
+    // Nobody is asked while the server names no model for every line, also with every key there.
+    let mut rows = switches();
+    rows["asks"].as_object_mut().unwrap().remove("every_line");
+    let config = Arc::new(Shared::new(RelayConfig::built_in()));
+    let plain = Arc::new(Translator::at(&companies.base, config, Arc::new(Bills::default())).with_every_line(&companies.base));
+    plain.take_key_of_openai(Some(Secret::new(KEY)));
+    plain.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let mut lines = Translations::new(plain, "c-1", Instant::now(), Money::of(1_000), Used::default());
+    lines.open_every_line();
+    lines.ask_every_line(every(1, LINE), None, &[], &[]);
+    assert_eq!(lines.next().await.answer, Err(WhyNot::Off));
+    assert_eq!((companies.times(), companies.inside.opened.lock().unwrap().len()), (1, 0));
 }
 
 #[tokio::test]
@@ -1045,25 +1045,43 @@ async fn the_app_hears_which_of_two_models_answered() {
     assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
 }
 
-/// Without the right, and in a relay that is not built for it, a call is as it was: no word of the right, and a doubtful line goes the
-/// way it always went.
+/// The server alone says who has it, person by person: the relay of every customer translates each line for a ticket with the right, and
+/// for one without it a call beside it is as it always was. Sonnet alone, as long as our privacy page does not name OpenAI: then the
+/// server names no model of theirs, and nothing goes there, however late Sonnet is.
 #[tokio::test]
-async fn without_the_right_or_the_build_nothing_of_it_is_there() {
-    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL});
-    let wanted = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told});
-    let plain = |companies: &Companies, config: Arc<Shared<RelayConfig>>, bills: Arc<Bills>| {
+async fn in_the_relay_of_every_customer_the_ticket_alone_opens_it() {
+    let world = World::of(|companies, config, bills| {
+        // As main.rs makes it, but for the address of the company. It has no key of OpenAI.
         let translator = Translator::at(&companies.base, config, bills);
         translator.take_key(Some(Secret::new(OTHER_KEY)));
-        translator.take_key_of_openai(Some(Secret::new(KEY)));
-        translator.take_rows(&serde_json::from_value(switches()).expect("rows"));
+        let mut rows = switches();
+        rows["asks"]["every_line"]["models"] = json!([]);
+        rows["asks"]["every_line"]["by_direction"] = json!({"ur-en": [DOUBTFUL]});
+        translator.take_rows(&serde_json::from_value(rows).expect("rows"));
         translator
-    };
-    let is_built = option_env!("MADAD_ALL_ON").is_some_and(|on| !on.is_empty());
-    let mut worlds = vec![(World::new().await, &["translate"] as &[&str]), (World::new().await, &["every_line", "checks"])];
-    if !is_built {
-        worlds.push((World::of(plain).await, RIGHTS));
-    }
-    for (world, rights) in worlds {
+    })
+    .await;
+    let (mut with, ready) = world.call(&with_rights(Some(RIGHTS))).await;
+    assert_eq!((&ready["rights"], &ready["every_line_ms"]), (&json!(RIGHTS), &json!(2_000)));
+    with.job("translate", asked_for("them-1", LINE)).await;
+    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL, "every_line": true});
+    assert_eq!(with.next().await, json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told}));
+    assert_eq!((world.companies.doubtful(), world.companies.times()), (1, 0));
+
+    let without = CallClaims { sub: "user-2".into(), sid: "c-2".into(), rights: with_rights(Some(&["translate"])).rights, ..ticket("user-2", "ws-1", "c-2") };
+    let (mut other, ready) = world.call(&without).await;
+    assert_eq!((&ready["rights"], ready.get("every_line_ms")), (&json!(["translate"]), None));
+    other.job("translate", asked_for("them-1", LINE)).await;
+    assert_eq!(other.next().await["type"], "not_here");
+    assert_eq!((world.companies.doubtful(), world.companies.times()), (1, 0));
+}
+
+/// Without the right a call is as it was: no word of the right, and a doubtful line goes the way it always went.
+#[tokio::test]
+async fn without_the_right_nothing_of_it_is_there() {
+    let told = json!({"text": TEXT, "again": false, "by": DOUBTFUL});
+    let wanted = json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": told});
+    for (world, rights) in [(World::new().await, &["translate"] as &[&str]), (World::new().await, &["every_line", "checks"])] {
         let (mut app, ready) = world.call(&with_rights(Some(rights))).await;
         let without: Vec<&str> = rights.iter().copied().filter(|right| *right != "every_line").collect();
         assert_eq!(ready["rights"], json!(without));

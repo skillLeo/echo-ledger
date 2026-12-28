@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\SessionStatus;
+use App\Models\Device;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\EngineKeys;
@@ -29,7 +31,7 @@ beforeEach(function (): void {
     openEngines();
     $this->device = Fx::device();
     callChecksFor($this->device);
-    madadFlag('gt_captions', true);
+    madadFlag(['gt_captions', 'md_every_line'], true);
     $this->told = fn (): string => callQuestion('GET', '/api/internal/madad/engines')->assertOk()->getContent();
     $this->asks = fn (): array => json_decode(($this->told)(), true)['asks'];
     /** What a new call of this person may use, as its ticket says. */
@@ -93,6 +95,63 @@ it('takes a model of another company by its name, when the relay has a way to it
 
     config(['madad.MA-04d.rights.every_line.engines' => ['openai']]);
     expect(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
+});
+
+it('gives the right only to the people of its own switch, which is off for everybody by itself', function (): void {
+    everyLineBy('gpt-6-luna');
+    [$listed, $other] = [$this->device, Fx::device()];
+    callChecksFor($other);
+    $has = function (Device $device): bool {
+        $this->device = $device;
+        $rights = ($this->rights)();
+        expect($rights)->toContain('translate');
+
+        return in_array('every_line', $rights, true);
+    };
+    $flags = app(InterfaceFlags::class);
+    expect(InterfaceFlags::defaultAvailability('md_every_line'))->toBe('off')
+        ->and(InterfaceFlags::SERVER_ONLY)->toContain('md_every_line')
+        ->and((require config_path('madad.php'))['MA-04d']['rights']['every_line']['flag'])->toBe('md_every_line');
+
+    // The translated captions are on for everybody, and a model for every line is not part of them.
+    madadFlag('md_every_line', false);
+    expect([$has($listed), $has($other)])->toBe([false, false]);
+
+    $flags->set('md_every_line', false, 0, [], [$listed->user_id], 'off');
+    expect([$has($listed), $has($other)])->toBe([true, false]);
+    $flags->set('md_every_line', false, 0, [], [], 'off');
+    expect([$has($listed), $has($other)])->toBe([false, false]);
+});
+
+it('never asks OpenAI for anybody while our privacy page does not name it, however much else is open', function (string $setting, array $models, array $by): void {
+    // As it ships, and all that an admin can press is on: the key, the row, the switch for everybody.
+    $shipped = require config_path('madad.php');
+    everyLineBy('gpt-6-luna');
+    app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
+    config(['madad.MX-59.models' => $shipped['MX-59']['models'], 'madad.MX-59.translates' => $setting]);
+    app()->forgetInstance(Engines::class);
+
+    // Neither its name nor its key reaches the relay, in no direction and as no stand-in.
+    expect(($this->told)())->not->toContain('luna')->not->toContain('openai')
+        ->and(app(Engines::class)->missing('gpt-6-luna'))->toBe(['privacy_page'])
+        ->and(($this->asks)()['every_line']['models'] ?? null)->toBe($models)
+        ->and(($this->asks)()['every_line']['by_direction'] ?? [])->toBe($by)
+        // Sonnet goes on alone where it is named.
+        ->and(($this->rights)())->toContain('every_line');
+})->with([
+    'the setting for customers' => ['gpt-6-luna; ar-en ar-ur ur-ar ur-en=claude-sonnet-5-6,gpt-6-luna', [],
+        ['ar-en' => ['claude-sonnet-5-6'], 'ar-ur' => ['claude-sonnet-5-6'], 'ur-ar' => ['claude-sonnet-5-6'], 'ur-en' => ['claude-sonnet-5-6']]],
+    'behind Sonnet for every line' => ['claude-sonnet-5-6,gpt-6-luna', ['claude-sonnet-5-6'], []],
+]);
+
+it('says that our privacy page names a company only when it does', function (): void {
+    $page = strip_tags($this->get('/privacy')->assertOk()->getContent());
+    $names = ['openai' => 'OpenAI'];
+
+    foreach ((require config_path('madad.php'))['MX-59']['models'] as $model => $facts) {
+        expect($names)->toHaveKey($facts['company']);
+        expect($facts['privacy_page'] && ! str_contains($page, $names[$facts['company']]))->toBeFalse("{$model}: the page does not name its company");
+    }
 });
 
 it('names two models, and the second one stands in for the first', function (): void {

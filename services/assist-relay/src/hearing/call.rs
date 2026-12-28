@@ -1701,11 +1701,9 @@ impl Call {
         self.translating.ask_every_line(job, side, &before, &names);
     }
 
-    /// Whether this ticket lets a model translate every line, and this relay can.
+    /// Whether this ticket lets a model translate every line.
     fn translates_every_line(&self) -> bool {
-        self.claims.allows(Right::Translate)
-            && self.claims.allows(Right::EveryLine)
-            && self.place.calls.translator.has_every_line()
+        self.claims.allows(Right::Translate) && self.claims.allows(Right::EveryLine)
     }
 
     /// How long a line may wait for that model, in ms.

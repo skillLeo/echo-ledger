@@ -9,8 +9,8 @@ namespace App\Services\Madad;
  * only for a doubtful one. One setting says it (MADAD_TRANSLATES, config madad.MX-59), and nothing of it is there without it:
  * no row on Engines for calls, no right in a ticket, no question the relay may ask.
  *
- * A named model is asked only while its row in Engines is open like any other: our page names the company, its key is there, an
- * admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
+ * A person has it only with a switch of its own (`md_every_line`). And a named model is asked only while its row in Engines is open
+ * like any other: our page names the company, its key is there, an admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
  * behind a comma: both get each line at the same moment, and the second one stands in where the first is late, down or not right.
  *
  * A direction may have its own, behind a semicolon: `gpt-6-luna; ar-en ar-ur ur-ar=claude-sonnet-5-6`. Every other one has the models
