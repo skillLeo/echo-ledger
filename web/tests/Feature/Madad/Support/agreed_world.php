@@ -190,10 +190,16 @@ function agreedKnowledge(Client $file): array
         'counts' => ProjectFacts::countsFor((int) $file->workspace_id, (int) $file->user_id), 'person' => People::one($file), 'people' => People::all((int) $file->workspace_id, (int) $file->user_id),
     ];
     $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION;
-    $ids = [];
+    [$ids, $rows] = [[], ['c' => [], 'k' => []]];
 
-    return array_map(static function (mixed $one) use (&$ids, $flags): string {
+    return array_map(static function (mixed $one) use (&$ids, &$rows, $flags): string {
         $says = (string) preg_replace('/"(workspace_id|user_id)":\d+/', '"$1":1', (string) json_encode($one, $flags));
+        // The name of a contact and of a word carries the number of its row, and on MariaDB these count on from test to test.
+        $says = (string) preg_replace_callback('/"n-([ck])(\d+)"/', static function (array $row) use (&$rows): string {
+            $rows[$row[1]][$row[2]] ??= count($rows[$row[1]]) + 1;
+
+            return "\"n-{$row[1]}{$rows[$row[1]][$row[2]]}\"";
+        }, $says);
 
         return (string) preg_replace_callback('/\b[0-9a-hjkmnp-tv-z]{26}\b/', static function (array $id) use (&$ids): string {
             return $ids[$id[0]] ??= 'id-'.(count($ids) + 1);
