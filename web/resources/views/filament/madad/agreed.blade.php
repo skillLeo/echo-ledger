@@ -38,9 +38,11 @@
                                 <b class="pp-said" lang="{{ $thing['topic']['lang'] }}" dir="{{ $thing['topic']['dir'] }}">{{ $thing['topic']['text'] }}</b>
                                 <ol>
                                     @foreach ($thing['steps'] as $step)
-                                        <li data-step="{{ $step['is'] }}">
-                                            @if ($step['is'] === 'was')<s>{{ $step['value'] }}</s>@else<span>{{ $step['value'] }}</span>@endif
-                                            <small>{{ $step['about'] }}</small>
+                                        <li>
+                                            <div data-step="{{ $step['is'] }}">
+                                                @if ($step['is'] === 'was')<s>{{ $step['value'] }}</s>@else<span>{{ $step['value'] }}</span>@endif
+                                                <small>{{ $step['about'] }}</small>
+                                            </div>
                                         </li>
                                     @endforeach
                                 </ol>

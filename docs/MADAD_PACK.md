@@ -204,6 +204,18 @@ After a call its owner can send a page, and the other side says yes to it. That 
 7. **`confirmed`** has every line that stands, **`open`** what was still a question on the page, **`due`** what has its day today or in the next seven days, the first day first. Each has `text` and `lang` as the page shows it, `about` (its name by
    language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each, and 32 KiB in all three together: `due` has its room first, then `open`. The topics
    of the person's own rules have theirs before them. When something did not fit, `cut` says so.
+8. **Names.** Who said yes and what the lines are called go into `names`, for the word lists of the engines. A name with a number, a price or a day in it never does.
+9. **One promise is one promise.** The same task on a summary and on the agreement made from it counts once; the newest page that is as strong says until when.
+
+What the server does with it outside of a call, all behind `md_page`:
+
+- **`POST /madad/pages/{page}/only-change`** with `fact`, the id of the change: "Send a page with only this change". It makes a draft with this one line, or finds the one it made before, and answers with the address of Send:
+  `303`, or `{"open"}` with it for JSON. Nothing goes out. `404` for a page or a fact that is not this person's, `403` where the console only shows, `409` when something else was said or agreed on since.
+- **The bell of a day.** On the day that stands on a page, between 8 and 20 o'clock where its owner lives, one item: "A day that you both agreed on is today". It has no name, no price and no word of the page. A task that was kept or called off, a page
+  that does not count any more, or a newer page with another day is silent.
+- **A project that is deleted** takes its pages, presses, links, files, PDFs and their items in the bell with it. The person is told before it that a link opens nothing any more; a PDF that somebody saved stays with them.
+
+The calls of `services/madad-checks/data/page_calls.json` have packs as the server makes them, with the card and the proof that is right for each. A change of this section starts there.
 
 ## Changes
 

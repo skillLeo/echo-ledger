@@ -155,9 +155,11 @@
     .el-pp .pp-deal-things > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
     .el-pp .pp-deal-things > li + li { border-top: 1px solid var(--border); }
     .el-pp .pp-deal-things b { font-weight: 600; overflow-wrap: anywhere; }
-    .el-pp .pp-deal-things ol { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-2) var(--space-6); }
-    .el-pp .pp-deal-things ol > li { position: relative; display: flex; flex-direction: column; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
-    .el-pp .pp-deal-things ol > li + li::before { content: "→"; position: absolute; inset-inline-start: calc(-1 * var(--space-5)); top: 50%; translate: 0 -50%; color: var(--text-muted); font-family: var(--font-sans-stack); line-height: 1; }
+    .el-pp .pp-deal-things ol { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    /* The arrow belongs to its step, so on a new line it stands in front of it there. */
+    .el-pp .pp-deal-things ol > li { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; }
+    .el-pp .pp-deal-things [data-step] { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+    .el-pp .pp-deal-things ol > li + li::before { content: "→"; flex: none; color: var(--text-muted); font-family: var(--font-sans-stack); line-height: 1; }
     .el-pp[dir="rtl"] .pp-deal-things ol > li + li::before { content: "←"; }
     .el-pp .pp-deal-things small { color: var(--text-muted); font-size: .8125rem; }
     .el-pp .pp-deal-things [data-step="was"] s { color: var(--danger); text-decoration-thickness: 1px; }
