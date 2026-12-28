@@ -70,7 +70,7 @@ internal fun ColumnScope.Check(page: CallPage, sheet: CallPage.Sheet, desk: Call
     CardBox(null) {
         Column {
             Line(sheet.title, EchoV2.type.titleS)
-            if (sheet.call.isNotBlank()) Line(sheet.call, EchoV2.type.meta, color = EchoV2.colors.textSecondary)
+            if (sheet.call.isNotBlank()) Line(sheet.call, EchoV2.type.meta, color = EchoV2.colors.textSecondary, saidIn = sheet.language)
         }
         for (group in sheet.groups) {
             if (group.title.isNotBlank()) Line(group.title, EchoV2.type.section, color = EchoV2.colors.accentText)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,10 +16,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.madad.own
 import com.echoledger.mobile.madad.people.Line
 import com.echoledger.mobile.madad.people.LocalPeopleWords
 import com.echoledger.mobile.madad.people.ToneBox
@@ -82,7 +87,7 @@ internal fun AfterFrame(
         ) {
             EchoIconButton(EchoIcons.Back, EchoV2.strings.back, onBack)
             Column(Modifier.weight(1f)) {
-                if (head.name.isNotBlank()) Line(head.name, EchoV2.type.titleS, maxLines = if (under) 2 else 1)
+                if (head.name.isNotBlank()) Line(head.name, EchoV2.type.bodyStrong, maxLines = HEAD_LINES)
                 if (head.under.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -94,12 +99,16 @@ internal fun AfterFrame(
                             Dot.Quiet -> c.borderStrong
                         }
                         Box(Modifier.size(EchoTokens.Space.s8).background(ink, CircleShape))
-                        Line(head.under, EchoV2.type.meta, color = c.textSecondary, maxLines = if (under) 2 else 1)
+                        Line(head.under, EchoV2.type.meta, color = c.textSecondary, maxLines = HEAD_LINES)
                     }
                 }
             }
             if (only.isNotBlank()) OnlyYou(only)
-            settings?.let { EchoIconButton(EchoIcons.Filters, it, onSettings, tint = c.textSecondary) }
+            if (settings == null) {
+                Spacer(Modifier.width(EchoTokens.Space.s8))
+            } else {
+                EchoIconButton(Icons.Outlined.Tune, settings, onSettings, tint = c.textSecondary)
+            }
         }
         EchoDivider()
         Column(
@@ -236,13 +245,13 @@ internal fun ToldRows(rows: List<Told>, open: String = "") {
             if (row.value.isBlank()) {
                 Line(open, EchoV2.type.meta, place, color = c.warning)
             } else {
-                Line(row.value, EchoV2.type.bodyStrong, place)
+                Line(own(row.value), EchoV2.type.bodyStrong, place)
             }
         }
         // A long value takes a line of its own, as every value does with large letters.
         if (row.name.isBlank() || largeText() || row.name.length + row.value.length > SHORT) {
             Column(Modifier.fillMaxWidth().padding(vertical = EchoTokens.Space.s4)) {
-                if (row.name.isNotBlank()) Line(row.name, EchoV2.type.meta, color = c.textSecondary)
+                if (row.name.isNotBlank()) Line(own(row.name), EchoV2.type.meta, color = c.textSecondary)
                 value(Modifier)
             }
         } else {
@@ -251,12 +260,15 @@ internal fun ToldRows(rows: List<Told>, open: String = "") {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
             ) {
-                Line(row.name, EchoV2.type.meta, Modifier.weight(1f), color = c.textSecondary)
+                Line(own(row.name), EchoV2.type.meta, Modifier.weight(1f), color = c.textSecondary)
                 value(Modifier)
             }
         }
     }
 }
+
+/** A long name takes a second line before anything of it is cut. */
+private const val HEAD_LINES = 2
 
 /** Letters of a name and its value that fit beside each other on the narrowest phone. */
 private const val SHORT = 34

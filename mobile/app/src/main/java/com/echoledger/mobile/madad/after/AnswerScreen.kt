@@ -22,6 +22,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import com.echoledger.mobile.madad.SideBySide
+import com.echoledger.mobile.madad.own
 import com.echoledger.mobile.madad.people.CardBox
 import com.echoledger.mobile.madad.people.Line
 import com.echoledger.mobile.madad.people.Marked
@@ -58,7 +59,7 @@ internal fun ColumnScope.Answer(page: AnswerPage, desk: AnswerDesk, ways: Answer
     PageTitle(page.title, page.text)
     if (!desk.offering) Broken(desk)
     if (page.screen == "changes" && change != null) {
-        if (page.changes.size > 1) Line("${desk.at + 1} / ${page.changes.size}", EchoV2.type.meta, color = EchoV2.colors.textSecondary)
+        if (page.changes.size > 1) Line(own("${desk.at + 1} / ${page.changes.size}"), EchoV2.type.meta, color = EchoV2.colors.textSecondary)
         if (change.voice.isNotBlank()) CardBox(null) { Marked(EchoIcons.VoiceNote, change.voice, EchoV2.colors.accentText) }
         OneChange(change, page, desk, ways)
         return
@@ -73,7 +74,7 @@ private fun OneChange(change: AnswerPage.Change, page: AnswerPage, desk: AnswerD
     val words = page.words
     CardBox(null) {
         Column {
-            Line(change.about, EchoV2.type.titleS)
+            Line(own(change.about), EchoV2.type.titleS)
             if (change.why.isNotBlank()) Line(change.why, EchoV2.type.meta, color = c.textSecondary)
         }
         if (change.old.isNotBlank()) {
@@ -182,7 +183,7 @@ private fun ColumnScope.YourAnswer(page: AnswerPage, desk: AnswerDesk) {
             val said = change.ways.firstOrNull { it.`do` == how }?.text.orEmpty()
             val offer = desk.typed[change.id]?.values?.joinToString(" · ").orEmpty()
             Column {
-                Line(change.about, EchoV2.type.meta, color = c.textSecondary)
+                Line(own(change.about), EchoV2.type.meta, color = c.textSecondary)
                 Line(
                     listOf(said, if (how == AnswerDesk.ACCEPT) change.new else offer).filter { it.isNotBlank() }.joinToString(": "),
                     EchoV2.type.bodyStrong
@@ -199,7 +200,7 @@ private fun ColumnScope.YourAnswer(page: AnswerPage, desk: AnswerDesk) {
         if (fair != null && fair.means.isNotBlank() && desk.note == fair.note) {
             Column {
                 Line(words.say("fair_means"), EchoV2.type.meta, color = c.textSecondary)
-                Line(fair.means, EchoV2.type.body, color = c.textSecondary, saidIn = shownLanguage(fair.means))
+                Line(fair.means, EchoV2.type.body, color = c.textSecondary)
             }
         }
         Line(words.say("fair_leaves"), EchoV2.type.meta, color = c.textSecondary)

@@ -27,6 +27,7 @@ import com.echoledger.mobile.madad.ValueText
 import com.echoledger.mobile.madad.after.AfterArabic
 import com.echoledger.mobile.madad.drawnRow
 import com.echoledger.mobile.madad.own
+import com.echoledger.mobile.madad.saidRow
 import com.echoledger.mobile.madad.shortPartsWhole
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.Script
@@ -190,7 +191,7 @@ internal fun Line(
     val words = LocalPeopleWords.current
     val type = EchoV2.type
     // What a person said keeps its own direction and side; the page's own lines keep the page's.
-    val drawn = type.latinRuns(if (saidIn != null) text else drawnRow(text, words.rtl).text)
+    val drawn = type.latinRuns(if (saidIn != null) saidRow(text) else drawnRow(text, words.rtl).text)
     val letters = type.content(text, style)
     Text(
         if (saidIn == null) drawn else drawn.spokenIn(saidIn),

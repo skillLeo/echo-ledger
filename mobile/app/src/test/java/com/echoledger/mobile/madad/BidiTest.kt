@@ -41,6 +41,38 @@ class BidiTest {
         assertEquals("You\u00A0wrote\u00A0this", "You wrote this".shortPartsWhole())
     }
 
+    /** The marks of [text] by names that can be read: no part may stand inside another one (see `flat`). */
+    private fun marks(text: String) = drawnRow(text, rtl = true).text.map { MARKS[it] ?: it }.joinToString("")
+
+    @Test
+    fun `no part of a row stands inside another one, because Android then puts the money before its number`() {
+        assertEquals("<40> کارٹن · |<3,200> ریال|", marks("40 کارٹن · \u20683,200 ریال\u2069"))
+        assertEquals("|<Website, 8 pages>|: میری تجویز", marks("\u2068Website, 8 pages\u2069: میری تجویز"))
+        assertEquals("ورژن |<2>| · |منگل <5> جنوری، <8:16 AM>|", marks("ورژن \u20682\u2069 · \u2068منگل 5 جنوری، 8:16 AM\u2069"))
+        val two = "\u2068James · First payment، \u206850%\u2069\u2069 اب \u2068\u20682,250 ریال\u2069، منگل 5 جنوری\u2069"
+        assertEquals("|<James · First payment، ^50%^>| اب ||<2,250> ریال|، منگل <5> جنوری|", marks(two))
+        val twice = marks(drawnRow(two, rtl = true).text)
+        assertEquals("a second time adds no part", marks(two).count { it == '<' }, twice.count { it == '<' })
+        assertEquals("nothing ends it", "|<Ahmed>", marks("\u2068Ahmed"))
+        assertEquals("|<3,200> ریال|", marks("\u2067\u20663,200\u2069 ریال\u2069").replace("|<3,200>|", "<3,200>"))
+    }
+
+    @Test
+    fun `what a person wrote comes as it is, but for its parts in a row from the right`() {
+        val said = saidRow("40 کارٹن: \u20683,200 ریال\u2069").map { MARKS[it] ?: it }.joinToString("")
+        assertEquals("<40> کارٹن: |<3,200> ریال|", said)
+        val same = listOf("40 کارٹن: 3,200 ریال", "\u2068احمد\u2069 sends 40 boxes", "\u20683,200 ریال\u2069", "Harbor Foods", "")
+        assertEquals(same, same.map(::saidRow))
+    }
+
+    @Test
+    fun `every place is found again also where parts were marked`() {
+        val text = "ورژن \u20682\u2069 · \u2068\u20682,250 ریال\u2069، Falcon Trading\u2069 اور \u2068James 7\u2069"
+        val row = drawnRow(text, rtl = true)
+        for (i in text.indices) if (text[i] !in '\u2066'..'\u2069') assertEquals("$i", text[i], row.text[row.place(i)])
+        assertEquals(row.text.length, row.place(text.length))
+    }
+
     @Test
     fun `a left-to-right row is drawn as it is`() {
         val row = drawnRow("We agreed 5,000 riyals.", rtl = false)
@@ -57,5 +89,9 @@ class BidiTest {
             for (i in text.indices) assertEquals("$text at $i", text[i], row.text[row.place(i)])
             assertEquals(row.text.length, row.place(text.length))
         }
+    }
+
+    private companion object {
+        val MARKS = mapOf('\u2066' to '<', '\u2069' to '>', '\u2067' to '[', '\u2068' to '{', '\u200F' to '|', '\u200E' to '^')
     }
 }
