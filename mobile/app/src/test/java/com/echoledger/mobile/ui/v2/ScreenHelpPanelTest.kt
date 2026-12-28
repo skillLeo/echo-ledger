@@ -165,7 +165,7 @@ class ScreenHelpPanelTest : ScreenTest() {
     fun `on, it says once what it does, and Look at screen sends the typed question while Ask sends it alone`() {
         card(live, ui())
         compose.onNodeWithTag(SCREEN_HELP_ONE_LINE_TAG).assertExists()
-        compose.onNodeWithText("The phone can't check a picture for passwords or keys", substring = true).assertExists()
+        compose.onNodeWithText("The phone can't check a picture for passwords, keys or test pages", substring = true).assertExists()
         compose.onNodeWithTag(SCREEN_HELP_LOOK_TAG).performClick()
         compose.onNodeWithTag(SCREEN_HELP_ASK_TAG).performClick()
         val field = compose.onNode(hasSetTextAction() and hasText("Ask about the screen", substring = true))
