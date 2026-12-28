@@ -5,6 +5,10 @@
 //! The app's own: the recorder, the stream and its plan (`stt::shared`, `stt::one_stream`), the sound kept for the next
 //! engine (`stt::kept`, `audio::live_feed`), the sockets, the seams and the times. STAND-IN, because the app has no code for
 //! it without its window: what `AppHandle` does with the plan's steps, marked with the function it follows.
+//!
+//! The real companies, by hand, on a Mac (a computer's voice says a known Arabic text into a file; nothing is played), with
+//! test keys that have a small spend limit. Two streams at once, never more; neither key is ever printed:
+//! `ECHOLEDGER_SONIOX_TEST_KEY=… ECHOLEDGER_ASSEMBLYAI_TEST_KEY=… cargo test --test soniox_first -- --ignored --nocapture`
 
 mod common;
 
@@ -33,7 +37,8 @@ use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::watch;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message};
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 
 const CALL: &str = "rec-1";
@@ -69,6 +74,31 @@ impl Talk {
     fn all(self, channel: Channel) -> Vec<u64> {
         let first = if channel == Channel::System { THEIRS + 1 } else { 1 };
         (first..first + self.sentences * self.words).collect()
+    }
+}
+
+/// What the two sides of a call say.
+#[derive(Clone)]
+enum Says {
+    Numbers(Talk),
+    /// 16 kHz, each side its own.
+    Voices([Arc<Vec<f32>>; 2]),
+}
+
+impl Says {
+    fn ms(&self) -> u64 {
+        match self {
+            Self::Numbers(talk) => talk.sentences * talk.sentence_ms(),
+            Self::Voices(sides) => sides.iter().map(|side| side.len() as u64 / 16).max().unwrap_or(0),
+        }
+    }
+
+    /// 20 ms from `ms` on.
+    fn sound(&self, channel: Channel, ms: u64) -> Vec<f32> {
+        match self {
+            Self::Numbers(talk) => vec![loudness(talk.word(channel, ms)); TARGET_RATE as usize / 50],
+            Self::Voices(sides) => (0..320).map(|n| sides[channel.index()].get(ms as usize * 16 + n).copied().unwrap_or(0.0)).collect(),
+        }
     }
 }
 
@@ -134,12 +164,22 @@ struct Engines {
     address: String,
     soniox: Mutex<Does>,
     began: Mutex<Instant>,
+    /// Somebody else hears: here is then only a line to them, which refuses or breaks as `Does` says.
+    behind: Option<Behind>,
+}
+
+/// Where the line goes: the addresses of Soniox and of AssemblyAI.
+struct Behind {
+    soniox: String,
+    assemblyai: String,
+    keys: Option<Keys>,
 }
 
 impl Engines {
-    async fn start() -> Arc<Self> {
+    async fn start(behind: Option<Behind>) -> Arc<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let engines = Arc::new(Self { address: listener.local_addr().unwrap().to_string(), soniox: Mutex::new(Does::Hears), began: Mutex::new(Instant::now()) });
+        let address = listener.local_addr().unwrap().to_string();
+        let engines = Arc::new(Self { address, soniox: Mutex::new(Does::Hears), began: Mutex::new(Instant::now()), behind });
         let here = engines.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -150,24 +190,28 @@ impl Engines {
     }
 
     async fn listen(self: Arc<Self>, stream: TcpStream) {
-        let mut soniox = false;
+        let (mut soniox, mut path, mut key) = (false, String::new(), None);
         #[allow(clippy::result_large_err)]
-        let path = |request: &Request, response: Response| {
+        let asked = |request: &Request, response: Response| {
             soniox = request.uri().path() == "/transcribe-websocket";
+            path = request.uri().path_and_query().map(ToString::to_string).unwrap_or_default();
+            key = request.headers().get("Authorization").and_then(|key| key.to_str().ok()).map(str::to_string);
             Ok(response)
         };
-        let Ok(ws) = tokio_tungstenite::accept_hdr_async(stream, path).await else { return };
-        let (mut to, mut from) = ws.split();
+        let Ok(ws) = tokio_tungstenite::accept_hdr_async(stream, asked).await else { return };
         let does = *self.soniox.lock().unwrap();
+        if let Some(behind) = &self.behind
+            && !(soniox && matches!(does, Does::Refuses(_)))
+        {
+            let to = format!("{}{path}", if soniox { &behind.soniox } else { &behind.assemblyai });
+            return self.pass_on(ws, to, key, if soniox { does } else { Does::Hears }).await;
+        }
+        let (mut to, mut from) = ws.split();
         let mut ear = Ear::default();
-        let error = |code: i64| Message::text(json!({"tokens": [], "error_code": code, "error_message": "invented"}).to_string());
         if !soniox {
             let _ = to.send(Message::text(r#"{"type":"Begin","id":"invented","expires_at":1790000000}"#)).await;
         }
-        let gone = match does {
-            Does::IsGone(ms, _) if soniox => *self.began.lock().unwrap() + Duration::from_millis(ms),
-            _ => Instant::now() + Duration::from_secs(3_600),
-        };
+        let gone = self.gone(if soniox { does } else { Does::Hears });
         loop {
             let message = tokio::select! {
                 message = from.next() => message,
@@ -208,6 +252,81 @@ impl Engines {
                 _ => return,
             }
         }
+    }
+}
+
+impl Engines {
+    fn gone(&self, does: Does) -> Instant {
+        match does {
+            Does::IsGone(ms, _) => *self.began.lock().unwrap() + Duration::from_millis(ms),
+            _ => Instant::now() + Duration::from_secs(3_600),
+        }
+    }
+
+    /// Every message goes on to the company at `address` and back, until the line breaks.
+    async fn pass_on(&self, app: WebSocketStream<TcpStream>, address: String, key: Option<String>, does: Does) {
+        let mut request = ClientRequestBuilder::new(address.parse().unwrap());
+        if let Some(key) = key {
+            request = request.with_header("Authorization", key);
+        }
+        let (company, _) = tokio_tungstenite::connect_async(request).await.unwrap_or_else(|_| panic!("the company took no connection"));
+        let ((mut to_app, mut from_app), (mut to_company, mut from_company)) = (app.split(), company.split());
+        let gone = self.gone(does);
+        loop {
+            // Either side that hangs up ends both: no stream stays open at a company.
+            let went = tokio::select! {
+                message = from_app.next() => match message {
+                    Some(Ok(message)) => to_company.send(message).await,
+                    _ => return,
+                },
+                message = from_company.next() => match message {
+                    Some(Ok(message)) => to_app.send(message).await,
+                    _ => return,
+                },
+                () = tokio::time::sleep_until(gone.into()) => {
+                    if let Does::IsGone(_, Some(code)) = does {
+                        let _ = to_app.send(error(code)).await;
+                    }
+                    return;
+                }
+            };
+            if went.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// Soniox's words when it ends a stream.
+fn error(code: i64) -> Message {
+    Message::text(json!({"tokens": [], "error_code": code, "error_message": "invented"}).to_string())
+}
+
+/// The test keys of the real companies. As our server does, each stream gets a key of its own that is good for minutes.
+struct Keys {
+    soniox: String,
+    assemblyai: String,
+}
+
+impl Keys {
+    fn given() -> Self {
+        let key = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} (see the file's first lines)"));
+        Self { soniox: key("ECHOLEDGER_SONIOX_TEST_KEY"), assemblyai: key("ECHOLEDGER_ASSEMBLYAI_TEST_KEY") }
+    }
+
+    async fn for_a_stream(&self, soniox: bool) -> String {
+        let client = reqwest::Client::new();
+        let (request, name) = if soniox {
+            let body = json!({"usage_type": "transcribe_websocket", "expires_in_seconds": 60, "single_use": true, "max_session_duration_seconds": 180});
+            (client.post("https://api.soniox.com/v1/auth/temporary-api-key").bearer_auth(&self.soniox).json(&body), "api_key")
+        } else {
+            let url = "https://streaming.assemblyai.com/v3/token?expires_in_seconds=60&max_session_duration_seconds=180";
+            (client.get(url).header("Authorization", &self.assemblyai), "token")
+        };
+        let answer = request.send().await.expect("the company answered");
+        let status = answer.status();
+        let body: serde_json::Value = answer.json().await.unwrap_or_default();
+        body[name].as_str().unwrap_or_else(|| panic!("no key for a stream: HTTP {status}")).to_string()
     }
 }
 
@@ -270,7 +389,6 @@ struct Inner {
     /// The finished lines of each side, and which engine wrote them.
     written: Mutex<Vec<(Channel, String, String)>>,
     asked: Mutex<Vec<(u64, String)>>,
-    talk: Talk,
     shown: Mutex<Vec<Shown>>,
 }
 
@@ -420,22 +538,36 @@ impl App {
         let soniox = answer.soniox.is_some();
         let provider = if soniox { "soniox" } else { "assemblyai" };
         self.0.asked.lock().unwrap().push((self.0.elapsed_ms(), provider.into()));
-        let grant = |channel: Channel| Grant {
-            channel: channel.grant_name().into(),
-            transport: "websocket".into(),
-            protocol: Some(if soniox { "soniox_rt_header" } else { "assemblyai_v3" }.into()),
-            ws_url: Some(format!("ws://{}/{}", self.0.engines.address, if soniox { "transcribe-websocket" } else { "v3/ws?token=invented" })),
-            max_session_seconds: Some(3_600),
-            init_messages: if soniox { vec![json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16_000, "num_channels": 1})] } else { Vec::new() },
-            api_key: soniox.then(|| "invented".into()),
-            ..Grant::default()
-        };
+        let mut grants = Vec::new();
+        for channel in CHANNELS {
+            let key = match self.0.engines.behind.as_ref().and_then(|behind| behind.keys.as_ref()) {
+                Some(keys) => keys.for_a_stream(soniox).await,
+                None => "invented".into(),
+            };
+            let (path, first) = if soniox {
+                let config = json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16_000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ar", "en"]});
+                ("transcribe-websocket".into(), config)
+            } else {
+                let path = format!("v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&token={key}");
+                (path, json!({"type": "UpdateConfiguration", "language_codes": ["ar"]}))
+            };
+            grants.push(Grant {
+                channel: channel.grant_name().into(),
+                transport: "websocket".into(),
+                protocol: Some(if soniox { "soniox_rt_header" } else { "assemblyai_v3" }.into()),
+                ws_url: Some(format!("ws://{}/{path}", self.0.engines.address)),
+                max_session_seconds: Some(3_600),
+                init_messages: vec![first],
+                api_key: soniox.then_some(key),
+                ..Grant::default()
+            });
+        }
         SttTokenResponse {
             provider: Some(provider.into()),
             mode: "cloud".into(),
             expires_at: None,
             keyterms: Vec::new(),
-            grants: CHANNELS.map(grant).to_vec(),
+            grants,
             grant_id: None,
             other_engine: Some(true),
             falls_back: soniox,
@@ -571,12 +703,18 @@ impl App {
 
 /// A call with these answers of the server. Gives the app when every word is written, or 40 seconds after the last one.
 async fn call(answers: &[Answer]) -> App {
-    talk(SHORT, answers).await
+    talk(SHORT, None, answers).await
 }
 
-async fn talk(talk: Talk, answers: &[Answer]) -> App {
+async fn talk(talk: Talk, behind: Option<Behind>, answers: &[Answer]) -> App {
+    let all_written = |app: &App| CHANNELS.iter().all(|channel| app.0.written(*channel).len() >= talk.all(*channel).len());
+    a_call(Says::Numbers(talk), behind, answers, Duration::from_secs(40), all_written).await
+}
+
+/// Silence follows the last word until `over`, or for as long as `silence`.
+async fn a_call(says: Says, behind: Option<Behind>, answers: &[Answer], silence: Duration, over: impl Fn(&App) -> bool) -> App {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let engines = Engines::start().await;
+    let engines = Engines::start(behind).await;
     let folder = tempfile::tempdir().unwrap();
     let link = RecorderLink::default();
     let (device, packets) = blocking::channel::<AudioChunk>();
@@ -598,17 +736,14 @@ async fn talk(talk: Talk, answers: &[Answer]) -> App {
         sockets: AtomicUsize::new(0),
         written: Mutex::default(),
         asked: Mutex::default(),
-        talk,
         shown: Mutex::default(),
     }));
     app.0.stream.want(&app, Feature::Captions);
     let mut ms = 0;
-    let all = talk.sentences * talk.sentence_ms();
-    // Silence follows the last word until the captions are with the call again.
-    while ms < all + 40_000 && (ms < all || CHANNELS.iter().any(|channel| app.0.written(*channel).len() < talk.all(*channel).len())) {
+    let all = says.ms();
+    while ms < all || ms < all + silence.as_millis() as u64 && !over(&app) {
         for channel in CHANNELS {
-            let samples = vec![loudness(talk.word(channel, ms)); TARGET_RATE as usize / 50];
-            device.send(AudioChunk { channel, samples, ts_ns: Some(1_000_000_000 + ms * 1_000_000), discontinuity: false }).unwrap();
+            device.send(AudioChunk { channel, samples: says.sound(channel, ms), ts_ns: Some(1_000_000_000 + ms * 1_000_000), discontinuity: false }).unwrap();
         }
         ms += 20;
         tokio::time::sleep_until((began + Duration::from_millis(ms)).into()).await;
@@ -622,12 +757,16 @@ async fn talk(talk: Talk, answers: &[Answer]) -> App {
 
 /// Every word of both sides once and in its order, and these engines were asked for.
 fn no_word_is_lost(app: &App, engines: &[&str]) {
+    no_word_of(SHORT, app, engines);
+}
+
+fn no_word_of(talk: Talk, app: &App, engines: &[&str]) {
     let asked = app.0.asked.lock().unwrap().clone();
     println!("asked: {asked:?}");
     for channel in CHANNELS {
         let lines: Vec<_> = app.0.written.lock().unwrap().iter().filter(|(side, ..)| *side == channel).map(|(_, text, by)| format!("{by}: {text}")).collect();
         println!("{channel:?}: {lines:#?}");
-        assert_eq!(app.0.written(channel), app.0.talk.all(channel), "{channel:?}");
+        assert_eq!(app.0.written(channel), talk.all(channel), "{channel:?}");
     }
     assert_eq!(asked.iter().map(|(_, engine)| engine.as_str()).collect::<Vec<_>>(), engines);
     assert!(!app.0.shown.lock().unwrap().contains(&Shown::Unavailable), "it never said that captions are not available");
@@ -696,6 +835,128 @@ async fn gone_in_the_middle_and_full_when_it_is_asked_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn gone_while_somebody_talks_without_a_pause() {
-    let app = talk(LONG, &[first_soniox(Does::IsGone(15_500, None)), TODAY_S]).await;
+    let app = talk(LONG, None, &[first_soniox(Does::IsGone(15_500, None)), TODAY_S]).await;
+    no_word_of(LONG, &app, &["soniox", "assemblyai"]);
+}
+
+// ---- the real companies ----------------------------------------------------------------------------------------------
+
+/// The line to a company, with pretended companies behind it: it changes nothing until it breaks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_breaks_between_the_app_and_the_companies() {
+    let companies = Engines::start(None).await;
+    let there = format!("ws://{}", companies.address);
+    let app = talk(SHORT, Some(Behind { soniox: there.clone(), assemblyai: there, keys: None }), &[first_soniox(Does::IsGone(9_500, None)), TODAY_S]).await;
     no_word_is_lost(&app, &["soniox", "assemblyai"]);
+    both_wrote(&app);
+}
+
+/// Invented, and without a number: each engine writes numbers in its own way.
+const THEY_SAY: [&str; 2] = [
+    "صباح الخير. أريد أن أشتري سيارة جديدة لعائلتي قبل بداية الصيف. زرت المعرض القريب من البيت ولم يعجبني اللون الأزرق. البائع كان لطيفا وشرح لنا كل شيء عن المحرك والمقاعد. بعد ذلك ذهبنا إلى المطعم وأكلنا السمك مع الأرز. الطقس كان جميلا والبحر هادئا والأطفال لعبوا على الرمل حتى المساء. سوف نرجع يوم الجمعة لنرى السيارة البيضاء.",
+    "مساء النور. المكتبة الكبيرة تفتح أبوابها في الصباح وتغلق بعد صلاة العشاء. أختي تدرس الطب وتقرأ هناك كل يوم. المدير طلب منا أن نرتب الكتب القديمة ونكتب أسماءها في الدفتر. وجدنا كتابا نادرا عن تاريخ السفن والتجارة. الشاي كان ساخنا والغرفة باردة لأن النافذة بقيت مفتوحة. غدا نسافر بالقطار إلى الجبل ونزور جدتي في القرية الصغيرة.",
+];
+
+/// What a side's words became: words of the text that nobody wrote, how many of them in one place, and words too many.
+#[derive(Debug, Default, PartialEq)]
+struct Compared {
+    lost: usize,
+    in_one_place: usize,
+    too_many: usize,
+}
+
+fn compared(said: &str, heard: &str) -> Compared {
+    let words = |text: &str| -> Vec<String> {
+        let letter = |c: char| match c {
+            'أ' | 'إ' | 'آ' => 'ا',
+            'ة' => 'ه',
+            'ى' => 'ي',
+            c => c,
+        };
+        text.split_whitespace().map(|word| word.chars().filter(|c| c.is_alphabetic() && *c != '\u{640}').map(letter).collect::<String>()).filter(|word| !word.is_empty()).collect()
+    };
+    let (said, heard) = (words(said), words(heard));
+    let mut same = vec![vec![0_usize; heard.len() + 1]; said.len() + 1];
+    for a in (0..said.len()).rev() {
+        for b in (0..heard.len()).rev() {
+            same[a][b] = if said[a] == heard[b] { same[a + 1][b + 1] + 1 } else { same[a + 1][b].max(same[a][b + 1]) };
+        }
+    }
+    // Between two words that both have: another word is a mistake of the engine, a missing one is lost.
+    let (mut at, mut here, mut found) = ((0, 0), (0_usize, 0_usize), Compared::default());
+    loop {
+        let (a, b) = at;
+        let end = a == said.len() && b == heard.len();
+        if end || a < said.len() && b < heard.len() && said[a] == heard[b] {
+            let lost = here.0.saturating_sub(here.1);
+            found.lost += lost;
+            found.in_one_place = found.in_one_place.max(lost);
+            found.too_many += here.1.saturating_sub(here.0);
+            here = (0, 0);
+            if end {
+                return found;
+            }
+            at = (a + 1, b + 1);
+        } else if b == heard.len() || a < said.len() && same[a + 1][b] >= same[a][b + 1] {
+            (at.0, here.0) = (a + 1, here.0 + 1);
+        } else {
+            (at.1, here.1) = (b + 1, here.1 + 1);
+        }
+    }
+}
+
+#[test]
+fn a_lost_word_is_told_from_a_wrong_one() {
+    let of = |heard: &str| compared("one two three four five six", heard);
+    assert_eq!(of("one two three four five six"), Compared::default());
+    assert_eq!(of("one two tree four five six"), Compared::default());
+    assert_eq!(of("one two five six"), Compared { lost: 2, in_one_place: 2, too_many: 0 });
+    assert_eq!(of("two three five six"), Compared { lost: 2, in_one_place: 1, too_many: 0 });
+    assert_eq!(of("one two three two three four five six"), Compared { lost: 0, in_one_place: 0, too_many: 2 });
+    assert_eq!(of(""), Compared { lost: 6, in_one_place: 6, too_many: 0 });
+}
+
+/// The computer's voice, into a file.
+fn spoken(text: &str) -> Arc<Vec<f32>> {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("said.wav");
+    let done = std::process::Command::new("say").args(["-v", "Majed", "--data-format=LEI16@16000", "-o"]).arg(&file).arg(text).status().expect("a Mac");
+    assert!(done.success(), "the voice Majed is there");
+    Arc::new(hound::WavReader::open(file).unwrap().samples::<i16>().map(|sample| f32::from(sample.unwrap()) / 32_768.0).collect())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "the real Soniox and AssemblyAI: run by hand with its environment (see the file's first lines)"]
+async fn the_real_companies_lose_no_word_when_soniox_is_full_or_gone() {
+    common::init_tls();
+    let voices = Says::Voices(THEY_SAY.map(spoken));
+    let mut worst = 1;
+    let calls: [(&str, Vec<Answer>, &[&str]); 4] = [
+        ("Soniox alone", vec![first_soniox(Does::Hears)], &["soniox"]),
+        ("today's engine alone", vec![at_once_today_s(SOON)], &["assemblyai"]),
+        ("Soniox full before the start", vec![first_soniox(Does::Refuses(429)), TODAY_S], &["soniox", "assemblyai"]),
+        ("Soniox gone after 15 seconds", vec![first_soniox(Does::IsGone(15_000, None)), TODAY_S], &["soniox", "assemblyai"]),
+    ];
+    for (name, answers, engines) in calls {
+        let behind = Behind { soniox: "wss://stt-rt.soniox.com".into(), assemblyai: "wss://streaming.assemblyai.com".into(), keys: Some(Keys::given()) };
+        let app = a_call(voices.clone(), Some(behind), &answers, Duration::from_secs(20), |_| false).await;
+        assert_eq!(app.0.asked.lock().unwrap().iter().map(|(_, engine)| engine.as_str()).collect::<Vec<_>>(), engines, "{name}");
+        for channel in CHANNELS {
+            let written = app.0.written.lock().unwrap();
+            let lines: Vec<_> = written.iter().filter(|(side, ..)| *side == channel).collect();
+            let heard = lines.iter().map(|(_, text, _)| text.as_str()).collect::<Vec<_>>().join(" ");
+            let found = compared(THEY_SAY[channel.index()], &heard);
+            println!("{name}, {channel:?}: {found:?}, lines {:?}", lines.iter().map(|(.., by)| by.as_str()).collect::<Vec<_>>());
+            // What an engine leaves out by itself, with nobody's help, is the measure for the two changes.
+            if engines.len() == 1 {
+                worst = worst.max(found.in_one_place);
+            } else {
+                assert!(found.in_one_place <= worst, "{name}, {channel:?}: {} words are gone in one place", found.in_one_place);
+                assert!(found.too_many <= 2, "{name}, {channel:?}: said twice");
+            }
+        }
+        if name.contains("gone") {
+            both_wrote(&app);
+        }
+    }
 }
