@@ -22,7 +22,7 @@ export interface HeardAt {
 }
 
 const MONEY: readonly string[] = ["amount", "number", "percent", "per"];
-const DAY: readonly string[] = ["date", "weekday", "day", "month", "event"];
+const DAY: readonly string[] = ["date", "weekday", "day", "month", "event", "duration"];
 const ALIKE = [MONEY, DAY, ["time", "prayer"], ["duration", "number"]];
 /** A line does not say what its value is about. So every value of a like kind may be about the same thing. "Separate price" is a price in words. */
 const alike = (kind: string) => (kind === "text" ? MONEY : [kind, ...ALIKE.filter((kinds) => kinds.includes(kind)).flat()]);

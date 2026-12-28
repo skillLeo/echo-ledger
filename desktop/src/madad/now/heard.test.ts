@@ -87,6 +87,8 @@ describe("what stands under What was heard", () => {
     // Another day opens the day alone, and another price the prices alone.
     expect(shown(both, [later("Friday is better", [weekday("friday")])])).toEqual(["5,000 SAR", "50%"]);
     expect(shown(both, [later("4,000", [fact({ value: 4000 })])])).toEqual(["Thu 14 Jan"]);
+    // "Two weeks later" moves the day, and names none.
+    for (const state of ["clear", "ask", "unsure"] as const) expect(shown(both, [later("Better two weeks later", [fact({ kind: "duration", value: 2, unit: "week", state })])]), state).toEqual(["5,000 SAR", "50%"]);
     // Refused is the one that is named.
     expect(shown(both, [later("not 50 percent", [fact({ kind: "not", value: "not", unit: undefined }, 2), fact({ kind: "percent", value: 50, unit: undefined })])])).toEqual(["5,000 SAR", "Thu 14 Jan"]);
   });
