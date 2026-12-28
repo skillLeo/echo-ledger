@@ -875,12 +875,10 @@ pub fn emit_line(app: &AppHandle, line: super::Line) {
 /// The turns of the session that runs that are due at `now` (all that wait with `force`), with its id. None of a call that is
 /// [`unwanted`].
 pub(crate) fn due_turns(state: &crate::AppState, force: bool, now: Instant) -> Option<(String, Vec<card::TurnRow>)> {
-    let (id, recording) = state.assist.with_current(|r| (r.id.clone(), r.recording.clone()))?;
-    if recording.is_some_and(|of| unwanted(state, &of)) {
+    if helps_unwanted(state) {
         return None;
     }
-    let rows = state.assist.with(&id, |r| (force || r.batch.due(now)).then(|| r.batch.take(now))).flatten()?;
-    Some((id, rows))
+    state.assist.with_current(|r| (force || r.batch.due(now)).then(|| (r.id.clone(), r.batch.take(now)))).flatten()
 }
 
 /// Sends the turns that are due ([`due_turns`]); a batch that fails waits for the next try.
@@ -1491,6 +1489,11 @@ pub(crate) fn taken_by_next(state: &crate::AppState, begun: &str) -> Option<Take
 /// hears and sends nothing more of it.
 pub(crate) fn unwanted(state: &crate::AppState, recording: &str) -> bool {
     crate::said_yes::gate::goes(recording) || state.session_link.lock().unwrap_or_else(|p| p.into_inner()).unwanted(recording)
+}
+
+/// Whether the session that runs is the one of a recording that is [`unwanted`].
+pub(super) fn helps_unwanted(state: &crate::AppState) -> bool {
+    state.assist.with_current(|r| r.recording.clone()).flatten().is_some_and(|of| unwanted(state, &of))
 }
 
 /// `taken`, without its last turns when its recording is [`unwanted`].

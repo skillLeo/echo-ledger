@@ -336,6 +336,15 @@ pub fn speech_sleep(session: bool) -> std::time::Duration {
     if session { SPEECH_TICK } else { IDLE_TICK }
 }
 
+/// [`Registry::tick_speech`], and nothing once the person wants the call gone ([`live::unwanted`]): the early start sends its open
+/// sentence once more.
+pub(crate) fn look_at_speech(state: &crate::AppState, now: std::time::Instant, wall_ms: u64, mic: Option<f32>, system: Option<f32>, headphones: bool) -> Option<serde_json::Value> {
+    if live::helps_unwanted(state) {
+        return None;
+    }
+    state.assist.tick_speech(now, wall_ms, mic, system, headphones)
+}
+
 /// Looks at the levels every [`SPEECH_TICK`] while a session runs (and does nothing otherwise): the other side's real
 /// silence for the partials and the early start, and whether the person speaks.
 pub fn spawn_speech(app: tauri::AppHandle) {
@@ -365,7 +374,7 @@ pub fn spawn_speech(app: tauri::AppHandle) {
             }
             let wall = crate::stt::now_ms();
             let [mic, system] = state.capture.levels_between(wall.saturating_sub(100), wall);
-            if let Some(stopped) = state.assist.tick_speech(now, wall, mic, system, headphones.0) {
+            if let Some(stopped) = look_at_speech(&state, now, wall, mic, system, headphones.0) {
                 live::emit(&app, &stopped);
             }
         }

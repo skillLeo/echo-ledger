@@ -190,6 +190,27 @@ fn of_a_call_that_the_person_wants_gone_nothing_more_is_sent_whenever_that_was_p
 }
 
 #[test]
+fn an_open_question_of_a_call_that_the_person_wants_gone_is_not_sent_again_by_the_early_start() {
+    for (pressed, again) in [(Press::Stop, 1), (Press::Delete, 0), (Press::Discard, 0)] {
+        let app = app();
+        let call = app.begins();
+        let mut relay = helps(&app, "s-1", Some(&call));
+        let start = Instant::now();
+        // They speak for a second, and the question stands in progress; then they are quiet.
+        for ms in (0..2_000).step_by(50) {
+            if ms == 950 {
+                session_hears_partial(&app.state, &call, Channel::System, "so what is your notice period");
+                assert_eq!(relay.heard().len(), 1);
+                press(&app.state, pressed, None);
+            }
+            let theirs = if ms < 1_000 { 0.2 } else { 0.0 };
+            super::look_at_speech(&app.state, start + std::time::Duration::from_millis(ms), ms, Some(0.0), Some(theirs), true);
+        }
+        assert_eq!(relay.heard().len(), again, "{pressed:?}");
+    }
+}
+
+#[test]
 fn a_practice_hears_its_own_microphone_alone_and_no_call_hears_a_practice() {
     let app = app();
     let mut relay = helps(&app, "s-practice", None);
@@ -276,7 +297,9 @@ fn every_start_of_a_recording_ends_the_session_before_and_its_late_end_leaves_th
     let later = &at_once[at_once.find("tauri::async_runtime::spawn(").unwrap()..];
     assert!(!later.contains("emit(") && !later.contains("hide(") && !later.contains("stop_"), "{later}");
     // An end that waited for the server finds the card of another session.
-    // Every sending of the turns while a session runs goes through the one look at what is due.
+    // The look of every 50 ms, and every sending of the turns while a session runs, ask first whether the call is still wanted.
+    in_order(body(include_str!("mod.rs"), "pub fn spawn_speech("), &["look_at_speech(&state, now, wall, mic, system, headphones.0)"]);
+    assert!(!body(include_str!("mod.rs"), "pub fn spawn_speech(").contains(".tick_speech("));
     in_order(body(live, "async fn flush_turns("), &["due_turns(&state, force, Instant::now()) else { return };", "assist_turns(&id, &rows).await"]);
     in_order(body(live, "async fn finish_end("), &["assist_end(&taken.id).await", "if state.assist.session_id().is_none() {\n        close_card(app, screen_answers);", "at_end_of(&taken, running.as_deref())"]);
 }
