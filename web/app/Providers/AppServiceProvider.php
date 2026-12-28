@@ -79,6 +79,7 @@ use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
 use App\Support\IpNetwork;
+use App\Support\ReservedAddress;
 use App\Support\ServerNames;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
@@ -310,6 +311,8 @@ class AppServiceProvider extends ServiceProvider
         });
         // An email's links point to the main name, whichever name the person used when it was asked for.
         Event::listen(MessageSending::class, fn (MessageSending $event) => ServerNames::mailOnMain($event->message));
+        // Our test accounts have addresses that no mail server takes (example.com, .test): nothing is sent there.
+        ReservedAddress::listen();
         // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
         // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
         Event::listen(Looping::class, static function (Looping $event): void {
