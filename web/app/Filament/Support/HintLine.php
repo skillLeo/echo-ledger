@@ -29,14 +29,19 @@ final class HintLine
         return ChangeSwitch::on(ChangeSwitch::RIYALS, CurrentWorkspace::id());
     }
 
-    /** Null for a name of which nothing is taken out. */
-    public static function for(?string $typed): ?string
+    /**
+     * Null for a name of which nothing is taken out.
+     *
+     * @param  bool  $isPerson  the name of a contact: it is always listened for, and Dinar is a name too
+     */
+    public static function for(?string $typed, bool $isPerson = false): ?string
     {
-        if (KeytermPolicy::isCurrency((string) $typed) && self::noCurrencies()) {
+        $noCurrencies = ! $isPerson && self::noCurrencies();
+        if ($noCurrencies && KeytermPolicy::isCurrency((string) $typed)) {
             return __('Currencies are never suggested to the engine. This is saved, but not used for listening.');
         }
         $written = KeytermPolicy::sanitize([$typed]);
-        $sent = KeytermPolicy::toSend([$typed]);
+        $sent = KeytermPolicy::toSend([$typed], $noCurrencies);
         if ($sent === $written) {
             return null;
         }

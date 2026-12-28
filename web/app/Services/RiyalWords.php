@@ -185,18 +185,21 @@ final class RiyalWords
      */
     public static function asMended(string $heard, array $lines): string
     {
-        $coins = [];
-        foreach (array_merge(...array_map(self::mendedIn(...), array_values($lines))) as $m) {
-            if (preg_match(self::PRICE, $m['heard'], $price) === 1) {
-                $coins[mb_strtolower(str_replace(',', '', $price['number']))] = rtrim((string) preg_replace('/^.*[\s-]/su', '', $m['shown']), 's');
-            }
+        $mended = array_merge(...array_map(self::mendedIn(...), array_values($lines)));
+        if ($mended === []) {
+            return $heard;
         }
+        $coin = rtrim((string) preg_replace('/^.*[\s-]/su', '', $mended[0]['shown']), 's');
+        $first = implode("\n", array_map(self::text(...), $lines));
+        // By the same rule as the first engine's own words, also where the two heard another number.
+        [$text] = self::inText($heard, $coin, preg_match(self::FILMS, $first."\n".$heard) === 1, '');
+        // And "7,500 reels" where the first engine wrote "7,500 reals", unless it speaks of so many reels as well.
+        $number = fn (string $price): string => preg_match(self::PRICE, $price, $m) === 1 ? mb_strtolower(str_replace(',', '', $m['number'])) : '';
+        preg_match_all(self::PRICE, $first, $reels);
+        $prices = array_diff(array_map(fn (array $m): string => $number($m['heard']), $mended), array_map($number, $reels[0]));
 
-        return $coins === [] ? $heard : (string) preg_replace_callback(self::PRICE, function (array $m) use ($coins): string {
-            $coin = $coins[mb_strtolower(str_replace(',', '', $m['number']))] ?? null;
-
-            return $coin === null ? $m[0] : $m['number'].($m['many'] !== '' ? $m['gap'].$coin.'s' : '-'.$coin);
-        }, $heard);
+        return (string) preg_replace_callback(self::PRICE, fn (array $m): string => in_array($number($m[0]), $prices, true)
+            ? $m['number'].($m['many'] !== '' ? $m['gap'].$coin.'s' : '-'.$coin) : $m[0], $text);
     }
 
     /**

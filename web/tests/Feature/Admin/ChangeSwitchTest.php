@@ -130,6 +130,20 @@ it('says under a typed currency that it is not used only where the switch is on'
     }
 })->with('riyal switch');
 
+it('says of a currency with a number just what an engine gets of it', function (): void {
+    checkNumbers();
+    setRiyalSwitch('everyone');
+    $person = riyalPerson(false);
+    $this->actingAs($person);
+    $client = Client::factory()->create(['user_id' => $person->id, 'workspace_id' => $person->current_workspace_id]);
+    $client->keyterms()->create(['term' => '100 Saudi riyals']);
+
+    expect(app(SttManager::class)->keytermsFor($client))->toBe([])
+        ->and(HintLine::for('100 Saudi riyals'))->toContain('This is saved, but not used for listening.')
+        // The name of a contact is always listened for, and Dinar is a name too.
+        ->and(HintLine::for('Dinar', isPerson: true))->toBeNull()->and(HintLine::for('Farah 54', isPerson: true))->toContain('“Farah”');
+});
+
 it('keeps what was mended when the switch is turned off again, and mends nothing more', function (): void {
     $person = riyalPerson(true);
     setRiyalSwitch('test');

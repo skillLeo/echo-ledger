@@ -169,6 +169,23 @@ it('is no disagreement with a second engine that wrote the same, or riyals', fun
         ->and(DoubleCheck::agrees($transcript->segments[0]['text'], RiyalWords::asMended(str_replace('7500', '7,500', $second), $transcript->segments)))->toBeTrue();
 })->with(['It is 7,500 reals.', 'It is 7500 reels.', 'It is 7,500 riyals.']);
 
+it('doubts no more words than without riyals when two engines heard another number', function (array|string $first, string $second): void {
+    $doubted = function (string $switch) use ($first, $second): array {
+        app(SettingsRepository::class)->set(ChangeSwitch::RIYALS, $switch);
+        $lines = array_map(fn (array $line): array => [...$line, 'channel' => 1], finishedRiyalCall($first)->segments);
+
+        return ShortNoteCheck::mark($lines, [1 => $second], SttProviderKey::Groq, [1 => $second], SttProviderKey::Soniox)['stats'];
+    };
+
+    expect($doubted('everyone'))->toBe($doubted('off'));
+})->with([
+    'another number' => ['Yes, the villa is 7,500 reals for a month.', 'Yes, the villa is 7,000 reals for a month.'],
+    'in words and in digits' => ['Yes, the villa is two hundred reals for a night.', 'Yes, the villa is 200 reals for a night.'],
+    'with a k' => ['Yes, the villa is 7k reals for a month.', 'Yes, the villa is 7 k reals for a month.'],
+    'a price and as many films' => [['The price is 1,200 reals for the car.', 'We made 1,200 reels last year.'], 'The price is 1,200 reals for the car. We made 1,200 reels last year.'],
+    'another price in reels' => ['The price is 7,500 reels for the car.', 'The price is 7,000 reels for the car.'],
+]);
+
 it('still shows a second engine that heard another price, in its own words', function (): void {
     $marked = ShortNoteCheck::mark(finishedRiyalCall('Yes, it is 7,500 reals for the car.')->segments, [1 => 'Yes, it was 7,500 reals for the car.'], SttProviderKey::Groq);
 
