@@ -6,6 +6,7 @@ namespace App\Services\Madad;
 
 use App\Models\Client;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\HeOrShe;
 use Illuminate\Support\Facades\DB;
 
@@ -71,6 +72,18 @@ final class SpeakTo
         }
 
         return $there !== null;
+    }
+
+    /**
+     * Whether our user's account has it, for the apps and in the export: the door of the address for the people of a file
+     * (routes/madad/MM-05.api.php). The apps show the choice with md_window, the website with md_people.
+     */
+    public static function isOpen(User $user, ?int $workspaceId = null): bool
+    {
+        $flags = app(InterfaceFlags::class);
+
+        return config('madad.open') === true
+            && ($flags->active(InterfaceFlags::MD_WINDOW, $user, $workspaceId) || $flags->active(InterfaceFlags::MD_PEOPLE, $user, $workspaceId));
     }
 
     /** @return HeOrShe::HER|HeOrShe::HIM|null how our user is spoken of; null: not said */

@@ -150,8 +150,9 @@ it('is our user\'s own: nobody else reads it or changes it, also not in the same
 
 it('takes it from our user about themselves, and gives it with every person of theirs', function (): void {
     $file = speakFile($user = User::factory()->create(['name' => 'Fatima']), ['Mariam']);
+    packDoor();
     $app = fn () => $this->api(Fx::token(Device::factory()->create(['user_id' => $user->id, 'workspace_id' => $user->current_workspace_id])));
-    $app()->getJson('/api/account')->assertOk()->assertJsonPath('spoken_to_as', null);
+    $app()->getJson('/api/account')->assertOk()->assertJson(['spoken_to_as' => null]);
     $app()->patchJson('/api/account', ['spoken_to_as' => 'her'])->assertOk()->assertJsonPath('spoken_to_as', 'her')->assertJsonPath('name', 'Fatima');
     speakAsk($file)->assertJsonPath('me', 'her');
     $app()->patchJson('/api/account', ['spoken_to_as' => 'she'])->assertStatus(422)->assertJsonStructure(['error_codes' => ['spoken_to_as']]);
