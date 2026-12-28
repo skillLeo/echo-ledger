@@ -19,6 +19,7 @@ use App\Services\DoubleCheck;
 use App\Services\EngineComparison;
 use App\Services\Entitlements\Entitlements;
 use App\Services\FinalTranscriptCoordinator;
+use App\Services\Madad\EngineKeys;
 use App\Services\Retranscriber;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
@@ -151,6 +152,24 @@ it('breaks a tie of two engines with Gemini, else with the next engine that has 
     expect($check->tieBreakerFor($transcript, SttProviderKey::Groq))->toBe(SttProviderKey::Gemini)
         ->and($check->tieBreakerFor(($this->transcript)('groq'), SttProviderKey::Soniox))->toBe(SttProviderKey::Gemini)
         ->and($check->checkerFor($transcript))->not->toBe(SttProviderKey::ElevenLabs);
+});
+
+it('gives a live call no key of it, whatever the list of closed companies says', function () {
+    config(['madad.MA-04d.engines_not_allowed' => []]);
+    $keys = app(EngineKeys::class);
+    $keys->saveKey('elevenlabs', 'call-key-of-nobody-0123456789', null);
+    foreach (EngineKeys::places('elevenlabs') === [] ? [] : [EngineKeys::places('elevenlabs')[0]] as $place) {
+        $keys->savePlace('elevenlabs', $place, null);
+    }
+    expect($keys->mayBeUsed('elevenlabs'))->toBeFalse()->and($keys->give())->not->toHaveKey('elevenlabs')
+        ->and($keys->mayBeUsed('soniox'))->toBeTrue();
+
+    elevenLabsHearsCustomers(lists: false);
+    expect($keys->mayBeUsed('elevenlabs'))->toBeTrue()->and($keys->give())->toHaveKey('elevenlabs');
+
+    // The switch opens nothing that this list keeps closed.
+    config(['madad.MA-04d.engines_not_allowed' => ['elevenlabs']]);
+    expect($keys->mayBeUsed('elevenlabs'))->toBeFalse();
 });
 
 it('keeps the second opinion of a short note when the engine that breaks the tie cannot answer', function () {

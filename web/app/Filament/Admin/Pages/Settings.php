@@ -47,6 +47,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Stt\DialectHint;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\GeminiDriver;
@@ -1466,7 +1467,7 @@ class Settings extends Page
     private static function planDescription(): string
     {
         $plan = app(PlanLimits::class)->plan((int) CurrentWorkspace::id());
-        $count = $plan->workspaces()->count();
+        $count = TestWorkspaces::leaveOut($plan->workspaces(), 'id')->count();
 
         return "The \"{$plan->name}\" plan of this workspace".($count > 1 ? " (shared by {$count} workspaces)" : '').'. Leave a limit empty for none. No billing: this only caps use. Every plan, its features and which workspace is on it: System → Plans.';
     }

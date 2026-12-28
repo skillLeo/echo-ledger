@@ -239,7 +239,8 @@ Customers and its file, Server usage with its files, Call Assistant's numbers, t
 add-ons, promo codes, app versions, missed recordings, screen-share checks, thumbs and the weekly numbers of the calls (what
 was counted there before the flag stays in). Find it with the **Test accounts** filter on Customers, or pick its workspace on
 Server usage. What guards the bill, the disk or your work still counts everybody: cost and spend alerts, limits, unusual
-use, the disk, and requests, feedback and reports that wait for an answer.
+use, the live sessions given and refused on Settings (its rows know no person), the disk, and requests, feedback and reports
+that wait for an answer.
 
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists

@@ -10,6 +10,7 @@ use App\Filament\Admin\Pages\Plans;
 use App\Filament\Admin\Pages\PromoCodesPage;
 use App\Filament\Admin\Pages\ReportedAnswers;
 use App\Filament\Admin\Pages\ServerUsage;
+use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Pages\ShareChecks;
 use App\Filament\Admin\Pages\StorageAddonsPage;
 use App\Filament\Admin\Pages\StorageReports;
@@ -42,6 +43,7 @@ use App\Services\Madad\TryNumbers;
 use App\Services\Screens\ScreenUsage;
 use App\Services\Storage\StorageReport;
 use App\Services\Usage\UsageBreakdown;
+use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
@@ -207,6 +209,16 @@ it('leaves it out of the plans\' workspaces, and still keeps a plan that only it
 
     Workspace::query()->whereKey($this->customer->workspace_id)->update(['plan_id' => Plan::free()->id]);
     Livewire::test(Plans::class)->assertTableColumnStateSet('customers_count', 0, $plan)->assertTableActionHidden('delete', $plan);
+});
+
+it('leaves it out of how many share a plan, on Settings', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    $plan = Plan::query()->where('key', 'business')->firstOrFail();
+    Workspace::query()->whereIn('id', [CurrentWorkspace::id(), $this->customer->workspace_id, $this->tester->workspace_id])->update(['plan_id' => $plan->id]);
+
+    Livewire::test(Settings::class)->set('activeTab', 'storage')->assertSee('shared by 2 workspaces');
+    ($this->flag)(false);
+    Livewire::test(Settings::class)->set('activeTab', 'storage')->assertSee('shared by 3 workspaces');
 });
 
 it('leaves it out of what was sold and which codes were used', function () {
