@@ -104,7 +104,7 @@ export function AddName({ lang, said, adds: now, localDigits, from, onClose }: A
       <PopUp id="mdg-name-card" label={word("names.empty", lang)} from={from} onClose={() => onClose(false)} className="mdg-card">
         <div {...menuProps(lang)}>
           {known !== undefined ? (
-            <p className="mdg-says" role="status" data-known=""><CaptionIcon name="check" /><span>{say(word(listens && known.in_call ? "names.known" : "names.listed", lang, { name: known.name }))}</span></p>
+            <p className="mdg-says" role="status" data-known=""><CaptionIcon name="check" /><span>{say(word(listens ? "names.known" : "names.listed", lang, { name: known.name }))}</span></p>
           ) : adds.to === null ? (
             <p className="mdg-says" role="status">{word("names.person", lang)}</p>
           ) : (
