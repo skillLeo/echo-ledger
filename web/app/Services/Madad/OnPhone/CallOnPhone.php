@@ -78,6 +78,7 @@ final class CallOnPhone
             'voices' => $state === 'who' ? array_map(static fn (array $voice): array => ['voice' => $voice['voice'], 'lines' => array_map(static fn (array $line): array => ['words' => $line['words'], 'at' => ClientWorkspace::clock($line['at_ms'])], $voice['lines'])], HeardSoFar::voices($check->call)) : [],
             'page' => $check->pageId(),
             'check' => $isReady ? $this->sheet() : null,
+            'words' => PhoneWords::ofCall($this->language),
         ];
     }
 

@@ -46,6 +46,7 @@ final readonly class SendOnPhone
             // A message in a language they may not read is not sent without its meaning.
             'means' => $to === $this->language ? '' : $this->in($this->language, 'to_message'),
             'people' => array_map(fn (array $one): array => $this->person($one), $people),
+            'words' => PhoneWords::ofSend($this->language),
         ];
     }
 

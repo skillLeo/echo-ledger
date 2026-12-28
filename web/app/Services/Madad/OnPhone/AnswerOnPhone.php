@@ -61,6 +61,7 @@ final readonly class AnswerOnPhone
             'changes' => array_map($this->change(...), $asked),
             'lines' => in_array($screen, ['agreed', 'waiting'], true) ? $this->lines() : [],
             'late' => $screen === 'waiting' && $this->answer->isLate(),
+            'words' => PhoneWords::ofAnswer($this->language, implode(', ', array_map(fn (string $person): string => $this->answer->name($person, $this->language), $askers ?: $page->others))),
         ];
     }
 
@@ -77,7 +78,8 @@ final readonly class AnswerOnPhone
         if ($screen === 'changes') {
             $isOne = count($askers) === 1;
 
-            return [$isOne ? AnswerWords::count($this->language, 'asks', count($asked), $this->isolated(['person' => $name($askers[0])])) : AnswerWords::count($this->language, 'asks_all', count($asked)), $this->say('nothing_yet')];
+            return [$isOne ? AnswerWords::count($this->language, 'asks', count($asked), $this->isolated(['person' => $name($askers[0])])) : AnswerWords::count($this->language, 'asks_all', count($asked)),
+                $this->answer->canAgreeAtOnce() ? PhoneWords::own($this->language)['rest_yes'] : $this->say('nothing_yet')];
         }
         if ($screen === 'no') {
             $person = $this->answer->whoSaid('no')[0] ?? $page->others[0];

@@ -338,3 +338,15 @@ it('tells the other person no secret of the owner in what goes out', function ()
         expect((string) $sent->getContent())->not->toContain($secret);
     }
 });
+
+it('has every word of its screens in three languages', function (): void {
+    $all = require resource_path('views/madad/phone/words.php');
+    $w = checkWorld([checkLine('l1')]);
+    foreach (['en', 'ar', 'ur'] as $lang) {
+        expect(array_keys($all[$lang]))->toBe(array_keys($all['en']));
+        $words = phoneNow($w, $lang)->assertOk()->json('words');
+        expect(array_filter($words, static fn (string $word): bool => trim($word) === ''))->toBe([])->and($words['send_open_whatsapp'])->toContain($lang === 'en' ? 'WhatsApp' : ($lang === 'ur' ? 'واٹس ایپ' : 'واتساب'));
+    }
+    // The browser never says these two, so neither does the phone.
+    expect(json_encode($all, JSON_UNESCAPED_UNICODE))->not->toMatch('/binding|delivered/i');
+});
