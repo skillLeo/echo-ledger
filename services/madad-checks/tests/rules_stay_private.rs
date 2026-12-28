@@ -88,7 +88,7 @@ fn talk(file: &Value) -> Left {
         if let Step::Look(id) = step {
             let question = checks.question(&id).expect("it waits");
             let asked: Value = serde_json::from_str(&question.call()).expect("JSON");
-            left.questions.extend([question.file(), question.call()]);
+            left.questions.extend([question.file(), question.call(), question.call_in_pieces().concat()]);
             out.extend(checks.look(&id, Look::new(look(&asked["line"], &json!(says)))));
         }
         let is_private = |out: &Value| out["card"]["item"]["private"] == true;

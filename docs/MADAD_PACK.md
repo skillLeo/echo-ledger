@@ -127,6 +127,10 @@ A small model points; it never writes a number. The relay asks it about a line o
 
 Never anything of `private`, never the file's name. Nothing that a line changes may stand before the mark: one value more there, and the whole file is written anew.
 
+With the switch `keeps_lines` (MADAD_API.md) the last lines stand first in part 2, before `in_this_call`, and nothing else is different. There are two marks more then: behind the instruction, and behind the last
+line before the new one. So the lines may only grow at their end: the oldest forty go in one step, when there are eighty, and until then there are between forty and seventy-nine. A line that is heard again is
+written anew from there on.
+
 **It answers** in this shape and nothing else:
 
 ```json

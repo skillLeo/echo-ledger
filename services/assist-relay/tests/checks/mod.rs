@@ -71,8 +71,10 @@ impl Model {
     }
 }
 
+/// The JSON between `<name>` and `</name>`, which begins in the block `at`. It may go on in those after it: they are one text together.
 pub fn block(body: &Value, at: usize, name: &str) -> Value {
-    let text = body["messages"][0]["content"][at]["text"].as_str().expect("a text");
+    let blocks = &body["messages"][0]["content"].as_array().expect("blocks")[at..];
+    let text: String = blocks.iter().map(|block| block["text"].as_str().expect("a text")).collect();
     let (_, rest) = text.split_once(&format!("<{name}>\n")).expect("its beginning");
     let (block, _) = rest.split_once(&format!("\n</{name}>")).expect("its end");
     serde_json::from_str(block).expect("JSON")

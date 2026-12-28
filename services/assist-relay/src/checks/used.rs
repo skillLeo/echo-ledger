@@ -175,6 +175,10 @@ pub struct Row {
     /// Asks a model that has one for its fast way: sooner, for twice the price. Missing means no.
     #[serde(default)]
     pub fast: bool,
+    /// Only for the first look: the lines before the new one stand in front of what is new and behind a mark of their own, so the
+    /// company keeps them too and reads them for a twentieth of the price. Missing means no: every question pays for them anew.
+    #[serde(default)]
+    pub keeps_lines: bool,
     /// Another question than ours, for the model that translates every line. Missing means ours.
     #[serde(default)]
     pub question: Option<serde_json::Value>,
@@ -284,6 +288,11 @@ impl Door {
     /// Whether the server wants the fast way for this kind.
     pub fn is_fast(&self, kind: Kind) -> bool {
         self.asks.get().get(kind.name()).is_some_and(|row| row.fast)
+    }
+
+    /// Whether the server wants the lines of the call where the company keeps them.
+    pub fn keeps_lines(&self, kind: Kind) -> bool {
+        self.asks.get().get(kind.name()).is_some_and(|row| row.keeps_lines)
     }
 
     /// Whether a question for this price could still leave, when everything that is set aside comes back.
@@ -741,7 +750,7 @@ mod tests {
 
     /// Every kind is on, each with more than the call has. The door, and the call's money.
     fn all_on(cents: u64) -> (Door, Money) {
-        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, keeps_cents: None, fast: false, question: None });
+        let row = |kind: Kind| (kind.name().to_owned(), Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 5_000, most_cents: 1_000, keeps_cents: None, fast: false, keeps_lines: false, question: None });
         let asks = Asks::from(ALL_KINDS.map(row));
         let (rooms, money) = (Arc::<Rooms>::default(), Money::of(cents));
         rooms.told(COMPANY, Share::default());
@@ -887,7 +896,7 @@ mod tests {
     #[test]
     fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
         let rooms = Arc::new(Rooms::default());
-        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, keeps_cents: None, fast: false, question: None };
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, keeps_cents: None, fast: false, keeps_lines: false, question: None };
         let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
         let door = Door::new(asks, Arc::clone(&rooms), &prices(), Money::of(50), Kinds::default());
         let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);

@@ -1304,6 +1304,9 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   together, and a share of the call ("the last fifth is for lines with a fact") is a share of that. Without the setting there is no
   `keeps_cents`, and all is paid from one purse. When the money of the look is over the relay says `looks: "off"` once; the checks
   by code, the second ear, the translation and the captions go on.
+- `MADAD_LOOK_KEEPS_LINES` (`true`, else no): the row of `first_look` says `keeps_lines: true`. The relay then writes the same question with
+  the lines of the call in front of what is new (MADAD_PACK.md, section 4), so the company keeps them too and reads them for a twentieth
+  of the price. Without the setting there is no `keeps_lines`, and every question is as before, letter for letter.
 - `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
   anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
