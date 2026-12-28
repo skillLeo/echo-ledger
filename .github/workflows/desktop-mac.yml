@@ -524,8 +524,8 @@ jobs:
           hdiutil detach /tmp/echoledger-released
           sh desktop/scripts/side-by-side-mac.sh "$RUNNER_TEMP/released/EchoLedger.app" "$RUNNER_TEMP/$APP_NAME.app"
 
-  # A v* tag's GitHub Release gets both .dmg files (on its hidden page: a build never makes one and never publishes). Nothing else in this
-  # workflow can write to the repository.
+  # A v* tag's GitHub Release gets both .dmg files, on its hidden page: a build never makes one and never publishes.
+  # Nothing else in this workflow can write to the repository.
   release:
     name: Attach the .dmg files to the release
     needs: [front, build, smoke]
@@ -545,13 +545,24 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          # A build never publishes, and never changes a page that is public: a person makes the hidden page (a draft) before the
-          # tag, and makes it public when every file is there and tried (desktop/RELEASE.md).
-          hidden=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
-          if [ "$hidden" != true ]; then
-            echo "::error::$TAG has no hidden page on GitHub (found: $hidden). Make it: gh release create $TAG --draft --latest=false --verify-tag. Then run this job again."
+          # A build never makes a page, never publishes one and never changes one that is public: a person makes the hidden page
+          # (a draft) before the tag, and makes it public when every file is there and tried (desktop/RELEASE.md).
+          stop() {
+            echo "::error::$TAG: $1 Nothing was changed."
             exit 1
-          fi
+          }
+          # Every page is asked for, not "the page of this tag": a tag can have a public page and a hidden one, or two hidden ones.
+          pages=$(gh api -X GET --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | [.tag_name, .draft, .prerelease] | @tsv') ||
+            stop "GitHub did not say which pages there are, its own words are above. This is no reason to make a page: run this job again."
+          found=$(printf '%s\n' "$pages" | awk -F '\t' -v tag="$TAG" '$1 == tag { print ($2 == "true" ? "hidden" : "public") ($3 == "true" ? " pre-release" : "") }')
+          case "$found" in
+            "") stop "it has no page. Make the hidden one as desktop/RELEASE.md says (The release page, step 1), then run this job again." ;;
+            *public*) stop "its page is already public, and a build never changes a public page. Do not make a second page. If it went public too early, desktop/RELEASE.md has the way back (The release page, step 6)." ;;
+            *hidden*hidden*) stop "it has more than one hidden page. Keep one and delete the others on GitHub's Releases page, then run this job again." ;;
+          esac
+          case "$TAG $found" in
+            *-*" hidden") stop "a beta's page has to be a pre-release, and this one is not. Mark it as one (desktop/RELEASE.md, The release page, step 1), then run this job again." ;;
+          esac
           find downloaded -name '*.dmg' -print0 | xargs -0 gh release upload "$TAG" --clobber
           echo "Attached to $TAG:" >> "$GITHUB_STEP_SUMMARY"
           find downloaded -name '*.dmg' -exec basename {} \; >> "$GITHUB_STEP_SUMMARY"
