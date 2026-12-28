@@ -32780,6 +32780,30 @@
    "answer": "no"
   },
   {
+   "id": "A100a",
+   "lang": "ur",
+   "text": "جی بالکل نہیں",
+   "answer": "no"
+  },
+  {
+   "id": "A100b",
+   "lang": "ur",
+   "text": "جی بلکل نہیں۔",
+   "answer": "no"
+  },
+  {
+   "id": "A100c",
+   "lang": "ur",
+   "text": "جی بالکل بھی نہیں، شکریہ",
+   "answer": "no"
+  },
+  {
+   "id": "A100d",
+   "lang": "ur",
+   "text": "ji bilkul nahi",
+   "answer": "no"
+  },
+  {
    "id": "A101",
    "lang": "ur",
    "text": "بالکل نیا ہے",

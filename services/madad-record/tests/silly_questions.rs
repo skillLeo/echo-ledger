@@ -124,7 +124,33 @@ fn a_wrong_spelling_of_one_word_is_not_read_so_in_another_line() {
         row("ar", "الاجتماع يوم الأربعاء 24 مايو.", "الاجتماع يوم الأربعة وعشرين مايو.", &["الأربعاء أو الأربعة وعشرين؟"], &[]),
         row("ar", "الاجتماع يوم الأربعاء.", "الاجتماع يوم الأربعة وعشرين.", &["الأربعاء أو يوم الأربعة وعشرين؟"], &[]),
         row("ur", "جمعہ کے روزانہ 300 درہم۔", "جمعہ کے روز آنا 300 درہم۔", &["روزانہ یا روز آنا؟"], &[]),
+        // The 4th of the month, and the 24th with a gap behind the "and".
+        row("ar", "الاجتماع يوم الأربعاء.", "الاجتماع يوم الأربعة من الشهر.", &["الأربعاء أو يوم الأربعة؟"], &[]),
+        row("ar", "الاجتماع يوم الأربعاء.", "الاجتماع يوم الأربعة و 20.", &["الأربعاء أو يوم الأربعة؟"], &[]),
     ]);
+}
+
+/// The other ear has one more day or one more rate there, and nobody may lose it.
+#[test]
+fn another_day_beside_a_wrong_spelling_is_still_asked() {
+    all_end_so(&[
+        row("ar", "ندفع يوم الأربعاء.", "ندفع يوم الأربعة أو الخميس.", &["الأربعاء أو الخميس؟"], &[]),
+        row("ur", "300 درہم روزانہ۔", "300 درہم روز آنا یا ماہانہ۔", &["روزانہ یا ماہانہ؟"], &[]),
+    ]);
+}
+
+/// "جی بالکل نہیں" is "absolutely not", however an ear spells it, and never a yes.
+#[test]
+fn absolutely_not_is_a_no() {
+    for (one, two) in [("جی بالکل نہیں۔", "جی بالکل نہیں۔"), ("جی بلکل نہیں۔", "جی بلکل نہیں۔"), ("جی بالکل نہیں۔", "جی بلکل نہیں۔"), ("جی بالکل بھی نہیں۔", "جی بلکل بھی نہیں۔")] {
+        let mut call = Call::new("ur", "en", &[]);
+        call.end_sure(one, "ur");
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        let answers: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["kind"] == "yesno").map(|fact| &fact["value"]).collect();
+        assert_eq!(answers, ["no"], "{one} / {two}");
+    }
 }
 
 /// "Fifteen. One five.": somebody says the number once more, and the other ear wrote a point between the two.

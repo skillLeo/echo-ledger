@@ -424,9 +424,10 @@ impl Pair<'_> {
             let Some(there) = self.misspelt(i) else { continue };
             let of_it: Vec<usize> = (0..self.twos.len()).filter(|j| overlap(self.two.words_at(self.twos[*j].at), there)).collect();
             if of_it.iter().all(|j| right[*j]) {
-                *is_free = false;
                 of_it.iter().for_each(|j| right[*j] = false);
-                alone.push(i);
+                // "الأربعة أو الخميس": one more day of ear 2, which ear 1 has not, is asked as with the right spelling.
+                *is_free = (0..self.twos.len()).any(|j| right[j] && !["not", "name", "yesno"].contains(&self.twos[j].kind.as_str()));
+                alone.extend((!*is_free).then_some(i));
             }
         }
         self.names(heard, &mut left, &mut right, &mut open);
@@ -663,8 +664,8 @@ impl Pair<'_> {
         }
     }
 
-    /// Where ear 2 has the [`MISSPELT`] words of this fact of ear 1. Not when they are a part of something longer ("الأربعة عشر"), when a number
-    /// goes on behind them, or behind "کے", where the second word is a verb.
+    /// Where ear 2 has the [`MISSPELT`] words of this fact of ear 1. Not when they are a part of something longer ("الأربعة عشر"), when a number, an
+    /// "and" or an "of" goes on behind them ("الأربعة و 20", "الأربعة من الشهر"), or behind "کے", where the second word is a verb.
     fn misspelt(&self, i: usize) -> Option<(usize, usize)> {
         let (piece, two) = (&self.ones[i], &self.two);
         let of_it = |(lang, kind, value, _): &&(&str, &str, &str, [&str; 2])| *lang == two.lang && piece.kind == *kind && piece.value == Some(json!(value));
@@ -676,7 +677,8 @@ impl Pair<'_> {
                 let at = two.words_at(other.at);
                 overlap(at, (from, to)) && (at.0 < from || at.1 > to) || at.0 == to && other.number().is_some()
             };
-            !self.twos.iter().any(is_longer) && !(from > 0 && two.words[from - 1].word == fold("کے", lang))
+            let is_word = |k: usize, words: &[&str]| two.words.get(k).is_some_and(|token| words.iter().any(|word| token.word == fold(word, lang)));
+            !self.twos.iter().any(is_longer) && !is_word(to, &["و", "من"]) && !(from > 0 && is_word(from - 1, &["کے"]))
         };
         let places = (0..two.words.len().saturating_sub(1)).filter(|k| (0..2).all(|n| two.words[k + n].word == wrong[n])).map(|k| (k, k + 2));
         places.filter(|there| self.there.faces(here, *there)).find(|there| is_free(*there))
