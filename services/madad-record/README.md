@@ -293,7 +293,7 @@ After a break the keeper gives the jobs for every line that is still open again.
   (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
 - A number that is ten times away from an earlier one of the call is a question too, also when both ears heard it alike (`facts/far.rs`): the same
   digits with other zeros for whatever it is, other digits only when both lines name the same thing. No other number is offered. Only a tap ends it,
-  in its own line, and no later number answers "500 or 5,000?".
+  in its own line, and no later number answers "500 or 5,000?". A bare "fifty" is not compared with 5,000 once "50%" was said.
 - Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.
   `card.not_important`, `card.wrong` and `card.close` close it at once and go on to the relay. This card (its `id`) never comes again, also when
   a question had just taken its place.

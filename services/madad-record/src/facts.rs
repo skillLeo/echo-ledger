@@ -24,10 +24,7 @@ mod translate;
 mod value;
 mod words;
 
-pub use far::{
-    SaidLine, as_just_asked, as_reading_of, asks_again, is_all_that_is_said, is_bare_number, is_ten_times_away, is_ten_times_question, is_the_end_of,
-    may_be_ten_times_away, nothing_else,
-};
+pub use far::{SaidLine, is_ten_times_away, is_ten_times_question, may_be_ten_times_away, nothing_else, says_percent};
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.

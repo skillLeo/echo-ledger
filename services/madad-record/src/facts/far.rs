@@ -13,7 +13,11 @@
 //! The kinds are a price, a percent, a time that something takes, and a count. A bare number may be any of them that lost its word, so it is compared with
 //! all: "500 riyals" or "5 percent", and then "okay, fifty".
 //!
-//! Nothing explains such a number away: not what it counts, not what else is named, not a percent of the same size, and no answer. Only our user does,
+//! One thing is left out. "5,000 riyals, and 50% first" is an ordinary deal, and then a bare "fifty" is that percent. So a bare number from 20 to 100 is
+//! not compared with a price or a bare number that is exactly 100 times as large, once both ears have heard the same number with its percent, before it or
+//! in the same line. An ear that hears 50 for 500 or 500 for 5,000 loses one word or one zero, and that is asked as ever.
+//!
+//! Nothing else explains such a number away: not what it counts, not what else is named, and no answer. Only our user does,
 //! with a tap, and only in the line in which he taps.
 
 use std::borrow::Cow;
@@ -21,28 +25,13 @@ use std::cell::OnceCell;
 
 use serde_json::Value;
 
-use madad_core::key_facts::said_numbers;
-use madad_core::text::fold;
 use madad_translate::about;
 
-use super::answer::scale;
 use super::ears;
 use super::text::{Text, has_lists};
 use super::value::to_core;
 use super::words::lists;
 use crate::record::{Fact, Reading, State};
-
-/// All that may stand beside a bare number that answers a question, in all languages: a yes, an "okay" or a "sorry". These lists are short on purpose: a
-/// word that may name something ("course", "installment") must never be in them.
-const YES: [&str; 20] =
-    ["yes", "yeah", "yep", "ok", "okay", "sorry", "نعم", "أيوه", "طيب", "أوكي", "عفوا", "جی", "ہاں", "اوکے", "معاف", "کیجیے", "haan", "han", "ji", "jee"];
-/// And in a question that asks for a number and for nothing else: "just to be sure: fifteen or fifty?", "shall we keep it at 50%?".
-const ASKS: [&str; 34] = [
-    "just", "to", "be", "sure", "or", "shall", "we", "keep", "it", "at", "للتأكد", "فقط", "أم", "أو", "هل", "نبقي", "نبقيها", "نخلي", "نخليها", "على", "صرف", "تصدیق", "کے", "لیے",
-    "یا", "کیا", "ہی", "رکھیں", "sirf", "ya", "kya", "hi", "rakhein", "par",
-];
-/// And behind the number in the line that was not sure: "I can pay 15% or 50% first".
-const BEHIND: [&str; 15] = ["first", "أولا", "مقدما", "پہلے", "دے", "سکتا", "سکتی", "ہوں", "ہے", "pehle", "de", "sakta", "sakti", "hoon", "hai"];
 
 /// So many times is about ten times.
 const TEN: std::ops::RangeInclusive<f64> = 8.0..=12.0;
@@ -184,90 +173,6 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
     !a.is_ascii() && !b.is_ascii() && a[..same].chars().count() >= 2 && ENDS.contains(&&a[same..]) && ENDS.contains(&&b[same..])
 }
 
-// ---------------------------------------------------------------- the answer to another question
-//
-// "15% or 50%?", and then "fifty": that is fifty percent and no price that lost two zeros. But "fifty, for the delivery" may be one. So a bare number is
-// taken for an answer only when its line says nothing else at all. Each word that is not in the lists above leaves the mark.
-
-/// Whether nobody said a coin with a number, or what it counts.
-pub fn is_bare_number(fact: &Fact) -> bool {
-    Number::of(fact).is_some_and(|number| number.is_bare())
-}
-
-/// What a bare number says when it is one of the readings of a question: that reading, with its kind, its coin and its thousand.
-pub fn as_reading_of(line: &SaidLine, k: usize, question: &Fact) -> Option<Fact> {
-    let fact = line.facts.get(k)?;
-    let said: Vec<&Reading> = readings_of(question).filter(|one| says(fact, one, question)).collect();
-    let [reading] = said[..] else { return None };
-    let kind = reading.kind.clone().unwrap_or_else(|| question.kind.clone());
-    (readings_of(question).count() > 1).then(|| Fact { kind, unit: reading.unit.clone(), value: reading.value.clone(), ..fact.clone() })
-}
-
-fn readings_of(question: &Fact) -> impl Iterator<Item = &Reading> {
-    question.readings.iter().filter(|one| one.value.as_ref().is_some_and(Value::is_number))
-}
-
-/// The thousand that all readings share may be left out: "fifteen or fifty thousand?", "fifty".
-fn says(fact: &Fact, reading: &Reading, question: &Fact) -> bool {
-    let value = reading.value.as_ref().and_then(Value::as_f64);
-    Number::of(fact).filter(Number::is_bare).is_some_and(|new| value == Some(new.value) || value == Some(new.value * scale(question)))
-}
-
-/// "Just to be sure: fifteen or fifty?": the line asks for all readings once more, and for nothing else.
-pub fn asks_again(line: &SaidLine, question: &Fact) -> bool {
-    let has_all = readings_of(question).all(|one| line.facts.iter().any(|fact| says(fact, one, question)));
-    let all: Vec<f64> = readings_of(question).filter_map(|one| one.value.as_ref()?.as_f64()).flat_map(|value| [value, value / scale(question)]).collect();
-    has_all && says_only(line, &[&YES, &ASKS], &all) && ends_as_a_question(line)
-}
-
-/// Whether bare number `k` is all that the line says, with a yes at most.
-pub fn is_all_that_is_said(line: &SaidLine, k: usize) -> bool {
-    let value = line.facts.get(k).filter(|fact| is_bare_number(fact)).and_then(|fact| fact.value.as_ref()?.as_f64());
-    value.is_some_and(|value| says_only(line, &[&YES], &[value]))
-}
-
-/// Whether the question is the only number of its line, and nothing is named behind it.
-pub fn is_the_end_of(line: &SaidLine, question: &str) -> bool {
-    let text = Text::new(&line.text, &line.lang);
-    let numbers: Vec<&Fact> = line.facts.iter().filter(|fact| Number::of(fact).is_some()).collect();
-    let [one] = numbers[..] else { return false };
-    let Some((_, end)) = text.span(one.in_shown).filter(|_| one.id == question && has_lists(&line.lang)) else { return false };
-    text.words.iter().filter(|word| word.end > end).all(|word| is_one_of(&word.text, &[&YES, &BEHIND]))
-}
-
-/// "Shall we keep it at 50%?", and then "yes, fifty". `asked`: the line of the other side just before this one, and this is all that it asks.
-pub fn as_just_asked(line: &SaidLine, k: usize, asked: &SaidLine) -> Option<Fact> {
-    let fact = line.facts.get(k)?;
-    let value = fact.value.as_ref()?.as_f64()?;
-    let is_it = |one: &&Fact| one.state == State::Clear && is_with_its_word(one, fact);
-    let one = asked.facts.iter().find(is_it).filter(|_| says_only(asked, &[&YES, &ASKS], &[value]) && ends_as_a_question(asked))?;
-    Some(Fact { kind: one.kind.clone(), unit: one.unit.clone(), ..fact.clone() })
-}
-
-/// The same number as the bare one, with its percent, its time or its coin.
-fn is_with_its_word(one: &Fact, bare: &Fact) -> bool {
-    Number::of(one).zip(Number::of(bare)).is_some_and(|(one, bare)| bare.is_bare() && !one.is_bare() && one.is_same(&bare))
-}
-
-fn is_one_of(word: &str, lists: &[&[&str]]) -> bool {
-    lists.iter().any(|list| list.iter().any(|one| fold(one, "ar") == fold(word, "ar")))
-}
-
-/// Whether a line has no other words than these and no other numbers. `false` in a language whose words we do not know.
-fn says_only(line: &SaidLine, lists_of_words: &[&[&str]], numbers: &[f64]) -> bool {
-    let text = Text::new(&line.text, &line.lang);
-    let places: Vec<_> = line.facts.iter().filter(|fact| Number::of(fact).is_some()).filter_map(|fact| text.span(fact.in_shown)).collect();
-    let is_in_a_number = |at: usize| places.iter().any(|(from, to)| (*from..*to).contains(&at));
-    let is_allowed = |said: &f64| numbers.iter().any(|one| (one - said).abs() < 1e-6 * one.max(1.0));
-    has_lists(&line.lang)
-        && said_numbers(&line.text, Some(text.lang)).iter().all(is_allowed)
-        && text.words.iter().all(|word| is_in_a_number(word.start) || lists().is_a_number(&word.text) || is_one_of(&word.text, lists_of_words))
-}
-
-fn ends_as_a_question(line: &SaidLine) -> bool {
-    line.text.trim_end().ends_with(['?', '؟'])
-}
-
 // ---------------------------------------------------------------- the question
 
 /// "Is the hosting 500 or 5,000?": two of its readings are ten times apart, in whatever money or measure. No later number answers that, whatever it is for.
@@ -281,10 +186,16 @@ pub fn may_be_ten_times_away(fact: &Fact, old: &[Fact]) -> bool {
     Number::of(fact).is_some_and(|new| old.iter().flat_map(numbers).any(|old| old.is_about_ten_times(&new)))
 }
 
+/// Whether both ears heard this number with its percent, and nobody heard another one there.
+pub fn says_percent(fact: &Fact, value: f64) -> bool {
+    let is_alike = fact.state == State::Clear && fact.ears.is_some_and(|ears| ears >= 2) && fact.readings.len() < 2;
+    fact.kind == "percent" && is_alike && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|said| (said - value).abs() < 1e-6)
+}
+
 /// Whether number `k` of line `at` is ten times away from another one that was said before it in this call. `older`: the lines before it by their
-/// place in the call, and `None` for one that does not count.
-pub fn is_ten_times_away<'a>(line: &SaidLine, k: usize, at: usize, older: &dyn Fn(usize) -> Option<SaidLine<'a>>) -> bool {
-    TenTimes::new(line, k).is_some_and(|number| number.is_far_here() || (0..at).rev().filter_map(older).any(|old| number.is_far_in(&old)))
+/// place in the call, and `None` for one that does not count. `has_percent`: whether this number was said with its percent before it or in its line.
+pub fn is_ten_times_away<'a>(line: &SaidLine, k: usize, at: usize, older: &dyn Fn(usize) -> Option<SaidLine<'a>>, has_percent: &dyn Fn(f64) -> bool) -> bool {
+    TenTimes::new(line, k, has_percent).is_some_and(|number| number.is_far_here() || (0..at).rev().filter_map(older).any(|old| number.is_far_in(&old)))
 }
 
 /// Number `k` of a line.
@@ -293,13 +204,16 @@ struct TenTimes<'a> {
     fact: &'a Fact,
     new: Number<'a>,
     things: OnceCell<Vec<String>>,
+    has_percent: &'a dyn Fn(f64) -> bool,
+    /// The answer of `has_percent`. It looks through the whole call, and for one number it is always asked for the same percent.
+    is_percent: OnceCell<bool>,
 }
 
 impl<'a> TenTimes<'a> {
     /// `None`: it is no number that can be ten times too large.
-    fn new(line: &'a SaidLine<'a>, k: usize) -> Option<Self> {
+    fn new(line: &'a SaidLine<'a>, k: usize, has_percent: &'a dyn Fn(f64) -> bool) -> Option<Self> {
         let fact = line.facts.get(k)?;
-        Some(TenTimes { line, fact, new: Number::of(fact)?, things: OnceCell::new() })
+        Some(TenTimes { line, fact, new: Number::of(fact)?, things: OnceCell::new(), has_percent, is_percent: OnceCell::new() })
     }
 
     /// What stands before it in its own line, and not the other end of its range: "50 to 500". "37 boxes for 400 riyals" in one breath are two things,
@@ -316,7 +230,7 @@ impl<'a> TenTimes<'a> {
     /// `only_digits`: only the same digits are ten times away.
     fn is_far_from(&self, old_line: &SaidLine, old: &Fact, only_digits: bool) -> bool {
         numbers(old).iter().any(|number| {
-            if number.is_same(&self.new) || !number.is_of_kind(&self.new) {
+            if number.is_same(&self.new) || !number.is_of_kind(&self.new) || self.is_beside_its_percent(number) {
                 return false;
             }
             let times = number.times(&self.new);
@@ -327,6 +241,13 @@ impl<'a> TenTimes<'a> {
                 has_same_digits || (is_near_ten && !only_digits && self.names_one_of(&things_beside(old_line, old)))
             }
         })
+    }
+
+    /// "Fifty" and "5,000 riyals", or "five thousand", in a call in which "50%" was said.
+    fn is_beside_its_percent(&self, number: &Number) -> bool {
+        let (small, large) = if number.value < self.new.value { (number, &self.new) } else { (&self.new, number) };
+        let is_the_pair = small.is_bare() && (20.0..=100.0).contains(&small.value) && (large.kind == "amount" || large.is_bare());
+        is_the_pair && (large.times(small) - 100.0).abs() < 1e-6 && *self.is_percent.get_or_init(|| (self.has_percent)(small.value))
     }
 
     /// One of the two is a percent or a time, and the other one a bare number.
@@ -361,7 +282,7 @@ mod tests {
         let said = |at: usize| SaidLine { text: lines[at].0.as_str().into(), lang: lang.into(), facts: lines[at].1.as_slice().into() };
         let at = lines.len() - 1;
         let last = said(at);
-        let is_far = |k: &usize| is_ten_times_away(&last, *k, at, &|at| Some(said(at)));
+        let is_far = |k: &usize| is_ten_times_away(&last, *k, at, &|at| Some(said(at)), &|_| false);
         (0..last.facts.len()).filter(is_far).filter_map(|k| last.facts[k].value.as_ref()?.as_f64()).collect()
     }
 

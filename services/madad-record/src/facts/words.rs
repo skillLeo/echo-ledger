@@ -103,8 +103,6 @@ pub(super) struct Lists {
     by_lang: HashMap<&'static str, Words>,
     /// The single words of all languages that stand beside any number and say nothing about what it is for: a coin, "to", "about", "yes", "okay", "sir".
     small: HashSet<String>,
-    /// The words of numbers in all languages, "zero" and "fifteen" too.
-    numbers: HashSet<String>,
     /// The code of a country's money → the plain name first, then the signs that do not name the country.
     pub plain_money: Vec<(String, Vec<String>)>,
     /// A word → the month it names.
@@ -132,11 +130,6 @@ impl Lists {
         })
     }
 
-    /// Whether a word is a number, "one-five" too.
-    pub fn is_a_number(&self, word: &str) -> bool {
-        word.split('-').all(|part| self.numbers.contains(&fold(part, "ar")))
-    }
-
     /// Whether a word is "and", or begins with it as Arabic writes it.
     pub fn is_and(&self, word: &str, lang: &str) -> bool {
         self.by_lang.values().any(|words| words.and.single().any(|and| and == word)) || (lang.starts_with("ar") && word.starts_with('و') && word.chars().count() > 3)
@@ -162,7 +155,6 @@ pub(super) fn lists() -> &'static Lists {
         let by_lang: HashMap<&'static str, Words> = madad_core::key_facts::LANGS.into_iter().map(|lang| (lang, words(&own, lang))).collect();
         Lists {
             small: by_lang.values().flat_map(small).collect(),
-            numbers: madad_core::key_facts::LANGS.iter().flat_map(|lang| rows(&shared["numbers"][lang]["value"])).map(|(word, _)| fold(&word, "ar")).collect(),
             by_lang,
             plain_money: rows(&own["plain_money"]).map(|(code, v)| (code, strings(v).iter().map(|w| fold(w, "ar")).collect())).collect(),
             months: rows(&shared["when"]["month"])
