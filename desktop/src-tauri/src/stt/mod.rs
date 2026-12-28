@@ -1175,16 +1175,12 @@ impl LiveCaptions {
         // beside this recording).
         let names = spec.names();
         let asked_at = Instant::now();
-        let granted = match spec.grants(fallback).await {
-            Ok(granted) => granted,
-            Err(e) => {
-                // Asked for again soon: what was said since this ask waits for whoever has room then.
-                if let Some(early) = early.as_mut().filter(|_| shared::waits_with_its_sound(&e) && app.state::<crate::AppState>().stream.is_current(generation)) {
-                    early.kept = None;
-                }
-                return Err(e);
+        let granted = spec.grants(fallback).await.inspect_err(|e| {
+            // Asked for again soon: what was said since this ask waits for whoever has room then.
+            if let Some(early) = early.as_mut().filter(|_| shared::waits_with_its_sound(e) && app.state::<crate::AppState>().stream.is_current(generation)) {
+                early.kept = None;
             }
-        };
+        })?;
         if let Some(early) = &mut early {
             if granted.keeps_sound {
                 early.kept = None;

@@ -2351,7 +2351,9 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
     assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));"));
-    assert!(shared_start.contains("let granted = spec.grants(fallback).await?;"));
+    assert!(shared_start.contains("let granted = spec.grants(fallback).await.inspect_err(|e| {"));
+    // Where nobody has room, what was said since the ask waits; at any other no it goes, and so does that of a start that is over.
+    assert!(shared_start.contains(".filter(|_| shared::waits_with_its_sound(e) && app.state::<crate::AppState>().stream.is_current(generation)) {\n                early.kept = None;\n            }\n        })?;"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.
     assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
