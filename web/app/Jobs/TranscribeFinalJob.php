@@ -362,7 +362,7 @@ final class TranscribeFinalJob implements ShouldQueue
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::ProviderRejected, $e->response);
         } catch (ConnectionException $e) {
             // An engine that took the sound and let its time limit run out (EngineLimits) is not asked again first.
-            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: ! EngineLimits::ranOut($e));
+            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: ! EngineLimits::ranOut($e), reached: ! EngineLimits::neverConnected($e));
         } catch (Throwable $e) {
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);

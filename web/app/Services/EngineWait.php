@@ -281,14 +281,40 @@ final class EngineWait
             }
             $at = self::earlier($at, $deadline);
         }
+        $at = $at->isPast() ? now() : $at;
         $first = ($route['wanted'] ?? null) === $engine->value;
         unset($route['room']);
+        $route['back_until'] = $at->copy()->utc()->toAtomString();
         if ($first) {
             unset($route['backup'], $route['backup_reason']);
         }
-        $this->schedule($transcript, $at->isPast() ? now() : $at, self::RATE_LIMITED, [...$route, 'used' => $engine->value, 'fallback' => ! $first], $engine, self::parse($room['left_at'] ?? null));
+        $this->schedule($transcript, $at, self::RATE_LIMITED, [...$route, 'used' => $engine->value, 'fallback' => ! $first], $engine, self::parse($room['left_at'] ?? null));
 
         return true;
+    }
+
+    /**
+     * Nobody is left for a recording that came back to wait ([goBack]). An engine that failed before that wait for a reason
+     * that passes by itself (it hung, say) may work by now: the first one of the list is asked once more before the recording
+     * fails. Null when there is none, or each has had this chance.
+     *
+     * @param  list<array<string, mixed>>  $tried
+     */
+    public static function onceMore(LanguageRouter $router, Transcript $transcript, CaptureSession $session, array $tried, mixed $backUntil): ?SttProviderKey
+    {
+        $until = self::parse($backUntil);
+        if ($until === null) {
+            return null;
+        }
+        $last = array_column($tried, null, 'engine');
+        foreach (self::listed($router, $transcript, $session) as $engine) {
+            $try = $last[$engine->value] ?? null;
+            if (isset($try['transient']) && self::parse($try['at'] ?? null)?->lt($until) === true) {
+                return $engine;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -409,7 +435,7 @@ final class EngineWait
     {
         unset($route['retry_at'], $route['retry_reason'], $route['waits'], $route['transient'], $route['hung'], $route['paced_seconds']);
         if (! $keepSince) {
-            unset($route['wait_started_at'], $route['most_minutes'], $route['room'], $route['rounds']);
+            unset($route['wait_started_at'], $route['most_minutes'], $route['room'], $route['rounds'], $route['back_until']);
         }
 
         return $route;

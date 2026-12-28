@@ -30,7 +30,7 @@ use Illuminate\Support\Facades\DB;
  * wait (App\Services\EngineWait), and the next engine is marked a backup (`meta.route.backup`, `backup_reason`).
  *
  * A recording that left an engine only because it has no room for long (`meta.route.room`) goes back to that one when no
- * other writes it, and waits there.
+ * other writes it, and waits there. After that wait, an engine that had hung before it is asked once more.
  */
 final class EngineFallbackJob implements ShouldQueue
 {
@@ -92,6 +92,7 @@ final class EngineFallbackJob implements ShouldQueue
         if ($next === null && $wait->goBack($transcript, [...$route, 'tried' => $tried])) {
             return;
         }
+        $next ??= EngineWait::onceMore($router, $transcript, $session, $tried, $route['back_until'] ?? null);
         if ($next === null) {
             $names = implode(', ', array_map(fn (string $e): string => SttProviderKey::tryFrom($e)?->getLabel() ?? $e, $done));
             $error = (string) $transcript->error;

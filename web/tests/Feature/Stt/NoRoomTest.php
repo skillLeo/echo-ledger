@@ -59,6 +59,7 @@ beforeEach(function () {
     $this->soniox = 200;
     $this->groqFullUntil = null;
     $this->groqSlow = null;
+    $this->groqRefuses = false;
     $this->asked = ['assemblyai' => 0, 'groq' => [], 'soniox' => []];
     $this->deleted = [];
     $this->elsewhere = [];
@@ -68,6 +69,9 @@ beforeEach(function () {
         if ($host === 'api.groq.com') {
             if ($this->groqFullUntil?->isFuture()) {
                 return Http::response(['error' => ['message' => 'Rate limit reached']], 429, ['retry-after' => (string) (int) now()->diffInSeconds($this->groqFullUntil)]);
+            }
+            if ($this->groqRefuses) {
+                return Http::response(['error' => ['message' => 'This file cannot be read']], 400);
             }
             preg_match('/piece \d+-\d+/', $request->body(), $piece);
             $this->asked['groq'][] = $piece[0] ?? 'whole';
@@ -379,9 +383,9 @@ describe('no other engine is free', function () {
         expect($this->asked['assemblyai'])->toBe(1)->and($this->asked['groq'])->toBe([]);
     })->with('every language');
 
-    it('one that could not be reached for a moment is asked again too', function (string $language) {
+    it('one that could not be reached for a moment is asked again too', function (string $language, string $error) {
         ($this->groqFull)(72_000);
-        $this->soniox = 'cURL error 7: Failed to connect to api.soniox.com port 443';
+        $this->soniox = $error;
         $transcript = noRoomRecording($this, $language, 'assemblyai');
 
         ($this->work)(1);
@@ -391,7 +395,13 @@ describe('no other engine is free', function () {
 
         expectOneText($transcript, 'soniox');
         expect($this->asked['soniox'])->toHaveCount(2);
-    })->with(['English' => 'en', 'Arabic' => 'ar']);
+    })->with(['English' => 'en', 'Arabic' => 'ar'])->with([
+        'refused' => 'cURL error 7: Failed to connect to api.soniox.com port 443',
+        'no connection in time' => 'cURL error 28: Connection timed out after 15001 milliseconds',
+        'no connection in time, newer curl' => 'cURL error 28: Failed to connect to api.soniox.com port 443 after 15002 ms: Timeout was reached',
+        'no address in time' => 'cURL error 28: Resolving timed out after 15000 milliseconds',
+        'no TLS in time' => 'cURL error 28: SSL connection timeout',
+    ]);
 
     it('one that hung is not asked again: it would hold the worker, and may have taken the sound', function () {
         ($this->groqFull)(7_200);
@@ -403,6 +413,52 @@ describe('no other engine is free', function () {
         expectOneText($transcript, 'groq');
         expect($this->asked['soniox'])->toHaveCount(1);
     });
+
+    it('one that hung before the wait is asked once more when the hours are over, before the recording fails', function (?string $language) {
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
+        ($this->groqFull)(72_000);
+        $this->soniox = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+
+        ($this->work)(5);
+        $this->soniox = 200;
+        ($this->work)(350);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq')->and($this->asked['soniox'])->toHaveCount(1);
+        ($this->work)(20);
+
+        expectOneText($transcript, 'soniox');
+        expect($this->asked['soniox'])->toHaveCount(2)->and($this->asked['assemblyai'])->toBe(1);
+    })->with(['Urdu' => ['ur'], 'Auto' => [null]]);
+
+    it('one that hung before the wait is asked once more when Groq then refuses the recording', function (string $language) {
+        ($this->groqFull)(7_200);
+        $this->soniox = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
+        $this->groqRefuses = true;
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+
+        ($this->work)(5);
+        $this->soniox = 200;
+        ($this->work)(135);
+
+        expectOneText($transcript, 'soniox');
+        expect($this->asked['soniox'])->toHaveCount(2);
+    })->with(['English' => 'en', 'Arabic' => 'ar']);
+
+    it('all of them hang or refuse to the end: it fails once, and the person can try again', function (?string $language) {
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
+        ($this->groqFull)(7_200);
+        $this->soniox = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
+        $this->groqRefuses = true;
+        $transcript = noRoomRecording($this, $language, 'assemblyai');
+
+        ($this->work)(1_500);
+
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)
+            ->and($transcript->error)->toContain('(Tried: ')
+            ->and(count($this->asked['soniox']))->toBeLessThan($language === 'en' ? 3 : 20)
+            ->and($this->asked['assemblyai'])->toBe(1)
+            ->and($transcript->captureSession->user->notifications()->get()->filter(fn ($n): bool => ActivityFeed::kindOf($n) === 'transcript_failed'))->toHaveCount(1);
+    })->with(['English' => ['en'], 'Urdu' => ['ur']]);
 
     it('none that the list does not name is asked when Groq said it to this very recording', function (?string $language) {
         app(SettingsRepository::class)->set('routing.urdu_wait_hours', 0);
