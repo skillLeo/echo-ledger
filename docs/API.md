@@ -3339,7 +3339,8 @@ run once more as Urdu. New fields:
 - A line of a finished English transcript in which an engine wrote "reals" or "reels" directly behind a number, where
   "riyals" was said, has the word mended, and carries `mended: [{"heard": "7,500 reals", "shown": "7,500 riyals"}]`: what
   the engine wrote and what the line says now, in the order of the line. "rials" when the call is about Oman; nothing is
-  changed when it is about Brazil. The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
+  changed when it is about Brazil, or about Oman and Saudi Arabia or Qatar. "reels" is changed only from 1,000 on beside a
+  word of a price, and in "a 60-reel repair". The words keep their times, `edited_at` stays null, and `GET /api/search` finds the
   recording by both (the highlight is on the word shown). An edit that takes the price out of the line removes its entry.
   The console shows it under the line; an app that does not know the field shows the text as it is.
 - Library items: `transcript.final_error_code` (since v1.1.2; `no_audio` when nothing was heard),

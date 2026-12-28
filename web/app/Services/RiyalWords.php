@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\TranscriptKind;
 use App\Models\Client;
 use App\Models\Transcript;
+use App\Services\Madad\KeyFacts\Book;
 use App\Stt\LanguageChoice;
 use App\Stt\SttManager;
 
@@ -16,8 +17,9 @@ use App\Stt\SttManager;
  * keeps what the engine wrote (`mended`), the pages show it and a search finds both.
  *
  * What the call is about decides the word: "rials" for Oman; nothing is changed for Brazil, whose money is the real, nor for
- * Oman beside Saudi Arabia or Qatar, because one rial is worth about ten riyals. Reels stay reels where the call speaks of
- * films, and below 1,000, where they mostly are films ("10 reels a month"). In doubt nothing is changed: a lost currency is seen by everybody who reads the
+ * Oman beside Saudi Arabia or Qatar, because one rial is worth about ten riyals. Reels are money
+ * only from 1,000 on and beside a word of a price ("the price is 5,000 reels"), as in the shared word lists (`late_money`),
+ * and never where the call speaks of films. In doubt nothing is changed: a lost currency is seen by everybody who reads the
  * line, a wrong one by nobody. No model takes part in it, and no price that somebody noted decides anything.
  *
  * @phpstan-type Mended array{heard: string, shown: string}
@@ -31,7 +33,12 @@ final class RiyalWords
 
     private const SCALE = 'hundred|thousand|million|billion|lakhs?|crores?';
 
-    /** Below 1,000 "a 60-reel …" is money only before one of these; "a 10-reel package" is films. */
+    /** "The car is sold for 32,000 reels", "11,000 reels, or I sell it": a price without a word of `late_money`. */
+    private const SOLD_FOR = '/(?<!\p{L})(?:sell|selling|sold|buy|buying|bought)\h+(?:(?:it|this|that|(?:the|my|your|our|his|her|this|that)\h+\p{L}+)\h+)?for\h+$/iu';
+
+    private const OR_SELLS = '/^,?\h+(?:or|otherwise)\h+(?:i|we|he|she|they)(?:[\'’]ll|\h+will|\h+would)?\h+sells?\h+it(?!\p{L})/iu';
+
+    /** "A 60-reel …" is money only before one of these; "a 10-reel package" is films. */
     private const BEFORE_A_COST = '/^\h+(?:repairs?|fees?|fines?|fares?|bills?|tickets?|charges?|tips?|tax|toll|penalty|refund)(?!\p{L})/iu';
 
     /** The words of a number that stand before its last one: "two hundred and" of "two hundred and fifty". */
@@ -197,7 +204,7 @@ final class RiyalWords
             if (preg_match(self::OTHER_MONEY, $before) === 1 || preg_match('/(?<!\p{L})'.$word.'(?!\p{L})/iu', $own) === 1
                 // "12 Reels" is the name of a thing, "60 reels of cable" are reels.
                 || ($isReel && ($reels || preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/^\h+of\b/iu', $after) === 1
-                    || (! self::isThousands($earlier.$number) && ($many !== '' || preg_match(self::BEFORE_A_COST, $after) !== 1))
+                    || ($many === '' ? preg_match(self::BEFORE_A_COST, $after) !== 1 : ! self::isPrice(substr($before, 0, strlen($before) - strlen($earlier)), $earlier.$number, $after))
                     || preg_match(self::BEFORE_A_DAY, $before) === 1 || (preg_match('/^(?:19|20)\d\d$/', $number) === 1 && preg_match(self::BEFORE_A_YEAR, $before) === 1)))) {
                 return $all;
             }
@@ -229,11 +236,19 @@ final class RiyalWords
         return array_map(fn (array $word, string $now): array => [...$word, 'text' => $now], array_values($words), $new);
     }
 
-    /** Whether [$number], in digits or in words, is 1,000 or more. */
-    private static function isThousands(string $number): bool
+    /** Whether [$number] reels are money: 1,000 or more, in digits or in words, and beside a word of a price (`late_money`). */
+    private static function isPrice(string $before, string $number, string $after): bool
     {
-        return preg_match('/(?:thousand|million|billion|lakhs?|crores?|\d\h?[km])(?!\p{L})/iu', $number) === 1
-            || (float) str_replace(',', '', $number) >= 1000;
+        $late = Book::data()['units']['late_money'];
+        if (preg_match('/(?:thousand|million|billion|lakhs?|crores?|\d\h?[km])(?!\p{L})/iu', $number) !== 1 && (float) str_replace(',', '', $number) < $late['from']) {
+            return false;
+        }
+        $any = fn (string $list): string => '(?:'.implode('|', array_map(fn (string $word): string => preg_quote($word, '/'), $late[$list])).')';
+        $between = '(?:'.$any('price_between').'\h+)*';
+
+        return preg_match('/(?<!\p{L})'.$any('price_before').'\h+'.$between.'$/iu', $before) === 1
+            || preg_match('/^\h+'.$between.$any('price_behind').'(?!\p{L})/iu', $after) === 1
+            || preg_match(self::SOLD_FOR, $before) === 1 || preg_match(self::OR_SELLS, $after) === 1;
     }
 
     /** Whether "reel" or "reels" stands in [$text] without a number before it: then somebody really speaks of reels. */

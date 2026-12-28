@@ -75,8 +75,10 @@ it('writes riyals directly behind a number', function (string $heard, string $sh
     ['It was 60k reals.', 'It was 60k riyals.'],
     ['Between 50-60 Reals.', 'Between 50-60 riyals.'],
     ['Say twenty-one reals and 3.5 reals.', 'Say twenty-one riyals and 3.5 riyals.'],
-    ['It is two thousand five hundred reels.', 'It is two thousand five hundred riyals.'],
-    ['It is 2 million reels.', 'It is 2 million riyals.'],
+    ['The price is two thousand five hundred reels.', 'The price is two thousand five hundred riyals.'],
+    ['They paid us almost 2 million reels.', 'They paid us almost 2 million riyals.'],
+    ['Take 5,000 reels off the invoice.', 'Take 5,000 riyals off the invoice.'],
+    ['I sold the car for 32,000 reels.', 'I sold the car for 32,000 riyals.'],
     ['A 3-real fee.', 'A 3-riyal fee.'],
 ]);
 
@@ -100,6 +102,13 @@ it('changes nothing else', function (string $line): void {
     'films of last night' => ['My cousin made five hundred reels last night.'],
     'a package of films' => ['The 10-reel package is 900 riyals.'],
     'thousands of films' => ['They have 6,000 reels on TikTok.'],
+    'an account full of films' => ['The account has 1,500 reels already.'],
+    'the films of a year' => ['We made 1,200 reels last year.'],
+    'the films of a page' => ['She has 2,000 reels on her page.'],
+    'at least so many films' => ['At least 1,100 reels by summer.'],
+    'a price for films' => ['We charge 5,000 riyals for 1,200 reels.'],
+    'paid for films' => ['They paid for 1,200 reels.'],
+    'a page with films' => ['They bought the page with 2,000 reels.'],
     'reels in a year' => ['In 2025 reels were everywhere.'],
     'reels on a day' => ['On March 5 reels go online.'],
     'reels as a title' => ['They posted 12 Reels.'],
@@ -113,8 +122,8 @@ it('leaves reels alone when the call speaks of films elsewhere, and still mends 
 });
 
 it('leaves reels alone when the project has the word in its list', function (): void {
-    expect(firstRiyalLine(finishedRiyalCall('It was 6,000 reels.', ['words' => ['Reels']])))->toBe('It was 6,000 reels.')
-        ->and(firstRiyalLine(finishedRiyalCall('It was 6,000 reels.', ['words' => ['Palm']])))->toBe('It was 6,000 riyals.')
+    expect(firstRiyalLine(finishedRiyalCall('The price was 6,000 reels.', ['words' => ['Reels']])))->toBe('The price was 6,000 reels.')
+        ->and(firstRiyalLine(finishedRiyalCall('The price was 6,000 reels.', ['words' => ['Palm']])))->toBe('The price was 6,000 riyals.')
         ->and(firstRiyalLine(finishedRiyalCall('It was 60 reals.', ['words' => ['Reels']])))->toBe('It was 60 riyals.');
 });
 
