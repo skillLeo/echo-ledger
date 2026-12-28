@@ -17,6 +17,10 @@
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
 //! - There is no field for verbatim text or for numbers as words, only a free `prompt`. The guide wants it for what the
 //!   sound is about, not for the task, so none is sent: numbers may come as digits, and filler words may be missing.
+//! - Urdu speech may come back in Hindi letters: 25 of 227 lines of real speakers on 28 Dec 2026, although only `ur` was asked for.
+//!   Our own code writes it in Urdu letters ([`madad_core::hindi`]), so it is a vote like any other, and no Hindi letter leaves this
+//!   file. Where a number, a "not", a day or a name may be another one than the letters say, the answer is empty: no vote, and no
+//!   fault of the vendor either.
 //! - Nothing to delete: for this path the vendor lists no training, no logs for abuse and no stored state.
 //! - The hosts `us` and `eu` need a project that may use them, and cost 10% more.
 //! - The file may have 25 MB. Raw sound is not among the formats, so the clip goes with a WAV header.
@@ -25,6 +29,7 @@
 
 use std::sync::Arc;
 
+use madad_core::hindi::{for_a_vote, has_hindi_letters};
 use reqwest::multipart::Form;
 use serde::Deserialize;
 
@@ -32,6 +37,7 @@ use crate::engine::{Answer, Call, Driver, Pending, lowest};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
+use crate::language::Language;
 use crate::price::{Price, Rate};
 use crate::privacy::{Deletes, Keeps, Privacy};
 use crate::quota::Quota;
@@ -167,6 +173,16 @@ impl From<Transcript> for Answer {
     }
 }
 
+/// The answer without a Hindi letter: Urdu speech is written in Urdu letters, or the answer is empty. In a line of another language such
+/// letters are none of its words.
+fn in_letters_of_the_line(answer: Answer, language: &str, names: &[String]) -> Answer {
+    if !has_hindi_letters(&answer.text) {
+        return answer;
+    }
+    let urdu = if language == "ur" { for_a_vote(&answer.text, names) } else { None };
+    urdu.map_or_else(Answer::default, |text| Answer { text, ..answer })
+}
+
 impl Driver for GptTranscribe {
     fn send(&self, call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
@@ -175,14 +191,17 @@ impl Driver for GptTranscribe {
             for code in call.language.codes() {
                 form = form.text("languages[]", code.to_owned());
             }
-            for term in call.terms.0 {
-                form = form.text("keywords[]", term);
+            for term in &call.terms.0 {
+                form = form.text("keywords[]", term.clone());
             }
             // The vendor knows the format by the file's name and its content type.
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/v1/audio/transcriptions").multipart(form)).await?;
-            call.language.agrees(transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref()))?;
-            Ok(transcript.into())
+            // Urdu in Hindi letters may be called Hindi too. That is no other language, only other letters.
+            let is_urdu = call.language.code == "ur" && has_hindi_letters(&transcript.text);
+            let named = transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref());
+            call.language.agrees(named.filter(|name| !(is_urdu && Language::new(name, false).code == "hi")))?;
+            Ok(in_letters_of_the_line(transcript.into(), &call.language.code, &call.terms.0))
         })
     }
 }

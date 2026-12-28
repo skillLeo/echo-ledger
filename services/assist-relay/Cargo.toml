@@ -93,6 +93,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 zeroize = "1.9.1"
 
 [dev-dependencies]
+# OpenAI only pretends, on 127.0.0.1, behind the real driver (tests/hindi_letters.rs). Never in a release build.
+madad-engines = { version = "0.1.0", path = "../madad-engines", features = ["testing"] }
 tokio = { version = "1.54.1", features = ["test-util"] }
 
 [lints.rust]

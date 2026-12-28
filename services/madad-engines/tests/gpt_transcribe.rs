@@ -232,6 +232,46 @@ async fn a_text_in_another_language_is_no_answer() {
     }
 }
 
+/// What comes back for this answer in a line of `language`, with these names in the call.
+async fn heard_in(language: &str, names: &[&str], text: &str, languages: &str) -> Result<Heard, EngineError> {
+    let vendor = PretendVendor::start().await;
+    let answer = format!(r#"{{"text": "{text}", "languages": {languages}, "logprobs": [{{"token": "x", "logprob": -0.2}}]}}"#);
+    vendor.on(ROUTE, Reply::json(&answer));
+    vendor.engine(ENGINE).hear(&clip(4_000), &Ask::new(language, &terms(names))).await
+}
+
+#[tokio::test]
+async fn urdu_in_hindi_letters_comes_back_in_urdu_letters() {
+    // Whatever the vendor calls the language of its Hindi letters.
+    for languages in [r#"[{"code": "ur"}]"#, r#"[{"code": "hi"}]"#, r#"[{"code": "hi-IN"}]"#, "[]", "null"] {
+        let heard = heard_in("ur-PK", &[], "कीमत सत्तर हज़ार रुपये है।", languages).await.unwrap();
+        assert_eq!(heard.text, "قیمت ستر ہزار روپے ہے۔", "{languages}: 70, not 77");
+        assert_eq!((heard.words.len(), heard.confidence.is_some(), heard.cost_micro_usd), (0, true, 300), "{languages}");
+    }
+    let both = heard_in("ur", &[], "launch के बाद سات हज़ार", "null").await.unwrap();
+    assert_eq!(both.text, "launch کے بعد سات ہزار");
+}
+
+#[tokio::test]
+async fn an_answer_that_may_be_another_number_or_name_is_empty_and_no_fault() {
+    // Two faults in a row would make the vendor rest for all calls.
+    let answers: [(&str, &[&str], &str); 5] = [
+        ("ur", &[], "वो सो हज़ार है"),
+        ("ur", &[], "है ना"),
+        ("ur", &["کاظم"], "काजिम ने कहा"),
+        ("ar", &[], "सात हज़ार"),
+        ("en", &[], "seven हज़ार"),
+    ];
+    for (language, names, text) in answers {
+        let heard = heard_in(language, names, text, "null").await.unwrap();
+        assert_eq!((heard.text.as_str(), heard.words.len(), heard.confidence), ("", 0, None), "{text}");
+        assert!(heard.cost_micro_usd > 0, "it is paid all the same");
+    }
+    // Another language stays a fault, as before.
+    assert_eq!(heard_in("ur", &[], "सत्तर", r#"[{"code": "mr"}]"#).await.err(), Some(EngineError::BadAnswer));
+    assert_eq!(heard_in("ar", &[], "सत्तर", r#"[{"code": "hi"}]"#).await.err(), Some(EngineError::BadAnswer));
+}
+
 #[tokio::test]
 async fn silence_is_an_answer_too() {
     for answer in [r#"{"text": "", "languages": [], "logprobs": []}"#, r#"{"text": "\n", "logprobs": null}"#, r#"{"text": ""}"#] {
