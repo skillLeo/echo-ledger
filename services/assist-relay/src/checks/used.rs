@@ -342,6 +342,12 @@ impl Door {
         if kind == Kind::FirstLook {
             self.money.keeps(keeps);
         }
+        // Its own money is over once and not by turns: a cheaper question does not begin it again, as long as the one that found no
+        // money would find none now.
+        if keeps.is_some() && used.short_of.is_some_and(|price| !self.fits_at_last(kind, &row, price, used)) {
+            pass.unused();
+            return Err(WhyNot::NoMoney);
+        }
         let hold = || match keeps {
             Some(keeps) => self.money.hold_of_its_own(counts_in, price, used.micros, keeps),
             None => self.money.hold_and_keep(counts_in, price, kind.leaves()),
@@ -791,6 +797,27 @@ mod tests {
         assert!(door.tells_no_money());
         assert!(!door.tells_no_money(), "once in a call");
         door.open(Kind::FirstLook, MODEL, "en", CENT).expect("the checks go on").settle(CENT, None);
+    }
+
+    /// The questions of one call do not all cost the same. When one of them finds no money any more, the look is over: a cheaper one
+    /// behind it would tell the app "on" again, and the next one "off".
+    #[test]
+    fn a_look_with_money_of_its_own_ends_once_and_a_cheaper_question_does_not_begin_it_again() {
+        let row = |cents: u64| json!({"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 99, "most_cents": cents, "keeps_cents": 10}});
+        let World { asks, money, door, .. } = world(1_000, 99, 6);
+        asks.set(serde_json::from_value(row(6)).expect("a row"));
+        let first = open(&door, 4 * CENT).expect("4 of 6 cents");
+        // Most of the first one can come back, so this is no end.
+        assert_eq!((open(&door, 3 * CENT).err(), door.closed(Kind::FirstLook, MODEL)), (Some(WhyNot::NoMoney), None));
+        open(&door, CENT).expect("a cheaper one may").settle(CENT, None);
+        first.settle(4 * CENT, None);
+        assert_eq!((open(&door, 2 * CENT).err(), door.closed(Kind::FirstLook, MODEL)), (Some(WhyNot::NoMoney), Some(WhyNot::NoMoney)));
+        assert_eq!(open(&door, CENT / 2).err(), Some(WhyNot::NoMoney), "the app has heard that it is over");
+        assert_eq!((door.closed(Kind::FirstLook, MODEL), money.used()), (Some(WhyNot::NoMoney), 5 * CENT));
+        // The server gives it more: it goes on.
+        asks.set(serde_json::from_value(row(8)).expect("a row"));
+        assert_eq!(door.closed(Kind::FirstLook, MODEL), None);
+        open(&door, 2 * CENT).expect("5 of 8 are gone").settle(CENT, None);
     }
 
     #[test]

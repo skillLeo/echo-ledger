@@ -679,12 +679,17 @@ mod tests {
         let money = Money::of(1_600);
         let keeps = 1_000 * CENT;
         money.hold_of_its_own(ROW, 600 * CENT, 0, keeps).expect("it fits").answered(600 * CENT);
-        for given in [1_600, 1_000] {
-            // The server has not booked it yet, and then it has.
-            money.ticket(Some(given), 1_000);
-            assert!(!money.could_pay_of_its_own(CENT, 600 * CENT, keeps), "{given}");
-            assert!(money.could_pay(900 * CENT), "{given}");
-        }
+        let look_is_over_and_the_others_have_theirs = |when: &str| {
+            assert!(!money.could_pay_of_its_own(CENT, 600 * CENT, keeps), "{when}");
+            assert!(money.could_pay(1_000 * CENT), "{when}");
+            assert!(!money.could_pay(1_000 * CENT + 1), "{when}");
+        };
+        money.ticket(Some(1_600), 1_000);
+        look_is_over_and_the_others_have_theirs("the server has not booked it yet");
+        let (number, _) = money.part("c-1", 1_010, false).expect("there is something");
+        money.booked(number, 1_010);
+        money.ticket(Some(1_000), 1_010 + LEEWAY_SECS + 1);
+        look_is_over_and_the_others_have_theirs("the server has booked it");
     }
 
     #[test]
