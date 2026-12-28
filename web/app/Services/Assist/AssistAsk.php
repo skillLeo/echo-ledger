@@ -33,8 +33,10 @@ final class AssistAsk
     public function ask(AssistSession $session, string $question): array
     {
         $question = trim($question);
+        // Its own call alone: never the words of the next one that an older computer app sent into it.
+        $own = OwnCall::of($session);
         /** @var list<AssistTurn> $turns */
-        $turns = $session->turns()->orderBy('start_ms')->orderBy('end_ms')->orderBy('id')->get()->values()->all();
+        $turns = $own->turns->all();
         if ($turns === []) {
             throw new ApiError(422, 'validation_failed', 'Nothing was said in this session yet.', ['errors' => ['question' => ['Nothing was said in this session yet.']]]);
         }
@@ -42,8 +44,8 @@ final class AssistAsk
             'question' => $question,
             'practice' => $session->practice,
             'lines' => self::lines($turns),
-            'summary' => $session->report['summary'] ?? $session->summary,
-            'facts' => $session->facts ?? [],
+            'summary' => $own->before($session->report)['summary'] ?? $own->summary(),
+            'facts' => $own->facts(),
         ];
         $model = (string) config('assist.ask.model', 'claude-haiku-5-5');
         $prompt = $this->ai->promptText($input);
