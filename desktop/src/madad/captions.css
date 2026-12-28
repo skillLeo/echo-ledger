@@ -16,10 +16,10 @@
    (scripts/madadSigns.mjs makes it). It stands behind the pictures: a sign that joins two of them must come from their face. */
 @font-face { font-family: "Caption Signs"; src: url("../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 100 900; font-display: block; unicode-range: U+AD, U+61C, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF; }
 
-/* What a row or a word works out for itself stays with it and is not handed down. WebKit keeps the finished style of everything
-   that stands in something with values of its own, up to 16,000 of them, and never finds one again when the line is another one:
-   in a call of three hours that was most of what the window took. So nothing that comes and goes with the talk may hand down a
-   value of its own: it is set where it is read (window test 15). */
+/* What a row or a word works out for itself stays with it and is not handed down. WebKit keeps the finished style of what stands in
+   something that hands down values of its own, about 8 KB each and up to 16,000 of them, and never finds it again once the line is
+   another one: a long call left thousands. So nothing that comes and goes with the talk hands down a value: each is set where it is
+   read (captions/handedDown.test.ts, window test 16). */
 @property --mdw-big-default { syntax: "*"; inherits: false; }
 @property --mdw-row { syntax: "*"; inherits: false; }
 @property --mdw-room { syntax: "*"; inherits: false; }

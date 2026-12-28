@@ -1,4 +1,5 @@
-/* Not handed down, so that WebKit does not keep the style of each button that ever stood there (captions.css). */
+/* Not handed down, so that WebKit does not keep the style of each button that ever stood there (captions.css): all that stands in the
+   place gets its height itself. */
 @property --mdg-high { syntax: "*"; inherits: false; }
 @property --mdg-from { syntax: "*"; inherits: false; }
 /* "Listen again" by hand. It stands in the room the small note has under every line, so it comes and goes without moving a word.
@@ -7,17 +8,18 @@
 /* Between two older lines there is only their gap: the button is as high as that, so it never lies on the next line, and it
    stands a little nearer to its own. */
 .mdw-line--old > .mdg-place { inset-block-start: calc(100% - var(--el-space-4)); }
-.mdw-line--old .mdg-again { --mdg-high: var(--el-call-caption-gap-them); }
-.mdw-line--me.mdw-line--old .mdg-again { --mdg-high: var(--el-call-caption-gap-me); }
+.mdg-place * { --mdg-high: var(--el-space-24); }
+.mdw-line--old > .mdg-place * { --mdg-high: var(--el-call-caption-gap-them); }
+.mdw-line--me.mdw-line--old > .mdg-place * { --mdg-high: var(--el-call-caption-gap-me); }
 /* In the window's language under captions that run the other way: under their beginning, as the note. */
 .mdw-line[data-big-dir="rtl"] .mdg-place[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdg-place[dir="rtl"] { justify-content: flex-end; }
 /* Beside "Not heard clearly". The room begins right under the line, so the way from the words to the button is still the line:
    otherwise the note would go on the way, and the button with it. */
-.mdg-place[data-beside], .mdg-place[data-beside] > .mdg-again { --mdg-from: var(--el-space-4); }
+.mdg-place[data-beside], .mdg-place[data-beside] * { --mdg-from: var(--el-space-4); }
 .mdg-place[data-beside] { inset-block-start: 100%; padding-block-start: var(--mdg-from); pointer-events: auto; container-type: inline-size; }
 /* Under a big Arabic row the note stands at the foot of the room (captions.css), so the button beside it does too. */
-.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside], .mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] > .mdg-again { --mdg-from: calc(var(--el-call-caption-note-room) - var(--el-call-caption-note-line)); }
-.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] .mdg-again { --mdg-high: var(--el-call-caption-note-line); }
+.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside], .mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] * { --mdg-from: calc(var(--el-call-caption-note-room) - var(--el-call-caption-note-line)); }
+.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] * { --mdg-high: var(--el-call-caption-note-line); }
 .mdg-note-room { flex: none; margin-inline-end: var(--el-space-16); font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; visibility: hidden; }
 .mdg-note-room::before { content: attr(data-words); }
 .mdw-line[data-big-dir="rtl"] .mdg-place[data-beside][dir="ltr"] .mdg-note-room, .mdw-line[data-big-dir="ltr"] .mdg-place[data-beside][dir="rtl"] .mdg-note-room { order: 1; margin-inline: var(--el-space-16) 0; }
@@ -29,7 +31,7 @@
 .mdg-right > svg { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 /* In a narrow list the sign alone: the note has said the rest, and a screen reader hears the whole name. */
 @container (max-width: 300px) { .mdg-place[data-beside] .mdg-again:not(.mdg-right) > span { display: none; } }
-.mdg-again { --mdg-high: var(--el-space-24); display: inline-flex; align-items: center; gap: 6px; block-size: var(--mdg-high); margin-inline: calc(-1 * var(--el-space-8)); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; opacity: 0; pointer-events: auto; }
+.mdg-again { display: inline-flex; align-items: center; gap: 6px; block-size: var(--mdg-high); margin-inline: calc(-1 * var(--el-space-8)); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; opacity: 0; pointer-events: auto; }
 .mdw-line:hover > .mdg-place > .mdg-again, .mdg-place[data-pinned] > .mdg-again, .mdg-again:focus-visible, .mdg-again[aria-busy] { opacity: 1; }
 .mdg-again:hover { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .mdg-again:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }

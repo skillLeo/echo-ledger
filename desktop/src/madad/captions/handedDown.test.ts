@@ -13,6 +13,9 @@ const stays = new Set([...css.matchAll(/@property\s+(--[\w-]+)\s*\{([^}]*)\}/g)]
 const COMES_AND_GOES = /\.mdw-(?!lines)[\w-]+|\.mdg-[\w-]+|\.mdb-(?:row|face|name|time|last|missing|who)\b|\[data-(?:face|far|gone|look|mark)/;
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, of]) => !of.includes("@")).map(([, of, says]) => ({ of: of.trim(), sets: [...says.matchAll(/(?:^|[;\s])(--[\w-]+)\s*:/g)].map(([, name]) => name) }));
 
+/** All that stands under a line, and one thing of it. */
+const [UNDER, BELOW] = ["everything under a line", "a thing under a line"];
+
 describe("the values of the captions", () => {
   it("a line and what stands in it keep theirs to themselves", () => {
     const ofLines = rules.filter(({ of, sets }) => sets.length && COMES_AND_GOES.test(of));
@@ -22,11 +25,14 @@ describe("the values of the captions", () => {
   });
 
   it("and what is not handed down is read on the thing that sets it", () => {
-    /** The classes of the thing a rule is about, for each part of its selector. A row says its face itself (CaptionLine.tsx). */
+    /** The things a rule is about, one for each part of its selector: their classes. A row says its face itself (CaptionLine.tsx). */
     const about = (of: string) => of.split(/,(?![^()]*\))/).map((part) => {
-      if (/\.mdw \*\)\[data-face="\w+"\]$/.test(part.trim())) return ["mdw-big"];
-      const last = part.trim().replace(/:(?:not|has)\([^)]*\)/g, "").split(/\s*[ >+~]\s*(?![^()]*\))/).pop() ?? "";
-      return [...last.matchAll(/\.([\w-]+)/g)].map(([, name]) => name);
+      const text = part.trim().replace(/:(?:not|has)\([^)]*\)/g, "");
+      if (/\.mdw \*\)\[data-face="\w+"\]$/.test(text)) return ["mdw-big"];
+      // Under a line stand "Listen again" and what comes beside it: a rule for "*" there is about each of them, and about what is in them.
+      if (/\.mdg-place(?:\[[\w-]+\])? \*$/.test(text)) return [UNDER];
+      const last = text.split(/\s*[ >+~]\s*(?![^()]*\))/).pop() ?? "";
+      return [...last.matchAll(/\.([\w-]+)/g)].map(([, name]) => name).concat(/\.mdg-(?!place)/.test(text) ? BELOW : []);
     });
     const read = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, of, says]) => [...says.matchAll(/var\((--[\w-]+)/g)].filter(([, name]) => stays.has(name)).map(([, name]) => ({ name, on: about(of.trim()) })));
     expect(new Set(read.map(({ name }) => name))).toEqual(stays);
@@ -34,7 +40,7 @@ describe("the values of the captions", () => {
     const byScript: Record<string, string[]> = { "--mdw-reach": ["mdw-w"] };
     for (const { name, on } of read) {
       const setOn = [...(byScript[name] ?? []), ...rules.filter(({ sets }) => sets.includes(name)).flatMap(({ of }) => about(of).flat())];
-      for (const one of on) expect([name, one, one.some((way) => setOn.includes(way))]).toEqual([name, one, true]);
+      for (const one of on) expect([name, one, one.some((way) => way !== BELOW && setOn.includes(way)) || (one.includes(BELOW) && setOn.includes(UNDER))]).toEqual([name, one, true]);
     }
   });
 });
