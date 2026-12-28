@@ -1,0 +1,4 @@
+com.echoledger.mobile.captions.*
+com.echoledger.mobile.net.*
+com.echoledger.mobile.data.ApiSamplesTest
+com.echoledger.mobile.recording.RecordingServiceTest
