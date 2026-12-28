@@ -2028,6 +2028,11 @@ What the first address gives:
 - `heard`: names and values for beside "What now?". A line with an open question has an empty value: there is never one sure number when two
   readings disagree.
 - `check`: the lines in the language of the other person (`means` in the owner's own), one `question` at a time with its `presses`, `seen` for `next`.
+  `check.send` is the message as it will go out (`message`, `means`, `lock_text`), to be read before the press; null while no page can be made.
+- `call.is_call`: it was a call, not a file or a voice note that was brought in. Only after a call may the page open by itself.
+
+Each answer has `words`: every sentence of these screens that does not depend on the call, by its name. The names of Send begin with `send_`.
+`GET …/send` also has `title` and `text` for what is waited for now.
 
 A press that changed nothing gives `message`, `code` and `field`: 422 when something is missing or not clear, 409 when the page changed meanwhile.
 The names of `code` are the keys of `views/madad/{check,send,answer}/words.php`.

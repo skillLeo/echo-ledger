@@ -38,12 +38,12 @@ internal fun SendLetter(message: String, means: String, lockText: String, words:
             }
         }
         EchoSwitch(letter.locks, { letter.locks = it }, words.say("send_lock"), supporting = lockText, icon = EchoIcons.Lock)
-        val asks = letter.asksDigits
-        if (asks != null && letter.locks) {
-            Line(asks, EchoV2.type.meta, color = c.warning)
+        val asked = letter.asked
+        if (asked != null && letter.locks) {
+            Line(asked.asks, EchoV2.type.meta, color = c.warning)
             EchoTextField(
-                letter.digits,
-                { typed -> letter.digits = typed.mapNotNull { it.digitToIntOrNull() }.take(DIGITS).joinToString("") },
+                asked.typed,
+                { typed -> asked.typed = typed.mapNotNull { it.digitToIntOrNull() }.take(DIGITS).joinToString("") },
                 words.say("digits"),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )

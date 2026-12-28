@@ -1,0 +1,102 @@
+{
+    "page": "01mayjr1mky2mghp381av3sy8d",
+    "screen": "waiting",
+    "version": 2,
+    "seen": "a5ac40d1f43a97e25f9067732a4168c1590d11253e2ad7a18d83ce15eb79dddc",
+    "project": "Invented Trading 9ZvoJt",
+    "project_id": "01mayjr1k9vh6k6182e7tx0mzf",
+    "recording": "01mayjr1ka4ydgdmvqp49zw6xc",
+    "person": "James Carter",
+    "at": "",
+    "title": "⁨James Carter⁩ کا انتظار",
+    "text": "ابھی کچھ پکا نہیں ہوا۔ جواب آنے پر گھنٹی بتا دے گی۔",
+    "at_once": false,
+    "fair": false,
+    "changes": [],
+    "lines": [
+        {
+            "name": "Website, 8 pages",
+            "value": "⁨4,800 ریال⁩"
+        },
+        {
+            "name": "James Carter · First payment، ⁨50%⁩",
+            "value": "⁨2,400 ریال⁩، منگل 5 جنوری 2027"
+        },
+        {
+            "name": "Go live",
+            "value": "جمعرات 14 جنوری 2027"
+        },
+        {
+            "name": "Khalid Al Amri",
+            "value": "Sends the price for the mobile app، منگل 5 جنوری 2027"
+        },
+        {
+            "name": "Khalid Al Amri",
+            "value": "Confirms the VAT in writing"
+        },
+        {
+            "name": "James Carter",
+            "value": "Sends the first payment، منگل 5 جنوری 2027"
+        },
+        {
+            "name": "James Carter",
+            "value": "Logo، ⁨800 ریال⁩۔ Which day will you pay?"
+        },
+        {
+            "name": "",
+            "value": "The mobile app. It has its own price."
+        }
+    ],
+    "late": false,
+    "words": {
+        "send": "ورژن ⁨3⁩ بھیجیں",
+        "before": "پہلے",
+        "after": "نیا",
+        "your_offer": "آپ کی تجویز کیا ہے؟",
+        "one_is_enough": "رقم یا فیصد۔ ایک کافی ہے۔",
+        "your_answer": "آپ کا جواب",
+        "fair": "ایک مناسب جواب جو آپ بھیج سکتے ہیں",
+        "fair_text": "پہلے انتخاب کریں۔ پھر یہ یہاں لکھا جائے گا اور آپ اسے بدل سکتے ہیں۔",
+        "fair_means": "مطلب:",
+        "yours": "آپ کی طرف سے چند الفاظ",
+        "yours_text": "ایک سے زیادہ لوگوں نے مانگا ہے اور یہ تحریر سب پڑھیں گے، اس لیے میں اسے آپ کے لیے نہیں لکھتا۔",
+        "sees_new": "دوسری طرف صرف نئی بات دیکھے گی اور اس پر ہاں کہے گی۔",
+        "at_once": "سب کچھ جیسا مانگا گیا منظور کریں تو فوراً اتفاق ہو جائے گا۔",
+        "tell": "اس کے بارے میں پیغام بھیجیں",
+        "tell_text": "دوسری طرف اسے اسی لنک پر دیکھے گی۔ ایک مختصر پیغام مددگار ہوگا۔",
+        "way_close": "اسے ختم کریں",
+        "way_close_text": "کچھ بھی اتفاق کے طور پر محفوظ نہیں ہوگا۔ وجہ اس صفحے کے ساتھ رہے گی۔",
+        "way_call": "ایک مختصر کال رکھیں",
+        "way_call_do": "پروجیکٹ کھولیں",
+        "take_back": "صفحہ واپس لیں",
+        "take_back_text": "لنک کام کرنا بند کر دے گا اور کچھ پکا نہیں ہوگا۔",
+        "take_back_do": "جی ہاں، واپس لیں",
+        "also_says": "دوسری زبان میں صفحے پر یہ لکھا ہوگا۔ براہ کرم اسے بھی پڑھیں۔",
+        "listen": "سنیں",
+        "sure": "مجھے معلوم ہے۔ پھر بھی بھیج دیں۔",
+        "done": "ہو گیا",
+        "locked": "یہ صفحہ بند ہے۔ تبدیلی کے لیے نیا صفحہ چاہیے۔",
+        "fair_leaves": "یہ تحریر ⁨James Carter⁩ کو جائے گی۔ چاہیں تو خالی چھوڑ دیں۔",
+        "take_line": "یہ لے لیں",
+        "way_call_text": "اس پروجیکٹ کی ہر بات وہاں کال کے لیے تیار ہے۔",
+        "only": "صرف آپ",
+        "ended": "کال ختم ہوئی",
+        "now_text": "جب تک آپ نہ بھیجیں، کچھ نہیں جاتا۔",
+        "better": "بہتر",
+        "sign_for": "بڑی رقم یا نئے کام کے لیے",
+        "heard": "مدد نے یہ سنا",
+        "check_and_send": "دیکھیں اور بھیجیں",
+        "other_app": "کوئی اور ایپ",
+        "share_pdf": "PDF بھیجیں",
+        "digits": "آخری 4 ہندسے",
+        "answer_came": "جواب آیا",
+        "rest_yes": "باقی سب پر ہاں ہے۔",
+        "accept_now": "مان لیں، بات پکی",
+        "something_else": "کچھ اور کہیں",
+        "only_you_see": "یہ صرف آپ دیکھتے ہیں۔",
+        "ask_me": "کال کے بعد مجھ سے پوچھیں",
+        "ask_always": "ہمیشہ",
+        "ask_price": "صرف قیمت یا تاریخ ہو تو",
+        "ask_never": "کبھی نہیں"
+    }
+}

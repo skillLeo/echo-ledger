@@ -89,10 +89,14 @@ internal class Letter {
     /** Our user took every word out. The one that was written for them would go instead, so nothing goes. */
     val isEmpty: Boolean get() = typed?.isBlank() == true
     var locks by mutableStateOf(true)
-    var digits by mutableStateOf("")
 
-    /** The server asks for the digits of the lock, in these words. */
-    var asksDigits by mutableStateOf<String?>(null)
+    /** The server asks for the digits of one person's phone. They go out for that person alone, and are gone after it. */
+    var asked by mutableStateOf<Digits?>(null)
+}
+
+/** The last digits of the phone of [who], asked for in the words [asks]. */
+internal class Digits(val who: String?, val asks: String) {
+    var typed by mutableStateOf("")
 }
 
 /** "Send": each press opens WhatsApp or the share sheet once, with the message in it. */
@@ -125,11 +129,11 @@ internal class SendDesk(
         val sent = try {
             source.send(page, order(how, now, to, again, reminder))
         } catch (e: com.echoledger.mobile.net.ApiException) {
-            if (e.code == NEEDS_DIGITS) letter.asksDigits = e.message
+            if (e.code == NEEDS_DIGITS) letter.asked = Digits(to, e.message.orEmpty())
             throw e
         }
         stamp = newStamp()
-        letter.asksDigits = null
+        letter.asked = null
         nothingOpened = !(if (how == How.WhatsApp) door.whatsApp(sent.open, sent.text) else door.share(sent.text))
         paper.again()
     }
@@ -141,7 +145,7 @@ internal class SendDesk(
         put("press", stamp)
         // Never left out: a link that is sent once more keeps no older choice.
         put("locks", letter.locks)
-        if (letter.digits.isNotBlank()) put("last4", letter.digits.trim())
+        letter.asked?.takeIf { letter.locks && it.who == to && it.typed.isNotBlank() }?.let { put("last4", it.typed) }
         if (!reminder) {
             letter.typed?.let {
                 put("message", it)
