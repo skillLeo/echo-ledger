@@ -160,8 +160,10 @@ private fun NameField(said: String, to: String, adds: NameAdds, listens: Boolean
         }
     }
     Written(typed, Modifier.focusRequester(field), ::add) {
+        // It is told too when only the cursor moves, or when the field leaves the screen because the name is on the list.
+        // That is no other name, so the answer stays.
+        if (it.text != typed.text) state = null
         typed = if (it.text.length <= LETTERS) it else it.copy(it.text.take(LETTERS))
-        state = null
     }
     (state as? NameAdded.Not)?.let { Says(words.word(it.why), warns = true) }
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
