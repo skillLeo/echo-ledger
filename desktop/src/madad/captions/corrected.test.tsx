@@ -139,6 +139,33 @@ describe("where only the last line is seen", () => {
   });
 });
 
+describe("where only the last line is seen, and only what people read", () => {
+  const props = { layout: "focus", original: false } as const;
+  const earlier = (it: ReturnType<typeof open>) => it.container.querySelector(".mdb-earlier .mdw-big")?.textContent;
+
+  it("our user's own line, which shows no translation there, keeps no change of another line away", () => {
+    const it = open(props, [line("them-1", OLD.en), line("me-2", OLD.en)]);
+    it.lines(line("them-1", NEW.en, { rev: 6, was: OLD.en }));
+    expect([earlier(it), it.texts()]).toEqual([NEW.en, [OLD.en]]);
+    // The newest change, and nobody sees it.
+    it.lines(line("me-2", NEW.en, { rev: 6, was: "Hassan will pay." }));
+    expect([earlier(it), it.texts()]).toEqual([NEW.en, [OLD.en]]);
+    // Also when it is not the last line any more.
+    it.lines(line("them-3", "Good."));
+    expect([earlier(it), it.texts()]).toEqual([NEW.en, [OLD.en]]);
+    it.press();
+    expect([earlier(it), it.texts()]).toEqual([undefined, []]);
+  });
+
+  it("with both rows our own line says it itself, and then the other one has its turn", () => {
+    const it = open({ layout: "focus" }, [line("them-1", OLD.en), line("me-2", OLD.en)]);
+    it.lines(line("them-1", NEW.en, { rev: 6, was: OLD.en }), line("me-2", NEW.en, { rev: 6, was: "Hassan will pay." }));
+    expect([earlier(it), it.texts()]).toEqual([undefined, ["Hassan will pay."]]);
+    it.press();
+    expect([earlier(it), it.texts()]).toEqual([NEW.en, [OLD.en]]);
+  });
+});
+
 describe("people who listen to the screen", () => {
   it("hear the new sentence once more, and only once", () => {
     const it = open({}, [line("them-0", "Hello.")]);

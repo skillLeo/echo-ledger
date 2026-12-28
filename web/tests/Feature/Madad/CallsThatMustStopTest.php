@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DevicePlatform;
 use App\Enums\SessionStatus;
 use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
@@ -46,17 +47,18 @@ beforeEach(function (): void {
 });
 
 /**
- * A person of a team, in a call with a ticket that gives everything.
+ * A person of a team, in a call with a ticket that gives everything. [$of]: more about the device.
  *
+ * @param  array<string, mixed>  $of
  * @return array{Device, CaptureSession}
  */
-function callInATeam(): array
+function callInATeam(array $of = []): array
 {
     $team = Workspace::query()->findOrFail(Fx::user()->current_workspace_id);
     $person = Fx::user();
     app(Workspaces::class)->addMember($team, $person);
     app(Workspaces::class)->switchTo($person, $team);
-    $device = Fx::device($person->refresh(), ['workspace_id' => $team->id]);
+    $device = Fx::device($person->refresh(), ['workspace_id' => $team->id, ...$of]);
     Fx::token($device);
     callChecksFor($device);
     $call = Fx::session($person, $device, ['status' => SessionStatus::Recording, 'workspace_id' => $team->id, 'title' => 'SECRET-TITLE', 'created_at' => now()]);
@@ -144,7 +146,7 @@ it('takes the model for every line back in the middle of a call, and the call go
     madadFlag(['gt_captions', 'md_every_line'], true);
     config(['madad.MX-59.translates' => 'claude-sonnet-5-6']);
     app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
-    [$device, $call] = callInATeam();
+    [$device, $call] = callInATeam(['platform' => DevicePlatform::MacOs]);
     expect(MadadCall::acrossPeople()->findOrFail($call->id)->rights)->toContain('translate', 'every_line');
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
 

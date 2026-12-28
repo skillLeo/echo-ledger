@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DevicePlatform;
 use App\Enums\SessionStatus;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -44,7 +45,8 @@ beforeEach(function (): void {
     app(EngineKeys::class)->saveKey('openai', 'pretend-key-of-openai-for-calls', null);
     app()->forgetInstance(Engines::class);
     app(Engines::class)->set('gpt-6-luna', true, 4000, 1);
-    $this->device = Fx::device();
+    // A computer: no phone has a model for every line yet, and so no money for it.
+    $this->device = Fx::device(null, ['platform' => DevicePlatform::Windows]);
     callChecksFor($this->device);
     madadFlag(['gt_captions', 'md_every_line'], true);
 });
@@ -81,6 +83,15 @@ function purseBooked(CaptureSession $call): array
 
 it('gives nobody a second sum without the model for every line, and holds, books and says all as before', function (): void {
     madadFlag('md_every_line', false);
+    $call = purseCall($this->device);
+    expect(purseOf($this->device, $call))->toBe([150, null])->and(MadadCall::acrossPeople()->sole()->translator_cents)->toBeNull();
+
+    purseSpent($call, 1, 100_000, 200_000);
+    expect(purseBooked($call))->toBe([CallTicket::USE_CASE => 30.0])->and(purseOf($this->device, $call))->toBe([120, null]);
+});
+
+it('gives a phone no second sum, and the call pays for its translations as before', function (): void {
+    $this->device->update(['platform' => DevicePlatform::Android]);
     $call = purseCall($this->device);
     expect(purseOf($this->device, $call))->toBe([150, null])->and(MadadCall::acrossPeople()->sole()->translator_cents)->toBeNull();
 

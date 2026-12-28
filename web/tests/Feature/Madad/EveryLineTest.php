@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DevicePlatform;
 use App\Enums\SessionStatus;
 use App\Models\Device;
 use App\Services\InterfaceFlags;
@@ -29,7 +30,8 @@ beforeEach(function (): void {
     madadOpen(base_path('routes/madad'));
     callTicketsSetUp();
     openEngines();
-    $this->device = Fx::device();
+    // A computer: no phone has a model for every line yet.
+    $this->device = Fx::device(null, ['platform' => DevicePlatform::Windows]);
     callChecksFor($this->device);
     madadFlag(['gt_captions', 'md_every_line'], true);
     $this->told = fn (): string => callQuestion('GET', '/api/internal/madad/engines')->assertOk()->getContent();
@@ -99,7 +101,7 @@ it('takes a model of another company by its name, when the relay has a way to it
 
 it('gives the right only to the people of its own switch, which is off for everybody by itself', function (): void {
     everyLineBy('gpt-6-luna');
-    [$listed, $other] = [$this->device, Fx::device()];
+    [$listed, $other] = [$this->device, Fx::device(null, ['platform' => DevicePlatform::MacOs])];
     callChecksFor($other);
     $has = function (Device $device): bool {
         $this->device = $device;
@@ -122,6 +124,18 @@ it('gives the right only to the people of its own switch, which is off for every
     $flags->set('md_every_line', false, 0, [], [], 'off');
     expect([$has($listed), $has($other)])->toBe([false, false]);
 });
+
+// The switch goes by the person, and the same person has a computer and a phone.
+it('gives the right to a computer and to no phone, which cannot say yet that a translation has changed', function (DevicePlatform $platform, bool $has): void {
+    everyLineBy('gpt-6-luna');
+    $this->device->update(['platform' => $platform]);
+    $rights = ($this->rights)();
+
+    expect($rights)->toContain('translate')->and(in_array('every_line', $rights, true))->toBe($has);
+})->with([
+    'Windows' => [DevicePlatform::Windows, true], 'a Mac' => [DevicePlatform::MacOs, true], 'Linux' => [DevicePlatform::Linux, true],
+    'Android' => [DevicePlatform::Android, false], 'an iPhone' => [DevicePlatform::Ios, false],
+]);
 
 it('never asks OpenAI for anybody while our privacy page does not name it, however much else is open', function (string $setting, array $models, array $by): void {
     // As it ships, and all that an admin can press is on: the key, the row, the switch for everybody.
