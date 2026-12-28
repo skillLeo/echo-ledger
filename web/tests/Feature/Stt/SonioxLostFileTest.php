@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
@@ -144,6 +145,14 @@ it('looks for the file too when Soniox took it and named no id, or failed after 
 
     expect($this->deleted)->toBe(['/v1/files/file_lost'])->and(ProviderDeletion::query()->count())->toBe(0);
 })->with(['no id' => [[], 201], 'server error' => [['message' => 'down'], 502]]);
+
+it('looks for nothing when there is no key and nothing was sent', function () {
+    app(CredentialVault::class)->forget('soniox', 'api_key');
+    ($this->send)();
+
+    expect($this->marks)->toBe([])->and(ProviderDeletion::query()->count())->toBe(0)
+        ->and($this->transcript->refresh()->error_code)->toBe(TranscriptErrorCode::ProviderNotConfigured->value);
+});
 
 it('looks for nothing when Soniox refused the file', function () {
     $this->upload = fn () => Http::response(['message' => 'no'], 400);

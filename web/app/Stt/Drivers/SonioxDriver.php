@@ -221,14 +221,14 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     /** Sends one of the [$files] files of a recording and gives back its id. */
     private function upload(string $path, string $mime, int $files = 1): string
     {
+        $http = $this->http()->timeout(EngineLimits::sendSeconds((int) @filesize($path), $files)); // no key: stops here, nothing is sent
         $mark = Str::random(40); // says nothing about the person or the recording
         $stream = fopen($path, 'rb');
         if ($stream === false) {
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $id = (string) $this->http()->timeout(EngineLimits::sendSeconds((int) @filesize($path), $files))
-                ->attach('file', $stream, 'recording', ['Content-Type' => $mime])
+            $id = (string) $http->attach('file', $stream, 'recording', ['Content-Type' => $mime])
                 ->post('/v1/files', ['client_reference_id' => $mark])->throw()->json('id');
             if ($id === '') {
                 throw new RuntimeException('Soniox returned no file id.');
