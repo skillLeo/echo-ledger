@@ -23,12 +23,13 @@ return [
         'most_seconds' => (float) env('ENGINE_ANSWER_MOST_SECONDS', 600),
     ],
 
-    // Sending the file to an engine that writes the text later (Soniox, AssemblyAI). Two files for one recording and the
-    // start of both jobs must fit into TranscribeFinalJob::$timeout.
+    // Sending the file to an engine that writes the text later (Soniox, AssemblyAI). `most_seconds` is for all files of one
+    // recording together (Soniox gets one for each side): with the start of the jobs it must fit into
+    // TranscribeFinalJob::$timeout. Three hours of a call, both sides, are about 45 MB each: four minutes.
     'send' => [
         'base_seconds' => (float) env('ENGINE_SEND_BASE_SECONDS', 60),
         'bytes_per_second' => (float) env('ENGINE_SEND_BYTES_PER_SECOND', 250_000),
-        'most_seconds' => (float) env('ENGINE_SEND_MOST_SECONDS', 360),
+        'most_seconds' => (float) env('ENGINE_SEND_MOST_SECONDS', 720),
     ],
 
     // A job the engine has taken and does not finish.

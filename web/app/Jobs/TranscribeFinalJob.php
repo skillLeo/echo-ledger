@@ -364,8 +364,8 @@ final class TranscribeFinalJob implements ShouldQueue
 
     /**
      * Queues the next run of a long recording whose engine answers piece by piece (RunIsFull); the caller holds its row, so
-     * this run is over before the next one can claim it. False when it cannot go on so: this run brought no new piece, or all
-     * of its runs together have taken too long for its length.
+     * this run is over before the next one can claim it. False when it cannot go on so: the recording was deleted meanwhile,
+     * this run brought no new piece, or all of its runs together have taken too long for its length.
      */
     private function goesOn(Transcript $transcript, float $ranSeconds): bool
     {
@@ -373,10 +373,14 @@ final class TranscribeFinalJob implements ShouldQueue
         if ($now === null) {
             return true; // another run or engine has it
         }
+        $session = $now->captureSession()->first(); // the relation also finds one in Trash
+        if ($session === null || $session->trashed()) {
+            return false;
+        }
         $before = is_array($now->meta['long_run'] ?? null) ? $now->meta['long_run'] : [];
         $since = Carbon::parse($before['since'] ?? now()->subSeconds((int) $ranSeconds));
         $kept = app(PartCache::class)->count($now->id);
-        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($now->captureSession)))->isPast()) {
+        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($session)))->isPast()) {
             return false;
         }
         $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept]]]);

@@ -21,10 +21,13 @@ final class EngineLimits
         return $audioSeconds <= 0 ? $most : min($most, round(self::number('answer.base_seconds') + $audioSeconds * self::number('answer.per_audio_second'), 1));
     }
 
-    /** Seconds for sending a file of [$bytes]: what a line carries is bytes, not minutes; the most when the size is not known. */
-    public static function sendSeconds(int $bytes): float
+    /**
+     * Seconds for sending a file of [$bytes]: what a line carries is bytes, not minutes; the most when the size is not known.
+     * [$files] files of one recording, sent one after the other, share what the job has time for.
+     */
+    public static function sendSeconds(int $bytes, int $files = 1): float
     {
-        $most = self::number('send.most_seconds');
+        $most = self::number('send.most_seconds') / max(1, $files);
 
         return $bytes <= 0 ? $most : min($most, round(self::number('send.base_seconds') + $bytes / max(1.0, self::number('send.bytes_per_second')), 1));
     }
@@ -65,8 +68,15 @@ final class EngineLimits
         return $audioMs <= 0 ? $most : min($most, (int) ceil(self::number($limit.'.base_minutes') + $audioMs / 60_000 * self::number($limit.'.per_audio_minute')));
     }
 
+    /**
+     * As configured. A number that is not there is the one in config/engine_limits.php: a config cached before this file
+     * existed has none, and curl reads a limit of 0 as no limit at all.
+     */
     private static function number(string $key): float
     {
-        return (float) config('engine_limits.'.$key);
+        $value = config('engine_limits.'.$key);
+        $rate = str_contains($key, 'per_audio');
+
+        return is_numeric($value) && ($rate ? $value >= 0 : $value > 0) ? (float) $value : (float) data_get(require base_path('config/engine_limits.php'), $key);
     }
 }
