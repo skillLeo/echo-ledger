@@ -1150,7 +1150,7 @@ async fn record_tree(app: &AppHandle, tree: Option<(u32, &str)>) -> AppResult<()
     // one already running (recorded by itself) keeps its rules.
     if let Some(started) = chip_started(before.as_deref(), state.capture.info().map(|i| i.client_ref)) {
         crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(&started));
-        *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(started);
+        state.chip_recording.set(&started, ());
         // Its call decides when it ends: this one's, also when it let go of the microphone while the recording started.
         if let Some((root_pid, _)) = tree {
             lock(&state.detect.call).started(root_pid);

@@ -95,10 +95,9 @@ pub struct PendingItem {
     pub recovered: bool,
 }
 
-/// The name of who the running recording `client_ref` is with, from the caller noted for it (none for a caller noted
-/// for another recording, or a blank name).
-pub fn running_caller_name(noted: Option<&(String, CallerDto)>, client_ref: &str) -> Option<String> {
-    noted.filter(|(r, _)| r == client_ref).and_then(|(_, c)| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
+/// The name of who the running recording is with, from the caller noted for it (none for a blank name).
+pub fn running_caller_name(noted: Option<CallerDto>) -> Option<String> {
+    noted.as_ref().and_then(|c| c.name.as_deref()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
 }
 
 /// What `from_recording` needs besides the finished files.
@@ -776,21 +775,42 @@ impl DecisionFiles {
 pub struct SessionLink {
     recording: Option<String>,
     session: Option<String>,
-    stopping: Option<String>,
-    /// The recording whose stop began last, and by whom.
-    last_stop: Option<LastStop>,
+    /// The recordings that are being stopped and not decided yet: one can begin beside the files of the one before.
+    stopping: Vec<String>,
+    /// The recording whose stop began last.
+    last: Option<String>,
+    /// What was asked of each recording of this run.
+    asked: HashMap<String, Asked>,
+    /// The recording that is being stopped, for as long as its controls still stand on the screen.
+    controls: Option<crate::audio::RecordingInfo>,
     late: HashMap<String, String>,
     /// The session each recording had as its stop began, until its outcome is decided.
     had: HashMap<String, String>,
 }
 
+/// What somebody presses for the recording on the screen (`actions::press`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Stop,
+    /// It goes at once.
+    Discard,
+    /// It goes, with an Undo.
+    Delete,
+    Pause,
+    Resume,
+}
+
 /// Who stopped a recording: a quit (`app_life::keep`), somebody else (the person, the end of its call), or both within the same
-/// seconds, while its last words are waited for.
-#[derive(Debug)]
-struct LastStop {
-    recording: String,
+/// seconds; and what was pressed besides.
+#[derive(Debug, Default)]
+struct Asked {
+    /// Its stop has begun.
+    stopped: bool,
     by_quit: bool,
     by_others: bool,
+    paused: bool,
+    /// [`Press::Discard`] or [`Press::Delete`], until whoever has the files decides about them.
+    gone: Option<Press>,
 }
 
 /// Where `SessionLink::attach` put a session.
@@ -805,8 +825,11 @@ pub enum Attach {
 }
 
 impl SessionLink {
-    /// A new recording starts; it has no session yet.
+    /// A new recording starts; it has no session yet. Told once more, or after its stop has begun: nothing changes.
     pub fn start(&mut self, client_ref: &str) {
+        if self.recording.as_deref() == Some(client_ref) || self.asked.get(client_ref).is_some_and(|asked| asked.stopped) {
+            return;
+        }
         self.recording = Some(client_ref.to_string());
         self.session = None;
     }
@@ -825,7 +848,7 @@ impl SessionLink {
         if self.recording.as_deref() == Some(client_ref) {
             self.session = Some(session_id.to_string());
             Attach::Current
-        } else if self.stopping.as_deref() == Some(client_ref) {
+        } else if self.is_stopping(client_ref) {
             self.late.insert(client_ref.to_string(), session_id.to_string());
             Attach::Deferred
         } else {
@@ -837,45 +860,114 @@ impl SessionLink {
     pub fn begin_stop(&mut self) -> Option<String> {
         // Nothing records: whoever stops once more (a quit during a stop) leaves the one that is being stopped as it is.
         if let Some(running) = self.recording.take() {
-            self.last_stop = Some(LastStop { recording: running.clone(), by_quit: false, by_others: false });
-            self.stopping = Some(running);
+            self.last = Some(running.clone());
+            self.asked.entry(running.clone()).or_default().stopped = true;
+            self.stopping.push(running);
         }
-        if let Some(last) = &mut self.last_stop {
-            if crate::app_life::by_quit() { last.by_quit = true } else { last.by_others = true }
+        if let Some(last) = &self.last {
+            let asked = self.asked.entry(last.clone()).or_default();
+            if crate::app_life::by_quit() { asked.by_quit = true } else { asked.by_others = true }
         }
         let session = self.session.take();
-        if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
+        if let (Some(client_ref), Some(session)) = (self.stopping.last(), &session) {
             self.had.insert(client_ref.clone(), session.clone());
         }
         session
     }
 
-    /// The recording that is being stopped: its files are being finished, and nothing is decided about it yet.
+    fn is_stopping(&self, client_ref: &str) -> bool {
+        self.stopping.iter().any(|one| one == client_ref)
+    }
+
+    /// The recording whose stop began last, while its files are being finished and nothing is decided about it yet.
     pub fn being_stopped(&self) -> Option<&str> {
-        self.stopping.as_deref()
+        self.last.as_deref().filter(|last| self.is_stopping(last))
+    }
+
+    /// Every recording whose files are being finished: [`Self::being_stopped`], and those it began beside.
+    pub fn all_being_stopped(&self) -> &[String] {
+        &self.stopping
     }
 
     /// A quit stopped `client_ref`, and that stop is through. True when it failed: nobody else stops that recording, so nobody
     /// finishes it any more, and it no longer counts as being stopped. The next start brings back what was written.
     pub fn quit_failed(&mut self, client_ref: &str) -> bool {
-        let by_quit_alone = self.last_stop.as_ref().is_some_and(|last| last.recording == client_ref && last.by_quit && !last.by_others);
-        let failed = by_quit_alone && self.being_stopped() == Some(client_ref);
+        let failed = self.by_quit_alone(client_ref) && self.is_stopping(client_ref);
         if failed {
-            self.stopping = None;
+            self.stopping.retain(|one| one != client_ref);
         }
         failed
     }
 
+    /// Only a quit stopped `client_ref`, or is stopping it; nobody else asked for that.
+    pub fn by_quit_alone(&self, client_ref: &str) -> bool {
+        self.asked.get(client_ref).is_some_and(|asked| asked.by_quit && !asked.by_others)
+    }
+
+    /// The recording that a quit is stopping: the person did not.
+    pub fn quit_stops(&self) -> Option<&str> {
+        self.being_stopped().filter(|stopping| self.by_quit_alone(stopping))
+    }
+
+    /// The stop of `info` begins, and its controls stand until the windows are told that nothing records. Not when somebody else
+    /// began that stop before: they may be gone by now.
+    pub fn controls_stand(&mut self, info: crate::audio::RecordingInfo) {
+        if self.asked.get(&info.client_ref).is_none_or(|asked| !asked.stopped) {
+            self.controls = Some(info);
+        }
+    }
+
+    /// The windows are told that nothing records, or its controls close.
+    pub fn controls_gone(&mut self) {
+        self.controls = None;
+    }
+
+    /// The recording that only a quit is stopping, while its controls still stand: the person sees it run.
+    pub fn in_sight(&self) -> Option<&crate::audio::RecordingInfo> {
+        self.controls.as_ref().filter(|info| self.quit_stops() == Some(&info.client_ref))
+    }
+
+    /// The recording whose stop began last.
+    pub fn last_stopped(&self) -> Option<&str> {
+        self.last.as_deref()
+    }
+
+    /// Somebody presses `press` for `client_ref`: kept for whoever stops it, and for whoever might start it again.
+    pub fn pressed(&mut self, press: Press, client_ref: &str) {
+        let open = self.recording.as_deref() == Some(client_ref) || self.is_stopping(client_ref);
+        let asked = self.asked.entry(client_ref.to_owned()).or_default();
+        match press {
+            Press::Pause => asked.paused = true,
+            Press::Resume => asked.paused = false,
+            Press::Stop => asked.by_others = true,
+            Press::Discard | Press::Delete => {
+                asked.by_others = true;
+                // Nobody reads it any more once it is decided. A Discard is never made less by a Delete after it.
+                if open && asked.gone != Some(Press::Discard) {
+                    asked.gone = Some(press);
+                }
+            }
+        }
+    }
+
+    /// Whether `client_ref` was discarded or deleted: told once, to whoever has its files, after [`Self::end_stop`].
+    pub fn take_gone(&mut self, client_ref: &str) -> Option<Press> {
+        self.asked.get_mut(client_ref)?.gone.take()
+    }
+
     /// Somebody else than a quit stopped or discarded `client_ref`, also when a quit was stopping it already.
     pub fn stopped_by_others(&self, client_ref: &str) -> bool {
-        self.last_stop.as_ref().is_some_and(|last| last.recording == client_ref && last.by_others)
+        self.asked.get(client_ref).is_some_and(|asked| asked.by_others)
+    }
+
+    /// Pause was the last that was pressed of the two.
+    pub fn paused_by_hand(&self, client_ref: &str) -> bool {
+        self.asked.get(client_ref).is_some_and(|asked| asked.paused)
     }
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.
     pub fn end_stop(&mut self, client_ref: &str) -> Option<String> {
-        if self.stopping.as_deref() == Some(client_ref) {
-            self.stopping = None;
-        }
+        self.stopping.retain(|one| one != client_ref);
         self.had.remove(client_ref);
         self.late.remove(client_ref)
     }

@@ -2140,7 +2140,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
         missing: if info.is_some() { state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone() } else { Vec::new() },
         device_note: if info.is_some() { state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()) } else { None },
-        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
+        caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.of(&i.client_ref))),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
         consent_reminder: consent_reminder(info.as_ref().map(|i| i.mode), state.settings().recording_reminder),
