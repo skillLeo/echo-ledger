@@ -297,13 +297,14 @@ it('keeps to what the owner said about a fact in the notes', function () {
     $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
     $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
     // The owner looked at all of it, so nothing says that they did not.
-    expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals (you corrected this to: 4,000 SAR)', '1:02 · You: The logo is one thousand riyals (you corrected this to: 1,200 SAR)',
-        '1:04 · You: The shop is seven hundred riyals (there is something newer about this, check it)', '1:05 · You: The shop is six hundred riyals']);
+    expect(array_slice($lines, 1, -2))->toBe(['This was said in this call. What holds today stands on the project page.', '',
+        '1:01 · You: The website is five thousand riyals (you corrected this to: 4,000 SAR)', '1:02 · You: The logo is one thousand riyals (you corrected this to: 1,200 SAR)',
+        '1:04 · You: The shop is seven hundred riyals', '1:05 · You: The shop is six hundred riyals']);
     // While a page is made, only what stands as it was said.
     expect(array_column(HeardSoFar::of(CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id))['lines'], 'words'))->toBe(['The shop is six hundred riyals']);
 });
 
-it('says of a price that something newer is there only when it is not the same one', function () {
+it('says once where the prices of today stand, and of no line in the notes that it holds or not', function () {
     $file = readJobFile();
     [$w, $later] = [monthCall($file), monthCall($file)];
     monthOf($w, 0);
@@ -311,7 +312,7 @@ it('says of a price that something newer is there only when it is not the same o
     $said = fn (array $call, string $topic, string $quote, int $sum, int $at, array $more = []) => factsFact($call, ['quote' => $quote, 'topic_id' => $topic, 'status' => 'accepted', 'closed_by' => null, 'value' => ['kind' => 'amount', 'value' => $sum, 'unit' => 'SAR'],
         'capture_session_id' => $call['session']->id, 'transcript_id' => $call['transcript']->id, 'start_ms' => $at, 'happened_at' => now()->subHours(2)->addMilliseconds($at), ...$more])->id;
     $next = ['happened_at' => now()->subMinute()];
-    [$web, $app, $logo, $shop] = array_map(fn (string $slug): string => factsTopic($w, $slug, name: ucfirst($slug))->id, ['website', 'app', 'logo', 'shop']);
+    [$web, $app, $logo, $shop, $tax, $cards] = array_map(fn (string $slug): string => factsTopic($w, $slug, name: ucfirst($slug))->id, ['website', 'app', 'logo', 'shop', 'tax', 'cards']);
     // The next call says yes to the same five thousand, to another price of the app, and calls the logo off.
     $door->confirm($said($w, $web, 'The website is five thousand riyals', 5000, 61_000));
     $door->confirm($said($later, $web, 'Yes, five thousand', 5000, 1_000, $next));
@@ -325,12 +326,19 @@ it('says of a price that something newer is there only when it is not the same o
     $pick = $said($w, $shop, 'As I said, seven hundred for the shop', 700, 65_000);
     $said($w, $shop, 'Or six hundred for the shop', 600, 66_000);
     $door->choose($shop, $pick);
+    // The same sum, but the tax is not in it any more; and an offer that the next call names and takes back.
+    $door->confirm($said($w, $tax, 'Two thousand, tax included', 2000, 67_000));
+    $door->confirm($said($later, $tax, 'Two thousand plus tax', 2000, 5_000, $next));
+    $door->confirm($said($w, $cards, 'The cards are ninety riyals', 90, 68_000, ['status' => 'offered']));
+    $door->confirm($said($later, $cards, 'Eighty, not ninety', 80, 6_000, [...$next, 'second' => ['90']]));
 
     $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
     $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
-    $newer = ' (there is something newer about this, check it)';
-    expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals', '1:02 · You: The app is nine hundred riyals'.$newer, '1:03 · You: The logo is one hundred riyals'.$newer,
-        '1:04 · You: The shop is seven hundred riyals', '1:05 · You: As I said, seven hundred for the shop', '1:06 · You: Or six hundred for the shop'.$newer]);
+    // What holds today is told by the project page alone: a mark here would be wrong as soon as another call changes it.
+    expect(array_slice($lines, 1, -2))->toBe(['This was said in this call. What holds today stands on the project page.', '',
+        '1:01 · You: The website is five thousand riyals', '1:02 · You: The app is nine hundred riyals', '1:03 · You: The logo is one hundred riyals',
+        '1:04 · You: The shop is seven hundred riyals', '1:05 · You: As I said, seven hundred for the shop', '1:06 · You: Or six hundred for the shop',
+        '1:07 · You: Two thousand, tax included', '1:08 · You: The cards are ninety riyals']);
 });
 
 it('says that nobody has checked what was heard, while the page is made and in the notes, until somebody has', function () {
