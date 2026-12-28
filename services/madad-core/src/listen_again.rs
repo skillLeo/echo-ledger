@@ -453,6 +453,12 @@ fn parts_of(lang: &str) -> Parts {
         let table = own[table].as_object().into_iter().flatten();
         rounds.extend(table.filter_map(|(word, by)| Some((fold(word, lang), by.as_f64()?))));
     }
+    if lang == "ur-Latn" {
+        // "subah 3 million": in Latin letters people write the English word, and the list of Urdu has it in its own letters only. Not "thousand": in
+        // "100 thousand" the quarter is one of a lakh.
+        let english = number_words()["numbers"]["en"]["scale"].as_object().into_iter().flatten();
+        rounds.extend(english.filter_map(|(word, by)| Some((fold(word, lang), by.as_f64().filter(|by| *by >= 1e6)?))));
+    }
     Parts { words: words.iter().flatten().map(|word| fold(word, lang)).collect(), rounds }
 }
 
@@ -723,6 +729,12 @@ mod tests {
             ("ur", "کیا آپ صبح 3 ملین روپے دیں گے؟", 3_250_000.0),
             ("ur", "کیا آپ صبح تیس لاکھ روپے دیں گے؟", 3_025_000.0),
             ("ur-Latn", "Aap subh teen lakh rupay dein ge", 325_000.0),
+            // the English words, as people write them in Latin letters
+            ("ur-Latn", "Aap subah 3 million rupay dein ge", 3_250_000.0),
+            ("ur-Latn", "Aap subah do million rupay dein ge", 2_250_000.0),
+            ("ur-Latn", "Aap subah 1 billion rupay dein ge", 1_250_000_000.0),
+            ("ur-Latn", "Aap subah 50 thousand rupay dein ge", 50_250.0),
+            ("ur-Latn", "Aap subah 100 thousand rupay dein ge", 125_000.0),
         ] {
             let found = or_a_quarter_more(line, lang);
             assert_eq!(found.iter().map(|(_, more)| *more).collect::<Vec<_>>(), [more], "{line}: {found:?}");

@@ -22554,6 +22554,54 @@
    "note": "one or two hours"
   },
   {
+   "id": "R1997",
+   "lang": "ur-Latn",
+   "text": "mujhe subh teen lakh rupay dein",
+   "facts": [
+    [
+     "amount",
+     300000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "subh is subah: 300,000 in the morning, or 325,000"
+  },
+  {
+   "id": "R1998",
+   "lang": "ur-Latn",
+   "text": "mujhe sabah teen lakh rupay dein",
+   "facts": [
+    [
+     "amount",
+     300000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "sabah too"
+  },
+  {
+   "id": "R1999",
+   "lang": "ur-Latn",
+   "text": "mujhe subah 3 million rupay dein",
+   "facts": [
+    [
+     "amount",
+     3000000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "3,000,000 in the morning, or 3,250,000"
+  },
+  {
    "id": "R1718",
    "lang": "en",
    "text": "Take two kilos and a half.",

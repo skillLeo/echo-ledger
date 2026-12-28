@@ -442,6 +442,43 @@ async fn a_morning_that_comes_after_our_user_has_chosen_asks_nobody() {
     }
 }
 
+/// Our user has chosen, and only then another ear writes another number, or the same one with a "sawa", or theirs in another place: that is news, and it
+/// is asked. The very number that they chose is none, also where it may be another one as well.
+#[tokio::test(start_paused = true)]
+async fn another_number_that_comes_after_our_user_has_chosen_is_still_asked() {
+    for (lang, own, late, is_news) in [
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ تین لاکھ روپے دیں گے؟", false),
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", true),
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ صبح چار لاکھ روپے دیں گے؟", true),
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", "کیا آپ چار لاکھ روپے دیں گے؟", true),
+        ("ur-Latn", "Kya aap teen lakh rupay dein ge?", "Kya aap subah teen lakh rupay dein ge?", false),
+        ("ur-Latn", "Kya aap teen lakh rupay dein ge?", "Kya aap sawa teen lakh rupay dein ge?", true),
+        ("ar", "السعر ثلاثة آلاف درهم اليوم", "السعر ثلاثة آلاف درهم اليوم", false),
+        ("ar", "السعر ثلاثة آلاف درهم اليوم", "السعر ثلاثة آلاف وربع درهم اليوم", true),
+        ("en", "The price is 3,000 dirhams today.", "The price is 3,000 dirhams today.", false),
+        ("en", "The price is 3,000 dirhams today.", "The price is 3,500 dirhams today.", true),
+    ] {
+        let relay = relay();
+        for engine in OTHERS {
+            relay.stage.does(engine, says(9_000, own));
+        }
+        relay.stage.does("mai-2.5", says(4_000, late));
+        relay.stage.judge_says(300, Says::CannotTell);
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(own, lang, "").await;
+        app.pass(1_600).await;
+        let line = app.now_shown().clone();
+        let fact = line["facts"].as_array().unwrap().iter().find(is_price).unwrap().clone();
+        let before = app.seen.len();
+        app.command("fact.pick", json!({"line_id": line["id"], "fact_id": fact["id"], "reading": 0})).await;
+        app.pass(1_000).await;
+        assert!(app.seen[before..].iter().any(|(_, message)| message["type"] == "fact.clear" && message["data"]["by"] == "tap"), "{late}: chosen");
+        app.pass(12_000).await;
+        let is_red = app.seen[before..].iter().any(|(_, message)| message["type"] == "fact.checking");
+        assert_eq!(is_red, is_news, "{own} / {late}: {}", app.now_shown());
+    }
+}
+
 /// Whether the shared reader itself calls a number one that may be another one.
 fn asks_itself(text: &str, lang: &str) -> bool {
     madad_core::key_facts::read(text, Some(lang)).iter().any(|fact| fact.alike)

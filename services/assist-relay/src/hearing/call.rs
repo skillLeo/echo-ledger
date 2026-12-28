@@ -2060,6 +2060,9 @@ impl Call {
                 self.again.hears(line_id, &Of::new(line, known));
             }
         }
+        if let (Some(answer), Some(wrote)) = (&mut answer, &wrote) {
+            self.lines.leave_chosen(line_id, &mut answer.data, &wrote.text);
+        }
         let mut open = self.lines.mornings_of_ear2(line_id);
         if let Some(answer) = &answer {
             open.extend(self.lines.both_heard(line_id, &answer.data));

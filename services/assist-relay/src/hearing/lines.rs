@@ -664,6 +664,8 @@ struct Kept {
     known: Known,
     /// The line as the app settled it, while facts of it wait for the second engine.
     early: Option<Box<record::Line>>,
+    /// The numbers of it that our user has chosen.
+    chosen: Vec<String>,
     /// When it came.
     since: Instant,
 }
@@ -866,10 +868,18 @@ impl Lines {
         let Some(kept) = self.find(&id).filter(|kept| kept.work != Work::Gone) else {
             return Vec::new();
         };
+        kept.chosen.extend(cleared.chosen().map(str::to_owned));
         kept.early = Some(Box::new(cleared.after(kept.early.as_deref())));
         let open = self.mornings_of_ear2(&id);
         self.fit();
         open
+    }
+
+    /// Our user is not asked again about a number that they have chosen, when another ear wrote that very number ([`again::leave_chosen`]).
+    pub(super) fn leave_chosen(&mut self, id: &str, data: &mut Value, wrote: &str) {
+        if let Some(Kept { line, known, chosen, .. }) = self.find(id).filter(|kept| !kept.chosen.is_empty()) {
+            again::leave_chosen(data, chosen, wrote, &Of::new(line, known));
+        }
     }
 
     /// First of all: behind a "subah" both numbers are asked, however surely both ears heard the one ([`again::mornings_of_ear2`]).
@@ -959,6 +969,7 @@ impl Lines {
             work,
             known: Known::default(),
             early: None,
+            chosen: Vec::new(),
             since,
         });
         self.fit();

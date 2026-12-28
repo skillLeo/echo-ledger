@@ -568,7 +568,8 @@ pub(super) fn waits_for_ear2(line: Record) -> Option<Record> {
 pub(super) fn clear_now(line: Record, fact_id: &str, by: By) -> Option<Cleared> {
     let is_urdu = key_facts::language(line.lang.as_deref().unwrap_or_else(|| guess_lang(&line.shown.text))).starts_with("ur");
     let is_it = |fact: &Fact| fact.id == fact_id && is_number(&fact.kind);
-    let is_kept = is_urdu && !matches!(by, By::Ears | By::Ear2) && line.facts.iter().any(is_it);
+    // What our user has tapped stays in every language ([`leave_chosen`]).
+    let is_kept = (is_urdu && !matches!(by, By::Ears | By::Ear2) || by == By::Tap) && line.facts.iter().any(is_it);
     is_kept.then(|| Cleared {
         line: Record { translation: None, heard: None, ..line },
         fact_id: fact_id.to_owned(),
@@ -585,6 +586,11 @@ pub(super) struct Cleared {
 }
 
 impl Cleared {
+    /// The number that our user has chosen, or that the one who said it has said again.
+    pub(super) fn chosen(&self) -> Option<&str> {
+        (!self.by_a_check).then_some(&*self.fact_id)
+    }
+
     /// The line for [`mornings_of_ear2`] and [`both_heard`]. `before`: how it was kept until now. What the relay knows of its other facts stays.
     pub(super) fn after(self, before: Option<&Record>) -> Record {
         let Cleared { mut line, fact_id, by_a_check } = self;
@@ -598,6 +604,25 @@ impl Cleared {
             };
         }
         line
+    }
+}
+
+/// Our user has chosen these numbers of the line (`chosen`), and only then another ear answers, with `data` ([`super::compare`]). When it `wrote` the
+/// very number that ear 1 has there, it says nothing new, also where that may be another one as well (صبح تین لاکھ): nobody is asked again. Whoever
+/// wrote another number, سوا تین لاکھ too, still opens a doubt.
+pub(super) fn leave_chosen(data: &mut Value, chosen: &[String], wrote: &str, of: &Of<'_>) {
+    let facts = data.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten();
+    for fact in facts.filter(|fact| chosen.iter().any(|id| fact["id"] == **id) && fact["state"] == "checking") {
+        let (Some(own), Ok(at)) = (fact["readings"][0]["value"].as_f64(), <[usize; 2]>::deserialize(&fact["in_heard"])) else {
+            continue;
+        };
+        // The same number may stand there once more.
+        let place = two_ears(of.heard, wrote, of.lang()).places.in_second(in_chars(of.heard, at));
+        let is_it = |there: &Core| there.value.num() == Some(own) && place.is_some_and(|at| stands_at(there, at));
+        if key_facts::read(wrote, Some(of.lang())).iter().any(is_it) {
+            fact["state"] = json!("held");
+            fact["readings"].as_array_mut().into_iter().for_each(|readings| readings.truncate(1));
+        }
     }
 }
 

@@ -685,7 +685,7 @@ fn or_what_else(a: &Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usi
         let r = span(toks, g);
         let there = |f: &&Fact| f.value == g.value && (units_fit(f, g) || same_money(f, g)) && matches!(f.kind.as_str(), "amount" | "number") && touch(&span(&a.toks, f), &r);
         let Some(more) = a.every.iter().find(there).and_then(|f| f.or_else.or(g.or_else)) else { continue };
-        g.value = Value::Num(more);
+        (g.value, g.or_else) = (Value::Num(more), Some(more));
         g.also.clear();
     }
 }
