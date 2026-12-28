@@ -6,12 +6,18 @@
 //! see-through. It is never `hide()`n: what is on the screen belongs to the privacy service, which would bring a hidden
 //! window back. [`state`] says what shows, [`place`] where, [`crash`] what happens when the page dies or hangs.
 //!
+//! During a call no window is built anew when its page can be loaded again: on Windows building one holds the app's main
+//! thread until WebView2 answers. Where it has to be, the computer is calm first (`page_life::wait_for_calm`), and the
+//! building has an end ([`limit`]).
+//!
 //! Everything here follows one task ([`follow`]): whatever happens is noted under the lock ([`note`]), and the task then
 //! makes the screen what the note says. So twenty quick closes and opens end where the last one says, and no lock is
 //! held while something waits for the main thread (`main_thread`).
 
 pub mod crash;
 pub mod goal;
+#[cfg(windows)]
+pub mod limit;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod place;
@@ -29,8 +35,8 @@ use tokio::sync::Notify;
 use super::compact::{self, FloatSpot, Rect};
 use super::geometry::WorkArea;
 use crate::privacy::share::{Pinned, ShareLine};
-use crash::{Step, Watch};
-use state::{Call, Event, Recording, Shows};
+use crash::{Bar, Fault, Step, Watch};
+use state::{Call, Event, Recording, Shows, Why};
 
 /// The call window.
 pub const CALL: &str = "call";
@@ -103,13 +109,36 @@ pub fn may(label: &str, does: Does) -> bool {
     }
 }
 
-/// Which of the two windows are built (pure): both while a call records, so either is there at once; else only a window
-/// that shows. An idle app runs no page. `stays`: a closed window may stay, empty and unseen ([`closed_stays`]).
-pub fn built_for(call: Call, stays: bool) -> (bool, bool) {
-    let recording = call.recording != Recording::Off;
-    let kept = recording && call.bar().is_none_or(|bar| stays && bar.why != state::Why::Failed);
-    (kept || call.shows == Shows::Window, recording)
+/// What becomes of the call window's own window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    /// It is there, and is built when it is not.
+    Built,
+    /// It stays when it is there, off the screen, and is not built: its page was given up, and loads again when the person
+    /// opens the window.
+    Kept,
+    /// It goes.
+    Gone,
 }
+
+/// Which of the two windows are built (pure), the second one the small bar: both while a call records, so either is there at
+/// once; else only a window that shows. An idle app runs no page. `stays`: a closed window may stay, empty and unseen
+/// ([`closed_stays`]). `kept`: so may one whose page was given up ([`GIVEN_UP_STAYS`]). `given_up`: its page was, or it could
+/// not be built, while it was closed: then it waits for the person too, who does not look at it.
+pub fn built_for(call: Call, stays: bool, kept: bool, given_up: bool) -> (Stand, bool) {
+    let recording = call.recording != Recording::Off;
+    let window = match call.shows {
+        Shows::Window => Stand::Built,
+        Shows::Bar(Why::Failed) if recording && kept => Stand::Kept,
+        Shows::Bar(why) if recording && stays && why != Why::Failed => if given_up { Stand::Kept } else { Stand::Built },
+        Shows::Bar(_) | Shows::Nothing => Stand::Gone,
+    };
+    (window, recording)
+}
+
+/// Whether the window stays when its page was given up. On Windows, where to build one may hold the whole app. On a Mac it
+/// goes: the system loads a page that died by itself, over and over, for as long as its window is there.
+const GIVEN_UP_STAYS: bool = cfg!(windows);
 
 /// Whether a closed window may stay on the screen, empty: nobody sees it, and it is back at once. Not on Windows before
 /// 2004, where a window left out of a screen share is a black box in it, an empty one too: there it goes, and is built
@@ -143,11 +172,15 @@ struct Inner {
     /// Forgotten as a page says it is there, which knows nothing yet.
     set: (LastSet, LastSet),
     said: Option<state::BarNews>,
-    /// When the bar's page was gone last, and from when on it is there again ([`crash::bar_again`]).
-    bar_fell: Option<Instant>,
-    bar_from: Option<Instant>,
-    /// The bar stands without its page, which was not loaded again yet.
-    bar_gone: bool,
+    /// The bar's page, watched while the bar is built.
+    bar: Bar,
+    /// The bar is to be on the screen, as last looked at ([`Call::bar_now`]).
+    stood: bool,
+    /// The page was lost in a window that stands, and none has drawn in it since, for the window and for the bar: on Windows
+    /// it is off the screen meanwhile (`privacy::without_page`).
+    lost: (bool, bool),
+    /// The browser process under both ended, and neither was built since: its word comes from each of them.
+    ended: bool,
     /// How many pages the window has had (the smoke test's count of loads).
     pages: u64,
     /// A load asked for here is under way: its start is no crash.
@@ -169,6 +202,8 @@ struct Inner {
     moved: Option<Instant>,
     /// Whether a running call's captions stand in this window, as last looked at ([`captions_stand`]). None: none are on.
     holds: Option<bool>,
+    /// The window was given up, as last looked at ([`newly_given_up`]).
+    failed: bool,
 }
 
 static INNER: Mutex<Inner> = Mutex::new(Inner {
@@ -180,9 +215,10 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     drawn: (false, false),
     set: (None, None),
     said: None,
-    bar_fell: None,
-    bar_from: None,
-    bar_gone: false,
+    bar: Bar::unbuilt(),
+    stood: false,
+    lost: (false, false),
+    ended: false,
     pages: 0,
     loading: false,
     places: Vec::new(),
@@ -194,12 +230,18 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     on_top: true,
     moved: None,
     holds: None,
+    failed: false,
 });
 /// Something was noted: the task looks at it at once.
 static NEWS: Notify = Notify::const_new();
 
 fn inner() -> MutexGuard<'static, Inner> {
     INNER.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Windows that waited may be built now (`page_life::wait_for_calm`).
+pub fn may_build() {
+    NEWS.notify_one();
 }
 
 /// Notes what happened; the task does the rest. With the switch off nothing counts, and going off is one step: nothing
@@ -292,19 +334,34 @@ fn draws_captions(on: bool, fresh: bool, shows: Shows) -> bool {
 
 /// Where a call's captions stand now, looked at with everything else that changes here: this window may give up, close for
 /// good or come back in the middle of a call, and the captions window then takes the lines over or gives them back.
+///
+/// On Windows a window that is given up says how busy the computer is, and the captions window may have to be built in that
+/// moment. From then on it is calm first, and the building of every window has an end (`page_life::has_waited`).
 fn place_captions(app: &AppHandle) {
     let Some(state) = app.try_state::<crate::AppState>() else { return };
     let on = state.stream.captions_on() && state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call);
-    let own = {
+    let (own, gave_up) = {
         let mut inner = inner();
-        let holds = draws_captions(inner.on, inner.fresh, inner.call.shows);
+        let shows = inner.call.shows;
+        let gave_up = newly_given_up(&mut inner.failed, shows);
+        let holds = draws_captions(inner.on, inner.fresh, shows);
         let (now, own) = captions_stand(inner.holds, on, holds);
         inner.holds = now;
-        own
+        (own, gave_up)
     };
+    if gave_up && cfg!(windows) {
+        crate::page_life::wait_for_calm(app);
+    }
     if let Some(own) = own {
         super::set_overlay_visible(app, super::OVERLAY, own);
     }
+}
+
+/// Whether the window was given up since it was last looked at, in whichever way (pure): said once for each time.
+fn newly_given_up(was: &mut bool, shows: Shows) -> bool {
+    let is = shows == Shows::Bar(state::Why::Failed);
+    let was = std::mem::replace(was, is);
+    is && !was
 }
 
 /// What is remembered of where the captions stand, and whether their own window comes (true) or goes (false) for it (pure).
@@ -368,14 +425,14 @@ fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The one task: makes the screen what was noted, and looks at the page while there is one, and at the displays while the
-/// small bar stands alone. With nothing built it waits for news and costs nothing.
+/// The one task: makes the screen what was noted, and looks at the pages while there is one to watch, and at the displays
+/// while the small bar stands alone. With nothing built it waits for news and costs nothing.
 async fn follow(app: AppHandle) {
     let mut screens_looked = Instant::now();
     loop {
         let again = {
             let inner = inner();
-            if inner.watch.is_some() { Some(crash::ASK_EVERY) } else { inner.call.bar().map(|_| super::SCREEN_CHECK) }
+            if inner.watch.as_ref().is_some_and(Watch::is_watched) || inner.bar.waits() { Some(crash::ASK_EVERY) } else { inner.stood.then_some(super::SCREEN_CHECK) }
         };
         match again {
             Some(again) => {
@@ -412,41 +469,53 @@ async fn follow(app: AppHandle) {
 
 /// Makes the windows what [`Call`] says: built or gone, on the screen or not, the bar with its words.
 fn carry_out<R: Runtime>(app: &AppHandle<R>) {
-    let call = inner().call;
-    let (window, bar) = built_for(call, closed_stays());
-    let bar_waits = inner().bar_from.is_some_and(|from| Instant::now() < from);
-    for (label, wanted) in [(CALL, window), (BAR, bar)] {
+    let (call, news, ended, given_up) = {
+        let mut inner = inner();
+        let news = inner.call.bar_now(inner.drawn.0, inner.stood, inner.watch.as_ref().map_or(Duration::ZERO, Watch::away));
+        inner.stood = news.is_some();
+        (inner.call, news, inner.ended, inner.watch.as_ref().is_some_and(Watch::given_up))
+    };
+    let (window, bar) = built_for(call, closed_stays(), GIVEN_UP_STAYS, given_up);
+    // The one that shows first: the bar comes before a window that nobody sees or that is away, and stands in for it.
+    let first = [(CALL, window), (BAR, if bar { Stand::Built } else { Stand::Gone })];
+    let order = if news.is_some() || ended { [first[1], first[0]] } else { first };
+    for (label, wanted) in order {
         match (app.get_webview_window(label), wanted) {
-            (None, true) if label == BAR && bar_waits => {}
-            (None, true) => {
-                if let Err(e) = build(app, label) {
+            (None, Stand::Built) => {
+                let waits = crate::page_life::builds_wait() || (label == BAR && !inner().bar.may_build(Instant::now()));
+                if !waits && let Err(e) = build(app, label) {
                     eprintln!("[echoledger] the {} could not be opened: {e}", crate::privacy::window_name(label));
-                    if label == CALL {
-                        inner().watch = None;
-                    }
+                    not_built(label);
                 }
             }
-            (Some(built), false) => take_down(&built),
+            (Some(built), Stand::Gone) => take_down(&built),
+            // Kept and not there: it went with the browser process, or could not be built. The person's press builds it.
             _ => {}
         }
     }
     {
         let mut inner = inner();
-        if !window {
+        if window == Stand::Gone {
             inner.watch = None;
         }
-        if !window && !bar {
+        if !bar {
+            inner.bar = Bar::unbuilt();
+        }
+        if window == Stand::Gone && !bar {
             inner.display = None;
         }
     }
+    #[cfg(windows)]
+    off_without_page(app, call);
     let (window, bar, news) = {
         let mut inner = inner();
         let drawn = inner.drawn;
-        let news = call.bar().filter(|_| drawn.1);
+        let stands = news.is_some();
+        let news = news.filter(|_| drawn.1);
         let changed = |was: &mut LastSet, now: (bool, bool)| (was.replace(now) != Some(now)).then_some(now);
         (
             changed(&mut inner.set.0, (call.shows == Shows::Window, drawn.0)),
-            changed(&mut inner.set.1, (call.bar().is_some(), drawn.1)),
+            changed(&mut inner.set.1, (stands, drawn.1)),
             news.filter(|news| inner.said.replace(*news) != Some(*news)),
         )
     };
@@ -466,10 +535,45 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
     // some looks after its page has drawn.
     let raise = {
         let inner = inner();
-        inner.drawn.0 && inner.raise
+        inner.call.shows == Shows::Window && inner.drawn.0 && inner.raise
     };
     if raise && come_in_front(app) {
         inner().raise = false;
+    }
+}
+
+/// A window could not be built, or not in time ([`limit`]). That counts as a page that was lost: tried again when the
+/// computer is calm, and three times in a minute leave the small bar, which itself is tried for the whole call.
+fn not_built(label: &str) {
+    let now = Instant::now();
+    {
+        let mut inner = inner();
+        if label == BAR {
+            inner.bar.gone(now);
+        } else if inner.watch.as_mut().is_some_and(|watch| watch.died(now, false) == Step::GiveUp) {
+            inner.call = inner.call.after(Event::Failed);
+        }
+    }
+}
+
+/// Windows: a window whose page was lost is off the screen until a new one has drawn. Else the page of a mistake that
+/// WebView2 puts there stands over the meeting, or what a page that hangs showed last. One that is closed stays off where a
+/// closed window goes ([`closed_stays`]).
+#[cfg(windows)]
+fn off_without_page<R: Runtime>(app: &AppHandle<R>, call: Call) {
+    let may_stand = call.shows == Shows::Window || closed_stays();
+    let lost = {
+        let mut inner = inner();
+        if inner.drawn.0 && may_stand {
+            inner.lost.0 = false;
+        }
+        if inner.drawn.1 {
+            inner.lost.1 = false;
+        }
+        inner.lost
+    };
+    for (label, lost) in [(CALL, lost.0), (BAR, lost.1)] {
+        crate::privacy::without_page(app, label, lost);
     }
 }
 
@@ -479,11 +583,10 @@ fn take_down<R: Runtime>(built: &WebviewWindow<R>) {
     {
         let mut inner = inner();
         if call {
-            (inner.drawn.0, inner.set.0) = (false, None);
+            (inner.drawn.0, inner.set.0, inner.lost.0) = (false, None, false);
             (inner.before, inner.side) = (None, None);
         } else {
-            (inner.drawn.1, inner.set.1, inner.said) = (false, None, None);
-            inner.bar_gone = false;
+            (inner.drawn.1, inner.set.1, inner.said, inner.lost.1) = (false, None, None, false);
         }
     }
     // A window that is gone has no keyboard to take.
@@ -580,20 +683,29 @@ fn note_front<R: Runtime>(window: &WebviewWindow<R>) {
     }
 }
 
-/// Builds one of the two, hidden, at its place. It is never focused and never takes the keyboard by itself.
-fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
+/// The building of one of the two begins now. Noted before it: its page may say that it has drawn while the build still runs.
+fn begins(label: &str) {
+    let (mut inner, now) = (inner(), Instant::now());
+    inner.ended = false;
     if label == CALL {
-        // Before the build: its page may say that it has drawn while the build still runs.
-        let (mut inner, now) = (inner(), Instant::now());
         match inner.watch.as_mut() {
             Some(watch) => watch.built_again(now),
             None => inner.watch = Some(Watch::new(now)),
         }
         inner.drawn.0 = false;
         inner.loading = true;
+    } else {
+        inner.bar.built(now);
     }
+}
+
+/// Builds one of the two, hidden, at its place. It is never focused and never takes the keyboard by itself. On Windows it may
+/// not be begun, because another window had no answer just before: then nothing is noted, nothing has failed, and
+/// [`may_build`] has it asked for again when the computer is calm.
+fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let window = {
+        begins(label);
         let (app, label) = (app.clone(), label.to_string());
         let (on_main, on_top) = (app.clone(), inner().on_top);
         super::macos::build_on_main_as_panel(&on_main, move || {
@@ -608,8 +720,22 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
         })
         .unwrap_or(Err(tauri::Error::FailedToReceiveMessage))?
     };
-    #[cfg(not(target_os = "macos"))]
-    let window = build_window(app, label)?;
+    // On the main thread itself: only there it can be told to end.
+    #[cfg(windows)]
+    let window = {
+        let label = label.to_string();
+        let built = limit::on_main(app, move |app| {
+            begins(&label);
+            build_window(app, &label)
+        });
+        let Some(built) = built else { return Ok(()) };
+        built?
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let window = {
+        begins(label);
+        build_window(app, label)?
+    };
     let _ = super::styles::click_through(&window, true);
     #[cfg(windows)]
     watch_process(&window);
@@ -660,6 +786,7 @@ fn page_starts() {
     if std::mem::take(&mut inner.loading) {
         return;
     }
+    inner.lost.0 = true;
     let step = inner.watch.as_mut().map_or(Step::Wait, |watch| watch.died(Instant::now(), true));
     if step == Step::GiveUp {
         inner.call = inner.call.after(Event::Failed);
@@ -703,76 +830,95 @@ fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
 #[cfg(windows)]
 static FAULTS: Mutex<(Option<crash::Fault>, Option<crash::Fault>)> = Mutex::new((None, None));
 
-fn process_failed() -> (Option<crash::Fault>, Option<crash::Fault>) {
+fn process_failed() -> (Option<Fault>, Option<Fault>) {
     #[cfg(windows)]
     return std::mem::take(&mut *FAULTS.lock().unwrap_or_else(|p| p.into_inner()));
     #[cfg(not(windows))]
     (None, None)
 }
 
-/// The small bar's page is gone: it counts as not drawn, before it is an empty strip that takes clicks, and its page is
-/// loaded again. It is built anew only when nothing is left that could load it: to build a window holds the app's main
-/// thread until WebView2 answers.
-fn look_at_bar<R: Runtime>(app: &AppHandle<R>, failed: Option<crash::Fault>) {
-    let (step, load) = {
+/// One look at the small bar's page. Gone, it counts as not drawn, before it is an empty strip that takes clicks, and it is
+/// loaded again in its window.
+fn look_at_bar<R: Runtime>(app: &AppHandle<R>, failed: Option<Fault>) {
+    let Some(bar) = app.get_webview_window(BAR) else { return };
+    let load = {
         let mut inner = inner();
         let now = Instant::now();
-        let step = crash::bar_step(failed, inner.watch.is_none());
-        if step != Step::Wait {
-            inner.bar_from = Some(crash::bar_again(inner.bar_fell.replace(now), now));
-            inner.bar_gone = true;
-            inner.drawn.1 = false;
+        let gone = failed == Some(Fault::PageGone);
+        if gone {
+            inner.bar.gone(now);
         }
-        let load = inner.bar_gone && step != Step::Build && inner.bar_from.is_none_or(|from| now >= from);
-        if load {
-            inner.bar_gone = false;
+        let load = inner.bar.tick(now);
+        if gone || load {
+            (inner.drawn.1, inner.lost.1) = (false, true);
         }
-        (step, load)
+        load
     };
-    if step == Step::Wait && !load {
-        return;
-    }
-    let Some(bar) = app.get_webview_window(BAR) else { return };
-    if step == Step::Build {
-        take_down(&bar);
-        eprintln!("[echoledger] the web view's browser process ended: the small bar is built anew, the recording goes on");
-    } else if load {
-        eprintln!("[echoledger] the small bar's page is gone: it loads again, the recording goes on");
+    if load {
+        eprintln!("[echoledger] the small bar's page is gone or did not draw: it loads again, the recording goes on");
         let _ = bar.reload();
     }
 }
 
-/// One look at the page: asked whether it is alive, loaded again when it is not, given up when that keeps happening.
+/// WebView2's browser process ended (Windows), and with it the page of both windows: both go, and are built again when the
+/// computer is calm. False when that is known already: the word comes from each of the two.
+fn browser_ended<R: Runtime>(app: &AppHandle<R>) -> bool {
+    {
+        let mut inner = inner();
+        if std::mem::replace(&mut inner.ended, true) {
+            return false;
+        }
+        inner.bar.gone(Instant::now());
+    }
+    eprintln!("[echoledger] the web view's browser process ended: the call window and the small bar are built anew, the recording goes on");
+    crate::page_life::wait_for_calm(app);
+    WINDOWS.iter().filter_map(|label| app.get_webview_window(label)).for_each(|window| take_down(&window));
+    true
+}
+
+/// One look at the pages: the window's is asked whether it is alive, loaded again when it is not or when the person opens a
+/// window whose page was given up, and given up when that keeps happening.
 fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
     let (failed, bar_failed) = process_failed();
-    look_at_bar(app, bar_failed);
+    let ended = crash::browser_ended(failed, bar_failed);
+    // Its word a second time says nothing new of the window either.
+    let failed = if ended { browser_ended(app).then_some(Fault::AllGone) } else { failed };
+    if !ended {
+        look_at_bar(app, bar_failed);
+    }
     let step = {
         let mut inner = inner();
-        let seen = inner.call.shows == Shows::Window;
-        let now = Instant::now();
+        let (seen, now) = (inner.call.shows == Shows::Window, Instant::now());
+        if matches!(failed, Some(Fault::PageGone | Fault::AllGone)) {
+            inner.drawn.0 = false;
+            inner.lost.0 = failed == Some(Fault::PageGone);
+        }
+        let drawn = inner.drawn.0;
         let step = match inner.watch.as_mut() {
             None => return,
+            Some(watch) if seen && watch.given_up() => watch.opened(now, drawn),
             Some(watch) => match failed {
                 Some(fault) => watch.told(now, fault),
                 None => watch.tick(now, seen),
             },
         };
+        if matches!(step, Step::Load | Step::GiveUp) {
+            (inner.drawn.0, inner.lost.0) = (false, !ended);
+        }
         match step {
-            Step::Load => {
-                inner.loading = true;
-                inner.drawn.0 = false;
-            }
+            Step::Load => inner.loading = true,
             Step::GiveUp => inner.call = inner.call.after(Event::Failed),
             Step::Wait | Step::Ask | Step::Build => {}
         }
         step
     };
-    if failed == Some(crash::Fault::AllGone) {
-        // The small bar's page is gone with the window's: both go, and the next look builds what is wanted.
-        eprintln!("[echoledger] the web view's browser process ended: the call window is built anew, the recording goes on");
-        WINDOWS.iter().filter_map(|label| app.get_webview_window(label)).for_each(|window| take_down(&window));
-    }
-    let Some(window) = app.get_webview_window(CALL) else { return };
+    // No window that could load it: it went with the browser process, or could not be built. So it is built, when it is calm.
+    let Some(window) = app.get_webview_window(CALL) else {
+        if cfg!(windows) && matches!(step, Step::Load | Step::Build) {
+            crate::page_life::wait_for_calm(app);
+        }
+        return;
+    };
     #[cfg(windows)]
     note_front(&window);
     match step {
@@ -780,11 +926,20 @@ fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
             let _ = app.emit_to(CALL, ASK_EVENT, ());
         }
         Step::Load => {
-            eprintln!("[echoledger] the call window's page stopped answering: loaded again, the recording goes on");
+            eprintln!("[echoledger] the call window's page is gone or does not answer: loaded again, the recording goes on");
             let _ = window.reload();
         }
+        // The browser process ended: seen to above.
+        Step::Build if ended => {}
+        Step::Build => {
+            eprintln!("[echoledger] the call window's page does not come back by loading it: its window is built anew, the recording goes on");
+            if cfg!(windows) {
+                crate::page_life::wait_for_calm(app);
+            }
+            take_down(&window);
+        }
         Step::GiveUp => eprintln!("[echoledger] the call window's page failed {} times in a minute, or did not draw in one: the small bar stays, the recording goes on", crash::FAILURES),
-        Step::Wait | Step::Build => {}
+        Step::Wait => {}
     }
 }
 
@@ -808,6 +963,7 @@ pub async fn call_window<R: Runtime>(window: WebviewWindow<R>, does: Does, zoom:
                     }
                 } else {
                     (inner.drawn.1, inner.set.1, inner.said) = (true, None, None);
+                    inner.bar.drawn(Instant::now());
                 }
             }
             NEWS.notify_one();
@@ -958,11 +1114,15 @@ pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
         Shows::Bar(_) => "bar",
         Shows::Nothing => "nothing",
     };
+    // Read before the windows are asked: they answer on the main thread, which may wait for the same lock.
+    let stood = inner().stood;
     let window = app.get_webview_window(CALL);
     let of = |read: fn(&WebviewWindow<R>) -> Option<serde_json::Value>| window.as_ref().and_then(read);
     serde_json::json!({
         "shows": shows,
         "drawn": drawn.0,
+        // The small bar is there for the person, also in the place of a window that is away.
+        "bar": stood && drawn.1 && app.get_webview_window(BAR).is_some_and(|bar| bar.is_visible().unwrap_or(false)),
         "pages": pages,
         "visible": of(|w| w.is_visible().ok().map(Into::into)),
         "place": of(|w| w.outer_position().ok().map(|at| serde_json::json!([at.x, at.y]))),
@@ -1148,7 +1308,7 @@ fn captions_there<R: Runtime>(app: &AppHandle<R>, area: WorkArea, unit: f64) -> 
 fn stand_bar<R: Runtime>(app: &AppHandle<R>) {
     let (display, stands) = {
         let inner = inner();
-        (inner.display, inner.call.bar().is_some())
+        (inner.display, inner.stood)
     };
     let Some(bar) = app.get_webview_window(BAR).filter(|_| stands) else { return };
     let (Some(desk), Some((at, size))) = (super::Desk::read(&bar), super::frame_of(&bar)) else { return };
@@ -1316,7 +1476,6 @@ fn write_places(dir: &std::path::Path, places: &[FloatSpot]) -> std::io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use state::Why;
 
     /// The one test that uses the notes themselves: [`INNER`] is the whole app's.
     #[test]
@@ -1381,7 +1540,7 @@ mod tests {
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
-        assert_eq!(built_for(inner().call, true), (false, false));
+        assert_eq!(built_for(inner().call, true, true, false), (Stand::Gone, false));
         assert!(!hear(&call(3_601_000), || true));
         assert_eq!(inner().call, Call::default());
         inner().fresh = true;
@@ -1412,15 +1571,186 @@ mod tests {
         // a window's page to watch.
         assert!(body("fn build<").contains("    #[cfg(windows)]\n    watch_process(&window);"), "for both windows");
         let look = body("fn look_at_page<");
+        assert!(look.find("browser_ended(app).then_some(").unwrap() < look.find("None => return,").unwrap());
         assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("None => return,").unwrap());
-        // A bar whose page is gone counts as not drawn before anything else, so it is see-through and takes no clicks, and
-        // it is taken down only when the browser process ended: a page that is gone is loaded again in the same window.
-        let bar = body("fn look_at_bar<");
-        assert!(bar.find("inner.drawn.1 = false;").unwrap() < bar.find("bar.reload()").unwrap(), "{bar}");
-        assert_eq!(bar.matches("take_down(").count(), 1, "{bar}");
-        assert!(bar.contains("if step == Step::Build {\n        take_down(&bar);"), "{bar}");
-        assert!(body("fn take_down<").contains("inner.bar_gone = false;"), "a bar built later has its page");
         assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("let step = {").unwrap());
+        // A bar whose page is gone counts as not drawn before anything else, so it takes no clicks and is off the screen,
+        // and its page is loaded again in the same window: it is never taken down for that.
+        let bar = body("fn look_at_bar<");
+        assert!(bar.find("(inner.drawn.1, inner.lost.1) = (false, true);").unwrap() < bar.find("bar.reload()").unwrap(), "{bar}");
+        assert!(!bar.contains("take_down("), "{bar}");
+    }
+
+    /// During a call a window is built anew only when nothing can load its page: the browser process ended, or a press on "Open
+    /// again" loaded it in vain. Then the computer is calm first, and on Windows the building has an end.
+    #[test]
+    fn during_a_call_no_window_is_built_anew_when_its_page_can_be_loaded() {
+        let code = include_str!("mod.rs");
+        let code = &code[..code.find("#[cfg(test)]\nmod tests").unwrap()];
+        let body = |head: &str| {
+            let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        assert_eq!(code.matches(" build(app, ").count(), 1, "one place builds");
+        assert_eq!(code.matches("build_window(").count(), 3, "a Mac's, Windows' and any other system's");
+        let carry_out = body("fn carry_out<");
+        assert!(carry_out.contains("let waits = crate::page_life::builds_wait() || (label == BAR && !inner().bar.may_build(Instant::now()));\n                if !waits && let Err(e) = build(app, label) {"), "{carry_out}");
+        // Every way that takes one down to build it again waits for the calm first.
+        assert_eq!(code.matches("take_down(&").count(), 3, "it goes, the browser process ended, loading did not help");
+        let ended = body("fn browser_ended<");
+        assert!(ended.find("crate::page_life::wait_for_calm(app);").unwrap() < ended.find("take_down(&window)").unwrap(), "{ended}");
+        let look = body("fn look_at_page<");
+        assert!(look.find("crate::page_life::wait_for_calm(app);").unwrap() < look.find("take_down(&window);").unwrap(), "{look}");
+        // So does a page that is to be loaded in a window that is not there any more: "Open again" after the browser process
+        // took the kept window with it, or after it could not be built three times.
+        assert!(look.contains("let Some(window) = app.get_webview_window(CALL) else {\n        if cfg!(windows) && matches!(step, Step::Load | Step::Build) {\n            crate::page_life::wait_for_calm(app);\n        }\n        return;\n    };"), "{look}");
+        let build = body("fn build<");
+        assert!(build.contains("limit::on_main(app, move |app| {\n            begins(&label);\n            build_window(app, &label)\n        })"), "{build}");
+        // One that was not built in time: the next one waits for the calm too.
+        let limit = include_str!("limit.rs");
+        let on_main = &limit[limit.find("pub fn on_main<").unwrap()..limit.find("/// Lets go of the timer").unwrap()];
+        assert!(on_main.contains("(!crate::page_life::builds_wait()).then(|| ends_within(WITHIN, || build(&on_main)))"), "{on_main}");
+        assert!(on_main.contains("if matches!(built, Some(Err(_))) {\n            crate::page_life::wait_for_calm(&on_main);"), "{on_main}");
+        // What the pages say goes on where the wait ends, and nobody has to press anything for it.
+        assert!(body("pub fn may_build(").contains("NEWS.notify_one();"));
+    }
+
+    /// A build that waited for the main thread while another window had no answer there was never begun
+    /// (`limit::on_main`: None). It is no failure of this window, and whoever ends the wait asks for it again.
+    #[test]
+    fn a_window_that_was_not_begun_has_failed_nothing_and_is_asked_for_again() {
+        let code = include_str!("mod.rs");
+        let code = &code[..code.find("#[cfg(test)]\nmod tests").unwrap()];
+        let body = |head: &str| {
+            let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        let build = body("fn build<");
+        // Not begun is not an error: `carry_out` counts only those.
+        assert!(build.contains("let Some(built) = built else { return Ok(()) };\n        built?"), "{build}");
+        assert!(!build.contains("limit::on_main(app, move |app| build_window(app, &label)).unwrap_or("), "{build}");
+        // What a build notes of its page is noted as it begins, on every system, and nothing before.
+        assert_eq!(build.matches("begins(").count(), 3, "a Mac's, Windows' and any other system's: {build}");
+        for noted in ["inner.ended = false", "built_again(", "inner.bar.built(", "inner.loading = true"] {
+            assert!(!build.contains(noted) && body("fn begins(").contains(noted), "{noted}");
+        }
+    }
+
+    /// The computer is so busy that no window has an answer: each try holds the main thread for 20 s, and after each it is calm
+    /// for 3 s. The app's three other windows are tried three times each beside the small bar. When the bar is tried, in
+    /// seconds after the browser process ended; `counted`: also what was never begun counts as its failure.
+    fn bar_is_tried(counted: bool, long: u64) -> Vec<u64> {
+        let (t, secs) = (Instant::now(), Duration::from_secs);
+        let (mut bar, mut others, mut tries) = (Bar::unbuilt(), 9, vec![]);
+        bar.built(t);
+        bar.drawn(t);
+        bar.gone(t);
+        // Calm for the first time; each round is one try, or a second in which nobody asks.
+        let mut at = 3;
+        while at < long {
+            if bar.may_build(t + secs(at)) {
+                tries.push(at);
+                bar.built(t + secs(at));
+                bar.gone(t + secs(at + 20));
+            } else if others > 0 {
+                others -= 1;
+                // The bar's turn comes meanwhile: it is asked for, and stands behind the one that has no answer.
+                if counted && (at..at + 20).any(|now| bar.may_build(t + secs(now))) {
+                    bar.built(t + secs(at + 20));
+                    bar.gone(t + secs(at + 20));
+                }
+            } else {
+                at += 1;
+                continue;
+            }
+            at += 23;
+        }
+        tries
+    }
+
+    #[test]
+    fn the_small_bar_does_not_wait_minutes_for_what_other_windows_failed() {
+        assert_eq!(bar_is_tried(false, 120), [3, 49, 95], "its own three tries in the first two minutes");
+        assert!(bar_is_tried(true, 200).len() < 2, "what it was before: one try, and then nothing for minutes");
+    }
+
+    /// The computer is at its busiest as the window is given up, and the captions window takes its lines over in that moment.
+    /// To build it there and without an end is the freeze of 27 December 2026: it is calm first, and the building has an end.
+    #[test]
+    fn the_captions_window_that_takes_over_waits_for_the_calm() {
+        let code = include_str!("mod.rs");
+        let place = &code[code.find("fn place_captions(").unwrap()..];
+        let place = &place[..place.find("\n}\n").unwrap()];
+        let calm = place.find("if gave_up && cfg!(windows) {\n        crate::page_life::wait_for_calm(app);\n    }");
+        assert!(calm.is_some() && calm < place.find("super::set_overlay_visible(app, super::OVERLAY, own);"), "{place}");
+        assert!(place.contains("let shows = inner.call.shows;\n        let gave_up = newly_given_up(&mut inner.failed, shows);"), "whichever way it was given up: {place}");
+        // Once for each time it is given up, however often it is looked at, and again after a press on "Open again".
+        let mut was = false;
+        let looks = [Shows::Window, Shows::Bar(Why::Failed), Shows::Bar(Why::Failed), Shows::Window, Shows::Bar(Why::Failed), Shows::Nothing, Shows::Bar(Why::Closed), Shows::Bar(Why::NotWanted)];
+        assert_eq!(looks.map(|shows| super::newly_given_up(&mut was, shows)), [false, true, false, false, true, false, false, false]);
+        // The wait is what gives the building of every other window its end.
+        let calm = include_str!("../../page_life.rs");
+        let calm = &calm[calm.find("pub fn wait_for_calm<").unwrap()..];
+        assert!(calm.find("WAITED.store(true").unwrap() < calm.find("std::thread::spawn(").unwrap());
+    }
+
+    /// Every try to build it fails after 20 s, and 3 s later the computer is calm again: how often it is tried in half an hour.
+    fn tries_that_fail(shows: Shows, press_after: Option<Duration>) -> usize {
+        let (t, mut at, mut watch, mut tries, mut press) = (Instant::now(), Duration::ZERO, None::<Watch>, 0, press_after);
+        let mut call = Call { recording: Recording::On, shows, ..Default::default() };
+        while at < Duration::from_secs(30 * 60) {
+            if press.is_some_and(|press| at >= press) {
+                (call, press) = (call.after(Event::Open), None);
+            }
+            // As `look_at_page` and `carry_out` do.
+            let seen = call.shows == Shows::Window;
+            let step = watch.as_mut().map_or(Step::Wait, |watch| if seen && watch.given_up() { watch.opened(t + at, false) } else { watch.tick(t + at, seen) });
+            if step == Step::GiveUp {
+                call = call.after(Event::Failed);
+            }
+            if super::built_for(call, true, true, watch.as_ref().is_some_and(Watch::given_up)).0 != Stand::Built {
+                at += crash::ASK_EVERY;
+                continue;
+            }
+            watch.get_or_insert_with(|| Watch::new(t + at)).built_again(t + at);
+            tries += 1;
+            at += Duration::from_secs(20);
+            if watch.as_mut().is_some_and(|watch| watch.died(t + at, false) == Step::GiveUp) {
+                call = call.after(Event::Failed);
+            }
+            at += Duration::from_secs(3);
+        }
+        tries
+    }
+
+    /// Each try holds the whole app until it is ended: a window that nobody looks at is not worth one after the other.
+    #[test]
+    fn a_window_that_cannot_be_built_waits_for_the_person_whether_it_was_open_or_closed() {
+        for shows in [Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::NotWanted)] {
+            let alone = tries_that_fail(shows, None);
+            assert!((1..=crash::FAILURES).contains(&alone), "{shows:?}: {alone} tries");
+            let pressed = tries_that_fail(shows, Some(Duration::from_secs(600)));
+            assert!(pressed > alone && pressed <= alone + crash::FAILURES, "{shows:?}: opened, it is tried again: {alone}, then {pressed}");
+        }
+    }
+
+    /// Windows: what WebView2 puts into a window whose page is gone, or what hung in it, is never seen.
+    #[test]
+    fn a_window_without_its_page_is_off_the_screen_until_the_new_one_has_drawn() {
+        let code = include_str!("mod.rs");
+        let body = |head: &str| {
+            let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        let carry_out = body("fn carry_out<");
+        assert!(carry_out.find("off_without_page(app, call);").unwrap() < carry_out.find("show(app, label, wanted, drawn);").unwrap(), "first off the screen, then the rest");
+        let off = body("fn off_without_page<");
+        assert!(off.contains("if inner.drawn.0 && may_stand {\n            inner.lost.0 = false;"), "{off}");
+        assert!(off.contains("if inner.drawn.1 {\n            inner.lost.1 = false;"), "{off}");
+        assert!(off.contains("crate::privacy::without_page(app, label, lost);"), "the privacy service brings it back, its capture flag read first");
+        let look = body("fn look_at_page<");
+        assert!(look.contains("if matches!(step, Step::Load | Step::GiveUp) {\n            (inner.drawn.0, inner.lost.0) = (false, !ended);"), "{look}");
+        assert!(body("fn take_down<").matches("inner.lost.").count() == 2, "a new window begins without it");
     }
 
     #[test]
@@ -1471,15 +1801,31 @@ mod tests {
     fn both_windows_are_there_for_a_whole_call_and_no_page_runs_without_one() {
         let on = |shows| Call { recording: Recording::On, shows, ..Default::default() };
         // Windows before 2004: a closed window would be a black box over the shared screen for the rest of the call.
-        assert_eq!([Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed)].map(|shows| super::built_for(on(shows), false)), [(true, true), (false, true), (false, true)]);
-        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false), (true, false));
-        let built_for = |call| super::built_for(call, true);
-        assert_eq!(built_for(Call::default()), (false, false));
-        assert_eq!(built_for(on(Shows::Window)), (true, true));
-        assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (true, true), "closed: kept, so it is back at once");
-        assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (false, true), "given up: its page is let go");
-        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window, ..Default::default() }), (true, true));
-        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }), (true, false), "after the call, until it is closed");
+        let shows = [Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed)];
+        assert_eq!(shows.map(|shows| super::built_for(on(shows), false, false, false)), [(Stand::Built, true), (Stand::Gone, true), (Stand::Gone, true)]);
+        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false, false, false), (Stand::Built, false));
+        let built_for = |call| super::built_for(call, true, false, false);
+        assert_eq!(built_for(Call::default()), (Stand::Gone, false));
+        assert_eq!(built_for(on(Shows::Window)), (Stand::Built, true));
+        assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (Stand::Built, true), "closed: kept, so it is back at once");
+        assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (Stand::Gone, true), "given up: its page is let go");
+        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window, ..Default::default() }), (Stand::Built, true));
+        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }), (Stand::Built, false), "after the call, until it is closed");
+        // Windows: given up it stays, off the screen, so nothing has to be built when the person opens it; every one of them.
+        for stays in [true, false] {
+            let built_for = |call| super::built_for(call, stays, true, false);
+            assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (Stand::Kept, true));
+            assert_eq!(built_for(on(Shows::Window)), (Stand::Built, true));
+            assert_eq!(built_for(on(Shows::Bar(Why::Closed))).0, if stays { Stand::Built } else { Stand::Gone });
+            // Given up while it was closed: it waits as well, and one that is open is always built.
+            let given_up = |shows| super::built_for(on(shows), stays, true, true).0;
+            assert_eq!(given_up(Shows::Bar(Why::Closed)), if stays { Stand::Kept } else { Stand::Gone });
+            assert_eq!(given_up(Shows::Window), Stand::Built);
+            // No page runs without a call, whatever it was before.
+            assert_eq!(built_for(on(Shows::Bar(Why::Failed)).after(Event::Recording(Recording::Off))), (Stand::Gone, false));
+            assert_eq!(built_for(on(Shows::Bar(Why::Failed)).after(Event::TurnedOff)), (Stand::Gone, false));
+        }
+        assert_eq!(GIVEN_UP_STAYS, cfg!(windows));
     }
 
     #[test]

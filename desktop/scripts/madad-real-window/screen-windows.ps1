@@ -4,12 +4,13 @@
 #   -Corner <process id>        puts the call window into the far corner of the screen
 #   -Shared <process id>        takes a picture of the whole screen and counts
 #   -Picture <process id> -To <file>   keeps a picture of the place where the call window stands, and of nothing else
+#   -Bar <process id> -To <file>   the same of its small bar
 # Every answer is JSON.
 #
 # The whole screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub (the owner's screen
 # is never read). What is printed are shares of colours: of a paper of one colour behind everything, of a small window of another
 # colour that anybody may see, and of what stands where the call window is.
-param([switch]$Modes, [string]$Set, [int]$Corner, [int]$Shared, [int]$Picture, [string]$To)
+param([switch]$Modes, [string]$Set, [int]$Corner, [int]$Shared, [int]$Picture, [int]$Bar, [string]$To)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "This reads the whole screen and changes its size: it runs on a machine of GitHub's only." }
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
@@ -43,14 +44,17 @@ public static class Screens {
         EnumDisplaySettings(null, -1, ref mode); return "[" + mode.Width + "," + mode.Height + "]";
     }
     /// The call window of this program: on top of the others and never smaller than 800 x 500 (overlay/call/place.rs).
-    static IntPtr Call(int pid, out Rectangle place) {
+    static IntPtr Call(int pid, out Rectangle place) { return Own(pid, false, out place); }
+    /// The call window, or the small bar that stands for it: 520 x 84 there, wider than any other small window of the app.
+    static IntPtr Own(int pid, bool bar, out Rectangle place) {
         SetProcessDPIAware(); IntPtr found = IntPtr.Zero; var where = Rectangle.Empty;
         EnumWindows(delegate(IntPtr window, IntPtr extra) {
             uint process; GetWindowThreadProcessId(window, out process); Rect r;
-            if (process != pid || !IsWindowVisible(window) || (GetWindowLong(window, -20) & 8) == 0 || !GetWindowRect(window, out r) || r.Right - r.Left < 800 || r.Bottom - r.Top < 500) return true;
+            if (process != pid || !IsWindowVisible(window) || (GetWindowLong(window, -20) & 8) == 0 || !GetWindowRect(window, out r)) return true;
+            int wide = r.Right - r.Left, high = r.Bottom - r.Top; if (bar ? wide < 500 || high >= wide / 4 : wide < 800 || high < 500) return true;
             found = window; where = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom); return false;
         }, IntPtr.Zero);
-        place = where; if (found == IntPtr.Zero) throw new Exception("The call window is not on the screen."); return found;
+        place = where; if (found == IntPtr.Zero) throw new Exception(bar ? "The small bar is not on the screen." : "The call window is not on the screen."); return found;
     }
     public static string ToCorner(int pid) {
         Rectangle place; var window = Call(pid, out place); var screen = Screen.PrimaryScreen.Bounds;
@@ -68,8 +72,8 @@ public static class Screens {
             finally { ReleaseDC(IntPtr.Zero, screen); g.ReleaseHdc(to); }
         }
     }
-    public static string Keep(int pid, string file) {
-        Rectangle call; Call(pid, out call);
+    public static string Keep(int pid, bool bar, string file) {
+        Rectangle call; Own(pid, bar, out call);
         using (var picture = new Bitmap(call.Width, call.Height, PixelFormat.Format32bppRgb)) {
             Take(picture, call.Location);
             picture.Save(file, ImageFormat.Png);
@@ -115,4 +119,5 @@ if ($Modes) { [Screens]::List() }
 if ($Set) { $size = $Set.Split('x'); [Screens]::Resize([int]$size[0], [int]$size[1]) }
 if ($Corner) { [Screens]::ToCorner($Corner) }
 if ($Shared) { [Screens]::Count($Shared) }
-if ($Picture) { [Screens]::Keep($Picture, $To) }
+if ($Picture) { [Screens]::Keep($Picture, $false, $To) }
+if ($Bar) { [Screens]::Keep($Bar, $true, $To) }

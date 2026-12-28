@@ -6,6 +6,8 @@
 //! `--letters <percent>`: the window's page is that large, as Zoom in the app makes it. `--seen`: others would see the window
 //! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken. `--urdu`: the window's
 //! own words are Urdu and it stands from right to left.
+//! `--again`, with `--stands`: its page is ended until the window is given up, and then "Open again" is pressed. `--browser`,
+//! with it: the browser process under its windows is ended (Windows). `--closed`, with that: the window is closed before.
 //!
 //! EchoLedger Test only. In the app that people get none of these words does anything, and nobody ever sees a made-up line.
 
@@ -30,6 +32,9 @@ pub const WORDS_ARG: &str = "--words";
 pub const LETTERS_ARG: &str = "--letters";
 pub const SEEN_ARG: &str = "--seen";
 pub const URDU_ARG: &str = "--urdu";
+pub const AGAIN_ARG: &str = "--again";
+pub const BROWSER_ARG: &str = "--browser";
+pub const CLOSED_ARG: &str = "--closed";
 /// Three hours and a little: the longest test of the list.
 pub const MOST_SECONDS: u64 = 12_000;
 pub const MOST_SLOW: u64 = 20;
@@ -54,6 +59,16 @@ pub struct Asked {
     pub seen: bool,
     pub urdu: bool,
     pub changes: bool,
+    pub does: Option<Does>,
+}
+
+/// What the test does to its own windows while they stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    /// "Open again", once the window was given up.
+    Again,
+    /// The browser process under the windows ends; `closed`: the window was closed before, and the small bar stands alone.
+    Browser { closed: bool },
 }
 
 /// Reads the words (pure). A word without its number is a mistake that is said, never another test than the one asked for.
@@ -75,7 +90,16 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
         seen: is_there(SEEN_ARG),
         urdu: is_there(URDU_ARG),
         changes: is_there(CHANGES_ARG),
+        does: match (is_there(AGAIN_ARG), is_there(BROWSER_ARG), is_there(CLOSED_ARG)) {
+            (false, false, false) => None,
+            (true, false, false) => Some(Does::Again),
+            (false, true, closed) => Some(Does::Browser { closed }),
+            _ => return Err(format!("{AGAIN_ARG} stands alone, and {CLOSED_ARG} wants {BROWSER_ARG}")),
+        },
     };
+    if asked.does.is_some() && (asked.stands.is_none() || asked.words.is_some()) {
+        return Err(format!("{AGAIN_ARG} and {BROWSER_ARG} want {STANDS_ARG} and no {WORDS_ARG}"));
+    }
     if asked.words.is_some() && asked.stands.is_none() {
         return Err(format!("{WORDS_ARG} wants {STANDS_ARG}"));
     }
@@ -372,6 +396,61 @@ pub fn begin_made_up_call(app: &tauri::AppHandle) {
     crate::madad::follow_flag(app, crate::ui_flags::cached(&app.state::<crate::AppState>()).is_on(crate::madad::FLAG));
 }
 
+/// The windows stand for so long before something is done to them.
+const STAND_FIRST: Duration = Duration::from_secs(5);
+
+/// Does it, and says when. On a thread of its own: how the windows stand is said every second all the while.
+fn does_to_windows(app: &tauri::AppHandle, does: Does) -> Result<(), String> {
+    use crate::overlay::call::state::{Shows, Why};
+    use tauri::Manager;
+    std::thread::sleep(STAND_FIRST);
+    match does {
+        Does::Again => {
+            let (from, mut ends, mut pages) = (Instant::now(), 0, 0);
+            loop {
+                let now = call::standing();
+                if now.shows == Shows::Bar(Why::Failed) {
+                    break;
+                }
+                // Each page once, as soon as it is there.
+                if now.drawn.0 && now.pages > pages {
+                    pages = now.pages;
+                    ends += u32::from(call::kill_page(app));
+                }
+                if from.elapsed() > GIVEN_UP_WITHIN {
+                    return Err(format!("its page was ended {ends} times, and the window was never given up ({now:?})"));
+                }
+                std::thread::sleep(LOOK_EVERY);
+            }
+            super::say(&format!("  the window was given up after its page was ended {ends} times"));
+            std::thread::sleep(BEFORE_THE_PRESS);
+            super::say(&format!("  {PRESSED}"));
+            call::press(true);
+        }
+        Does::Browser { closed } => {
+            if closed {
+                call::press(false);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            let windows: Vec<_> = call::WINDOWS.iter().filter_map(|label| app.get_webview_window(label)).collect();
+            let ended = crate::page_life::end(&windows, crate::page_life::Under::Browser)?;
+            if ended == 0 {
+                return Err("there was no browser process to end".into());
+            }
+            super::say(&format!("  {BROWSER_ENDED}"));
+        }
+    }
+    Ok(())
+}
+
+/// Three ends within a minute, or a minute without a page: on a computer that is kept busy both together.
+const GIVEN_UP_WITHIN: Duration = Duration::from_secs(120);
+/// Between giving it up and the press: the test from outside begins to keep the computer busy.
+const BEFORE_THE_PRESS: Duration = Duration::from_secs(5);
+/// What the test from outside listens for (`scripts/madad-real-window/verdict.mjs`).
+const PRESSED: &str = "\"Open again\" is pressed now";
+const BROWSER_ENDED: &str = "the browser process under the windows was ended now";
+
 /// Runs the made-up call for `stands` and says every second how the window stands, one line of JSON behind "stands ".
 /// `tell` is the recorder's news, as in the test itself.
 pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, asked: Asked, tell: &dyn Fn(bool)) -> Result<(), String> {
@@ -386,6 +465,14 @@ pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, asked: Asked, tel
     #[cfg(target_os = "macos")]
     if let Some(process) = call::page_process(app) {
         super::say(&format!("  its page is drawn by process {process}"));
+    }
+    if let Some(does) = asked.does {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if let Err(problem) = does_to_windows(&app, does) {
+                super::say(&format!("  not done: {problem}"));
+            }
+        });
     }
     let (from, watch) = (Instant::now(), super::freezes::Watch::begin());
     let (mut begun, mut ended, mut second) = (0, 0, 0);
@@ -427,7 +514,7 @@ mod tests {
 
     #[test]
     fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
-        let ordinary = Asked { stands: None, words: None, before: 0, unwatched: false, slow: 1, letters: None, seen: false, urdu: false, changes: false };
+        let ordinary = Asked { stands: None, words: None, before: 0, unwatched: false, slow: 1, letters: None, seen: false, urdu: false, changes: false, does: None };
         let ninety = Asked { stands: Some(Duration::from_secs(90)), ..ordinary };
         assert_eq!(asked(args(""), true), Ok(ordinary));
         assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { slow: 4, ..ninety }));
@@ -437,7 +524,11 @@ mod tests {
         assert_eq!(asked(args("--changes --slow 4"), true), Ok(Asked { changes: true, slow: 4, ..ordinary }));
         assert_eq!(asked(args("--stands 90 --words 3000"), true), Ok(Asked { words: Some(3000), ..ninety }));
         assert_eq!(asked(args("--stands 90 --before 5400 --unwatched"), true), Ok(Asked { before: 5400, unwatched: true, ..ninety }));
+        assert_eq!(asked(args("--stands 90 --again"), true), Ok(Asked { does: Some(Does::Again), ..ninety }));
+        assert_eq!(asked(args("--stands 90 --browser"), true), Ok(Asked { does: Some(Does::Browser { closed: false }), ..ninety }));
+        assert_eq!(asked(args("--stands 90 --browser --closed"), true), Ok(Asked { does: Some(Does::Browser { closed: true }), ..ninety }));
         for more in [
+            "--again", "--browser", "--stands 90 --closed", "--stands 90 --again --browser", "--stands 90 --again --closed", "--stands 90 --words 10 --again",
             "--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large",
             "--words 3000", "--stands 90 --words", "--stands 90 --words 10001", "--stands 90 --changes",
             "--before 3000", "--stands 90 --before", "--stands 90 --before 10001", "--stands 90 --words 10 --before 10", "--unwatched", "--changes --unwatched",
@@ -445,7 +536,7 @@ mod tests {
             assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
             assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
         }
-        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10 --before 10 --unwatched --urdu --changes"), false), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10 --before 10 --unwatched --urdu --changes --again --browser"), false), Ok(ordinary));
     }
 
     #[test]

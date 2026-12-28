@@ -1061,8 +1061,19 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     }
     wait("the small bar after the third loss", back_within, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
     say("ok: the third loss in a minute leaves the small bar");
+    // Windows keeps the window, so that nothing has to be built when it is opened again: nobody sees it, and it is back.
+    #[cfg(windows)]
+    {
+        tell(true);
+        std::thread::sleep(ON_SCREEN_AFTER);
+        let on_screen = [CALL, BAR].map(|label| app.get_webview_window(label).and_then(|window| window.is_visible().ok()));
+        if on_screen != [Some(false), Some(true)] {
+            return Err(format!("given up, the window is to be there and off the screen, and the small bar on it; Windows says {on_screen:?}"));
+        }
+    }
     call::press(true);
     wait("opening it again after that", first_within, &window)?;
+    stands(true, "after it was given up and opened again")?;
 
     #[cfg(target_os = "macos")]
     if catches_the_system() {
@@ -1373,7 +1384,11 @@ mod tests {
         // The call window and its bar too: opened, put away and pressed meanwhile, back, and after every change of theirs.
         let call = &code[code.find("\nfn call_window_holds(").unwrap()..];
         let call = &call[..call.find("\n}\n").unwrap()];
-        assert_eq!((call.matches("stands(true, \"").count(), call.matches("stands(false, \"").count()), (5, 2), "{call}");
+        assert_eq!((call.matches("stands(true, \"").count(), call.matches("stands(false, \"").count()), (6, 2), "{call}");
+        // Given up it is off the screen while the bar is on it, and opened again it is on it.
+        let given_up = &call[call.find("ok: the third loss in a minute").unwrap()..];
+        let (off, press, back) = (given_up.find("on_screen != [Some(false), Some(true)]"), given_up.find("call::press(true);"), given_up.find("stands(true, \"after it was given up and opened again\")?;"));
+        assert!(off.is_some() && off < press && press < back, "{given_up}");
     }
 
     /// The main window as a Mac builds it: tao's class (KVO's once its content is in), titled, closable, miniaturizable,
