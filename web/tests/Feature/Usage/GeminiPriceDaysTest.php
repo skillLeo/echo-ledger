@@ -162,6 +162,7 @@ it('gives ElevenLabs no clip that Gemini heard before, though Gemini counts dear
     app(SettingsRepository::class)->set('gemini.model', 'gemini-3.1-pro-preview');
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key-1234567890');
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+    elevenLabsHearsCustomers(lists: false);
     $settings = app(SettingsRepository::class);
 
     expect($settings->priceFor(SttProviderKey::Gemini, SttUseCase::VoiceNote))->toBeGreaterThan($settings->priceFor(SttProviderKey::ElevenLabs, SttUseCase::VoiceNote))

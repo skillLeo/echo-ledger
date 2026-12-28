@@ -37,6 +37,7 @@ beforeEach(function () {
     [$this->device, $this->token] = $this->enroll(platform: 'macos');
     $this->configureAssemblyAi();
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
+    elevenLabsHearsCustomers();
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
 });
 

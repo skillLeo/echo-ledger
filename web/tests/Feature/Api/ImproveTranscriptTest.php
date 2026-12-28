@@ -44,6 +44,7 @@ beforeEach(function () {
     foreach (['assemblyai', 'elevenlabs'] as $p) {
         app(CredentialVault::class)->put($p, 'api_key', $p.'_test_key_1234567890');
     }
+    elevenLabsHearsCustomers();
 });
 
 const URDU_LINE = 'میں کل invoice بھیج دوں گا';

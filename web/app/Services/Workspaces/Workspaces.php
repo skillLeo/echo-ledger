@@ -40,12 +40,15 @@ final class Workspaces
 
     /**
      * A new workspace with the user as owner, on the given plan (Personal when none: since v1.5 sign-ups pass Free);
-     * it becomes their current one if they had none.
+     * it becomes their current one if they had none. One that our own test account makes is a test as well.
      */
     public function createFor(User $user, string $name = 'Personal', ?Plan $plan = null): Workspace
     {
         return DB::transaction(function () use ($user, $name, $plan): Workspace {
             $workspace = Workspace::query()->create(['name' => mb_substr($name, 0, 120), 'plan_id' => ($plan ?? Plan::personal())->id]);
+            if (TestWorkspaces::isPerson($user->id)) {
+                $workspace->forceFill(['is_test' => true])->save();
+            }
             $workspace->members()->attach($user->getKey(), ['role' => WorkspaceRole::Owner->value]);
             $this->roles = [];
             if ($user->current_workspace_id === null) {

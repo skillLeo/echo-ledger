@@ -10,6 +10,7 @@ use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAlertSettings;
 use App\Services\Storage\StorageReport;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Support\Formats;
 use BackedEnum;
 use Filament\Pages\Page;
@@ -97,7 +98,7 @@ class StorageReports extends Page implements HasTable
         $names = StaffAccess::can('customers.view');
 
         return $table
-            ->query(fn (): Builder => User::query()->whereNotNull('alert_level'))
+            ->query(fn (): Builder => TestWorkspaces::leaveOutPeople(User::query(), 'users.id')->whereNotNull('alert_level'))
             ->defaultSort('used_bytes', 'desc')
             ->columns([
                 // Names and emails only for staff who may see customers; with usage.view alone, an id that names nobody.

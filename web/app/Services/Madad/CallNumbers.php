@@ -12,6 +12,7 @@ use App\Models\MadadScreenNumber;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Services\Workspaces\TestWorkspaces;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -59,7 +60,7 @@ final class CallNumbers
     public function __construct(private readonly CallRights $rights) {}
 
     /**
-     * Counts one part of a call and books its money.
+     * Counts one part of a call and books its money. A call of our own test account is booked and not counted.
      *
      * @param  mixed  $body  what the relay sent, as it was sent
      * @return bool false when this part was counted before
@@ -74,6 +75,9 @@ final class CallNumbers
         try {
             DB::transaction(function () use ($call, $callId, $part, $rows, $screen, $checks, $quiet): void {
                 $this->book($call, $callId, $part, $rows);
+                if (TestWorkspaces::has($call->workspace_id)) {
+                    return;
+                }
                 $checks = self::onceInTheCall($call, $checks); // before the weeks, so two parts of a call never wait for each other
                 self::count($rows, $screen, now());
                 self::add('madad_check_numbers', ['language', 'check'], $checks, now());

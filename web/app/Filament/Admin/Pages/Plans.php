@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Enums\SttProviderKey;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Admin\Support\OverridesForm;
 use App\Filament\Support\ConfirmItsYou;
@@ -22,6 +23,7 @@ use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
+use App\Stt\LanguageRouter;
 use App\Support\Brand;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -144,7 +146,8 @@ class Plans extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => Plan::query()->withCount('workspaces'))
+            // The customers' for the column; every one for Delete, which a plan with a test account on it must not offer.
+            ->query(fn () => Plan::query()->withCount(['workspaces', 'workspaces as customers_count' => fn (Builder $q) => $q->where('is_test', false)]))
             ->filters([
                 SelectFilter::make('shown')->label('Show')->options(['current' => 'Current plans', 'archived' => 'Archived', 'all' => 'All'])
                     ->default('current')->selectablePlaceholder(false)
@@ -170,7 +173,7 @@ class Plans extends Page implements HasTable
                     ->state(fn (Plan $record): array => array_keys(array_filter($record->featureMap())))
                     ->formatStateUsing(fn (string $state): string => Plan::featureLabel($state))
                     ->placeholder('None'),
-                TextColumn::make('workspaces_count')->label('Workspaces')->numeric(),
+                TextColumn::make('customers_count')->label('Workspaces')->numeric(),
             ])
             ->headerActions([
                 // Since v1.7: the account customers pay into, shown with each upgrade request's reference and amount.
@@ -451,7 +454,7 @@ class Plans extends Page implements HasTable
                     ->fillForm(fn (Plan $record): array => ['key' => self::freeKey($record->key.'-copy'), 'name' => $record->name.' (copy)'])
                     ->action(function (Plan $record, array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
-                        $copy = $record->replicate(['workspaces_count', 'retention_from']);
+                        $copy = $record->replicate(['workspaces_count', 'customers_count', 'retention_from']);
                         $copy->forceFill(['key' => (string) $data['key'], 'name' => trim((string) $data['name']), 'is_default' => false, 'on_offer' => false, 'archived_at' => null])->save();
                         app(AuditLog::class)->record('plan_created', (int) auth()->id(), $copy, "Plan {$copy->name} made as a copy of {$record->name}");
                         Notification::make()->title(e("Plan {$copy->name} made"))->success()->send();
@@ -610,8 +613,8 @@ class Plans extends Page implements HasTable
                         ->helperText('For people who never chose. 0 = Never delete. Empty: the server\'s retention (Settings › Storage).'),
                 ]),
             CheckboxList::make('engines')->label('Engines')->columns(2)
-                ->options(self::ENGINE_LABELS)
-                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature. Live captions and dictation need AssemblyAI, Soniox or Azure Speech. ElevenLabs is for recordings only.'),
+                ->options(fn (): array => self::engineLabels())
+                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature, and people read of them only while one is on. Live captions and dictation need AssemblyAI, Soniox or Azure Speech. ElevenLabs is for recordings only.'),
             ...array_map(fn (string $feature): Toggle => Toggle::make("feature_{$feature}")->label(Plan::featureLabel($feature))
                 ->helperText(Features::description($feature)), Plan::FEATURES),
         ];
@@ -622,6 +625,14 @@ class Plans extends Page implements HasTable
         'own_groq' => 'The person\'s own Groq key', 'on_device' => 'On the computer (desktop)', 'assemblyai' => 'AssemblyAI', 'groq' => 'Groq (the server\'s key)',
         'soniox' => 'Soniox', 'azure_mai' => 'Azure Speech', 'elevenlabs' => 'ElevenLabs (premium)', 'gemini' => 'Gemini (premium)',
     ];
+
+    /** @return array<string, string> ENGINE_LABELS, saying which premium engines are off: a plan does not name those to anybody */
+    private static function engineLabels(): array
+    {
+        $off = array_diff(Features::PREMIUM_ENGINES, array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn()));
+
+        return [...self::ENGINE_LABELS, ...array_map(fn (string $label): string => $label.' · off now', array_intersect_key(self::ENGINE_LABELS, array_flip($off)))];
+    }
 
     /**
      * The plans card payments can be mapped for: the current ones with a price.

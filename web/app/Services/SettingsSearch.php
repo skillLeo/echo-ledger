@@ -37,7 +37,7 @@ final class SettingsSearch
         'assemblyai' => ['recording', 'AssemblyAI', 'region eu us streaming model caption speed latency fastest quiet silence milliseconds final transcript models'],
         'groq' => ['recording', 'Groq (Whisper large-v3)', 'plan free developer rate requests audio seconds hour day pacing whisper'],
         'gemini' => ['recording', 'Google Gemini', 'gemini google model pro preview verbatim challenger'],
-        'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model'],
+        'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model may hear customers switch off'],
         'azure' => ['recording', 'Azure Speech', 'region endpoint mai transcribe model'],
         'whisper' => ['recording', 'whisper.cpp (self-hosted)', 'server url slice length vad'],
         'captions' => ['captions', 'Live captions', 'engine provider channels client only cost streaming'],

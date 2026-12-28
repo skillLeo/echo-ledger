@@ -232,6 +232,16 @@ them), sign out every device, suspend or restore, and delete the account (as if 
   is sent when they are not near full.
 - **End a storage add-on:** for a refund.
 
+**Test accounts.** Our own test account is no customer. `php artisan echoledger:test-account <email> --apply` flags the
+workspaces it owns (`workspaces.is_test`; without `--apply` it only says what it would change, `--off` takes the flag away),
+and a workspace it makes later is flagged too. It works as before, but stands in no number about customers: the Dashboard,
+Customers and its file, Server usage with its files, Call Assistant's numbers, the storage report, the workspaces of a plan,
+add-ons, promo codes, app versions, missed recordings, screen-share checks, thumbs and the weekly numbers of the calls (what
+was counted there before the flag stays in). Find it with the **Test accounts** filter on Customers, or pick its workspace on
+Server usage. What guards the bill, the disk or your work still counts everybody: cost and spend alerts, limits, unusual
+use, the live sessions given and refused on Settings (its rows know no person), the disk, and requests, feedback and reports
+that wait for an answer.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
@@ -259,10 +269,13 @@ reports.
   Live captions and dictation need one that streams: AssemblyAI, Soniox or Azure Speech. A plan without
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
-  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
+  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them. It hears nobody
+  until **ElevenLabs may hear customers** is on (Settings → Recording → ElevenLabs, off by default): until then the next
+  engine takes its place everywhere, also with its key saved, and "off now" stands behind its name here.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
-  engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
+  engines (ElevenLabs and Gemini; people read of them, on the pricing page, in the apps and in a plan's own description,
+  only while one of the two is on), Live Translate, AI notes. People see each feature under the same plain name, never
   the providers' (since v1.8.1). Recording, organising, search, share links, export and the Ready check are free
   and in every plan. A new plan starts with every paid feature off.
 - **Assign** puts a workspace on a plan, **until** a date if you like (then it goes back to the default plan; checked
@@ -1169,7 +1182,7 @@ gets only the kind of error.
 |---|---|
 | PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
-| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
+| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq or Gemini) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |

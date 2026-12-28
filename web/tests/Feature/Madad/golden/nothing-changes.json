@@ -1298,13 +1298,6 @@
                         "lowest_plan": "text",
                         "name": "text"
                     },
-                    "premium_engines": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
                     "ready_check": {
                         "cost": "text",
                         "description": "text",
@@ -3198,7 +3191,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         },
@@ -3638,7 +3632,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         }
@@ -4961,13 +4956,6 @@
                         "lowest_plan": "text",
                         "name": "text"
                     },
-                    "premium_engines": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
                     "ready_check": {
                         "cost": "text",
                         "description": "text",
@@ -6861,7 +6849,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         },
@@ -7301,7 +7290,8 @@
                     "created_at",
                     "updated_at",
                     "plan_expires_at",
-                    "ai_apps"
+                    "ai_apps",
+                    "is_test"
                 ]
             }
         }
@@ -8550,13 +8540,6 @@
                         "name": "text"
                     },
                     "platform_transcription": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
-                    "premium_engines": {
                         "cost": "text",
                         "description": "text",
                         "enabled": "yes or no",
@@ -12125,13 +12108,6 @@
                         "name": "text"
                     },
                     "platform_transcription": {
-                        "cost": "text",
-                        "description": "text",
-                        "enabled": "yes or no",
-                        "lowest_plan": "text",
-                        "name": "text"
-                    },
-                    "premium_engines": {
                         "cost": "text",
                         "description": "text",
                         "enabled": "yes or no",

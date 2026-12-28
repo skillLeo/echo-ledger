@@ -52,6 +52,8 @@ final class SettingsRepository
         'assemblyai.streaming_starts_per_minute' => 5,
         'assemblyai.async_models' => ['assemblyai-stt-3-7', 'universal-2'],   // docs, 2026-12-25
         'elevenlabs.base_url' => 'https://api.elevenlabs.io',
+        // Whether ElevenLabs may hear customers (mayHear()). Off: nothing of theirs goes there, also with its key saved.
+        self::ELEVENLABS_HEARS => false,
         'elevenlabs.model_id' => 'scribe_v2',
         'elevenlabs.realtime_model_id' => 'scribe_v2_realtime',
         'soniox.async_model' => 'stt-async-v6',          // docs: soniox.com/docs/stt/models (2026-12-25)
@@ -301,9 +303,20 @@ final class SettingsRepository
 
     public const TRASH_HOURS_MAX = 720;
 
+    /** The one switch for ElevenLabs, off unless somebody with the settings turns it on. */
+    public const ELEVENLABS_HEARS = 'elevenlabs.hears_customers';
+
+    /** Whether [$engine] may hear what customers say: ElevenLabs only while its switch is on, every other engine always. */
+    public function mayHear(SttProviderKey $engine): bool
+    {
+        return $engine !== SttProviderKey::ElevenLabs || $this->get(self::ELEVENLABS_HEARS) === true;
+    }
+
     public function providerFor(SttUseCase $useCase): SttProviderKey
     {
-        return self::engine($useCase, $this->get('provider.'.$useCase->value));
+        $engine = self::engine($useCase, $this->get('provider.'.$useCase->value));
+
+        return $this->mayHear($engine) ? $engine : SttProviderKey::AssemblyAi;
     }
 
     /** What [$value], stored for $useCase, means: AssemblyAI for none, and for ElevenLabs stored for live captions or dictation (recordings only, as its driver says). */

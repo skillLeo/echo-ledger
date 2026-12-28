@@ -3302,3 +3302,26 @@ it('has no counts of tried sentences before, and one row for a week and a check 
     expect($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(1)->and($db->table('madad_try_numbers')->insertOrIgnore($row))->toBe(0)
         ->and((array) $db->table('madad_try_numbers')->sole(['good', 'wrong']))->toEqual(['good' => 0, 'wrong' => 0]);
 });
+
+/** Whether a workspace is our own test account's. */
+const CYCLE_TEST_WORKSPACE = '2027_03_23_000001_a_workspace_can_be_a_test';
+
+it('says of no workspace that is there that it is a test, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    $everything = $schema->getColumnListing('workspaces');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TEST_WORKSPACE)]);
+    expect(array_values(array_diff($everything, $schema->getColumnListing('workspaces'))))->toBe(['is_test']);
+
+    $id = $db->table('workspaces')->insertGetId(['name' => 'Old one', 'plan_id' => $db->table('plans')->value('id'), 'created_at' => now(), 'updated_at' => now()]);
+    $row = (array) $db->table('workspaces')->find($id);
+    cycleArtisan('migrate');
+    $now = (array) $db->table('workspaces')->find($id);
+    expect((bool) $now['is_test'])->toBeFalse()->and(array_diff_key($now, ['is_test' => 1]))->toBe($row);
+
+    $db->table('workspaces')->where('id', $id)->update(['is_test' => true]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TEST_WORKSPACE)]);
+    expect((array) $db->table('workspaces')->find($id))->toBe($row);
+    cycleArtisan('migrate');
+});

@@ -48,6 +48,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\TestWorkspaces;
 use App\Stt\DialectHint;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\GeminiDriver;
@@ -221,6 +222,7 @@ class Settings extends Page
             'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
+            'elevenlabs_hears' => app(SettingsRepository::class)->mayHear(SttProviderKey::ElevenLabs),
             'elevenlabs_base_url' => $all['elevenlabs.base_url'],
             'elevenlabs_model_id' => $all['elevenlabs.model_id'],
             'azure_region' => $all['azure.region'],
@@ -407,15 +409,15 @@ class Settings extends Page
                                 ->minValue(0)->maxValue(EngineWait::MAX_HOURS)->step(0.5)->required()->columnSpan(2)
                                 ->helperText('When the first engine of the Urdu or Auto list is busy (rate limited) or down, the recording waits for it and it is tried again (after 2, 4, 8, 16, then every 30 minutes) instead of going to a weaker engine. After this long the next engine writes it, marked "Backup engine". 0 hands it on at once, like the other languages. Default 6.'),
                             Toggle::make('in_person_speakers')->label('Record now (in person): prefer an engine that tells speakers apart')->default(true)->columnSpanFull()
-                                ->helperText('On by default. A recording of several people in one room goes to the first engine on its language\'s list that tells speakers apart (AssemblyAI, ElevenLabs or Soniox), so its transcript says Speaker 1, Speaker 2, …; Whisper on Groq only when none of them has a key. Off: the list\'s order as for any recording, which costs less but writes one Speaker.'),
+                                ->helperText('On by default. A recording of several people in one room goes to the first engine on its language\'s list that tells speakers apart (AssemblyAI or Soniox, and ElevenLabs while it may hear customers), so its transcript says Speaker 1, Speaker 2, …; Whisper on Groq only when none of them has a key. Off: the list\'s order as for any recording, which costs less but writes one Speaker.'),
                             Toggle::make('arabic_premium')->label('Arabic recordings: ElevenLabs on every paid plan and the free trial')->columnSpanFull()
-                                ->helperText('Off by default. On: after a call, Arabic goes to ElevenLabs, which hears it better than Whisper, also on plans without premium engines. ElevenLabs must be first on the Arabic list above, with its key on API Credentials. It costs more, at our list prices about US$0.27 instead of US$0.11 for an hour of one side, and uses more of a person\'s minutes, because it counts silences too. The Free plan stays on Whisper.'),
+                                ->helperText('Off by default. On: after a call, Arabic goes to ElevenLabs, which hears it better than Whisper, also on plans without premium engines. ElevenLabs must be switched on in its own section below and be first on the Arabic list above, with its key on API Credentials. It costs more, at our list prices about US$0.27 instead of US$0.11 for an hour of one side, and uses more of a person\'s minutes, because it counts silences too. The Free plan stays on Whisper.'),
                             Toggle::make('double_check')->label('Double-check unsure lines with a second engine')->columnSpanFull()
-                                ->helperText('Whisper on Groq (or ElevenLabs Scribe when Whisper wrote the transcript) listens again to up to 12 lines the first engine was not sure of. When they disagree, both are shown; the transcript is never changed. Each line is billed (Groq: at least 10 seconds).'),
+                                ->helperText('Whisper on Groq (or Soniox when Whisper wrote the transcript) listens again to up to 12 lines the first engine was not sure of. When they disagree, both are shown; the transcript is never changed. Each line is billed (Groq: at least 10 seconds).'),
                             Toggle::make('double_check_clients')->label('Always double-check recordings filed under a project')->columnSpan(2)
                                 ->helperText('On by default: calls in a project are the ones you rely on, so their unsure lines get a second listen even with the switch above off.'),
                             Toggle::make('double_check_short')->label('Double-check short notes')->columnSpan(2)
-                                ->helperText('On by default. A recording of up to 3 minutes is heard by a second engine too, the cheapest other one with a key (Whisper on Groq, Soniox). Words they disagree on are marked unsure and show both versions; Gemini or ElevenLabs breaks the tie only then, when its key is set. A minute of note costs about US$0.002 more; Usage shows it per language.'),
+                                ->helperText('On by default. A recording of up to 3 minutes is heard by a second engine too, the cheapest other one with a key (Whisper on Groq, Soniox). Words they disagree on are marked unsure and show both versions; a third engine breaks the tie only then: Gemini when its key is set, else the next engine with a key. A minute of note costs about US$0.002 more; Usage shows it per language.'),
                             Select::make('arabic_dialect')->label('Arabic dialect')->options(DialectHint::OPTIONS)->placeholder('Not set')->columnSpan(2)
                                 ->helperText('A hint for the engines that take one (Whisper, Soniox, Gemini): it helps them spell dialect words. ElevenLabs Scribe takes no hint.'),
                             TextInput::make('client_ai_monthly_usd')->label('AI budget for projects (US$ a month)')->numeric()->minValue(0)->maxValue(1000)->step(0.5)->required()->columnSpan(2)
@@ -499,6 +501,8 @@ class Settings extends Page
                             ->helperText('Writes final transcripts word for word (Urdu in Urdu letters, English in English) when it is on an engine list or chosen in Compare engines. Key on API Credentials → Google Gemini.'),
                     ]),
                     $this->section('elevenlabs')->collapsible()->collapsed()->columns(2)->schema([
+                        Toggle::make('elevenlabs_hears')->label('ElevenLabs may hear customers')->columnSpanFull()
+                            ->helperText('Off by default. Off: no recording and no clip goes to ElevenLabs, also with its key saved and its name on a list; the next engine takes its place, and no plan names it. On: it works where it stands on a list above, and in Compare engines.'),
                         TextInput::make('elevenlabs_base_url')->label('API base URL')->url()->required()->rule(new ProviderEndpoint('elevenlabs')),
                         Select::make('elevenlabs_model_id')->label('Batch model')->options(['scribe_v2' => 'Scribe v2', 'scribe_v2_medical' => 'Scribe v2 Medical'])->required(),
                     ]),
@@ -969,7 +973,8 @@ class Settings extends Page
     private static function routingFields(): array
     {
         $engines = collect(SttProviderKey::cases())->reject(fn (SttProviderKey $k): bool => $k === SttProviderKey::ParakeetLocal)
-            ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel()])->all();
+            // A stored list may still name an engine that is switched off: it stays on the list and is passed over.
+            ->mapWithKeys(fn (SttProviderKey $k): array => [$k->value => $k->getLabel().(app(SettingsRepository::class)->mayHear($k) ? '' : ' (switched off)')])->all();
         $fields = [];
         foreach (self::ROUTED as $language => $slug) {
             foreach ([1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th', 5 => '5th'] as $n => $order) {
@@ -1358,6 +1363,7 @@ class Settings extends Page
             StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),
+            SettingsRepository::ELEVENLABS_HEARS => (bool) ($state['elevenlabs_hears'] ?? false),
             'elevenlabs.base_url' => rtrim((string) $state['elevenlabs_base_url'], '/'),
             'elevenlabs.model_id' => $state['elevenlabs_model_id'],
             'azure.region' => $state['azure_region'] ?: null,
@@ -1486,7 +1492,7 @@ class Settings extends Page
     private static function planDescription(): string
     {
         $plan = app(PlanLimits::class)->plan((int) CurrentWorkspace::id());
-        $count = $plan->workspaces()->count();
+        $count = TestWorkspaces::leaveOut($plan->workspaces(), 'id')->count();
 
         return "The \"{$plan->name}\" plan of this workspace".($count > 1 ? " (shared by {$count} workspaces)" : '').'. Leave a limit empty for none. No billing: this only caps use. Every plan, its features and which workspace is on it: System → Plans.';
     }

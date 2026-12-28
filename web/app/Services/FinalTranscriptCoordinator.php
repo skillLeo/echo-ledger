@@ -130,9 +130,10 @@ final class FinalTranscriptCoordinator
         $route = $router->final($language, self::useCaseFor($session), $session);
         $provider = $language === null ? $this->providerFor($session) : $route->provider;
         // The engine kept for Automatic can be a premium one the plan had when the recording was made, or one that was open
-        // for Arabic or in a trial then: one it does not allow now is not kept. `meta.route` names the engine that runs (BW-102).
+        // for Arabic or in a trial then: one it does not allow now is not kept, nor one that may not hear customers any more.
+        // `meta.route` names the engine that runs (BW-102).
         if ($provider !== $route->provider) {
-            if ($router->planAllowsFinal($provider, $session, $language)) {
+            if ($this->settings->mayHear($provider) && $router->planAllowsFinal($provider, $session, $language)) {
                 $route = new RouteDecision($provider, $route->wanted, $language, false);
             } else {
                 $provider = $route->provider;
