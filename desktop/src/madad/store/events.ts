@@ -267,6 +267,8 @@ export interface CallState {
   sentences_why?: "used_up";
   /** `off`: not every problem would be found, because no model looks at the lines or a check is off for this person. The second ear goes on. Missing means on. */
   looks?: "on" | "off";
+  /** When the first translator had no money any more in this call: a simpler one goes on alone. Missing: it has not come. */
+  translator_used_up_ms?: number;
   /** The time of day at this message. */
   wall: string;
   level: Level;

@@ -307,7 +307,7 @@ it('knows every engine with its name and the company that is paid, and the break
         expect(strlen($id))->toBeLessThanOrEqual(32)->and($engine)->toHaveKeys(['name', 'provider'])->and($engine['provider'])->toMatch('/^[a-z_]{3,32}$/');
     }
     expect(max(array_map(strlen(...), array_keys(config('madad.MA-13a.languages')))))->toBeLessThanOrEqual(12)
-        ->and((new ReflectionClassConstant(UsageBreakdown::class, 'USE_CASE_LABELS'))->getValue())->toHaveKey(CallTicket::USE_CASE, 'Checks during calls');
+        ->and((new ReflectionClassConstant(UsageBreakdown::class, 'USE_CASE_LABELS'))->getValue())->toHaveKey(CallTicket::USE_CASE, 'Checks during calls')->toHaveKey(CallTicket::TRANSLATOR, 'Translation during calls');
 });
 
 it('works out the exact 95% range, as the test bench does', function (int $right, int $all, float $low, float $high): void {

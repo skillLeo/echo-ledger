@@ -387,11 +387,14 @@ impl Numbers {
         lost
     }
 
-    /// The server has this part, or the call is gone there. What it cost.
-    pub(super) fn answered(&mut self, number: u32) -> u64 {
+    /// The server has this part, or the call is gone there. What it cost, without its translations, and what those did.
+    pub(super) fn answered(&mut self, number: u32) -> (u64, u64) {
         let part = self.part.take_if(|part| part.number == number);
-        let rows = part.iter().flat_map(|part| &part.rows);
-        rows.map(|line| line.counts.cost_micro_usd).sum()
+        let cost = |of_translations: bool| {
+            let rows = part.iter().flat_map(|part| &part.rows);
+            rows.filter(|line| (line.row.job == Job::Translation) == of_translations).map(|line| line.counts.cost_micro_usd).sum()
+        };
+        (cost(false), cost(true))
     }
 }
 
@@ -528,7 +531,7 @@ mod tests {
                 let number = u32::try_from(number.as_u64().unwrap()).unwrap();
                 assert!(number > last && number <= MAX_PART, "{number} after {last}");
                 last = number;
-                assert_eq!(numbers.answered(number), 1);
+                assert_eq!(numbers.answered(number), (1, 0));
             }
         }
         for now in [
@@ -564,12 +567,24 @@ mod tests {
         // Each speed counts the faster ones too.
         assert_eq!(counts.map(|name| &row[name]), [1, 450, 0, 1, 1]);
         let number = u32::try_from(first["part"].as_u64().unwrap()).unwrap();
-        assert_eq!(numbers.answered(number + 1), 0, "another one's answer");
-        assert_eq!(numbers.answered(number), 450);
-        assert_eq!(numbers.answered(number), 0, "once");
+        assert_eq!(numbers.answered(number + 1), (0, 0), "another one's answer");
+        assert_eq!(numbers.answered(number), (450, 0));
+        assert_eq!(numbers.answered(number), (0, 0), "once");
         let second = part(&mut numbers, NOW + 60, false).unwrap();
         assert_eq!(second["rows"][0]["no_timeout"], 1);
         assert_eq!(second["rows"][0]["within_6000"], 0);
+    }
+
+    /// The translator may have money of its own, so what translations cost is said beside the rest.
+    #[test]
+    fn what_translations_cost_stands_beside_the_rest() {
+        let mut numbers = Numbers::default();
+        for (language, engine, job, cost) in [("en", "mai-2.5", Job::Ear2, 450), ("ur", "claude-sonnet-5-6", Job::Translation, 1_500), ("ar", "gpt-6-luna", Job::Translation, 50)] {
+            numbers.tried(Row { language, engine, job }, End::Answer(1), 0, cost);
+        }
+        let (number, _) = numbers.part("c-1", NOW, true).unwrap();
+        assert_eq!(numbers.answered(number), (450, 1_550));
+        assert_eq!(numbers.answered(number), (0, 0), "once");
     }
 
     /// What the server cannot read in one row takes neither the other rows nor the row's money with it.
@@ -613,7 +628,7 @@ mod tests {
 
         let other = part(&mut numbers, NOW + 180, true).unwrap();
         assert_eq!(seen(&other), [("en".to_owned(), 450, 0)]);
-        assert_eq!(numbers.answered(number(&other)), 450);
+        assert_eq!(numbers.answered(number(&other)), (450, 0));
         assert_eq!(part(&mut numbers, NOW + 240, true), None);
     }
 
@@ -634,7 +649,7 @@ mod tests {
         while let Some(part) = part(&mut numbers, NOW, true) {
             sizes.push(part["rows"].as_array().unwrap().len());
             let number = u32::try_from(part["part"].as_u64().unwrap()).unwrap();
-            assert_eq!(numbers.answered(number), sizes[sizes.len() - 1] as u64);
+            assert_eq!(numbers.answered(number), (sizes[sizes.len() - 1] as u64, 0));
         }
         assert_eq!(sizes, [100, 26]);
     }

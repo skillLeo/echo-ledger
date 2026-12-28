@@ -534,6 +534,9 @@ the other times and says in a note when a call misses them, all but the first ro
 - `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
   ear goes on, so `checks` stays `on`, but only the plainest prices are compared. It is `off` too while one of the checks 1 to 6 is off for this person
   (section 6.1): the other checks go on, and a line without a card may still have the problem that nobody tells.
+- `translator_used_up_ms?`: when the money for the first translator of this call was used up, on the recording's own clock. From there on a simpler one
+  translates every line alone. It stays so until the call ends, and the next call begins without it. Left out while it has not come. A window says
+  it once, there between the lines, in one calm sentence, without red and without an offer. To who reads only what was said it says nothing.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
@@ -658,7 +661,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
-| 1.16.0 | 2026-12-28 | `was` in a translation: two models translate every line, the quicker one stands there when the other one is late, and the other one's text takes its place. "Khalid" became "Omar", and nobody was told |
+| 1.16.0 | 2026-12-28 | `was` in a translation: two models translate every line, the quicker one stands there when the other one is late, and the other one's text takes its place. "Khalid" became "Omar", and nobody was told · `translator_used_up_ms` in `call.state`: when the money for the better translator was used up in the middle of a call, the lines after it came from a simpler one, and nobody knew |
 | 1.15.0 | 2026-12-28 | `trial` on a card: a check that finds too few problems is off for customers, and the people of our trial have to see which cards those are · `looks` is `off` too while one of the checks 1 to 6 is off for this person: without its card a wrong price stood under "Nothing to fix" |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |

@@ -169,6 +169,7 @@ impl Known {
         if claims.n > self.claims.n {
             self.claims = claims.clone();
             self.money.ticket(claims.cents, claims.iat);
+            self.money.translator_ticket(claims.translator, claims.iat);
         }
     }
 
@@ -508,12 +509,14 @@ impl Calls {
             return Ok(left);
         }
         list.tidy();
+        let money = Money::of(claims.cents.unwrap_or(0));
+        money.translator_ticket(claims.translator, claims.iat);
         let new = Known {
             claims: claims.clone(),
             connected: now,
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
-            money: Money::of(claims.cents.unwrap_or(0)),
+            money,
             kinds: Kinds::default(),
             translated: Used::default(),
             viewed: Bucket::new(1, VIEWS_AT_ONCE, now),

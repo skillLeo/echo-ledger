@@ -14,7 +14,8 @@
 //! that company is down, the doubtful lines do not wait for it, and the other way round.
 //!
 //! **The money.** Before a line leaves, the server's switch (`translation` in `asks`, docs/MADAD_API.md), the room at the
-//! company and the money of the call have to say yes. The highest price is set aside, and what it did not cost comes back.
+//! company and the money have to say yes: that of the call, or the translator's own when the ticket names some ([`super::money`]). The
+//! highest price is set aside, and what it did not cost comes back.
 //! Every line that left writes one [`CostLine`], however it ended, and the call pays exactly what stands in it.
 //!
 //! **What is no translation:** an answer that is late, refused, cut off or empty. A line that is only "yes" or "okay" has
@@ -539,7 +540,7 @@ impl Translator {
         };
         let Some(held) = asker
             .used
-            .hold(question.to, &row, price, || asker.money.hold(counts_in, price))
+            .hold(question.to, &row, price, || asker.money.hold_translation(counts_in, price, question.is_first))
         else {
             pass.unused();
             return Err(WhyNot::NoMoney);
@@ -633,6 +634,8 @@ struct Question {
     most: Usage,
     /// What it pays when nobody sees how it ends.
     guess: Usage,
+    /// Another model stands in when this one has no money.
+    is_first: bool,
     until: Instant,
 }
 
@@ -914,7 +917,7 @@ impl Translations {
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
-        self.leave((To::Doubtful, Way::Anthropic), model, from, body, output_tokens, in_time)
+        self.leave((To::Doubtful, Way::Anthropic, true), model, from, body, output_tokens, in_time)
     }
 
     fn start_every_line(
@@ -930,10 +933,14 @@ impl Translations {
         if named.is_empty() {
             return vec![(To::EveryLine, Err(WhyNot::Off))];
         }
-        named.iter().map(|named| (named.to(), self.start_named(named, job, named.asks(job, from, side, before, names), from))).collect()
+        if let Some(side) = side {
+            self.asker.money.heard_speak(side, from);
+        }
+        let has_second = named.len() > 1;
+        named.iter().map(|named| (named.to(), self.start_named(named, has_second, job, named.asks(job, from, side, before, names), from))).collect()
     }
 
-    fn start_named(&mut self, named: &Named, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
+    fn start_named(&mut self, named: &Named, has_second: bool, job: &Translate, question: (String, String), from: &str) -> Result<Started, WhyNot> {
         let Named { way, model, .. } = *named;
         let (body, output_tokens) = match way {
             Way::Anthropic => {
@@ -945,13 +952,14 @@ impl Translations {
                 (every_line::body(model, &question, output_tokens), output_tokens)
             }
         };
-        self.leave((named.to(), way), model, from, body, output_tokens, u64::MAX)
+        let is_first = has_second && named.to() == To::EveryLine;
+        self.leave((named.to(), way, is_first), model, from, body, output_tokens, u64::MAX)
     }
 
     /// Puts a question in the row of those that go to this model.
     fn leave(
         &mut self,
-        (to, way): (To, Way),
+        (to, way, is_first): (To, Way, bool),
         model: &'static str,
         from: &str,
         body: String,
@@ -985,6 +993,7 @@ impl Translations {
                 _ => used(upper_tokens(&body)),
             },
             guess: used(estimate_tokens(&body)),
+            is_first,
             body: body.into(),
             until,
         };

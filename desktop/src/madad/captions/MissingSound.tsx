@@ -1,12 +1,29 @@
 // Where the computer lost the other side's sound for some seconds: a row of its own between two lines, with the length, so that
 // nobody takes the place for a silence. Which places these are says the core (`missing` in call.state).
+// And the place from which a simpler translator goes on alone (`translator_used_up_ms`): one calm sentence, once in a call.
 import { localDigits, langProps } from "../bidi";
-import type { MissingSound } from "../store/events";
+import type { CallState, MissingSound } from "../store/events";
 import type { ListName, LineStore } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { CaptionIcon } from "./icons";
 
 const NONE: readonly MissingSound[] = [];
+
+export interface Simpler {
+  side: "both";
+  start_ms: number;
+  isSimpler: true;
+}
+
+/** Where a simpler translator goes on alone, in a column with translations. */
+export const simplerIn = (call: CallState | undefined, list: ListName, rows?: string): Simpler | undefined =>
+  call?.translator_used_up_ms === undefined || list === "me" || rows === "spoken" ? undefined : { side: "both", start_ms: call.translator_used_up_ms, isSimpler: true };
+
+/** Everything that stands between the lines of a column, in its order. */
+export function betweenIn(call: CallState | undefined, list: ListName, rows?: string): readonly (MissingSound | Simpler)[] {
+  const [missing, simpler] = [missingIn(call?.missing, list), simplerIn(call, list, rows)];
+  return simpler ? [...missing, simpler].sort((a, b) => a.start_ms - b.start_ms) : missing;
+}
 
 /** "The computer's sound was missing for 8 seconds". One that is only as long as it can be is never told too short. */
 export function missingWords({ start_ms, end_ms, maybe }: MissingSound, uiLang: WindowLang, local?: boolean): string {
@@ -22,8 +39,8 @@ export const missingIn = (all: readonly MissingSound[] | undefined, list: ListNa
 
 /** Under which of these lines each place stands: the last one that began before it. Under "" stands what came before the first
  *  line of the call. A place whose line is not in the page is not drawn either. `ids`: every line of the column. */
-export function missingUnder(missing: readonly MissingSound[], ids: readonly string[], drawn: readonly string[], store: LineStore): ReadonlyMap<string, readonly MissingSound[]> {
-  const under = new Map<string, MissingSound[]>();
+export function missingUnder<T extends { start_ms: number }>(missing: readonly T[], ids: readonly string[], drawn: readonly string[], store: LineStore): ReadonlyMap<string, readonly T[]> {
+  const under = new Map<string, T[]>();
   if (!missing.length) return under;
   const startOf = (id: string | undefined) => (id === undefined ? Infinity : (store.line(id)?.record.start_ms ?? Infinity));
   const put = (id: string, from: number, to: number) => {
@@ -41,6 +58,14 @@ export function MissingRow({ at, uiLang, local }: { at: MissingSound; uiLang: Wi
     <p className="mdb-missing" {...langProps(uiLang)}>
       <CaptionIcon name="noSound" />
       <span>{missingWords(at, uiLang, local)}</span>
+    </p>
+  );
+}
+
+export function SimplerRow({ uiLang }: { uiLang: WindowLang }) {
+  return (
+    <p className="mdb-missing mdb-simpler" {...langProps(uiLang)}>
+      <span>{word("line.simpler", uiLang)}</span>
     </p>
   );
 }

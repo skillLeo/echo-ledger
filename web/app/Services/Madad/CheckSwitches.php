@@ -142,7 +142,7 @@ final class CheckSwitches
     {
         $first = array_filter([
             MadadCall::acrossPeople()->where('user_id', $user->id)->min('created_at'),
-            UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)->where('use_case', CallTicket::USE_CASE)->min('occurred_at'),
+            UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)->whereIn('use_case', [CallTicket::USE_CASE, CallTicket::TRANSLATOR])->min('occurred_at'),
         ]);
 
         return $first === [] ? null : Carbon::parse(min($first));

@@ -311,10 +311,14 @@ return [
         // Of the two at once at least one is there within 2500 for nearly every line. What comes later, until 6 s, takes the place of a
         // line with a mark; and the first model takes its line back from the one that stood in for it.
         // The most questions are for each model that is named. And the most US cents of one call, for both together. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
-        // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
-        // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
-        // line keeps the translation of the engine that hears.
-        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
+        // One of claude-sonnet-5-6 costs 0.15, and an hour of it takes 110.
+        // So the translator has money of its own beside that of the call (MA-04d.ticket_cents), as the owner decided on 28 December
+        // 2026: `purse_cents` for a call, and `purse_cents_ar_ur` for one between Arabic and Urdu, where that model has both
+        // sides. The relay hears which languages it is. The person's month holds for both (Spending). When it is used up, the second model
+        // goes on alone, and the window says so once. After that too a line keeps the translation of the engine that hears.
+        'purse_cents' => (int) env('MADAD_TRANSLATES_CENTS', 60),
+        'purse_cents_ar_ur' => (int) env('MADAD_TRANSLATES_CENTS_AR_UR', 120),
+        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000,
         // A file with another question for the first model than the relay's own one, to try a text without building anything. Its shape
         // is that of services/madad-translate/data/every_line_question.json (or …_long.json).
         'question' => env('MADAD_TRANSLATES_QUESTION'),

@@ -334,6 +334,7 @@ impl Keeper {
             Input::SayGone(away) => self.say_gone(&away),
             Input::Sentences(said) => self.sentences(said),
             Input::Looks(said) => self.looks(said),
+            Input::Translator(said) => self.translator(said),
             Input::Pack(has) => self.has_pack(&has),
             Input::FileNames(said) => self.names_of_the_file(said),
             Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
@@ -367,6 +368,7 @@ impl Keeper {
                 | Input::SayGone(_)
                 | Input::Sentences(_)
                 | Input::Looks(_)
+                | Input::Translator(_)
                 | Input::Pack(_)
                 | Input::FileNames(_)
                 | Input::Ears(_)

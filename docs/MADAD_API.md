@@ -215,6 +215,7 @@ tests against the same file.
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
 | `trial` | The numbers of the checks that this person has only as one of our trial, [MM-07a](#mm-07a): each of their cards says "test"; missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
+| `translator` | Only when every line of this call is translated: `{"cents": 60, "ar_ur": 120}`, what its translator may spend from now on, in US cents, beside `cents` and never out of it. `ar_ur` counts instead of `cents` from the moment at which both sides speak Arabic and Urdu with each other; the relay hears that, and it stays so until the call ends. Less what was reported for the translator of this call, and never more than the person has left this month after `cents`. Missing: a translation is paid with `cents`, as before |
 
 No ticket holds a name, a title or a price.
 
@@ -558,7 +559,8 @@ A part may also hold `checks` and `quiet`: see [MM-07a](#mm-07a).
   `unchecked`); clear ones whose truth became known later (`clear_checked`) and how many of those were wrong (`clear_wrong`);
   `red_lines`, and those gone within 6 seconds; `speech_ms`.
 
-`cost_micro_usd` is booked with the count, both or neither, as `call_checks` in the usage ledger of the person whose call it is.
+`cost_micro_usd` is booked with the count, both or neither, as `call_checks` in the usage ledger of the person whose call it is, and a translation
+as `call_translator` when the ticket of that call named money for its translator.
 Whose it is comes from the server's own row of the call. So the person's next ticket holds that much less.
 
 | Answer | When |
@@ -1316,7 +1318,7 @@ row of that model is open on Admin › Engines for calls, `asks` has one more ki
 `every_line`, but only for the people of the switch `md_every_line` (Admin › Interface flags), which is off for everybody by itself:
 
 ```json
-"every_line": {"models": ["gpt-6-luna"], "timeout_ms": 2000, "most_asks": 3000, "most_cents": 20}
+"every_line": {"models": ["gpt-6-luna"], "timeout_ms": 2000, "most_asks": 3000, "most_cents": 120}
 ```
 
 - It is no kind of Admin › AI in calls and has no row there. Without the setting it is nowhere: no row, no right, no kind.
@@ -1339,8 +1341,19 @@ row of that model is open on Admin › Engines for calls, `asks` has one more ki
   only to one that our check calls right, and a line changes once. When our user has decided about something in the line, a good text
   stays, and one with a mark gives way only to a right one.
 - `most_asks` counts the questions of each model: two models for one line have twice as many, 5000 at the most.
-- `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
-  about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
+- **The translator has money of its own.** `MADAD_TRANSLATES_CENTS` (60 when it is not set) is for a whole call, and
+  `MADAD_TRANSLATES_CENTS_AR_UR` (120) for one in which both sides speak Arabic and Urdu with each other: there both directions go to the
+  dear model. The second one is never less than the first. A number that is none, or 0, shuts the model. The ticket has both as
+  `translator` ([what a ticket says](#what-a-ticket-says)), beside `cents`, so the second ear, the look and the reading after the call keep all of theirs. `most_cents` of the row is
+  the larger one, for a relay that does not know `translator` yet: there every translation is paid with `cents`, as before.
+  - The costs stand in the usage ledger as `call_translator`. They count for the month like `call_checks`: the limit of the month stays, a
+    ticket holds both sums back from it, and `cents` comes first. So with little left in the month the call goes on and its translator has
+    less, or nothing. `402` comes only when both are 0.
+  - Two models are paid with the same sum. 12 cents of it, or a fifth when that is less, are only for the one that stands in: `gpt-6-luna` takes
+    about 4 cents for an hour of talk, `claude-sonnet-5-6` about 110. When the first one has nothing left the other one goes on alone, the relay says `translator: "used_up"`,
+    and the window says it in one calm sentence, once in the call. No line is lost, and the first one does not come back in this call for a
+    few cents that a newer ticket brings.
+  - Join the relay first and the server after it: a relay that does not know `translator` would let the larger `most_cents` take from `cents`.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
 - `MADAD_LOOK_CENTS` (1 to 1000) is for the same server alone. The look for problems (`first_look`) then has money of its own in each

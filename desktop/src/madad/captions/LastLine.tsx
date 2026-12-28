@@ -11,7 +11,7 @@ import { faces } from "../styles";
 import { word } from "../words";
 import { usePainted, type BoxView } from "./Column";
 import { fitted, shorter, WHOLE, type Fit } from "./fitLine";
-import { MissingRow, missingIn } from "./MissingSound";
+import { MissingRow, missingIn, SimplerRow, simplerIn } from "./MissingSound";
 import { Face, nameOf } from "./people";
 import { stayPut, type StayPut } from "./stayPut";
 
@@ -74,7 +74,10 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
   }, [stay, shown]);
   useLayoutEffect(() => stay.resized(), [stay, sizes]);
   const hasWords = useCallback((id: string) => setReadable((before) => [...before.slice(1 - LATEST), id]), []);
-  const missing = useMissingNow(view);
+  const places = missingIn(view.call?.missing, "them");
+  const missing = useNow(view, places[places.length - 1]);
+  // Words that nobody heard are more than who translates the others.
+  const simpler = useNow(view, simplerIn(view.call, "all", view.rows)) && !missing;
   const whole = onOpen && { tabIndex: 0, "aria-keyshortcuts": "ArrowUp" };
   return (
     <div className="mdb-column" data-list="all">
@@ -87,17 +90,17 @@ export function LastLine({ view, sizes, onOpen }: LastLineProps) {
       </div>
       <EarlierChange view={view} shown={shown} />
       {missing && <MissingRow at={missing} uiLang={view.uiLang} local={view.localDigits} />}
+      {simpler && <SimplerRow uiLang={view.uiLang} />}
     </div>
   );
 }
 
-/** The last place without the other side's sound: until they are heard again, and for a while after it was told. */
-function useMissingNow(view: BoxView) {
+/** The last place without the other side's sound, or the one where a simpler translator goes on: until they are heard again, and for a while
+ *  after it was told. */
+function useNow<T extends { start_ms: number }>(view: BoxView, last: T | undefined) {
   const store = useLineStore();
   const ids = useLineIds("them");
   const heard = store.line(ids[ids.length - 1] ?? "")?.record.start_ms ?? -1;
-  const missing = missingIn(view.call?.missing, "them");
-  const last = missing[missing.length - 1];
   const isKnown = view.call !== undefined;
   const now = `${store.callId()} ${last?.start_ms ?? ""}`;
   /** What was known when the window opened is no news. */

@@ -150,7 +150,8 @@ final class EveryLine
     }
 
     /**
-     * The wait for a line, and the most of one call. A line goes to [$models] models at the most, each is a question, and one purse pays all.
+     * The wait for a line, and the most of one call. A line goes to [$models] models at the most, each is a question, and one purse pays all:
+     * the larger of the two, for the ticket says which one a call has (Spending::ofTranslator).
      *
      * @return array{timeout_ms: mixed, most_asks: mixed, most_cents: mixed}
      */
@@ -162,6 +163,6 @@ final class EveryLine
         // No kind may ask more than MAX_ASKS, and three hours of talk are 2,250 lines: two models have enough with that.
         $asks = is_int($asks) && $models > 1 ? max($asks, min($asks * $models, AiSteps::MAX_ASKS)) : $asks;
 
-        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $asks, 'most_cents' => $all['most_cents'] ?? null];
+        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $asks, 'most_cents' => Spending::translatorMost()['ar_ur']];
     }
 }

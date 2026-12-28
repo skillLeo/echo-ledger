@@ -3390,6 +3390,12 @@
       "ur": "”اسکرین دیکھیں“ ابھی عارضی طور پر بند ہے۔ اس سے ریکارڈنگ یا ترجمے پر کوئی اثر نہیں پڑتا۔",
       "note": "New text, not in the design: Look at screen, while the AI answers nothing for now"
     },
+    "line.simpler": {
+      "en": "From here on, a simpler translator takes over",
+      "ar": "من هنا يتولى الترجمة مترجم أبسط",
+      "ur": "یہاں سے آگے ایک سادہ مترجم ترجمہ کرے گا",
+      "note": "New text, not in the design: between two captions, once in a call, when the money for the best translator is used up. Captions, checks and the recording go on, so it is calm and has no offer beside it"
+    },
     "missing.sound": {
       "en": "The computer’s sound was missing for {n} seconds",
       "ar": "غاب صوت الكمبيوتر. عدد الثواني: {n}",

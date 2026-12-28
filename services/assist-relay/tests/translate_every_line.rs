@@ -16,14 +16,14 @@ use assist_relay::checks::used::{CostLine, Costs, WhyNot};
 use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::money::Money;
-use assist_relay::hearing::ticket::CallClaims;
+use assist_relay::hearing::ticket::{CallClaims, TranslatorCents};
 use assist_relay::hearing::translate::{AT_ONCE, Done, LATE, Translations, Translator, Used};
 use assist_relay::provider::Usage;
 use axum::extract::{Path, State as Of};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use hearing::{App, Engine, Relay, signer, ticket, until, with_rights};
+use hearing::{App, Engine, Relay, signed, signer, ticket, until, with_rights};
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use madad_sound::Side;
@@ -799,6 +799,99 @@ async fn the_cheap_one_goes_on_when_the_money_for_the_dear_one_is_over() {
     assert_eq!((companies.times(), companies.doubtful()), (1, 0));
 }
 
+/// A ticket with money for the translator beside that of the call, in US cents.
+fn with_purse(claims: &CallClaims, n: u64, cents: u64, ar_ur: u64) -> CallClaims {
+    CallClaims { n, translator: Some(TranslatorCents { cents, ar_ur }), ..claims.clone() }
+}
+
+/// Asks for one line after the other until the dear one has no money, and says how many of them it had.
+async fn until_the_dear_one_is_over(call: &mut Call, from: u32) -> u32 {
+    for n in from..from + 400 {
+        call.ask(every(n, &format!("{LINE} {n}")));
+        let ended = [call.next().await, call.next().await];
+        let luna = ended.iter().find(|done| done.by == Some(MODEL)).expect("no line is lost");
+        assert!(luna.answer.is_ok(), "line {n}");
+        if ended.iter().any(|done| done.answer == Err(WhyNot::NoMoney)) {
+            return n - from;
+        }
+    }
+    panic!("it is never over");
+}
+
+/// The translator has money of its own: the call pays nothing for a line, whatever is left of it, and the other way round. When it is
+/// over in the middle of the call, the cheap one has every line that comes after.
+#[tokio::test]
+async fn the_translator_pays_with_its_own_money_and_the_cheap_one_goes_on_alone() {
+    let companies = Companies::start().await;
+    // The call itself has no cent.
+    let money = Money::of(0);
+    money.translator_ticket(Some(TranslatorCents { cents: 10, ar_ur: 20 }), 0);
+    let mut call = Call::with(&companies, money);
+    call.switch(two);
+    let had = until_the_dear_one_is_over(&mut call, 1).await;
+    assert!(had > 3, "{had}");
+    let seen = companies.doubtful();
+    for n in 500..520 {
+        call.ask(every(n, &format!("{LINE} {n}")));
+        assert_eq!([call.next().await, call.next().await].each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+    }
+    assert_eq!(companies.doubtful(), seen, "the dear one does not come back for a line that is shorter");
+    let paid: u64 = call.bills.all().iter().map(|bill| bill.micro_usd).sum();
+    assert_eq!((call.money.used(), call.money.used_by_translator()), (0, Some(paid)));
+    assert!(paid <= 100_000, "never more than its 10 cents: {paid}");
+    // A doubtful line is a translation too.
+    assert_eq!(call.answer(doubtful(900, LINE)).await, Err(WhyNot::NoMoney));
+
+    // The other way round: the translator has none, and the money of the call is not touched for it.
+    let money = Money::of(150);
+    money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 0 }), 0);
+    let mut call = Call::with(&companies, money);
+    assert_eq!(call.answer(every(1, LINE)).await, Err(WhyNot::NoMoney));
+    assert_eq!(call.money.used(), 0);
+}
+
+/// Who said the lines of a call, and in which languages, in their order.
+type Said<'a> = &'a [(Side, &'a str)];
+
+/// Both sides speak Arabic and Urdu with each other: then the translator has the larger sum, also when they began in English, and it stays
+/// so. One line that was heard as Urdu by mistake makes no such call.
+#[tokio::test]
+async fn the_languages_of_the_two_sides_say_how_much_the_translator_has() {
+    let companies = Companies::start().await;
+    let (me, them) = (Side::Me, Side::Them);
+    let rows: [(&str, Said, bool); 9] = [
+        ("Arabic and Urdu", &[(me, "ar"), (them, "ur"), (me, "ar"), (them, "ur")], true),
+        ("the other way round, and by country", &[(me, "ur-PK"), (me, "ur-Latn"), (them, "ar-AE"), (them, "ar")], true),
+        ("it began in English", &[(me, "en"), (me, "en"), (them, "ur"), (them, "ur"), (me, "ar"), (me, "ar")], true),
+        ("and went on in English", &[(me, "ar"), (me, "ar"), (them, "ur"), (them, "ur"), (me, "en"), (me, "en"), (them, "en"), (them, "en")], true),
+        ("English on one side", &[(me, "en"), (me, "en"), (them, "ar"), (them, "ar"), (them, "ar")], false),
+        ("one line of our user was heard as Urdu", &[(me, "en"), (me, "en"), (me, "ur"), (them, "ar"), (them, "ar"), (them, "ar"), (me, "en"), (me, "ur"), (them, "ar")], false),
+        ("both speak Arabic", &[(me, "ar"), (me, "ar"), (them, "ar"), (them, "ar")], false),
+        ("only one side has spoken", &[(them, "ur"), (them, "ur"), (them, "ar"), (them, "ar")], false),
+        ("another language", &[(me, "hi"), (me, "hi"), (them, "ar"), (them, "ar")], false),
+    ];
+    for (what, said, is_larger) in rows {
+        let money = Money::of(150);
+        money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 100 }), 0);
+        let mut call = Call::with(&companies, money);
+        for (n, (side, from)) in (1..).zip(said) {
+            let to = if from.starts_with("ar") { "ur" } else { "ar" };
+            call.lines.ask_every_line(in_direction(n, from, to), Some(*side), &[], &[]);
+            call.next().await;
+        }
+        call.ask(in_direction(90, "ar", "ur"));
+        assert_eq!(call.next().await.answer.is_ok(), is_larger, "{what}");
+    }
+    // Nobody knows who said the lines: the smaller sum.
+    let money = Money::of(150);
+    money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 100 }), 0);
+    let mut call = Call::with(&companies, money);
+    for (n, from) in (1..).zip(["ar", "ur", "ar", "ur", "ar"]) {
+        call.lines.ask_every_line(in_direction(n, from, if from == "ar" { "ur" } else { "ar" }), None, &[], &[]);
+        assert_eq!(call.next().await.answer, Err(WhyNot::NoMoney));
+    }
+}
+
 #[tokio::test]
 async fn nobody_is_asked_without_the_row_the_key_the_room_the_money_or_a_way_to_the_company() {
     let companies = Companies::start().await;
@@ -1043,6 +1136,64 @@ async fn the_app_hears_which_of_two_models_answered() {
     app.job("translate", asked_for("them-1", &format!("{LINE} نہیں"))).await;
     assert_eq!(app.next().await, nobody(&format!("{LINE} نہیں")));
     assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+}
+
+/// The purse of the translator is over in the middle of a call. The app hears it once on each connection, in a message that an older one
+/// leaves out, and every line goes on with the cheap one: also after the app was away, and with a newer ticket that brings a few cents back.
+#[tokio::test]
+async fn the_app_hears_that_the_first_translator_is_used_up_and_no_line_is_lost() {
+    let world = World::new().await;
+    let mut rows = switches();
+    two(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    // Slower than the other one, so that the order of the answers is always the same.
+    world.companies.inside.takes_ms.store(60, Ordering::SeqCst);
+    let mine = with_rights(Some(RIGHTS));
+    let (mut app, _) = world.call(&with_purse(&mine, 1, 10, 20)).await;
+    let (mut told, mut by) = (Vec::new(), Vec::new());
+    let line = async |app: &mut App<DuplexStream>, n: u64, told: &mut Vec<Value>, by: &mut Vec<String>| {
+        let text = format!("{LINE} {n}");
+        app.say("line.final", finished("them", n, &text)).await;
+        app.job("translate", asked_for(&format!("them-{n}"), &text)).await;
+        loop {
+            let said = app.next().await;
+            match said["type"].as_str() {
+                Some("translator") => told.push(said),
+                Some("result") => {
+                    by.push(said["data"]["by"].as_str().unwrap().to_owned());
+                    if said["data"].get("more").is_none() {
+                        break;
+                    }
+                }
+                other => panic!("line {n}: {other:?}"),
+            }
+        }
+    };
+    let mut n = 0;
+    while told.is_empty() {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    let message = "The best translator is used up for this call. Translation goes on with a simpler one.";
+    assert_eq!(told, [json!({"type": "translator", "call": "c_1", "state": "used_up", "message": message})]);
+    assert_eq!(by.iter().filter(|by| *by == MODEL).count() as u64, n, "every line has a translation");
+
+    // A newer ticket brings a cent more: neither the dear one nor the sentence comes again.
+    let seen = world.companies.doubtful();
+    app.say("ticket", json!({"token": signed(&with_purse(&mine, 2, 11, 21))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    for n in n + 1..n + 6 {
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    assert_eq!((told.len(), world.companies.doubtful()), (1, seen));
+    // The app was away: the word may have been lost with the old connection, so it comes again, and the dear one does not.
+    drop(app);
+    let (mut app, _) = world.call(&with_purse(&mine, 3, 11, 21)).await;
+    for n in n + 6..n + 12 {
+        line(&mut app, n, &mut told, &mut by).await;
+    }
+    assert_eq!((told.len(), world.companies.doubtful()), (2, seen));
 }
 
 /// The server alone says who has it, person by person: the relay of every customer translates each line for a ticket with the right, and

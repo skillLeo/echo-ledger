@@ -70,7 +70,7 @@ it('ships off, and with OpenAI shut twice', function (): void {
     $shipped = require config_path('madad.php');
 
     expect($shipped['MX-59']['translates'])->toBe('soniox')
-        ->and([$shipped['MX-59']['timeout_ms'], $shipped['MX-59']['most_cents'], $shipped['MX-59']['question']])->toBe([2000, 20, null])
+        ->and([$shipped['MX-59']['timeout_ms'], $shipped['MX-59']['purse_cents'], $shipped['MX-59']['purse_cents_ar_ur'], $shipped['MX-59']['question']])->toBe([2000, 60, 120, null])
         ->and($shipped['MX-59']['models']['gpt-6-luna']['privacy_page'])->toBeFalse()
         ->and($shipped['MA-04d']['engines_not_allowed'])->toContain('openai');
 });
@@ -79,7 +79,7 @@ it('gives the relay the named model with its limits, and the ticket the right', 
     $before = ($this->asks)();
     everyLineBy('gpt-6-luna');
 
-    expect(($this->asks)())->toBe([...$before, 'every_line' => ['models' => ['gpt-6-luna'], 'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 20]])
+    expect(($this->asks)())->toBe([...$before, 'every_line' => ['models' => ['gpt-6-luna'], 'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 120]])
         ->and(json_decode(($this->told)(), true)['companies'])->toHaveKey('openai')
         ->and(($this->rights)())->toContain('translate', 'every_line');
 });
@@ -88,8 +88,8 @@ it('takes a model of another company by its name, when the relay has a way to it
     $before = [($this->asks)(), ($this->rights)()];
     everyLineBy('claude-sonnet-5-6');
     // Slower and dearer than the first one: how long a line waits and what a call may cost are settings too.
-    config(['madad.MX-59.timeout_ms' => 2600, 'madad.MX-59.most_cents' => 120]);
-    expect(($this->asks)())->toBe([...$before[0], 'every_line' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 2600, 'most_asks' => 3000, 'most_cents' => 120]])
+    config(['madad.MX-59.timeout_ms' => 2600, 'madad.MX-59.purse_cents' => 130]);
+    expect(($this->asks)())->toBe([...$before[0], 'every_line' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 2600, 'most_asks' => 3000, 'most_cents' => 130]])
         ->and(($this->rights)())->toContain('every_line')
         ->and(app(Engines::class)->ids())->not->toContain('gpt-6-luna');
 
@@ -165,12 +165,12 @@ it('names two models, and the second one stands in for the first', function (): 
         return ($this->asks)()['every_line'] ?? [];
     };
     // Each asks for itself, as often as any kind may, and both are paid by one purse.
-    $both = ['models' => ['claude-sonnet-5-6', 'gpt-6-luna'], 'timeout_ms' => 2000, 'most_asks' => AiSteps::MAX_ASKS, 'most_cents' => 20];
+    $both = ['models' => ['claude-sonnet-5-6', 'gpt-6-luna'], 'timeout_ms' => 2000, 'most_asks' => AiSteps::MAX_ASKS, 'most_cents' => 120];
     expect($asks('claude-sonnet-5-6,gpt-6-luna'))->toBe($both)->and(($this->rights)())->toContain('every_line');
     expect($asks(' claude-sonnet-5-6 , gpt-6-luna ,'))->toBe($both);
 
     // One of them is shut, or a slip: the other one is there alone, also when it is the second.
-    $only = fn (string $model): array => ['models' => [$model], 'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 20];
+    $only = fn (string $model): array => ['models' => [$model], 'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 120];
     expect($asks('claude-sonnet-5-6,gpt-6-lunar'))->toBe($only('claude-sonnet-5-6'))
         ->and($asks('gpt-6-luna,gpt-6-luna'))->toBe($only('gpt-6-luna'))
         ->and($asks('soniox,gpt-6-luna'))->toBe($only('gpt-6-luna'));
@@ -190,7 +190,7 @@ it('names a translator for each direction, and everybody else has the one for ev
 
         return ($this->asks)()['every_line'] ?? [];
     };
-    $limits = fn (int $asks): array => ['timeout_ms' => 2000, 'most_asks' => $asks, 'most_cents' => 20];
+    $limits = fn (int $asks): array => ['timeout_ms' => 2000, 'most_asks' => $asks, 'most_cents' => 120];
     [$dear, $cheap] = [['claude-sonnet-5-6'], ['gpt-6-luna']];
     $theirs = ['ar-en' => $dear, 'ar-ur' => $dear, 'ur-ar' => $dear];
 
@@ -294,12 +294,12 @@ it('reads the name, the time and the money from the settings of the server', fun
         }
     }
 
-    expect([$now['translates'], $now['timeout_ms'], $now['most_cents']])->toBe($read);
+    expect([$now['translates'], $now['timeout_ms'], $now['purse_cents'], $now['purse_cents_ar_ur']])->toBe($read);
 })->with([
-    'all three' => [['MADAD_TRANSLATES' => 'claude-sonnet-5-6', 'MADAD_TRANSLATES_MS' => '2600', 'MADAD_TRANSLATES_CENTS' => '120'], ['claude-sonnet-5-6', 2600, 120]],
-    'only the name' => [['MADAD_TRANSLATES' => 'gpt-6-luna'], ['gpt-6-luna', 2000, 20]],
+    'all four' => [['MADAD_TRANSLATES' => 'claude-sonnet-5-6', 'MADAD_TRANSLATES_MS' => '2600', 'MADAD_TRANSLATES_CENTS' => '90', 'MADAD_TRANSLATES_CENTS_AR_UR' => '150'], ['claude-sonnet-5-6', 2600, 90, 150]],
+    'only the name' => [['MADAD_TRANSLATES' => 'gpt-6-luna'], ['gpt-6-luna', 2000, 60, 120]],
     // No number is no time and no money, and then the model is off.
-    'a slip' => [['MADAD_TRANSLATES' => 'gpt-6-luna', 'MADAD_TRANSLATES_MS' => 'two', 'MADAD_TRANSLATES_CENTS' => ''], ['gpt-6-luna', 0, 0]],
+    'a slip' => [['MADAD_TRANSLATES' => 'gpt-6-luna', 'MADAD_TRANSLATES_MS' => 'two', 'MADAD_TRANSLATES_CENTS' => ''], ['gpt-6-luna', 0, 0, 120]],
 ]);
 
 it('is shut when one thing is missing, and all else stays as it is', function (Closure $without): void {
@@ -318,7 +318,7 @@ it('is shut when one thing is missing, and all else stays as it is', function (C
     'nobody knows its price' => fn () => config(['assist.models' => array_diff_key((array) config('assist.models'), ['gpt-6-luna' => 1])]),
     'the name is a slip' => fn () => config(['madad.MX-59.translates' => 'gpt-6-lunar']),
     'its time is no time' => fn () => config(['madad.MX-59.timeout_ms' => 0]),
-    'it has no limit for its money' => fn () => config(['madad.MX-59.most_cents' => null]),
+    'it has no limit for its money' => fn () => config(['madad.MX-59.purse_cents' => null]),
 ]);
 
 it('is nothing without the translation itself, and stops with Madad in calls', function (): void {

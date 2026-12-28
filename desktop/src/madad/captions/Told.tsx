@@ -8,7 +8,7 @@ import { columnOf, type LineStore, type Moment, type StoredLine } from "../store
 import { bigWords, readsSpoken } from "../store/paintLine";
 import { word } from "../words";
 import type { BoxView } from "./Column";
-import { missingWords } from "./MissingSound";
+import { missingWords, simplerIn } from "./MissingSound";
 import { nameOf } from "./people";
 
 /** Sentences that a screen reader may still be reading. */
@@ -91,16 +91,20 @@ export function Told({ view }: { view: BoxView }) {
   const { missing } = view.call ?? {};
   const isKnown = view.call !== undefined;
   /** The places without sound that were there when the window opened, or that were told, of this call. */
-  const told = useRef<{ call?: string; upTo: number }>(undefined);
+  const told = useRef<{ call?: string; upTo: number; isSimpler: boolean }>(undefined);
+  const isSimpler = simplerIn(view.call, "all", view.rows) !== undefined;
   useEffect(() => {
     if (!isKnown) return;
     const [call, before] = [store.callId(), told.current];
-    const upTo = before?.call === call ? before!.upTo : -1;
+    const [upTo, knows] = before?.call === call ? [before!.upTo, before!.isSimpler] : [-1, false];
     // By its end: one that turns out to be longer takes the place of the one that was told.
     const fresh = (missing ?? []).filter(({ end_ms }) => end_ms > upTo);
-    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ end_ms }) => end_ms)) };
-    if (before) for (const one of fresh) add(log.current, Object.assign(document.createElement("p"), { ...langProps(now.current.uiLang), textContent: missingWords(one, now.current.uiLang) }));
-  }, [store, isKnown, missing]);
+    told.current = { call, upTo: Math.max(upTo, ...fresh.map(({ end_ms }) => end_ms)), isSimpler: knows || isSimpler };
+    if (!before) return;
+    const { uiLang } = now.current;
+    const news = [...fresh.map((one) => missingWords(one, uiLang)), ...(isSimpler && !knows ? [word("line.simpler", uiLang)] : [])];
+    for (const textContent of news) add(log.current, Object.assign(document.createElement("p"), { ...langProps(uiLang), textContent }));
+  }, [store, isKnown, missing, isSimpler]);
   useEffect(() => followLines(store, ({ record }, isCorrected) => {
     const { uiLang, call, myName } = now.current;
     // They read the words that were said, and those have not changed.

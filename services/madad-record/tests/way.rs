@@ -691,6 +691,49 @@ fn whether_somebody_can_write_a_sentence_reaches_the_record() {
     }
 }
 
+const SIMPLER: &str = r#"{"type":"translator","call":"c_1","state":"used_up","message":"The best translator is used up for this call. Translation goes on with a simpler one."}"#;
+
+/// The first translator's money is used up. Each connection hears it, and the record says it once, with the moment at which it came.
+#[test]
+fn a_record_says_once_from_when_on_a_simpler_translator_goes_on() {
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    let mut heard = |message: &str| {
+        way.heard(message);
+        way.told()
+    };
+    let is = vec![json!({"in": "translator", "data": {"state": "used_up"}})];
+    assert_eq!(heard(SIMPLER), is);
+    assert_eq!(heard(&SIMPLER.replace(r#""call":"c_1","#, "")), is, "before the relay knows the name of the call");
+    // Another call, and a word of a later relay.
+    for other in [SIMPLER.replace("c_1", "c_2"), SIMPLER.replace("used_up", "nearly"), r#"{"type":"translator","call":"c_1"}"#.into()] {
+        assert_eq!(heard(&other), [] as [Value; 0], "{other}");
+    }
+
+    let mut call = Joined::new();
+    let from = |call: &Joined| call.states.last().unwrap()["translator_used_up_ms"].clone();
+    assert_eq!(from(&call), Value::Null);
+    call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": "We can pay 4,500 on Friday.", "lang": "en"}}));
+    let before = call.states.len();
+    call.relay(SIMPLER);
+    let first = from(&call);
+    assert!(first.is_u64(), "{first}");
+    assert_eq!(call.states.len(), before + 1);
+    // The connection is lost, and the new one hears it again: no second time, and no other moment.
+    let lost = call.way.lost();
+    call.hand_on(lost);
+    call.ready(READY);
+    call.put(json!({"in": "end", "data": {"side": "me", "ear_line": 2, "start_ms": 2_000, "end_ms": 2_900, "text": "Friday is good.", "lang": "en"}}));
+    let before = call.states.len();
+    call.relay(SIMPLER);
+    call.relay(SIMPLER);
+    assert_eq!((from(&call), call.states.len()), (first, before));
+    // Nothing else changes: captions, checks and answers go on.
+    let state = call.states.last().unwrap();
+    assert_eq!((state["captions"].as_str(), state["checks"].as_str(), state["sentences"].as_str(), state["state"].as_str()), (Some("on"), Some("on"), None, Some("live")));
+}
+
 /// The relay says it in `ready`, where a missing word means that it has nothing, and whenever it changes.
 #[test]
 fn what_the_checks_have_of_the_file_reaches_the_record() {

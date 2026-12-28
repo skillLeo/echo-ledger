@@ -577,6 +577,15 @@ impl Judge {
             }
             self.answers.retain(|_, say| say.file_id.is_none() || say.file_id == state.file_id);
         }
+        // It is told once, where it began, and never taken back.
+        if let Some(from) = self.state.as_ref().and_then(|old| old.translator_used_up_ms)
+            && state.translator_used_up_ms != Some(from)
+        {
+            self.broke("used-up", "call.state", "the first translator is there again, or was used up at another time");
+        }
+        if state.translator_used_up_ms.is_some_and(|from| from > self.now) {
+            self.broke("used-up", "call.state", "the first translator is used up later than now");
+        }
         if state.captions != Captions::On || matches!(state.state, Moment::Paused | Moment::After) {
             self.end_moving(self.now, None);
         }

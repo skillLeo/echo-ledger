@@ -86,6 +86,14 @@ impl Right {
     }
 }
 
+/// The two sums, in US cents, of which the relay takes one: it hears which languages the two sides speak ([`super::money`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatorCents {
+    pub cents: u64,
+    /// When they speak Arabic and Urdu with each other.
+    pub ar_ur: u64,
+}
+
 /// The claims of a ticket. The person, the workspace, the call and the device belong together: nothing of a call is
 /// reached with only some of them. A claim this relay does not know is ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +117,9 @@ pub struct CallClaims {
     /// What everything but the captions of this call may cost, in US cents ([`super::money`]). Missing, it is nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cents: Option<u64>,
+    /// What its translator may cost beside that. Missing, what it asks is paid from `cents`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translator: Option<TranslatorCents>,
     pub iat: i64,
     pub exp: i64,
     pub jti: String,

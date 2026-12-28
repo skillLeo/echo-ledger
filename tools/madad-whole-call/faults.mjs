@@ -20,6 +20,7 @@
 //   every_line a model translates every finished line, and that is what it writes of one
 //   by        its name for the server; without it that of OpenAI. Or two names with a comma: the second model stands in for the first
 //   within_ms so long the server lets a line wait for it; without it the usual 2 s
+//   translator_cents so much the translator may spend in the call, and used_up the model for which that is too little from its first line on
 //   stands    what stands under a line at the end then; without it what the live engine wrote
 //   ends_so   how its answers end: one word of the app's counts (services/madad-record, `EveryLine`) for each line
 //   stood_in  the lines for which it is the text of the second model
@@ -134,6 +135,16 @@ export const FAULTS = {
     ...TWO_MODELS(),
     says: 'two models translate every line, and the text of the first one stands',
     by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
+  },
+  'every-line-two-used-up': {
+    // One cent is less than the highest price of one line of the dear model, so the other one has them all.
+    ...TWO_MODELS(),
+    says: 'the translator has one cent of its own, so the second of two models translates every line alone, and the window is told once',
+    by: `claude-sonnet-5-6,${EVERY_LINE_MODEL}`,
+    translator_cents: 1,
+    every_line: (line, model) => (model === EVERY_LINE_MODEL ? line.by_openai : line.by_first),
+    stood_in: () => true,
+    used_up: 'claude-sonnet-5-6',
   },
   'every-line-two-late': {
     ...FIRST_IS_LATE(4_000, TAKEN_BACK),

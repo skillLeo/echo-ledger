@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answersOf, EVERY_LINE, readCall } from './call.mjs';
-import { finishedOf, readsOf, wordsIn } from './checks.mjs';
+import { finishedOf, readsOf, wordsIn, usedUpOf } from './checks.mjs';
 import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const LATE = 'every-line-two-late';
@@ -114,4 +114,20 @@ test('what the late first model writes is looked for in every log', () => {
     for (const line of theirsOf(name)) assert.ok([line.text, line.translated, line.by_first].every((text) => words.includes(text)), `${name}, line ${line.n}`);
   }
   assert.ok(wordsIn(readCall('ten-lines')).every((text) => typeof text === 'string' && text), 'a call without such a text has no empty word');
+});
+
+test('a call tells once that a simpler translator goes on, and only when it is so', () => {
+  const USED_UP = 'every-line-two-used-up';
+  assert.ok(ALL_FAULTS.includes(USED_UP));
+  const call = readCall(FAULTS[USED_UP].of, FAULTS[USED_UP]);
+  assert.equal(call.translator_cents, 1);
+  // The other model would write something else: so the call shows who translated.
+  for (const line of theirsOf(USED_UP)) assert.notEqual(call.every_line(line, FAULTS[USED_UP].used_up), FAULTS[USED_UP].stands(line));
+  const said = (...all) => all.map((from, i) => ({ type: 'call.state', at_ms: 1_000 * (i + 1), data: from === undefined ? {} : { translator_used_up_ms: from } }));
+  assert.deepEqual([usedUpOf(said(undefined, 1_900, 1_900), true), usedUpOf(said(undefined, undefined), false)], [[], []]);
+  assert.match(usedUpOf(said(undefined), true).join(), /nobody is told/);
+  assert.match(usedUpOf(said(undefined, 1_900), false).join(), /used up at/);
+  assert.match(usedUpOf(said(undefined, 1_900, 2_900), true).join(), /2 times/);
+  assert.match(usedUpOf(said(undefined, 1_900, undefined), true).join(), /taken back/);
+  assert.match(usedUpOf(said(5_000), true).join(), /later than it is told/);
 });

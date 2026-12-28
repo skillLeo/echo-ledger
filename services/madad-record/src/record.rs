@@ -553,6 +553,9 @@ pub struct CallState {
     /// Whether every problem would be found now: a model looks at the lines, and no check is off for this person. Missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looks: Option<Looks>,
+    /// When the first translator had no money any more in this call: from there on a simpler one translates alone. Missing: it has not come.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translator_used_up_ms: Option<u64>,
     /// The time of day at this message's `at_ms`, with offset.
     pub wall: String,
     pub level: Level,

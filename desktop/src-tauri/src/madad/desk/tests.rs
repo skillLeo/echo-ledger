@@ -1475,6 +1475,30 @@ fn a_record_that_begins_again_knows_that_the_answers_are_used_up() {
     assert_eq!(says(window.state()), (json!(null), json!(null)));
 }
 
+/// It is told once in a call: the record that comes after a broken one has it from the same moment, and the next call does not.
+#[test]
+fn a_record_that_begins_again_knows_from_when_on_a_simpler_translator_goes_on() {
+    let (mut rig, window) = Rig::with_call();
+    let used_up = json!({"in": "translator", "data": {"state": "used_up"}}).to_string();
+    let call = window.calls()[0].clone();
+    rig.put(
+        500,
+        Order::Relay {
+            call: call.into(),
+            says: FromRelay::Result(used_up),
+        },
+    );
+    let from = window.state()["translator_used_up_ms"].clone();
+    assert!(from.is_u64(), "{from}");
+    lock(&rig.far).breaks_on = Some(("Poison".into(), 1));
+    rig.line(3_100, "Poison is the first word here");
+    assert_eq!(window.calls().len(), 2);
+    assert_eq!(window.state()["translator_used_up_ms"], from);
+    rig.end(5_000);
+    rig.record(60_000, "r2");
+    assert_eq!(window.state()["translator_used_up_ms"], json!(null));
+}
+
 #[test]
 fn after_too_many_breaks_the_window_is_told_that_there_are_no_captions() {
     let (mut rig, window) = Rig::with_call();
