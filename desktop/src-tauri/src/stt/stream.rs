@@ -48,6 +48,15 @@ impl Protocol {
         }
     }
 
+    /// Whose stream it is, as the lines of a call say it (`madad_record::input::Words::ear1`).
+    pub fn engine(self) -> madad_ear::Engine {
+        match self {
+            Self::AssemblyAiV3 => madad_ear::Engine::AssemblyAi,
+            Self::ElevenLabsRealtime => madad_ear::Engine::ElevenLabs,
+            Self::SonioxRt => madad_ear::Engine::Soniox,
+        }
+    }
+
     /// One message's event (Soniox's lines need their stream's state: [`SonioxLines`]).
     fn parse(self, raw: &str) -> Option<SttEvent> {
         match self {

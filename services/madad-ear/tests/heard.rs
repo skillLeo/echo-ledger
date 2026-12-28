@@ -659,6 +659,27 @@ fn every_word_assemblyai_sends_keeps_its_time_and_confidence_also_when_the_text_
     assert_eq!(growing[..3], [(0, 1), (1, 1), (2, 1)]);
 }
 
+/// The relay has to know it, so that the same company never hears a line a second time.
+#[test]
+fn everything_that_is_told_of_a_line_says_whose_engine_wrote_it() {
+    let streams = [
+        (Engine::Soniox, "soniox", TRANSLATED),
+        (Engine::Soniox, "soniox", WORDS_ONLY),
+        (Engine::AssemblyAi, "assemblyai", include_str!("streams/assemblyai_words.jsonl")),
+        (Engine::ElevenLabs, "elevenlabs", include_str!("streams/elevenlabs_words.jsonl")),
+    ];
+    for (engine, name, stream) in streams {
+        let mut call = Call::new();
+        let socket = call.open(engine, Channel::System, 0, 0);
+        call.play(&socket, stream);
+        let told: Vec<Value> = call.told().iter().map(|input| serde_json::to_value(input).unwrap()).collect();
+        let of = |kind: &str| told.iter().filter(|input| input["in"] == kind).map(|input| &input["data"]["ear1"]).collect::<Vec<_>>();
+        for kind in ["words", "end"] {
+            assert!(!of(kind).is_empty() && of(kind).iter().all(|ear1| *ear1 == name), "{name}, {kind}: {:?}", of(kind));
+        }
+    }
+}
+
 #[test]
 fn every_word_elevenlabs_sends_keeps_its_time_and_what_it_does_not_send_stays_out() {
     let stream = include_str!("streams/elevenlabs_words.jsonl");

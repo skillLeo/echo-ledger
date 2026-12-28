@@ -1,10 +1,11 @@
 //! The computer's own words, byte for byte. `streams/*.inputs.jsonl` is what the computer's code
 //! (`desktop/src-tauri/src/stt`, as it was when the parts were copied; its repair of the long lines, 7d09a9d6b, tells the
-//! same) told the call's record for these calls; the same calls played here must give the same text. Three things are told in
-//! another way than then. A translation that comes while the next line speaks waits until it is sure whose it is ("translated
-//! late", the same rows in another order). A translation that comes later says which words it was made from. And a line without
-//! times keeps the beginning of its first message ("the two other engines"). `*.play.jsonl` is a call step by step, as an app
-//! sees it; the phone's library and its Kotlin play the same files.
+//! same) told the call's record for these calls; the same calls played here must give the same text. Four things are told in
+//! another way than then. Every line says whose engine wrote it, in its last field (`ear1`). A translation that comes while the
+//! next line speaks waits until it is sure whose it is ("translated late", the same rows in another order). A translation that
+//! comes later says which words it was made from. And a line without times keeps the beginning of its first message ("the two
+//! other engines"). `*.play.jsonl` is a call step by step, as an app sees it; the phone's library and its Kotlin play the same
+//! files.
 
 use madad_core::names::{NameIn, NameList};
 use madad_ear::{Channel, Engine, FirstEar};

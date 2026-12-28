@@ -1196,8 +1196,8 @@ the call has used of its limits stays used. A connection may name 20 records; on
 
 | `do` | `data` | What comes |
 |---|---|---|
-| `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
-| `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
+| `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, whose engine wrote the words live, when the app says it ("Whose words they are", below) | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
+| `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`, `ear1` as above: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
 | `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` a sentence, when there is one. For an empty `say.ask` nothing: it is switched off (`HELP_ME`, `src/checks/run.rs`). For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try. Or `every_line: true` for a finished line that nobody doubts | A `result` of `translation`, or `not_here`, at most 3.0 s later, with `every_line` 5.0 s and perhaps two of them ("Translating a line" and "Every line", below) |
@@ -1311,6 +1311,12 @@ soon as a line is finished. What the live engine wrote stands there meanwhile, a
   have asked for other words of the same line.
 - Without the right, without the row of the server or in a relay that is not built for it, such a job is `not_here`, and every other
   message and question is as it was.
+
+**Whose words they are.** Two ears are two companies. `ear1` is `soniox`, `assemblyai` or `elevenlabs` (or a longer name that begins
+so), and `assemblyai+soniox` when the captions went from one to the other in the middle of the line. No engine of these companies hears
+the line again: not as its second ear, not with a clip that left at a pause before the line was finished, and not when a doubt or our
+user has it listened to again. The next one in the row is asked, and when there is none the line is not checked. Without `ear1` it is
+Soniox, as with every app before contract 1.18.0. A name that is no name (35 letters, digits, `-`, `.`, `_` and `+` at most) counts as none.
 
 **An older line.** After 90 seconds the relay has neither the line nor its sound, and it does not keep them longer for this.
 When our user wants an older line heard again, the app hands over that one line once more, out of the recording on the

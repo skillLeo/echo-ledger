@@ -19,6 +19,7 @@ use madad_engines::language::Language;
 use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard};
 use tokio::time::Instant;
 
+use super::compare::is_of;
 use super::money::Money;
 use super::numbers::Job;
 
@@ -94,8 +95,8 @@ impl Row {
     fn who(&self, question: &Question) -> VecDeque<&(Seat, u32)> {
         let who = self.who_hears(&question.language, question.english_inside);
         let has_room = |seat: &Seat| !question.spare || seat.engine.info().quota.a_minute.is_none_or(|lines| lines >= ROOM_A_MINUTE);
-        who.filter(|(seat, _)| question.not_family.as_deref() != Some(seat.engine.info().family) && has_room(seat))
-            .collect()
+        let wrote_it = |seat: &Seat| question.not_family.as_deref().is_some_and(|live| is_of(live, seat.engine.info().family));
+        who.filter(|(seat, _)| !wrote_it(seat) && has_room(seat)).collect()
     }
 
     /// The engines that may listen to a line in this language again, the best first. One of the live engine's family is among

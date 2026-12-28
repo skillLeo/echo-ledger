@@ -471,7 +471,7 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
             return Ok(line.map_or(Heard::Other, |line| {
                 Heard::SecondEar(SecondEar {
                     line,
-                    ear1: sent.ear1.filter(|name| is_name(name)),
+                    ear1: sent.ear1.filter(|name| is_ear1(name)),
                     words: sent.words,
                     facts: sent.facts,
                 })
@@ -484,7 +484,7 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
     };
     match job {
         "listen_again" => {
-            if let Ok(sent) = parse::<With<ListenAgain>>(message) {
+            if let Ok(mut sent) = parse::<With<ListenAgain>>(message) {
                 let ids = [&sent.data.line_id, &sent.data.fact_id, &sent.data.fact.id];
                 if ids.into_iter().any(|id| id.len() > MAX_ID_BYTES) {
                     return Err(Unread::Broken);
@@ -496,6 +496,7 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
                         old => old,
                     },
                 };
+                sent.data.ear1 = sent.data.ear1.take().filter(|name| is_ear1(name));
                 return Ok(Heard::ListenAgain(Box::new(sent.data.into()), old));
             }
         }
@@ -546,7 +547,7 @@ fn old_line(message: &[u8]) -> Result<Option<Box<OldLine>>, Unread> {
     Ok(line.map(|line| {
         Box::new(OldLine {
             line,
-            ear1: sent.ear1.filter(|name| is_name(name)),
+            ear1: sent.ear1.filter(|name| is_ear1(name)),
             sound: sent.piece,
         })
     }))
@@ -578,6 +579,11 @@ fn line(
         lang,
         heard,
     }))
+}
+
+/// Whose engine wrote a line live, or both with a `+` between them ([`super::compare::family`]).
+fn is_ear1(name: &str) -> bool {
+    name.len() <= 35 && name.split('+').all(is_name)
 }
 
 /// A language tag, or the name of an engine.
@@ -1278,6 +1284,15 @@ mod tests {
             ("them-4", "them-4/f1", 2)
         );
         assert!(!format!("{open:?}").contains("fifteen"));
+        assert_eq!(open.ear1, None, "an older app does not say it");
+        for (name, ear1) in [("assemblyai", Some("assemblyai")), ("assemblyai+soniox", Some("assemblyai+soniox")), ("seven thousand", None)] {
+            let mut asked = asked.clone();
+            asked["ear1"] = json!(name);
+            let Ok(Heard::ListenAgain(open, None)) = job(json!("listen_again"), asked) else {
+                panic!("a job")
+            };
+            assert_eq!(open.ear1.as_deref(), ear1);
+        }
         let mut long = asked;
         long["fact_id"] = json!("x".repeat(41));
         assert!(matches!(
@@ -1377,7 +1392,7 @@ mod tests {
         );
         let fact: Value = serde_json::from_str(asked.facts[0].get()).unwrap();
         assert_eq!(fact, second_ear()["facts"][0], "as it was sent");
-        assert_eq!(asked.ear1, None, "today's app does not say it");
+        assert_eq!(asked.ear1, None, "an older app does not say it");
         let printed = format!(
             "{asked:?} {:?} {:?}",
             asked.words,
@@ -1391,7 +1406,7 @@ mod tests {
             job(json!("second_ear"), data)
         };
         assert!(matches!(with("side", json!("both")), Ok(Heard::Other)));
-        for (name, ear1) in [("soniox", Some("soniox")), ("seven thousand", None)] {
+        for (name, ear1) in [("soniox", Some("soniox")), ("assemblyai+soniox", Some("assemblyai+soniox")), ("seven thousand", None), ("soniox+seven thousand", None)] {
             let Ok(Heard::SecondEar(asked)) = with("ear1", json!(name)) else {
                 panic!("a job")
             };

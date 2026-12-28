@@ -24,6 +24,7 @@ use madad_record::record::Side;
 
 use crate::cut::{self, translation_share};
 use crate::echo::{self, PartialShow};
+use crate::first_ear::Engine;
 use crate::line_sound::LineSounds;
 use crate::protocol::{HeardLine, HeardTranslation, HeardWord, SttEvent, TRANSLATION_WAIT};
 use crate::seam::{self, Treat};
@@ -59,6 +60,8 @@ pub struct Part {
     start_ms: u64,
     end_ms: u64,
     line: HeardLine,
+    /// Whose stream it is, when the app has said so.
+    engine: Option<Engine>,
     /// A half that no other stream's words were joined to: it may have a rest.
     cut: bool,
 }
@@ -221,6 +224,23 @@ impl Turn {
         (start, end.max(start))
     }
 
+    /// Whose engines wrote its words `from` to `to`: one name, or each of them with a `+` between them when a hand-over went from one
+    /// company to another. None: nobody has said it.
+    fn written_by(&self, from: usize, to: usize) -> Option<String> {
+        let mut place = 0;
+        let mut names = Vec::new();
+        for part in self.parts() {
+            let begins = place;
+            place += part.line.words.len();
+            if from < place && begins < to {
+                names.extend(part.engine.map(Engine::name));
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        (!names.is_empty()).then(|| names.join("+"))
+    }
+
     /// How much of the translation of each part goes to the lines cut out of it: for each place `lines` end in the part (of
     /// its words), how many translated words lie before it (none: that is not known yet, and all so far do).
     fn shares(&self, begins: usize, part: &Part) -> Vec<(usize, Option<usize>)> {
@@ -334,6 +354,7 @@ impl Turn {
             dialect: None,
             speaker: speaker(line.iter().copied()),
             translation: self.live(),
+            ear1: self.written_by(from, from + line.len()),
         };
         Some(Input::Words(LineSoFar { ear_line: *self.ear_line.get_or_insert_with(|| next(numbers)), ..words }))
     }
@@ -375,6 +396,7 @@ impl Turn {
             cut,
             sound: self.sounds.of(self.channel, start_ms, end_ms),
             translation: Some(translation).filter(|text| whole && !part && !text.is_empty()),
+            ear1: self.written_by(from, to),
         };
         if let Some(line) = self.lines.last_mut() {
             (line.whole, line.due) = (whole, (!whole).then_some(now + TRANSLATION_WAIT));
@@ -611,7 +633,7 @@ impl Ears {
     /// The ear on the stream of `channel` in run `run` of `of`.
     pub fn ear(&mut self, of: &Recording, channel: Channel, run: u64) -> Ear {
         *self.hearing.entry(of.start).or_default() += 1;
-        Ear { of: of.clone(), channel, run, line: None, bare: 0 }
+        Ear { of: of.clone(), channel, run, engine: None, line: None, bare: 0 }
     }
 
     /// At `now`: the translations that have waited long enough go with what has come, and lines nothing more can come
@@ -648,6 +670,8 @@ pub struct Ear {
     of: Recording,
     channel: Channel,
     run: u64,
+    /// Whose stream it is, when the app has said so ([`Self::written_by`]).
+    engine: Option<Engine>,
     /// The words of the caption that comes next.
     line: Option<HeardLine>,
     /// Lines ended by captions that came without words (an engine whose words are not read yet).
@@ -661,6 +685,11 @@ impl Ear {
 
     pub fn recording(&self) -> &Recording {
         &self.of
+    }
+
+    /// The same on a stream of `engine`: every line says whose words it has.
+    pub fn written_by(self, engine: Engine) -> Self {
+        Self { engine: Some(engine), ..self }
     }
 
     /// The words behind the captions, as the stream tells them: those of the caption that comes next wait for it, and
@@ -711,7 +740,7 @@ impl Ear {
         });
         let start = line.words.iter().find_map(|word| word.start_ms).unwrap_or(rec_ms);
         let (start_ms, end_ms) = times.unwrap_or((start, start));
-        Some(Part { key: self.key(line.n), text: text.clone(), start_ms, end_ms, line, cut: false })
+        Some(Part { key: self.key(line.n), text: text.clone(), start_ms, end_ms, line, engine: self.engine, cut: false })
     }
 
     /// The caption of `part` went its way: `treat` is what the hand-over made of it, `became` what the echo filter did.

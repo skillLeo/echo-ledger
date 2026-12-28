@@ -116,6 +116,7 @@ pub fn get_ready() {
             heard: said.to_owned(),
             words: Vec::new(),
             facts: Vec::new(),
+            ear1: None,
         };
         let ear2 = Ear2Words {
             text: said.to_owned(),
@@ -193,11 +194,22 @@ fn is_latin(c: char) -> bool {
     c.is_ascii() || ('\u{00c0}'..='\u{024f}').contains(&c)
 }
 
-/// Whose model wrote the words live. `ear1` is the app's name for it, such as `soniox-rt-v5`; without one it is Soniox.
+/// Whose model wrote the words live. `ear1` is the app's name for it, such as `soniox-rt-v5`; without one it is Soniox. When the
+/// captions went from one company to another in the middle of the line, both names stand there: `assemblyai+soniox` ([`is_of`]).
 pub fn family(ear1: Option<&str>) -> String {
-    let Some(name) = ear1.map(str::trim).filter(|name| !name.is_empty()) else {
-        return "soniox".to_owned();
-    };
+    let names = ear1.unwrap_or_default().split('+').map(str::trim);
+    let mut families: Vec<String> = names.filter(|name| !name.is_empty()).map(one_family).collect();
+    families.sort_unstable();
+    families.dedup();
+    if families.is_empty() { "soniox".to_owned() } else { families.join("+") }
+}
+
+/// Whether an engine of `family` is one of those that wrote the words live (as [`family`] says it): it hears no line a second time.
+pub(super) fn is_of(live: &str, family: &str) -> bool {
+    live.split('+').any(|one| one == family)
+}
+
+fn one_family(name: &str) -> String {
     let name = name.to_ascii_lowercase();
     let known = registry::ALL
         .iter()
@@ -1126,8 +1138,18 @@ mod tests {
             (Some("scribe-v3"), "elevenlabs"),
             (Some("assemblyai-streaming"), "assemblyai"),
             (Some("Deepgram nova"), "deepgram"),
+            // What the apps say, one or both.
+            (Some("soniox"), "soniox"),
+            (Some("assemblyai"), "assemblyai"),
+            (Some("elevenlabs"), "elevenlabs"),
+            (Some("soniox+assemblyai"), "assemblyai+soniox"),
+            (Some("assemblyai+soniox"), "assemblyai+soniox"),
+            (Some("assemblyai + assemblyai-sync"), "assemblyai"),
+            (Some("+"), "soniox"),
         ] {
-            assert_eq!(family(ear1), wanted);
+            assert_eq!(family(ear1), wanted, "{ear1:?}");
         }
+        assert!(is_of("assemblyai+soniox", "assemblyai") && is_of("assemblyai+soniox", "soniox") && is_of("soniox", "soniox"));
+        assert!(!is_of("assemblyai+soniox", "openai") && !is_of("assemblyai", "soniox") && !is_of("soniox", "son"));
     }
 }

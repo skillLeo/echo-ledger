@@ -74,9 +74,9 @@ pub fn row_of(language: &str, english_inside: bool) -> &'static str {
         .unwrap_or(OTHER)
 }
 
-/// The live engine's name in the table. The app says which one it was; without a name it is ours.
+/// The live engine's name in the table. The app says which one it was, or only whose; without a name it is ours.
 pub(super) fn live(ear1: Option<&str>) -> Option<&'static str> {
-    let is_ours = |name: &str| name.trim().is_empty() || name.trim().eq_ignore_ascii_case(LIVE);
+    let is_ours = |name: &str| ["", "soniox", LIVE].iter().any(|ours| name.trim().eq_ignore_ascii_case(ours));
     ear1.is_none_or(is_ours).then_some(LIVE)
 }
 
@@ -512,7 +512,9 @@ mod tests {
         assert_eq!(live(None), Some("soniox-rt-v6"));
         assert_eq!(live(Some(" ")), Some("soniox-rt-v6"));
         assert_eq!(live(Some("Soniox-RT-v6")), Some("soniox-rt-v6"));
+        assert_eq!(live(Some("soniox")), Some("soniox-rt-v6"), "as the apps say it");
         assert_eq!(live(Some("assemblyai")), None);
+        assert_eq!(live(Some("assemblyai+soniox")), None, "nobody knows which of the two was right");
     }
 
     /// The server takes a number it has seen for a repeat and books nothing: a relay that starts anew must not begin at 1.

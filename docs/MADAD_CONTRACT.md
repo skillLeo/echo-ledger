@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.17.0
+# Madad contract · one line, one record · version 1.18.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.17.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.18.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -620,7 +620,9 @@ The answer is **a replay** (every message from there on) when the app still has 
 | tests and measurements | test calls through the player | everything, compared with a golden file |
 
 The recording app also gives the relay work to do, such as hearing a line again, as `{"type": "job", …}`. A job is no message of this contract: it has no
-`seq`, no reader gets it, and its form stands in `services/assist-relay/PROTOCOL.md`.
+`seq`, no reader gets it, and its form stands in `services/assist-relay/PROTOCOL.md`. Two ears are two companies: a job about a line says whose engine
+wrote it live (`ear1?`: `soniox`, `assemblyai`, `elevenlabs`, or two of them with a `+`), and no engine of that company hears the line a second time.
+An app that does not know it leaves it out, and then it counts as Soniox.
 
 What the relay could not hear or translate again is told once for each line, so that nobody waits for it. These two are results for the recording app and
 no messages either:
@@ -661,6 +663,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.18.0 | 2026-12-29 | No new field in a message. What the recording app gives the relay beside them, the jobs to hear a line again, says whose engine wrote the line live (`ear1`, section 9): when Soniox was full, the captions came from AssemblyAI, AssemblyAI heard the same line again, and a price was `clear` although one company had heard it |
 | 1.17.0 | 2026-12-28 | `language` in `checks_why`: a call in a language that is not open for customers has no translation and no checks, and a window said that they are off right now · `language_unknown`: an English call on Auto was told that its language is not ready, before anybody had heard which one it is |
 | 1.15.0 | 2026-12-28 | `trial` on a card: a check that finds too few problems is off for customers, and the people of our trial have to see which cards those are · `looks` is `off` too while one of the checks 1 to 6 is off for this person: without its card a wrong price stood under "Nothing to fix" |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |

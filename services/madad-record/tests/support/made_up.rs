@@ -286,6 +286,7 @@ impl Talk {
                 dialect: None,
                 speaker: None,
                 translation,
+                ear1: None,
             };
             self.put(start_ms + word_ms * k as u64 + 200, Input::Words(words));
         }
@@ -315,6 +316,7 @@ impl Talk {
             cut: false,
             sound: None,
             translation: None,
+            ear1: None,
         };
         self.put(end_ms + 400, Input::End(end));
         said

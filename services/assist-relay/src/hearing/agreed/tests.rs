@@ -164,6 +164,7 @@ impl Talk {
                 heard: text.into(),
                 words: Vec::new(),
                 facts,
+                ear1: None,
             };
             let ear2 = Ear2Words {
                 text: wrote.into(),

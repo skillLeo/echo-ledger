@@ -43,7 +43,7 @@ use crate::stt::heard::{self, Became, Ears, Languages};
 use crate::stt::kept::Kept;
 use crate::stt::protocol::SttEvent;
 use crate::stt::seam::Treat;
-use crate::stt::stream::{SessionOptions, run_session_with};
+use crate::stt::stream::{Protocol, SessionOptions, run_session_with};
 
 const SIDES: [Channel; 2] = [Channel::Mic, Channel::System];
 /// Samples of a millisecond, and of a packet of 10 ms.
@@ -274,7 +274,7 @@ fn everything() -> Vec<With> {
         captions("the words, no engine", Captions::Words, Engine::Away, |seen| seen.streams > 4 && seen.finals == 0),
         captions("the words, an engine that sleeps", Captions::Words, Engine::Sleeps, |seen| seen.streams > 0 && seen.finals == 0),
         With { captions_blink: true, ..captions("the words, switched off and on", Captions::Words, Engine::Speaks, |seen| seen.streams > 4 && seen.told > 5) },
-        record("the record and its window", |seen| seen.lines > 5 && seen.settled > 0 && seen.relay_sound > 50 && seen.answers > 0 && seen.calls.len() == 1),
+        record("the record and its window", |seen| seen.lines > 5 && seen.settled > 0 && seen.relay_sound > 50 && seen.answers > 0 && seen.of_soniox == seen.answers && seen.calls.len() == 1),
         With { as_in_app: true, ..record("the record, its sound packed", |seen| seen.lines > 5 && seen.relay_sound > 50 && seen.answers > 0) },
         With { relay: vec![Does::Slow], ..record("a slow relay", |seen| seen.lines > 5 && (1..100).contains(&seen.relay_sound)) },
         With { relay: vec![Does::Away], ..record("a relay that is dead", |seen| seen.lines > 5 && seen.relay_runs > 5 && seen.relay_sound == 0) },
@@ -329,6 +329,8 @@ struct Seen {
     relay_pieces: usize,
     /// Lines the relay was asked for.
     answers: usize,
+    /// Those of them that said whose stream wrote them.
+    of_soniox: usize,
     /// Of the window: how often it came, finished and settled lines, the calls it saw, their states.
     pages: usize,
     lines: usize,
@@ -457,7 +459,8 @@ impl Hears {
 
     fn hear(&self, run: u64, clock: Arc<Timeline>) -> impl Fn(SttEvent) + Send + use<> {
         let (side, seen) = (self.side, self.seen.clone());
-        let words = self.words.as_ref().map(|(kept, told)| (kept.clone(), told.ear(side, run)));
+        let engine = Protocol::from_grant(&grant(side, self.port)).map(Protocol::engine);
+        let words = self.words.as_ref().map(|(kept, told)| (kept.clone(), told.ear_of(side, run, engine)));
         move |event| {
             if matches!(event, SttEvent::Final { .. }) {
                 lock(&seen).finals += 1;
@@ -521,7 +524,11 @@ async fn serves(tcp: TcpStream, does: Does, seen: Sees) {
             Message::Text(text) => {
                 let asked: Value = serde_json::from_str(&text).expect("JSON");
                 if asked["type"] == "job" && asked["do"] == "second_ear" {
-                    lock(&seen).answers += 1;
+                    {
+                        let mut seen = lock(&seen);
+                        seen.answers += 1;
+                        seen.of_soniox += usize::from(asked["data"]["ear1"] == "soniox");
+                    }
                     let _ = ws.send(Message::text(heard_the_same(&asked).to_string())).await;
                 }
             }

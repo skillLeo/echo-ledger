@@ -25,6 +25,7 @@ use super::again::{self, AROUND_MS, Again, COPIES, Cut, Of, Open};
 use super::agreed::CallAgreed;
 use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
+use super::compare::is_of;
 use super::early::{Part, Pausing};
 use super::every_line::EVERY_LINE;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
@@ -1332,6 +1333,8 @@ impl Call {
             }
             Start::No => return,
         }
+        // Also when nobody hears it now: our user may want it heard again later.
+        self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
         // The app asks for them only with this right too. It may not know yet that the right is gone.
         if !self.claims.allows(Right::Ear2Me) && asked.is_spare() {
             return self.no_clip(&asked.line.id, NoClip::NotAllowed).await;
@@ -1345,7 +1348,6 @@ impl Call {
         {
             return self.no_clip(&asked.line.id, NoClip::Saving).await;
         }
-        self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
         let part = self.pausing.part_of(&asked.line);
@@ -1393,6 +1395,9 @@ impl Call {
     /// Our user wants a fact heard again. The sound of a line that is still here is cut out of it; an older line comes with
     /// its own, one at a time.
     async fn on_listen_again(&mut self, open: Open, old: Option<Box<OldLine>>, now: Instant) {
+        if let Some(ear1) = &open.ear1 {
+            self.lines.ear1(&open.line_id, Some(ear1));
+        }
         let is_wanted = self.again.wants(&open);
         let (side, sound) = match &old {
             Some(old) => (old.line.side, Some(old.sound)),
@@ -1582,9 +1587,14 @@ impl Call {
             return Err(open);
         }
         let ears = &self.place.calls.ears;
-        let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
+        let Some(mut listeners) = ears.listeners(&place.language, place.english_inside) else {
             return Err(open);
         };
+        // Whoever wrote the line live has said what they heard. A judge alone settles nothing.
+        listeners.engines.retain(|engine| !is_of(&place.ear1.family, engine.info().family));
+        if listeners.engines.is_empty() {
+            return Err(open);
+        }
         let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
         self.agreed.listens(line);

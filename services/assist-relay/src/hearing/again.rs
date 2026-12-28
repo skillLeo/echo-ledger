@@ -256,6 +256,8 @@ pub(super) struct Open {
     pub has_a_part: bool,
     /// What the second engines wrote at its place with such a word, also one that answers while somebody listens ([`Again::hears`]).
     pub small: Vec<Small>,
+    /// Whose engine wrote the line live, when the job says it. The relay may never have got the line's first job.
+    pub ear1: Option<String>,
 }
 
 /// Which fact. Never what it says.
@@ -285,6 +287,7 @@ impl From<ListenAgain> for Open {
             is_morning: false,
             has_a_part: false,
             small: Vec::new(),
+            ear1: job.ear1,
         }
     }
 }
@@ -786,6 +789,7 @@ fn one_open(line: &Record, fact: &Fact) -> Open {
         is_morning: false,
         has_a_part: false,
         small: Vec::new(),
+        ear1: None,
     }
 }
 

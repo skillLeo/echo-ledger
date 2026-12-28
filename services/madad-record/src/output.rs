@@ -76,6 +76,9 @@ pub struct SecondEar {
     pub words: Vec<HeardWord>,
     /// The facts of `line.final` with their ids.
     pub facts: Vec<Fact>,
+    /// Whose engine wrote the line live ([`crate::input::Words::ear1`]): the same company twice is one ear. Missing: the app does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ear1: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -90,6 +93,9 @@ pub struct ListenAgain {
     /// `shown.text`; send it back as `made_from`.
     pub shown: String,
     pub fact: Fact,
+    /// As in [`SecondEar::ear1`]: whoever listens again may never have got that job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ear1: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

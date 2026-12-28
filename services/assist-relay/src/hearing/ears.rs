@@ -130,8 +130,10 @@ impl Speech {
     /// Whether a clip that was heard for this one is as good for a line like `line`: English that nobody expected may be
     /// written in the wrong letters.
     pub(super) fn is_good_for(&self, line: &Speech) -> bool {
+        // Nobody of those that wrote the line has heard it.
+        let is_another = line.family.split('+').all(|one| compare::is_of(&self.family, one));
         self.language == line.language
-            && self.family == line.family
+            && is_another
             && (self.english_inside || !line.english_inside)
     }
 
@@ -565,6 +567,8 @@ fn answers(
         heard: text,
         words,
         facts,
+        // Who may hear the line was decided by it already ([`Speech::of`]).
+        ear1: None,
     };
     let mut of_the_part = part.map(|part| (part, job.clone(), names.clone()));
     let data = compare::compared(heard, job, clip_from_ms, names.list.clone(), before);

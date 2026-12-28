@@ -43,6 +43,8 @@ pub struct Speaking {
     side_lang: String,
     dialect: Option<String>,
     speaker: Option<String>,
+    /// Whose engine writes it ([`Words::ear1`]).
+    ear1: Option<String>,
     /// The first words of ear 1's line, when they stand in lines before this one already ([`Over::said`]).
     before: Vec<String>,
     /// The readers have not seen its newest words.
@@ -165,6 +167,7 @@ impl Keeper {
         speaking.lang = words.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
         speaking.dialect = words.dialect.or(speaking.dialect);
         speaking.speaker = words.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
+        speaking.ear1 = words.ear1.or(speaking.ear1);
         // While the captions come back its words may come before the news that they are on.
         speaking.ends = speaking.ends.filter(|ends| ends.for_sure).or_else(|| (!self.is_heard()).then(|| Ends { comes_back: true, ..self.ends(false) }));
         self.speaking[side] = Some(speaking);
@@ -220,9 +223,9 @@ impl Keeper {
             }
         }
         // It is the same line of ear 1, not a newer one.
-        let Speaking { side, ear_line, whole, lang, dialect, speaker, .. } = speaking;
+        let Speaking { side, ear_line, whole, lang, dialect, speaker, ear1, .. } = speaking;
         let side_lang = self.side_lang_at(side, start_ms).to_string();
-        Speaking { lang, dialect, speaker, side_lang, ..self.start(side, ear_line, whole, (start_ms, None), Vec::new()) }
+        Speaking { lang, dialect, speaker, ear1, side_lang, ..self.start(side, ear_line, whole, (start_ms, None), Vec::new()) }
     }
 
     fn start(&self, side: Side, ear_line: u64, whole: u64, (from, to): (u64, Option<u64>), before: Vec<String>) -> Speaking {
@@ -243,6 +246,7 @@ impl Keeper {
             side_lang: self.side_lang_of(side, from, to).to_string(),
             dialect: None,
             speaker: None,
+            ear1: None,
             before,
             is_new: false,
             firm_since: None,
@@ -400,6 +404,7 @@ impl Keeper {
             side_lang: speaking.side_lang.clone(),
             ear_line: speaking.ear_line,
             whole: speaking.whole,
+            ear1: speaking.ear1.clone(),
             phase: Phase::Speaking,
             held_up: 0,
             highest: 0,
@@ -557,6 +562,7 @@ impl Keeper {
             cut: true,
             sound: None,
             translation: None,
+            ear1: None,
         };
         let k = place_of(speaking.side);
         self.close(&speaking, end_ms, Some(said));
@@ -642,6 +648,7 @@ impl Keeper {
         let translating = self.translate_final(&mut line, ended_at, speaking.live.text(), own.as_deref());
         let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), asked: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
+        entry.ear1 = end.ear1.or(speaking.ear1);
         entry.phase = Phase::Final;
         entry.held_up = held_up;
         entry.was_cut = line.cut;
@@ -676,6 +683,7 @@ impl Keeper {
             heard: heard.text.clone(),
             words: work.words.clone(),
             facts: line.facts.clone(),
+            ear1: entry.ear1.clone(),
         };
         if let Some(work) = &mut self.lines[i].work {
             work.ear2 = true;

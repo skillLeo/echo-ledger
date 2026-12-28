@@ -245,6 +245,10 @@ pub struct Words {
     /// Ear 1's own live translation of the line so far, when its engine gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<Live>,
+    /// Whose engine wrote these words: `soniox`, `assemblyai`, `elevenlabs`. Two of them with a `+` between them, when the captions went
+    /// from one to the other in the middle of the line. That company is no second ear for it. Missing: the app does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ear1: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -285,6 +289,9 @@ pub struct End {
     /// Ear 1's own translation of the whole line when it is there already; it may also come later as `own_translation`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    /// Whose engine wrote it, as in [`Words::ear1`]. Missing: what its `Words` said last counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ear1: Option<String>,
 }
 
 /// What an engine does not say stays out, nobody makes it up. Without its times a word gets its share of the time around it.
