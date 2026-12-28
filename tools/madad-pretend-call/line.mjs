@@ -127,8 +127,9 @@ function showsBoth(fact, text) {
     if (from >= 0) rest = rest.slice(0, from) + ' '.repeat(words.length) + rest.slice(from + words.length);
     return from < 0;
   });
-  // Only a number may stand there in another way than its reading: fifteen percent for 15%.
-  return fact.readings.length - others.length + countSaid(others.filter(isNumber), rest) > 1;
+  // Only a number, a month and a weekday may stand there in another way than its reading: fifteen percent for 15%, and "Monday" in Arabic.
+  const named = others.filter((reading) => ['month', 'weekday'].includes(reading.kind) && saysTimeOrDate(reading, rest));
+  return fact.readings.length - others.length + countSaid(others.filter(isNumber), rest) + named.length > 1;
 }
 
 /** Everything that one record says wrongly by itself. `unseen`: fact id → ears that listened again and are not in `tries`. */

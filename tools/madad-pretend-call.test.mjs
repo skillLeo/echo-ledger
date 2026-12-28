@@ -500,12 +500,12 @@ describe('check of a line', () => {
   });
 
   test('an open question about a time or a date may show it in the language of the line', () => {
-    const asked = (words, readings, lang = 'ar') => {
+    const asked = (words, readings, rule = 'covers', lang = 'ar') => {
       const one = heardTwice('me-3', 5000, `الموعد {${readings[0].kind}:${words}}.`, { [readings[0].kind]: { value: readings[0].value } });
       const heard = `الموعد ${readings[0].text}.`;
       Object.assign(one, { lang, state: 'ask', heard: { text: heard }, translation: undefined });
       Object.assign(one.facts[0], { state: 'ask', ears: 1, tries: 1, in_heard: [7, heard.length - 1], readings: readings.map(({ value, text }) => ({ value, text, ears: 1 })) });
-      return record(one).filter((rule) => rule === 'covers');
+      return record(one).filter((broken) => broken === rule);
     };
     const time = (min, text) => ({ kind: 'time', value: { min }, text });
     const date = (day, month, text) => ({ kind: 'date', value: { day, ...(month && { month }) }, text });
@@ -514,6 +514,14 @@ describe('check of a line', () => {
     assert.deepEqual(asked('16 مايو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), []);
     assert.deepEqual(asked('16 يونيو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), ['covers'], 'another month');
     assert.deepEqual(asked('6 مايو أو 17 مايو؟', [date(16, 5, 'May 16'), date(17, 5, '17 مايو')]), ['covers'], 'another day');
+    const month = (value, text) => ({ kind: 'month', value, text });
+    const weekday = (value, text) => ({ kind: 'weekday', value, text });
+    assert.deepEqual(asked('نوفمبر أو مارس؟', [month(11, 'November'), month(3, 'مارچ')]), []);
+    assert.deepEqual(asked('ديسمبر أو مارس؟', [month(11, 'November'), month(3, 'مارچ')]), ['covers'], 'another month');
+    assert.deepEqual(asked('الاثنين أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')]), []);
+    assert.deepEqual(asked('الثلاثاء أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')]), ['covers'], 'another weekday');
+    assert.deepEqual(asked('الاثنين أو الأحد؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')], 'question'), [], 'both stand there');
+    assert.deepEqual(asked('الاثنين أو الثلاثاء؟', [weekday('monday', 'Monday'), weekday('sunday', 'Sunday')], 'question'), ['question'], 'only one of them stands there');
   });
 
   test('numbers as an ear writes them: a dot behind a comma, two million in one word, an hour, the second', () => {

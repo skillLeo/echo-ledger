@@ -406,6 +406,14 @@ impl Pair<'_> {
             (left[*i], right[*j]) = (false, false);
         }
         let (mut open, mut alone) = (Vec::new(), Vec::new());
+        for (j, is_free) in right.iter_mut().enumerate() {
+            let said = self.said_twice(j);
+            if *is_free && said.len() == 2 && said.iter().all(|i| left[*i]) {
+                *is_free = false;
+                said.iter().for_each(|i| left[*i] = false);
+                alone.extend(said);
+            }
+        }
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
         // Nobody has to choose between a date and a part of it. The other ear has not heard all of it, so it waits for one more ear and is not sure.
@@ -652,6 +660,20 @@ impl Pair<'_> {
                 "date" => value.get("day") == Some(day) && value.get("month").is_none(),
                 _ => false,
             }
+    }
+
+    /// "Fifteen. One five." and "15.15": ear 1 has one bare number two times, somebody says it again, and ear 2 wrote the same digits with a point
+    /// between them. With a coin it may be a price. The two facts of ear 1, or fewer when it is no such number.
+    fn said_twice(&self, j: usize) -> Vec<usize> {
+        let piece = &self.twos[j];
+        let words = self.two.slice(piece.at);
+        let twice = words.trim_end_matches('.').split_once('.').filter(|(one, two)| one == two && piece.kind == "number" && piece.unit.is_none());
+        let Some(value) = twice.and_then(|(one, _)| one.parse::<f64>().ok()) else { return Vec::new() };
+        let is_it = |i: &usize| {
+            let own = &self.ones[*i];
+            own.kind == "number" && own.unit.is_none() && own.number() == Some(value) && self.there.faces(self.one.words_at(own.at), self.two.words_at(piece.at))
+        };
+        (0..self.ones.len()).filter(is_it).collect()
     }
 
     /// The "3" of "3 و 200 ألف درهم", where the other ear wrote 63,000: a piece of one number, and nothing that somebody has to be asked about for

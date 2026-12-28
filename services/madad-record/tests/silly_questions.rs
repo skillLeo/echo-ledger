@@ -105,6 +105,20 @@ fn a_date_beside_a_part_of_itself_is_no_question_and_not_sure() {
     ]);
 }
 
+/// "Fifteen. One five.": somebody says the number once more, and the other ear wrote a point between the two.
+#[test]
+fn a_number_that_is_said_again_is_no_number_with_a_point() {
+    all_end_so(&[
+        row("en", "Fifteen. One five.", "15.15", &[], &["Fifteen", "One five"]),
+        row("en", "15. 15. The rest when the website is online.", "15.15. The rest when the website is online.", &[], &["15"]),
+        row("en", "It is 15 dollars.", "It is 15.15 dollars.", &["15 or 15.15 dollars?"], &[]),
+    ]);
+    // With a coin, or with two numbers, it may be a price.
+    for (one, two) in [("15. 15 dollars.", "15.15 dollars."), ("15. 50.", "15.50"), ("Fifteen.", "15.15")] {
+        assert!(!played(&row("en", one, two, &[], &[])).0.is_empty(), "{one} / {two}");
+    }
+}
+
 /// What a person needs to be asked is asked as before.
 #[test]
 fn another_value_is_still_a_question() {

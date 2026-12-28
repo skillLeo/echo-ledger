@@ -230,15 +230,17 @@ export function isLastPiece(reading, words) {
   return first !== undefined && ['number', 'amount'].includes(reading.kind) && Number(first) < reading.value && saysTheSame(reading, last);
 }
 
-/** The month of every word that names one. */
-const MONTHS = new Map(
-  Object.entries(JSON.parse(readFileSync(new URL('../../services/madad-core/data/number_words.json', import.meta.url), 'utf8')).when.month)
-    .flatMap(([month, words]) => words.map((word) => [fold(word), Number(month)])),
-);
+const { when } = JSON.parse(readFileSync(new URL('../../services/madad-core/data/number_words.json', import.meta.url), 'utf8'));
+const named = (lists, valueOf = (name) => name) => new Map(Object.entries(lists).flatMap(([name, words]) => words.map((word) => [fold(word), valueOf(name)])));
+/** The month and the weekday of every word that names one. */
+const MONTHS = named(when.month, Number);
+const WEEKDAYS = named(when.weekday);
 
-/** Whether the words, which may hold more than one value, say this time or this date: "10:45 or 11:15?", "16 May or 17 May?". */
+/** Whether the words, which may hold more than one value, say this time or this date: "10:45 or 11:15?", "16 May or 17 May?", "Monday or Sunday?". */
 export function saysTimeOrDate({ kind, value }, words) {
   if (kind === 'time') return timesIn(words).includes(value?.min);
+  const names = { month: MONTHS, weekday: WEEKDAYS }[kind];
+  if (names) return [...words.matchAll(/[\p{L}\p{M}]+/gu)].some(([word]) => names.get(fold(word)) === value);
   if (kind !== 'date' || !value) return false;
   const all = [...westernDigits(words).matchAll(/\d+|[\p{L}\p{M}]+/gu)].map(([word]) => word).filter((word) => !['of', 'من'].includes(word));
   const isMonth = (word) => value.month === undefined || MONTHS.get(fold(word ?? '')) === value.month;
