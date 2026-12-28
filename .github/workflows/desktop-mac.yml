@@ -524,7 +524,7 @@ jobs:
           hdiutil detach /tmp/echoledger-released
           sh desktop/scripts/side-by-side-mac.sh "$RUNNER_TEMP/released/EchoLedger.app" "$RUNNER_TEMP/$APP_NAME.app"
 
-  # A v* tag's GitHub Release gets both .dmg files (the release is made when the tag has none yet). Nothing else in this
+  # A v* tag's GitHub Release gets both .dmg files (on its hidden page: a build never makes one and never publishes). Nothing else in this
   # workflow can write to the repository.
   release:
     name: Attach the .dmg files to the release
@@ -545,9 +545,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          case "$TAG" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
-          # The Windows workflow may make it at the same moment: a create that loses that race finds it made.
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "EchoLedger $TAG" --notes "Desktop builds of $TAG." $prerelease || gh release view "$TAG" > /dev/null
+          # A build never publishes, and never changes a page that is public: a person makes the hidden page (a draft) before the
+          # tag, and makes it public when every file is there and tried (desktop/RELEASE.md).
+          hidden=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+          if [ "$hidden" != true ]; then
+            echo "::error::$TAG has no hidden page on GitHub (found: $hidden). Make it: gh release create $TAG --draft --latest=false --verify-tag. Then run this job again."
+            exit 1
+          fi
           find downloaded -name '*.dmg' -print0 | xargs -0 gh release upload "$TAG" --clobber
           echo "Attached to $TAG:" >> "$GITHUB_STEP_SUMMARY"
           find downloaded -name '*.dmg' -exec basename {} \; >> "$GITHUB_STEP_SUMMARY"

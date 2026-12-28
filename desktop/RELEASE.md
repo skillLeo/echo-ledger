@@ -15,7 +15,7 @@ or permission prompt, and a running EchoLedger is left alone). Both workflows ru
 `scripts/smoke-mac.sh` and `scripts/smoke-windows.ps1`, on every runner GitHub offers: on a Mac from the opened .dmg, on
 Windows after the NSIS installer installed it silently (it is uninstalled again after). A crash, a hang or a new crash
 report fails the job. On a `v*` tag "Desktop (macOS)" attaches both DMGs, and "Desktop (Windows)" its installer, to the
-tag's GitHub Release.
+tag's hidden GitHub Release page ("The version, then the tag" below says how to make it).
 
 ## Windows on Arm
 Every Windows PC runs the x64 installer (Arm PCs under Windows' emulation), and only it is released. On main, v1.1
@@ -142,9 +142,11 @@ The order, with `v=1.9.0` standing for the release's version:
    tauri.conf.json, the test that holds it, and the phone's versionName and versionCode), and refuses a version that
    is not above the newest `v*` tag or a phone code that is not above every installed build (installed apps would never
    update to it). Run the desktop tests, commit, then `git tag "v$v" && git push origin "v$v"` on main or v1.1.
-   "Desktop (macOS)" and "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to the
-   tag's GitHub Release, which they create. The GitHub Release is public before any app is offered the update: that is
-   expected. Only the server publish (step 5) starts updates.
+   **Before the tag, make its hidden page:** `gh release create "v$v" --draft --latest=false --title "EchoLedger $v"`.
+   "Desktop (macOS)" and "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to that hidden
+   page. They never make a page and never touch a public one: without a hidden page the job "Attach ..." stops, and runs
+   again once the page is there. Make the page public only when every file is there and tried, then open the four
+   `releases/latest/download/...` links once. Only the server publish (step 5) starts updates.
 2. **Sign the Mac packages** in the release shell, one folder per chip ("Releasing the Mac build" above, steps 2 and 3:
    `scripts/release-mac.sh`).
 3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.

@@ -1050,3 +1050,43 @@ describe("the phone's release file knows its server, as the desktop's does (ANDR
     expect(check).toBeLessThan(all.indexOf("Keep the checked unsigned APK"));
   });
 });
+
+describe("a build never publishes (28 December 2026: one did, and the public download links were broken for 26 minutes)", () => {
+  /** Runs the step that attaches the files, with a `gh` of its own that says what GitHub has for the tag. */
+  const attach = (file: string, page: "none" | "hidden" | "public") => {
+    const step = steps(read(`workflows/${file}`)).find((one) => one.name === "Attach to the release of this tag")!;
+    const script = step.text.slice(step.text.indexOf("run: |\n") + 7).replace(/^ {10}/gm, "");
+    const dir = scratch("attach-");
+    mkdirSync(join(dir, "downloaded"));
+    for (const name of ["EchoLedger_1.0.0_x64-setup.exe", "EchoLedger_1.0.0_aarch64.dmg"]) writeFileSync(join(dir, "downloaded", name), "file");
+    const answer = { none: "exit 1", hidden: "echo true", public: "echo false" }[page];
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\necho "$*" >> "${dir}/asked"\ncase "$2" in view) ${answer} ;; esac\n`);
+    chmodSync(join(dir, "gh"), 0o755);
+    writeFileSync(join(dir, "asked"), "");
+    const env = { PATH: `${dir}:${process.env.PATH}`, TAG: "v1.0.0", GITHUB_STEP_SUMMARY: join(dir, "summary") };
+    const run = spawnSync("bash", ["-e", "-o", "pipefail", "-c", script], { cwd: dir, encoding: "utf8", env });
+    const asked = readFileSync(join(dir, "asked"), "utf8").split("\n").filter(Boolean).map((line) => line.split(" ").slice(0, 2).join(" "));
+    return { status: run.status, said: run.stdout, asked };
+  };
+
+  for (const file of ["desktop-mac.yml", "desktop-windows.yml"]) {
+    it(`${file}: the files go to the hidden page, and without one, or with a public one, it stops and changes nothing`, () => {
+      const good = attach(file, "hidden");
+      expect(good.status, good.said).toBe(0);
+      expect(good.asked).toEqual(["release view", "release upload"]);
+      for (const page of ["none", "public"] as const) {
+        const stopped = attach(file, page);
+        expect(stopped.status, page).toBe(1);
+        expect(stopped.asked, page).toEqual(["release view"]);
+        expect(stopped.said, page).toContain("::error::v1.0.0 has no hidden page on GitHub");
+      }
+    });
+  }
+
+  it("no workflow makes, publishes or deletes a release", () => {
+    for (const name of workflows) {
+      const commands = read(`workflows/${name}`).split("\n").filter((line) => !/^\s*#|::error::/.test(line)).join("\n");
+      expect(commands, name).not.toMatch(/gh release (create|edit|delete)|make_latest|action-gh-release|create-release/);
+    }
+  });
+});
