@@ -76,21 +76,20 @@ impl Keeper {
         self.end_try(i, id, false);
     }
 
-    /// Line `i` says this reading of the question `id` in line `k`, and all the same it is no answer to it, because of a far number.
+    /// Line `i` says this reading of the question `id` in line `k`, and all the same it is no answer to it, because of a far number. Then only our
+    /// user closes the question.
     pub(super) fn is_no_answer(&self, k: usize, id: &str, i: usize, reading: &Reading) -> bool {
-        let is_far = |entry: &Entry, id: &str| entry.older.iter().any(|(of, _)| of == id);
-        // Its own number was decided already, and the others belong to another line. Whoever says one of them again speaks of that one: "And the
-        // website is 5,000, as I said." The other end of its range waited for it, so that one may have been decided too.
         let entry = &self.lines[k];
-        let is_older = entry.older.iter().any(|(of, older)| of == id && older.value == reading.value);
-        let is_beside_one = !entry.older.is_empty() && !is_far(entry, id);
-        // What was a far question is sure long after it was said. So it only answers for itself.
-        let is_late = self.lines[i].line.facts.iter().any(|fact| fact.value == reading.value && is_far(&self.lines[i], &fact.id));
-        // A far number of a later line would have answered it with another reading. So this one may be for a third thing.
+        // The far number was decided already, and its other readings belong to another line. Whoever says one of them again speaks of that one: "And
+        // the website is 5,000, as I said." The other end of its range waited for it, so that one may have been decided too.
+        let is_decided = !entry.older.is_empty() && (entry.older.iter().all(|(of, _)| of != id) || entry.older.iter().any(|(of, older)| of == id && older.value == reading.value));
+        // A line with a far number is sure long after it was said, every number of it. So it answers for nothing but itself.
+        let is_late = !self.lines[i].older.is_empty();
+        // And until then nobody knows whether it would have been the answer, with another reading. So this one may be for a third thing.
         let readings = entry.fact(id).map_or(&[][..], |question| &question.readings);
         let is_another = |fact: &Fact| fact.value != reading.value && readings.iter().any(|one| one.value == fact.value);
-        let mut later = self.lines[k + 1..].iter().filter(|later| later.line.side == entry.line.side && !later.older.is_empty());
-        is_older || is_beside_one || is_late || later.any(|later| later.line.facts.iter().any(|fact| is_far(later, &fact.id) && is_another(fact)))
+        let mut waiting = self.lines[k + 1..].iter().filter(|later| later.line.side == entry.line.side && !later.older.is_empty());
+        is_decided || is_late || waiting.any(|later| later.line.facts.iter().any(is_another))
     }
 
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
@@ -447,6 +446,36 @@ mod tests {
                 assert_eq!((numbers(&call, &two)[0].0, state_of(&call, &two).as_str()), (50_000.0, "clear"), "{far}");
                 call.until(120_000);
                 assert_eq!(state_of(&call, &id), "ask", "{camera} tapped: {is_tapped}");
+            }
+        }
+    }
+
+    /// "50 to 100", and only the 100 is far away. The 50 waits for it and is sure as late as it is, so it answers no question that opened in between.
+    /// And as long as it waits, a third thing is no answer to a question that it would have closed.
+    #[test]
+    fn the_other_end_of_a_far_range_answers_nothing() {
+        for (lang, [rent, camera, wrong, range, hosting]) in [
+            ("en", ["The rent is 100,000 riyals.", "The camera is 500 riyals.", "The camera is 50 riyals.", "The website is 50 to 100 riyals.", "The hosting is 500 riyals."]),
+            ("ar", ["الإيجار بـ 100,000 ريال.", "الكاميرا بـ 500 ريال.", "الكاميرا بـ 50 ريال.", "الموقع من 50 إلى 100 ريال.", "الاستضافة بـ 500 ريال."]),
+            ("ur", ["کرایہ 100,000 ریال ہے۔", "کیمرہ 500 ریال کا ہے۔", "کیمرہ 50 ریال کا ہے۔", "ویب سائٹ 50 سے 100 ریال کی ہے۔", "ہوسٹنگ 500 ریال کی ہے۔"]),
+        ] {
+            for is_tapped in [true, false] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", lang, rent);
+                let id = end(&mut call, 6_000, "them", lang, camera);
+                let late = settled(&call, &id, wrong);
+                call.put(9_500, "settled", late);
+                let two = both(&mut call, 10_000, "them", lang, range);
+                call.until(20_000);
+                let asked = line(&call, &two)["facts"].as_array().unwrap().iter().find(|fact| fact["state"] == "ask").expect("a far end").clone();
+                assert_eq!((asked["value"].as_f64(), state_of(&call, &id).as_str()), (Some(100.0), "ask"), "{lang}");
+                if is_tapped {
+                    call.put(21_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": two, "fact_id": asked["id"], "reading": 0}}));
+                } else {
+                    both(&mut call, 21_000, "them", lang, hosting);
+                }
+                call.until(120_000);
+                assert_eq!(state_of(&call, &id), "ask", "{lang} tapped: {is_tapped}");
             }
         }
     }
