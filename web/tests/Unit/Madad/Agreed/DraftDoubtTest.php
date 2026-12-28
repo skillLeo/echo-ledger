@@ -157,6 +157,7 @@ it('suggests the one day that the words can mean, and none where they can mean t
     'a promise' => ['I will come on Friday.', '2027-01-08', 'promise'],
     'a weekday' => ['The visit is on Friday.', '2027-01-08'],
     'a weekday with its day' => ['The visit is on Thursday the 14th.', '2027-01-14'],
+    'a date whose last one is over' => ['The visit is on 14 February.', '2027-02-14'],
     'the weekday of the call itself' => ['The visit is on Tuesday.', null],
     'next Friday, which people count in two ways' => ['I will come next Friday.', null, 'promise'],
     'only a number' => ['The visit is on the 14th.', null],
@@ -183,6 +184,12 @@ it('takes the words as they stand for a suggestion only where the question is ab
         // Nobody knows what goes with it, so there is nothing to suggest.
         ->and(array_keys($draft['lines'][1]['suggests'] ?? []))->not->toContain(Problem::MoreSaid->value)->not->toContain(Problem::TwoDays->value);
 });
+
+it('suggests the money that stands on the line, and none when it can be two', function (array $countries, string $also, bool $isOne) {
+    $draft = doubtDraft([['me', 'The banner is 900.'], ['them', 'Okay, agreed.'], ['me', $also], ['them', 'Fine.']], [[1, 'The banner is 900', 'price', 2, 'agreed', 'banner']], about: ['call' => ['countries' => $countries]]);
+
+    expect($draft['lines'][0]['asks'])->toBe([Problem::WhichMoney->value])->and($draft['lines'][0]['suggests'] ?? [])->toBe($isOne ? [Problem::WhichMoney->value => true] : []);
+})->with(['one country' => [['SA'], 'It is a nice one.', true], 'two countries' => [['SA', 'AE'], 'It is a nice one.', false], 'another money in the call' => [['SA'], 'My cousin paid 300 dollars.', false]]);
 
 it('suggests a time only when the words of the line hold all of it', function (string $text, bool $isHeld) {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The support runs for six months.'], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, 'The support runs for six months', 'condition', 8, 'agreed', 'support']], ['support' => ['label' => 'Support', 'text' => $text]]);

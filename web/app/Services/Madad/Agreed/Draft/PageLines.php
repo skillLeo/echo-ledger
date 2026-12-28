@@ -195,7 +195,7 @@ final class PageLines
                 'options' => array_map(static fn (Point $price): array => [...$line['value'], 'of' => $price->id], $prices)], $asked);
         }
         usort($asked, static fn (array $one, array $other): int => $one['start_ms'] <=> $other['start_ms']);
-        $asked = array_map(static fn (array $line): array => [...$line, ...array_filter(['suggests' => Suggested::to($line, $verdict['who'][$line['id']] ?? null, $byRef[$line['proof'][0][0]] ?? null, $call['day'])])], $asked);
+        $asked = array_map(static fn (array $line): array => [...$line, ...array_filter(['suggests' => Suggested::to($line, $verdict['who'][$line['id']] ?? null, $byRef[$line['proof'][0][0]] ?? null, $call)])], $asked);
 
         return ['lines' => $asked, 'left_out' => self::rows(array_values($leftOut))];
     }

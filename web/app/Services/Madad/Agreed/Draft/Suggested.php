@@ -30,35 +30,48 @@ final class Suggested
      * @param  Draft  $line
      * @param  string|null  $who  who does it, as the second reader says
      * @param  Line|null  $said  the line of the call it was made of
-     * @param  string  $day  the one of the call
+     * @param  array{day: string, lines: array<string, array{lang: string, text: string}>}  $call
      * @return array<string, string|true> by question: "me" or "them", a day, or true for the words of the line
      */
-    public static function to(array $line, ?string $who, ?Line $said, string $day): array
+    public static function to(array $line, ?string $who, ?Line $said, array $call): array
     {
         return array_filter(array_combine($line['asks'], array_map(static fn (string $ask): string|true|null => match (true) {
             in_array(Problem::from($ask), self::WORDS, true) => true,
             $ask === Problem::Who->value => $who,
-            $ask === Problem::TwoDays->value => self::day(array_column($line['options'], 'date'), $day),
+            $ask === Problem::TwoDays->value => self::day(array_column($line['options'], 'date'), $call['day']),
+            $ask === Problem::WhichMoney->value => $line['options'] === [] && isset($line['value']['unit']) && ! self::namesMoney($call['lines']) ? true : null,
             $ask === Problem::Time->value => $said !== null && self::holdsTheTime($line, $said) ? true : null,
             default => null,
         }, $line['asks'])), static fn (string|true|null $one): bool => $one !== null);
     }
 
     /**
-     * The only day there is, or the coming Friday where "Friday" was said and no other week near it: then the days to tap are the one
-     * before the call, the coming one and the one after it (DayOnPage). On a Friday nobody knows whether today is meant.
+     * The only day that is not over yet: what two people agree on is still to come. Or the coming Friday where "Friday" was said and
+     * no other week near it: then the days to tap are the one before the call, the coming one and the one after it (DayOnPage). On a
+     * Friday nobody knows whether today is meant.
      *
      * @param  list<string>  $days
      */
     private static function day(array $days, string $call): ?string
     {
         sort($days);
-        if (count($days) === 1) {
-            return $days[0] >= $call ? $days[0] : null;
+        $toCome = array_values(array_filter($days, static fn (string $one): bool => $one >= $call));
+        if (count($toCome) === 1) {
+            return $toCome[0];
         }
         $isWeekLater = static fn (string $one, string $other): bool => new DateTimeImmutable($one)->modify('+7 days')->format('Y-m-d') === $other;
 
         return count($days) === 3 && $days[0] < $call && $days[1] > $call && $isWeekLater($days[0], $days[1]) && $isWeekLater($days[1], $days[2]) ? $days[1] : null;
+    }
+
+    /**
+     * "Nine hundred" where nobody names a money in the whole call: then the one of their country, which the line has, is no riddle.
+     *
+     * @param  array<string, array{lang: string, text: string}>  $lines
+     */
+    private static function namesMoney(array $lines): bool
+    {
+        return array_any($lines, static fn (array $line): bool => array_any(KeyFacts::read($line['text'], $line['lang']), static fn (Fact $fact): bool => $fact->kind === 'amount' && $fact->unit !== null));
     }
 
     /**
