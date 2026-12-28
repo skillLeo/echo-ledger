@@ -1523,7 +1523,8 @@ it passes on.
   this call. Captions and checks continue." The rules go on without a model.
 - `translator` `{"state": "used_up", "message"}`: the money of its own that the translator has in this call (`translator` in the ticket) is used up
   for the first model of a line. The one that stands in for it goes on alone, until the call ends: every line after it still comes, with
-  `stands_in`. Each connection hears it once. An app that does not know this message leaves it out. A relay whose ticket names no such money
+  `stands_in`. When the server names no other model, nobody here translates the lines after it, and the app goes on with the translation
+  that the captions bring. Each connection hears it once. An app that does not know this message leaves it out. A relay whose ticket names no such money
   never says it.
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
   That right does not come back with the same ticket.

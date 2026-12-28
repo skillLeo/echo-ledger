@@ -53,7 +53,7 @@ use crate::time::unix_now;
 pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
 /// The same when the money for them is gone.
 const NO_MONEY: &str = "The checks for this call are used up. Captions continue.";
-/// The same when the first translator's money is gone, and the second one goes on alone.
+/// The same when the first translator's money is gone, and the second one goes on alone, or the translation of the captions.
 const SECOND_TRANSLATOR: &str = "The best translator is used up for this call. Translation goes on with a simpler one.";
 /// And what they read when a call has listened again as often as it may.
 const NO_MORE_TRIES: &str =

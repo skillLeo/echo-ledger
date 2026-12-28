@@ -1247,6 +1247,40 @@ async fn in_the_relay_of_every_customer_the_ticket_alone_opens_it() {
     assert_eq!((world.companies.doubtful(), world.companies.times()), (1, 0));
 }
 
+/// Sonnet alone, and its money ends in the middle of the call: the app hears that a simpler one goes on, which is the translation of the
+/// captions then. It hears so once, it is true from there on, and all of the money was for Sonnet, because nobody else needs some.
+#[tokio::test]
+async fn a_translator_that_is_named_alone_says_too_when_its_money_is_over() {
+    let world = World::new().await;
+    let mut rows = switches();
+    rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&with_purse(&with_rights(Some(RIGHTS)), 1, 10, 20)).await;
+    let (mut told, mut here, mut n) = (0, 0, 0);
+    let mut after = 0;
+    while after < 5 {
+        n += 1;
+        assert!(n < 300, "it is never over");
+        let text = format!("{LINE} {n}");
+        app.say("line.final", finished("them", n, &text)).await;
+        app.job("translate", asked_for(&format!("them-{n}"), &text)).await;
+        let is_here = loop {
+            let said = app.next().await;
+            match said["type"].as_str() {
+                Some("translator") => told += 1,
+                Some("result") => break true,
+                Some("not_here") => break false,
+                other => panic!("line {n}: {other:?}"),
+            }
+        };
+        assert!(!is_here || after == 0, "line {n}: it is over, and comes back");
+        here += u64::from(is_here);
+        after += u64::from(!is_here);
+    }
+    assert_eq!((told, here), (1, n - 5));
+    assert_eq!(world.companies.doubtful() as u64, here, "nobody is asked after the end");
+}
+
 /// Without the right a call is as it was: no word of the right, and a doubtful line goes the way it always went.
 #[tokio::test]
 async fn without_the_right_nothing_of_it_is_there() {
