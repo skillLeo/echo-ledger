@@ -395,8 +395,9 @@ struct Listener {
     _open: Sender<()>,
 }
 
-/// A Mac whose sound stops every second writes no more lines than this about its listeners.
-const LISTENERS_SAID: u64 = 20;
+/// A Mac whose sound stops every second writes no more lines than this about its listeners. EchoLedger Test says it of each one that its
+/// test counts: 24 rounds had 49.
+const LISTENERS_SAID: u64 = if crate::package::TEST_APP { 200 } else { 20 };
 
 /// Lives as long as a listener's thread.
 struct Listens(&'static AtomicBool);

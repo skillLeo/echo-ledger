@@ -243,7 +243,8 @@ function untouched(summary) {
     rounds: spoken.rounds.filter(({ back }) => back).map(({ change, back }, i, some) => ({ change: place(change), back: place(back), until: place(some[i + 1]?.change ?? back + 6_000) })),
     words: spoken.words.map(([at, ms]) => [place(at), ms]),
     jumps: halts.jumps.map(([at, ms]) => [place(at), ms]),
-    failures: summary ? summary.failures : ["its own script ended without a summary"]
+    failures: summary ? summary.failures : ["its own script ended without a summary"],
+    taps: /^macOS (16|26)\./.test(machine)
   };
   const seconds = (some) => some.map(([at, what]) => [Math.round(at / 160) / 100, what]);
   console.log(`  the app's lines, [second, line]: ${JSON.stringify(seconds(lines))}`);
