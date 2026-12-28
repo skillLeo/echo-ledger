@@ -5,8 +5,9 @@ package com.echoledger.mobile.captions
  * "2,000 و800" is 2,800. Only what a caption shows is joined; what the engine wrote stays in the record.
  *
  * Nobody listens again, so the rule is careful: the whole row of parts has to make one number, and nothing around it may
- * say that there are two of them ("between 5 and 70", "clauses 5 and 70"), a time, a date or a list. Else the line stays
- * as it was heard, which is never wrong. The desktop has the same rule (`madad_core::number_parts`), and both pass the
+ * say that there are two of them ("between 5 and 70", "clauses 5 and 70"), a time, a date or a list. What can be a time or
+ * two amounts ("5 و30", "2,000 و800") is joined only where the words behind it say that it is one ([surelyOne]). Else the
+ * line stays as it was heard, which is never wrong. The desktop has the same rule (`madad_core::number_parts`), and both pass the
  * same table (`services/madad-core/data/number_parts.json`), whose words are here.
  */
 object NumberParts {
@@ -22,12 +23,14 @@ object NumberParts {
                 "فروع عقود نقاط أسعار مبالغ قيم دفعات أقساط خيارات رواتب خصومات نسب كميات أعمار أعمارهم أعداد حسابات عروض"
             ).split(" "),
         "in_order" to listOf("التوالي", "الترتيب", "كلاهما", "كليهما", "الاثنان", "الرقمين", "الرقمان"),
-        "months" to (
-            "يناير فبراير مارس أبريل إبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر محرم صفر ربيع جمادى رجب شعبان " +
-                "رمضان شوال كانون شباط آذار نيسان أيار حزيران تموز آب أيلول تشرين"
-            ).split(" "),
         "scales" to listOf("ألف", "آلاف", "مليون", "ملايين", "مليار"),
-        "half_of" to listOf("ساعة", "دقيقة", "يوم", "شهر", "سنة", "أسبوع", "كيلو", "متر")
+        "percent" to listOf("بالمئة", "بالمية", "بالمائة"),
+        "counted" to "شخص رأس حبة قطعة نسخة كيلو متر طن لتر كرتون صندوق كيس موظف عامل".split(" "),
+        "ordinals" to "أول أولى ثاني ثانية ثالث ثالثة آخر أخرى".split(" "),
+        "apart" to (
+            "مقدم مقدما عربون باقي قسط دفعة تأمين ضمان عمولة رسوم رسم توصيل شحن نقل تركيب ضريبة خدمة صيانة زيادة إضافي إضافية " +
+                "كل شهر شهري شهريا سنة سنوي سنويا أسبوع أسبوعي أسبوعيا يوم يومي يوميا ليلة"
+            ).split(" ")
     )
 
     /** `own_number` of `number_words.json`: a number behind such a word belongs to it. */
@@ -38,6 +41,9 @@ object NumberParts {
 
     /** How many words before a number may say that there are two of them. */
     private const val NEAR = 3
+
+    /** How many words on each side of a number may say what one of its parts is for. */
+    private const val AROUND = 6
 
     private fun words(name: String): Set<String> = WORDS.getValue(name).map(::plain).toSet()
 
@@ -50,9 +56,13 @@ object NumberParts {
     private val twice by lazy { owns + words("two_of") }
     private val several by lazy { words("several") }
     private val inOrder by lazy { words("in_order") }
-    private val months by lazy { words("months") }
     private val scales by lazy { words("scales") }
-    private val halfOf by lazy { words("half_of") }
+    private val percents by lazy { words("percent") }
+    private val counted by lazy { words("counted") }
+    private val ordinals by lazy { words("ordinals") }
+
+    /** What an amount beside another one is for, or how often it is paid. */
+    private val apart by lazy { words("apart") }
 
     /**
      * [line] with its numbers in one piece, as a caption shows it; [line] itself when nothing is joined. [closed]: nothing
@@ -151,7 +161,8 @@ object NumberParts {
     private fun oneNumber(words: List<String>, at: Int, run: List<Part>, closed: Boolean): String? {
         val behind = words.subList(at + run.size, words.size)
         if ((!closed && behind.isEmpty()) || twoBehind(run, behind)) return null
-        if (twoBefore(words.subList(0, at), isPrice(run, behind))) return null
+        val before = words.subList(0, at)
+        if (twoBefore(before, isPrice(run, behind)) || !surelyOne(before, run, behind, closed)) return null
         val sum = sumOf(run) ?: return null
         val number = if (sum >= 1_000) "${sum / 1_000},${(sum % 1_000).toString().padStart(3, '0')}" else sum.toString()
         return run.first().before + number + run.last().behind
@@ -267,10 +278,31 @@ object NumberParts {
         val paused = last.behind.any { !it.isLetter() }
         // "5 و70 و12.5", "5 و70، 90": a list.
         if (next.trimStart('و').firstOrNull()?.isDigit() == true && (next.startsWith('و') || paused)) return true
-        if (paused) return false
-        val scale = isIn(forms, scales)
-        return isIn(forms, months) || (scale && run.any { it.thousand }) ||
-            (last.before == AND_A_HALF && (scale || forms[0].startsWith("ال") || isIn(forms, halfOf)))
+        return !paused && isIn(forms, scales) && run.any { it.thousand }
+    }
+
+    /**
+     * Whether the parts can be nothing but one number. "5 و30" is also half past five: behind it has to stand what is
+     * counted. "2,000 و800" is also two amounts: behind it has to stand money, and nothing in this part of the sentence may
+     * say what one of them is for ("2,000 first, then 800 a month").
+     */
+    private fun surelyOne(before: List<String>, run: List<Part>, behind: List<String>, closed: Boolean): Boolean {
+        val last = run.last()
+        fun next(at: Int, list: Set<String>) = last.behind.isEmpty() && at < behind.size && isIn(bare(behind[at]), list)
+        // The rest of this part of the sentence, and whether it is all there.
+        val end = behind.take(AROUND).indexOfFirst(::ends)
+        val to = if (ends(last.behind)) 0 else if (end < 0) AROUND else end + 1
+        val whole = closed || behind.size >= to
+        val near = before.takeLast(AROUND).takeLastWhile { !ends(it) } + behind.take(to)
+        fun around(list: Set<String>) = near.any { isIn(bare(it), list) }
+        if (around(ordinals)) return false
+        // Ones before tens: "5 و70", "5 و70,000". The 5 is no amount by itself.
+        if (run.size == 2 && !run[0].thousand && run[0].value < 10) {
+            val hour = !run[1].thousand && run[1].value < 60
+            return !hour || listOf(money, percents, counted, scales).any { next(0, it) }
+        }
+        val isMoney = next(0, money) || (next(0, scales) && !ends(behind[0]) && next(1, money))
+        return isMoney && whole && !around(apart)
     }
 
     /** A part of the sentence ends with this word. */

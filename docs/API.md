@@ -1387,7 +1387,7 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
     gets AssemblyAI's for the rest of the call (4 hours). When Soniox gives no key, no start of anybody waits for it for
     the next minute.
   - `join_numbers: "ar"` in a grant: Soniox writes an Arabic number as it is spoken, in parts ("5 و70,000"). A caption
-    shows it in one piece ("75,000"), and only where it can be nothing else: `services/madad-core/data/number_parts.json`
+    shows it in one piece ("75,000"), and only where it can hardly be anything else: `services/madad-core/data/number_parts.json`
     has every case. What the app keeps and sends (the live transcript) stays as Soniox wrote it.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than

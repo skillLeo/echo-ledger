@@ -2,8 +2,9 @@
 //! "2,000 و800" is 2,800. Only what a caption shows is joined; what the engine wrote stays in the record.
 //!
 //! Nobody listens again, so the rule is careful: the whole row of parts has to make one number, and nothing around it may
-//! say that there are two of them ("between 5 and 70", "clauses 5 and 70"), a time, a date or a list. Else the line stays
-//! as it was heard, which is never wrong. The table with every case: `data/number_parts.json`; the phone has the same rule
+//! say that there are two of them ("between 5 and 70", "clauses 5 and 70"), a time, a date or a list. What can be a time or
+//! two amounts ("5 و30", "2,000 و800") is joined only where the words behind it say that it is one ([`surely_one`]). Else
+//! the line stays as it was heard, which is never wrong. The table with every case: `data/number_parts.json`; the phone has the same rule
 //! (`NumberParts.kt`) and runs the same table.
 
 use std::collections::HashSet;
@@ -13,6 +14,8 @@ use serde_json::Value as J;
 
 /// How many words before a number may say that there are two of them.
 const NEAR: usize = 3;
+/// How many words on each side of a number may say what one of its parts is for.
+const AROUND: usize = 6;
 
 /// `line` with its numbers in one piece, as a caption shows it; None when nothing is joined. `closed`: nothing more comes
 /// behind it. Of a line that goes on, a number at its end stays in parts: "5 و70" may still become "5 و70,000".
@@ -124,9 +127,9 @@ fn half(word: &str, last: &Part) -> Option<Part> {
 
 /// The word that stands for the parts `run` at `at`; None when they stay.
 fn one_number(words: &[String], at: usize, run: &[Part], closed: bool) -> Option<String> {
-    let behind = &words[at + run.len()..];
+    let (before, behind) = (&words[..at], &words[at + run.len()..]);
     let last = run.last()?;
-    if !closed && behind.is_empty() || two_before(&words[..at], priced(run, behind)) || two_behind(run, behind) {
+    if !closed && behind.is_empty() || two_before(before, priced(run, behind)) || two_behind(run, behind) || !surely_one(before, run, behind, closed) {
         return None;
     }
     let sum = sum_of(run)?;
@@ -179,9 +182,12 @@ struct Words {
     twice: HashSet<String>,
     several: HashSet<String>,
     in_order: HashSet<String>,
-    months: HashSet<String>,
     scales: HashSet<String>,
-    half_of: HashSet<String>,
+    percent: HashSet<String>,
+    counted: HashSet<String>,
+    ordinals: HashSet<String>,
+    /// What an amount beside another one is for, or how often it is paid.
+    apart: HashSet<String>,
 }
 
 fn known() -> &'static Words {
@@ -201,9 +207,11 @@ fn known() -> &'static Words {
             twice,
             several: of("several"),
             in_order: of("in_order"),
-            months: of("months"),
             scales: of("scales"),
-            half_of: of("half_of"),
+            percent: of("percent"),
+            counted: of("counted"),
+            ordinals: of("ordinals"),
+            apart: of("apart"),
         }
     })
 }
@@ -281,16 +289,33 @@ fn two_behind(run: &[Part], behind: &[String]) -> bool {
     if next.trim_start_matches('و').starts_with(char::is_numeric) && (next.starts_with('و') || paused) {
         return true;
     }
-    if !paused {
-        let scale = is_in(&forms, &words.scales);
-        if is_in(&forms, &words.months) || scale && run.iter().any(|part| part.thousand) {
-            return true;
-        }
-        if last.before == "ونص" && (scale || forms[0].starts_with("ال") || is_in(&forms, &words.half_of)) {
-            return true;
-        }
+    !paused && is_in(&forms, &words.scales) && run.iter().any(|part| part.thousand)
+}
+
+/// Whether the parts can be nothing but one number. "5 و30" is also half past five: behind it has to stand what is counted.
+/// "2,000 و800" is also two amounts: behind it has to stand money, and nothing in this part of the sentence may say what one
+/// of them is for ("2,000 first, then 800 a month").
+fn surely_one(before: &[String], run: &[Part], behind: &[String], closed: bool) -> bool {
+    let words = known();
+    let last = run.last().expect("a run has parts");
+    let next = |at: usize, list: &HashSet<String>| last.behind.is_empty() && behind.get(at).is_some_and(|word| is_in(&bare(word), list));
+    // The rest of this part of the sentence, and whether it is all there.
+    let to = if ends(&last.behind) { 0 } else { behind.iter().take(AROUND).position(|word| ends(word)).map_or(AROUND, |end| end + 1) };
+    let whole = closed || behind.len() >= to;
+    let around = |list: &HashSet<String>| before.iter().rev().take(AROUND).take_while(|word| !ends(word)).chain(behind.iter().take(to)).any(|word| is_in(&bare(word), list));
+    if around(&words.ordinals) {
+        return false;
     }
-    false
+    // Ones before tens: "5 و70", "5 و70,000". The 5 is no amount by itself.
+    if let [ones, tens] = run
+        && !ones.thousand
+        && ones.value < 10
+    {
+        let hour = !tens.thousand && tens.value < 60;
+        return !hour || [&words.money, &words.percent, &words.counted, &words.scales].iter().any(|list| next(0, list));
+    }
+    let money = next(0, &words.money) || next(0, &words.scales) && !ends(&behind[0]) && next(1, &words.money);
+    money && whole && !around(&words.apart)
 }
 
 /// A part of the sentence ends with this word.
