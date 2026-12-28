@@ -36,7 +36,7 @@ function Remove-App($App) {
 }
 
 # The released uninstaller gives up without a word while Windows' own holds the program, and on Windows 11 on Arm its service
-# for x64 programs (XtaCache) and that one's compiler (xtac64se) do so for up to 0.3 s after the program ended, about as long
+# for x64 programs (XtaCache) and that one's compiler (xtac64se) do so for up to half a second after the program ended, about as long
 # as the uninstaller takes to look (uninstall-trial-windows.ps1, the case held). EchoLedger Test's uninstaller waits for that
 # itself (src-tauri/windows/close-first.nsh): it is started at once.
 function Wait-Free($App) {
