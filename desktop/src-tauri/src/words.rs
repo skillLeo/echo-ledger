@@ -457,6 +457,7 @@ mod tests {
             crate::permissions::REFUSALS[2],
             crate::permissions::NOTHING_OPENED,
             crate::permissions::STILL_OPENS,
+            crate::permissions::STOPPED_FIRST,
             crate::call_guard::JOINED_LATE.0,
             crate::call_guard::JOINED_LATE.1,
             crate::call_guard::JOINED_LATE.2,

@@ -377,6 +377,8 @@ pub const SYSTEM_NOT_YET_NO_MIC: &str = "Nothing is recorded now. The microphone
 pub const STILL_OPENS: &str = "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.";
 /// Why a recording did not begin: the computer did not open its sound in time (`audio::in_time`).
 pub const NOTHING_OPENED: &str = "Nothing is recorded: this computer did not open its sound. A question from it may be waiting, perhaps behind another window or for another app. Answer it, then start again.";
+/// The same when the person stopped it before the computer opened its sound.
+pub const STOPPED_FIRST: &str = "Stopped before it began: nothing was recorded.";
 /// The same once trying again did not help: macOS applies it when EchoLedger opens again.
 pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being recorded. Allow System Audio Recording for EchoLedger, then quit and reopen EchoLedger.";
 
