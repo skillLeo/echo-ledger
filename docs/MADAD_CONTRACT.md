@@ -224,7 +224,7 @@ The same line while the person still speaks:
 | `code` | text | | 0551234567 |
 | `not` | `"not"` | | we can't |
 | `name` | text | | Khalid |
-| `yesno` | `"yes"`, `"no"`, `"not yet"` ("inshallah", "we will see", "yes, but") | | agreed |
+| `yesno` | `"yes"`, `"no"`, `"not yet"` ("inshallah", "we will see", "yes, but"). An answer with a yes word and a no word in it that nobody can know ("ok نہیں") is `"no"` while it is `held`, never `"yes"`. When both ears heard it, it gets the two readings `"no"` and `"yes"` with the same `text`, and is asked. "Why not" is a yes only behind a line of the other side that asks for one | | agreed |
 | `word` | text: an ordinary word that was not heard well | | |
 
 - The first 14 kinds and their words are the ones of the shared tables in `services/madad-core/data/`.
@@ -652,7 +652,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | Version | Date | Why |
 |---|---|---|
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
-| 1.13.0 | 2026-12-28 | Said exactly, no new field: a name, a coin or a "not" that is found only at `line.settled` may be written in its usual way there, and the button for a piece of a number says a plain number. A question offered «8 و40,000 ريال», which everybody reads as 48,000, and stored 40,000 |
+| 1.13.0 | 2026-12-28 | Said exactly, no new field: a name, a coin or a "not" that is found only at `line.settled` may be written in its usual way there, and the button for a piece of a number says a plain number. A question offered «8 و40,000 ريال», which everybody reads as 48,000, and stored 40,000. An answer that nobody can know ("ok نہیں") is asked with a yes and a no, and never counts as a yes |
 | 1.12.0 | 2026-12-27 | `missing` in `call.state`: when the computer lost the other side's sound for some seconds, the call looked as if nobody had spoken there. `maybe` on one whose length nobody knows for sure |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
