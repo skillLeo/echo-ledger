@@ -7,6 +7,7 @@ use App\Models\AuditEvent;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\LanguageSwitch;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\App;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 /*
@@ -67,4 +68,17 @@ it('changes nothing before "Confirm it\'s you"', function () {
     $this->signInAsAdmin();
     ($this->openPage)()->fillForm(['languages.en' => true])->call('save')->assertHasFormErrors();
     expect(($this->open)())->toBe([])->and(($this->logged)())->toBe([]);
+});
+
+it('has Urdu for each of its sentences and for each kind of talk', function () {
+    $this->signInAsAdmin();
+    App::setLocale('ur');
+    $urdu = (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(($this->openPage)()->html())));
+
+    foreach ([...array_values(CallAiSteps::LANGUAGES), ...array_values(LanguageSwitch::KINDS)] as $sentence) {
+        expect(__($sentence, [], 'ur'))->toMatch('/\p{Arabic}/u')->and($urdu)->toContain(__($sentence, [], 'ur'));
+    }
+    foreach (CallAiSteps::LANGUAGES as $sentence) {
+        expect($urdu)->not->toContain($sentence);
+    }
 });

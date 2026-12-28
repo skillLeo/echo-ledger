@@ -14,7 +14,7 @@ use desktop_lib::audio::recorder::{CheckSink, Piece};
 use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
-use desktop_lib::madad::call::{Calls, Here, Person};
+use desktop_lib::madad::call::{Calls, Here, Person, Spoken};
 use desktop_lib::madad::desk::{self, Desk};
 use desktop_lib::madad::door::{self, Door, FromRelay, Order, Reader, Told, queue};
 use desktop_lib::madad::link::Way;
@@ -253,6 +253,9 @@ struct App {
     sinks: Mutex<[Option<CheckSink>; 2]>,
     /// The sides whose place in the live captions is silence.
     quiet: Mutex<[bool; 2]>,
+    /// What a ticket would say about the languages, and what each question for one was asked with.
+    spoken: Mutex<Option<Spoken>>,
+    asked_in: Mutex<Vec<Option<Spoken>>>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -271,6 +274,8 @@ impl App {
             people: Mutex::default(),
             sinks: Mutex::default(),
             quiet: Mutex::default(),
+            spoken: Mutex::default(),
+            asked_in: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -320,9 +325,14 @@ impl Here for App {
         lock(&self.session).clone().filter(|_| lock(&self.recording).as_deref() == Some(recording))
     }
 
+    fn spoken(&self, recording: &str) -> Option<Spoken> {
+        lock(&self.spoken).clone().filter(|_| lock(&self.recording).as_deref() == Some(recording))
+    }
+
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         self.touched.fetch_add(1, Ordering::SeqCst);
         lock(&self.people).push(person);
+        lock(&self.asked_in).push(lock(&self.spoken).clone());
         let mut asked = lock(&self.asked);
         asked.push(session);
         let answer = match lock(&self.server).clone() {
@@ -424,7 +434,12 @@ impl Stage {
 
     /// The links of the calls go through `change` first.
     fn with(app: &Arc<App>, policy: Policy, change: impl FnOnce(Links) -> Links) -> Self {
-        let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, Duration::from_millis(100));
+        Self::looking_every(app, policy, Duration::from_millis(100), change)
+    }
+
+    /// `look`: how often the call is looked at.
+    fn looking_every(app: &Arc<App>, policy: Policy, look: Duration, change: impl FnOnce(Links) -> Links) -> Self {
+        let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, look);
         let ms = Arc::new(AtomicU64::new(1_000_000));
         let clock = {
             let ms = ms.clone();
@@ -924,6 +939,64 @@ async fn a_call_has_checks_only_in_an_open_language_and_the_window_says_why_not(
     app.records(8_000, 10_000).await;
     until("the sound again", || relay.line().sound_of(Side::Them, 8_000, 10_000) > 1_000).await;
     assert_eq!(relay.line().sound_of(Side::Them, 0, 8_000), 0, "nor the last seconds of it");
+}
+
+/// Nobody has said the language of the call, and the app shows it in the one our user reads. When exactly that one is heard or
+/// picked, the state of the call looks as before. The server hears of it all the same: at once, and also when nobody says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_becomes_known_brings_the_checks_though_the_state_shows_nothing_new() {
+    let english = || Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    for (is_told, look) in [(true, Duration::from_secs(600)), (false, Duration::from_millis(100))] {
+        let relay = Relay::start().await;
+        let app = App::new(&relay);
+        let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+        *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+        *lock(&app.spoken) = Some(Spoken::default());
+        let stage = Stage::looking_every(&app, quick(), look, |links| links);
+        let on_auto = |elapsed_ms: u64, speaks: Option<&str>| stage.records(elapsed_ms, |recorded| (recorded.reads, recorded.speaks) = ("en".into(), speaks.map(str::to_string)));
+        on_auto(0, None);
+        until("the reason", || stage.window.state()["checks_why"] == "language").await;
+        a_moment().await;
+        stage.calls.languages_known();
+        a_moment().await;
+        assert_eq!(lock(&app.asked).len(), 1, "nothing is known yet, so nobody asks again");
+
+        *lock(&app.server) = gives;
+        *lock(&app.spoken) = english();
+        on_auto(2_000, Some("en"));
+        if is_told {
+            a_moment().await;
+            assert_eq!(lock(&app.asked).len(), 1, "the state alone does not say it");
+            stage.calls.languages_known();
+        }
+        until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+        stage.calls.languages_known();
+        a_moment().await;
+        assert_eq!(*lock(&app.asked_in), [Some(Spoken::default()), english()], "one more ticket, and no third one");
+        assert_eq!(relay.connections(), 1);
+    }
+}
+
+/// The languages that were open are known better now, and that one is closed: the same way back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_becomes_known_and_is_closed_takes_the_checks() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.spoken) = Some(Spoken::default());
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), None));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    *lock(&app.spoken) = Some(Spoken { me: Some("ur".into()), them: Some("ur".into()) });
+    until("the reason", || stage.window.state()["checks_why"] == "language").await;
+    a_moment().await;
+    assert_eq!((lock(&app.asked).len(), relay.connections()), (2, 1));
+
+    // The recording is over: whatever its languages are now, nobody asks for it any more.
+    *lock(&app.recording) = None;
+    *lock(&app.spoken) = Some(Spoken::default());
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 2);
 }
 
 /// The owner opens the language while the call runs: nobody has to press anything.

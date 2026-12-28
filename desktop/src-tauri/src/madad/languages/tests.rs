@@ -236,6 +236,9 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     let itself = keeps.find("self.translate(").expect("the engine is told");
     assert!(told < itself && keeps[told..itself].contains("before.shown() == pair.shown()"));
     assert_eq!(keeps.matches("translate(").count(), 1, "never twice");
+    // The server decides by the languages whether the call has checks, so it hears of them there too.
+    assert!(keeps[itself..].contains("crate::madad::languages_known();"));
+    assert!(engine.contains("self.pair(recording).map(|pair| spoken(&pair))") && engine.contains("pair.map(spoken)"), "compared with what the ticket says");
     // What is picked in the window is a wall for the engine, and it is marked where the new ear hears.
     assert!(include_str!("../languages.rs").contains("change(&call, Pair { reads: me, speaks: them }, By::Person)"));
     assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));

@@ -19,7 +19,7 @@ use crate::audio::recorder::CheckSink;
 use crate::audio::sleep::{Reading, SleepClock, SystemClock};
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
-use crate::madad::call::{Here, Person};
+use crate::madad::call::{Here, Person, Spoken};
 use crate::madad::languages::{self, Around, By, Pair, Since};
 use crate::my_account::AccountReply;
 use crate::net::api::{ApiClient, EarSide};
@@ -37,6 +37,10 @@ impl Here for App {
 
     fn session(&self, recording: &str) -> Option<String> {
         self.0.state::<AppState>().session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(recording)
+    }
+
+    fn spoken(&self, recording: &str) -> Option<Spoken> {
+        self.pair(recording).map(|pair| spoken(&pair))
     }
 
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
@@ -127,9 +131,10 @@ impl Around for App {
         }
         crate::actions::emit_recording_state(&self.0);
         // The state of the call says nothing new when it already showed the language that is now picked, so nobody else
-        // tells the live engine.
+        // tells the live engine, nor the server.
         if before.is_some_and(|before| before.shown() == pair.shown()) {
             self.translate(Some(recording));
+            crate::madad::languages_known();
         }
     }
 }
@@ -151,6 +156,11 @@ fn translated(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Lang
 /// the call says nothing about him unless it is the one he reads.
 fn ours<'a>(reads: &str, speaks: Option<&'a str>) -> Option<&'a str> {
     speaks.filter(|speaks| *speaks == reads)
+}
+
+/// What a ticket says about the two languages (pure).
+fn spoken(pair: &Pair) -> Spoken {
+    Spoken { me: ours(&pair.reads, pair.speaks.as_deref()).map(str::to_string), them: pair.speaks.clone() }
 }
 
 /// The same for a call that is read only: its record has both sides exactly so (`madad::read_now`), and nobody picks a
@@ -193,7 +203,7 @@ struct Chosen {
 impl Choice {
     /// The two languages of the call as they are now.
     pub fn speak(&mut self, pair: Option<&Pair>) {
-        self.langs = pair.map(|pair| json!({"me": ours(&pair.reads, pair.speaks.as_deref()), "them": pair.speaks}));
+        self.langs = pair.map(spoken).map(|Spoken { me, them }| json!({"me": me, "them": them}));
     }
 
     /// `body` with the languages, when they are known at all.

@@ -147,6 +147,14 @@ fn changes() -> Option<Arc<languages::Changes>> {
     runs().as_ref().map(|runs| runs.languages.clone())
 }
 
+/// The languages of the call that runs are known better, and its state shows nothing new: the server hears of them at once.
+pub fn languages_known() {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(calls) = calls {
+        calls.languages_known();
+    }
+}
+
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
 pub fn app_ends() {
     const WAIT: Duration = Duration::from_millis(500);
