@@ -38,20 +38,28 @@ final class AgreedInPack
         }
         $slug = static fn (?string $topic): ?string => $topics[$topic ?? '']['slug'] ?? null;
         $stand = self::standing($known);
+        $promised = self::promised($known);
         $today = now($known->zone)->toDateString();
         $until = Carbon::parse($today)->addDays(self::DUE_DAYS)->toDateString();
+        $say = static fn (array $line, array $also = []): array => array_filter(['topic' => $slug($line['topic']), 'about' => $line['label'], 'group' => $line['group'], 'by' => $line['by'],
+            'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']], ...$also], static fn (mixed $part): bool => $part !== null);
 
-        $confirmed = array_filter($stand, static fn (array $line): bool => $line['group'] !== 'open');
-        $open = array_filter($stand, static fn (array $line): bool => $line['group'] === 'open');
-        $due = self::due($known, $today, $until);
-        $say = static fn (array $line, bool $withDay = false): array => array_filter(['topic' => $slug($line['topic']), 'about' => $line['label'], 'group' => $line['group'], 'by' => $line['by'], 'due' => $withDay ? $line['due'] : null,
-            'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']]], static fn (mixed $part): bool => $part !== null && $part !== []);
+        // Nothing here says "confirmed": code cannot compare it, or it was called off since.
+        $open = array_map(static fn (string $topic, array $line): array => $say($line, ['topic' => $slug($topic), 'strength' => null, 'look' => true]), array_keys($known->look), $known->look);
+        $confirmed = [];
+        foreach ($stand as $line) {
+            if (self::isCalledOff($known, $line, $promised)) {
+                $open[] = $say($line, ['strength' => null, 'called_off' => true]);
+            } elseif ($line['group'] === 'open') {
+                if (! in_array($line['id'], array_column($known->look, 'id'), true)) {
+                    $open[] = $say($line);
+                }
+            } else {
+                $confirmed[] = $say($line);
+            }
+        }
 
-        return array_filter([
-            'due' => array_map(static fn (array $line): array => $say($line, true), $due),
-            'open' => array_map($say, array_values($open)),
-            'confirmed' => array_map($say, array_values($confirmed)),
-        ]);
+        return array_filter(['due' => array_map(static fn (array $line): array => $say($line, ['due' => $line['due']]), self::due($known, $today, $until)), 'open' => $open, 'confirmed' => $confirmed]);
     }
 
     /**
@@ -62,18 +70,38 @@ final class AgreedInPack
      */
     public static function due(Known $known, string $from, string $until): array
     {
-        $open = [];
-        foreach ($known->points()->promises() as $promise) {
-            foreach ($promise['said'] as $fact) {
-                $open[($fact['agreed_page']['id'] ?? '')."|{$fact['topic_id']}|{$fact['said_by']}"] = true;
-            }
-        }
+        $promised = self::promised($known);
         $due = array_filter(self::standing($known), static fn (array $line): bool => ! in_array($line['group'], ['open', 'not_included'], true) && $line['due'] !== null && $line['due'] >= $from && $line['due'] <= $until
             // One about a thing that nobody knows is no promise anywhere: only the page has it.
-            && ($line['group'] !== 'tasks' || $line['topic'] === null || $line['by'] === null || isset($open["{$line['page']}|{$line['topic']}|{$line['by']}"])));
+            && ($line['group'] !== 'tasks' || $line['topic'] === null || $line['by'] === null || isset($promised["{$line['page']}|{$line['topic']}|{$line['by']}"])));
         usort($due, static fn (array $a, array $b): int => $a['due'] <=> $b['due']);
 
         return $due;
+    }
+
+    /** @return array<string, true> what somebody still has to do because of a page: "page|topic|side" */
+    private static function promised(Known $known): array
+    {
+        $promised = [];
+        foreach ($known->points()->promises() as $promise) {
+            foreach ($promise['said'] as $fact) {
+                $promised[($fact['agreed_page']['id'] ?? '')."|{$fact['topic_id']}|{$fact['said_by']}"] = true;
+            }
+        }
+
+        return $promised;
+    }
+
+    /**
+     * What somebody does, called off in a call since the page went out, also while it still waited for its yes.
+     *
+     * @param  Line  $line
+     * @param  array<string, true>  $promised
+     */
+    private static function isCalledOff(Known $known, array $line, array $promised): bool
+    {
+        return $line['group'] === 'tasks' && $line['topic'] !== null && $line['by'] !== null && ! isset($promised["{$line['page']}|{$line['topic']}|{$line['by']}"])
+            && array_any($known->facts, static fn (array $fact): bool => $fact['topic_id'] === $line['topic'] && $fact['checked'] && OpenPoints::isCalledOff($fact) && ($fact['happened_at'] ?? $fact['confirmed_at']) > $line['sent']);
     }
 
     /**
@@ -87,10 +115,11 @@ final class AgreedInPack
 
         return array_values(array_filter($known->agreed->lines, static function (array $line) use ($known, &$said): bool {
             $deal = $known->deals[$line['topic'] ?? '']['agreed_page'] ?? null;
-            if ($line['group'] === 'price_dates' && $deal !== null && $deal['id'] !== $line['page'] && ($line['isVague'] || AgreedMemory::isComparable($line, $known->deals[$line['topic']]['value'] ?? []))) {
-                return false; // Another page stands for it.
+            if ($line['group'] === 'price_dates' && (isset($known->look[$line['topic'] ?? ''])
+                || ($deal !== null && $deal['id'] !== $line['page'] && AgreedMemory::isComparable($line, $known->deals[$line['topic']]['value'] ?? [])))) {
+                return false; // Nothing about it is sure, or another page stands for it.
             }
-            if ($known->agreed->isOldTask($line) || ($deal === null && $known->agreed->isBehindWords($line))) {
+            if ($known->agreed->isOldTask($line)) {
                 return false;
             }
             $key = $line['group'].'|'.($line['topic'] ?? '').'|'.$line['quote'];

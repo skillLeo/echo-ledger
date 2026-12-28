@@ -38,7 +38,7 @@ function privateAgreed(): array
         $number++;
         $file = Client::factory()->create(['user_id' => $user->id, 'workspace_id' => $workspace, 'name' => "MARKNAME{$name}", 'kind' => 'client']);
         // The same short name in every project, as "website" has it in real ones.
-        $topic = packTopic($file, 'website', 'price', ['en' => "MARKTOPIC{$name}"], ['en' => ["marktopic{$name}"]]);
+        $topic = packTopic($file, 'website', 'price', ['en' => "MARKLINE{$name}"], ['en' => ["marktopic{$name}"]]);
         $call = packCall($file, '2027-01-10 10:00');
         $page = agreedYesPage($file, null, [agreedLine('price', $topic, agreedMoney($number * 1000 + 7), "MARKLINE{$name}"),
             agreedLine('task', packTopic($file, 'logo', 'promise', ['en' => "MARKLOGO{$name}"]), ['date' => '2027-01-14'], "MARKTASK{$name}", ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => "MARKDOES{$name}"]])], '2027-01-05 10:00');
@@ -97,7 +97,10 @@ it('gives each project only what was agreed in it, through every door', function
             expect($seen)->toBe([], "{$door} of {$name}")
                 ->and(str_contains(is_string($answer) ? $answer : (string) json_encode($answer), $name))->toBeTrue("{$door} of {$name} says nothing of its own");
         }
-        expect(array_map(fn ($page): string => $page->id, Known::of($file->fresh())->pages))->toBe([$files[$name]['page']]);
+        // There is something to give away: a price on the page, and an offer since.
+        $known = Known::of($file->fresh());
+        expect(array_map(fn ($page): string => $page->id, $known->pages))->toBe([$files[$name]['page']])
+            ->and($known->deals[$files[$name]['topic']->id]['agreed_page']['id'])->toBe($files[$name]['page'])->and($doors['offers'][0])->not->toBe([]);
     }
 });
 

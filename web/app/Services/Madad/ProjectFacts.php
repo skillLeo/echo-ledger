@@ -2071,7 +2071,8 @@ final class ProjectFacts
 
     /**
      * Names that nothing carries any more, and that nobody but a reading made. How a name is written in the other alphabets
-     * is no such one: it never has facts, and goes with its name (dropNameForms).
+     * is no such one: it never has facts, and goes with its name (dropNameForms). What a page names stays: its words are its own, also when
+     * the call it was made from is gone.
      *
      * @param  list<string>|null  $topics  only of these; null: of all in the file
      */
@@ -2080,6 +2081,8 @@ final class ProjectFacts
         $this->rows(ClientTopic::class)->when($topics !== null, fn (Builder $q) => $q->whereKey($topics))->where('made_by', 'ai')->whereNull('confirmed_at')
             ->whereNotIn('slug', array_keys($this->nameForms()))
             ->whereNotIn('id', $this->rows(ClientFact::class)->whereNotNull('topic_id')->select('topic_id'))
+            ->whereNotIn('id', $this->rows(ClientAgreement::class)->whereNotNull('kind')->whereNull('withdrawn_at')->whereNull('left_call')->get()
+                ->flatMap(static fn (ClientAgreement $page): array => array_column($page->fits() ? $page->page()['body']['points'] ?? [] : [], 'topic'))->all())
             ->whereNotIn('id', $this->rows(ClientRule::class)->whereNotNull('topic_id')->select('topic_id'))->delete();
     }
 
@@ -2343,7 +2346,7 @@ final class ProjectFacts
         $today = now($this->zone())->toDateString();
         $pages = $this->agreed($everyFile);
         $named = $pages === [] ? collect() : $this->rows(ClientTopic::class, $everyFile)->whereIn('client_id', array_keys($pages))->get()->groupBy('client_id');
-        $agreed = array_map(fn (array $of): AgreedMemory => AgreedMemory::of($of, $named->get($of[0]->fileId, collect())->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->keyBy('id')->map(static fn (ClientTopic $topic): array => $topic->only(['slug', 'kind', 'names']))->all(), now($this->zone())), $pages);
+        $agreed = array_map(fn (array $of): AgreedMemory => AgreedMemory::of($of, $named->get($of[0]->fileId, collect())->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->keyBy('id')->map(static fn (ClientTopic $topic): array => $topic->only(['id', 'slug', 'kind', 'names', 'words']))->all(), now($this->zone())), $pages);
         $known = $this->rows(ClientFact::class, $everyFile)->withOpenProof(self::SHOWN)->newestFirst()
             // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
             ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))

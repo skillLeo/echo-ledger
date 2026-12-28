@@ -114,6 +114,16 @@ function agreedCalls(): array
             agreedAnswer($file, $late, 'yes');
             test()->travelTo($was);
         }, 'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => ['1: 1 website: 5500 SAR > 5000 SAR'], 'proof' => $summary],
+        'the owner gave the line of the price another name' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000),
+            agreedYesPage($file, null, [agreedLine('price', $t['website'], agreedMoney(300), 'Hosting')], '2026-12-03 10:00')], 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'a newer page has the price only in words' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000),
+            agreedYesPage($file, null, [agreedLine('price', $t['website'], [], 'Website', ['text' => ['en' => '4500 for everything']])], '2026-12-03 10:00')], 'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
+        'the page has no "a month" and its call had' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [packDeal($call, $t['website'], 60_000, 'Five thousand a month.', 5000, ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'per' => 'month']]),
+            $price($file, $t['website'], 5000, call: $call)], 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'its call was deleted for good' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
+            $price($file, $t['website'], 5000, call: $call);
+            $call->forceDelete();
+        }, 'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
         'its call was filed elsewhere' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
             $price($file, $t['website'], 5000, call: $call);
             $call->update(['client_id' => Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id])->id]);

@@ -137,14 +137,14 @@ final readonly class CallPack
 
     /**
      * The topics that are this file's own: one the person made or confirmed, one with a fact that stands, one a rule is
-     * about. Any other was made while a call or a paper was read that is not here any more: it can be about somebody else.
+     * about, one about which somebody has to look at a page. Any other was made while a call or a paper was read that is not here any more: it can be about somebody else.
      *
      * @param  array<array-key, string|null>  $ruled  the topics of the rules
      * @return array<string, TopicRow> by id
      */
     private function ofThisFile(array $ruled): array
     {
-        $needed = array_flip(array_filter([...array_column($this->known->facts, 'topic_id'), ...$ruled]));
+        $needed = array_flip(array_filter([...array_column($this->known->facts, 'topic_id'), ...array_keys($this->known->look), ...$ruled]));
 
         return array_filter($this->known->topics, static fn (array $topic): bool => $topic['made_by'] === 'user' || $topic['confirmed_at'] !== null || isset($needed[$topic['id']]));
     }

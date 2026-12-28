@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @phpstan-import-type FactRow from ProjectFacts
  * @phpstan-import-type TopicRow from ProjectFacts
  * @phpstan-import-type Change from AgreedMemory
+ * @phpstan-import-type Line from AgreedMemory as AgreedLine
  *
  * @phpstan-type Promise array{id: string, topic: TopicRow, by: string, due: ?string, checked: bool, times: int, proof: list<array<string, int|string|bool>>}
  */
@@ -39,6 +40,7 @@ final readonly class Known
      * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
      * @param  list<AgreedPage>  $pages  those both sides said yes to, the newest first
      * @param  list<Change>  $changes  what was asked for since both sides said yes on a page: it waits beside that page
+     * @param  array<string, AgreedLine>  $look  by topic id: the line of a page that code cannot compare, so nothing about its topic is a deal
      */
     private function __construct(
         public ProjectFacts $door,
@@ -53,6 +55,7 @@ final readonly class Known
         public AgreedMemory $agreed,
         public array $changes,
         public array $pages,
+        public array $look,
     ) {}
 
     public static function of(Client $file): self
@@ -86,6 +89,7 @@ final readonly class Known
             agreed: $agreed,
             changes: $known['changes'],
             pages: $pages,
+            look: $known['look'],
         );
     }
 

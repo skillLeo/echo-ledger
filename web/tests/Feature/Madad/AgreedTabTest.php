@@ -116,9 +116,9 @@ it('shows nothing of another person, not of the same user and not of a colleague
     app('auth')->forgetGuards();
     $other = User::factory()->create(['timezone' => 'Asia/Riyadh']);
     $theirs = Client::factory()->create(['user_id' => $other->id, 'name' => 'MARKERTHEIRS']);
-    agreedYesPage($theirs, null, [agreedLine('price', packTopic($theirs, 'website', 'price', ['en' => 'MARKERTOPIC']), agreedMoney(9111))], '2027-01-06 10:00');
+    agreedYesPage($theirs, null, [agreedLine('price', packTopic($theirs, 'website', 'price', ['en' => 'MARKERTOPIC']), agreedMoney(9111), 'MARKERTOPIC')], '2027-01-06 10:00');
     $mine = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Omar']);
-    agreedYesPage($mine, null, [agreedLine('price', packTopic($mine, 'website', 'price', ['en' => 'MARKERGARDEN']), agreedMoney(8222))], '2027-01-06 10:00');
+    agreedYesPage($mine, null, [agreedLine('price', packTopic($mine, 'website', 'price', ['en' => 'MARKERGARDEN']), agreedMoney(8222), 'MARKERGARDEN')], '2027-01-06 10:00');
     $this->actingAs($this->person, 'web');
 
     expect(agreedTabWords($this->file))->not->toContain('MARKER')->not->toContain('9,111')->not->toContain('8,222')
