@@ -18,6 +18,9 @@ final class Belongs
     /** Right behind a week or a month: the first, the fifth, the last one. */
     private const RANK = '/^\s+ال(?:[أا]ول[ىي]?|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|[أا]خير)ة?(?!\p{L})/u';
 
+    /** A weekday behind a word, with and without its ال. */
+    private const WEEKDAY = '/^\s+(?:ال)?(?:[أا]حد|[إا]ثنين|ثلاثاء?|[أا]ربعاء?|خميس|جمع[ةه]|سبت)(?!\p{L})/u';
+
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
@@ -183,7 +186,7 @@ final class Belongs
             if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
                 $per[2] = null;
             }
-            if ($lang === 'ar' && $per[2] !== '' && self::isAsked($line, $per)) {
+            if ($per[2] !== '' && (self::isAsked($line, $per) || ($lang === 'ar' && self::isThatDay($line, $per)))) {
                 $per[2] = null;
             }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
@@ -208,6 +211,23 @@ final class Belongs
         return array_any($line->facts(), static fn (Fact $fact): bool => $fact->odd && (in_array($fact->kind, ['per', 'day'], true)
             ? $fact->start < $to && $fact->end > $from
             : $behind !== null && $fact->start >= $to && $fact->start <= $behind));
+    }
+
+    /**
+     * «كل يوم جمعة» is every Friday and «كل يوم 25» every 25th, and no price a day.
+     *
+     * @param  array{0: int, 1: int, 2: string|null}  $per
+     */
+    private static function isThatDay(Line $line, array $per): bool
+    {
+        [$from, $to] = $per;
+        if (preg_match('/كل\s+يوم$/u', mb_substr($line->text, $from, $to - $from, 'UTF-8')) !== 1) {
+            return false;
+        }
+
+        return preg_match(self::WEEKDAY, mb_substr($line->text, $to, null, 'UTF-8')) === 1
+            || array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'date' && $fact->start >= $from && $fact->end > $to
+                && ($fact->start < $to || trim(mb_substr($line->text, $to, $fact->start - $to, 'UTF-8')) === ''));
     }
 
     /** "Not monthly", «مو شهرية», "monthly nahi": in Urdu the "not" stands behind it, and one in front answers somebody. */

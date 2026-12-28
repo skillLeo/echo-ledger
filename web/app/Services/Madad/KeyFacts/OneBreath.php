@@ -1060,12 +1060,14 @@ trait OneBreath
             $next = $this->joined($last + 1) ? $this->word($last + 1) : '';
             $asks = match (true) { // also where the number asks already: the day behind it may have to ask too
                 // في اليوم الواحد 5000 ريال: a price for each day, and never sure "today"
-                $f->kind === 'day' => $this->lang === 'ar' && $f->value === 'today' && $this->dayWord($last) === true && $this->hasPriceBeside($last, $facts),
+                $f->kind === 'day' => $this->lang === 'ar' && $f->value === 'today' && $this->dayWord($last) === true && ($this->hasPriceBeside($last, $facts) || $this->isBareNumber($last + 1)),
+                // "every day Friday", "per day the 25th", فی دن 15 تاریخ
+                $f->kind === 'per' => $this->lang !== 'ar' && $f->value === 'day' && isset($facts[$m + 1]) && $this->isThatDay($last, $facts[$m + 1]),
                 $v === null || ! Text::isWhole($v) => false,
                 // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
                 $f->kind === 'amount' && $v <= 31 => $first > 0 && $this->joined($first) && (in_array($this->word($first - 1), self::A_DAY, true) || ($this->lang === 'ar' && $this->dayWord($first - 1) !== null)) && $this->hasNoOwnCoin($first, $last),
                 // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
-                $f->kind === 'duration' => $f->unit === 'day' && (($v >= 1000 && in_array($next, ['كي', 'كا', 'ke', 'ka', 'kay'], true)) || $this->borrowsItsDays($last, $facts[$m + 1] ?? null)),
+                $f->kind === 'duration' => $f->unit === 'day' && ($this->mayBeADay($f, $last) || $this->borrowsItsDays($last, $facts[$m + 1] ?? null)),
                 $f->kind === 'number' && $v > 31 => $this->hidesADay($v, $first, $last, $next, $facts[$m + 1] ?? null),
                 default => false,
             };
@@ -1073,10 +1075,40 @@ trait OneBreath
         }
     }
 
-    /** 5000 أو 6000 يوم 25: the first number, up to word [$last], has its "days" from the second, so it asks as that one does. */
+    /** A number stands right behind في اليوم and counts nothing that the line names: العامل في اليوم 80 may be the price a day. */
+    private function isBareNumber(int $n): bool
+    {
+        $n += $this->word($n) === 'الواحد' ? 1 : 0;
+        $next = $this->joined($n) ? $this->number($n)['next'] ?? null : null;
+
+        return $next !== null && $this->partOfDay($next) === null
+            && ! ($this->joined($next) && ($this->unitAt($next) || $this->isSize($next) || $this->thingAfter($next - 1)));
+    }
+
+    /** The date or the weekday [$day] stands right behind "a day", whose last word is [$last], and begins no "Monday to Friday". */
+    private function isThatDay(int $last, Fact $day): bool
+    {
+        $at = $last + ($this->word($last + 1) === 'the' ? 2 : 1);
+        [$from, $to] = [$this->tokenAt($day->start), $this->tokenAt($day->end - 1)];
+        if ($from === null || $to === null || ! in_array($day->kind, ['date', 'weekday'], true) || ! in_array($from, [$last + 1, $at], true)) {
+            return false;
+        }
+        $isOn = $this->joined($to + 1) && in_array($this->word($to + 1), ['to', 'till', 'until', 'through', 'سي', 'تك', 'se', 'tak'], true);
+
+        return array_all(range($last + 1, $at), $this->joined(...)) && ! $isOn;
+    }
+
+    /** پانچ ہزار دن کے: 5,000 a day, or 5,000 days, with the last word of them at [$last]. */
+    private function mayBeADay(Fact $days, int $last): bool
+    {
+        return (Text::number($days->value) ?? 0) >= 1000 && $this->joined($last + 1) && in_array($this->word($last + 1), ['كي', 'كا', 'ke', 'ka', 'kay'], true);
+    }
+
+    /** 5000 أو 6000 يوم 25, 5000 یا 6000 دن کے: the first number, up to word [$last], has its "days" from the second, so it asks as that one does. */
     private function borrowsItsDays(int $last, ?Fact $behind): bool
     {
-        return ! in_array($this->word($last), self::A_DAY, true) && $behind !== null && $behind->odd && $behind->kind === 'duration' && $behind->unit === 'day';
+        return ! in_array($this->word($last), self::A_DAY, true) && $behind !== null && $behind->kind === 'duration' && $behind->unit === 'day'
+            && ($behind->odd || $this->mayBeADay($behind, $this->tokenAt($behind->end - 1) ?? $this->n));
     }
 
     /**
@@ -1253,7 +1285,7 @@ trait OneBreath
         return match (preg_replace('/^[وف]/u', '', $this->word($n))) {
             'باليوم', 'لليوم' => true,
             'اليوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['في', 'وفي'], true),
-            'يوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['كل', 'وكل'], true) ? true : null, // كل يوم 25: each 25th
+            'يوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['كل', 'وكل', 'لكل', 'ولكل'], true) ? true : null, // كل يوم 25: each 25th
             default => null,
         };
     }

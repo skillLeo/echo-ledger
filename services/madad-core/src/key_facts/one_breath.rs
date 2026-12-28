@@ -183,7 +183,7 @@ impl Reader<'_> {
         match word.strip_prefix(['و', 'ف']).unwrap_or(word) {
             "باليوم" | "لليوم" => Some(true),
             "اليوم" => Some(n > 0 && self.near(n) && matches!(self.word(n - 1), "في" | "وفي")),
-            "يوم" => (n > 0 && self.near(n) && matches!(self.word(n - 1), "كل" | "وكل")).then_some(true), // كل يوم 25: each 25th
+            "يوم" => (n > 0 && self.near(n) && matches!(self.word(n - 1), "كل" | "وكل" | "لكل" | "ولكل")).then_some(true), // كل يوم 25: each 25th
             _ => None,
         }
     }
@@ -238,14 +238,18 @@ impl Reader<'_> {
             let next = if self.near(last + 1) { self.word(last + 1) } else { "" };
             let asks = match (f.kind.as_str(), f.value.num().filter(|v| is_int(*v))) {
                 // في اليوم الواحد 5000 ريال: a price for each day, and never sure "today"
-                ("day", _) => self.lang == "ar" && f.value.as_str() == Some("today") && self.day_word(last) == Some(true) && self.has_price_beside(last, facts),
+                ("day", _) => self.lang == "ar" && f.value.as_str() == Some("today") && self.day_word(last) == Some(true) && (self.has_price_beside(last, facts) || self.is_bare_number(last + 1)),
+                // "every day Friday", "per day the 25th", فی دن 15 تاریخ
+                ("per", _) => self.lang != "ar" && f.value.as_str() == Some("day") && facts.get(m + 1).is_some_and(|g| self.is_that_day(last, g)),
                 // "on day 25 5000 dollars", في اليوم 25 5000 ريال: the 25 took the coin of the price behind it
                 ("amount", Some(v)) if v <= 31.0 => first > 0 && self.near(first) && (A_DAY.contains(&self.word(first - 1)) || self.lang == "ar" && self.day_word(first - 1).is_some()) && self.has_no_own_coin(first, last),
                 // پانچ ہزار دن کے: 5,000 a day, or 5,000 days
-                ("duration", Some(v)) => {
-                    // 5000 أو 6000 يوم 25: the first has its "days" from the second, so it asks as that one does
-                    let borrowed = || !A_DAY.contains(&self.word(last)) && facts.get(m + 1).is_some_and(|g| g.odd && g.kind == "duration" && g.unit == f.unit);
-                    f.unit.as_deref() == Some("day") && (v >= 1000.0 && matches!(next, "كي" | "كا" | "ke" | "ka" | "kay") || borrowed())
+                ("duration", Some(_)) => {
+                    let a_day = |g: &Fact, next: &str| g.value.num().is_some_and(|v| v >= 1000.0) && matches!(next, "كي" | "كا" | "ke" | "ka" | "kay");
+                    // 5000 أو 6000 يوم 25, پانچ یا چھ ہزار دن کے: the first has its "days" from the second, so it asks as that one does
+                    let second = |g: &Fact| g.odd || self.token_at(g.end - 1).is_some_and(|k| self.near(k + 1) && a_day(g, self.word(k + 1)));
+                    let borrowed = || !A_DAY.contains(&self.word(last)) && facts.get(m + 1).is_some_and(|g| g.kind == "duration" && g.unit == f.unit && second(g));
+                    f.unit.as_deref() == Some("day") && (a_day(f, next) || borrowed())
                 }
                 ("number", Some(v)) if v > 31.0 && self.hides_a_day(v, first, last, next) => {
                     let behind = self.toks.get(last + 1).map(|t| t.start as i64);
@@ -262,6 +266,21 @@ impl Reader<'_> {
             facts[n].odd = true;
             facts[n].pieces.iter_mut().for_each(|p| p.cut = false);
         }
+    }
+
+    /// A number stands right behind في اليوم and counts nothing that the line names: العامل في اليوم 80 may be the price a day.
+    fn is_bare_number(&self, n: usize) -> bool {
+        let n = n + usize::from(self.word(n) == "الواحد");
+        let counted = |k: usize| self.part_of_day(k).is_some() || self.near(k) && (self.unit_at(k) || self.is_size(k) || self.thing_after(k - 1));
+        self.near(n) && self.number(n).is_some_and(|d| !counted(d.next))
+    }
+
+    /// The date or the weekday `g` stands right behind "a day", whose last word is `last`, and begins no "Monday to Friday".
+    fn is_that_day(&self, last: usize, g: &Fact) -> bool {
+        let at = last + 1 + usize::from(self.word(last + 1) == "the");
+        let (Some(from), Some(to)) = (self.token_at(g.start), self.token_at(g.end - 1)) else { return false };
+        let on = self.near(to + 1) && matches!(self.word(to + 1), "to" | "till" | "until" | "through" | "سي" | "تك" | "se" | "tak");
+        matches!(g.kind.as_str(), "date" | "weekday") && (from == last + 1 || from == at) && (last + 1..=at).all(|k| self.near(k)) && !on
     }
 
     /// The price at the words `first` to `last` has no coin of its own: "day 25 5000 dollars", "day 25 $5000", "day 25 SAR 5000". Its own are $25, SAR 25,

@@ -2906,7 +2906,10 @@ impl<'a> Reader<'a> {
         }
         let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per }, None);
         (f.late, f.weak) = (delay || behind_wale, no_price);
-        f.odd = !behind_price && self.arabic_day_before(i).is_some();
+        // المجموع 500 ريال وفي اليوم 50 ريال: the "and" begins a new part, so the price before it is not the one for the day. نوصل 5 في اليوم 50 ريال:
+        // the five are counted, and no price
+        let price = behind_price && out.last().is_some_and(|l| l.kind == "amount" || l.kind == "number" && l.value.num().is_some_and(|v| v >= 1000.0));
+        f.odd = (!price || self.word(i).starts_with('و')) && self.arabic_day_before(i).is_some();
         Some((Some(f), i + n))
     }
 

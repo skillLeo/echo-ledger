@@ -1944,7 +1944,10 @@ final class Reader
 
         $noPrice = $delay && ! $behindPrice && ! $money($i + $hit[1]);
 
-        $within = ! $behindPrice && $this->lang === 'ar' && in_array($this->word($i), ['في', 'وفي'], true) && $this->word($i + 1) === 'اليوم';
+        // المجموع 500 ريال وفي اليوم 50 ريال: the "and" begins a new part, so the price before it is not the one for the day. نوصل 5 في اليوم 50 ريال: the
+        // five are counted, and no price
+        $isPrice = $behindPrice && ($price->kind === 'amount' || ($price->kind === 'number' && (Text::number($price->value) ?? 0) >= 1000));
+        $within = (! $isPrice || $this->word($i) === 'وفي') && $this->lang === 'ar' && in_array($this->word($i), ['في', 'وفي'], true) && $this->word($i + 1) === 'اليوم';
 
         return [new Fact('per', $noPrice ? 'delay' : $hit[0], weak: $noPrice, late: $delay || $behindWale, odd: $within), $i + $hit[1]];
     }

@@ -2290,5 +2290,21 @@
 {"w": "on a date or today, and no price a day", "l": "ur", "t": ["them: ہم 5000 روپے پیر کے روز"], "c": [["L1", "5000 روپے", "price"]], "x": "offered amount 5000 rupee"},
 {"w": "a price a day", "l": "en", "t": ["them: We pay 5000 dollars a day"], "c": [["L1", "5000 dollars", "price"]], "x": "offered amount 5000 dollar per day"},
 {"w": "on a date or today, and no price a day", "l": "en", "t": ["them: We pay 5000 dollars today"], "c": [["L1", "5000 dollars", "price"]], "x": "offered amount 5000 dollar"},
-{"w": "on a date or today, and no price a day", "l": "en", "t": ["them: We pay 5000 dollars on the 25th"], "c": [["L1", "5000 dollars", "price"]], "x": "offered amount 5000 dollar"}
+{"w": "on a date or today, and no price a day", "l": "en", "t": ["them: We pay 5000 dollars on the 25th"], "c": [["L1", "5000 dollars", "price"]], "x": "offered amount 5000 dollar"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال كل يوم جمعة"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال لكل يوم جمعة"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال لكل يوم الجمعة"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال لكل يوم خميس"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال وكل يوم جمعة"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال كل يوم سبت"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: ندفع 5000 ريال لكل يوم 25"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: كل يوم خميس ندفع 5000 ريال"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ar", "t": ["them: وكل يوم خميس ندفع 5000 ريال"], "c": [["L1", "5000 ريال", "price"]], "x": "-"},
+{"w": "the price of the whole is no price a day", "l": "ar", "t": ["them: المجموع 500 ريال وفي اليوم 50 ريال"], "c": [["L1", "500 ريال", "price"]], "x": "-"},
+{"w": "a price a day", "l": "ar", "t": ["them: ندفع 5000 ريال لكل يوم"], "c": [["L1", "5000 ريال", "price"]], "x": "offered amount 5000 riyal per day"},
+{"w": "a price a day", "l": "ar", "t": ["them: ندفع 5000 ريال كل يوم، الجمعة إجازة"], "c": [["L1", "5000 ريال", "price"]], "x": "offered amount 5000 riyal per day"},
+{"w": "a count before the day is no price, and the price behind it is said without a day", "l": "ar", "t": ["them: نوصل 5 في اليوم 50 ريال"], "c": [["L1", "50 ريال", "price"]], "x": "offered amount 50 riyal"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "en", "t": ["them: We pay 5000 dollars every day Friday"], "c": [["L1", "5000 dollars", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "en", "t": ["them: We pay 5000 dollars per day the 25th"], "c": [["L1", "5000 dollars", "price"]], "x": "-"},
+{"w": "every Friday or every 25th, and no price a day: it asks", "l": "ur", "t": ["them: ہم 5000 روپے فی دن 15 تاریخ"], "c": [["L1", "5000 روپے", "price"]], "x": "-"}
 ]
