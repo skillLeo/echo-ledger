@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Stt;
+
+use Illuminate\Http\Client\ConnectionException;
+
+/**
+ * How long an engine may take for a finished recording, from the length of its sound (config/engine_limits.php). One that
+ * takes the sound and never answers held a recording for ten minutes, and two such pieces for most of an hour, because the
+ * job was killed; every other recording waited behind it.
+ */
+final class EngineLimits
+{
+    /** Seconds for an answer with the text of [$audioSeconds] of sound; the most when the length is not known. */
+    public static function answerSeconds(float $audioSeconds): float
+    {
+        $most = self::number('answer.most_seconds');
+
+        return $audioSeconds <= 0 ? $most : min($most, round(self::number('answer.base_seconds') + $audioSeconds * self::number('answer.per_audio_second'), 1));
+    }
+
+    /** Seconds for sending a file of [$bytes]: what a line carries is bytes, not minutes; the most when the size is not known. */
+    public static function sendSeconds(int $bytes): float
+    {
+        $most = self::number('send.most_seconds');
+
+        return $bytes <= 0 ? $most : min($most, round(self::number('send.base_seconds') + $bytes / max(1.0, self::number('send.bytes_per_second')), 1));
+    }
+
+    /** Minutes after which a job for a recording of [$audioMs] that is still not done has failed; the most when the length is not known. */
+    public static function finishMinutes(int $audioMs): int
+    {
+        $most = (int) self::number('finish.most_minutes');
+
+        return $audioMs <= 0 ? $most : min($most, (int) ceil(self::number('finish.base_minutes') + $audioMs / 60_000 * self::number('finish.per_audio_minute')));
+    }
+
+    public static function connectSeconds(): int
+    {
+        return (int) self::number('connect_seconds');
+    }
+
+    /** Whether a run that began [$ranSeconds] ago has no room for one more request of up to [$nextSeconds]. */
+    public static function runIsFull(float $ranSeconds, float $nextSeconds): bool
+    {
+        return $ranSeconds + $nextSeconds > self::number('run_seconds');
+    }
+
+    /** Whether [$e] is a time limit that ran out (curl's error 28), not a refused or broken connection. */
+    public static function ranOut(ConnectionException $e): bool
+    {
+        return preg_match('/\bcURL error 28\b/', $e->getMessage()) === 1;
+    }
+
+    private static function number(string $key): float
+    {
+        return (float) config('engine_limits.'.$key);
+    }
+}

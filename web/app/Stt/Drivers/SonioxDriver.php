@@ -23,6 +23,7 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\DialectHint;
+use App\Stt\EngineLimits;
 use App\Stt\EngineNames;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\NoTemporaryKey;
@@ -221,7 +222,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $id = (string) $this->http()->timeout(900)
+            $id = (string) $this->http()->timeout(EngineLimits::sendSeconds((int) @filesize($path)))
                 ->attach('file', $stream, 'recording', ['Content-Type' => $mime])
                 ->post('/v1/files')->throw()->json('id');
         } finally {

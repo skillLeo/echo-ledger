@@ -20,6 +20,7 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
+use App\Stt\EngineLimits;
 use App\Stt\EngineNames;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\NoTemporaryKey;
@@ -313,7 +314,7 @@ final class AssemblyAiDriver implements SttProvider
             throw new RuntimeException('Cannot read decrypted recording.');
         }
         try {
-            $uploadUrl = (string) $this->to($region)->connectTimeout(15)->timeout(900)
+            $uploadUrl = (string) $this->to($region)->connectTimeout(EngineLimits::connectSeconds())->timeout(EngineLimits::sendSeconds((int) @filesize($request->primaryPath)))
                 ->withBody(Utils::streamFor($stream), 'application/octet-stream')
                 ->post($base.'/v2/upload')->throw()->json('upload_url');
         } finally {

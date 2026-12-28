@@ -30,6 +30,7 @@ use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
 use App\Stt\Drivers\AzureMaiDriver;
 use App\Stt\Drivers\GroqWhisperDriver;
+use App\Stt\EngineLimits;
 use App\Stt\Exceptions\ProviderBusy;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderNotConfigured;
@@ -345,8 +346,9 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::ProviderRejected, $e->response);
-        } catch (ConnectionException) {
-            $store->failWith($transcript, TranscriptErrorCode::ProviderUnreachable);
+        } catch (ConnectionException $e) {
+            // An engine that took the sound and let its time limit run out (EngineLimits) is not asked again first.
+            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: ! EngineLimits::ranOut($e));
         } catch (Throwable $e) {
             report($e);
             $store->failWith($transcript, TranscriptErrorCode::Interrupted);
