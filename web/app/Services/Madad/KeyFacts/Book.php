@@ -124,7 +124,7 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>, round: array{int|float, int|float}} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
 
     /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
@@ -255,6 +255,7 @@ final class Book
                 array_values($u['late_money']['words']),
             ),
             'only_before' => array_map($all, $u['late_money']['only_before']),
+            'round' => $u['late_money']['round'],
         ];
         $link = $w['month_link']['joined'][$lang] ?? ['letter' => '', 'behind' => []];
         $this->monthJoined = ['letter' => $link['letter'], 'behind' => $all($link['behind'])];
@@ -352,6 +353,37 @@ final class Book
             'saturday_between' => $urdu ? $folded($w['saturday_or_week']['between']) : [],
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
+            'price_before' => $all($u['late_money']['price_before']),
+            // words that make another number of the one beside them: ثمن, "eight" and "price"
+            'breath_eight' => $all($d['one_breath']['eight']),
+            'breath_whole' => $all($d['one_breath']['whole']),
+            'breath_few' => $all($d['one_breath']['few']),
+            'breath_the_one' => $all($d['one_breath']['the_one']),
+            'breath_not_one' => $all($d['one_breath']['not_one']),
+            'breath_owner' => $all($d['one_breath']['owner']),
+            // what may stand before a bare thousand and is no number that was misheard
+            'breath_known' => $all([...$d['one_breath']['before_one'], ...$u['late_money']['price_before'], ...$u['late_money']['price_behind'], ...$u['late_money']['price_between'],
+                ...$d['numbers']['ar']['own_number']]),
+            'own_number' => $all($d['numbers']['ar']['own_number']),
+            'breath_oh' => $all($d['one_breath']['oh']),
+            'breath_to_six' => $all($d['one_breath']['to_six']),
+            'breath_zero' => $all($d['one_breath']['zero']),
+            'breath_paid_with' => $all($d['one_breath']['paid_with']),
+            'breath_verb' => $all($d['one_breath']['verb']),
+            'breath_or' => $all($d['one_breath']['or']),
+            'breath_measure' => $all($d['one_breath']['measure']),
+            'breath_with' => $all($d['one_breath']['with']),
+            'breath_with_behind' => $all($d['one_breath']['with_behind']),
+            'breath_hour_behind' => $all($d['one_breath']['hour_behind']),
+            'breath_year_behind' => $all($d['one_breath']['year_behind']),
+            'breath_first_days' => $all($d['one_breath']['first_days']),
+            'breath_ke' => $all($d['one_breath']['ke']),
+            'breath_near_half' => $all($d['one_breath']['near_half']),
+            'breath_near_dedh' => $all($d['one_breath']['near_dedh']),
+            'breath_sau' => $all($d['one_breath']['sau']),
+            'breath_near_quarter' => $all($d['one_breath']['near_quarter']),
+            'breath_behind_part' => $all($d['one_breath']['behind_part']),
+            'breath_second_price' => $all($d['one_breath']['second_price']),
             'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),

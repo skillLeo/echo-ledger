@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
+use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears, two_prices};
 use madad_core::data::{number_words, strings};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
@@ -174,7 +174,7 @@ impl<'a> Sameness<'a> {
 
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
         if !is_words(one) && !is_words(two) {
-            return same(one, two);
+            return same(one, two) && !two_prices(one, two);
         }
         is_words(one) && is_words(two) && (folded(one, self.lang) == folded(two, self.lang) || (!self.letters && spelled_alike(one, two, self.lang)))
     }
