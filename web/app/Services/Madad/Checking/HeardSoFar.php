@@ -12,7 +12,13 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use Illuminate\Support\Str;
 
-/** While a page is made: how far it is, and what was heard already, line by line. For the owner of the call only. */
+/**
+ * While a page is made: how far it is, and what was heard already, line by line. For the owner of the call only.
+ *
+ * @phpstan-import-type FactRow from ProjectFacts
+ *
+ * @phpstan-type Heard array{at_ms: int, words: string, by: string|null, right: string|null, is_gone: bool, in_doubt: bool}
+ */
 final class HeardSoFar
 {
     private const MOST = 12;
@@ -27,8 +33,8 @@ final class HeardSoFar
         [$state, $lines] = self::heard($check);
         $isWritten = $check->call->finalTranscript()->first()?->status === TranscriptStatus::Completed;
 
-        // While it is made only what is sure: what waits for its owner is asked on the page itself.
-        $sure = array_filter($lines, static fn (array $line): bool => ! $line['in_doubt']);
+        // While it is made only what is sure and stands as it was said: what waits for its owner is asked on the page itself.
+        $sure = array_filter($lines, static fn (array $line): bool => ! $line['in_doubt'] && ! $line['is_gone'] && $line['right'] === null);
 
         return ['step' => $isWritten ? ($state === 'read' ? 3 : 2) : 1,
             'lines' => array_map(static fn (array $line): array => ['at_ms' => $line['at_ms'], 'words' => Str::limit($line['words'], self::LETTERS, '…'), 'by' => $line['by']], array_slice(array_values($sure), 0, self::MOST))];
@@ -36,25 +42,53 @@ final class HeardSoFar
 
     /**
      * Everything that was heard in the call, whole: its owner can take it with them without a page. No page asks about a doubt then,
-     * so the notes hold both prices, and `in_doubt` says which one does not fit to another.
+     * so the notes hold both prices, and `in_doubt` says which one does not fit to another. What the owner said about it since holds:
+     * `right` is what they typed in its place, `is_gone` means that another one stands now, and what is not important to them is left out.
      *
-     * @return list<array{at_ms: int, words: string, by: string|null, in_doubt: bool}>
+     * @return list<Heard>
      */
     public static function notes(CheckPage $check): array
     {
         return self::heard($check)[1];
     }
 
-    /** @return array{0: string|null, 1: list<array{at_ms: int, words: string, by: string|null, in_doubt: bool}>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
+    /** @return array{0: string|null, 1: list<Heard>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
     private static function heard(CheckPage $check): array
     {
         $file = $check->file;
-        $heard = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->heardIn($check->call->id);
-        $lines = array_map(static fn (array $fact): array => ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by'], 'in_doubt' => $fact['in_doubt'] || $fact['second'] !== null],
-            array_filter($heard['facts'], static fn (array $fact): bool => $fact['source']['start_ms'] !== null));
+        $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+        $heard = $door->heardIn($check->call->id);
+        $lines = [];
+        foreach ($heard['facts'] as $fact) {
+            $now = self::now($door, $fact);
+            if ($fact['source']['start_ms'] === null || $now['verdict'] === 'not_important') {
+                continue;
+            }
+            $lines[] = ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by'], 'right' => $now['quote'] === $fact['quote'] ? null : trim($now['quote']),
+                'is_gone' => $now['replaced_at'] !== null, 'in_doubt' => $now['in_doubt'] || ($now['second'] !== null && $now['verdict'] === null)];
+        }
         usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
 
         return [$heard['state'], $lines];
+    }
+
+    /**
+     * The fact as its owner left it: what they typed in its place, also when they typed again, or their own entry that says the same.
+     *
+     * @param  FactRow  $fact
+     * @return FactRow
+     */
+    private static function now(ProjectFacts $door, array $fact): array
+    {
+        while ($fact['replaced_by'] !== null && ($next = $door->fact($fact['replaced_by'])) !== null) {
+            $isTheirs = $fact['verdict'] === 'fixed' || ($fact['verdict'] === 'right' && $next['source']['type'] === 'user' && $next['quote'] === $fact['quote'] && $next['value'] == $fact['value']);
+            if (! $isTheirs) {
+                break;
+            }
+            $fact = $next;
+        }
+
+        return $fact;
     }
 
     /**

@@ -169,6 +169,8 @@ final class CheckPageController extends Controller
         };
 
         $month = $check->month();
+        // Nothing was made because none was left, and now there are pages again: it begins as if nobody had asked.
+        $state = $state === 'failed' && $check->draft['reason'] === 'month' && ! $month['is_full'] && ! $check->hasLines() ? 'none' : $state;
 
         return $this->show('now', $request, $check, $no, [
             'state' => $state,

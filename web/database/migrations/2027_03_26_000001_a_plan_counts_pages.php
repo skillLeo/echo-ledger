@@ -27,7 +27,8 @@ return new class extends Migration
             $table->ulid('capture_session_id')->unique();
             // The page that was made of the call last; empty until "Next". From then on it is never given back. No key to it either.
             $table->ulid('page_id')->nullable()->index();
-            $table->timestamp('made_at');
+            // With a default of its own: without one an older database moves it with every update (2026_10_27_000003).
+            $table->timestamp('made_at')->useCurrent();
             $table->index(['workspace_id', 'made_at']);
             $table->index('made_at');
         });

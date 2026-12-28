@@ -130,6 +130,24 @@ it('says what a page cost, and the reading of its call beside it', function () {
         ->and(pageNumbersOn('2027-01-04')['cents_a_page'])->toBeNull();
 });
 
+it('puts the cost of a page on the day it was made, also when it was paid after midnight', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $made = function (string $at) use ($w): string {
+        $call = readJobCall($w)['session']->id;
+        DB::table('madad_pages_made')->insert(['workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id, 'capture_session_id' => $call, 'made_at' => $at]);
+
+        return $call;
+    };
+    $late = $made('2027-01-03 23:58:00');
+    pageNumbersPaid($w, 'client_page_write', 0.07, $late, '2027-01-03 23:59:00');
+    pageNumbersPaid($w, 'client_page_check', 0.11, $late, '2027-01-04 00:01:00');
+    pageNumbersPaid($w, 'client_page_write', 0.06, $made('2027-01-04 10:00:00'), '2027-01-04 10:01:00');
+    pageNumbersPaid($w, 'client_page_write', 0.04, readJobCall($w)['session']->id, '2027-01-04 11:00:00'); // a try that gave no page
+    pageNumbersPaid($w, 'client_page_voice', 0.5, $made('2026-11-20 10:00:00'), '2027-01-04 12:00:00'); // its page is too long ago
+    expect(round(pageNumbersOn('2027-01-03')['cents_a_page'], 4))->toBe(18.0)->and(round(pageNumbersOn('2027-01-04')['cents_a_page'], 4))->toBe(10.0)
+        ->and(round(app(PageNumbers::class)->total()['cents_a_page'], 4))->toBe(14.0);
+});
+
 it('leaves our own test accounts out', function () {
     $w = readJobFile();
     pageNumbersRow($w, ['sent_at' => 1]);

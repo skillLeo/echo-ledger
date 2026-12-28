@@ -125,9 +125,15 @@ final class PageNumbers
 
         $ledger = static fn () => TestWorkspaces::leaveOut(UsageLedgerEntry::query()->withoutGlobalScopes(), 'workspace_id')->toBase();
         $page = [];
-        foreach ($ledger()->whereIn('use_case', self::PAGE_COSTS)->where('occurred_at', '>=', $from)->get(['occurred_at', 'cost_usd']) as $paid) {
-            $day = $local($paid->occurred_at)->toDateString();
-            $page[$day] = ($page[$day] ?? 0.0) + (float) $paid->cost_usd;
+        foreach ($ledger()->whereIn('use_case', self::PAGE_COSTS)->where('occurred_at', '>=', $from)->get(['capture_session_id', 'occurred_at', 'cost_usd'])->chunk(500) as $some) {
+            $madeAt = DB::table(self::TABLE)->whereIn('capture_session_id', $some->pluck('capture_session_id')->filter()->unique()->values()->all())->pluck('made_at', 'capture_session_id');
+            foreach ($some as $paid) {
+                // On the day of its page, also when it was paid after midnight. A try that gave no page counts on its own day.
+                $at = $local($madeAt[$paid->capture_session_id ?? ''] ?? $paid->occurred_at);
+                if ($at->gte($from)) {
+                    $page[$at->toDateString()] = ($page[$at->toDateString()] ?? 0.0) + (float) $paid->cost_usd;
+                }
+            }
         }
         $made = $rows->filter(static fn (object $row): bool => Carbon::parse($row->made_at, 'UTC')->gte($from))->pluck('made_at', 'capture_session_id');
         $reading = [];

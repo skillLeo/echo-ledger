@@ -56,5 +56,5 @@
             </div>
         @endif
     </x-filament::section>
-    <p style="margin:0;font-size:.8125rem;color:var(--text-muted)">Until the answer: the middle time from sent to the first yes, change or no. Cost of a page: writing it, checking it and changes that were spoken, in US cents. Reading its call: paid for the project of the call, with or without a page.</p>
+    <p style="margin:0;font-size:.8125rem;color:var(--text-muted)">Until the answer: the middle time from sent to the first yes, change or no. Cost of a page: writing it, checking it and changes that were spoken, in US cents, on the day the page was made; a try that gave no page is in it too. Reading its call: paid for the project of the call, with or without a page.</p>
 </div>

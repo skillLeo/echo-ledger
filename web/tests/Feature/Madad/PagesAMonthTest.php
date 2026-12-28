@@ -17,9 +17,12 @@ use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageMaker;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\Checking\HeardSoFar;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\PagesAMonth;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Claims;
 use App\Services\Madad\Reading\FactModel;
 use Illuminate\Support\Facades\DB;
@@ -150,7 +153,7 @@ it('counts a page the owner wrote alone, and never refuses it at the end', funct
     checkPress($w, 'add', 'new', ['group' => 'price_dates', 'words' => ['en' => 'Website'], 'money' => '5000', 'unit' => 'SAR'])->assertStatus(303);
     checkNext($w)->assertStatus(303);
     expect(checkPages())->toBe(1)->and(monthUsed())->toBe(2);
-    $this->get($other['at'])->assertSee('You have used 1 of 1 pages this month.');
+    $this->get($other['at'])->assertSee('1 of 1 pages of this month are used.');
 });
 
 it('never gives a page back that went to Next, also when it is made again and fails', function () {
@@ -232,11 +235,11 @@ it('says how many are left before the page is made, and while it is there', func
     $file = readJobFile();
     $w = monthCall($file);
     monthOf($w, 3);
-    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('You have used 0 of 3 pages this month.')->assertSee('This call takes one.')->assertSee('Prepare the page');
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('0 of 3 pages of this month are used.')->assertSee('This call takes one.')->assertSee('Prepare the page');
     monthWant($w);
-    $this->get($w['at'])->assertSee('You have used 1 of 3 pages this month.')->assertDontSee('This call takes one.');
+    $this->get($w['at'])->assertSee('1 of 3 pages of this month are used.')->assertDontSee('This call takes one.');
     draftRun();
-    $this->get($w['at'])->assertSee('What now?')->assertSee('You have used 1 of 3 pages this month.');
+    $this->get($w['at'])->assertSee('What now?')->assertSee('1 of 3 pages of this month are used.');
 });
 
 it('shows the notes to copy when no page is left, and makes, reads and pays nothing', function () {
@@ -268,6 +271,45 @@ it('marks the price that does not fit to another in the notes, and leaves none o
     $mark = ' (not sure: another price was heard too, check it)';
     expect($lines)->toContain('1:01 · You: The website is five thousand riyals', '1:12 · James Miller: The website is four thousand riyals'.$mark, '1:20 · You: The app is nine hundred riyals'.$mark)
         ->and(end($lines))->toStartWith('These are notes, not every word.');
+});
+
+it('keeps to what the owner said about a fact in the notes', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $said = fn (string $quote, int $at, array $more = []) => factsFact($w, ['quote' => $quote, 'status' => 'offered', 'kind' => 'price', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => $at, ...$more])->id;
+    $sar = fn (int $sum): array => ['kind' => 'amount', 'value' => $sum, 'unit' => 'SAR'];
+    $fixed = $said('The website is five thousand riyals', 61_000, ['topic_id' => factsTopic($w)->id]);
+    $twice = $said('The logo is one thousand riyals', 62_000, ['topic_id' => factsTopic($w, 'logo-price', name: 'Logo')->id]);
+    $gone = $said('My dog is called Rex', 63_000, ['kind' => 'promise', 'status' => 'said', 'value' => null]);
+    $shop = factsTopic($w, 'shop-price', name: 'Shop')->id;
+    $old = $said('The shop is seven hundred riyals', 64_000, ['topic_id' => $shop, 'status' => 'accepted', 'closed_by' => null, 'value' => $sar(700)]);
+    $right = $said('The shop is six hundred riyals', 65_000, ['topic_id' => $shop, 'value' => $sar(600), 'second' => ['900']]);
+    $door->fix($fixed, '4,000 SAR', $sar(4000));
+    $door->fix((string) $door->fix($twice, '1,100 SAR', $sar(1100)), '1,200 SAR', $sar(1200));
+    $door->notImportant($gone);
+    $door->choose($shop, $right);
+
+    $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
+    $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
+    expect(array_slice($lines, 2, -2))->toBe(['1:01 · You: The website is five thousand riyals (you corrected this to: 4,000 SAR)', '1:02 · You: The logo is one thousand riyals (you corrected this to: 1,200 SAR)',
+        '1:04 · You: The shop is seven hundred riyals (no longer valid)', '1:05 · You: The shop is six hundred riyals']);
+    // While a page is made, only what stands as it was said.
+    expect(array_column(HeardSoFar::of(CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id))['lines'], 'words'))->toBe(['The shop is six hundred riyals']);
+});
+
+it('says nothing of a full month once pages are there again', function () {
+    $file = readJobFile();
+    $w = monthCall($file);
+    monthWant($w);
+    draftRow($w)->forceFill(['state' => 'failed', 'reason' => 'month', 'body' => null])->save();
+    DB::table('madad_pages_made')->delete();
+    monthOf($w, 1);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertDontSee('No page is left this month')->assertDontSee('The page is not ready')
+        ->assertSee('0 of 1 pages of this month are used.')->assertSee('Prepare the page');
+    monthWant($w)->assertStatus(303);
+    draftRun();
+    expect(draftRow($w)->state)->toBe('ready')->and(monthUsed())->toBe(1);
 });
 
 it('offers no other try that would do nothing, and says why', function () {
