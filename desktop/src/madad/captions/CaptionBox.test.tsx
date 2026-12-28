@@ -46,6 +46,8 @@ function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], s
     correctedAs: (seq: number, record: FinishedLine) => paint(() => store.push({ v: 1, seq, type: "fact.clear", call: CALL, at_ms: 1e7, data: { line: record, fact_id: record.facts[0].id, changed: true, by: "listen_again" } } as CallEvent)),
     messages: (events: CallEvent[]) => paint(() => events.forEach(store.push)),
     now: (more: Partial<CaptionBoxProps>) => rerender(box(more)),
+    /** The page after the call: the captions are gone, the rest of the window is there. */
+    after: () => rerender(<LineStoreProvider value={store}><AgainProvider value={again}><p>After</p></AgainProvider></LineStoreProvider>),
     /** The big words of every line that is drawn, with a star for the ones in big letters. */
     big: (within = "") => [...container.querySelectorAll(`${within} .mdw-line`)].map((el) => `${el.querySelector(".mdw-big")!.textContent}${el.classList.contains("mdw-line--old") ? "" : " *"}`),
     told: () => [...container.querySelectorAll("[role=log] p")].map((p) => p.textContent),
@@ -444,5 +446,13 @@ describe("a name that is being written (MX-44)", () => {
     await act(async () => void fireEvent.submit(field()!.form!));
     expect(name.mock.calls).toEqual([["Zentrix"]]);
     expect(document.querySelector(".mdg-card [data-known]")?.textContent).toContain("Zentrix");
+  });
+
+  it("goes with the captions: the page after the call has its first Escape for itself", () => {
+    const it = open({ layout: "column" }, [talk[1]], live, { ask: vi.fn(), right: vi.fn(), now: () => 5000, add: { to: "p_1", name: vi.fn() } });
+    fireEvent.click(it.container.querySelector(".mdg-name")!);
+    expect(field()).not.toBeNull();
+    it.after();
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
   });
 });

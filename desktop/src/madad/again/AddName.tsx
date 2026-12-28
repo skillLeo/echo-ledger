@@ -7,6 +7,7 @@ import { CaptionIcon } from "../captions/icons";
 import { Said } from "../cards/Said";
 import { menuProps } from "../frame/menuText";
 import { PopUp } from "../frame/PopUp";
+import { useCallState } from "../store/hooks";
 import { word, type WindowLang, type WordKey } from "../words";
 
 export interface Adds {
@@ -40,15 +41,15 @@ interface AddNameProps {
   /** The word as it was heard; empty when it was reached with the keyboard. */
   said: string;
   adds: Adds;
-  /** Something listens for the names now. */
-  listens: boolean;
   localDigits?: boolean;
   /** The button it came from, inside the line. */
   from: RefObject<HTMLElement | null>;
   onClose: (added: boolean) => void;
 }
 
-export function AddName({ lang, said, adds: now, listens, localDigits, from, onClose }: AddNameProps) {
+export function AddName({ lang, said, adds: now, localDigits, from, onClose }: AddNameProps) {
+  /** Something listens for the names now. */
+  const listens = useCallState()?.checks === "on";
   // Whoever is picked while it is written: the name was meant for the person it began with.
   const [adds] = useState(now);
   const [text, setText] = useState(said);

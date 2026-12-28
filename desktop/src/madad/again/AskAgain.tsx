@@ -35,7 +35,7 @@ const AgainContext = createContext<Again | null>(null);
 
 /** Opens the card in which a name is written. */
 type Card = ComponentProps<typeof AddName>;
-const CardContext = createContext<(card: Card) => void>(() => {});
+const CardContext = createContext<(card?: Card) => void>(() => {});
 
 /** The card stands here and not in its line: where only the last line is seen, that one goes while the person still writes. */
 export function AgainProvider({ value, children }: { value: Again | null; children?: ReactNode }) {
@@ -46,6 +46,12 @@ export function AgainProvider({ value, children }: { value: Again | null; childr
       {card && <AddName {...card} onClose={(added) => { open(undefined); card.onClose(added); }} />}
     </AgainContext.Provider>
   );
+}
+
+/** For the captions: the card goes with them, and not with one of their lines. */
+export function useCardGoesToo() {
+  const open = useContext(CardContext);
+  useEffect(() => () => open(undefined), [open]);
 }
 
 /** Sound inside an arrow that goes back. */
@@ -228,7 +234,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
   const write = (to: Adds) => {
     setWrites(true);
     openCard({
-      lang: uiLang, said: named?.text ?? "", adds: to, listens: call?.checks === "on", localDigits: painted.localDigits, from: nameButton,
+      lang: uiLang, said: named?.text ?? "", adds: to, localDigits: painted.localDigits, from: nameButton,
       onClose: (added) => {
         setWrites(false);
         if (added) setNamed(undefined);

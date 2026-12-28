@@ -194,6 +194,15 @@ describe("Add this name", () => {
     expect(says()).toBe(word("names.listed", "en", { name: "Centrics" }));
   });
 
+  it("says so as it is at that moment, also when nothing listens any more since it was opened", async () => {
+    const { send } = show();
+    press("small", 15);
+    fireEvent.click(offer("Centrics")!);
+    send("call.state", { ...callState, state: "live", checks: "off" });
+    await add();
+    expect(says()).toBe(word("names.listed", "en", { name: "Centrics" }));
+  });
+
   it("goes with Escape and with a press somewhere else, and nothing is added", () => {
     show();
     press("small", 15);
