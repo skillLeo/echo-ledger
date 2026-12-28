@@ -57,6 +57,128 @@ trait OneBreath
         return $this->joined($n + 1) && ($this->b->has('breath_whole', $this->word($n + 1)) || $this->word($n + 1) === 'of');
     }
 
+    /**
+     * الواحد والعشرين, "the one and twenty": word [$n] is its one, also with ب, ل or و in front. Where its ten stands, and the ten. It is one number,
+     * and it always asks: engines and people mean "each one, and the twenty" by the same words. Not الساعة الواحدة والعشرين دقيقة, twenty past one.
+     *
+     * @return array{0: int, 1: int|float}|null
+     */
+    private function theOneAnd(int $n): ?array
+    {
+        $words = $this->b->words;
+        if ($this->lang !== 'ar' || ! isset($this->toks[$n]) || $this->toks[$n]->latin || str_contains($this->word($n - 1), 'ساع')) {
+            return null;
+        }
+        $the = static fn (string $front): bool => str_ends_with($front, 'ال') || str_ends_with($front, 'لل');
+        [$front, $one] = array_find(Text::arabicPrefixes($this->word($n)), static fn (array $form): bool => $the($form[0])
+            && (in_array($form[1], self::FIRST_OF_TENS, true) || Text::same($words->value[$form[1]] ?? null, 1))) ?? ['', ''];
+        $apart = $this->word($n + 1) === 'و';
+        $at = $apart ? $n + 2 : $n + 1;
+        if ($one === '' || ! $this->joined($n + 1) || ! $this->joined($at)) {
+            return null;
+        }
+        [$joined, $ten] = ['', null];
+        foreach ([...Text::arabicPrefixes($this->word($at)), ...($apart ? [['', $this->word($at)]] : [])] as [$p, $w]) {
+            $v = in_array($p, $apart ? ['', 'ال', 'و', 'وال'] : ['و', 'وال'], true) ? $words->value[$w] ?? $words->value[$words->slip($w) ?? ''] ?? null : null;
+            if ($v !== null && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0) {
+                [$joined, $ten] = [$p, $v];
+                break;
+            }
+        }
+        if ($ten === null) {
+            return null;
+        }
+        $near = $this->joined($at + 1);
+        [$sized, $paid] = [$near && $this->isSize($at + 1), $near && $this->isAny(['currency', 'percent'], $at + 1)];
+        // الحادي والعشرين alone is the twenty first, which has its own way
+        $length = $near ? $this->at('duration', $at + 1)[0] ?? 'month' : 'month';
+        if ($one === self::FIRST_OF_TENS[0] && $ten < 40 && ! $sized && ! $paid && $length === 'month') {
+            return null;
+        }
+        if (str_ends_with($joined, 'ال')) {
+            return [$at, $ten];
+        }
+        // الواحد وعشرين ألف, without its second "the": not للشخص الواحد وعشرين ريال للطفل, and not behind a price: خمسين ريال، الواحد وعشرين ريال
+        if ($this->joined($n) && $n > 0 && ($this->word($n - 1) === 'كل' || array_any(Text::arabicPrefixes($this->word($n - 1)), static fn (array $form): bool => $the($form[0])))) {
+            return null;
+        }
+        $priced = fn (): bool => str_ends_with($front, 'ال') && $n > 0
+            && array_any(range(max($n - 6, 0), $n - 1), fn (int $k): bool => $this->isAny(['currency', 'percent'], $k) || Text::startsWithDigit($this->word($k)));
+
+        return $sized || ($paid && ! $priced()) ? [$at, $ten] : null;
+    }
+
+    /**
+     * في اليوم الخامس والعشرين, باليوم الواحد والعشرين, في اليوم 25: a day of the month or of the work, and never "per day". Nobody says which one it
+     * is, so it asks, unless its month follows. With no day behind it في اليوم stays a price a day.
+     *
+     * @return array{0: ?Fact, 1: int}|null
+     */
+    private function onTheDay(int $i, ?Fact $last): ?array
+    {
+        $lead = preg_replace('/^و/u', '', $this->word($i));
+        $behind = match (true) {
+            $lead === 'في' && $this->joined($i + 1) && $this->word($i + 1) === 'اليوم' => $i + 2,
+            $lead === 'باليوم', $lead === 'لليوم' => $i + 1,
+            default => null,
+        };
+        if ($this->lang !== 'ar' || $behind === null) {
+            return null;
+        }
+        // في اليوم الـ25, في اليوم رقم 25
+        $at = $behind + (in_array($this->word($behind), ['ال', 'رقم'], true) && Text::startsWithDigit($this->word($behind + 1)) ? 1 : 0);
+        if (! $this->joined($behind) || ! $this->joined($at)) {
+            return null;
+        }
+        $price = $i > 0 && $this->joined($i) && $last !== null && in_array($last->kind, self::PRICES, true) && $this->tokenAt($last->end - 1) === $i - 1;
+        $priced = $price || $this->whole()['priced'];
+        $per = static fn (int $next): array => [new Fact('per', 'day', odd: true), $next];
+        $counted = fn (int $k): bool => $this->joined($k) && ($this->unitAt($k) || $this->isSize($k));
+        $month = fn (int $k): bool => $this->monthBehind($k) !== null || $this->b->has('date_word', $this->word($k)) || $this->at('of_month', $k) !== null;
+        $one = $this->theOneAnd($at);
+        if ($one !== null) {
+            [$day, $after] = [$one[1] + 1, $one[0] + 1];
+            if ($day > 31 || (! $month($after) && $counted($after))) {
+                return $price ? $per($behind) : [null, $behind]; // في اليوم الواحد والعشرين ريال للسواق
+            }
+        } elseif (str_starts_with($this->word($at), 'ال') && isset($this->b->words->ordinal[substr($this->word($at), strlen('ال'))])) {
+            [$day, $after] = $this->ordinal($at) ?? [0, $at];
+            $next = $this->joined($after) ? $this->look($after) : null;
+            if ($next !== null && $next[2] && $next[0] === 'value' && $next[1] >= 40) {
+                return $price ? $per($after + 1) : null; // الخامس والأربعين
+            }
+            if ($day > 31 || (! $month($after) && $counted($after))) {
+                return $price ? $per($behind) : null; // في اليوم الخامس وعشرين ريال للسواق
+            }
+            if (! $priced && ! $month($after)) {
+                return null;
+            }
+        } else {
+            $n = $this->number($at);
+            if ($n === null || ! self::isDay($n['value']) || ($this->look($at)[2] ?? false)) {
+                return null;
+            }
+            [$day, $after] = [$n['value'], $n['next']];
+            if ($month($after) && ($price || $lead === 'في')) {
+                return [null, $at];
+            }
+            $ranged = $this->joined($after) && ($this->b->has('range', $this->word($after)) || $this->b->has('breath_or', $this->word($after)));
+            $more = $this->joined($after) ? $this->number($after) : null;
+            if ($counted($after) || $this->partOfDay($after) !== null || $this->thingAfter($after - 1) || $ranged || (is_numeric($more['value'] ?? null) && $more['value'] < 100)
+                || str_contains($this->toks[$after]->gap ?? '', '-')) {
+                return null; // في اليوم 25 ألف, في اليوم 25 صندوق, في اليوم 5 إلى 10
+            }
+            if (! $price && $lead !== 'في') {
+                return $lead === 'باليوم' ? $per($behind) : null; // العامل باليوم 25: may be its price
+            }
+            if (! $priced && ! $this->endsPart($after)) {
+                return null;
+            }
+        }
+
+        return $month($after) ? [null, $at] : [new Fact('date', Text::str($day), odd: true), $after]; // with its month the day is read behind this
+    }
+
     /** Nothing stands at word [$n], or a comma or a stop before it. What was said before is closed there. */
     private function lineEnds(int $n): bool
     {
@@ -626,6 +748,10 @@ trait OneBreath
         }
         // الواحد والعشرين من يناير: the 21st, and not the 20th
         if ($f->kind === 'date' && $from > 0 && $this->joined($from) && str_starts_with($this->word($from), 'و') && $this->b->has('breath_the_one', $this->word($from - 1))) {
+            $odd[] = $n;
+        }
+        // الواحد والعشرين ألف: 21,000, or each one and 20,000. الحادي والعشرين من مايو is the 21st and nothing else
+        if ($f->kind !== 'time' && array_any(range($from, $to), fn (int $k): bool => $this->theOneAnd($k) !== null)) {
             $odd[] = $n;
         }
         // تسع عشر أيام: nine or ten

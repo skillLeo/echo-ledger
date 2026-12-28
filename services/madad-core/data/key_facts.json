@@ -27860,6 +27860,336 @@
     false
    ],
    "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R2000",
+   "lang": "ar",
+   "text": "ندفع خمسة آلاف ريال في اليوم الخامس والعشرين من الشهر",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "date",
+     "25",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the month is said: a sure 25th, and no 'per day'"
+  },
+  {
+   "id": "R2001",
+   "lang": "ar",
+   "text": "ندفع خمسة آلاف ريال في اليوم الثالث والعشرين من مارس",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "date",
+     "23-3",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with its month"
+  },
+  {
+   "id": "R2002",
+   "lang": "ar",
+   "text": "الدفع في اليوم الواحد والعشرين من الشهر",
+   "facts": [
+    [
+     "date",
+     "21",
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the one and twenty asks, also as a day; no 'today'"
+  },
+  {
+   "id": "R2003",
+   "lang": "ar",
+   "text": "الواحد والعشرين من يناير",
+   "facts": [
+    [
+     "date",
+     "21-1",
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the 21st, and not the 20th"
+  },
+  {
+   "id": "R2004",
+   "lang": "ar",
+   "text": "الحادي والعشرين من مايو",
+   "facts": [
+    [
+     "date",
+     "21-5",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the twenty first with its month is nothing else"
+  },
+  {
+   "id": "R2005",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال في اليوم للسواق",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "no day behind it: a price for each day"
+  },
+  {
+   "id": "R2006",
+   "lang": "ar",
+   "text": "خمسين ريال في اليوم الواحد",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "in one day"
+  },
+  {
+   "id": "R2007",
+   "lang": "ar",
+   "text": "خمسين ريال في اليوم الواحد وعشرين للسواق",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "number",
+     20,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "without its second 'the': fifty a day, and twenty for the driver"
+  },
+  {
+   "id": "R2008",
+   "lang": "ar",
+   "text": "خمسين ريال في اليوم الواحد والعشرين ريال للسواق",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     21,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true,
+    true
+   ],
+   "note": "the 21st, or a day and the twenty riyals: both ask"
+  },
+  {
+   "id": "R2009",
+   "lang": "ar",
+   "text": "الأجرة خمسين ريال في اليوم الخامس والأربعين",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the 45th day is no day of a month, and no sure 'per day'"
+  },
+  {
+   "id": "R2010",
+   "lang": "ar",
+   "text": "نحتاج في اليوم 25 ألف ريال",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "amount",
+     25000,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "25,000 and no day"
+  },
+  {
+   "id": "R2011",
+   "lang": "ar",
+   "text": "نركب الأجهزة في اليوم الخامس",
+   "facts": [],
+   "never_clear": [],
+   "note": "no price in the line: nothing to take for a price a day"
+  },
+  {
+   "id": "R2012",
+   "lang": "ar",
+   "text": "الساعة الواحدة والعشرين دقيقة",
+   "facts": [
+    [
+     "time",
+     80,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "twenty past one, and no 21"
+  },
+  {
+   "id": "R2013",
+   "lang": "ar",
+   "text": "خمسين ريال للشخص الواحد وعشرين ريال للطفل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "for one person, and twenty for the child: no 'the one and the twenty'"
+  },
+  {
+   "id": "R2014",
+   "lang": "ar",
+   "text": "أدفع الواحد وعشرين ألف",
+   "facts": [
+    [
+     "number",
+     21000,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "without its second 'the', before a thousand"
+  },
+  {
+   "id": "R2015",
+   "lang": "ar",
+   "text": "أدفع واحد وعشرين ألف",
+   "facts": [
+    [
+     "number",
+     21000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "21,000 said plainly stays sure"
+  },
+  {
+   "id": "R2016",
+   "lang": "ar",
+   "text": "الواحد والعشرين ألف وخمسمية ريال",
+   "facts": [
+    [
+     "amount",
+     21500,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the whole number, and it asks"
   }
  ],
  "compare": [
@@ -33491,6 +33821,729 @@
     ],
     "words": [
      "these"
+    ]
+   }
+  ]
+ },
+ "on_the_day": {
+  "about": "في اليوم (also باليوم, لليوم) with a day of the month behind it, the first to the thirty first, is that day and never 'per day'. It may be a day of the month or of the work, so it asks. Every day stands in every frame, for one ear and for two; DAY is the day, and `asks` says which facts are never clear. `two_ears`: what each ear wrote, either way round: it asks, and nothing in it is a sure 'per day'.",
+  "days": [
+   [
+    "الأول",
+    1
+   ],
+   [
+    "الثاني",
+    2
+   ],
+   [
+    "الثالث",
+    3
+   ],
+   [
+    "الرابع",
+    4
+   ],
+   [
+    "الخامس",
+    5
+   ],
+   [
+    "السادس",
+    6
+   ],
+   [
+    "السابع",
+    7
+   ],
+   [
+    "الثامن",
+    8
+   ],
+   [
+    "التاسع",
+    9
+   ],
+   [
+    "العاشر",
+    10
+   ],
+   [
+    "الحادي عشر",
+    11
+   ],
+   [
+    "الثاني عشر",
+    12
+   ],
+   [
+    "الثالث عشر",
+    13
+   ],
+   [
+    "الرابع عشر",
+    14
+   ],
+   [
+    "الخامس عشر",
+    15
+   ],
+   [
+    "السادس عشر",
+    16
+   ],
+   [
+    "السابع عشر",
+    17
+   ],
+   [
+    "الثامن عشر",
+    18
+   ],
+   [
+    "التاسع عشر",
+    19
+   ],
+   [
+    "العشرين",
+    20
+   ],
+   [
+    "الحادي والعشرين",
+    21
+   ],
+   [
+    "الواحد والعشرين",
+    21
+   ],
+   [
+    "الثاني والعشرين",
+    22
+   ],
+   [
+    "الثالث والعشرين",
+    23
+   ],
+   [
+    "الرابع والعشرين",
+    24
+   ],
+   [
+    "الخامس والعشرين",
+    25
+   ],
+   [
+    "السادس والعشرين",
+    26
+   ],
+   [
+    "السابع والعشرين",
+    27
+   ],
+   [
+    "الثامن والعشرين",
+    28
+   ],
+   [
+    "التاسع والعشرين",
+    29
+   ],
+   [
+    "الثلاثين",
+    30
+   ],
+   [
+    "الحادي والثلاثين",
+    31
+   ],
+   [
+    "الواحد والثلاثين",
+    31
+   ],
+   [
+    "اثنين",
+    2
+   ],
+   [
+    "ثلاثة",
+    3
+   ],
+   [
+    "أربعة",
+    4
+   ],
+   [
+    "خمسة",
+    5
+   ],
+   [
+    "ستة",
+    6
+   ],
+   [
+    "سبعة",
+    7
+   ],
+   [
+    "ثمانية",
+    8
+   ],
+   [
+    "تسعة",
+    9
+   ],
+   [
+    "عشرة",
+    10
+   ],
+   [
+    "احدعش",
+    11
+   ],
+   [
+    "اثنعش",
+    12
+   ],
+   [
+    "ثلاثطعش",
+    13
+   ],
+   [
+    "أربعطعش",
+    14
+   ],
+   [
+    "خمسطعش",
+    15
+   ],
+   [
+    "ستطعش",
+    16
+   ],
+   [
+    "سبعطعش",
+    17
+   ],
+   [
+    "ثمنطعش",
+    18
+   ],
+   [
+    "تسعطعش",
+    19
+   ],
+   [
+    "عشرين",
+    20
+   ],
+   [
+    "واحد وعشرين",
+    21
+   ],
+   [
+    "اثنين وعشرين",
+    22
+   ],
+   [
+    "ثلاثة وعشرين",
+    23
+   ],
+   [
+    "أربعة وعشرين",
+    24
+   ],
+   [
+    "خمسة وعشرين",
+    25
+   ],
+   [
+    "ستة وعشرين",
+    26
+   ],
+   [
+    "سبعة وعشرين",
+    27
+   ],
+   [
+    "ثمانية وعشرين",
+    28
+   ],
+   [
+    "تسعة وعشرين",
+    29
+   ],
+   [
+    "ثلاثين",
+    30
+   ],
+   [
+    "واحد وثلاثين",
+    31
+   ],
+   [
+    "1",
+    1
+   ],
+   [
+    "2",
+    2
+   ],
+   [
+    "3",
+    3
+   ],
+   [
+    "4",
+    4
+   ],
+   [
+    "5",
+    5
+   ],
+   [
+    "6",
+    6
+   ],
+   [
+    "7",
+    7
+   ],
+   [
+    "8",
+    8
+   ],
+   [
+    "9",
+    9
+   ],
+   [
+    "10",
+    10
+   ],
+   [
+    "11",
+    11
+   ],
+   [
+    "12",
+    12
+   ],
+   [
+    "13",
+    13
+   ],
+   [
+    "14",
+    14
+   ],
+   [
+    "15",
+    15
+   ],
+   [
+    "16",
+    16
+   ],
+   [
+    "17",
+    17
+   ],
+   [
+    "18",
+    18
+   ],
+   [
+    "19",
+    19
+   ],
+   [
+    "20",
+    20
+   ],
+   [
+    "21",
+    21
+   ],
+   [
+    "22",
+    22
+   ],
+   [
+    "23",
+    23
+   ],
+   [
+    "24",
+    24
+   ],
+   [
+    "25",
+    25
+   ],
+   [
+    "26",
+    26
+   ],
+   [
+    "27",
+    27
+   ],
+   [
+    "28",
+    28
+   ],
+   [
+    "29",
+    29
+   ],
+   [
+    "30",
+    30
+   ],
+   [
+    "31",
+    31
+   ],
+   [
+    "ال5",
+    5
+   ],
+   [
+    "ال21",
+    21
+   ],
+   [
+    "ال25",
+    25
+   ],
+   [
+    "ال31",
+    31
+   ],
+   [
+    "رقم 25",
+    25
+   ]
+  ],
+  "frames": [
+   {
+    "text": "ندفع خمسة آلاف ريال في اليوم {}",
+    "facts": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "DAY",
+      null
+     ]
+    ],
+    "asks": [
+     false,
+     true
+    ]
+   },
+   {
+    "text": "ندفع خمسة آلاف ريال في اليوم {} للمقاول",
+    "facts": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "DAY",
+      null
+     ]
+    ],
+    "asks": [
+     false,
+     true
+    ]
+   },
+   {
+    "text": "في اليوم {} ندفع خمسة آلاف ريال",
+    "facts": [
+     [
+      "date",
+      "DAY",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     true,
+     false
+    ]
+   },
+   {
+    "text": "في اليوم {} ندفع خمسة آلاف ريال للمقاول",
+    "facts": [
+     [
+      "date",
+      "DAY",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     true,
+     false
+    ]
+   },
+   {
+    "text": "وفي اليوم {}، ندفع خمسة آلاف ريال",
+    "facts": [
+     [
+      "date",
+      "DAY",
+      null
+     ],
+     [
+      "amount",
+      5000,
+      "riyal"
+     ]
+    ],
+    "asks": [
+     true,
+     false
+    ]
+   },
+   {
+    "text": "الدفعة 5,000 في اليوم {}",
+    "facts": [
+     [
+      "number",
+      5000,
+      null
+     ],
+     [
+      "date",
+      "DAY",
+      null
+     ]
+    ],
+    "asks": [
+     false,
+     true
+    ]
+   },
+   {
+    "text": "ندفع خمسة آلاف ريال باليوم {} للمقاول",
+    "facts": [
+     [
+      "amount",
+      5000,
+      "riyal"
+     ],
+     [
+      "date",
+      "DAY",
+      null
+     ]
+    ],
+    "asks": [
+     false,
+     true
+    ]
+   }
+  ],
+  "two_ears": [
+   [
+    "ندفع خمسة آلاف ريال في اليوم",
+    "ندفع خمسة آلاف ريال في اليوم الخامس"
+   ],
+   [
+    "ندفع خمسة آلاف ريال في اليوم",
+    "ندفع خمسة آلاف ريال في اليوم الخامس من الشهر"
+   ],
+   [
+    "ندفع خمسة آلاف ريال في اليوم الخامس",
+    "ندفع خمسة آلاف ريال في اليوم الخامس عشر"
+   ],
+   [
+    "ندفع خمسة آلاف ريال في اليوم 21",
+    "ندفع خمسة آلاف ريال في اليوم الواحد والعشرين"
+   ],
+   [
+    "ندفع خمسة آلاف ريال يوم 21",
+    "ندفع خمسة آلاف ريال في اليوم الواحد والعشرين"
+   ],
+   [
+    "نلتقي الحادي والعشرين",
+    "نلتقي الواحد والعشرين"
+   ],
+   [
+    "الدفع الحادي والعشرين خمسة آلاف ريال",
+    "الدفع الواحد والعشرين خمسة آلاف ريال"
+   ]
+  ]
+ },
+ "the_one_and": {
+  "about": "'the one and twenty', الواحد والعشرين ألف, is 21,000 and was read as a sure 20,000. It is the whole number and it always asks, also when both ears wrote the same. Every one stands before every ten, every unit and in every frame; NUMBER is the whole number.",
+  "ones": [
+   "الواحد",
+   "بالواحد",
+   "للواحد",
+   "والواحد",
+   "الواحدة",
+   "الوحدة",
+   "الحادية"
+  ],
+  "ones_with_a_unit": [
+   "الحادي",
+   "بالحادي",
+   "للحادي",
+   "والحادي"
+  ],
+  "tens": [
+   [
+    "والعشرين",
+    20
+   ],
+   [
+    "والعشرون",
+    20
+   ],
+   [
+    "والثلاثين",
+    30
+   ],
+   [
+    "والأربعين",
+    40
+   ],
+   [
+    "والخمسين",
+    50
+   ],
+   [
+    "والستين",
+    60
+   ],
+   [
+    "والسبعين",
+    70
+   ],
+   [
+    "والثمانين",
+    80
+   ],
+   [
+    "والتسعين",
+    90
+   ],
+   [
+    "و العشرين",
+    20
+   ]
+  ],
+  "units": [
+   [
+    "",
+    "number",
+    1,
+    null
+   ],
+   [
+    "ألف",
+    "number",
+    1000,
+    null
+   ],
+   [
+    "مليون",
+    "number",
+    1000000,
+    null
+   ],
+   [
+    "ريال",
+    "amount",
+    1,
+    "riyal"
+   ],
+   [
+    "درهم",
+    "amount",
+    1,
+    "dirham"
+   ],
+   [
+    "ألف ريال",
+    "amount",
+    1000,
+    "riyal"
+   ],
+   [
+    "ألف درهم",
+    "amount",
+    1000,
+    "dirham"
+   ],
+   [
+    "مليون درهم",
+    "amount",
+    1000000,
+    "dirham"
+   ],
+   [
+    "بالمية",
+    "percent",
+    1,
+    null
+   ],
+   [
+    "يوم",
+    "duration",
+    1,
+    "day"
+   ]
+  ],
+  "frames": [
+   {
+    "text": "ندفع {}",
+    "facts": [
+     "NUMBER"
+    ],
+    "asks": [
+     true
+    ]
+   },
+   {
+    "text": "{} هي الباقي",
+    "facts": [
+     "NUMBER"
+    ],
+    "asks": [
+     true
+    ]
+   },
+   {
+    "text": "عليك ثلاثين ألف ريال، {} هي الباقي",
+    "facts": [
+     [
+      "amount",
+      30000,
+      "riyal"
+     ],
+     "NUMBER"
+    ],
+    "asks": [
+     false,
+     true
     ]
    }
   ]
