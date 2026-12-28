@@ -850,6 +850,40 @@ async fn the_translator_pays_with_its_own_money_and_the_cheap_one_goes_on_alone(
     assert_eq!(call.money.used(), 0);
 }
 
+/// Our user says only "yes" and "ok" in a call between Arabic and Urdu: a line of one or two words tells nobody which language it is, and
+/// for many of them no model is asked. What the lines of the others are translated into does. Whoever says nothing at all is not known.
+#[tokio::test]
+async fn a_call_in_which_our_user_says_only_yes_has_the_sum_of_its_languages() {
+    let companies = Companies::start().await;
+    let (me, them) = (Side::Me, Side::Them);
+    let short = |n: u32, text: &str, from: &str, to: &str| Translate { text: text.into(), ..in_direction(n, from, to) };
+    let rows: [(&str, &[&str], &str, bool); 7] = [
+        ("words that no model is asked for", &["yes", "ok"], "ur", true),
+        ("other short ones", &["جی بالکل", "ٹھیک ہے"], "ur", true),
+        ("in the wrong language for the ear", &["okay sir", "hmm yes"], "ur", true),
+        ("a whole sentence once", &["yes", "I will send it to you today"], "ur", true),
+        ("and two of them", &["yes", "I will send it to you today", "And the price is the same"], "ur", false),
+        ("nothing at all", &[], "ur", false),
+        ("our user reads English", &["yes", "ok"], "en", false),
+    ];
+    for (what, says, reads, is_larger) in rows {
+        let money = Money::of(150);
+        money.translator_ticket(Some(TranslatorCents { cents: 0, ar_ur: 100 }), 0);
+        let mut call = Call::with(&companies, money);
+        for n in 1..=3 {
+            call.lines.ask_every_line(in_direction(n, "ar", reads), Some(them), &[], &[]);
+            call.next().await;
+        }
+        for (n, text) in (10..).zip(says.iter().copied()) {
+            let from = if text.is_ascii() { "en" } else { "ur" };
+            call.lines.ask_every_line(short(n, text, from, "ar"), Some(me), &[], &[]);
+            call.next().await;
+        }
+        call.lines.ask_every_line(in_direction(90, "ar", reads), Some(them), &[], &[]);
+        assert_eq!(call.next().await.answer.is_ok(), is_larger, "{what}");
+    }
+}
+
 /// Who said the lines of a call, and in which languages, in their order.
 type Said<'a> = &'a [(Side, &'a str)];
 
@@ -1196,9 +1230,9 @@ async fn the_app_hears_that_the_first_translator_is_used_up_and_no_line_is_lost(
     assert_eq!((told.len(), world.companies.doubtful()), (2, seen));
 }
 
-/// A line of a call, asked for in its direction. What came until the last answer: how often the app was told that the translator is used up,
-/// and who translated the line.
-async fn line_between(app: &mut App<DuplexStream>, side: &str, n: u64, [from, to]: [&str; 2]) -> (usize, Vec<String>) {
+/// A line of a call, asked for in its direction. What came until the last answer: every word of the relay about its translator, and who
+/// translated the line.
+async fn words_and_line(app: &mut App<DuplexStream>, side: &str, n: u64, [from, to]: [&str; 2]) -> (Vec<String>, Vec<String>) {
     let text = format!("{LINE} {n}");
     let mut line = finished(side, n, &text);
     line["line"]["lang"] = json!(from);
@@ -1206,21 +1240,31 @@ async fn line_between(app: &mut App<DuplexStream>, side: &str, n: u64, [from, to
     let mut job = asked_for(&format!("{side}-{n}"), &text);
     (job["from"], job["to"]) = (json!(from), json!(to));
     app.job("translate", job).await;
-    let (mut told, mut by) = (0, Vec::new());
+    let (mut words, mut by) = (Vec::new(), Vec::new());
     loop {
         let said = app.next().await;
         match said["type"].as_str() {
-            Some("translator") => told += 1,
+            Some("translator") => {
+                assert!(said["call"] == "c_1" && said["message"].as_str().is_some_and(|message| !message.is_empty()), "{said}");
+                words.push(said["state"].as_str().unwrap().to_owned());
+            }
             Some("result") => {
                 by.push(said["data"]["by"].as_str().unwrap().to_owned());
                 if said["data"].get("more").is_none() {
-                    return (told, by);
+                    return (words, by);
                 }
             }
-            Some("not_here") => return (told, by),
+            Some("not_here") => return (words, by),
             other => panic!("line {n}: {other:?}"),
         }
     }
+}
+
+/// The same in a call whose translator never comes back: how often the app was told that it is used up.
+async fn line_between(app: &mut App<DuplexStream>, side: &str, n: u64, way: [&str; 2]) -> (usize, Vec<String>) {
+    let (words, by) = words_and_line(app, side, n, way).await;
+    assert!(words.iter().all(|word| word == "used_up"), "line {n}: {words:?}");
+    (words.len(), by)
 }
 
 /// Each line from Arabic and from Urdu goes to the dear model, and the cheap one stands in for it: the setting for customers.
@@ -1270,8 +1314,105 @@ async fn a_relay_that_starts_again_says_nothing_before_the_money_of_this_call_is
     assert_eq!(all, 1);
 }
 
+fn in_languages(claims: CallClaims, me: &str, them: &str) -> CallClaims {
+    CallClaims { langs: Some(json!({"me": me, "them": them})), ..claims }
+}
+
+/// The same restart, and the ticket names the languages: the dear one is there with the first line, or its end is told with it.
+#[tokio::test]
+async fn a_relay_that_starts_again_knows_the_languages_from_the_ticket() {
+    let mut rows = switches();
+    for_customers(&mut rows);
+    for (them, is_dear) in [("ar", true), ("en", false)] {
+        let world = World::new().await;
+        world.translator.take_rows(&serde_json::from_value(rows.clone()).expect("rows"));
+        let ticket = in_languages(with_purse(&with_rights(Some(RIGHTS)), 7, 0, 50), "ur", them);
+        let (mut app, _) = world.call(&ticket).await;
+        let (told, by) = line_between(&mut app, "me", 1, ["ur", them]).await;
+        assert_eq!((told, by.iter().any(|by| by == DOUBTFUL)), (usize::from(!is_dear), is_dear), "{them}");
+        assert!(!by.is_empty(), "{them}: the line has a translation");
+    }
+}
+
+/// From the line after `n` on, until the relay says something of its translator.
+async fn until_a_word(app: &mut App<DuplexStream>, n: &mut u64, ways: [(&str, [&str; 2]); 2]) -> Vec<String> {
+    let from = *n;
+    loop {
+        *n += 1;
+        assert!(*n < from + 300, "no word of it");
+        let (side, way) = ways[usize::try_from(*n % 2).unwrap()];
+        let (words, _) = words_and_line(app, side, *n, way).await;
+        if !words.is_empty() {
+            return words;
+        }
+    }
+}
+
+/// Arabic with English until the dear one is used up, and then Arabic with Urdu, which has more: the dear one is there again. So the relay
+/// takes its word back, on each connection, and says it again at the real end. A call that never heard of an end hears no "on".
+#[tokio::test]
+async fn a_translator_that_comes_back_is_told_and_its_real_end_too() {
+    let world = World::new().await;
+    let mut rows = switches();
+    for_customers(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let ways = |me: &'static str| [("me", [me, "ar"]), ("them", ["ar", me])];
+    let mine = with_rights(Some(RIGHTS));
+    let (mut app, _) = world.call(&in_languages(with_purse(&mine, 1, 10, 20), "en", "ar")).await;
+    let mut n = 0;
+    assert_eq!(until_a_word(&mut app, &mut n, ways("en")).await, ["used_up"]);
+    let ended = n;
+    app.say("ticket", json!({"token": signed(&in_languages(with_purse(&mine, 2, 10, 20), "ur", "ar"))})).await;
+    // With the ticket, before the next line is asked for.
+    let (first, second) = (app.next().await, app.next().await);
+    assert_eq!((&first["type"], &second["type"], &second["state"]), (&json!("ticket"), &json!("translator"), &json!("on")));
+    assert_eq!(until_a_word(&mut app, &mut n, ways("ur")).await, ["used_up"]);
+    assert!(n > ended + 6, "the dear one never came back");
+    for n in n + 1..n + 5 {
+        let (side, way) = ways("ur")[usize::try_from(n % 2).unwrap()];
+        assert_eq!(words_and_line(&mut app, side, n, way).await.0, [] as [&str; 0], "line {n}: once");
+    }
+}
+
+/// The word that it is back can be lost with the connection. So the next one says it too, as it does with the end.
+#[tokio::test]
+async fn a_new_connection_hears_that_the_translator_is_back() {
+    let world = World::new().await;
+    let mut rows = switches();
+    for_customers(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let mine = with_rights(Some(RIGHTS));
+    let ticket = |n: u64, me: &str| in_languages(with_purse(&mine, n, 1, 100), me, "ar");
+    let (mut app, _) = world.call(&ticket(1, "en")).await;
+    // One cent is not enough for one line.
+    assert_eq!(words_and_line(&mut app, "them", 1, ["ar", "en"]).await.0, ["used_up"]);
+    drop(app);
+    // The connection breaks, and the next one begins with a ticket that names other languages.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    for n in [2, 3] {
+        let (mut app, ready) = world.call(&ticket(n, "ur")).await;
+        assert_eq!(ready["resumed"], json!(true));
+        let said = app.next().await;
+        assert_eq!((&said["type"], &said["state"]), (&json!("translator"), &json!("on")), "connection {n}");
+        assert_eq!(words_and_line(&mut app, "them", n + 10, ["ar", "ur"]).await.0, [] as [&str; 0], "connection {n}");
+        drop(app);
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+    }
+
+    // A call that has its translator from the beginning to the end hears nothing.
+    let world = World::new().await;
+    let mut rows = switches();
+    for_customers(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    let (mut app, _) = world.call(&in_languages(with_purse(&mine, 1, 60, 120), "en", "ar")).await;
+    app.say("ticket", json!({"token": signed(&in_languages(with_purse(&mine, 2, 60, 120), "ur", "ar"))})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    assert_eq!(words_and_line(&mut app, "them", 1, ["ar", "ur"]).await.0, [] as [&str; 0]);
+}
+
 /// The app asks for one more ticket whenever the languages of a call change: here from Arabic with English to Arabic with Urdu, and back. What
-/// was spent before counts in both sums, and the app hears once that a simpler one goes on.
+/// was spent before counts in both sums. The app hears once that a simpler one goes on, once that the dear one is there again, and once of the
+/// real end.
 #[tokio::test]
 async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twice() {
     let world = World::new().await;
@@ -1283,13 +1424,14 @@ async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twi
     let paid = || world.bills.all().iter().map(|bill| bill.micro_usd).sum::<u64>();
     let mine = with_rights(Some(RIGHTS));
     let (mut app, _) = world.call(&with_purse(&mine, 1, 10, 20)).await;
-    let (mut n, mut told) = (0, 0);
-    while told == 0 {
+    let (mut n, mut told) = (0, Vec::new());
+    while told.is_empty() {
         n += 1;
         assert!(n < 300, "it is never over");
         let (side, way) = english[usize::try_from(n % 2).unwrap()];
-        told += line_between(&mut app, side, n, way).await.0;
+        told.extend(words_and_line(&mut app, side, n, way).await.0);
     }
+    assert_eq!(told, ["used_up"]);
     assert!(paid() <= 100_000, "{}", paid());
 
     // The larger sum holds now, for the whole call.
@@ -1301,8 +1443,8 @@ async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twi
         n += 1;
         assert!(n < changed_at + 300, "it is never over");
         let (side, way) = urdu[usize::try_from(n % 2).unwrap()];
-        let (now, by) = line_between(&mut app, side, n, way).await;
-        told += now;
+        let (now, by) = words_and_line(&mut app, side, n, way).await;
+        told.extend(now);
         // Two lines of each side, and then everybody knows.
         is_dear = n <= changed_at + 4 || by.iter().any(|by| by == DOUBTFUL);
     }
@@ -1315,7 +1457,7 @@ async fn a_ticket_after_a_change_of_language_brings_no_money_and_no_sentence_twi
         let (side, way) = english[usize::try_from(n % 2).unwrap()];
         assert_eq!(line_between(&mut app, side, n, way).await, (0, vec![MODEL.to_owned()]), "line {n}");
     }
-    assert_eq!(told, 1);
+    assert_eq!(told, ["used_up", "on", "used_up"]);
     assert!(paid() <= 200_000, "{}", paid());
 }
 

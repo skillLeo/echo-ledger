@@ -107,6 +107,8 @@ pub struct Policy {
     pub goodbye: Duration,
     /// How long after [`NoTicket::NotOpen`] the server is asked again when nothing changed in the call.
     pub open_again: Duration,
+    /// A relay that has started again gets a new ticket when the one it has is older than this.
+    pub anew_after: Duration,
 }
 
 impl Default for Policy {
@@ -119,6 +121,7 @@ impl Default for Policy {
             lost_after: Duration::from_secs(12),
             goodbye: Duration::from_secs(1),
             open_again: Duration::from_secs(600),
+            anew_after: Duration::from_secs(60),
         }
     }
 }

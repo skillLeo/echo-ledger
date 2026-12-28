@@ -63,6 +63,7 @@ pub fn ticket(user: &str, workspace: &str, call: &str) -> CallClaims {
         translator: None,
         quiet: None,
         trial: None,
+        langs: None,
     }
 }
 

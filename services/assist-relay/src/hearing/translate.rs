@@ -81,6 +81,8 @@ const MODELS: [&str; 1] = ["claude-sonnet-5-6"];
 const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 /// The room for an answer beside twice the line, and for what a model thinks before it.
 const SPARE_TOKENS: u32 = 200;
+/// A line with fewer words ("okay, yes") says nothing about the language, as in the app (`madad_ear::speaks`).
+const MIN_WORDS: usize = 3;
 const THINKING_TOKENS: u32 = 1_000;
 /// A US cent in millionths of a dollar.
 const CENT: u64 = 10_000;
@@ -848,17 +850,18 @@ impl Translations {
     /// Asks for a line. `before`: the lines before it, the oldest first. `names`: those that are said in any of them. What
     /// comes of it, also when nobody can be asked, [`Translations::next`] gives.
     pub fn ask(&mut self, job: Translate, before: &[&str], names: &[NameIn]) {
-        self.put(job, |all, job, from| vec![(To::Doubtful, all.start(job, from, before, names))]);
+        self.put(job, None, |all, job, from| vec![(To::Doubtful, all.start(job, from, before, names))]);
     }
 
     /// The same for a job with `every_line`, which goes to the model that the server names for its direction, and at the same moment to the
     /// one that stands in for it, when it names two. `side`: who said the line, and `before`
     /// also says it of each line before it.
     pub fn ask_every_line(&mut self, job: Translate, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) {
-        self.put(job, |all, job, from| all.start_every_line(job, from, side, before, names));
+        self.put(job, side, |all, job, from| all.start_every_line(job, from, side, before, names));
     }
 
-    fn put(&mut self, job: Translate, start: impl FnOnce(&mut Self, &Translate, &str) -> Vec<(To, Result<Started, WhyNot>)>) {
+    /// `side`: who said the line, when that says something about the money of the call.
+    fn put(&mut self, job: Translate, side: Option<Side>, start: impl FnOnce(&mut Self, &Translate, &str) -> Vec<(To, Result<Started, WhyNot>)>) {
         let kept = self.kept.iter().filter(|(kept, ..)| is_same(kept, &job));
         let kept: Vec<Kept> = kept.cloned().collect();
         let is_open = self.open.iter().any(|open| is_same(&open.job, &job));
@@ -878,6 +881,15 @@ impl Translations {
             .from
             .clone()
             .unwrap_or_else(|| guess_lang(&job.text).to_owned());
+        // Also for a line that no model is asked for.
+        if let Some(side) = side {
+            self.asker.money.line_goes_into(side, &job.to);
+            if job.text.split_whitespace().count() < MIN_WORDS {
+                self.asker.money.heard_a_word(side);
+            } else {
+                self.asker.money.heard_speak(side, &from);
+            }
+        }
         let is_her = [job.said_by, job.said_to].map(|form| form == Some(SpokenAs::Her));
         if let Some(text) = ready_for(&job.text, &from, &job.to, is_her) {
             let to = if job.every_line { To::EveryLine } else { To::Doubtful };
@@ -938,9 +950,6 @@ impl Translations {
         let named = team.for_line(from, &job.to);
         if named.is_empty() {
             return vec![(To::EveryLine, Err(WhyNot::Off))];
-        }
-        if let Some(side) = side {
-            self.asker.money.heard_speak(side, from);
         }
         let has_second = named.len() > 1;
         named.iter().map(|named| (named.to(), self.start_named(named, has_second, job, named.asks(job, from, side, before, names), from))).collect()

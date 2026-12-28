@@ -435,6 +435,7 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         translator: None,
         quiet: None,
         trial: None,
+        langs: None,
     }
 }
 

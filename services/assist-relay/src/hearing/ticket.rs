@@ -142,6 +142,9 @@ pub struct CallClaims {
     /// The checks that this person has only as one of our trial: each of their cards says so. Read it with [`Self::checks_on_trial`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trial: Option<Value>,
+    /// What each side speaks, as the app knows it: read it with [`Self::languages`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub langs: Option<Value>,
 }
 
 /// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
@@ -175,6 +178,15 @@ impl CallClaims {
     /// The checks whose cards say that they are only tried, in the same way. One that is off as well shows no card at all.
     pub fn checks_on_trial(&self) -> Vec<u8> {
         cards_in(self.trial.as_ref())
+    }
+
+    /// The language of our own side and of the other one. `None`: nobody has said it. Languages that nobody can read cost no call its
+    /// ticket.
+    pub fn languages(&self) -> [Option<String>; 2] {
+        ["me", "them"].map(|side| {
+            let said = self.langs.as_ref()?.get(side)?.as_str()?;
+            (!matches!(said, "" | "auto")).then(|| said.to_owned())
+        })
     }
 
     /// The person's file that our user chose, and the number of that choice.
@@ -811,6 +823,31 @@ mod tests {
             let (off, tried) = (with("quiet"), with("trial"));
             assert_eq!((off.checks_off(), off.checks_on_trial()), (cards.clone(), vec![]), "{list:?}");
             assert_eq!((tried.checks_off(), tried.checks_on_trial()), (vec![], cards), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn the_languages_of_a_ticket_that_nobody_can_read_cost_no_call_its_ticket() {
+        let said = |me: Option<&str>, them: Option<&str>| [me, them].map(|lang| lang.map(str::to_owned));
+        for (langs, says) in [
+            (None, said(None, None)),
+            (Some(json!({"me": "ur", "them": "ar-AE"})), said(Some("ur"), Some("ar-AE"))),
+            // One that nobody has said is not in the ticket.
+            (Some(json!({"them": "ar"})), said(None, Some("ar"))),
+            (Some(json!({"me": null, "them": "ur-Latn"})), said(None, Some("ur-Latn"))),
+            (Some(json!({"me": "auto", "them": ""})), said(None, None)),
+            (Some(json!({"me": 7, "them": ["ar"], "us": "en"})), said(None, None)),
+            (Some(json!(null)), said(None, None)),
+            (Some(json!("ar")), said(None, None)),
+            (Some(json!([])), said(None, None)),
+        ] {
+            let mut ticket = claims();
+            ticket.as_object_mut().unwrap().remove("langs");
+            if let Some(langs) = &langs {
+                ticket["langs"] = langs.clone();
+            }
+            let read: CallClaims = serde_json::from_value(ticket).expect("still a ticket");
+            assert_eq!(read.languages(), says, "{langs:?}");
         }
     }
 

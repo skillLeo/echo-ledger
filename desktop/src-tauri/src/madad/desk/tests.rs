@@ -1494,6 +1494,16 @@ fn a_record_that_begins_again_knows_from_when_on_a_simpler_translator_goes_on() 
     rig.line(3_100, "Poison is the first word here");
     assert_eq!(window.calls().len(), 2);
     assert_eq!(window.state()["translator_used_up_ms"], from);
+    // The first one is there again: the new record takes the word of the old one back too.
+    let call = window.calls()[1].clone();
+    rig.put(
+        4_800,
+        Order::Relay {
+            call: call.into(),
+            says: FromRelay::Result(json!({"in": "translator", "data": {"state": "on"}}).to_string()),
+        },
+    );
+    assert_eq!(window.state()["translator_used_up_ms"], json!(null));
     rig.end(5_000);
     rig.record(60_000, "r2");
     assert_eq!(window.state()["translator_used_up_ms"], json!(null));

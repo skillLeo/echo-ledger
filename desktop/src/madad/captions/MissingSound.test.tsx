@@ -222,6 +222,28 @@ describe("the place from which a simpler translator goes on", () => {
     expect(it.seen(), "the next call has its own translator").toEqual([]);
   });
 
+  it("goes away when the better one is there again, and stands and is said anew where that one ends", () => {
+    const sentence = word("line.simpler", "en");
+    const it = talk(["them-1", "me-2"]);
+    it.is(5);
+    it.says("them-4");
+    expect(it.seen()).toEqual(["them-1", "me-2", "simpler", "them-4"]);
+    it.is();
+    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4"], [sentence]]);
+    it.is(9);
+    it.says("them-6");
+    expect([it.seen(), it.told()]).toEqual([["them-1", "me-2", "them-4", "simpler", "them-6"], [sentence, sentence]]);
+    it.is(9);
+    expect(it.told(), "once for each place").toEqual([sentence, sentence]);
+    const alone = talk(["them-1"], undefined, { layout: "focus" });
+    alone.is(5);
+    expect(alone.seen()).toEqual(["them-1", "simpler"]);
+    alone.is();
+    expect(alone.seen()).toEqual(["them-1"]);
+    alone.is(9);
+    expect(alone.seen()).toEqual(["them-1", "simpler"]);
+  });
+
   it("is seen beside the only line for ten seconds, and never in the place of sound that is missing", () => {
     const it = talk(["them-1", "them-7"], undefined, { layout: "focus" });
     it.is(13);

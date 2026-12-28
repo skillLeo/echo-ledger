@@ -172,6 +172,7 @@ mod tests {
             translator: None,
             quiet: None,
             trial: None,
+            langs: None,
         }
     }
 

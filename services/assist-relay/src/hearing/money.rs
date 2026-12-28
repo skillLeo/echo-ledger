@@ -282,6 +282,15 @@ impl Money {
         }
     }
 
+    /// The same ticket says what our own side and the other one speak. Nothing hangs on it yet.
+    pub(super) fn ticket_says(&self, _languages: [Option<String>; 2]) {}
+
+    /// A line of this side is translated into this language. Nothing hangs on it yet.
+    pub(super) fn line_goes_into(&self, _side: Side, _language: &str) {}
+
+    /// Somebody on this side said so little that it tells no language. Nothing hangs on it yet.
+    pub(super) fn heard_a_word(&self, _side: Side) {}
+
     /// Somebody on this side said a line in this language, which is asked for now.
     pub(super) fn heard_speak(&self, side: Side, language: &str) {
         if let Some(own) = &mut self.purse().translator {
@@ -1116,6 +1125,93 @@ mod tests {
 
         // All 120, or the month has nothing left: there is no larger sum to wait for.
         assert!(is_told(&with_translator(0, 0)));
+    }
+
+    /// The languages of both sides as a ticket names them.
+    fn says(me: &str, them: &str) -> [Option<String>; 2] {
+        [me, them].map(|lang| (!lang.is_empty()).then(|| lang.to_owned()))
+    }
+
+    /// Somebody who says only "yes" and "ok" is never heard to speak a language, so no ticket names it either.
+    #[test]
+    fn who_says_only_a_word_speaks_what_the_lines_of_the_others_are_translated_into() {
+        let talk = |money: &Money, them: &str, to: &str| {
+            for _ in 0..3 {
+                money.line_goes_into(Side::Them, to);
+                money.heard_speak(Side::Them, them);
+                money.line_goes_into(Side::Me, them);
+                money.heard_a_word(Side::Me);
+            }
+        };
+        for (them, to, all) in [("ar", "ur", 108), ("ur", "ar", 108), ("ar-SA", "ur-PK", 108), ("ar", "en", 48), ("en", "ur", 48), ("ar", "ar", 48)] {
+            let money = with_translator(60, 120);
+            talk(&money, them, to);
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), (all, true), "{them} {to}");
+        }
+
+        // A side that says nothing at all is not known.
+        let money = with_translator(60, 120);
+        for _ in 0..30 {
+            money.line_goes_into(Side::Them, "ur");
+            money.heard_speak(Side::Them, "ar");
+        }
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (48, true));
+
+        // They speak after all, and it is English: this is a call with English, and 70 cents are more than it has.
+        let money = with_translator(60, 120);
+        talk(&money, "ar", "ur");
+        spend(&money, 70);
+        assert!(!money.translator_is_over());
+        for _ in 0..SPEAKS {
+            money.heard_speak(Side::Me, "en");
+        }
+        money.heard_a_word(Side::Me);
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (0, true));
+
+        // And when it is Urdu it stays the call it was, whatever comes after.
+        let money = with_translator(60, 120);
+        talk(&money, "ar", "ur");
+        they_speak(&money, "ur", "ar");
+        they_speak(&money, "en", "en");
+        assert_eq!(all_of_the_first(&money), 108);
+    }
+
+    #[test]
+    fn the_languages_of_the_ticket_count_until_the_lines_say_something_else() {
+        for (me, them, all) in [("ur", "ar-SA", 108), ("ar", "ur-Latn", 108), ("en", "ar", 48), ("ur", "", 48), ("", "ar", 48), ("ur", "ur", 48)] {
+            let money = with_translator(60, 120);
+            money.ticket_says(says(me, them));
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), (all, true), "{me} {them}");
+        }
+
+        // The call was set to Arabic, and they speak English.
+        let money = with_translator(60, 120);
+        money.ticket_says(says("ur", "ar"));
+        they_speak(&money, "ur", "en");
+        // The next ticket says the same again: that is no news.
+        money.ticket_says(says("ur", "ar"));
+        assert_eq!(all_of_the_first(&money), 48);
+
+        // English until now, and our user picks Urdu for themselves: the next line counts, not only the third one.
+        let money = with_translator(60, 120);
+        money.ticket_says(says("en", "ar"));
+        they_speak(&money, "en", "ar");
+        assert_eq!((all_of_the_first(&money), money.translator_is_over()), (48, true));
+        money.ticket_says(says("ur", "ar"));
+        assert!(!money.translator_is_over());
+        // For a moment nobody hears which language it is. That takes nothing away.
+        money.ticket_says(says("", "ar"));
+        assert_eq!((48 + all_of_the_first(&money), money.translator_is_over()), (108, true));
+    }
+
+    /// The relay starts again, and its first ticket says who speaks what: the end is told at once, and the larger sum is there at once.
+    #[test]
+    fn after_a_restart_the_ticket_says_which_sum_it_is() {
+        for (them, given, had) in [("ar", (0, 50), (40, true)), ("en", (0, 50), (0, true)), ("ar", (0, 0), (0, true)), ("en", (20, 80), (16, true))] {
+            let money = with_translator(given.0, given.1);
+            money.ticket_says(says("ur", them));
+            assert_eq!((all_of_the_first(&money), money.translator_is_over()), had, "{them} {given:?}");
+        }
     }
 
     /// A line of the first model for each of these cents.

@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use madad_record::Now;
-use madad_record::input::{Break, FileNames, Gone, GoneReason, Input, Name, NotTranslated, OwnTranslation, Relay as Link, Translates, WhyNot};
+use madad_record::input::{Break, FileNames, Gone, GoneReason, Input, Name, NotTranslated, OwnTranslation, Relay as Link, Translates, TranslatorIs, TranslatorState, WhyNot};
 use madad_record::output::{Job, Message, Out};
 use madad_record::record::{Line, Moment, Proof, Side};
 use serde::Deserialize;
@@ -157,6 +157,19 @@ impl Storm {
             let off = die.from(0, end);
             storm.put(off, What::In(Input::Translates(Translates { every_line: false, within_ms: None })));
             storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true, within_ms })));
+        }
+        storm.sort();
+        storm
+    }
+
+    /// The call of this seed, and the money of the first translator ends and comes back, in any order and more than once.
+    fn with_a_translator_that_comes_back(seed: u64, sources: &[Source]) -> Self {
+        let mut storm = Storm::new(seed, sources);
+        let mut die = Random::new(seed ^ 0x7a_b4c4);
+        let end = storm.moves.iter().map(|one| one.at).max().unwrap_or(0);
+        for _ in 0..die.from(1, 12) {
+            let state = *die.one_of(&[TranslatorState::UsedUp, TranslatorState::On]);
+            storm.put(die.from(0, end), What::In(Input::Translator(TranslatorIs { state })));
         }
         storm.sort();
         storm
@@ -1269,6 +1282,11 @@ fn a_thousand_calls_in_bad_weather_keep_every_rule() {
 #[test]
 fn a_thousand_calls_in_which_a_model_translates_every_line_keep_every_rule() {
     keep_every_rule(Storm::with_a_model);
+}
+
+#[test]
+fn a_thousand_calls_in_which_the_first_translator_comes_and_goes_keep_every_rule() {
+    keep_every_rule(Storm::with_a_translator_that_comes_back);
 }
 
 fn keep_every_rule(make: Make) {

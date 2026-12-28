@@ -185,6 +185,8 @@ pub struct TranslatorIs {
 pub enum TranslatorState {
     /// The one that stands in for the first translator goes on alone.
     UsedUp,
+    /// The first one is there again: there is more money for the languages that the two sides speak now.
+    On,
     #[serde(other, skip_serializing)]
     Unknown,
 }

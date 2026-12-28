@@ -74,6 +74,8 @@ struct Got {
     raw: usize,
     tickets: Vec<String>,
     closed: Option<u16>,
+    /// What its `ready` says of the call: whether it still knows it.
+    resumed: Option<bool>,
     /// So many texts [`Does::Waits`] may leave behind it.
     go: usize,
 }
@@ -128,7 +130,9 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
         Ok(response)
     };
     let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(tcp, callback).await else { return };
-    let _ = ws.send(Message::Text(r#"{"type":"ready"}"#.into())).await;
+    let resumed = got.lock().unwrap().resumed;
+    let ready = resumed.map_or(r#"{"type":"ready"}"#.to_string(), |resumed| format!(r#"{{"type":"ready","resumed":{resumed}}}"#));
+    let _ = ws.send(Message::Text(ready.into())).await;
     if does == Does::Sleeps {
         tokio::time::sleep(Duration::from_secs(60)).await;
         return;
@@ -716,6 +720,31 @@ async fn what_was_asked_for_when_the_connection_broke_is_asked_for_on_the_next_o
     until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
     server.may_go.add_permits(100);
     until("the newest", || talk.all() == ["t3"]).await;
+}
+
+/// It takes the money of the old ticket for what is left, though some of it was spent before it started. A ticket that is new itself is enough,
+/// and a relay that still knows the call has counted by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_has_started_again_gets_a_new_ticket_at_once() {
+    let (soon, never) = (Duration::from_millis(600), Duration::from_secs(60));
+    for (resumed, anew_after, newer) in [(Some(false), soon, &["t2"] as &[&str]), (Some(false), never, &[]), (Some(true), soon, &[]), (None, soon, &[])] {
+        let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
+        relay.got.lock().unwrap().resumed = resumed;
+        let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+        server.may_go.add_permits(100);
+        let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), Policy { anew_after, ..quick() });
+        let recording = Recording::start();
+        recording.listen(Channel::Mic, Some(&sender));
+        until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+        tokio::time::sleep(soon + A_MOMENT).await;
+        assert_eq!(*server.asked.lock().unwrap(), 1, "{resumed:?}: the call begins with a ticket that is new");
+        play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+        until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
+        until("the newest", || talk.all().len() >= newer.len()).await;
+        tokio::time::sleep(A_MOMENT).await;
+        assert_eq!((talk.all(), *server.asked.lock().unwrap()), (newer.iter().map(ToString::to_string).collect(), 1 + newer.len()), "{resumed:?} {anew_after:?}");
+        assert_eq!(relay.got.lock().unwrap().tickets, ["Bearer t1", "Bearer t1"], "the call does not wait for it");
+    }
 }
 
 /// A relay that was away hears of it as soon as it is back, though the ticket it is opened with is still good.
