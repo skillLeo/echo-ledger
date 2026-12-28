@@ -148,7 +148,9 @@ impl LiveFeed {
         let goes_on = since.zip(side.take());
         stream.ahead.begins(goes_on.as_ref().map(|(_, broken)| &*broken.ahead));
         if let Some((since, broken)) = goes_on {
-            // Its last line ended there in the recording, and later in a stream that was ahead of it.
+            // Its last line ended there in the recording, and later in a stream that was ahead of it. Late sound that begins in
+            // the last 0.1 s of a word belongs to what comes behind it (`Ahead::said_ms`): that bit is given once more, for else
+            // the beginning of the next word could be missing.
             let (_, since) = broken.ahead.heard_ms(since, since);
             let heard = (since * TARGET_RATE as u64 / 1000).saturating_sub(broken.kept_from()) as usize * 2;
             (stream.given, stream.kept) = (broken.given, broken.kept);
@@ -838,6 +840,26 @@ mod tests {
         call.play(30, in_a_room, &[]);
         let said: Vec<_> = words(Channel::System, 30).into_iter().filter(|at| *at > 21_400).collect();
         lines_right(&lines(&mut third), &said, "a third one");
+    }
+
+    #[test]
+    fn a_break_behind_a_word_that_came_in_two_parts_gives_a_bit_of_it_again_at_most_and_all_that_follows() {
+        for at_ms in [1_050, 1_200, 1_290, 1_310, 1_350, 1_390] {
+            let mut call = Call::new();
+            let mut first = listen_right(&mut call, Channel::System, None);
+            call.play(4, in_a_room, &[Hold { sides: [false, true], ..Hold::new(at_ms, 1_000, false) }]);
+            // Its last finished line ends with the word that was held up in its middle.
+            let last_line = lines(&mut first)[0].1;
+            drop(first);
+            call.recorder.attach_live(Channel::System, Some(LiveSink::from(unbounded_channel().0).broken()));
+            call.play(6, in_a_room, &[]);
+            let mut next = listen_right(&mut call, Channel::System, Some(last_line));
+            call.play(12, in_a_room, &[]);
+            let (again, new): (Vec<_>, Vec<_>) = lines(&mut next).into_iter().partition(|(from, _)| *from < 2_000);
+            let again: u64 = again.into_iter().map(|(from, to)| to - from).sum();
+            assert!(again <= 100, "held up at {at_ms}: {again} ms of the word once more");
+            lines_right(&new, &words(Channel::System, 12)[1..], &format!("behind a word that was held up at {at_ms}"));
+        }
     }
 
     #[test]
