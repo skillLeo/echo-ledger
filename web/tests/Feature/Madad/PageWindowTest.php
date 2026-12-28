@@ -184,6 +184,19 @@ it('never shows the page of another window when two are open', function () {
     windowSends($one, 'GET', windowAt($other['session'], '/check'))->assertOk();
 });
 
+it('plays the sound of this call, and only of this one', function () {
+    Fx::fakeRecordingsDisk();
+    $w = checkWorld([checkLine('l1')]);
+    Fx::readyRecording($w['session'], 'the sound of the call');
+    $jar = windowOpens($w);
+    expect((string) windowSends($jar, 'GET', windowAt($w['session'], '/check'))->getContent())->toContain('src="'.windowAt($w['session'], '/sound').'"');
+    $sound = windowSends($jar, 'GET', windowAt($w['session'], '/sound'))->assertOk();
+    expect(file_get_contents($sound->baseResponse->getFile()->getPathname()))->toBe('the sound of the call');
+    $w['session']->forceFill(['audio_deleted_at' => now()])->save();
+    windowIsOver(windowSends($jar, 'GET', windowAt($w['session'], '/sound')));
+    Fx::cleanupDisks();
+});
+
 it('is over when the call is deleted meanwhile', function () {
     $w = checkWorld([checkLine('l1')]);
     $jar = windowOpens($w);

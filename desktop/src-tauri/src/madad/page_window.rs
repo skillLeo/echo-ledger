@@ -121,20 +121,41 @@ struct Open {
     copy: bool,
 }
 
-/// The number counts on, so what is still on its way for an older window means nothing for this one.
+/// The number counts on with every opening and every [`close`], so what is still on its way for an older window, or for the account before,
+/// means nothing any more.
 static OPEN: Mutex<(u64, Option<Open>)> = Mutex::new((0, None));
 
 fn open_now() -> MutexGuard<'static, (u64, Option<Open>)> {
     OPEN.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Notes a new window and gives its number.
-fn opens(session: &str, lang: &str, copy: bool) -> u64 {
+/// Somebody wants a page: the number of this opening, before the server is asked.
+fn wants() -> u64 {
     let mut open = open_now();
     open.0 += 1;
-    let number = open.0;
+    open.0
+}
+
+/// Notes the window of this opening. False: EchoLedger was locked meanwhile, another account came, or another page was wanted.
+fn opens(number: u64, session: &str, lang: &str, copy: bool) -> bool {
+    let mut open = open_now();
+    if open.0 != number {
+        return false;
+    }
     open.1 = Some(Open { number, inside: false, session: session.into(), lang: lang.into(), copy });
-    number
+    true
+}
+
+/// Whether this window is still wanted.
+fn is_open(number: u64) -> bool {
+    open_now().1.as_ref().is_some_and(|open| open.number == number)
+}
+
+/// Everything before this moment is void.
+fn all_end() {
+    let mut open = open_now();
+    open.0 += 1;
+    open.1 = None;
 }
 
 /// Takes the note away, once: whoever gets it closes the window.
@@ -148,8 +169,32 @@ fn came_in(number: u64) {
     }
 }
 
-/// Opens it. An error: nothing is on the screen, and the browser can do it.
-pub async fn open(app: &AppHandle, session: &str, lang: &str, copy: bool) -> AppResult<()> {
+/// One window is built at a time, so what an older opening cleans up is never the window of a newer one.
+static BUILDS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Opens it. False: nothing is on the screen, and the browser can do it. An error: nothing may open, because EchoLedger was locked,
+/// another account came or another page was wanted while this was on its way.
+pub async fn open(app: &AppHandle, session: &str, lang: &str, copy: bool) -> AppResult<bool> {
+    let number = wants();
+    let asked = asks(app, session, lang).await;
+    let _one = BUILDS.lock().await;
+    let is_there = match asked {
+        Ok((at, proof)) if opens(number, session, lang, copy) => in_window(app, number, at, hands_over(&proof, copy)).await,
+        _ => false,
+    };
+    let is_locked = crate::commands::ensure_unlocked(&app.state::<AppState>());
+    if open_now().0 != number || is_locked.is_err() {
+        if ends(number, false).is_some() {
+            destroy(app);
+        }
+        is_locked?;
+        return Err(refused("failed", "The page could not be opened."));
+    }
+    Ok(is_there)
+}
+
+/// The address for this one opening, and the proof that belongs to it.
+async fn asks(app: &AppHandle, session: &str, lang: &str) -> AppResult<(Url, String)> {
     let failed = || refused("failed", "The page could not be opened.");
     let state = app.state::<AppState>();
     if !crate::my_account::safe_id(session) {
@@ -160,16 +205,19 @@ pub async fn open(app: &AppHandle, session: &str, lang: &str, copy: bool) -> App
     let (api, path, body) = (state.api()?, format!("calls/{session}/page-address"), json!({ "proof": hash }));
     let answer = tokio::time::timeout(ASKS_FOR, api.people(reqwest::Method::POST, &path, Some(&body))).await.map_err(|_| failed())??;
     let at = address(&server, answer.get("page").and_then(Value::as_str).unwrap_or_default(), lang).ok_or_else(failed)?;
-    crate::commands::ensure_unlocked(&state)?; // it may have been locked while the server answered
-    close(app);
-    let number = opens(session, lang, copy);
-    let (handle, script) = (app.clone(), hands_over(&proof, copy));
+    Ok((at, proof))
+}
+
+async fn in_window(app: &AppHandle, number: u64, at: Url, script: String) -> bool {
+    destroy(app); // the page before this one
+    let handle = app.clone();
     // On a blocking thread, as every window here: the build waits for the main thread.
     let built = tauri::async_runtime::spawn_blocking(move || build(&handle, at, &script, number)).await.unwrap_or(false);
-    if !built || crate::privacy::off_now(app, PAGE) {
+    // Closed while it was built, there was no window yet to take away.
+    if !built || !is_open(number) || crate::privacy::off_now(app, PAGE) {
         ends(number, false);
         destroy(app);
-        return Err(failed());
+        return false;
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -177,7 +225,7 @@ pub async fn open(app: &AppHandle, session: &str, lang: &str, copy: bool) -> App
         // Slow, no connection, or nothing came: the browser. A page that is there stays, however slow the next one is.
         over(&handle, number, true);
     });
-    Ok(())
+    true
 }
 
 fn build(app: &AppHandle, at: Url, script: &str, number: u64) -> bool {
@@ -286,7 +334,7 @@ fn destroy<R: Runtime>(app: &AppHandle<R>) {
 
 /// EchoLedger locks, or another account comes: the page of this one goes, and no browser opens for it.
 pub fn close<R: Runtime>(app: &AppHandle<R>) {
-    open_now().1 = None;
+    all_end();
     destroy(app);
 }
 
@@ -370,18 +418,30 @@ mod tests {
         let at = |path: &str| is_inside(&own(), &Url::parse(&format!("https://echo.example{path}")).unwrap());
         assert!(at("/madad/window/calls/01K/page/check") && !at("/madad/window") && !at("/madad/window/over") && !at("/app"));
 
-        let first = opens("01K", "ur", true);
+        let first = wants();
+        assert!(opens(first, "01K", "ur", true) && is_open(first));
         let slow = ends(first, true).expect("nothing came within the time");
         assert_eq!((slow.session.as_str(), slow.lang.as_str(), slow.copy), ("01K", "ur", true), "the browser opens the same");
         assert!(ends(first, true).is_none() && ends(first, false).is_none(), "once");
 
-        let second = opens("01K", "en", false);
+        let second = wants();
+        assert!(opens(second, "01K", "en", false));
         came_in(second);
         assert!(ends(second, true).is_none(), "a page that is there stays, however long it takes");
         assert!(ends(first, false).is_none(), "an older window says nothing about this one");
         assert!(ends(second, false).is_some(), "but it can be over, or closed");
         came_in(second);
         assert!(open_now().1.is_none());
+
+        // Locked, or another account, at any moment on its way: no window, and no browser for the account before.
+        let asked = wants();
+        all_end();
+        assert!(!opens(asked, "01K", "en", false), "while the server answered");
+        let built = wants();
+        assert!(opens(built, "01K", "en", false));
+        all_end();
+        assert!(!is_open(built) && ends(built, true).is_none() && ends(built, false).is_none(), "while the window was built");
+        assert_ne!(open_now().0, built, "open() says so, and no browser opens");
     }
 
     #[test]

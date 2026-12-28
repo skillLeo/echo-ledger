@@ -66,6 +66,9 @@ pub enum Kind {
     Captions,
     /// The call window and its small bar: hidden from shares unless the person shows them, on the window's own toggle.
     Call,
+    /// The page after a call (Check and Send): what is on it is for the person alone, so no switch ever shows it, not that of the call window
+    /// either.
+    Page,
     /// The Share Check's test window and the guided test card: always protected, like a floating window would be.
     Test,
     /// The Share Check's control window: never protected, so the capture must show it.
@@ -97,8 +100,7 @@ pub const KNOWN: [(&str, Kind); 14] = [
     // Live Assist card is.
     (crate::overlay::call::CALL, Kind::Call),
     (crate::overlay::call::BAR, Kind::Call),
-    // Check and Send of a call that is over: as private as the call window it stands in front of.
-    (crate::madad::page_window::PAGE, Kind::Call),
+    (crate::madad::page_window::PAGE, Kind::Page),
 ];
 
 /// The kind a window is built with: its entry in [`KNOWN`], a recording's own window the main window's, else a floating
@@ -244,14 +246,14 @@ pub fn privacy_v2<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// whatever "On this Windows version" says; the others follow it.
 pub fn old_windows_for(kind: Option<Kind>, old: crate::settings::OldWindowsSharing) -> crate::settings::OldWindowsSharing {
     match kind {
-        Some(Kind::Card | Kind::Captions | Kind::Call) => crate::settings::OldWindowsSharing::BlackBox,
+        Some(Kind::Card | Kind::Captions | Kind::Call | Kind::Page) => crate::settings::OldWindowsSharing::BlackBox,
         _ => old,
     }
 }
 
 /// Windows built off the screen and brought on by the privacy service only once their flag held (pure).
 pub fn reveals_itself(kind: Kind) -> bool {
-    matches!(kind, Kind::Card | Kind::Captions | Kind::Call)
+    matches!(kind, Kind::Card | Kind::Captions | Kind::Call | Kind::Page)
 }
 
 /// What becomes of the card or the captions once their flag was set (on the main thread, just before showing).
@@ -375,7 +377,7 @@ pub fn window_name(label: &str) -> &'static str {
 /// after the call or carry the person's own words, which they type into an app that is in the share anyway.
 pub fn protected(kind: Kind, choice: &Choice) -> bool {
     match kind {
-        Kind::Test => true,
+        Kind::Test | Kind::Page => true,
         Kind::Control | Kind::Controls | Kind::Dictation => false,
         Kind::Main => choice.main_hidden,
         Kind::Pill => !choice.show_pill,
@@ -435,7 +437,7 @@ pub fn away(kind: Kind, reasons: &BTreeSet<HideReason>, choice: &Choice, main_as
         Kind::Controls | Kind::Dictation => person,
         // CA-A5: the pill, private in calls now, steps away with the card and the captions (never while shown).
         Kind::Pill => person || (share && protected(kind, choice)),
-        Kind::Floating | Kind::Card | Kind::Captions | Kind::Call => person || (share && protected(kind, choice)),
+        Kind::Floating | Kind::Card | Kind::Captions | Kind::Call | Kind::Page => person || (share && protected(kind, choice)),
         Kind::Main => person || (share && choice.main_hidden && !main_asked),
         Kind::Test | Kind::Control => false,
     }
@@ -2330,7 +2332,7 @@ mod tests {
 
     #[test]
     fn the_card_and_the_captions_come_on_screen_only_after_their_flag_held() {
-        assert!(reveals_itself(Kind::Card) && reveals_itself(Kind::Captions) && reveals_itself(Kind::Call));
+        assert!(reveals_itself(Kind::Card) && reveals_itself(Kind::Captions) && reveals_itself(Kind::Call) && reveals_itself(Kind::Page));
         assert!(!reveals_itself(Kind::Floating) && !reveals_itself(Kind::Main));
         assert!(may_reveal(true, true), "hidden and held");
         assert!(!may_reveal(true, false), "hidden but the flag did not hold: stays off");

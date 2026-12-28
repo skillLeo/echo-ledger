@@ -102,10 +102,9 @@ pub async fn madad_page_open(window: WebviewWindow, call: String, lang: String, 
     let state = window.state::<AppState>();
     match place_of(&state, &recording) {
         Place::Session(session) => {
-            if page_window::open(window.app_handle(), &session, &lang, copy).await.is_ok() {
+            if page_window::open(window.app_handle(), &session, &lang, copy).await? {
                 return Ok(Opened::Window);
             }
-            asks(&window)?; // locked meanwhile: nothing opens
             open_page(window.app_handle(), &session, &lang, copy).map(|()| Opened::Browser)
         }
         Place::Here => Err(not_yet()),
