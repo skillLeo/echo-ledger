@@ -27,6 +27,9 @@ it starts and every 6 hours, downloads it and checks its signature, then shows *
 that still runs **1.1.0** has no updater: install the new version once by hand from our website's **Downloads** page
 (run it over the old one; your settings and sign-in stay). After that it updates itself.
 
+**On a Windows PC with an Arm chip:** close EchoLedger first, then remove or update it. If it says **"Failed to kill
+EchoLedger"**, EchoLedger is closed by then: do the same once more. Your recordings stay.
+
 **When EchoLedger needs an update, has news or is in maintenance (computer, since v1.6).** A banner at the top of the
 window says so:
 - **Please update EchoLedger…** with **Update**: the app looks for the new version itself first (then **Update ready —
@@ -1020,7 +1023,7 @@ names you use). For each one:
 
 Since v1.5 a reference can also be in **Roman Urdu** (or uploaded as .txt, .srt, .vtt or .docx), and the Lab scores
 the Original transcript and the Roman Urdu view separately, per category (Urdu, English, mixed Urdu and English, Arabic,
-mixed Arabic and English). **Google Gemini** is one of the engines you can compare. Some engines have more than one model,
+mixed Arabic and English). Some engines have more than one model,
 and each model gets its own score, on the words exactly as it wrote them, before your vocabulary's replacements. Finished
 runs are in **Export my data** too. **Apply winners** changes a list only when new recordings run the model that won; under
 the table the Lab says why it leaves a list as it is.
