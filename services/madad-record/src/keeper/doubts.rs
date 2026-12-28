@@ -1206,9 +1206,7 @@ impl Keeper {
             let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
             let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names) else { continue };
             let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
-            // The older number belongs to another line. Whoever says it again speaks of that one: "And the website is 5,000, as I said."
-            let is_older = |value: &Reading| self.lines[k].older.iter().any(|(of, older)| *of == id && older.value == value.value);
-            if fact.readings.get(reading).is_some_and(|value| says(value) && !is_older(value)) {
+            if fact.readings.get(reading).is_some_and(|value| says(value) && !self.is_no_answer(k, &id, i, value)) {
                 self.pick(k, &id, reading, By::Answer);
             }
         }

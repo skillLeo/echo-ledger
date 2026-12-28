@@ -76,9 +76,24 @@ impl Keeper {
         self.end_try(i, id, false);
     }
 
+    /// Line `i` says this reading of the question `id` in line `k`, and all the same it is no answer to it, because of a far number.
+    pub(super) fn is_no_answer(&self, k: usize, id: &str, i: usize, reading: &Reading) -> bool {
+        let is_far = |entry: &Entry, fact: &Fact| entry.older.iter().any(|(of, _)| *of == fact.id);
+        // The older number belongs to another line. Whoever says it again speaks of that one: "And the website is 5,000, as I said."
+        let is_older = self.lines[k].older.iter().any(|(of, older)| *of == id && older.value == reading.value);
+        // What was a far question is sure long after it was said. So it only answers for itself.
+        let is_late = |fact: &Fact| fact.value == reading.value && is_far(&self.lines[i], fact);
+        // Another far number would have answered it with another reading. So this one may be for a third thing, and only our user knows.
+        let readings = self.lines[k].fact(id).map_or(&[][..], |question| &question.readings);
+        let is_another = |fact: &Fact| fact.value != reading.value && readings.iter().any(|one| one.value == fact.value);
+        let between = self.lines[k + 1..i].iter().filter(|entry| entry.line.side == self.lines[k].line.side);
+        is_older || self.lines[i].line.facts.iter().any(is_late) || between.into_iter().any(|entry| entry.line.facts.iter().any(|fact| is_far(entry, fact) && is_another(fact)))
+    }
+
     /// The same for one number that becomes clear later: by a late ear, by listening again, or because its other end is clear. Never what our user
-    /// tapped or the one who said it said again. `line`: with this news in it. Also the older number, when no ear heard it in this line.
-    pub(super) fn far_later(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<(Change, Option<Reading>)> {
+    /// tapped or the one who said it said again. `line`: with this news in it. Also every other number of the question: its own was decided already, so
+    /// whoever says one of the others again answers nothing here, also when an ear heard it in this line.
+    pub(super) fn far_later(&self, i: usize, line: &Line, asked: &[Asked], change: &Change) -> Option<(Change, std::vec::IntoIter<Reading>)> {
         let id = &change.fact.id;
         let is_done = matches!(change.by, By::Tap | By::Answer) || self.lines[i].picked.contains(id);
         if change.fact.state != State::Clear || is_done || !is_a_number(&change.fact) || !self.can_be_far(i, line) {
@@ -95,11 +110,11 @@ impl Keeper {
         plain.facts[k].readings = vec![own.clone()];
         let last = self.said_before(i).last_of_the_same(&plain, &self.lang_of(line), k)?;
         // What an ear heard in another way stays in the question.
-        let was_heard = change.fact.readings.iter().any(|one| *one != own && one.value == last.value);
-        let others = change.fact.readings.iter().filter(|one| **one != own && one.value != last.value).cloned();
-        let readings: Vec<Reading> = std::iter::once(own.clone()).chain(std::iter::once(last.clone())).chain(others).collect();
+        let mut older: Vec<Reading> = change.fact.readings.iter().filter(|one| **one != own && one.value != last.value).cloned().collect();
+        older.insert(0, last);
+        let readings = std::iter::once(own).chain(older.iter().cloned()).collect();
         let fact = Fact { state: State::Checking, tries: Some(change.fact.tries.unwrap_or(1).max(1)), readings, ..change.fact.clone() };
-        Some((Change { fact, by: By::Ears, ..change.clone() }, (!was_heard).then_some(last)))
+        Some((Change { fact, by: By::Ears, ..change.clone() }, older.into_iter()))
     }
 }
 
@@ -245,6 +260,123 @@ mod tests {
             call.until(60_000);
             assert_ne!(numbers(&call, &ids[1])[0].1, "clear", "{talk:?}");
             assert_eq!(numbers(&call, &ids[1])[0].0, 500.0, "{talk:?}");
+        }
+    }
+
+    /// Somebody listens again to the open doubt of a line and hears this value, as one ear did.
+    fn listened(call: &mut Call, at: u64, id: &str, value: f64) {
+        let mut fact = line(call, id)["facts"].as_array().unwrap().iter().find(|fact| fact["state"] == "checking").expect("a doubt").clone();
+        let k = fact["readings"].as_array().unwrap().iter().position(|one| one["value"].as_f64() == Some(value)).expect("an ear heard it");
+        (fact["state"], fact["value"], fact["ears"], fact["readings"][k]["ears"]) = ("clear".into(), fact["readings"][k]["value"].clone(), 2.into(), 2.into());
+        let text = line(call, id)["shown"]["text"].clone();
+        call.put(at, "fact", json!({"line_id": id, "made_from": text, "round": 1, "by": "listen_again", "fact": fact}));
+    }
+
+    /// The website, the hosting as it was said and as one ear heard it, and the website once more.
+    const HOSTING: [(&str, [&str; 4]); 3] = [
+        ("en", ["The website is 5,000 riyals.", "The hosting is 500 riyals.", "The hosting is 5,000 riyals.", "And the website is 5,000 riyals, as I said."]),
+        ("ar", ["الموقع بخمسة آلاف ريال.", "والاستضافة بخمسمية ريال.", "والاستضافة بخمسة آلاف ريال.", "والموقع بخمسة آلاف ريال مثل ما قلت."]),
+        ("ur", ["ویب سائٹ پانچ ہزار ریال کی ہے۔", "ہوسٹنگ پانچ سو ریال کی ہے۔", "ہوسٹنگ پانچ ہزار ریال کی ہے۔", "اور ویب سائٹ پانچ ہزار ریال کی ہے۔"]),
+    ];
+
+    /// One ear heard the older number in this line too, and whoever listened again heard the new one. That was decided, so the older number is as
+    /// far from being an answer as if nobody had heard it here.
+    #[test]
+    fn a_number_that_was_decided_is_not_turned_by_the_line_of_the_older_one() {
+        for (lang, [website, hosting, wrong, again]) in HOSTING {
+            for ears in [[hosting, wrong], [wrong, hosting]] {
+                // In time, and only after the website was said again.
+                for after in [1_500, 5_500] {
+                    let mut call = Call::new();
+                    both(&mut call, 2_000, "them", lang, website);
+                    let id = end(&mut call, 6_000, "them", lang, ears[0]);
+                    let settled = settled(&call, &id, ears[1]);
+                    call.put(6_800, "settled", settled);
+                    if after < 4_000 {
+                        listened(&mut call, 6_000 + after, &id, 500.0);
+                        assert_eq!(numbers(&call, &id), [(500.0, "ask".to_string(), vec![500.0, 5_000.0])], "{ears:?}");
+                    }
+                    both(&mut call, 10_000, "them", lang, again);
+                    if after > 4_000 {
+                        listened(&mut call, 6_000 + after, &id, 500.0);
+                    }
+                    both(&mut call, 14_000, "them", lang, again);
+                    call.until(90_000);
+                    assert_eq!(numbers(&call, &id), [(500.0, "ask".to_string(), vec![500.0, 5_000.0])], "{ears:?} {after} ms later");
+                }
+            }
+        }
+    }
+
+    /// The camera has an open question, and the next line would have answered it. That one is far away itself, so nobody has answered yet, and the
+    /// price of a third thing is no answer either.
+    #[test]
+    fn a_question_whose_answer_is_a_question_itself_waits_for_our_user() {
+        for (lang, [website, camera, wrong, answer, rent]) in [
+            ("en", ["The website is 700 riyals.", "The camera is 7,000 riyals.", "The camera is 70,000 riyals.", "The website is 7,000 riyals.", "The rent is 70,000 riyals."]),
+            ("ar", ["الموقع بـ 700 ريال.", "الكاميرا بـ 7,000 ريال.", "الكاميرا بـ 70,000 ريال.", "الموقع بـ 7,000 ريال.", "الإيجار بـ 70,000 ريال."]),
+            ("ur", ["ویب سائٹ 700 ریال کی ہے۔", "کیمرہ 7,000 ریال کا ہے۔", "کیمرہ 70,000 ریال کا ہے۔", "ویب سائٹ 7,000 ریال کی ہے۔", "کرایہ 70,000 ریال ہے۔"]),
+        ] {
+            // Its second ear is in time, or so late that its question opens behind the far one.
+            for (ears, is_late) in [([camera, wrong], false), ([wrong, camera], false), ([camera, wrong], true), ([wrong, camera], true)] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", lang, website);
+                let id = end(&mut call, 6_000, "them", lang, ears[0]);
+                let settled = settled(&call, &id, ears[1]);
+                if !is_late {
+                    call.put(6_800, "settled", settled.clone());
+                    call.until(20_000);
+                    assert_eq!(state_of(&call, &id), "ask", "{ears:?}");
+                }
+                let answer = both(&mut call, if is_late { 10_000 } else { 21_000 }, "them", lang, answer);
+                assert_eq!(numbers(&call, &answer).pop().map(|(value, state, _)| (value, state)), Some((7_000.0, "ask".to_string())), "{lang}");
+                if is_late {
+                    call.put(11_500, "settled", settled);
+                    call.until(24_000);
+                    assert_eq!(state_of(&call, &id), "ask", "{ears:?} late");
+                }
+                both(&mut call, 25_000, "them", lang, rent);
+                call.until(120_000);
+                assert_eq!(state_of(&call, &id), "ask", "{ears:?}");
+                // A tap still ends it.
+                let asked = line(&call, &id)["facts"].as_array().unwrap().iter().find(|fact| fact["state"] == "ask").unwrap().clone();
+                let reading = asked["readings"].as_array().unwrap().iter().position(|one| one["value"].as_f64() == Some(7_000.0)).unwrap();
+                call.put(121_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": id, "fact_id": asked["id"], "reading": reading}}));
+                assert_eq!((numbers(&call, &id)[0].0, state_of(&call, &id).as_str()), (7_000.0, "clear"));
+            }
+        }
+    }
+
+    /// The website's far number is confirmed long after it was said. The question about the camera opened in between, so the website is no answer to it.
+    #[test]
+    fn a_far_number_that_is_clear_at_last_answers_no_other_question() {
+        for (lang, [website, camera, wrong, far, okay]) in [
+            ("en", ["The website is 5,000 riyals.", "The camera is 5,000 riyals.", "The camera is 50,000 riyals.", "The website is 50,000 riyals.", "Thank you, see you."]),
+            ("ar", ["الموقع بـ 5,000 ريال.", "الكاميرا بـ 5,000 ريال.", "الكاميرا بـ 50,000 ريال.", "الموقع بـ 50,000 ريال.", "شكراً جزيلاً."]),
+            ("ur", ["ویب سائٹ 5,000 ریال کی ہے۔", "کیمرہ 5,000 ریال کا ہے۔", "کیمرہ 50,000 ریال کا ہے۔", "ویب سائٹ 50,000 ریال کی ہے۔", "بہت شکریہ۔"]),
+        ] {
+            for is_tapped in [false, true] {
+                let mut call = Call::new();
+                both(&mut call, 2_000, "them", lang, website);
+                let id = end(&mut call, 6_000, "them", lang, camera);
+                let settled = settled(&call, &id, wrong);
+                let two = both(&mut call, 10_000, "them", lang, far);
+                assert_eq!(state_of(&call, &two), "ask", "{far}");
+                call.put(11_500, "settled", settled);
+                call.until(20_000);
+                assert_eq!(state_of(&call, &id), "ask", "{camera}");
+                both(&mut call, 21_000, "them", lang, okay);
+                both(&mut call, 25_000, "them", lang, okay);
+                if is_tapped {
+                    let fact = line(&call, &two)["facts"].as_array().unwrap().iter().find(|fact| fact["state"] == "ask").unwrap()["id"].clone();
+                    call.put(29_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": two, "fact_id": fact, "reading": 0}}));
+                } else {
+                    both(&mut call, 29_000, "them", lang, far);
+                }
+                assert_eq!((numbers(&call, &two)[0].0, state_of(&call, &two).as_str()), (50_000.0, "clear"), "{far}");
+                call.until(120_000);
+                assert_eq!(state_of(&call, &id), "ask", "{camera} tapped: {is_tapped}");
+            }
         }
     }
 
