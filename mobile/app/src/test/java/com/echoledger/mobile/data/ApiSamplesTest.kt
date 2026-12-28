@@ -107,6 +107,7 @@ class ApiSamplesTest {
         "shares_list" to ShareListResponse.serializer(),
         "storage" to StorageDto.serializer(),
         "stt_token" to SttTokenResponse.serializer(),
+        "stt_token_soniox_first" to SttTokenResponse.serializer(),
         "transcript" to TranscriptDto.serializer(),
         "transcript_in_progress" to TranscriptDto.serializer(),
         "transcript_suggestion" to TranscriptDto.serializer(),
@@ -281,6 +282,10 @@ class ApiSamplesTest {
         "live_translate_token.grant_id",
         // Only a Soniox grant carries its key; the sample's grants are AssemblyAI's.
         "stt_token.grants[0].api_key",
+        // Only an answer that tried Soniox first has these (2.0.0-dc): stt_token_soniox_first is one, and has them all.
+        "stt_token.falls_back",
+        "stt_token.keeps_sound",
+        "stt_token.grants[0].join_numbers",
         // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
         "entitlements.plan.trial",
         // limits.prep is Get ready's settings (files, pages, voice notes, tiers: docs/API_ASSIST.md "Preps"), not a
@@ -320,6 +325,16 @@ class ApiSamplesTest {
         val items = ApiJson.decodeFromString(ActivityResponse.serializer(), text("activity")).data
         assertTrue(items.isNotEmpty())
         assertEquals(List(items.size) { null }, items.map { it.actor })
+    }
+
+    @Test
+    fun `an answer with Soniox first says who stands behind it and how its numbers are shown since 2_0_0_dc`() {
+        val first = ApiJson.decodeFromString(SttTokenResponse.serializer(), text("stt_token_soniox_first"))
+        assertEquals(listOf("soniox", true, true), listOf(first.provider, first.fallsBack, first.keepsSound))
+        assertEquals(listOf("ar", "ar"), first.grants.map { it.joinNumbers })
+        val today = ApiJson.decodeFromString(SttTokenResponse.serializer(), text("stt_token"))
+        assertEquals(listOf("assemblyai", false, false), listOf(today.provider, today.fallsBack, today.keepsSound))
+        assertEquals(listOf(null, null), today.grants.map { it.joinNumbers })
     }
 
     @Test
