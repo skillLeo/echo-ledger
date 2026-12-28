@@ -2,7 +2,7 @@
 (() => {
     const form = document.getElementById('send');
     const each = (what, run, where = document) => where.querySelectorAll(what).forEach(run);
-    const here = @json($here());
+    const here = @json($here()), inWindow = @json($inWindow);
 
     // WhatsApp opens beside this page, and only when the server said yes; else this page says what is wrong. On a phone the app comes
     // over this page: the press itself must lead there, or the browser holds the app back. Whoever comes back finds what is known now.
@@ -13,7 +13,12 @@
         const tab = window.open('', '_blank'), body = new FormData(form);
         if (button?.name) body.set(button.name, button.value);
         fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } }).then((answer) => answer.ok ? answer.json() : Promise.reject()).then(({ open }) => {
-            if (!tab) return location.assign(open);
+            if (!tab) {
+                location.assign(open);
+                // A window of the app hands that address to the browser and stays here: it shows what is known now.
+                if (inWindow) setTimeout(() => location.replace(here), 1500);
+                return;
+            }
             tab.opener = null;
             tab.location.replace(open);
             location.replace(here);

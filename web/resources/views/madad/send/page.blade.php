@@ -186,7 +186,9 @@
         @endforeach
         <div class="acts">
             <a class="btn" href="{{ $to('file', ['type' => 'pdf']) }}" download>@include('madad.send.icon', ['icon' => 'pdf']){{ $say('save_pdf') }}</a>
-            <a class="btn" href="{{ $back }}">{{ $say('to_project') }}</a>
+            @if (! $inWindow)
+                <a class="btn" href="{{ $back }}">{{ $say('to_project') }}</a>
+            @endif
         </div>
     </div></main>
 </div>

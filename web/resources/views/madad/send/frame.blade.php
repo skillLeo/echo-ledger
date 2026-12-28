@@ -6,7 +6,7 @@
     <span class="mark" aria-hidden="true">@include('madad.send.icon', ['icon' => 'folder'])</span>
     <div class="who"><b><bdi>{{ $project }}</bdi></b><span>{{ $say('only') }}</span></div>
     <div class="only">@include('madad.send.icon', ['icon' => 'lock'])<span>{{ $say('only') }}</span></div>
-    <a class="x" href="{{ $back }}" aria-label="{{ $say('close') }}">@include('madad.send.icon', ['icon' => 'close'])</a>
+    <a class="x" href="{{ $inWindow ? \App\Http\Middleware\OwnWindow::CLOSED : $back }}" aria-label="{{ $say('close') }}">@include('madad.send.icon', ['icon' => 'close'])</a>
 </header>
 <nav class="steps">
     <ol>

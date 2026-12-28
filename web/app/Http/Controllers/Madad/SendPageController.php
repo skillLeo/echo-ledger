@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Madad;
 
 use App\Filament\Resources\Clients\ClientResource;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\InWindow;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\Client;
 use App\Models\User;
@@ -57,6 +58,9 @@ final class SendPageController extends Controller
         $send = $this->sendPage($request, $page);
         // An agreement that its owner has not signed yet, that both signed, or with a broken signature: there is nothing to send of it.
         $isToSign = $send->page->kind === Kind::Agreement && ($send->page->state()->isAgreed() || OwnerSigns::isWanted($send->page) || ! Signatures::areWhole($send->page));
+
+        // Signing has its own page, which no window of the app has.
+        abort_if($isToSign && InWindow::call($request) !== null, 404);
 
         return $isToSign && Route::has('madad.pages.sign') ? redirect()->to(route('madad.pages.sign', ['page' => $send->pageId, ...(is_string($request->query('lang')) ? ['lang' => $request->query('lang')] : [])], false), 303)->withHeaders(self::PRIVATE) : $this->view($request, $send);
     }
@@ -153,7 +157,7 @@ final class SendPageController extends Controller
     {
         $asked = $request->query('lang');
 
-        return route('madad.pages.send', ['page' => $send->pageId, ...(is_string($asked) && in_array($asked, SendWords::LANGUAGES, true) ? ['lang' => $asked] : []), ...$with], false);
+        return route(InWindow::route($request, 'pages.send'), ['page' => $send->pageId, ...(is_string($asked) && in_array($asked, SendWords::LANGUAGES, true) ? ['lang' => $asked] : []), ...$with], false);
     }
 
     /** @param  string  $to  who the press was for that was refused */
@@ -181,6 +185,7 @@ final class SendPageController extends Controller
         $how = How::tryFrom(is_string($request->input('how')) ? $request->input('how') : '') ?? How::WhatsApp;
         // One person alone: the owner came for them, or the press for them was refused after the others had theirs.
         $only = $no === null ? $request->query('again') : $to;
+        $call = InWindow::call($request);
 
         return response()->view('madad.send.page', [
             'language' => $language,
@@ -203,9 +208,11 @@ final class SendPageController extends Controller
             'seen' => $send->page->fingerprint(),
             'press' => Str::random(32),
             'project' => Client::query()->whereKey($send->projectId())->value('name'),
-            'back' => ClientResource::getUrl('view', ['record' => $send->projectId()], panel: 'app'),
+            // In a window of the app: back to Check, and out of it only by closing it.
+            'inWindow' => $call !== null,
+            'back' => $call !== null ? route('madad.window.calls.page.check', ['session' => $call, 'lang' => $language], false) : ClientResource::getUrl('view', ['record' => $send->projectId()], panel: 'app'),
             'here' => fn (array $with = []): string => $this->address($request, $send, $with),
-            'to' => fn (string $route, array $with = []): string => route('madad.pages.'.$route, ['page' => $send->pageId, ...$with, 'lang' => $language], false),
+            'to' => fn (string $route, array $with = []): string => route(InWindow::route($request, 'pages.'.$route), ['page' => $send->pageId, ...$with, 'lang' => $language], false),
             'no' => $no,
             'for' => $to,
             'typed' => $no === null ? [] : $request->only(['answers', 'message', 'phone', 'email', 'last4', 'locks', 'has_lock']),
