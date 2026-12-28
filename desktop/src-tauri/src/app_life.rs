@@ -639,7 +639,6 @@ pub const SAVE_LIMIT_BACKSTOP: Duration = Duration::from_secs(22);
 
 /// The sentence Windows shows for EchoLedger on the screen that lists the apps still closing, while a log-out, restart
 /// or shutdown waits for the recording to be kept (`win`).
-#[cfg(any(windows, test))]
 pub const SAVING_REASON: &str = "EchoLedger is saving your recording.";
 
 /// Waits for a keeping on a thread that must go on running its messages (pure on what it is given): `ended` waits at

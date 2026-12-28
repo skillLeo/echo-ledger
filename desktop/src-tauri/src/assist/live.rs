@@ -1068,7 +1068,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let first = match asked {
         Asked::Answer(answer) => answer,
         Asked::Stopped | Asked::CallGone => {
-            undo(app, &attempt).await;
+            if matches!(asked, Asked::Stopped) { undo(app, &attempt).await } else { undo_what_runs(app, &attempt).await }
             card_starting.hide(app);
             return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { offer_gone() });
         }
@@ -1121,7 +1121,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // Or it was stopped (Stop, End, Live Assist turned off) while the server answered: the same, quietly.
     let stopped = starting.cancelled();
     if stopped || gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) {
-        undo(app, &attempt).await;
+        if stopped { undo(app, &attempt).await } else { undo_what_runs(app, &attempt).await }
         card_starting.hide(app);
         let (api, id) = (api.clone(), answer.session.id.clone());
         tauri::async_runtime::spawn(async move {
@@ -1748,18 +1748,30 @@ pub fn carried(earlier: Option<&Attempt>, now: &Attempt, running: Option<&str>) 
     }
 }
 
-/// Undoes what an attempt turned on.
+/// Undoes what an attempt turned on, whoever has the recording it started: a quit may have let go of it, and is finishing its
+/// files or has them stored, so it goes by its name.
 async fn undo(app: &AppHandle, attempt: &Attempt) {
+    match &attempt.started_recording {
+        Some(_) => discard_started(app, attempt).await,
+        None => undo_what_runs(app, attempt).await,
+    }
+}
+
+/// The recording it started, by name: one that took its place since (the person stopped it and started their own) is left
+/// alone.
+async fn discard_started(app: &AppHandle, attempt: &Attempt) {
+    if let Err(e) = crate::actions::cancel_recording(app, attempt.started_recording.as_deref()).await {
+        eprintln!("[echoledger] discarding the recording Live Assist started: {}", e.code().unwrap_or("error"));
+    }
+}
+
+/// [`undo`] for a start whose call or recording was gone before it was through. Nobody declined it: a recording that a quit is
+/// keeping stays kept.
+async fn undo_what_runs(app: &AppHandle, attempt: &Attempt) {
     let state = app.state::<crate::AppState>();
     let running = state.capture.info().map(|i| i.client_ref);
     match undo_for(attempt, running.as_deref()) {
-        // The recording it started, by name: one that took its place since (the person stopped it and started their
-        // own) is left alone.
-        Undo::Discard => {
-            if let Err(e) = crate::actions::cancel_recording(app, attempt.started_recording.as_deref()).await {
-                eprintln!("[echoledger] discarding the recording Live Assist started: {}", e.code().unwrap_or("error"));
-            }
-        }
+        Undo::Discard => discard_started(app, attempt).await,
         Undo::CaptionsOff => crate::actions::stop_captions(app),
         Undo::Nothing => {}
     }
@@ -2161,7 +2173,12 @@ fn watch(app: &AppHandle, id: &str) {
 pub async fn end(app: &AppHandle) -> AppResult<()> {
     // A start still waiting for the server (its busy minute) starts nothing now.
     STARTS.cancel();
-    let Some(taken) = app.state::<crate::AppState>().assist.take() else { return Ok(()) };
+    let state = app.state::<crate::AppState>();
+    let Some(taken) = state.assist.take() else { return Ok(()) };
+    // Noted at once and by name: a quit may have let go of the recording that this session started, and is finishing its files.
+    if let Some(started) = taken.started_recording.as_deref().filter(|_| !taken.practice) {
+        crate::actions::press(&state, crate::pending::Press::Stop, Some(started));
+    }
     finish_end(app, taken).await
 }
 
@@ -3150,7 +3167,7 @@ mod tests {
         assert!(start.contains("|| Box::pin(ask_unless_stopped(held, api_ref, request_ref))"), "and so does each ask on its way");
         assert!(body("async fn ask_unless_stopped(").contains("starting.unless_cancelled(&mut ask).await"));
         assert!(start.contains("(!practice && !state_ref.capture.is_recording())"), "a call's start stops with its recording");
-        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            undo(app, &attempt).await;\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { offer_gone() });"));
+        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            if matches!(asked, Asked::Stopped) { undo(app, &attempt).await } else { undo_what_runs(app, &attempt).await }\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { offer_gone() });"));
         assert!(body("pub async fn end(app: &AppHandle)").contains("STARTS.cancel();"), "End and the menus' Stop");
         assert!(body("pub fn stop_unless_enabled(").contains("STARTS.cancel();"), "Live Assist turned off");
         assert!(quiet_for_automatic(&start_stopped()), "nothing to say");

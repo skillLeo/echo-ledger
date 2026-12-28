@@ -650,14 +650,16 @@ mod tests {
         // One that somebody has just stopped is no running one, although the capture still says so.
         in_order(body("fn look("), &["state.capture.info()?;", "if state.stream.ended(&info.client_ref) {\n        return None;", "Some(Was {"]);
         let actions = include_str!("../actions.rs");
-        in_order(&actions[actions.find("async fn end_capture_with(").unwrap()..], &["if state.stream.end(app) {", "wait_closed(", "begin_stop()", "state.capture.stop()"]);
+        in_order(&actions[actions.find("async fn end_capture_with(").unwrap()..], &["if state.stream.end(app) {", "wait_closed(", "begin_stop(&state, ", "state.capture.stop()"]);
         assert!(body("fn look(").contains("if choice == Some(CallChoice::Delete) {\n        return None;"));
         in_order(body("async fn go_on("), &["still_there(app, call).await", "let next = decide(&state, &was, call_goes_on);", "Next::Start => match start(app, &was).await"]);
         assert!(body("fn never(").contains("stopped || state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in"));
         // Read while it surely runs: after the stop its choice is taken, and nothing is paused any more.
         in_order(body("pub async fn follow("), &["state.capture.info()", "state.capture.is_paused(), crate::actions::call_choice_of(", "picked_language(", "if state.capture.info().is_none_or(", "return;", "was.changed(paused, choice, language);", "sleep(FOLLOW_POLL)"]);
         // Everybody who stops a recording says so there, right after the last words, and the person's own Stop waits for none.
-        assert_eq!(actions.split("\n#[cfg(test)]\nmod ").next().unwrap().matches(".begin_stop();").count(), 2, "a note for a call, and every other stop");
+        let product = actions.split("\n#[cfg(test)]\nmod ").next().unwrap();
+        assert_eq!(product.matches(".begin_stop()\n").count(), 1, "one way");
+        assert_eq!(product.matches(" = begin_stop(&state, ").count(), 2, "a note for a call, and every other stop");
         in_order(body("fn decide("), &["paused_by_hand(&was.recording)", "recording_sign_ins.begun() != was.begun;", "was.at.elapsed(), never(state, was), another, call_goes_on)"]);
         assert!(!code.contains("capture.start("));
         // The recording is known before it is stopped, and one that is half gone is not looked at again.

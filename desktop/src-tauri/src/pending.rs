@@ -781,6 +781,8 @@ pub struct SessionLink {
     last: Option<String>,
     /// What was asked of each recording of this run.
     asked: HashMap<String, Asked>,
+    /// The recording that is being stopped, for as long as its controls still stand on the screen.
+    controls: Option<crate::audio::RecordingInfo>,
     late: HashMap<String, String>,
     /// The session each recording had as its stop began, until its outcome is decided.
     had: HashMap<String, String>,
@@ -802,6 +804,8 @@ pub enum Press {
 /// seconds; and what was pressed besides.
 #[derive(Debug, Default)]
 struct Asked {
+    /// Its stop has begun.
+    stopped: bool,
     by_quit: bool,
     by_others: bool,
     paused: bool,
@@ -821,8 +825,11 @@ pub enum Attach {
 }
 
 impl SessionLink {
-    /// A new recording starts; it has no session yet.
+    /// A new recording starts; it has no session yet. Told once more, or after its stop has begun: nothing changes.
     pub fn start(&mut self, client_ref: &str) {
+        if self.recording.as_deref() == Some(client_ref) || self.asked.get(client_ref).is_some_and(|asked| asked.stopped) {
+            return;
+        }
         self.recording = Some(client_ref.to_string());
         self.session = None;
     }
@@ -854,6 +861,7 @@ impl SessionLink {
         // Nothing records: whoever stops once more (a quit during a stop) leaves the one that is being stopped as it is.
         if let Some(running) = self.recording.take() {
             self.last = Some(running.clone());
+            self.asked.entry(running.clone()).or_default().stopped = true;
             self.stopping = Some(running);
         }
         if let Some(last) = &self.last {
@@ -886,22 +894,38 @@ impl SessionLink {
         self.asked.get(client_ref).is_some_and(|asked| asked.by_quit && !asked.by_others)
     }
 
-    /// Only a quit is stopping a recording: the person did not, and still sees it run.
-    pub fn quit_stops(&self) -> bool {
-        self.being_stopped().is_some_and(|stopping| self.by_quit_alone(stopping))
+    /// The recording that a quit is stopping: the person did not.
+    pub fn quit_stops(&self) -> Option<&str> {
+        self.being_stopped().filter(|stopping| self.by_quit_alone(stopping))
     }
 
-    /// The recording on the screen: the running one, or the one that is being stopped, whose pill may still stand.
-    pub fn on_screen(&self) -> Option<&str> {
-        self.recording.as_deref().or(self.being_stopped())
+    /// The stop of `info` begins, and its controls stand until the windows are told that nothing records. Not when somebody else
+    /// began that stop before: they may be gone by now.
+    pub fn controls_stand(&mut self, info: crate::audio::RecordingInfo) {
+        if self.asked.get(&info.client_ref).is_none_or(|asked| !asked.stopped) {
+            self.controls = Some(info);
+        }
     }
 
-    /// Somebody presses `press` for the recording on the screen, or for the one that was stopped last when that is over: its
-    /// pill closes a moment later. `meant`: only for this one. Kept for whoever stops it, and for whoever might start it again.
-    pub fn pressed(&mut self, press: Press, meant: Option<&str>) {
-        let open = self.on_screen().is_some();
-        let Some(of) = self.on_screen().or(self.last.as_deref()).filter(|of| meant.is_none_or(|meant| meant == *of)).map(str::to_owned) else { return };
-        let asked = self.asked.entry(of).or_default();
+    /// The windows are told that nothing records, or its controls close.
+    pub fn controls_gone(&mut self) {
+        self.controls = None;
+    }
+
+    /// The recording that only a quit is stopping, while its controls still stand: the person sees it run.
+    pub fn in_sight(&self) -> Option<&crate::audio::RecordingInfo> {
+        self.controls.as_ref().filter(|info| self.quit_stops() == Some(&info.client_ref))
+    }
+
+    /// The recording whose stop began last.
+    pub fn last_stopped(&self) -> Option<&str> {
+        self.last.as_deref()
+    }
+
+    /// Somebody presses `press` for `client_ref`: kept for whoever stops it, and for whoever might start it again.
+    pub fn pressed(&mut self, press: Press, client_ref: &str) {
+        let open = [&self.recording, &self.stopping].into_iter().any(|one| one.as_deref() == Some(client_ref));
+        let asked = self.asked.entry(client_ref.to_owned()).or_default();
         match press {
             Press::Pause => asked.paused = true,
             Press::Resume => asked.paused = false,
