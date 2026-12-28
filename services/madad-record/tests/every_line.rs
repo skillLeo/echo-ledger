@@ -798,6 +798,10 @@ fn who_pays_what_never_changes_places_without_a_mark() {
         ("ar-en", "تدفعون 5000 ريال ونحن نبدأ يوم الاثنين.", "You pay 5000 riyals and we start on Monday.", "We pay 5000 riyals and you start on Monday."),
         ("en-ar", "You owe us 5000 riyals.", "لنا عليكم 5000 ريال.", "علينا لكم 5000 ريال."),
         ("ur-en", "آپ ہمیں 5000 ریال دیں گے۔", "You will give us 5000 riyals.", "We will give you 5000 riyals."),
+        ("en-ar", "I will pay 5000 riyals.", "سأدفع 5000 ريال.", "ستدفع 5000 ريال."),
+        ("en-ur", "I will pay 5000 riyals.", "میں 5000 ریال دوں گا۔", "آپ 5000 ریال دیں گے۔"),
+        ("ar-en", "ما ندفع 5000 ريال.", "We don't pay 5000 riyals.", "You don't pay 5000 riyals."),
+        ("ar-en", "بتفوترونا 5000 ريال.", "You will invoice us 5000 riyals.", "We will invoice you 5000 riyals."),
     ];
     let mut wrong = Vec::new();
     for (way, line, right, swapped) in turned {

@@ -1,32 +1,40 @@
 {
   "version": 1,
-  "about": "Who gives and who gets, for src/giving.rs. `us`, `you`: the words for the two sides of a call. `gives`, `gets`: what the one who does it does with the money or the thing; in Arabic parts of words. English: `done_to` turns the word behind it round (we were paid), `between` may stand between somebody and the word, `the` in front of a name of something, and `end` begins another sentence. Arabic: `from` and `to` in one word with a person or in front of a thing, and `to_whom`: whom it is for stands at the end of the word (أعطيتك). Urdu: the words behind a person that say from and to, `to_us` and `to_you` that say it alone, and `must` after which the one it is `to` gives (آپ کو دینے ہیں).",
+  "about": "Who gives and who gets, for src/giving.rs. `us`, `you`: the words for the two sides of a call, `our`, `yours`: the same for what is theirs. `gives`, `gets`: what the one who does it does with the money or the thing; in Arabic parts of words. English: `done_to` turns the word behind it round (we were paid), `between` may stand between somebody and the word, `the` in front of a name of something, `end` begins another sentence, and `get` somebody something and `take` something `off` are gifts, and what two do `together` is the same the other way round. Arabic: `from` and `to` in one word with a person or in front of a thing, `to_whom`: whom it is for stands at the end of the word (أعطيتك), `we` and `you_do` stand alone, behind `price` the word `to` gives nothing, and `no_deed` only look like \"we will\". Urdu: the words behind a person that say from and to, `to_us` and `to_you` that say it alone, `must` after which the one it is `to` gives (آپ کو دینے ہیں), `me` that is \"in\" too, and `i_do`: what only that one does.",
   "en": {
-    "us": ["we", "us", "i", "me", "our", "my"],
-    "you": ["you", "your"],
+    "us": ["we", "us", "i", "me"],
+    "you": ["you"],
     "our": ["our", "my"],
     "yours": ["your"],
     "they": ["he", "him", "she", "her", "they", "them"],
-    "gives": ["pay", "pays", "paid", "paying", "owe", "owes", "owed", "owing", "give", "gives", "gave", "given", "giving", "send", "sends", "sent", "sending", "transfer", "transfers", "transferred", "transferring", "lend", "lends", "lent", "lending", "refund", "refunds", "refunded", "refunding", "reimburse", "reimburses", "reimbursed", "return", "returns", "returned", "returning", "offer", "offers", "offered", "offering", "grant", "grants", "granted", "hand", "hands", "handed", "sell", "sells", "sold", "selling"],
-    "gets": ["get", "gets", "got", "gotten", "getting", "receive", "receives", "received", "receiving", "collect", "collects", "collected", "collecting", "borrow", "borrows", "borrowed", "borrowing", "charge", "charges", "charged", "charging", "bill", "bills", "billed", "billing", "earn", "earns", "earned", "earning", "take", "takes", "took", "taken", "taking", "buy", "buys", "bought", "buying"],
-    "done_to": ["am", "is", "are", "was", "were", "be", "been", "being", "get", "gets", "got", "getting"],
-    "between": ["will", "would", "can", "could", "shall", "should", "may", "might", "must", "do", "does", "did", "have", "has", "had", "need", "needs", "want", "wants", "going", "gonna", "to", "not", "never", "only", "also", "still", "then", "now", "just", "already", "always", "both", "all", "first", "am", "is", "are", "was", "were", "be", "been", "being"],
+    "gives": ["pay", "pays", "paid", "paying", "owe", "owes", "owed", "owing", "give", "gives", "gave", "given", "giving", "send", "sends", "sent", "sending", "transfer", "transfers", "transferred", "transferring", "lend", "lends", "lent", "lending", "refund", "refunds", "refunded", "refunding", "reimburse", "reimburses", "reimbursed", "return", "returns", "returned", "returning", "offer", "offers", "offered", "offering", "grant", "grants", "granted", "hand", "hands", "handed", "sell", "sells", "sold", "selling", "deliver", "delivers", "delivered", "delivering", "bring", "brings", "brought", "supply", "supplies", "supplied", "compensate", "compensates", "compensated", "award", "awards", "awarded"],
+    "gets": ["get", "gets", "got", "gotten", "getting", "receive", "receives", "received", "receiving", "collect", "collects", "collected", "collecting", "borrow", "borrows", "borrowed", "borrowing", "charge", "charges", "charged", "charging", "bill", "bills", "billed", "billing", "earn", "earns", "earned", "earning", "take", "takes", "took", "taken", "taking", "buy", "buys", "bought", "buying", "invoice", "invoices", "invoiced", "invoicing", "fined", "overcharge", "overcharged", "debited"],
+    "done_to": ["am", "is", "are", "was", "were", "be", "been", "being", "get", "gets", "got", "getting", "isn", "aren", "wasn", "weren"],
+    "between": ["will", "would", "can", "could", "shall", "should", "may", "might", "must", "do", "does", "did", "have", "has", "had", "need", "needs", "want", "wants", "going", "gonna", "to", "not", "never", "only", "also", "still", "then", "now", "just", "already", "always", "both", "all", "first", "am", "is", "are", "was", "were", "be", "been", "being", "don", "won", "didn", "doesn", "couldn", "wouldn", "shouldn", "isn", "aren", "wasn", "weren", "haven", "hasn", "hadn", "cannot", "agreed", "agree", "like", "able", "ready", "each", "even", "ever", "finally"],
     "the": ["the", "a", "an", "his", "her", "their", "this", "that", "back", "out", "over", "only", "just", "all"],
-    "end": ["and", "but", "or", "so", "if", "when", "because", "while"]
+    "end": ["and", "but", "or", "so", "if", "when", "because", "while"],
+    "get": ["get", "gets", "got", "getting"],
+    "take": ["take", "takes", "took", "taking", "taken"],
+    "off": ["off"],
+    "together": ["meet", "meets", "met", "meeting", "talk", "talked", "speak", "spoke", "discuss", "discussed"]
   },
   "ar": {
     "us": ["نا", "ي"],
     "you": ["ك", "كم"],
     "from": ["علي", "من", "على"],
     "to": ["ل", "إلي", "إلى"],
-    "gives": ["دفع", "سدد", "رسل", "عطي", "عطو", "عطا", "حول"],
+    "gives": ["دفع", "سدد", "رسل", "عطي", "عطو", "عطا", "حول", "سلم"],
     "gets": ["ستلم", "قبض", "اخذ", "حصل"],
-    "to_whom": ["عطي", "عطو", "عطا", "رسل", "حول"],
-    "gets_begin": ["ناخذ", "تاخذ", "ياخذ"]
+    "to_whom": ["عطي", "عطو", "عطا", "رسل", "حول", "سلم"],
+    "gets_begin": ["ناخذ", "تاخذ", "ياخذ"],
+    "we": ["نحن", "احنا", "إحنا", "أنا"],
+    "you_do": ["أنت", "أنتم", "إنت", "إنتم", "انتو", "أنتي", "حضرتك", "حضرتكم"],
+    "price": ["سعر", "السعر", "التكلفة", "القيمة", "الخصم", "خصم"],
+    "no_deed": ["سنوات", "سنتين", "سنتان", "سنوي", "سنوية", "سنويا", "سنوياً", "ستمئة", "ستمائة", "ستمية", "ستين", "ستون", "ستائر", "ساعات", "ساعتين", "ساعتان", "وسنوات", "وسنتين", "وسنتان", "وسنوي", "وسنوية", "وسنويا", "وسنوياً", "وستمئة", "وستمائة", "وستمية", "وستين", "وستون", "وستائر", "وساعات", "وساعتين", "وساعتان"]
   },
   "ur": {
-    "us": ["ہم", "ہمارے", "مجھ", "میرے"],
-    "you": ["آپ", "تم", "تمہارے"],
+    "us": ["ہم"],
+    "you": ["آپ", "تم"],
     "to_us": ["ہمیں", "مجھے"],
     "to_you": ["تمہیں"],
     "by": ["نے"],
@@ -37,6 +45,11 @@
     "gets": ["لے", "لیں", "لیا", "لی", "لوں", "لیتا", "لیتے", "لیتی", "لینا", "لینے", "لینی", "وصول"],
     "helps": ["کر", "ہو", "بتا", "رکھ"],
     "must": ["دینا", "دینے", "دینی", "کرنا", "کرنے", "کرنی", "بھیجنا", "بھیجنے"],
-    "for": ["والے", "والا", "والی", "کا", "کی", "کے"]
+    "for": ["والے", "والا", "والی", "کا", "کی", "کے"],
+    "our": ["ہمارے", "ہمارا", "ہماری", "مجھ", "میرے", "میرا", "میری"],
+    "yours": ["تمہارے", "تمہارا", "تمہاری"],
+    "me": ["میں"],
+    "i_do": ["دوں", "لوں", "کروں", "بھیجوں"],
+    "end": ["اور", "لیکن", "مگر", "تو", "جب", "اگر", "پھر", "کہ"]
   }
 }
