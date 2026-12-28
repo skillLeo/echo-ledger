@@ -134,6 +134,8 @@ struct Line {
     lang: &'static str,
     said: String,
     value: u64,
+    /// What the number is for: the words around it.
+    about: usize,
     /// First and last sound of its words.
     from_ms: u64,
     to_ms: u64,
@@ -306,6 +308,7 @@ impl Call {
                 side,
                 lang: speech.lang,
                 value,
+                about: (n + number) % 3,
                 from_ms,
                 to_ms,
                 ear1,
@@ -344,11 +347,24 @@ impl Call {
         at_ms + self.late_ms + if at_ms > from_ms { late_ms } else { 0 }
     }
 
-    /// Clear, and not only because the second ear is late: its answer may still open a doubt. The relay waits a second for more
+    /// Clear, or a question when it is far away from the last number for the same thing, and not only because the second ear is late: its answer may still open a doubt. The relay waits a second for more
     /// sound of a side that sends no quiet, so there the second ear may come after the app has stopped waiting.
     fn is_clear(&self, line: &Line, shown: &Value) -> bool {
         let is_heard = shown["ears"] == 2 || self.is_quiet_unsent && line.side == Side::Them && line.ear1 == Ear1::Sure;
-        is_heard && shown["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear")
+        let facts = shown["facts"].as_array().unwrap();
+        let Some(last) = self.far_from(line) else {
+            return is_heard && facts.iter().all(|fact| fact["state"] == "clear");
+        };
+        // Every ear heard it alike, and it is a question all the same: its own number first, then the last one for the same thing.
+        let readings: Vec<&Value> = facts.iter().flat_map(|fact| fact["readings"].as_array().unwrap()).map(|reading| &reading["value"]).collect();
+        is_heard && facts.iter().all(|fact| fact["state"] == "ask") && readings == [line.value, last]
+    }
+
+    /// The last number for the same thing, when this one is eight times more or less: "the price is now 35,000", and later 900.
+    fn far_from(&self, line: &Line) -> Option<u64> {
+        let before = self.lines.iter().take_while(|other| other.said != line.said);
+        let last = before.filter(|other| other.about == line.about).last()?.value;
+        (last.max(line.value) >= 8 * last.min(line.value)).then_some(last)
     }
 
     /// Whether a piece that got lost can have sound of this line, by what ear 1 says about its edges.
@@ -847,13 +863,16 @@ fn shown<'a, S>(app: &'a App<S>, line: &Line) -> Option<&'a Value> {
 // ---- The tests ----
 
 /// 50 lines in 10 calls at once, two of them on the same clock. Some have slow sound, one is three hours old. Every clip that any
-/// engine or judge gets holds a line whole, and the ordinary one nothing else. What ear 1 heard wrong is right at the end.
+/// engine or judge gets holds a line whole, and the ordinary one nothing else. What ear 1 heard wrong is right at the end. One price is 39
+/// times less than the last one for the same thing: that one is asked, and no other.
 #[tokio::test(start_paused = true)]
 async fn fifty_of_fifty_lines_reach_the_engines_with_all_their_words_and_no_other() {
     let mut calls = calls();
     calls[4].began_at_ms = 3 * 60 * 60 * 1_000;
     (calls[6].late_ms, calls[7].late_ms) = (450, 450);
     assert_eq!(calls.iter().map(|call| call.lines.len()).sum::<usize>(), 50);
+    let far: Vec<(u64, u64)> = calls.iter().flat_map(|call| call.lines.iter().filter_map(|line| Some((line.value, call.far_from(line)?)))).collect();
+    assert_eq!(far, [(900, 35_000)]);
     let whole = run_and_check(&calls).await;
     assert_eq!(whole, 50);
 }

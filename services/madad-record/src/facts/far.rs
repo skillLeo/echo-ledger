@@ -266,6 +266,7 @@ mod tests {
             ("en", &["The website is 500 riyals.", "So the website is 5,000 riyals."], &["500 riyals"]),
             ("en", &["The website is five thousand riyals.", "Fine, five hundred then."], &["5,000 riyals"]),
             ("en", &["We need 300 chairs in the hall.", "You said 30 chairs, right?"], &["300"]),
+            ("en", &["We can deliver four thousand pieces to your shop.", "The price is now thirty five thousand riyals for the machine.", "I will pay two thousand dollars to the driver.", "We can deliver twelve thousand pieces to your shop.", "The price is now nine hundred riyals for the machine."], &["35,000 riyals"]),
             ("en", &["The discount is 5 percent.", "With the discount of 50 percent."], &["5%"]),
             ("ar", &["الموقع بخمسة آلاف ريال.", "طيب.", "يعني الموقع بخمسمية ريال."], &["5,000 ريال"]),
             ("ar", &["السعر ستين ألف ريال.", "تمام، ستة آلاف ريال."], &["60,000 ريال"]),
