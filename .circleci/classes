@@ -1,0 +1,5 @@
+com.echoledger.mobile.net.SttCapacityTest
+com.echoledger.mobile.recording.RecordingServiceTest
+com.echoledger.mobile.captions.NumberPartsTest
+com.echoledger.mobile.madad.ear.FirstEarTest
+com.echoledger.mobile.net.SttStreamerTest
