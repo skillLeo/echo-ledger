@@ -1482,6 +1482,10 @@ thrown away, and a new connection gets none of the lines before. The window says
 `language_unknown`, docs/MADAD_CONTRACT.md) and the captions go on. What our user is heard to speak counts from 3 lines on (5 in
 English), as for the other side.
 
+**Today's captions do not name the language of a line** (the engines are asked for it only in translated streams). A customer's call
+that begins on Auto has only those, so nothing is heard of its language and it stays `language_unknown` until somebody picks one. The
+same is true for our user's own side when they read another language than the call is in.
+
 **The phone does not listen for the language of a call.** Somebody can go on in Urdu in a call that is set to English, and nobody
 would notice. So it never says what our user speaks (`langs.me` is `null`, `speaks` is `auto`), and a customer's call there has
 Madad only while all five are open. Its sentence says nothing of a language. The same holds for the translated captions of a call that

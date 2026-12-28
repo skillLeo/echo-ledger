@@ -526,7 +526,7 @@ the other times and says in a note when a call misses them, all but the first ro
   again. Without it the pause is for a moment, and a window promises nothing else. A window says `used_up` once and calmly, without red and without an offer.
   `language` means that the server has no translation and no checks for the language of this call yet: it is said in the same way and ends in the same way,
   mostly because the call goes on in another language. `language_unknown` means that nobody knows the language of this call yet, and until then there is
-  no translation and there are no checks: a window does not say that a language is not ready. A reader that does not know a reason takes the pause as one without it.
+  no translation and there are no checks: a window does not say that a language is not ready, and does not promise that it becomes known. A reader that does not know a reason takes the pause as one without it.
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.

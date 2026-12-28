@@ -3049,10 +3049,10 @@
       "note": "New text, not in the design: the language of this call is not open for customers yet. No offer beside it"
     },
     "strip.languageUnknown": {
-      "en": "No translation and no checks until the language of this call is clear.",
-      "ar": "لا ترجمة ولا تنبيهات حتى تتضح لغة هذه المكالمة.",
-      "ur": "جب تک اس کال کی زبان واضح نہ ہو، ترجمہ اور تنبیہات نہیں ہوں گی۔",
-      "note": "New text, not in the design: nobody knows the language of this call yet, and not every language is open for customers. strip.restGoesOn stands behind it"
+      "en": "No translation and no checks in this call yet.",
+      "ar": "لا ترجمة ولا تنبيهات في هذه المكالمة بعد.",
+      "ur": "اس کال میں ابھی ترجمہ اور تنبیہات نہیں ہیں۔",
+      "note": "New text, not in the design: nobody knows the language of this call, and not every language is open for customers. It does not promise that the language becomes known: today's captions do not name it. strip.restGoesOn stands behind it"
     },
     "strip.restGoesOn": {
       "en": "Everything else goes on.",

@@ -146,5 +146,10 @@ the owner opens them there. English needs only "English". A call in Arabic or Ur
 its own row and the one "with English". A call whose languages nobody has named needs all five. **On the phone every call of a
 customer needs all five:** nobody listens for the language there, so nobody would notice when a call goes on in a closed one.
 
+**What "English" alone gives a customer:** Madad in calls on the computer that are set to English, by the settings or by "Languages" in
+the call's window, for somebody who also reads English. Not in a call on Auto, which is how every account begins, and not for
+somebody who reads Arabic or Urdu in an English call: today's captions do not name the language of a line, so nobody learns what is
+spoken there. The window then says that there is no translation and there are no checks in this call yet. Nothing closed is ever given.
+
 Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
 Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.

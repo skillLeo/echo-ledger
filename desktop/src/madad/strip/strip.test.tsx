@@ -702,9 +702,9 @@ describe.each([
     ur: "ترجمہ اور تنبیہات ابھی اس زبان کے لیے تیار نہیں ہیں۔ باقی سب کچھ جاری ہے۔",
   }],
   ["is not known yet", "language_unknown", "strip.languageUnknown", {
-    en: "No translation and no checks until the language of this call is clear. Everything else goes on.",
-    ar: "لا ترجمة ولا تنبيهات حتى تتضح لغة هذه المكالمة. كل شيء آخر مستمر.",
-    ur: "جب تک اس کال کی زبان واضح نہ ہو، ترجمہ اور تنبیہات نہیں ہوں گی۔ باقی سب کچھ جاری ہے۔",
+    en: "No translation and no checks in this call yet. Everything else goes on.",
+    ar: "لا ترجمة ولا تنبيهات في هذه المكالمة بعد. كل شيء آخر مستمر.",
+    ur: "اس کال میں ابھی ترجمہ اور تنبیہات نہیں ہیں۔ باقی سب کچھ جاری ہے۔",
   }],
 ] as const)("when the language of the call %s", (_, checks_why, key, WORDS) => {
   const closed: CallState = { ...state, checks: "paused", checks_why };
