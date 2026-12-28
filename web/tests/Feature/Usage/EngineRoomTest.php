@@ -15,7 +15,7 @@ use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 /**
  * How many live streams each engine has open now, for the whole account: captions, dictation, practices, Live Translate
- * and translated calls together. An engine takes only so many at the same time (Soniox 10) and refuses the next one at
+ * and translated calls together. An engine takes only so many at the same time (Soniox 100) and refuses the next one at
  * its socket, so a start goes to the next engine before that, and a few places are kept for calls that are on.
  */
 beforeEach(function () {
@@ -129,7 +129,7 @@ it('lets as many calls start at the same time as the number in Admin leaves: a c
     }
 
     expect($started)->toBe($calls);
-})->with(['Soniox\'s first limit' => [10, 4], 'the limit asked for' => [100, 49]]);
+})->with(['Soniox\'s first limit' => [10, 4], 'since 28 December 2026' => [100, 49]]);
 
 it('counts a stream once when its place has become a grant', function () {
     $room = app(EngineRoom::class);
@@ -163,7 +163,38 @@ it('reads a number that makes no sense as the engine\'s own, and never lets the 
 
     expect(app(EngineRoom::class)->limit('soniox'))->toBe($limit)
         ->and(app(EngineRoom::class)->take('soniox', 2))->toBeString();
-})->with([[0, 10], [-3, 10], ['many', 10], [null, 10], ['4', 4], [2, 2], [200, 200]]);
+})->with([[0, 100], [-3, 100], ['many', 100], [null, 100], ['4', 4], [2, 2], [200, 200]]);
+
+it('knows the 100 streams of our account before anybody opens the Admin page', function () {
+    expect(EngineRoom::DEFAULTS['soniox'])->toBe(100)->and(SettingsRepository::DEFAULTS[EngineRoom::setting('soniox')])->toBe(100)
+        ->toBe(config('madad.MA-14a.limits.soniox.streams'));
+});
+
+it('never opens more than the number of a server for our own tests, whatever Admin says', function (bool $on) {
+    app(SettingsRepository::class)->setMany([EngineRoom::SETTING => $on, EngineRoom::setting('soniox') => 100]);
+    config(['echoledger.soniox_streams_at_most' => '30']);
+    $room = app(EngineRoom::class);
+    expect($room->on())->toBeTrue()->and($room->limit('soniox'))->toBe(30)->and($room->limit('assemblyai'))->toBeNull();
+
+    $calls = array_filter(array_map(fn (): ?string => $room->take('soniox', 2), range(1, 60)));
+    expect($calls)->toHaveCount(14)
+        ->and($room->take('soniox', 2, goesOn: true))->toBeString()
+        ->and($room->take('soniox', 1, goesOn: true))->toBeNull()
+        ->and($room->open('soniox'))->toBe(30);
+
+    // A lower number in Admin still counts.
+    app(SettingsRepository::class)->set(EngineRoom::setting('soniox'), 20);
+    expect($room->limit('soniox'))->toBe(20);
+})->with(['the count is on' => true, 'the count is off' => false]);
+
+it('lets nothing through at a server for our own tests whose number makes no sense, and has no such number by itself', function (mixed $number, ?int $cap) {
+    expect(config('echoledger.soniox_streams_at_most'))->toBeNull();
+    config(['echoledger.soniox_streams_at_most' => $number]);
+    $room = app(EngineRoom::class);
+
+    expect($room->cap('soniox'))->toBe($cap)->and($room->cap('assemblyai'))->toBeNull()
+        ->and($room->take('soniox', 1) === null)->toBe($cap === 0);
+})->with([['thirty', 0], ['-1', 0], ['0', 0], ['', null], [null, null], ['30', 30]]);
 
 it('counts nothing and holds nobody back while it is off, which it is until somebody turns it on', function () {
     expect(SettingsRepository::DEFAULTS[EngineRoom::SETTING])->toBeFalse();
@@ -199,6 +230,9 @@ it('lets the start go on as today when the count itself cannot be asked', functi
     try {
         expect($room->take('soniox', 2))->toBe(EngineRoom::NOT_COUNTED);
         $room->giveBack('soniox', EngineRoom::NOT_COUNTED);
+        // A server for our own tests never takes a stream that it could not count.
+        config(['echoledger.soniox_streams_at_most' => 30]);
+        expect($room->take('soniox', 2))->toBeNull();
     } finally {
         $lock->release();
     }

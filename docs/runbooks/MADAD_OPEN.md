@@ -46,8 +46,8 @@ What follows from it, for the person Madad is open for:
 - One company cannot be opened for one account only. The relay gets one list of engines for all calls, and the ticket of a
   call names no company.
 - The translated captions need neither of them. They come from Soniox and need its key and room at Soniox.
-- `MA-06a.open_streams` is 4: **two translated calls at the same time, for everybody together.** It is under half of the 10
-  streams that Soniox gives an account. Enough for one person who tries it, not for customers.
+- `MA-06a.open_streams` is 48: **24 translated calls at the same time, for everybody together.** It is under half of the 100
+  streams that Soniox gives our account since 28 December 2026.
 
 ## 2. Before the day
 
@@ -125,8 +125,8 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 Not the same as section 4 with "everyone". Before it, all of this is true:
 
 - One second ear is open (section 1).
-- Soniox gives the account more streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
-  With today's numbers the third call at the same moment gets no translation.
+- 24 translated calls at the same moment are enough: the next one gets no translation. For more, Soniox gives the account more
+  streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
 - Two workers read finished calls.
 - What a person's month may cost is what the owner decided (`MA-04d`).

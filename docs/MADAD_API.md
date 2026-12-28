@@ -423,9 +423,9 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
 `retry_after_ms`) says when to ask here again. A call never waits for its translation.
 
-One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 25. At most 4 streams are
-open at the same time, which is 2 calls (`open_streams` in `config/madad.php`): under half of the 10 the engine gives us, as
-Live Translate and the captions of a busy minute need theirs from the same 10. A person has one translated call at a time.
+One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 100. At most 48 streams are
+open at the same time, which is 24 calls (`open_streams` in `config/madad.php`): under half of the 100 the engine gives us, as
+Live Translate and the captions of a busy minute need theirs from the same 100. A person has one translated call at a time.
 In that call each side may have one new stream beside its old one, also when all places are taken. The old one counts until
 it is reported or its time is over, and until then a third one gets the `503`. One person starts at most 16 streams in 15
 minutes, whatever was reported about them; then `Retry-After` says when the oldest one is over for certain.
@@ -512,7 +512,7 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
 - `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company
   allows our account, all relays together, because the customers' transcripts run in the same accounts. `null`: we have no such
   number for its clips (`limits` in `config/madad.php`). `streams` are live connections; a call with translation takes two.
-  The relay opens none: the apps do, and the server counts them for everybody together (at Soniox 4, as in MA-06a).
+  The relay opens none: the apps do, and the server counts them for everybody together (at Soniox 48, as in MA-06a).
 - `wait_seconds` above 0: the company told the server itself "too many". The relay sends nothing there until the seconds are
   over, and goes on without it.
 - Nothing open is `{"engines":{},"models":{},"asks":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps

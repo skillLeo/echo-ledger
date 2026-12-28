@@ -41,14 +41,14 @@ final class LiveSeat
 
     /**
      * The start goes to [$engine] instead (the one it had can't take it this minute, or gave no key): false when that one
-     * has no room either. Always true while starts are not counted.
+     * has no room either. Always true while starts are not counted, but at a server with a cap (EngineRoom::cap).
      */
     public function moveTo(SttProviderKey $engine): bool
     {
-        if ($this->engines !== []) {
-            if (! in_array($engine, $this->engines, true) || $this->room->refusedLately($this->device, $engine->value)) {
-                return false;
-            }
+        if ($this->engines !== [] && (! in_array($engine, $this->engines, true) || $this->room->refusedLately($this->device, $engine->value))) {
+            return false;
+        }
+        if ($this->engines !== [] || $this->room->cap($engine->value) !== null) {
             $place = $this->room->take($engine->value, $this->streams, $this->goesOn);
             if ($place === null) {
                 return false;
