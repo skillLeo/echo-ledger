@@ -795,6 +795,19 @@ fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {
     wait_ms(200);
     soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
     assert!(!capture.is_recording() && std::fs::read_dir(dir.path()).unwrap().count() == 0);
+    // Exactly its time, however slow the computer is: a yes is never given after it, and a no never before it.
+    let since = Instant::now();
+    let goes_on = capture.goes_on(Some(LIMIT));
+    let made = Instant::now();
+    loop {
+        let asked = made.elapsed();
+        if !goes_on() {
+            break;
+        }
+        assert!(asked < LIMIT, "still wanted after {asked:?}");
+        wait_ms(1);
+    }
+    assert!(since.elapsed() >= LIMIT);
     // One without a time goes on until somebody ends it.
     let goes_on = capture.goes_on(None);
     wait_ms(20);
@@ -1078,9 +1091,12 @@ fn a_driver_that_never_comes_back_on_windows_does_not_hold_up_the_stop_or_the_fi
     capture.start_on(dir.path(), RecordingMode::Call, "test", None, |_, tx| {
         let (stop, theirs) = (Arc::new(AtomicBool::new(false)), tx.clone());
         let stopping = stop.clone();
+        let mut next = frame_now().div_ceil(PIECE) * PIECE;
         let speaks = std::thread::spawn(move || {
-            let mut next = frame_now().div_ceil(PIECE) * PIECE;
-            while !stopping.load(Ordering::SeqCst) {
+            let mut goes_on = true;
+            while goes_on {
+                // Once more after its end: what was captured until then belongs to the recording.
+                goes_on = !stopping.load(Ordering::SeqCst);
                 while next + PIECE <= frame_now() {
                     let _ = tx.send(AudioChunk { channel: Channel::Mic, samples: (next..next + PIECE).map(sound).collect(), ts_ns: Some(next * 62_500), discontinuity: false });
                     next += PIECE;

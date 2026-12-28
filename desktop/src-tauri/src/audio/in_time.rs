@@ -411,12 +411,8 @@ impl<S: Send + 'static> Door<S> {
             };
             let mut is_open_now = is_open.or_else(|| asks.answer(goes_on)).unwrap_or(false);
             loop {
-                let (was_open, looked) = (is_open_now, asks.answer(goes_on));
-                if looked.is_none() && !self.has_come() {
-                    // Nobody knows of a question that the person reads.
-                    return Err(error);
-                }
-                is_open_now = looked.unwrap_or(false);
+                // Without an answer nobody knows of a question that the person reads: the limit counts from here.
+                let was_open = std::mem::replace(&mut is_open_now, asks.answer(goes_on).unwrap_or(false));
                 is_open = Some(is_open_now);
                 if was_open && !is_open_now {
                     answered_at = Some(self.openings.now());
