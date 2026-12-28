@@ -129,7 +129,7 @@ impl Rows {
 
     /// The same with checks that show less or more.
     pub fn play_with(&self, checks: Checks, row: &Value) -> Result<(Vec<String>, Checks), String> {
-        let mut talk = Talk { checks: self.open_with(checks, row), lines: Vec::new(), cards: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
+        let mut talk = Talk { checks: self.open_with(checks, row), lines: Vec::new(), cards: Vec::new(), proofs: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
         for said in row["lines"].as_array().expect("lines") {
             talk.hear(said).map_err(|error| format!("{}: {error}", text(row, "id")))?;
         }
@@ -137,11 +137,23 @@ impl Rows {
     }
 }
 
+/// A call after a pack as the server made it, with the file `p_test` open: what comes out, and the proofs of each card of checks 1 to 3.
+pub fn play_pack(pack: &Value, lines: &[Value]) -> Result<(Vec<String>, Vec<Value>), String> {
+    let mut checks = Checks::new().with_extra_work();
+    state(&mut checks, &call(Some("p_test")), 0);
+    give_pack(&mut checks, pack);
+    let mut talk = Talk { checks, lines: Vec::new(), cards: Vec::new(), proofs: Vec::new(), out: Vec::new(), is_seen: true };
+    lines.iter().try_for_each(|said| talk.hear(said))?;
+    Ok((talk.out, talk.proofs))
+}
+
 struct Talk {
     checks: Checks,
     lines: Vec<Line>,
     /// The ids of its cards, the newest last.
     cards: Vec<String>,
+    /// What each of its cards opens.
+    proofs: Vec<Value>,
     out: Vec<String>,
     /// Our user looks at every card.
     is_seen: bool,
@@ -246,6 +258,7 @@ impl Talk {
                 self.checks.shown(&id);
             }
             self.cards.push(id);
+            self.proofs.push(card["proof"].clone());
         }
     }
 }

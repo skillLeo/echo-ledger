@@ -16,6 +16,7 @@ use App\Models\RequestSubmission;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ActivityFeed;
 use App\Services\Deletions\DeletedKinds;
 use App\Services\Madad\PageFiles;
 use App\Services\Madad\Voice\PageVoices;
@@ -406,6 +407,7 @@ final class ProjectTree
             return ['moved_sessions' => $moved, 'moved_projects' => $children->count()];
         }, attempts: 3);
 
+        app(ActivityFeed::class)->forgetAgreementsOf((int) $project->user_id, $project->id);
         // The rows are gone; the encrypted originals of the project's files go after the commit.
         app(RecordingFiles::class)->erase($paths);
         app(PageFiles::class)->eraseBytes($pageFiles);

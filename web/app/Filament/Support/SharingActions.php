@@ -13,6 +13,7 @@ use App\Models\ClientFile;
 use App\Models\SentItem;
 use App\Models\ShareLink;
 use App\Models\User;
+use App\Services\Madad\PageLinks;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
@@ -260,6 +261,12 @@ final class SharingActions
             ? ' '.__('What came with request messages stays in Submissions.') : '';
     }
 
+    /** What the question before [$project] is deleted adds while somebody has a link to a page after a call in it; else nothing. */
+    private static function pagesEnd(Client $project): string
+    {
+        return PageLinks::isOut($project->id) ? ' '.__('The people you sent a page to cannot open it any more. A PDF that they saved stays with them.') : '';
+    }
+
     /** Delete a project: its recordings go to the Inbox, its subfolders up a level. Owners only. */
     public static function deleteProject(?Closure $after = null): Action
     {
@@ -272,7 +279,7 @@ final class SharingActions
             // Since the new Library nothing is called the Inbox (docs/PLAN_NAV_3_LEVELS.md section 0): the recordings keep no project.
             ->modalDescription(fn (Client $record): string => (ConsoleV2::library()
                 ? __('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.')
-                : __('Its recordings are not deleted: they go to the Inbox. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.')).self::sentStays($record))
+                : __('Its recordings are not deleted: they go to the Inbox. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.')).self::pagesEnd($record).self::sentStays($record))
             ->modalSubmitActionLabel(__('Delete project'))
             ->visible(fn (Client $record): bool => ($user = auth()->user()) instanceof User && app(ProjectTree::class)->canDelete($user, $record))
             ->action(function (Client $record) use ($after): void {

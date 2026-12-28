@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientTopic;
+use App\Models\User;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Pack\CallPack;
+
+require_once __DIR__.'/agreed_world.php';
+
+/*
+| Calls after a page that both sides said yes to (AG-12): what is known before each, what the other side says in it, and the right
+| answer, written before anything ran. AgreedInTheNextCallTest keeps the packs of `services/madad-checks/data/page_calls.json` as the
+| server makes them, and `services/madad-checks/tests/pages.rs` plays these calls with the real checks. Invented people and words only.
+*/
+
+/**
+ * `cards` as in services/madad-checks/data/cases.json. `proof`: what the card opens, each a page by its name or a call by its quote.
+ *
+ * @return array<string, array{world: Closure(Client, array<string, ClientTopic>, CaptureSession): mixed, lines: list<list<string>>, cards: list<string>, proof: list<array{string, string}>}>
+ */
+function agreedCalls(): array
+{
+    $old = ['The website is 4,500 riyals.', 'offer website'];
+    $price = fn (Client $file, ClientTopic $website, int $riyals, string $at = '2026-12-02 10:00', string $until = 'yes', Kind $kind = Kind::Confirm, ?CaptureSession $call = null): string => agreedYesPage($file, $call, [agreedLine('price', $website, agreedMoney($riyals))], $at, $until, $kind);
+    $four = fn (CaptureSession $call, ClientTopic $website) => packDeal($call, $website, 60_000, 'Four thousand five hundred for the website.', 4500);
+    // The launch stood on 14 January; James asked for the 18th, and Khalid accepted it.
+    $launch = function (Client $file, ClientTopic $launch): string {
+        $page = agreedYesPage($file, null, [agreedLine('day', $launch, ['date' => '2027-01-14'], 'Launch')], '2026-12-02 10:00', 'sent');
+        $was = now();
+        test()->travelTo(packTime('2026-12-02 11:00'));
+        agreedDoor($file)->press($page, fn (Page $page, int $at) => $page->ask('them', $page->fingerprint(), [['id' => 'c1', 'line' => 'day', 'kind' => 'change', 'why' => 'want', 'value' => ['date' => '2027-01-18']]], 'James', 'press-of-james', $at));
+        test()->travelTo(packTime('2026-12-02 12:00'));
+        agreedDoor($file)->press($page, fn (Page $page, int $at) => $page->reply(['c1' => 'accept'], $page->standing(), $at));
+        test()->travelTo($was);
+
+        return $page;
+    };
+    $day = fn (string $words): array => [['them', $words, 'statement launch']];
+    $summary = [['document', 'Summary, version 1. James said yes.']];
+    $second = [['document', 'Summary, version 2. James said yes.']];
+    $signed = [['document', 'Agreement, version 1. James signed.']];
+    // A deal of a call opens the offer and the yes to it.
+    $said = [['call', 'Five thousand for the website.'], ['call', 'Yes, agreed.']];
+
+    return [
+        'old price, summary, English' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$four($call, $t['website']), $price($file, $t['website'], 5000)],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'old price, summary, Arabic' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$four($call, $t['website']), $price($file, $t['website'], 5000)],
+            'lines' => [['them', 'الموقع بأربعة آلاف وخمسمئة ريال.', 'offer website']], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'old price, summary, Urdu' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$four($call, $t['website']), $price($file, $t['website'], 5000)],
+            'lines' => [['them', 'ویب سائٹ چار ہزار پانچ سو ریال کی ہے۔', 'offer website']], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $summary],
+        'signed, then "okay, then 4,500" in a call' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000, '2026-11-30 10:00', kind: Kind::Agreement), $four($call, $t['website'])],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $signed],
+        'signed, then a summary with less' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 5000, kind: Kind::Agreement), $price($file, $t['website'], 4500, '2026-12-03 10:00')],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 SAR > 4500 SAR'], 'proof' => $signed],
+        'a newer summary, the price of the older one' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [$price($file, $t['website'], 4500), $price($file, $t['website'], 5500, '2026-12-03 10:00')],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5500 SAR > 4500 SAR'], 'proof' => $summary],
+        'old day after an accepted change, English' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
+            'lines' => $day('The launch is on 14 January.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+        'old day after an accepted change, Arabic' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
+            'lines' => $day('الإطلاق في 14 يناير.'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+        'old day after an accepted change, Urdu' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
+            'lines' => $day('لانچ 14 جنوری کو ہے۔'), 'cards' => ['1: 1 launch: 18-1-2027 > 14-1-2027'], 'proof' => $second],
+        'two prices on one page' => ['world' => fn (Client $file, array $t, CaptureSession $call) => agreedYesPage($file, null, [agreedLine('price', $t['website'], agreedMoney(5000)), agreedLine('logo', $t['logo'], agreedMoney(500), 'Logo')], '2026-12-02 10:00'),
+            'lines' => [['them', 'The logo is 400 riyals.', 'offer logo']], 'cards' => ['1: 1 logo: 500 SAR > 400 SAR'], 'proof' => $summary],
+        'a page that was only sent, over a deal of a call' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [packDeal($call, $t['website'], 60_000, 'Five thousand for the website.', 5000), $price($file, $t['website'], 4000, until: 'sent')],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 riyal > 4500 riyal'], 'proof' => $said],
+        'the pages are switched off' => ['world' => fn (Client $file, array $t, CaptureSession $call) => [packDeal($call, $t['website'], 60_000, 'Five thousand for the website.', 5000), $price($file, $t['website'], 5500), pageSwitch(false)],
+            'lines' => [['them', ...$old]], 'cards' => ['1: 1 website: 5000 riyal > 4500 riyal'], 'proof' => $said],
+        'the agreed price again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000),
+            'lines' => [['them', 'The website is 5,000 riyals.', 'offer website']], 'cards' => [], 'proof' => []],
+        'the agreed day again' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $launch($file, $t['launch']),
+            'lines' => $day('The launch is on 18 January.'), 'cards' => [], 'proof' => []],
+        'a draft' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'draft'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'only sent' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'sent'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'James said no' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'no'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'James asks for another price' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'changes'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'taken back' => ['world' => fn (Client $file, array $t, CaptureSession $call) => $price($file, $t['website'], 5000, until: 'back'), 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'James said it, nobody agreed' => ['world' => fn (Client $file, array $t, CaptureSession $call) => packSaid($call, $t['website'], 60_000, 'I agreed to five thousand.', ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'SAR']]),
+            'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'the page of another client' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
+            $other = Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id, 'name' => 'Sara', 'kind' => 'client']);
+            $price($other, packTopic($other, 'website', 'price', ['en' => 'Website']), 5000);
+        }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'the page of another person' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
+            $other = Client::factory()->create(['user_id' => User::factory()->create()->id, 'name' => $file->name, 'kind' => 'client']);
+            $price($other, packTopic($other, 'website', 'price', ['en' => 'Website']), 5000);
+        }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+        'its call was filed elsewhere' => ['world' => function (Client $file, array $t, CaptureSession $call) use ($price): void {
+            $price($file, $t['website'], 5000, call: $call);
+            $call->update(['client_id' => Client::factory()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id])->id]);
+        }, 'lines' => [['them', ...$old]], 'cards' => [], 'proof' => []],
+    ];
+}
+
+/** The pack before the call [$name], as the server makes it; ids that are new in each run are counted. */
+function agreedCallPack(string $name): array
+{
+    pageSwitch(true);
+    test()->travelTo(packTime('2026-12-22 11:00'));
+    $person = User::factory()->create(['name' => 'Khalid', 'timezone' => 'Asia/Riyadh']);
+    $file = Client::factory()->create(['user_id' => $person->id, 'name' => 'James', 'kind' => 'client']);
+    $topics = [
+        'website' => packTopic($file, 'website', 'price', ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ'], ['en' => ['website', 'site'], 'ar' => ['الموقع'], 'ur' => ['ویب سائٹ']], 'user'),
+        'launch' => packTopic($file, 'launch', 'date', ['en' => 'Launch', 'ar' => 'الإطلاق', 'ur' => 'لانچ'], ['en' => ['launch'], 'ar' => ['الإطلاق'], 'ur' => ['لانچ']], 'user'),
+        'logo' => packTopic($file, 'logo', 'price', ['en' => 'Logo', 'ar' => 'الشعار', 'ur' => 'لوگو'], ['en' => ['logo'], 'ar' => ['الشعار'], 'ur' => ['لوگو']], 'user'),
+    ];
+    agreedCalls()[$name]['world']($file, $topics, packCall($file, '2026-12-01 15:00'));
+    $pack = str_replace($file->id, 'p_test', (string) json_encode(CallPack::of($file->fresh()), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $ids = [];
+    $pack = preg_replace_callback('/\b[0-9a-hjkmnp-tv-z]{26}\b/', function (array $id) use (&$ids): string {
+        return $ids[$id[0]] ??= 'id-'.(count($ids) + 1);
+    }, $pack);
+
+    return [...json_decode((string) $pack, true, flags: JSON_THROW_ON_ERROR), 'version' => 1, 'workspace_id' => 1, 'user_id' => 1];
+}

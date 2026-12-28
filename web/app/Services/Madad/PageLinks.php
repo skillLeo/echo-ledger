@@ -109,6 +109,12 @@ final class PageLinks
         return $link->isOpen() && $link->secret !== null ? self::url($link->secret) : null;
     }
 
+    /** Whether somebody has a link to a page of [$projectId]: the person is told that it ends, before they delete the project. */
+    public static function isOut(string $projectId): bool
+    {
+        return ClientAgreementLink::acrossPeople()->where('client_id', $projectId)->whereNotNull('person')->whereNull('withdrawn_at')->exists();
+    }
+
     public static function url(string $token): string
     {
         return ServerNames::onMain(fn (): string => url('/m/a/'.$token));

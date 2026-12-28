@@ -262,6 +262,21 @@ final class ActivityFeed
         }
     }
 
+    /**
+     * The items of a person about the agreements and pages of a project that is deleted: their titles have the names of the other
+     * people, and what they lead to is gone.
+     */
+    public function forgetAgreementsOf(int $userId, string $projectId): void
+    {
+        try {
+            User::query()->find($userId)?->notifications()->whereIn('data->viewData->kind', [self::AGREEMENT_ANSWERED, self::PAGE_WAITS])
+                ->where('data->viewData->client_id', $projectId)->delete();
+            ActionBadge::changed();
+        } catch (Throwable $e) {
+            self::reportSafely($e, 'The Activity items of a deleted project\'s agreements were not deleted');
+        }
+    }
+
     public function uploadFailed(Recording $recording): void
     {
         $session = $recording->captureSession()->first();
