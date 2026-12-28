@@ -339,6 +339,48 @@ class SttCapacityTest {
         assertTrue(dropped.ended(SttCapacity.End.Busy).waitMs!! > 0)
     }
 
+    /** Lost before it began, or refused for good (its key, its credit): the engine behind it is asked for at once. */
+    @Test
+    fun `a start that is lost goes to the engine behind it at once, whatever ended it`() {
+        for (end in listOf(SttCapacity.End.Dropped, SttCapacity.End.Refused)) {
+            val plan = plan()
+            plan.granted("soniox", otherEngine = true, fallsBack = true)
+            plan.opened(set = 1, streams = 2)
+            plan.started(set = 1, stream = 1)
+            assertEquals("one side of two: $end", 0L, plan.ended(end).waitMs)
+            assertEquals("it is not full: $end", null, plan.refused())
+
+            // Nothing stands behind the engine that took over.
+            plan.granted("assemblyai", otherEngine = true)
+            plan.opened(set = 2, streams = 2)
+            assertTrue("$end", plan.ended(SttCapacity.End.Dropped).waitMs!! > 0)
+            assertEquals("$end", SttCapacity.Next(null, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Refused))
+        }
+    }
+
+    @Test
+    fun `an engine that refuses for good in the middle of a call gives way like a lost line`() {
+        val plan = plan()
+        plan.granted("soniox", otherEngine = true, fallsBack = true)
+        plan.opened(set = 1, streams = 1)
+        assertTrue(plan.started(set = 1, stream = 1))
+        val next = plan.ended(SttCapacity.End.Refused)
+        assertEquals(SttCapacity.Shown.Reconnecting, next.shown)
+        assertTrue("it waits as for any lost line: ${next.waitMs}", next.waitMs!! > 0)
+    }
+
+    @Test
+    fun `a line that is gone for good never goes round and round`() {
+        val plan = plan()
+        val waits = List(3) { nth ->
+            plan.granted("soniox", otherEngine = true, fallsBack = true)
+            plan.opened(set = nth, streams = 1)
+            plan.ended(SttCapacity.End.Dropped).waitMs!!
+        }
+        assertEquals(listOf(0L, 0L), waits.take(2))
+        assertTrue("$waits", waits[2] > 0)
+    }
+
     @Test
     fun `the engine that refused is named until the server has heard it, through a network that is away`() {
         val plan = plan()

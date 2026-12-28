@@ -35,6 +35,7 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\SonioxFallback;
+use App\Stt\SonioxFirst;
 use App\Stt\SonioxKey;
 use App\Stt\SttManager;
 use App\Stt\SttRefusals;
@@ -86,6 +87,9 @@ use Throwable;
  * with room (LiveEngines). An app that can change engines (`changes_engine`) names the one that refused it (`refused`),
  * hears whether another could take over (`other_engine`), and gets 429 engines_full when none has room; an older app gets
  * 429 streaming_busy, as before.
+ *
+ * Since 2.0.0-dc: where its switch is on, captions in a language that somebody chose go to Soniox first and to today's
+ * engine second (App\Stt\SonioxFirst: Urdu, Arabic). When Soniox gives no key, today's engine takes the same start.
  */
 final class SttTokenController extends Controller
 {
@@ -119,7 +123,7 @@ final class SttTokenController extends Controller
     /** The same for dictation and a practice's speech. */
     public const NO_ROOM_TO_SPEAK = 'Dictation is busy right now. Try again in a minute.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants, Entitlements $entitlements, LiveEngines $engines): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants, Entitlements $entitlements, LiveEngines $engines, SonioxFirst $sonioxFirst): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -194,10 +198,11 @@ final class SttTokenController extends Controller
 
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
-        $language = LanguageChoice::normalize($data['language'] ?? null)
+        $chosen = LanguageChoice::normalize($data['language'] ?? null)
             ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize((CaptureSession::query()->find($data['session_id'] ?? '')
                 ?? app(UnsavedCalls::class)->running($device, (string) ($data['session_id'] ?? '')))?->language) : null)
-            ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
+            ?? LanguageChoice::normalize($client?->language);
+        $language = $chosen ?? LanguageChoice::normalize($settings->get('default_language'));
         // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
         // practice's speech counts against its own budget, whatever the plan's engines.
         $allowed = $practice === null ? $entitlements->engines((int) $device->workspace_id, (int) $device->user_id) : null;
@@ -234,18 +239,27 @@ final class SttTokenController extends Controller
         // Asked after what concerns only this person, so nobody waits for room and is then refused all the same.
         $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
         $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
+        // Since 2.0.0-dc: Soniox first for a chosen language whose switch is on; the engine above is the next one then.
+        $sonioxIsFirst = $useCase === SttUseCase::LiveCaptions && $assist === null && $sonioxFirst->isFirst($device, $provider, $chosen, $allowed, $soniox, $changes, $recording);
+        $first = $sonioxIsFirst && $sonioxFirst->takes((string) $recording, (string) $chosen);
+        $today = $provider;
+        if ($first) {
+            $provider = SttProviderKey::Soniox;
+        }
         $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording);
         $provider = $seat->provider ?? throw self::noRoom($useCase, $changes);
         $driver = $stt->driver($provider);
 
         // The session lasts at most what the person and the server have left (SttGrants).
-        $longest = null;
-        if (UsageLedger::isBillable($provider)) {
-            $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
-            if ($assistSeconds !== null) {
-                $longest = min($longest, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS);
+        $lasts = function (SttProviderKey $on) use ($sttGrants, $device, $kind, $channels, $practice, $assistSeconds): ?int {
+            if (! UsageLedger::isBillable($on)) {
+                return null;
             }
-        }
+            $seconds = $sttGrants->sessionSeconds($device, $kind, $on, count($channels), $practice);
+
+            return $assistSeconds !== null ? min($seconds, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS) : $seconds;
+        };
+        $longest = $lasts($provider);
 
         // Since V23-32: captions a running Call Assistant listens to (its session beside this recording, $assist above)
         // end a line after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear
@@ -260,20 +274,33 @@ final class SttTokenController extends Controller
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
         // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent
         // there (counts logged, nothing else). A grant that fails gives its starts back.
-        $streaming = new StreamingRequest(
+        $asks = fn (?int $seconds): StreamingRequest => new StreamingRequest(
             useCase: $useCase,
             channels: $channels,
             sampleRate: (int) ($data['sample_rate'] ?? 16000),
             language: $language,
             keyterms: $keyterms,
             assist: $assist !== null,
-            maxSessionSeconds: $longest,
+            maxSessionSeconds: $seconds,
             // Since 2.0.0-ck: a Soniox grant (in AssemblyAI's place, or Soniox set for dictation) sends the key with the
             // connection to an app that lists it (App\Stt\SonioxKey). Admin offers Soniox only in AssemblyAI's place,
             // where SonioxFallback::spokenBy checks the cutoff; Soniox as dictation's own engine (a settings import)
             // has no cutoff check, and an app before 2.0.0-ck gets the key in the first message there.
             keyOnConnect: SonioxKey::sentWithConnection($data['protocols'] ?? null),
         );
+        $streaming = $asks($longest);
+        // Soniox was first and gives no key now: the engine of today takes the start, and Soniox is not asked again for it.
+        $grant = $first && $provider === SttProviderKey::Soniox ? $sonioxFirst->grant($device, $streaming) : null;
+        $sonioxFailed = $first && $provider === SttProviderKey::Soniox && $grant === null;
+        if ($sonioxFailed) {
+            if (! $seat->moveTo($today)) {
+                throw self::noRoom($useCase, $changes);
+            }
+            $provider = $today;
+            $driver = $stt->driver($provider);
+            $longest = $lasts($provider);
+            $streaming = $asks($longest);
+        }
         $asked = ($data['fallback'] ?? null) === SonioxFallback::HINT;
         $admitted = null;
         $busyFor = null;
@@ -294,24 +321,31 @@ final class SttTokenController extends Controller
 
         // Soniox may stand in for AssemblyAI in this start: the app speaks its stream, it has a key here and takes the
         // language, and the plan has it. It gets the project's and the server's terms only (above).
-        $mayFallBack = $soniox && $fallbacks->available($language)
+        $mayFallBack = $soniox && ! $sonioxFailed && $fallbacks->available($language)
             && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true));
         $onSoniox = new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
             $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect);
 
-        if ($busyFor !== null) {
+        // Since 2.0.0-dc: today's engine stands behind the one of this grant (below, in the answer).
+        $fallsBack = $grant !== null;
+        if ($grant !== null) {
+            // Soniox first: a call that asks again at once had no working stream there.
+            $sonioxFirst->given((string) $recording, (string) $chosen, $longest);
+        } elseif ($busyFor !== null) {
             // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
             // Soniox's own limits; any other start waits its turn, as before.
             // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
+            // Since 2.0.0-dc: where Soniox is first in line, the no is the one that the app keeps the sound for.
+            $no = static fn (int $seconds): ApiError => $sonioxIsFirst ? self::noRoom($useCase, $changes, $seconds) : self::busy($seconds);
             if (! $mayFallBack) {
-                throw self::busy($busyFor);
+                throw $no($busyFor);
             }
             if (! $seat->moveTo(SttProviderKey::Soniox)) {
                 throw self::noRoom($useCase, $changes, $busyFor);
             }
             $grant = $fallbacks->grant($device, $onSoniox, $busyFor, $asked);
             if (is_int($grant)) {
-                throw self::busy($grant);
+                throw $no($grant);
             }
         } elseif ($provider === SttProviderKey::Soniox) {
             // The router's own choice for these captions: within Soniox's limits, as every start on its general key.
@@ -380,6 +414,15 @@ final class SttTokenController extends Controller
         // Since 2.0.0-da: whether another engine has room should this one refuse the stream as full.
         if ($changes && ($other = $seat->other()) !== null) {
             $answer['other_engine'] = $other;
+        }
+        // Since 2.0.0-dc: the app asks again at once when this stream is lost before it began, or refuses for good. Where
+        // Soniox is first in line, whoever takes the start is sent what was said since the app asked: no word is lost while
+        // Soniox takes its time, is full or down.
+        if ($fallsBack) {
+            $answer['falls_back'] = true;
+        }
+        if ($sonioxIsFirst) {
+            $answer['keeps_sound'] = true;
         }
 
         return response()->json($answer)->header('Cache-Control', 'no-store');

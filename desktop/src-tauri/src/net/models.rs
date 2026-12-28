@@ -733,6 +733,14 @@ pub struct SttTokenResponse {
     /// this one (`refused`). None from a server that never changes engines.
     #[serde(default)]
     pub other_engine: Option<bool>,
+    /// Another engine stands behind this one (API 2.0.0-dc): it takes over when this one is lost before it began, or
+    /// refuses for good.
+    #[serde(default)]
+    pub falls_back: bool,
+    /// The server's choice of an engine may have taken its time (API 2.0.0-dc): the stream gets what was said since the
+    /// token was asked for.
+    #[serde(default)]
+    pub keeps_sound: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
