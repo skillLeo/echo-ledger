@@ -915,8 +915,8 @@ impl Keeper {
             }
         };
         let id = change.fact.id.clone();
-        if let Some((far, last)) = self.far_later(i, &line, &asked, change) {
-            self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
+        if let Some((far, others)) = self.far_later(i, &line, &asked, change) {
+            self.lines[i].older.extend(others.into_iter().map(|one| (id.clone(), one)));
             self.put_into(i, shape, &far, text);
             return self.end_as_question(i, &id);
         }
@@ -955,10 +955,10 @@ impl Keeper {
             entry.wanted.push((id.clone(), command));
         }
         self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
-        for (far, last) in later {
+        for (far, others) in later {
             let id = far.fact.id;
             let Some(fact) = self.lines[i].fact(&id).filter(|fact| fact.state == State::Clear).cloned() else { continue };
-            self.lines[i].older.extend(last.map(|last| (id.clone(), last)));
+            self.lines[i].older.extend(others.into_iter().map(|one| (id.clone(), one)));
             self.put(i, &Change::new(Fact { tries: far.fact.tries, readings: far.fact.readings, ..fact }, State::Checking, By::Ears), None);
             self.end_as_question(i, &id);
         }
