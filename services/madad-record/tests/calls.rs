@@ -37,9 +37,6 @@ fn written() -> Saved {
 fn all() -> Vec<Saved> {
     let mut all = vec![little(), written()];
     all.extend(saved::all());
-    if all.len() == 2 {
-        println!("only the two small calls: no saved calls in tools/madad-pretend-call/calls/, and MADAD_CALLS names no folder with them");
-    }
     all
 }
 
