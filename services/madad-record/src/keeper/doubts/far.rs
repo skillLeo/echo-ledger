@@ -248,6 +248,22 @@ mod tests {
         }
     }
 
+    /// 5,000, then 500 with a question, 5,000 and 500 once more. The open question is no proof for the second 500, and no answer to the first.
+    #[test]
+    fn a_number_that_goes_back_and_forth_stays_a_question() {
+        for (lang, large, small) in [
+            ("en", "The website is 5,000 riyals.", "So the website is 500 riyals."),
+            ("ar", "الموقع بخمسة آلاف ريال.", "يعني الموقع بخمسمية ريال."),
+            ("ur", "ویب سائٹ پانچ ہزار ریال کی ہے۔", "تو ویب سائٹ پانچ سو ریال کی ہے۔"),
+        ] {
+            let mut call = Call::new();
+            let ids: Vec<String> = (2_000..).step_by(4_000).zip([large, small, large, small]).map(|(at, text)| both(&mut call, at, "them", lang, text)).collect();
+            call.until(60_000);
+            let states: Vec<String> = ids.iter().map(|id| state_of(&call, id)).collect();
+            assert_eq!(states, ["clear", "ask", "clear", "ask"], "{lang}");
+        }
+    }
+
     /// What our user did not choose says nothing any more: neither that the number was said before, nor that it is the last one.
     #[test]
     fn after_a_tap_only_the_chosen_number_counts() {

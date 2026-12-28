@@ -49,10 +49,14 @@ fn size(kind: &str, reading: &Reading) -> Option<f64> {
     (matches!(kind, "amount" | "number" | "percent" | "duration") && value > 0.0).then_some(value)
 }
 
+fn is_open(fact: &Fact) -> bool {
+    matches!(fact.state, State::Held | State::Checking | State::Ask)
+}
+
 /// What a fact may be: all of its readings while it is a question, and afterwards only the one that it has. What our user did not choose
 /// says nothing any more.
 fn sizes(fact: &Fact) -> impl Iterator<Item = (f64, &Reading)> {
-    let is_open = matches!(fact.state, State::Held | State::Checking | State::Ask);
+    let is_open = is_open(fact);
     let has_its_own = fact.readings.iter().any(|reading| reading.value == fact.value);
     let counts = move |reading: &&Reading| is_open || !has_its_own || reading.value == fact.value;
     fact.readings.iter().filter(counts).filter_map(|reading| Some((size(&fact.kind, reading)?, reading)))
@@ -191,6 +195,10 @@ pub fn last_of_the_same(line: SaidLine, k: usize, before: &[SaidLine]) -> Option
             // An open question has all of its readings, and the nearest one counts: whoever says one of them again is not far away.
             let Some((size, reading)) = sizes(old).min_by(|a, b| times(a.0, value).total_cmp(&times(b.0, value))) else { continue };
             if !can_be_compared(fact, value, old, size) {
+                continue;
+            }
+            // "5,000", "500" with a question, and "5,000" again: a question that nobody answered does not prove the next 500.
+            if is_open(old) && word_of.is_some() {
                 continue;
             }
             let far = times(value, size);
