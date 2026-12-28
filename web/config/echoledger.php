@@ -55,8 +55,9 @@ return [
     'soniox_key_in_message_until' => env('ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL', '2027-01-14T10:00:00Z'),
 
     // Only for a server of our own tests: the most live streams it may have open at Soniox, all kinds together. It shares the
-    // account with the customers (100 streams since 28 December 2026): tests take at most 30 of them. With a number here they
-    // are always counted, whatever Admin says (App\Services\Usage\EngineRoom). Never on the customers' server.
+    // account with the customers (100 streams since 28 December 2026): tests take at most 30 of them, and the customers' server
+    // counts to 70, because neither sees the other. With a number here they are always counted, whatever Admin says
+    // (App\Services\Usage\EngineRoom). Never on the customers' server.
     'soniox_streams_at_most' => env('ECHOLEDGER_SONIOX_STREAMS_AT_MOST'),
 
     // CA-A9, launch day: AssemblyAI starts only so many new live sessions a minute (Admin › Settings › AssemblyAI, 5 on
