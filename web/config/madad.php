@@ -392,4 +392,11 @@ return [
         ],
     ],
 
+    // What our privacy page says about the sound of a checked call (App\Support\CallSoundOnSite).
+    'MX-74' => [
+        // True only when the owner has written that learning is switched off in our account at AssemblyAI. The page then says
+        // that AssemblyAI does not keep the sound or learn from it.
+        'assemblyai_learning_off' => false,
+    ],
+
 ];

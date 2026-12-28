@@ -48,7 +48,7 @@ export type ScreenHelpState = {
   /** The answers the chips and Go deeper can ask about again: those about the last request, while it is held. */
   asks_again?: string[];
 };
-/** The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not kept [Keep] [Look closer]". */
+/** The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not saved [Keep] [Look closer]". */
 export type Looked = { window: ScreenWindow | null; at_ms: number; thumb: string | null; kept: boolean; keep: boolean; /** Keep was pressed; the recording stores it at its next look. */ keeping?: boolean };
 /** Asking again about the last look: Go deeper, or a chip that changes only what is said. */
 export type Again = "deeper" | "shorter" | "detailed" | "urdu";
@@ -109,14 +109,14 @@ export const UNREAD_QUESTION = "Couldn't check this screen for passwords or keys
 export const HELP_KEYS_TAKEN = "Help me now keys are taken. Pick others in Settings.";
 
 /** The switch's line in the prep (CA-C1). */
-export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. Nothing is saved.";
+export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. The picture is saved only if you press Keep.";
 
 /** The one line wherever screen help appears (V23-18). */
-export const ONE_LINE = ":name looks at a screen only when you press Look at screen. Nothing is kept.";
+export const ONE_LINE = ":name sends a picture of the window only when you press Look at screen, Look closer, Help me now or a button under its answer. It is saved only if you press Keep.";
 /** The first-time sheet's three lines (the owner's plan D9: no warning line, in interviews too). */
 export const SHEET_LINES = [
   "Press Look at screen and EchoLedger takes one picture of the window you choose, then helps you explain it.",
-  "The picture is used for that answer only. Nothing is kept unless you press Keep.",
+  "The picture goes through our server to the company that writes the answer, which deletes it within 30 days, or later if its safety check flags it. It's saved with your recording only if you press Keep.",
   "Password managers and apps you exclude are never captured.",
 ] as const;
 /** Said to the other side at once on a press (English, like the recording notice: the person says it). */
