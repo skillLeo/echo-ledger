@@ -109,7 +109,7 @@ final class EveryLine
      * null: no file is named, so the relay's own one is asked. false: the file is none, and then no model is asked: nobody shall believe
      * that he tries another question than he does.
      *
-     * @return array{text: string, into: array<string, string>, text_into_english?: string, to_whom?: bool, when_known?: string, last?: string, examples?: array{about: string, rows: list<array<string, string>>}}|false|null
+     * @return array{text: string, into: array<string, string>, rules?: array<string, string>, text_into_english?: string, to_whom?: bool, when_known?: string, when_not_known?: string, last?: string, examples?: array{about: string, rows: list<array<string, string|list<string>>>}}|false|null
      */
     public static function question(): array|false|null
     {
@@ -120,14 +120,18 @@ final class EveryLine
         $read = is_string($file) && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
         $is_text = static fn (mixed $one): bool => is_string($one) && trim($one) !== '';
         $is_whole = static fn (mixed $text): bool => $is_text($text) && array_filter(self::PLACES, static fn (string $place): bool => ! str_contains($text, $place)) === [];
+        $by_language = static fn (mixed $rows): bool => is_array($rows) && $rows !== [] && array_filter($rows, $is_text) === $rows;
         $is_example = static fn (mixed $row): bool => is_array($row) && array_filter(self::EXAMPLE, static fn (string $key): bool => ! $is_text($row[$key] ?? null)) === []
-            && (! array_key_exists('who', $row) || $is_text($row['who']));
+            && (! array_key_exists('who', $row) || $is_text($row['who']))
+            && (! array_key_exists('into', $row) || ($by_language($row['into']) && array_is_list($row['into'])));
         $has = [
             'text' => $is_whole,
-            'into' => static fn (mixed $into): bool => is_array($into) && $into !== [] && array_filter($into, $is_text) === $into,
+            'into' => $by_language,
+            'rules' => static fn (mixed $rules): bool => $by_language($rules) && is_string($read['text']) && str_contains($read['text'], '{rules}'),
             'text_into_english' => $is_whole,
             'to_whom' => is_bool(...),
             'when_known' => $is_text,
+            'when_not_known' => $is_text,
             'last' => $is_text,
             'examples' => static fn (mixed $all): bool => is_array($all) && $is_text($all['about'] ?? null) && is_array($all['rows'] ?? null) && array_is_list($all['rows'])
                 && array_filter($all['rows'], $is_example) === $all['rows'],

@@ -192,6 +192,7 @@ it('gives the relay another question from a file, letter for letter', function (
     everyLineBy('gpt-6-luna');
     config(['madad.MX-59.question' => $file]);
     try {
+        expect($ours('every_line_question'))->toHaveKeys(['rules.ur', 'when_known', 'when_not_known'])->and($long)->toHaveKey('rules.ur');
         foreach ([$ours('every_line_question'), $long, $other] as $question) {
             // What the relay does not know stays here.
             file_put_contents($file, json_encode([...$question, 'note' => 'ours']));
@@ -202,7 +203,10 @@ it('gives the relay another question from a file, letter for letter', function (
             '', '[]', 'no JSON', json_encode(['text' => $other['text']]), json_encode(['text' => $other['text'], 'into' => []]), json_encode(['text' => $other['text'], 'into' => ['ar' => ' ']]),
             json_encode(['text' => 7, 'into' => $other['into']]), json_encode(['text' => str_replace('<line>', '', $other['text']), 'into' => $other['into']]),
             json_encode(['text' => str_replace('{into}', '', $other['text']), 'into' => $other['into']]), json_encode(['text' => $other['text'].str_repeat('a', 6_000), 'into' => $other['into']]),
-            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'when_known' => 7]), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
+            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'last' => ' ']), json_encode([...$other, 'when_known' => 7]), json_encode([...$other, 'when_not_known' => ' ']),
+            // Rules without their place in the text would be asked of nobody.
+            json_encode([...$other, 'rules' => ['ur' => 'Never short.']]), json_encode([...$other, 'text' => $other['text'].'{rules}', 'rules' => []]), json_encode([...$other, 'text' => $other['text'].'{rules}', 'rules' => 'Never short.']),
+            json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'a', 'ar_said' => 'a', 'ar' => 'a', 'ur' => 'a', 'into' => 'ur']]]]), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
             json_encode([...$other, 'examples' => ['about' => str_repeat('a', 6_000), 'rows' => []]]),
         ];
         foreach ($wrong as $n => $text) {

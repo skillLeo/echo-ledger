@@ -408,27 +408,53 @@ async fn the_fixed_part_of_the_question_is_the_same_for_every_line() {
     assert!(!asked[2].to_string().contains("cache_control"), "{}", asked[2]);
 }
 
+fn sha(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The same for the short one. Behind it stands one more sentence where nobody has said whether the two are men or women.
+#[tokio::test]
+async fn the_short_question_is_the_measured_one_in_every_direction() {
+    let measured = [
+        ("ar", "en", "4efe40f104349b283fe892825ae21ea11378f3d04aae5b220685d23052de71ff"),
+        ("en", "ar", "b3efe3c2b83abf82e9c4b8b5f27a3166ef15b9ef484ff8695539da01731dba50"),
+        ("en", "ur", "2489210ff6017e4957e33ed62e9f0da73a804ae3528a7fd7d47a876d2fd70e82"),
+        ("ur", "en", "e6f1d5d246fb883a839dc69d2de0b2fdf2754a9e4a0aa3a742eda1a029431149"),
+        ("ar", "ur", "5c16b6f13df8aaaa2fc5423663464617432a16e7274c2c2bcfcc007715a22d5d"),
+        ("ur", "ar", "93770e4e176291b673d9d380e5d0deddcb41984a08eb91ebac42d4871f305b68"),
+    ];
+    let not_known = "\nWhen nothing shows whether the speaker or the person spoken to is a man or a woman, use no form that shows it, if that sounds natural.";
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    for (n, (from, to, wanted)) in (1..).zip(measured) {
+        call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
+        call.next().await;
+        let told = companies.asked().last().unwrap()["instructions"].as_str().unwrap().to_owned();
+        let (told, is_asked) = told.strip_suffix(not_known).map_or((told.as_str(), false), |told| (told, true));
+        assert_eq!((sha(told).as_str(), is_asked), (wanted, to != "en"), "{from}-{to}");
+    }
+}
+
 /// The fixed part of the long question, in each direction, letter for letter as it was measured (28 December 2026). A changed letter is
-/// another question, and then nobody knows how good and how fast it is.
+/// another question, and then nobody knows how good and how fast it is. Into Urdu it is the one with the owner's rules.
 #[tokio::test]
 async fn the_long_question_is_the_measured_one_in_every_direction() {
     let measured = [
         ("ar", "en", "171952985d46401351fa56ce46a31a0a6c8aa0b229477a18f09751fc295fc065"),
         ("en", "ar", "78a1204324211944d249e075ca72bcc4f6bb3c6b92d19050a12f823b627e5fe1"),
-        ("en", "ur", "6293bc62629936861566ca4cfde96006f8af32ab7c67e9e150e0288008a21270"),
+        ("en", "ur", "f8ee1980ee58c81fb9e9137ac55abf90361fa75ef7d903a67b94ae1e61ba4664"),
         ("ur", "en", "ce8334e0a6b403cdc07d88c8ca7111fca3ab4b4006920841be5714b0a3db7234"),
-        ("ar", "ur", "ef69d760a01264536ea9a37b63675471f48b6e2ca1ffdef25a4c8b3842176079"),
+        ("ar", "ur", "db35c6c322d248c4a325526654953514b7b653471631c294b2c2a3e59c521331"),
         ("ur", "ar", "c9e715c7c63e14f13221664f9b0d99610a6342267d0415252c528c2a4b7d01ae"),
     ];
     let companies = Companies::start().await;
     let mut call = Call::new(&companies);
     call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]));
-    for (n, (from, to, sha)) in (1..).zip(measured) {
+    for (n, (from, to, wanted)) in (1..).zip(measured) {
         call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
         call.next().await;
         let told = companies.inside.doubtful.lock().unwrap().last().unwrap()["system"][0]["text"].as_str().unwrap().to_owned();
-        let seen: String = Sha256::digest(told.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(seen, sha, "{from}-{to}");
+        assert_eq!(sha(&told), wanted, "{from}-{to}");
     }
 }
 

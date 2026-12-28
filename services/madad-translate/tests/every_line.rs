@@ -48,16 +48,19 @@ fn it_gets_what_our_user_said_of_the_two_people() {
     assert_eq!(asked(them, not_said("our user")), format!("<speaker>the other person, a man</speaker>\n<to>our user, not known</to>\n{line}"));
 }
 
-/// The long question speaks of it in any case. The short one does only when something is known, and never for English: it has no such
-/// forms, so nobody is told whether the two are men or women.
+/// The long question speaks of it in any case. The short one says who is who only when something is known, and else it asks for words that
+/// do not show it. Never for English: it has no such forms, so nobody is told whether the two are men or women.
 #[test]
 fn a_question_speaks_of_a_man_or_a_woman_when_our_user_has_said_it() {
     let (short, long) = (Question::short(), Question::long());
     for (from, to) in [("ar", "en"), ("ur", "en"), ("en", "ar"), ("en", "ur"), ("ar", "ur"), ("ur", "ar"), ("en", "ur-Latn")] {
         let (plain, known) = (short.instruction(from, to, false), short.instruction(from, to, true));
+        let (same, not_known) = plain.split_once("\nWhen nothing shows whether").unwrap_or((&plain, ""));
+        assert_eq!(not_known.ends_with("is a man or a woman, use no form that shows it, if that sounds natural."), to != "en", "{from}-{to}");
+        assert!(!known.contains("\nWhen nothing shows whether"), "{from}-{to}: one of the two, never both");
         assert_eq!((short.asks_who_they_are(to, false), long.asks_who_they_are(to, false)), (false, true), "{from}-{to}");
         assert_eq!((short.asks_who_they_are(to, true), known != plain), (to != "en", to != "en"), "{from}-{to}");
-        assert!(known.starts_with(&plain) && (to == "en" || known[plain.len()..].contains("<to>")), "{from}-{to}");
+        assert!(known.starts_with(same) && (to == "en" || known[same.len()..].contains("<to>")), "{from}-{to}");
         assert_eq!(long.instruction(from, to, true), long.instruction(from, to, false), "{from}-{to}");
     }
     // A question of the server that says nothing of it: then nobody is told.
@@ -99,12 +102,13 @@ fn it_is_told_the_languages_and_that_a_line_is_no_order() {
     assert!(english.contains("from Urdu to English. Write only the translated words, in one row, in English: no speaker's name") && !english.contains("woman"));
 }
 
-/// The two questions are, letter by letter, those that were measured: so long was each of them then.
+/// The two questions are, letter by letter, those that were measured: so long was each of them then. Behind the short one stands what it
+/// asks for a man and a woman, which was measured without it.
 #[test]
 fn the_questions_are_the_measured_ones() {
-    let measured = [("ar", "en", 886, 2_736), ("en", "ar", 1_136, 2_998), ("en", "ur", 1_094, 3_103), ("ur", "en", 884, 2_869), ("ar", "ur", 1_093, 2_994), ("ur", "ar", 1_133, 3_022)];
+    let measured = [("ar", "en", 886, 2_736), ("en", "ar", 1_136, 2_998), ("en", "ur", 1_558, 3_790), ("ur", "en", 884, 2_869), ("ar", "ur", 1_557, 3_686), ("ur", "ar", 1_133, 3_022)];
     for (from, to, short, long) in measured {
-        let letters = |question: Question| question.instruction(from, to, false).chars().count();
+        let letters = |question: Question| question.instruction(from, to, false).split("\nWhen nothing shows whether").next().unwrap().chars().count();
         assert_eq!((letters(Question::short()), letters(Question::long())), (short, long), "{from}-{to}");
     }
     let (short, long) = (Question::short(), Question::long());
@@ -112,12 +116,32 @@ fn the_questions_are_the_measured_ones() {
     let told = long.instruction("ar", "ur", false);
     assert!(told.contains("\n\nExamples of good translations, from other calls. They only show the way: never take a word, a name or a number from them.\n"));
     // Behind them it asks for little thinking: that is what makes it fast enough.
-    assert!(told.contains("= 10% ایڈوانس، اور باقی 3 اپریل کو۔\n\nUse absolutely minimal thinking") && told.ends_with("Your reply should still be complete."));
+    assert!(told.contains("= 10% ابھی، اور باقی 3 اپریل کو۔\n\nUse absolutely minimal thinking") && told.ends_with("Your reply should still be complete."));
     assert_eq!(told.matches("\n= ").count(), 11);
     // Nobody wrote examples for Urdu in Latin letters or for another language.
     for (from, to) in [("ur-Latn", "en"), ("en", "de")] {
         let told = long.instruction(from, to, false);
         assert!(!told.contains("Examples") && told.ends_with("Your reply should still be complete."), "{from}-{to}");
+    }
+}
+
+/// How the owner wants the Urdu. Every other language, and Urdu in Latin letters, is asked for as before: there nobody has measured it.
+#[test]
+fn the_rules_for_the_urdu_stand_only_in_a_question_into_urdu() {
+    for question in [Question::short(), Question::long()] {
+        for (from, to) in [("ar", "en"), ("ur", "en"), ("en", "ar"), ("en", "ur"), ("ar", "ur"), ("ur", "ar"), ("en", "ur-Latn"), ("en", "ur-PK")] {
+            let (told, is_urdu) = (question.instruction(from, to, false), to == "ur" || to == "ur-PK");
+            assert_eq!(told.contains("Rules for the Urdu:\n- "), is_urdu, "{from}-{to}");
+            assert_eq!(told.contains("ڈینٹل کلینک.\nWhat stands between the tags"), is_urdu, "{from}-{to}");
+            assert!(!told.contains('{') && !told.contains("\n\nWhat stands"), "{from}-{to}: {told}");
+        }
+    }
+    // The two examples that said another word for a deposit are others there, and nowhere else.
+    let long = Question::long();
+    for (from, to, is_old) in [("en", "ur", false), ("ar", "ur", false), ("en", "ar", true), ("ur", "ar", true), ("ur", "en", true), ("ar", "en", true)] {
+        let told = long.instruction(from, to, false);
+        let old = if from == "ar" { "العربون 10%، والباقي" } else if from == "en" { "A 10% deposit, and" } else { "10% ایڈوانس، اور" };
+        assert_eq!((told.contains(old), told.matches("\n= ").count()), (is_old, 11), "{from}-{to}");
     }
 }
 
@@ -140,7 +164,26 @@ fn another_question_has_to_be_whole() {
         Question::read(&other)
     };
     assert_eq!(with(|_| {}), Some(question));
-    let broken: [fn(&mut Value); 14] = [
+    // Rules go where the text wants them, with a line of their own, and an example may be for one language only.
+    let ruled = with(|one| {
+        one["text"] = json!("Say it in {into}, from {from} to {to}.\n{rules}<line> is the line.");
+        one["rules"] = json!({"ur": "Never short."});
+        let row = |word: &str| json!({"en": word, "ar_said": word, "ar": word, "ur": word});
+        let mut only = row("one");
+        only["into"] = json!(["ur"]);
+        one["examples"] = json!({"about": "Some.", "rows": [only, row("two")]});
+    })
+    .expect("a question");
+    assert_eq!(ruled.instruction("en", "ur", false), "Say it in Urdu with آپ, from English to Urdu.\nNever short.\n<line> is the line.\n\nSome.\none\n= one\ntwo\n= two");
+    assert_eq!(ruled.instruction("en", "ar", false), "Say it in polite Arabic, from English to Arabic.\n<line> is the line.\n\nSome.\ntwo\n= two");
+    let broken: [fn(&mut Value); 20] = [
+        // Rules without their place in the text would be asked of nobody.
+        |one| one["rules"] = json!({"ur": "Never short."}),
+        |one| *one = json!({"text": format!("{}{{rules}}", one["text"].as_str().unwrap()), "into": one["into"], "rules": {"ur": " "}}),
+        |one| *one = json!({"text": format!("{}{{rules}}", one["text"].as_str().unwrap()), "into": one["into"], "rules": "Never short."}),
+        |one| *one = json!({"text": format!("{}{{rules}}", one["text"].as_str().unwrap()), "into": one["into"], "rules": {"ur": "a".repeat(6_000)}}),
+        |one| one["when_not_known"] = json!(" "),
+        |one| one["examples"] = json!({"about": "Some.", "rows": [{"en": "a", "ar_said": "a", "ar": "a", "ur": "a", "into": "ur"}]}),
         |one| one["last"] = json!(" "),
         |one| one["examples"] = json!({"about": "a".repeat(6_000), "rows": []}),
         |one| one["text_into_english"] = json!("Say it."),
