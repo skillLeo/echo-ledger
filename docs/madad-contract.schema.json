@@ -771,7 +771,7 @@
         "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
         "sentences_why": {"description": "Only beside off. used_up: this call has had as many as it may, until it ends.", "enum": ["used_up"]},
         "looks": {"description": "off: not every problem would be found now, because no model looks at the lines or a check is off for this person. Missing means on.", "enum": ["on", "off"]},
-        "translator_used_up_ms": {"$ref": "#/$defs/ms", "description": "When the first translator had no money any more in this call. From there on a simpler one translates alone, until the call ends. Missing means: it has not come."},
+        "translator_used_up_ms": {"$ref": "#/$defs/ms", "description": "When the first translator had no money any more in this call. From there on a simpler one translates alone. Missing means: it has not come, or the first one is there again."},
         "wall": {"$ref": "#/$defs/moment"},
         "level": {"$ref": "#/$defs/level"},
         "sides": {

@@ -542,8 +542,9 @@ the other times and says in a note when a call misses them, all but the first ro
   ear goes on, so `checks` stays `on`, but only the plainest prices are compared. It is `off` too while one of the checks 1 to 6 is off for this person
   (section 6.1): the other checks go on, and a line without a card may still have the problem that nobody tells.
 - `translator_used_up_ms?`: when the money for the first translator of this call was used up, on the recording's own clock. From there on a simpler one
-  translates every line alone. It stays so until the call ends, and the next call begins without it. Left out while it has not come. A window says
-  it once, there between the lines, in one calm sentence, without red and without an offer. To who reads only what was said it says nothing.
+  translates every line alone. It stays where it is until the call ends, and the next call begins without it. Left out while it has not come, and
+  again when the first translator is back, because the two sides speak languages with a larger sum: the end of that one is told at its own place.
+  A window says it there between the lines, in one calm sentence, without red and without an offer. To who reads only what was said it says nothing.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
