@@ -2,7 +2,7 @@
 
 use madad_core::names::{NameIn, NameList};
 use madad_translate::every_line::{EVERY_LINE_BEFORE, Question, Said, is_off_style, text};
-use madad_translate::{is_half, is_in_same_places, is_no_translation};
+use madad_translate::{is_half, is_in_same_places, is_no_translation, turns_round};
 use serde_json::{Value, json};
 
 fn said<'a>(by: &'a str, text: &'a str) -> Said<'a> {
@@ -252,4 +252,99 @@ fn what_is_no_translation_is_told_from_one_with_a_mistake() {
     assert!(!is_no_translation(line, "اسأل عن Al Noor Garage Spare Parts Trading في الشارقة.", "en", "ar"));
     // In a language that nobody here reads only nothing at all is none.
     assert!(!is_no_translation("Yes, on Monday.", "Ja, am Montag.", "en", "de"));
+}
+
+/// Who gives and who gets. No number says that it is the other way round, and beside another translation it can be seen.
+#[test]
+fn who_pays_whom_is_told_from_the_other_way_round() {
+    let opposite = [
+        ("We were paid 5000 riyals in May and 3000 riyals in June.", "We paid 5000 riyals in May and 3000 riyals in June.", "en"),
+        ("We are owed 5000 riyals, 3000 of it this month.", "We owe 5000 riyals, 3000 of it this month.", "en"),
+        ("We're owed 5000 riyals.", "We owe 5000 riyals.", "en"),
+        ("We were charged 5000 riyals.", "We charged 5000 riyals.", "en"),
+        ("We will still be paid 5000.", "We will still pay 5000.", "en"),
+        ("We get paid 5000 on Monday.", "We pay 5000 on Monday.", "en"),
+        ("You owe us 5000 riyals.", "We owe you 5000 riyals.", "en"),
+        ("You will give us 5000 riyals.", "We will give you 5000 riyals.", "en"),
+        ("We receive 5000 from you.", "You receive 5000 from us.", "en"),
+        ("They paid us 5000.", "We paid them 5000.", "en"),
+        ("Faisal owes us 45,000 riyals.", "Faisal will charge us 45,000 riyals.", "en"),
+        ("You pay 5000 riyals and we pay 30%.", "We pay 5000 riyals and you pay 30%.", "en"),
+        ("You pay 5000 riyals and we start on Monday.", "We pay 5000 riyals and you start on Monday.", "en"),
+        ("The client pays the contractor 5000 riyals.", "The contractor pays the client 5000 riyals.", "en"),
+        ("Khalid paid 5000 to Omar.", "Omar paid 5000 to Khalid.", "en"),
+        ("5000 was paid by Khalid to Omar.", "5000 was paid by Omar to Khalid.", "en"),
+        ("لنا عليكم 5000 ريال، منها 3000 هذا الشهر.", "علينا لكم 5000 ريال، منها 3000 هذا الشهر.", "ar"),
+        ("دفعوا لنا 5000 ريال.", "دفعنا لهم 5000 ريال.", "ar"),
+        ("تدفعون 5000 ريال ونبدأ يوم الاثنين.", "ندفع 5000 ريال وتبدؤون يوم الاثنين.", "ar"),
+        ("سنستلم منكم 5000 ريال.", "ستستلمون منا 5000 ريال.", "ar"),
+        ("على العميل للمقاول 5000 ريال.", "على المقاول للعميل 5000 ريال.", "ar"),
+        ("آپ پر ہمارے 5000 ریال ہیں۔", "آپ کے ہم پر 5000 ریال ہیں۔", "ur"),
+        ("آپ ہمیں 5000 ریال دیں گے۔", "آپ کو ہم 5000 ریال دیں گے۔", "ur"),
+        ("ہم آپ سے 5000 ریال لیں گے۔", "آپ ہم سے 5000 ریال لیں گے۔", "ur"),
+        ("آپ کو 5000 ریال دینے ہوں گے۔", "آپ کو 5000 ریال ملیں گے۔", "ur"),
+        ("آپ 5000 ریال ادا کریں گے اور ہم پیر کو شروع کریں گے۔", "ہم 5000 ریال ادا کریں گے اور آپ پیر کو شروع کریں گے۔", "ur"),
+        ("خالد نے عمر کو 5000 ریال دیے۔", "عمر نے خالد کو 5000 ریال دیے۔", "ur"),
+        ("You'll have to pay us the 5000 first.", "We'll have to pay you the 5000 first.", "en"),
+        ("We have already been sent 5000.", "We have already sent 5000.", "en"),
+        ("I owe you 5000.", "You owe me 5000.", "en"),
+        ("You get 10% from us.", "We get 10% from you.", "en"),
+        ("Your company pays 5000 to our company.", "Our company pays 5000 to your company.", "en"),
+        ("The bank gave Omar 5000.", "Omar gave the bank 5000.", "en"),
+        ("We returned the 5000 to you.", "You returned the 5000 to us.", "en"),
+        ("You will be refunded 5000.", "You will refund 5000.", "en"),
+        ("We sell it to you for 5000.", "You sell it to us for 5000.", "en"),
+        ("عليك 5000 ريال.", "لك 5000 ريال.", "ar"),
+        ("سندفع لكم 5000 ريال.", "ستدفعون لنا 5000 ريال.", "ar"),
+        ("دفعنا 5000 ريال.", "دفعتم 5000 ريال.", "ar"),
+        ("أعطيتك 5000 ريال.", "أعطيتني 5000 ريال.", "ar"),
+        ("خالد دفع لعمر 5000.", "عمر دفع لخالد 5000.", "ar"),
+        ("نعطيكم خصم 10%.", "تعطوننا خصم 10%.", "ar"),
+        ("ہمیں 5000 ریال دینے ہیں۔", "ہمیں 5000 ریال ملنے ہیں۔", "ur"),
+        ("ہم نے 5000 ریال دیے۔", "آپ نے 5000 ریال دیے۔", "ur"),
+        ("ہم آپ کو 5000 ریال دیں گے۔", "آپ ہمیں 5000 ریال دیں گے۔", "ur"),
+        ("ہمارے ذمے 5000 ریال ہیں۔", "آپ کے ذمے 5000 ریال ہیں۔", "ur"),
+    ];
+    let alike = [
+        ("We were paid 5000 riyals.", "We received 5000 riyals.", "en"),
+        ("You owe us 5000 riyals.", "We are owed 5000 riyals by you.", "en"),
+        ("You will give us 5000 riyals.", "We will get 5000 riyals from you.", "en"),
+        ("You'll pay 5000 riyals and we start on Monday.", "You are going to pay 5000 riyals, and we begin on Monday.", "en"),
+        ("The client pays the contractor 5000 riyals.", "The contractor gets 5000 riyals from the client.", "en"),
+        ("We are paying 5000 riyals.", "We pay 5000 riyals.", "en"),
+        ("Can you send us 5000 riyals?", "Could you transfer 5000 riyals to us?", "en"),
+        ("The price is 5000 riyals and we deliver on Monday.", "It costs 5000 riyals, and delivery is on Monday.", "en"),
+        ("You give us the plan and we pay 5000.", "Give us the plan, and we pay 5000.", "en"),
+        ("ستدفع 30% مع الطلب.", "تدفعون 30% مع الطلب.", "ar"),
+        ("لنا عليكم 5000 ريال.", "عليكم أن تدفعوا لنا 5000 ريال.", "ar"),
+        ("السعر 4000 ريال ونسلم يوم الاثنين.", "السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.", "ar"),
+        ("ہم آپ کو 15% رعایت دے سکتے ہیں۔", "آپ کو ہم 15% رعایت دیں گے۔", "ur"),
+        ("آپ ہمیں 5000 ریال دیں گے۔", "ہمیں آپ 5000 ریال ادا کریں گے۔", "ur"),
+        ("تمہیں آخری 40% ملے گا۔", "آپ کو آخری 40% ملے گا۔", "ur"),
+        ("آپ کو 5000 ریال دینے ہیں۔", "آپ 5000 ریال دیں گے۔", "ur"),
+        ("You'll have to pay us the 5000 first.", "First you must pay us 5000.", "en"),
+        ("We'll send you the invoice for 5000.", "We will send the invoice of 5000 to you.", "en"),
+        ("If you pay 5000 now, we give you 10% off.", "Pay 5000 now and you get 10% off.", "en"),
+        ("We can offer 15% to you.", "You can get 15% from us.", "en"),
+        ("They charge us 5000 a month.", "We pay them 5000 a month.", "en"),
+        ("Take 5000 off and we have a deal.", "Take off 5000, and it's a deal.", "en"),
+        ("It takes us 5 days and costs 5000.", "We need 5 days, and it costs 5000.", "en"),
+        ("We got the drawing, the price is 5000.", "We have received the drawing. The price is 5000.", "en"),
+        ("You will get the keys when we get the 5000.", "When we have the 5000, you get the keys.", "en"),
+        ("سندفع لكم 5000 ريال.", "نحن سندفع 5000 ريال لكم.", "ar"),
+        ("علينا أن ندفع 5000 ريال.", "يجب أن ندفع 5000 ريال.", "ar"),
+        ("السعر من 5000 إلى 6000 ريال لكم.", "سعركم بين 5000 و6000 ريال.", "ar"),
+        ("نأخذ 5000 مقدماً ونرسل لكم العقد.", "ندفع لكم العقد", "ar"),
+        ("ہم آپ کو کل 5000 بھیج دیں گے۔", "کل ہم آپ کو 5000 بھیجیں گے۔", "ur"),
+        ("آپ کو 5000 دینے کی ضرورت نہیں۔", "آپ کو 5000 ادا نہیں کرنے۔", "ur"),
+        ("آپ سے بات کر کے ہم 5000 طے کر لیں گے۔", "ہم آپ سے بات کر کے 5000 طے کریں گے۔", "ur"),
+        ("کیا آپ ہمیں 5000 میں دے سکتے ہیں؟", "کیا آپ یہ ہمیں 5000 میں دیں گے؟", "ur"),
+        ("Wir zahlen 5000 Euro.", "Sie zahlen 5000 Euro.", "de"),
+    ];
+    let wrong = |rows: &[(&str, &str, &str)], is: bool| {
+        let other = |(one, two, lang): &&(&str, &str, &str)| turns_round(one, two, lang) != is || turns_round(two, one, lang) != is;
+        rows.iter().filter(other).map(|(one, two, _)| format!("{one} | {two}")).collect::<Vec<_>>()
+    };
+    let (missed, false_alarm) = (wrong(&opposite, true), wrong(&alike, false));
+    assert!(missed.is_empty() && false_alarm.is_empty(), "missed:\n{}\nfalse alarm:\n{}", missed.join("\n"), false_alarm.join("\n"));
 }

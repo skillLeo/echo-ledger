@@ -787,6 +787,17 @@ fn who_pays_what_never_changes_places_without_a_mark() {
         ("ar-en", "تدفعون 5000 ريال ونحن ندفع 3000 ريال.", "You pay 5000 riyals and we pay 3000 riyals.", "We pay 5000 riyals and you pay 3000 riyals."),
         ("ur-en", "آپ 5000 ریال دیں گے اور ہم 3000 ریال دیں گے۔", "You pay 5000 riyals and we pay 3000 riyals.", "We pay 5000 riyals and you pay 3000 riyals."),
         ("en-ur", "5000 riyals before the work and 3000 riyals after it.", "کام سے پہلے 5000 ریال اور بعد میں 3000 ریال۔", "کام کے بعد 5000 ریال اور پہلے 3000 ریال۔"),
+        // Who gets it and who owes it.
+        ("ar-en", "دفعوا لنا 5000 ريال في مايو و3000 ريال في يونيو.", "We were paid 5000 riyals in May and 3000 riyals in June.", "We paid 5000 riyals in May and 3000 riyals in June."),
+        ("ar-en", "لنا 5000 ريال، منها 3000 هذا الشهر.", "We are owed 5000 riyals, 3000 of it this month.", "We owe 5000 riyals, 3000 of it this month."),
+        ("en-ar", "You owe us 5000 riyals, 3000 of it this month.", "لنا عليكم 5000 ريال، منها 3000 هذا الشهر.", "علينا لكم 5000 ريال، منها 3000 هذا الشهر."),
+        ("en-ur", "You owe us 5000 riyals, 3000 of it this month.", "آپ پر ہمارے 5000 ریال ہیں، ان میں سے 3000 اس مہینے۔", "آپ کے ہم پر 5000 ریال ہیں، ان میں سے 3000 اس مہینے۔"),
+        ("en-ur", "You will give us 5000 riyals now and 3000 riyals later.", "آپ ہمیں 5000 ریال ابھی اور 3000 ریال بعد میں دیں گے۔", "آپ کو ہم 5000 ریال ابھی اور 3000 ریال بعد میں دیں گے۔"),
+        // With one amount.
+        ("ar-en", "تدفعون 5000 ريال ونحن ندفع 30%.", "You pay 5000 riyals and we pay 30%.", "We pay 5000 riyals and you pay 30%."),
+        ("ar-en", "تدفعون 5000 ريال ونحن نبدأ يوم الاثنين.", "You pay 5000 riyals and we start on Monday.", "We pay 5000 riyals and you start on Monday."),
+        ("en-ar", "You owe us 5000 riyals.", "لنا عليكم 5000 ريال.", "علينا لكم 5000 ريال."),
+        ("ur-en", "آپ ہمیں 5000 ریال دیں گے۔", "You will give us 5000 riyals.", "We will give you 5000 riyals."),
     ];
     let mut wrong = Vec::new();
     for (way, line, right, swapped) in turned {

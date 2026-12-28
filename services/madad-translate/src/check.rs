@@ -12,6 +12,7 @@ use madad_core::names::{Found as Name, NameList, sounds};
 use madad_core::text::{Token, arabic_letters};
 
 use crate::content;
+use crate::giving;
 use crate::lang::Lang;
 use crate::words::{Answers, Group, Hit, Level, Text, WORDS, is_pause};
 
@@ -35,6 +36,18 @@ pub fn fault(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str,
 pub fn suspicion(line: &str, live: Option<&str>, answer: &str, from: &str, to: &str, names: &NameList) -> Option<&'static str> {
     let pair = Pair::new(line, answer, from, to);
     pair.fault(live, names).or_else(|| pair.looks_different(live))
+}
+
+/// Whether a text says who gives or gets something: then it can be the other way round.
+pub fn says_who(text: &str, lang: &str) -> bool {
+    Lang::of(lang).is_some_and(|lang| giving::says_who(&WORDS.read(text, lang)))
+}
+
+/// Whether two translations of a line say the opposite about who gives and who gets: "we were paid" and "we paid", "you owe us" and "we owe
+/// you". One of them is wrong then, and no number says which.
+pub fn turns_round(one: &str, other: &str, lang: &str) -> bool {
+    let Some(lang) = Lang::of(lang) else { return false };
+    giving::are_opposite(&WORDS.read(one, lang), &WORDS.read(other, lang))
 }
 
 /// Whether an answer is no translation of the line at all, so that nobody may read it, also not with a mark: nothing, the line itself,

@@ -103,7 +103,7 @@ enum Beside {
 }
 
 /// Whose deed an Arabic word says, by its first letter or its end. A noun may look like one, and is the same in both texts then.
-fn whose(word: &str) -> Option<&'static str> {
+pub(crate) fn whose(word: &str) -> Option<&'static str> {
     if word.ends_with("نا") {
         return Some("we");
     }

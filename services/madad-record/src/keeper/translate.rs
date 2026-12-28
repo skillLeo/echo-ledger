@@ -961,19 +961,25 @@ impl Keeper {
     /// What this text may be for the line. Alone it has to be right in everything, and beside ear 1's own one nothing in it may be wrong for
     /// sure. When both look right and share only a few words, it is taken: of 600 lines of invented calls that were 12, and in none of
     /// them ear 1 had the better one (tests/hard_lines.rs has some of them). Two amounts can change places, and nobody sees it: then a
-    /// right one of ear 1 stays, unless they stand in the same places there.
+    /// right one of ear 1 stays, unless they stand in the same places there. Who gives and who gets can change places too, "we were paid" and
+    /// "we paid": where the two say the opposite nobody knows which one is right, and the mark says so.
     fn worth(&self, i: usize, plain: &Line, to: &str, text: &str) -> Worth {
         let own = self.is_own_right(i, plain, to);
         let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(Translator::Model));
         let beside = self.compare(plain, text, to, live);
         let has_two = has_two_of_a_kind(plain);
         let translating = self.lines[i].work.as_ref().map(|work| &work.translating);
+        let own_text = translating.and_then(|translating| translating.own.as_ref());
         let is_in_same_places = |own: &String| madad_translate::is_in_same_places(own, text, to);
+        let is_turned_round = |own: &String| madad_translate::turns_round(own, text, to);
+        let has_amount = || plain.facts.iter().any(|fact| ["amount", "percent", "number"].contains(&fact.kind.as_str()));
         if !self.compare(plain, text, to, None).is_right() {
             Worth::Mark
-        } else if has_two && own == Some(true) && !translating.and_then(|translating| translating.own.as_ref()).is_some_and(is_in_same_places) {
+        } else if has_two && own == Some(true) && !own_text.is_some_and(is_in_same_places) {
             Worth::Own
-        } else if own.is_none() && (has_two || !beside.is_right()) {
+        } else if own == Some(true) && own_text.is_some_and(is_turned_round) {
+            Worth::Mark
+        } else if own.is_none() && (has_two || !beside.is_right() || has_amount() && madad_translate::says_who(text, to)) {
             // Beside half of ear 1's text nobody can say how much they share.
             Worth::Wait
         } else if beside.is_right() || beside.words == Words::Unproven {
