@@ -618,6 +618,7 @@ describe("the Live Assist button on a call's pill", () => {
     { line: "Not hearing the other side", kind: "no_sound" as const, word: "No sound", icon: "sound" },
     { line: "No sound is coming in. Check the microphone.", kind: "mic" as const, word: "Check mic", icon: "mic" },
     { line: "No microphone: recording the other side only.", kind: "mic" as const, word: "Check mic", icon: "mic" },
+    { line: "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.", kind: "mic" as const, word: "Check mic", icon: "mic" },
     { line: "No computer sound: recording your voice only.", kind: "no_sound" as const, word: "No sound", icon: "sound" },
     { line: "No sound devices: nothing is recorded until one returns.", kind: "no_sound" as const, word: "No sound", icon: "sound" },
     { line: "No sound is coming in from this computer.", kind: "no_sound" as const, word: "No sound", icon: "sound" },

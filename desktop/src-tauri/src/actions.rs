@@ -2999,6 +2999,10 @@ fn start_ticker(app: &AppHandle) {
                 crate::audio::devices::no_sound_line(ms, streams.mic).map(|line| (line, streams.mic && streams.system))
             });
             state.device_status.lock().unwrap_or_else(|p| p.into_inner()).set_no_sound(no_sound_line_now);
+            // The microphone alone gives not one packet, and the other side is recorded: said within 10 s. One that is not allowed has
+            // its own line.
+            let mic_silent = state.capture.mic_silent_for(Instant::now()).filter(|_| !mic_missing);
+            state.device_status.lock().unwrap_or_else(|p| p.into_inner()).look_at_mic(mic_silent, Instant::now());
             // The Record page hears of a device note when it comes and when it goes (news lasts a few seconds).
             let note = state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(Instant::now());
             if note != shown_note {

@@ -336,7 +336,7 @@ jobs:
           CALLS: ${{ needs.build.outputs.calls }}
         run: |
           brew install --cask blackhole-2ch
-          case "$CALLS" in *second*|*apart*|*quiet*|*slow*|*hangs*|*healthy*|*pressed*) brew install --cask blackhole-16ch ;; esac
+          case "$CALLS" in *second*|*combined*|*apart*|*quiet*|*slow*|*hangs*|*healthy*|*pressed*) brew install --cask blackhole-16ch ;; esac
           brew install switchaudio-osx
           sudo killall coreaudiod || true
           for _ in $(seq 1 30); do

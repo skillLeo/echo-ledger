@@ -1574,6 +1574,21 @@ describe("one layout for every recording (the new look)", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("a microphone that gives no sound while the other side is recorded is said with what to do, and goes when sound comes", async () => {
+    const text = "Your microphone gives no sound: your voice is not recorded. Choose your real microphone in Settings.";
+    const live = (deviceNote: object | null) => makeRecordingState({ mode: "call", sourceApp: "whatsapp", deviceNote } as never);
+    await renderPill(live({ text, short: "Check mic", warning: true, device: "mic" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Your microphone gives no sound: .* Choose your real microphone in Settings\./ });
+    expect(summary).toHaveTextContent("Check mic");
+    expect(summary.querySelector(".el-pill__name--problem")).toHaveAttribute("title", text);
+    await emitEvent("recording:state", live(null));
+    await flushAsync();
+    expect(summary).not.toHaveTextContent("Check mic");
+    expect(summary).toHaveTextContent("WhatsApp");
+  });
+
   it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
     await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
     await emitEvent("pill:visibility", true);

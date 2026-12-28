@@ -122,7 +122,13 @@ pub struct RecorderLink {
     pub system_signal: Arc<Mutex<Option<Instant>>>,
     /// When the recorder last got any audio, silence included: none at all means the device delivers nothing.
     pub last_audio: Arc<Mutex<Option<Instant>>>,
+    /// The same of the microphone alone.
+    pub last_mic: Arc<Mutex<Option<Instant>>>,
 }
+
+/// The other side came for so long after the microphone's last packet: it is the microphone that gives nothing, and not the whole
+/// computer. A Mac sends both together, so a stream that ends ends with both, a moment apart.
+const ONLY_THE_MIC_AFTER: Duration = Duration::from_secs(1);
 
 /// How long a running stretch (from `running_since`, the start or the last resume) has had no audio at all.
 pub fn silent_ms(last_audio: Option<Instant>, running_since: Instant, now: Instant) -> u64 {
@@ -254,7 +260,11 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             }
         }
         if !chunk.samples.is_empty() {
-            *link.last_audio.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+            let now = Some(Instant::now());
+            *link.last_audio.lock().unwrap_or_else(|p| p.into_inner()) = now;
+            if !system {
+                *link.last_mic.lock().unwrap_or_else(|p| p.into_inner()) = now;
+            }
         }
         let channel = chunk.channel;
         recorder.push(chunk)?;
@@ -503,6 +513,18 @@ impl CaptureController {
         let active = guard.as_ref().filter(|a| a.backend.is_some() && no_sound_watched(a.streams))?;
         let last = *active.link.last_audio.lock().unwrap_or_else(|p| p.into_inner());
         Some((silent_ms(last, active.running_since, now), active.streams))
+    }
+
+    /// How long the microphone of a running recording has given not one packet, silence included. None when idle, paused, or without a
+    /// microphone in it, and in a call while the other side has given nothing since then either: that is [`Self::no_sound_for`]'s.
+    pub fn mic_silent_for(&self, now: Instant) -> Option<u64> {
+        let guard = self.lock();
+        let active = guard.as_ref().filter(|a| a.backend.is_some() && a.streams.mic)?;
+        let read = |at: &Arc<Mutex<Option<Instant>>>| *at.lock().unwrap_or_else(|p| p.into_inner());
+        let (mic, any) = (read(&active.link.last_mic), read(&active.link.last_audio));
+        let since = mic.map_or(active.running_since, |at| at.max(active.running_since));
+        let is_the_mic = !active.streams.system || any.is_some_and(|at| at.saturating_duration_since(since) >= ONLY_THE_MIC_AFTER);
+        is_the_mic.then(|| silent_ms(mic, active.running_since, now))
     }
 
     /// What the other side of a running call recording has done since it was last (re)started; none when no call
@@ -1094,6 +1116,80 @@ mod no_sound_tests {
         let ticker = &actions[actions.find("take_device_notices(&app);").expect("the ticker")..];
         let ticker = &ticker[..ticker.find("emit_recording_state(&app);").unwrap()];
         assert!(ticker.contains("state.capture.no_sound_for(Instant::now())") && ticker.contains(".set_no_sound(no_sound_line_now);"), "{ticker}");
+        // And of the microphone alone, but for one that is not allowed, which has its own line.
+        let (before, after) = ticker.split_once(".look_at_mic(mic_silent, Instant::now());").expect("looked at");
+        assert!(before.contains("let mic_silent = state.capture.mic_silent_for(Instant::now()).filter(|_| !mic_missing);"), "{ticker}");
+        assert!(after.contains(".note(Instant::now())"), "before the note is read");
+    }
+
+    /// Until the recorder has taken what was sent.
+    fn until(is: impl Fn() -> bool) {
+        let waited = Instant::now();
+        while !is() {
+            assert!(waited.elapsed() < Duration::from_secs(5), "the recorder took the packet");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn sound(channel: Channel, ts_ns: u64) -> AudioChunk {
+        AudioChunk { channel, samples: vec![0.0; 160], ts_ns: Some(ts_ns), discontinuity: false }
+    }
+
+    /// Mac 15, real recordings of 27 December: a combined device was the microphone, the other side came all the time, and nobody was
+    /// told, because only "no packet at all" was watched.
+    #[test]
+    fn a_microphone_that_gives_nothing_in_a_call_is_counted_though_the_other_side_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let controller = CaptureController::default();
+        let tx = start(&controller, dir.path(), RecordingMode::Call);
+        let later = Instant::now() + Duration::from_secs(6);
+        assert_eq!(controller.mic_silent_for(later), None, "nothing came of anybody: that is no sound at all");
+        assert!(controller.no_sound_for(later).unwrap().0 >= 5_000);
+        std::thread::sleep(ONLY_THE_MIC_AFTER);
+        tx.send(sound(Channel::System, 1)).unwrap();
+        until(|| controller.mic_silent_for(later).is_some());
+        assert!(controller.mic_silent_for(later).unwrap() >= 5_000, "from the start on, the other side's packets do not count");
+        assert!(controller.no_sound_for(Instant::now()).unwrap().0 < 1_000, "why nobody was told");
+        // An empty packet is none. Silence is one: a quiet or muted person.
+        tx.send(AudioChunk { samples: Vec::new(), ..sound(Channel::Mic, 2) }).unwrap();
+        tx.send(sound(Channel::System, 3)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(controller.mic_silent_for(later).is_some());
+        tx.send(sound(Channel::Mic, 4)).unwrap();
+        until(|| controller.mic_silent_for(later).is_none());
+        tx.send(sound(Channel::System, 5)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(controller.mic_silent_for(later), None, "a Mac's stream that ends sends its last of both a moment apart");
+        // Paused: nothing is expected. Again: counted from there.
+        controller.pause().unwrap();
+        assert_eq!(controller.mic_silent_for(later), None, "paused");
+        drop(tx);
+        controller.stop().unwrap();
+        assert_eq!(controller.mic_silent_for(later), None, "nothing records");
+    }
+
+    #[test]
+    fn a_note_of_the_microphone_alone_is_counted_and_one_of_this_computer_s_sound_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let controller = CaptureController::default();
+        let tx = start(&controller, dir.path(), RecordingMode::MicNote);
+        let later = Instant::now() + Duration::from_secs(6);
+        assert!(controller.mic_silent_for(later).unwrap() >= 5_000);
+        tx.send(sound(Channel::Mic, 1)).unwrap();
+        until(|| controller.link_has_mic());
+        assert!(controller.mic_silent_for(Instant::now()).unwrap() < 1_000);
+        drop(tx);
+        controller.stop().unwrap();
+        let tx = start(&controller, dir.path(), RecordingMode::VoiceNote);
+        assert_eq!(controller.mic_silent_for(later), None);
+        drop(tx);
+        controller.stop().unwrap();
+    }
+
+    impl CaptureController {
+        fn link_has_mic(&self) -> bool {
+            self.lock().as_ref().is_some_and(|active| active.link.last_mic.lock().unwrap().is_some())
+        }
     }
 
     /// The captions' streams are given their time by the loop itself: a side that is quiet can send nothing at all.
