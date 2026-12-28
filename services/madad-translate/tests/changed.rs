@@ -77,19 +77,19 @@ fn a_changed_name_is_seen() {
         ("كلم خالد عن العقد.", "ar", "en", "Talk to Khalid about the contract.", "Talk to Khalida about the contract.", "name"),
         ("المكتب في الشارقة.", "ar", "en", "The office is in Sharjah.", "The office is in Dubai.", "name"),
         ("مريم موافقة.", "ar", "en", "I heard that Maryam agrees.", "I heard that she agrees.", "name"),
-        ("Please call Salman about the contract.", "en", "ar", "اتصل على سلمان عن العقد.", "اتصل على سليمان عن العقد.", "name"),
-        ("Please call Brannock about the contract.", "en", "ar", "اتصل على برانوك عن العقد.", "اتصل على براندون عن العقد.", "name"),
-        ("The office is in Sharjah.", "en", "ar", "المكتب في الشارقة.", "المكتب في دبي.", "name"),
-        ("Please call Salman about the contract.", "en", "ur", "معاہدے کے بارے میں سلمان کو فون کریں۔", "معاہدے کے بارے میں سلیم کو فون کریں۔", "name"),
-        ("The office is in Lahore.", "en", "ur", "دفتر لاہور میں ہے۔", "دفتر کراچی میں ہے۔", "name"),
-        ("كلم سلمان عن العقد.", "ar", "ur", "معاہدے کے بارے میں سلمان سے بات کریں۔", "معاہدے کے بارے میں سلیمان سے بات کریں۔", "name"),
-        ("سلمان سے بات کریں۔", "ur", "ar", "تكلم مع سلمان.", "تكلم مع سالم.", "name"),
+        ("Please call Salman about the contract.", "en", "ar", "اتصل على سلمان عن العقد.", "اتصل على سليمان عن العقد.", "word"),
+        ("Please call Brannock about the contract.", "en", "ar", "اتصل على برانوك عن العقد.", "اتصل على براندون عن العقد.", "word"),
+        ("The office is in Sharjah.", "en", "ar", "المكتب في الشارقة.", "المكتب في دبي.", "word"),
+        ("Please call Salman about the contract.", "en", "ur", "معاہدے کے بارے میں سلمان کو فون کریں۔", "معاہدے کے بارے میں سلیم کو فون کریں۔", "word"),
+        ("The office is in Lahore.", "en", "ur", "دفتر لاہور میں ہے۔", "دفتر کراچی میں ہے۔", "word"),
+        ("كلم سلمان عن العقد.", "ar", "ur", "معاہدے کے بارے میں سلمان سے بات کریں۔", "معاہدے کے بارے میں سلیمان سے بات کریں۔", "word"),
+        ("سلمان سے بات کریں۔", "ur", "ar", "تكلم مع سلمان.", "تكلم مع سالم.", "word"),
         // the same two, the other way round
         ("خالد يحول لعمر.", "ar", "en", "Tomorrow Khalid pays Omar.", "Tomorrow Omar pays Khalid.", "name"),
-        ("Tomorrow Khalid pays Omar.", "en", "ar", "بكرة خالد يدفع لعمر.", "بكرة عمر يدفع لخالد.", "name"),
-        ("Tomorrow Khalid pays Omar.", "en", "ur", "کل خالد عمر کو پیسے دیں گے۔", "کل عمر خالد کو پیسے دیں گے۔", "name"),
+        ("Tomorrow Khalid pays Omar.", "en", "ar", "بكرة خالد يدفع لعمر.", "بكرة عمر يدفع لخالد.", "word"),
+        ("Tomorrow Khalid pays Omar.", "en", "ur", "کل خالد عمر کو پیسے دیں گے۔", "کل عمر خالد کو پیسے دیں گے۔", "word"),
         // in no list, and heard in two ways
-        ("كلم زرقوم عن العقد.", "ar", "ur", "معاہدے کے بارے میں زرقوم سے بات کریں۔", "معاہدے کے بارے میں زرقون سے بات کریں۔", "name"),
+        ("كلم زرقوم عن العقد.", "ar", "ur", "معاہدے کے بارے میں زرقوم سے بات کریں۔", "معاہدے کے بارے میں زرقون سے بات کریں۔", "word"),
     ];
     both_ways(&plain, &NameList::new(&[]));
     // The names of the call are known in every language.
@@ -550,6 +550,8 @@ fn a_word_that_nobody_can_place_is_shown() {
             // both have it, or it is an everyday word, a number or a word of the tables
             ("عندنا سكري.", "ar", "en", "We have sukkari today.", "Today we've got sukkari.", ""),
             ("عندنا ثلاثة عشر.", "ar", "en", "We have thirteen boxes.", "We have 13 boxes.", ""),
+            ("خصم عشرة بالمية.", "ar", "en", "A 10% discount.", "A ten percent discount.", ""),
+            ("السعر تسعة وتسعين دولار.", "ar", "en", "The price is $99.", "The price is 99 dollars.", ""),
             ("اثنا عشر بالمية كحد أقصى.", "ar", "en", "Twelve percent max.", "Twelve percent at the most.", ""),
         ],
         &NameList::new(&[]),

@@ -49,7 +49,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::every_line::{self, EVERY_LINE, Named, Team, Way, is};
 use super::lines::MAX_LINES_BYTES;
-use super::money::{Asks, Held, Money};
+use super::money::{Held, Money, Payer};
 use super::numbers::{Job, Row as CountsIn, row_of};
 use super::room::{Pass, Rooms, Rows};
 use crate::checks::look::{FAULTS_IN_A_ROW, PAUSE};
@@ -540,7 +540,7 @@ impl Translator {
         };
         let Some(held) = asker
             .used
-            .hold(question.to, &row, price, || asker.money.hold_translation(counts_in, price, question.asks))
+            .hold(question.to, &row, price, || asker.money.hold_translation(counts_in, price, question.payer))
         else {
             pass.unused();
             return Err(WhyNot::NoMoney);
@@ -640,7 +640,7 @@ struct Question {
     /// What it pays when nobody sees how it ends.
     guess: Usage,
     /// Whether another model stands in when this one has no money.
-    asks: Asks,
+    payer: Payer,
     until: Instant,
 }
 
@@ -922,8 +922,8 @@ impl Translations {
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
         let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens, false);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
-        let asks = self.first_or_alone(model);
-        self.leave((To::Doubtful, Way::Anthropic, asks), model, from, body, output_tokens, in_time)
+        let payer = self.first_or_alone(model);
+        self.leave((To::Doubtful, Way::Anthropic, payer), model, from, body, output_tokens, in_time)
     }
 
     fn start_every_line(
@@ -958,24 +958,24 @@ impl Translations {
                 (every_line::body(model, &question, output_tokens), output_tokens)
             }
         };
-        let asks = match (named.to(), self.first_or_alone(model)) {
-            (To::EveryLine, Asks::Alone) => Asks::Alone,
-            (To::EveryLine, _) if has_second => Asks::First,
-            _ => Asks::Second,
+        let payer = match (named.to(), self.first_or_alone(model)) {
+            (To::EveryLine, Payer::Alone) => Payer::Alone,
+            (To::EveryLine, _) if has_second => Payer::First,
+            _ => Payer::Second,
         };
-        self.leave((named.to(), way, asks), model, from, body, output_tokens, u64::MAX)
+        self.leave((named.to(), way, payer), model, from, body, output_tokens, u64::MAX)
     }
 
     /// The first model leaves something for the others, in every direction. Where the server names no other one there is nobody to leave
     /// it for.
-    fn first_or_alone(&self, model: &str) -> Asks {
-        if self.translator.team().all().any(|named| named.model != model) { Asks::First } else { Asks::Alone }
+    fn first_or_alone(&self, model: &str) -> Payer {
+        if self.translator.team().all().any(|named| named.model != model) { Payer::First } else { Payer::Alone }
     }
 
     /// Puts a question in the row of those that go to this model.
     fn leave(
         &mut self,
-        (to, way, asks): (To, Way, Asks),
+        (to, way, payer): (To, Way, Payer),
         model: &'static str,
         from: &str,
         body: String,
@@ -1009,7 +1009,7 @@ impl Translations {
                 _ => used(upper_tokens(&body)),
             },
             guess: used(estimate_tokens(&body)),
-            asks,
+            payer,
             body: body.into(),
             until,
         };

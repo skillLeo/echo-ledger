@@ -837,7 +837,9 @@ impl Read {
     /// text does not have it.
     fn has_a_word_of_its_own(&self, other: &Read, spoken: &Spoken) -> bool {
         let is_there = |word: &Word| other.toks.iter().any(|theirs| theirs.tok.word == word.tok.word);
-        let is_number = |tok: &Token| number_of(&tok.word, self.lang).next().is_some() || (tok.word.starts_with(char::is_numeric) && self.is_in_a_fact(tok));
+        // "60%", "$99": the sign is a word of its own for the reader, and stands in the fact like the digits
+        let is_sign = |tok: &Token| tok.word.ends_with(|c: char| !c.is_alphabetic()) && (self.is_in_a_fact(tok) || self.ones.iter().any(|one| touches(one, tok)));
+        let is_number = |tok: &Token| is_sign(tok) || number_of(&tok.word, self.lang).next().is_some();
         let is_listed = |tok: &Token| is_everyday(&tok.word) || LISTED.contains(&tok.word) || NO_NAMES.contains(&tok.word) || is_number(tok);
         self.toks.iter().any(|word| !is_there(word) && !self.is_name(word, spoken) && !is_listed(&word.tok))
     }

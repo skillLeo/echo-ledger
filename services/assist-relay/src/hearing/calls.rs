@@ -930,7 +930,7 @@ mod tests {
 
     use super::super::ears::{Ask, Listening};
     use super::super::lines::Answer;
-    use super::super::money::Asks;
+    use super::super::money::Payer;
     use super::super::numbers::{Job, Row};
     use super::super::ticket::{CALL_AUDIENCE, CallSigner};
     use super::*;
@@ -1152,7 +1152,7 @@ mod tests {
         };
         for (id, spends) in [("c-1", 600_000), ("c-2", 0), ("c-3", 1)] {
             calls.admit(&ticket(id, 1)).unwrap();
-            drop(calls.list().known[id].money.hold_translation(row, spends, Asks::Second));
+            drop(calls.list().known[id].money.hold_translation(row, spends, Payer::Second));
         }
         for (id, hours) in [("c-1", 23), ("c-2", 23), ("c-3", 25)] {
             calls.list().known.get_mut(id).unwrap().claims.exp = unix_now() - hours * 3600;
@@ -1168,7 +1168,7 @@ mod tests {
         calls.connect(claims, Wire::new(Box::new(far)));
         let money = calls.list().known["c-1"].money.clone();
         assert_eq!((money.used_by_translator(), money.used()), (Some(600_000), 0));
-        assert!(money.hold_translation(row, 1, Asks::Second).is_none(), "the same amount for the same call");
+        assert!(money.hold_translation(row, 1, Payer::Second).is_none(), "the same amount for the same call");
     }
 
     #[test]
