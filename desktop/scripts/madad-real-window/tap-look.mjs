@@ -48,7 +48,7 @@ export const sayYes = () => attempt("osascript", ["-l", "JavaScript", "-e", `
 
 /** Where programs stand that do not go on, which windows are open, and what macOS's permission and sound services said: `<place>-*.txt`. Only on
  *  a machine of GitHub's: on a person's own Mac nobody reads that. */
-export function whereItStands(place, pids) {
+export function whereItStands(place, pids, lines = 1_500) {
   if (process.env.GITHUB_ACTIONS !== "true") return;
   const attempt = (file, args) => { try { return run(file, args, { maxBuffer: 256 * 1024 * 1024, timeout: 60_000 }); } catch (error) { return `(${String(error.message).slice(0, 200)})`; } };
   for (const pid of pids) {
@@ -57,7 +57,7 @@ export function whereItStands(place, pids) {
   }
   writeFileSync(`${place}-windows.txt`, attempt("osascript", ["-e", 'tell application "System Events" to get {name, name of windows} of (every process whose (count of windows) > 0)']));
   const said = attempt("sudo", ["-n", "log", "show", "--last", "3m", "--style", "compact", "--predicate", '(process == "tccd" OR process == "coreaudiod") AND (eventMessage CONTAINS[c] "echoledger" OR eventMessage CONTAINS[c] "aggregate" OR eventMessage CONTAINS[c] "tap" OR eventMessage CONTAINS[c] "prompt" OR messageType == error)']);
-  writeFileSync(`${place}-system.txt`, said.split("\n").slice(-1500).join("\n"));
+  writeFileSync(`${place}-system.txt`, said.split("\n").slice(-lines).join("\n"));
 }
 
 /** Starts it as a person starts a program, and hears each line of JSON it says. Only so it has its own permissions: for one that a script
