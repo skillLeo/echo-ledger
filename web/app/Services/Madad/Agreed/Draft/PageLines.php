@@ -225,7 +225,7 @@ final class PageLines
     {
         $is = $call['lines'][$yes] ?? null;
 
-        return $is === null || NamedYes::canBe($is['text'], Said::language($is['text'], $is['lang']))
+        return $is === null || NamedYes::canBe($is, $call['lines'][$line['proof'][0][0]], $line['proof'][0][1])
             || array_any([$line['value'], ...$line['options']], static fn (array $value): bool => isset($value['money']) || isset($value['percent']));
     }
 

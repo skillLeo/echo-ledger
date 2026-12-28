@@ -130,6 +130,7 @@ it('looks itself at the line which the second reader names as the yes', function
     'the next one goes on and asks' => ['Parking is not in it.', 'condition', [['them', 'Suits me. And what about the garden?']], 'L8', true],
     'the next one only asks' => ['Parking is not in it.', 'condition', [['them', 'And what about the garden?']], 'L8', false],
     'a yes with a question behind it in one sentence' => ['Parking is not in it.', 'condition', [['them', 'Okay, and who opens the door?']], 'L8', true],
+    'the same value said back as a question' => ['There are 14 places to park.', 'quantity', [['them', 'So 14 places?']], 'L8', true],
     'a yes later on, with a question behind it' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'Okay. And who opens the door?']], 'L12', true],
     'the same value later on' => ['There are 14 places to park.', 'quantity', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'So 14 places, good to know.']], 'L12', true],
     // No rule of ours knows every word for a yes. "Madad found no yes" would be false here, so it is asked, also when it is only talk.
@@ -172,12 +173,16 @@ it('makes a line of its own only where the other one is known to say yes behind 
 ]);
 
 it('takes a yes with a question behind it for a yes, in one sentence too, and a bare question for none', function (string $text, string $lang, bool $can) {
-    expect(NamedYes::canBe($text, $lang))->toBe($can);
+    $offer = ['side' => 'me', 'lang' => 'en', 'text' => 'There are 14 places to park.'];
+
+    expect(NamedYes::canBe(['side' => 'them', 'lang' => $lang, 'text' => $text], $offer, 'There are 14 places to park'))->toBe($can);
 })->with([
     'okay, and a question' => ['Okay, and who opens the door?', 'en', true], 'agreed, and a question' => ['Yes, agreed, and what about the garden?', 'en', true],
     'great, and a question' => ['Great, when do we start?', 'en', true], 'fine, and a wish' => ['Fine, can you write it down?', 'en', true],
     'in Arabic' => ['تمام، ومتى نبدأ؟', 'ar', true], 'in Urdu' => ['ٹھیک ہے، کب شروع کریں گے؟', 'ur', true],
     'words that no rule knows' => ['Let us do it like that.', 'en', true], 'a sentence, and a question' => ['Suits me. And the garden?', 'en', true],
+    'words that no rule knows, and a question' => ['Put it in, and what about the garden?', 'en', true], 'the same in Arabic' => ['حطها، ومتى نبدأ؟', 'ar', true], 'the same in Urdu' => ['یہ رکھ دیں، کب شروع کریں گے؟', 'ur', true],
+    'the same value said back' => ['So 14 places?', 'en', true], 'another value' => ['And 3 trees?', 'en', false],
     'only a question' => ['And who opens the door?', 'en', false], 'two questions' => ['The garden? And who opens the door?', 'en', false],
     'only a question in Arabic' => ['ومتى نبدأ؟', 'ar', false], 'only a question in Urdu' => ['کب شروع کریں گے؟', 'ur', false],
 ]);

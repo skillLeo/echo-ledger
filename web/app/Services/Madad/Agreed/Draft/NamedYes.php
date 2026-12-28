@@ -23,9 +23,19 @@ final class NamedYes
     /** A bare "okay" counts for what was said not longer ago than this many lines. */
     private const FAR = 12;
 
-    public static function canBe(string $text, string $lang): bool
+    /**
+     * @param  array{side: string|null, lang: string, text: string}  $is  the line that was named
+     * @param  array{side: string|null, lang: string, text: string}  $offer  the line in which it was offered
+     * @param  string  $quote  the words that offered it
+     */
+    public static function canBe(array $is, array $offer, string $quote): bool
     {
-        return self::saysYes($text, $lang) || array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1);
+        [$text, $lang] = [$is['text'], Said::language($is['text'], $is['lang'])];
+
+        // "Put it in, and what about the garden?": one part of it asks, and the other one does not.
+        $parts = preg_split('/(?<=[.!?؟۔\n,،;؛:])\s+/u', trim($text)) ?: [];
+
+        return self::saysYes($text, $lang) || self::saysAgain($is, $offer, $quote) || array_any($parts, static fn (string $part): bool => preg_match('/[?؟]\s*$/u', $part) !== 1);
     }
 
     /**
@@ -51,9 +61,21 @@ final class NamedYes
         if ($far <= self::FAR && self::saysYes($is['text'], $lang)) {
             return true;
         }
+
         // The line of the offer holds its own value: that is no yes.
-        $offered = $far === 0 ? [] : array_filter(KeyFacts::read($quote, Said::language($quote, $offer['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
-        $again = KeyFacts::read($is['text'], $lang);
+        return $far > 0 && self::saysAgain($is, $offer, $quote);
+    }
+
+    /**
+     * "So 14 places?": the value of the offer, said back. "One" says nothing, for it stands in many sentences.
+     *
+     * @param  array{side: string|null, lang: string, text: string}  $is
+     * @param  array{side: string|null, lang: string, text: string}  $offer
+     */
+    private static function saysAgain(array $is, array $offer, string $quote): bool
+    {
+        $offered = array_filter(KeyFacts::read($quote, Said::language($quote, $offer['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
+        $again = KeyFacts::read($is['text'], Said::language($is['text'], $is['lang']));
 
         return array_any($offered, static fn (Fact $fact): bool => array_any($again, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
     }
