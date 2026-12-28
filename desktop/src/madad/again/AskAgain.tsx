@@ -275,7 +275,7 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
       ))}
       {adds && (
         <span ref={nameButton} className="mdg-name-of">
-          <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} onKeyDown={onKeyDown} onClick={() => write(adds)}>
+          <button type="button" className="mdg-name" data-seen={named && ""} aria-haspopup="dialog" aria-expanded={writes} aria-label={named ? word("names.offer", uiLang, { name: named.text }) : word("names.empty", uiLang)} onKeyDown={onKeyDown} onClick={() => write(adds)}>
             <CaptionIcon name="person" />
             {named ? <Said text={word("names.offer", uiLang, { name: named.text })} lang={uiLang} digits={painted.localDigits ? "local" : "latin"} own /> : <span>{word("names.empty", uiLang)}</span>}
           </button>
