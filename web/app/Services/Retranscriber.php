@@ -41,7 +41,7 @@ final class Retranscriber
             throw new RetranscribeRefused('cannot_retranscribe', 'The recording is not on the server any more, so it cannot be transcribed again.');
         }
         if (! app(SettingsRepository::class)->mayHear($provider)) {
-            throw new RetranscribeRefused('cannot_retranscribe', $provider->getLabel().' may not hear recordings here.');
+            throw new RetranscribeRefused('cannot_retranscribe', 'This engine may not hear recordings here.');
         }
         $previous = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
         if ($previous instanceof Transcript) {
