@@ -33,7 +33,7 @@ use tokio::time::{Instant, sleep};
 
 use super::again::{AgainConfig, Listeners};
 use super::calls::Calls;
-use super::compare;
+use super::compare::{self, LineBefore};
 use super::early::Part;
 use super::every_line::OPENAI;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
@@ -75,6 +75,8 @@ pub struct Ask<C = Clip> {
     pub words: Vec<Word>,
     /// The facts in them with their ids, each as the app wrote it (docs/MADAD_CONTRACT.md, "Facts"), at most 32.
     pub facts: Vec<Box<RawValue>>,
+    /// The same person's line before this one: its last words can be in the clip too. `None`: there is none that is known here.
+    pub before: Option<LineBefore>,
     /// The names of the call: an engine listens for them, and a line's words are compared with them.
     pub names: Arc<Names>,
     /// What pays for hearing it.
@@ -479,6 +481,7 @@ impl<C> Ask<C> {
             text,
             words,
             facts,
+            before,
             names,
             money,
             clip,
@@ -494,6 +497,7 @@ impl<C> Ask<C> {
             text,
             words,
             facts,
+            before,
             names,
             money,
             clip: (),
@@ -521,6 +525,7 @@ fn answers(
         text,
         words,
         facts,
+        before,
         names,
         money,
         part,
@@ -562,7 +567,7 @@ fn answers(
         facts,
     };
     let mut of_the_part = part.map(|part| (part, job.clone(), names.clone()));
-    let data = compare::compared(heard, job, clip_from_ms, names.list.clone());
+    let data = compare::compared(heard, job, clip_from_ms, names.list.clone(), before);
     let mut answered = false;
     Box::pin(
         data.map(Some)

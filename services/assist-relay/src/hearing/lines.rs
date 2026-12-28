@@ -17,6 +17,7 @@ use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 use super::again::{self, AROUND_MS, Cleared, Known, Of, Open, Wrote};
+use super::compare::LineBefore;
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
@@ -797,6 +798,17 @@ impl Lines {
         lines.sort_by_key(|line| line.start_ms);
         let last = lines.split_off(lines.len().saturating_sub(most));
         Some(last.into_iter().map(|line| (line.side, line.heard.as_str())).collect())
+    }
+
+    /// The same person's line before this one. One that was taken back has no words any more, but its place is still known.
+    /// `None`: they had not spoken yet, or this relay does not know that line.
+    pub(super) fn line_before(&self, id: &str) -> Option<LineBefore> {
+        let this = &self.0.iter().find(|kept| kept.line.id == id)?.line;
+        let lines = self.0.iter().map(|kept| &kept.line);
+        let before =
+            lines.filter(|line| line.side == this.side && line.start_ms < this.start_ms);
+        let last = before.max_by_key(|line| line.start_ms)?;
+        Some(LineBefore::new(last.end_ms, &last.heard))
     }
 
     /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
@@ -1580,6 +1592,34 @@ mod tests {
             Some(words(&["them-1", "them-2", "me-1", "me-3"]))
         );
         assert_eq!(before(&lines, "me-2"), None);
+    }
+
+    #[test]
+    fn the_line_before_is_the_last_one_of_the_same_person() {
+        let mut lines = Lines::default();
+        let now = Instant::now();
+        let mut keep = |id: &str, start_ms: u64| {
+            let line = Line {
+                id: id.to_owned(),
+                side: if id.starts_with("me") { Side::Me } else { Side::Them },
+                rev: 1,
+                start_ms,
+                end_ms: start_ms + 500,
+                lang: None,
+                heard: format!("words of {id}"),
+            };
+            lines.keep(line, now);
+        };
+        for (id, start_ms) in [("them-1", 1_000), ("them-2", 2_000), ("me-1", 3_000), ("them-3", 4_000)] {
+            keep(id, start_ms);
+        }
+        let line = |end_ms: u64, words: &str| Some(LineBefore::new(end_ms, words));
+        assert_eq!(lines.line_before("them-3"), line(2_500, "words of them-2"));
+        assert_eq!(lines.line_before("me-1"), None, "they had not spoken yet");
+        assert_eq!(lines.line_before("them-1"), None);
+        assert_eq!(lines.line_before("them-9"), None, "nobody knows that line");
+        lines.remove("them-2");
+        assert_eq!(lines.line_before("them-3"), line(2_500, ""), "taken back, but it was said there");
     }
 
     #[test]

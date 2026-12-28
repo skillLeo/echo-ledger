@@ -15,17 +15,84 @@ use madad_core::listen_again::or_a_quarter_more;
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::language::Language;
-use madad_engines::{Heard, registry};
+use madad_engines::{Heard, Word, registry};
 use madad_record::facts::{Ear2Words, with_ear2, with_late_ear2};
-use madad_record::input::HeardWord;
+use madad_record::input::{HeardWord, Settled};
 use madad_record::output::SecondEar;
 use madad_record::record::{Fact, Reading, Side, State};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::again::{Wrote, a_quarter_more, place_in, stands_at};
+use super::ears::BEFORE_MS;
 use super::pause::EDGE_MS;
 use super::row::{Question, Row};
+
+/// So many words of the line before are kept: no more of them can be in the clip of this one.
+const LAST_WORDS: usize = 8;
+
+/// The same person's line before this one, as far as its end can still be heard in the clip.
+#[derive(Clone, PartialEq, Eq)]
+pub struct LineBefore {
+    end_ms: u64,
+    /// The last words of ear 1 there. Empty when the line was taken back.
+    words: String,
+}
+
+/// Where it ends. Never its words.
+impl std::fmt::Debug for LineBefore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LineBefore")
+            .field("end_ms", &self.end_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LineBefore {
+    pub fn new(end_ms: u64, heard: &str) -> Self {
+        let words: Vec<&str> = heard.split_whitespace().collect();
+        let last = &words[words.len().saturating_sub(LAST_WORDS)..];
+        LineBefore {
+            end_ms,
+            words: last.join(" "),
+        }
+    }
+
+    /// How many of these words, the first ones of a clip, are this line's. All that began before its end: they are compared there. And its
+    /// last words, or its last number in another way of writing it, when the second ear has them a little later than the first one had. That
+    /// line can also have been over long before the clip began: then the same words say nothing, a price is often said twice.
+    fn has(&self, words: &[Word], clip_from_ms: u64, lang: &str) -> usize {
+        let began_before = |ms: u64| {
+            let is = move |word: &&Word| clip_from_ms.saturating_add(word.start_ms) < ms;
+            words.iter().take_while(is).count()
+        };
+        let inside = began_before(self.end_ms);
+        let near = began_before(self.end_ms.saturating_add(BEFORE_MS));
+        let said = plain(words[..near].iter().map(|word| word.text.as_str()), lang);
+        let own = plain(self.words.split_whitespace(), lang);
+        let last = last_number(&self.words, lang);
+        let is_its_end = |many: &usize| {
+            let said = &said[..*many];
+            own.ends_with(said) || (last.is_some() && last_number(&said.join(" "), lang) == last)
+        };
+        (inside + 1..=near).rev().find(is_its_end).unwrap_or(inside)
+    }
+}
+
+/// The number that these words end with.
+fn last_number(words: &str, lang: &str) -> Option<f64> {
+    let last = key_facts::read(words, tag(lang)).pop()?;
+    let is_last = usize::try_from(last.end).is_ok_and(|end| {
+        let rest = words.chars().skip(end);
+        !rest.into_iter().any(char::is_alphanumeric)
+    });
+    last.value.num().filter(|_| is_last)
+}
+
+/// Without a language the words show it themselves.
+fn tag(lang: &str) -> Option<&str> {
+    Some(lang).filter(|lang| !lang.is_empty())
+}
 
 /// Builds the tables of words, numbers and names, for all three languages. Each is built when it is first needed, and that was
 /// the first line of the first call: it was over before its second ear was back. So the relay does it before it takes a call.
@@ -81,18 +148,27 @@ pub fn heard(
         .map(|heard| (Instant::now(), heard))
 }
 
-/// What the app's keeper takes for the line of `job`, for each answer of the engines, with what that engine wrote.
+/// What the app's keeper takes for the line of `job`, for each answer of the engines, with what that engine wrote. `before`: the
+/// same person's line before it. `None`: they had not spoken yet, or this relay does not know that line.
 pub fn compared(
     heard: impl Stream<Item = (Instant, Heard)> + Send,
     job: SecondEar,
     clip_from_ms: u64,
     names: NameList,
+    before: Option<LineBefore>,
 ) -> impl Stream<Item = (Value, Wrote)> + Send {
     let asked = Instant::now();
     heard.filter_map(move |(at, heard)| {
         // An answer that was there before the line was finished has kept nobody waiting.
         let after = at.saturating_duration_since(asked);
-        ready(answer(&job, &heard, clip_from_ms, after, &names))
+        ready(answer(
+            &job,
+            &heard,
+            clip_from_ms,
+            after,
+            &names,
+            before.as_ref(),
+        ))
     })
 }
 
@@ -144,28 +220,57 @@ fn answer(
     clip_from_ms: u64,
     after: Duration,
     names: &NameList,
+    before: Option<&LineBefore>,
 ) -> Option<(Value, Wrote)> {
-    let own = (job.heard.as_str(), job.lang.as_deref().unwrap_or_default());
-    let (text, words) = of_the_line(heard, clip_from_ms, (job.start_ms, job.end_ms), own);
-    if text.is_empty() {
+    let lang = job.lang.as_deref().unwrap_or_default();
+    let place = (job.start_ms, job.end_ms);
+    let (first, behind) = beside(heard, clip_from_ms, place, (&job.heard, lang));
+    if part(heard, clip_from_ms, (first, behind)).0.is_empty() {
         // Everything it heard belongs to the lines beside this one.
         return None;
     }
+    let settled = |first: usize| {
+        let (text, words) = part(heard, clip_from_ms, (first, behind));
+        let ear2 = Ear2Words {
+            text,
+            lang: None,
+            words,
+            ms: after.as_millis().try_into().unwrap_or(u64::MAX),
+        };
+        (with_ear2(job, &ear2, names), ear2.text)
+    };
+    let lost = lost(heard, clip_from_ms, (first, behind), lang, before);
+    let (mut line, mut text) = settled(first - lost);
+    if lost > 0 {
+        let without = settled(first);
+        if is_one_not_twice(&without.0, &line) {
+            (line, text) = without;
+        }
+    }
     let wrote = Wrote {
         family: family(Some(heard.engine)),
-        text: text.clone(),
-    };
-    let ear2 = Ear2Words {
         text,
-        lang: None,
-        words,
-        ms: after.as_millis().try_into().unwrap_or(u64::MAX),
     };
-    let mut settled = serde_json::to_value(with_ear2(job, &ear2, names)).ok()?;
+    let mut settled = serde_json::to_value(line).ok()?;
     let fields = settled.as_object_mut()?;
     fields.remove("line_id");
     fields.remove("made_from");
     Some((settled, wrote))
+}
+
+/// Ear 1 wrote the "not" into its first word (ماني), and ear 2 has it as a word before that one (ما عني): with it the line has two
+/// questions for one "not", and without it one.
+fn is_one_not_twice(without: &Settled, with: &Settled) -> bool {
+    let is_open = |fact: &&Fact| fact.state == State::Checking;
+    let open = |line: &Settled| line.facts.iter().filter(is_open).count();
+    let nots = |line: &Settled| {
+        let open = line.facts.iter().filter(is_open);
+        open.filter(|fact| fact.kind == "not").count()
+    };
+    let begins_with_it = without.facts.iter().filter(is_open).any(|fact| {
+        fact.kind == "not" && fact.in_heard.is_some_and(|[from, _]| from == 0)
+    });
+    begins_with_it && open(with) == open(without) + 1 && nots(with) == nots(without) + 1
 }
 
 /// Only the beginning of the line of `job` was heard by a second engine, up to `until_ms`, and nobody hears all of it: the numbers there that it
@@ -229,9 +334,19 @@ fn is_a_number(kind: &str) -> bool {
 fn of_the_line(
     heard: &Heard,
     from_ms: u64,
+    place: (u64, u64),
+    own: (&str, &str),
+) -> (String, Vec<HeardWord>) {
+    part(heard, from_ms, beside(heard, from_ms, place, own))
+}
+
+/// How many words at the beginning of the clip and at its end do not belong to the line. See [`of_the_line`].
+fn beside(
+    heard: &Heard,
+    from_ms: u64,
     (start_ms, end_ms): (u64, u64),
     (own, lang): (&str, &str),
-) -> (String, Vec<HeardWord>) {
+) -> (usize, usize) {
     let at = |ms: u64| from_ms.saturating_add(ms);
     let before = heard
         .words
@@ -250,6 +365,12 @@ fn of_the_line(
     said.reverse();
     own.reverse();
     let after = after - too_many(&said[..heard.words.len() - before], after, &own, lang);
+    (before, after)
+}
+
+/// The words of the clip without its first `before` and its last `after` ones.
+fn part(heard: &Heard, from_ms: u64, (before, after): (usize, usize)) -> (String, Vec<HeardWord>) {
+    let at = |ms: u64| from_ms.saturating_add(ms);
     let kept = &heard.words[before..heard.words.len() - after];
     let words = kept
         .iter()
@@ -264,6 +385,57 @@ fn of_the_line(
         return (heard.text.trim().to_owned(), words);
     }
     (cut(heard, before, after), words)
+}
+
+/// How many of the first `cut` words, which are over before the line begins, are its own all the same because ear 1 lost them: from the
+/// first number, day or "not" on that is not of the line before, or a "subah" that may be the "sawa" of the line's first number. The comparison then sees that only one ear has it. Without this
+/// "six hundred" stands as a sure 100 when ear 1 lost the "six". Other words are left out as ever: a word more or less is no doubt, and a
+/// name that begins no line of ear 1 is on no list of what a line must have.
+fn lost(
+    heard: &Heard,
+    from_ms: u64,
+    (cut, after): (usize, usize),
+    lang: &str,
+    before: Option<&LineBefore>,
+) -> usize {
+    let others = before.map_or(0, |line| line.has(&heard.words[..cut], from_ms, lang));
+    if others == cut {
+        return 0;
+    }
+    let (mut text, mut starts) = (String::new(), Vec::new());
+    for word in &heard.words[others..heard.words.len() - after] {
+        starts.push(text.chars().count());
+        text.push_str(word.text.trim());
+        text.push(' ');
+    }
+    let line_from = starts.get(cut - others).copied().unwrap_or_else(|| {
+        // The engine gave no times for the words of the line itself: they stand behind all that it timed.
+        let from = text.chars().count();
+        text.push_str(&part(heard, from_ms, (cut, after)).0);
+        from
+    });
+    // "A week" says no more than "the week". But a "no" is soft when it can be the "not" of its sentence too (نہیں, لا).
+    let is_doubt = |fact: &key_facts::Fact| match fact.kind.as_str() {
+        "not" => true,
+        "name" | "word" => false,
+        _ => !fact.soft,
+    };
+    let facts = key_facts::read(&text, tag(lang));
+    let doubts = facts
+        .iter()
+        .filter(|fact| is_doubt(fact))
+        .filter_map(|fact| usize::try_from(fact.start).ok());
+    // A "subah" directly before a number may be a "sawa". It is no number itself, and it is asked only when the line still has it.
+    let mornings = or_a_quarter_more(&text, tag(lang).unwrap_or_else(|| guess_lang(&text)));
+    let mornings = mornings.iter().filter_map(|(number, _)| {
+        let is_before = |start: &&usize| (**start as i64) < number.start;
+        starts.iter().rev().find(is_before).copied()
+    });
+    let first = doubts.chain(mornings).filter(|start| *start < line_from).min();
+    first.map_or(0, |first| {
+        let word = starts.partition_point(|start| *start <= first) - 1;
+        cut - others - word
+    })
 }
 
 /// Each word without its marks and in one way of writing, to know it again.
@@ -345,7 +517,7 @@ mod tests {
     use std::sync::Arc;
 
     use madad_engines::engine::Pending;
-    use madad_engines::{Ask, Clip, ClipEngine, EngineError, Info, Word};
+    use madad_engines::{Ask, Clip, ClipEngine, EngineError, Info};
     use serde_json::json;
 
     use super::super::money::Money;
@@ -380,16 +552,27 @@ mod tests {
         .unwrap()
     }
 
-    fn answered(job: &SecondEar, heard: &Heard) -> Value {
+    fn answered_behind(
+        before: Option<&LineBefore>,
+        job: &SecondEar,
+        heard: &Heard,
+    ) -> Value {
         answer(
             job,
             heard,
             20_100,
             Duration::from_millis(700),
             &NameList::new(&[]),
+            before,
         )
         .unwrap()
         .0
+    }
+
+    /// The line before ends 20 ms before this one, with the price that the clip still has.
+    fn answered(job: &SecondEar, heard: &Heard) -> Value {
+        let before = LineBefore::new(20_380, "We pay seven, and not nine.");
+        answered_behind(Some(&before), job, heard)
     }
 
     #[test]
@@ -562,7 +745,227 @@ mod tests {
     fn only_words_of_the_lines_beside_it_are_no_answer() {
         let job = job("I agree.", "en");
         let others = heard("nine", &[("nine", 0, 280)]);
-        assert!(answer(&job, &others, 20_100, Duration::ZERO, &NameList::new(&[])).is_none());
+        assert!(answer(
+                &job,
+                &others,
+                20_100,
+                Duration::ZERO,
+                &NameList::new(&[]),
+                None
+            )
+            .is_none());
+    }
+
+    /// Lines whose first word is the fact: the language, what ear 1 lost, and what it wrote.
+    const FIRST_WORDS: [(&str, &str, &str); 28] = [
+        ("en", "Fifteen", "boxes are in the store."),
+        ("en", "Six", "hundred riyals for the driver."),
+        ("en", "Twenty", "five thousand riyals for the shop."),
+        ("en", "Not", "before Friday, please."),
+        ("en", "Don't", "deliver on Sunday."),
+        ("en", "Monday", "we meet at the office."),
+        ("en", "Twenty", "first of June we open."),
+        ("ar", "سبعة", "صناديق في المخزن."),
+        ("ar", "ثلاثة", "آلاف ريال للسائق."),
+        ("ar", "مئة", "وعشرون ألف ريال للمحل."),
+        ("ar", "لا", "ترسل البضاعة يوم الجمعة."),
+        ("ar", "الاثنين", "نلتقي في المكتب."),
+        ("ar", "الخامس", "والعشرون من يونيو نفتتح."),
+        ("ur", "سات", "ڈبے گودام میں ہیں۔"),
+        ("ur", "تین", "ہزار روپے ڈرائیور کے۔"),
+        ("ur", "دو لاکھ", "پچاس ہزار روپے دکان کے۔"),
+        ("ur", "نہیں", "قیمت میں ڈیلیوری شامل ہے۔"),
+        ("ur", "پیر", "کو دفتر میں ملتے ہیں۔"),
+        ("ur", "پچیس", "جون کو ہم کھولیں گے۔"),
+        ("ar", "خمسين", "بالمية من الـ price الحين."),
+        ("ar", "مو", "included في السعر."),
+        ("ar", "الأحد", "نرسل الـ order."),
+        ("ur", "پندرہ", "percent پہلے مہینے میں۔"),
+        ("ur", "جمعہ", "کو order بھیج دیں گے۔"),
+        // The small words that make a number a half or a quarter more.
+        ("ur", "سوا", "تین لاکھ روپے دیں گے۔"),
+        ("ur", "ساڑھے", "چار ہزار روپے دیں گے۔"),
+        ("ur", "پونے", "دو لاکھ روپے لگیں گے۔"),
+        ("ur", "ڈھائی", "لاکھ روپے کا کام ہے۔"),
+    ];
+
+    /// `lost` is over 20 ms before the line of [`job`] begins, and `rest` stands in it.
+    fn heard_before(lost: &str, rest: &str) -> Heard {
+        let spread = |text: &'static str, from: u64, to: u64| -> Vec<(&'static str, u64, u64)> {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let ms = (to - from) / words.len().max(1) as u64;
+            let place = |(n, word): (usize, &&'static str)| {
+                let start_ms = from + n as u64 * ms;
+                (*word, start_ms, start_ms + ms)
+            };
+            words.iter().enumerate().map(place).collect()
+        };
+        let all = |text: &str| -> &'static str { Box::leak(text.to_owned().into_boxed_str()) };
+        let mut words = spread(all(lost), 20, 280);
+        words.extend(spread(all(rest), 310, 3_600));
+        heard(&format!("{lost} {rest}"), &words)
+    }
+
+    fn doubts(answer: &Value) -> Vec<&Value> {
+        let facts = answer["facts"].as_array().unwrap();
+        facts.iter().filter(|fact| fact["state"] == "checking").collect()
+    }
+
+    #[test]
+    fn a_number_a_day_or_a_not_that_ear_1_lost_at_the_beginning_is_a_doubt() {
+        // They had not spoken yet, or their line before was over long ago: with the same word at its end too.
+        for (lang, lost, rest) in FIRST_WORDS {
+            let long_ago = LineBefore::new(19_000, &format!("{rest} {lost}"));
+            for before in [None, Some(&long_ago)] {
+                let answer = answered_behind(before, &job(rest, lang), &heard_before(lost, rest));
+                let doubts = doubts(&answer);
+                assert_eq!(doubts.len(), 1, "one doubt, and one mark for it: {lost} {rest}: {answer}");
+                assert_eq!(answer["ear2"]["agrees"], false, "{lost} {rest}");
+                assert_eq!(answer["shown"]["from"], "ear1", "no new value: {lost} {rest}");
+                let readings = doubts[0]["readings"].as_array().unwrap();
+                assert!(
+                    readings.len() == 2 && readings.iter().all(|reading| reading["ears"] == 1),
+                    "{lost} {rest}: {answer}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_line_before_is_no_doubt_in_this_one() {
+        for (lang, end, lost, rest) in [
+            // Its words, or its number in another way of writing it.
+            ("en", "We can pay nine", "nine.", "I agree."),
+            ("en", "We can pay 9", "nine.", "I agree."),
+            ("en", "It is not", "not.", "I agree."),
+            ("en", "Come on Monday", "Monday.", "I agree."),
+            ("ar", "ندفع لك تسعة", "تسعة.", "أنا موافق."),
+            ("ar", "ندفع لك 9", "تسعة.", "أنا موافق."),
+            ("ur", "ہم دیں گے نو", "نو۔", "میں راضی ہوں۔"),
+            ("ur", "ہم آئیں گے پیر", "پیر۔", "میں راضی ہوں۔"),
+            ("ar", "ندفع الـ price تسعة", "تسعة.", "أنا موافق على الـ price."),
+        ] {
+            // The times of the two ears are not the same: ear 2 has the word up to 0.3 s later.
+            for end_ms in [20_380, 20_150, 19_900] {
+                let before = LineBefore::new(end_ms, end);
+                let heard = heard_before(lost, rest);
+                let answer = answered_behind(Some(&before), &job(rest, lang), &heard);
+                assert_eq!(answer["ear2"]["agrees"], true, "{end} | {rest}, {end_ms}: {answer}");
+                assert!(doubts(&answer).is_empty(), "{end} | {rest}, {end_ms}: {answer}");
+            }
+            // Ear 1 heard another word there, or the line was taken back: the word is said in that line all the same.
+            for other in ["We can pay five.", ""] {
+                let before = LineBefore::new(20_380, other);
+                let answer = answered_behind(Some(&before), &job(rest, lang), &heard_before(lost, rest));
+                assert!(doubts(&answer).is_empty(), "{other} | {rest}: {answer}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lost_word_behind_the_end_of_the_line_before_is_a_doubt_without_that_end() {
+        let words = [
+            ("nine.", 0, 130),
+            ("Not", 140, 280),
+            ("before", 310, 900),
+            ("Friday.", 920, 1_400),
+        ];
+        let heard = heard("nine. Not before Friday.", &words);
+        let before = LineBefore::new(20_210, "We pay nine.");
+        let answer = answered_behind(Some(&before), &job("Before Friday.", "en"), &heard);
+        let doubts = doubts(&answer);
+        assert_eq!(doubts.len(), 1, "{answer}");
+        assert_eq!(doubts[0]["kind"], "not", "{answer}");
+        assert!(!answer.to_string().contains("nine"), "{answer}");
+    }
+
+    #[test]
+    fn only_a_number_a_day_or_a_not_before_the_line_makes_a_doubt() {
+        for (lang, lost, rest) in [
+            ("en", "the", "price is good."),
+            ("en", "And", "we pay nine riyals."),
+            ("en", "Khalid", "pays nine riyals."),
+            ("en", "a week", "is fine."),
+            ("ar", "الـ", "سعر زين."),
+            ("ar", "يعني", "ندفع تسعة ريال."),
+            ("ur", "تو", "ہم نو روپے دیں گے۔"),
+            ("ur", "وہ", "order آ گیا۔"),
+        ] {
+            let own = job(rest, lang);
+            let cut = answered_behind(None, &own, &heard_before(lost, rest));
+            let plain = answered_behind(None, &own, &heard(rest, &[]));
+            assert_eq!(cut, plain, "{lost} {rest}");
+        }
+        // Ear 1 joined the "not" to its verb, so nothing is lost. By its times ear 2's "not" is over before the line begins.
+        for (lost, rest, own) in [
+            ("ما", "ندفع قبل الأحد.", "ماندفع قبل الأحد."),
+            ("لا", "ترسل البضاعة.", "لاترسل البضاعة."),
+        ] {
+            let answer = answered_behind(None, &job(own, "ar"), &heard_before(lost, rest));
+            assert!(doubts(&answer).is_empty(), "{own}: {answer}");
+        }
+    }
+
+    #[test]
+    fn a_not_that_both_ears_have_is_one_doubt_at_most() {
+        // Ear 1 wrote it into its first word, and the other words are not the same: one question, whether anything was denied. When the
+        // words are the same it is no question at all.
+        for (own, lost, rest, questions) in [
+            ("ماني شورى من البيت.", "ما", "عني شورى من الديت.", 1),
+            ("ماندفع لهم الحين.", "ما", "عندنا لهم الحين.", 1),
+            ("ماندفع لهم الحين.", "ما", "ندفع لهم الحين.", 0),
+        ] {
+            let answer = answered_behind(None, &job(own, "ar"), &heard_before(lost, rest));
+            let doubts = doubts(&answer);
+            assert_eq!(doubts.len(), questions, "{own} / {lost} {rest}: {answer}");
+            assert!(doubts.iter().all(|fact| fact["kind"] == "not"), "{answer}");
+        }
+        // A number that is lost too is another question.
+        let own = job("ماني شورى من البيت.", "ar");
+        let answer = answered_behind(None, &own, &heard_before("خمسين", "شورى من الديت."));
+        let kinds: Vec<&Value> = doubts(&answer).iter().map(|fact| &fact["kind"]).collect();
+        assert_eq!(kinds.len(), 2, "{answer}");
+    }
+
+    #[test]
+    fn an_engine_that_times_only_the_lost_word_still_makes_a_doubt() {
+        // Its text goes on, its times do not: no timed word is left for the line itself.
+        for (lang, lost, rest) in FIRST_WORDS {
+            let mut some = heard_before(lost, rest);
+            some.words.truncate(lost.split_whitespace().count());
+            let answer = answered_behind(None, &job(rest, lang), &some);
+            assert_eq!(doubts(&answer).len(), 1, "{lost} {rest}: {answer}");
+        }
+    }
+
+    #[test]
+    fn a_subah_that_ear_1_lost_before_a_number_is_kept_for_the_question_whether_it_was_a_sawa() {
+        let names = NameList::new(&[]);
+        let wrote = |before: Option<&LineBefore>, lost: &str, rest: &str| {
+            let heard = heard_before(lost, rest);
+            answer(&job(rest, "ur"), &heard, 20_100, Duration::ZERO, &names, before).unwrap().1.text
+        };
+        for rest in ["تین لاکھ روپے دیں گے۔", "300,000 روپے دیں گے۔"] {
+            assert_eq!(wrote(None, "صبح", rest), format!("صبح {rest}"));
+            // It is the end of their line before, or nobody can take it for a "sawa" there.
+            let before = LineBefore::new(20_380, "ہم آئیں گے صبح");
+            assert_eq!(wrote(Some(&before), "صبح", rest), rest);
+        }
+        for rest in ["ہم آئیں گے۔", "کل تین لاکھ روپے دیں گے۔"] {
+            assert_eq!(wrote(None, "صبح", rest), rest);
+        }
+    }
+
+    #[test]
+    fn who_heard_only_the_lost_word_has_not_heard_the_line() {
+        for (lang, lost, rest) in FIRST_WORDS {
+            let mut only = heard_before(lost, rest);
+            only.words.truncate(lost.split_whitespace().count());
+            lost.clone_into(&mut only.text);
+            let after = Duration::ZERO;
+            let names = NameList::new(&[]);
+            assert!(answer(&job(rest, lang), &only, 20_100, after, &names, None).is_none(), "{lost}");
+        }
     }
 
     #[test]
@@ -671,7 +1074,7 @@ mod tests {
             &job.heard,
             Arc::default(),
         );
-        compared(heard, job, 20_100, NameList::new(&[]))
+        compared(heard, job, 20_100, NameList::new(&[]), None)
             .collect()
             .await
     }

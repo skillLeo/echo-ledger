@@ -225,6 +225,24 @@ async fn a_morning_that_only_ear_2_heard_is_heard_again_and_asked() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Ear 1 lost the first word of its line and timed the next one rightly: for ear 2 the "subah" is over before the line begins, and it is asked all the same.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_only_ear_2_heard_is_asked_at_the_beginning_of_a_line_too() {
+    for (two, third, one, values) in [
+        ("|60 صبح |300 تین لاکھ روپے دیں گے۔", "سوا تین لاکھ روپے دیں گے۔", "تین لاکھ روپے دیں گے۔", [300_000.0, 325_000.0]),
+        ("|60 صبح |300 ہزار لوگ آئے تھے۔", "صبح ہزار لوگ آئے تھے۔", "ہزار لوگ آئے تھے۔", [1_000.0, 1_250.0]),
+    ] {
+        for after in [IN_TIME, LATE] {
+            let relay = relay();
+            hears(&relay, after, two, third);
+            relay.stage.judge_says(300, Says::A);
+            let end = end(&plays(&relay, AGAIN, one, "ur").await, one);
+            assert_eq!((end.state.as_str(), &end.values[..]), ("ask", &values[..]), "{one}, {after}: {}", end.line);
+            assert!(!end.clear.contains(&values[1]), "{one}, {after}: {:?}", end.clear);
+        }
+    }
+}
+
 /// Only the number that ear 2 wrote the "subah" before is asked, and not the same one elsewhere in the line. And one with an hour or another word behind
 /// it is no question here either.
 #[tokio::test(start_paused = true)]
