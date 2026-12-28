@@ -62,5 +62,8 @@ it('leaves a "not" of another sentence alone', function () {
     foreach (Book::table('short_answers')['no_answer']['cases'] as $case) {
         $got = shortAnswerOf($case['text'], $case['lang']);
         expect($got === ShortAnswers::WHY_NOT ? 'ask' : $got)->not->toBe($case['never'], $case['text']);
+        if (isset($case['line'])) {
+            expect(KeyFacts::answer($case['text'], $case['lang']))->not->toBe('yes', $case['text']);
+        }
     }
 });

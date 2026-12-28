@@ -122,6 +122,7 @@ final class KeyFacts
         // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer
         $last = $toks === [] ? 0 : $toks[count($toks) - 1]->end;
         $one = ShortAnswers::read($toks, mb_substr($text, $last, null, 'UTF-8'), $reader->lang);
+        $one = ($one[0] ?? null) === ShortAnswers::GOES_ON ? null : $one;
         $said = match ($one[0] ?? null) {
             ShortAnswers::WHY_NOT => $before !== null && ShortAnswers::asksForYes($before) ? 'yes' : 'ask',
             default => $one[0] ?? null,
@@ -135,9 +136,9 @@ final class KeyFacts
 
                 continue;
             }
-            $hit = $book->at('answer', $toks, $i);
+            $hit = self::together($book, 'answer', $toks, $i, $reader->lang);
             $hit = $hit !== null && $answers($i, $hit[1]) ? $hit : null;
-            $short = $hit === null ? $book->at('answer_short', $toks, $i) : null;
+            $short = $hit === null ? self::together($book, 'answer_short', $toks, $i, $reader->lang) : null;
             if ($short !== null && $isShort($i, $short[1])) {
                 $hit = ['yes', $short[1]];
             }
@@ -175,6 +176,23 @@ final class KeyFacts
         $not = array_any($toks, static fn (Token $t, int $i): bool => ! isset($explained[$i]) && in_array($t->start, $nots, true));
 
         return $not ? (isset($found['yes']) ? 'not yet' : 'no') : 'yes';
+    }
+
+    /**
+     * The answer of this list at token [$i], but no "no problem" whose words a comma or a full stop keeps apart: "No. Problem is the price."
+     *
+     * @param  list<Token>  $toks
+     * @return array{0: mixed, 1: int}|null
+     */
+    private static function together(Book $book, string $list, array $toks, int $i, string $lang): ?array
+    {
+        for ($end = count($toks); ($hit = $book->at($list, array_slice($toks, 0, $end), $i)) !== null; $end = $i + $hit[1] - 1) {
+            if (($list === 'answer' && $hit[0] !== 'yes') || ! ShortAnswers::isApart(array_slice($toks, $i, $hit[1]), $lang)) {
+                return $hit;
+            }
+        }
+
+        return null;
     }
 
     /**

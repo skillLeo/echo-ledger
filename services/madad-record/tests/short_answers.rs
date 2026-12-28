@@ -28,7 +28,7 @@ fn answer(facts: &[Fact]) -> Option<&Fact> {
     facts.iter().find(|fact| fact.kind == "yesno")
 }
 
-fn says<'a>(fact: Option<&'a Fact>) -> Option<&'a str> {
+fn says(fact: Option<&Fact>) -> Option<&str> {
     fact?.value.as_ref()?.as_str()
 }
 
@@ -91,6 +91,15 @@ fn two_ears_that_differ_in_the_no_always_ask() {
         ("en", "Absolutely.", "Absolutely not."),
         ("en", "Yeah.", "Yeah, no."),
         ("en", "Why not.", "No."),
+        // One ear heard a plain no, the other one that nobody can know.
+        ("en", "No.", "No, okay."),
+        ("ar", "لا", "لا، موافق"),
+        ("ur", "نہیں", "ok نہیں"),
+        // "No problem" is a yes only when its words stand together.
+        ("en", "No problem.", "No, sir, problem."),
+        ("en", "No problem.", "No. Problem."),
+        ("ar", "لا مشكلة", "لا والله مشكلة"),
+        ("ur", "کیوں نہیں", "کیوں بھائی، نہیں۔"),
     ];
     let mut wrong = Vec::new();
     for (lang, one, other) in pairs {
@@ -131,4 +140,25 @@ fn a_yes_keeps_its_place_before_a_sentence_with_a_not() {
         let kinds: Vec<(&str, &str)> = facts.iter().map(|fact| (fact.kind.as_str(), state(fact))).collect();
         assert_eq!((says(answer(&facts)), kinds), (Some("yes"), vec![("yesno", "clear"), ("not", "clear")]), "{text}");
     }
+}
+
+/// "No. Problem is the price." and "absolutely not an issue": no line of the table that holds no yes ever shows one, and none of them is asked
+/// "Yes or no?" only because a sentence goes on behind its "not".
+#[test]
+fn a_no_whose_sentence_goes_on_shows_no_yes() {
+    let table: Value = serde_json::from_str(SHORT_ANSWERS).unwrap();
+    let cases: Vec<&Value> = table["no_answer"]["cases"].as_array().unwrap().iter().filter(|case| case["line"] == "no yes").collect();
+    assert!(cases.len() >= 12);
+    let mut wrong = Vec::new();
+    for case in cases {
+        let (lang, text) = (case["lang"].as_str().unwrap(), case["text"].as_str().unwrap());
+        for facts in [finished(&heard(text, lang), &names()).1, both(text, text, lang)] {
+            // "Surely not expensive, agreed" has a yes of its own behind the comma, and its "not" stays beside it.
+            let has_yes = says(answer(&facts)) == Some("yes") && !facts.iter().any(|fact| fact.kind == "not");
+            if facts.is_empty() || has_yes || facts.iter().any(|fact| fact.state == State::Checking && fact.kind == "yesno" && fact.readings.len() > 1) {
+                wrong.push(format!("{lang}: {text}: {:?}", facts.iter().map(|fact| format!("{} {} {:?}", state(fact), fact.kind, fact.value)).collect::<Vec<_>>()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

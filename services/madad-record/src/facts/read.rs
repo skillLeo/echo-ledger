@@ -40,6 +40,8 @@ pub(super) struct Piece {
     /// An answer that nobody can know, "ok نہیں" or "why not" ([`short_answers`]). Its value is a "no", so it never counts as a yes, and the two
     /// ears ask for it ([`ask_unclear`]).
     pub unclear: Option<Short>,
+    /// Where the "no" of an unclear answer stands: beside a plain answer of ear 1 the screen shows only this, نعم أو لا.
+    pub no_at: Option<Span>,
 }
 
 impl Piece {
@@ -58,6 +60,7 @@ impl Piece {
             core: None,
             covers: Vec::new(),
             unclear: None,
+            no_at: None,
         }
     }
 
@@ -232,14 +235,20 @@ fn answer(text: &Text) -> Option<Piece> {
         && let Some(at) = text.span_of(words)
     {
         let one = match said {
-            Short::No => ("no", at),
-            Short::Yes => not_yet(words).unwrap_or(("yes", at)),
+            Short::No => Some(("no", at)),
+            Short::Yes => Some(not_yet(words).unwrap_or(("yes", at))),
+            // Only its "not" stays, a fact of its own.
+            Short::GoesOn => None,
             Short::Ask | Short::WhyNot => match not_yet(words) {
-                Some(one) => one,
-                None => return Some(Piece { unclear: Some(said), ..Piece::new("yesno", Some(json!("no")), at) }),
+                Some(one) => Some(one),
+                None => {
+                    let is_in = |(k, answer, n): &(usize, Answer, usize)| answer.value == "no" && *k < words.1 && words.0 < k + n;
+                    let no_at = answers(text).into_iter().find(is_in).and_then(|(k, _, n)| text.span_of((k, k + n)));
+                    return Some(Piece { unclear: Some(said), no_at, ..Piece::new("yesno", Some(json!("no")), at) });
+                }
             },
         };
-        found.push(one);
+        found.extend(one);
     }
     for (k, answer, n) in answers(text) {
         if short.is_some_and(|(_, (from, to))| k < to && from < k + n) {
@@ -269,9 +278,10 @@ pub(super) fn ask_unclear(ones: &mut [Piece], twos: &mut [Piece], is_yes: bool) 
     }
     match (one.unclear, two.unclear) {
         (Some(_), Some(_)) => two.value = yes(),
-        // A "why not" beside a plain no: one of the two may be a yes.
-        (Some(Short::WhyNot), None) if is_no(two) => one.value = yes(),
-        (None, Some(Short::WhyNot)) if is_no(one) => two.value = yes(),
+        // "No, agreed" or "why not" beside a plain no: it may be a yes.
+        (Some(_), None) if is_no(two) => one.value = yes(),
+        (None, Some(_)) if is_no(one) => two.value = yes(),
+        (None, Some(Short::Ask)) => two.at = two.no_at.unwrap_or(two.at),
         _ => {}
     }
 }
@@ -280,11 +290,22 @@ pub(super) fn ask_unclear(ones: &mut [Piece], twos: &mut [Piece], is_yes: bool) 
 /// 5,000" and "we agreed on Friday" give none.
 fn answers(text: &Text) -> Vec<(usize, Answer, usize)> {
     let words = lists().of(text.lang);
+    // No "no problem" whose words a comma or a full stop keeps apart: "No. Problem is the price."
+    let together = |k: usize| {
+        let mut end = text.words.len();
+        loop {
+            let (answer, n) = words.answers.at(&text.words[..end], k)?;
+            if answer.value != "yes" || !short_answers::is_apart(&text.words[k..k + n], text.lang) {
+                return Some((answer, n));
+            }
+            end = k + n - 1;
+        }
+    };
     let mut out = Vec::new();
     let mut start = true;
     let mut k = 0;
     while k < text.words.len() {
-        if start && let Some((answer, n)) = words.answers.at(&text.words, k) {
+        if start && let Some((answer, n)) = together(k) {
             let end = behind_answer(text, k + n);
             let gap = text.behind(end - 1);
             let alone = end >= text.words.len() || Text::pauses(gap);

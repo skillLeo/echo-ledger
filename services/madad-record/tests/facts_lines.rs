@@ -297,9 +297,9 @@ const YES_NO_NOT: Rows = &[
     ("ur", "میں نے یہ نہیں کہا۔", "not not «نہیں»"),
     ("ur", "بغیر رسید کے نہیں۔", "not not «بغیر» · not not «نہیں»"),
     ("ur", "جی، بھیج دیں۔", ""),
-    ("ur", "بالکل نہیں۔", "not not «نہیں»"),
+    ("ur", "بالکل نہیں۔", "yesno no «بالکل نہیں»"),
     ("ur", "دیکھتے ہیں۔", "yesno not_yet «دیکھتے ہیں»"),
-    ("ur-Latn", "bilkul nahi", "not not «nahi»"),
+    ("ur-Latn", "bilkul nahi", "yesno no «bilkul nahi»"),
     ("ur-Latn", "dekhte hain", "yesno not_yet «dekhte hain»"),
 ];
 

@@ -19,6 +19,9 @@ final class ShortAnswers
     /** "Why not": a yes to a question (asksForYes), and behind anything else a question of its own. */
     public const WHY_NOT = 'why not';
 
+    /** "Absolutely not an issue", جی بالکل نہیں آئیں گے: the sentence of the no goes on. Its yes word is no yes, and it is no sure no either. */
+    public const GOES_ON = 'goes on';
+
     /** The longest form of the lists, in words. */
     private const LONGEST = 6;
 
@@ -82,6 +85,8 @@ final class ShortAnswers
             'no' => $forms($all($own['forms']['no'])) + $goesOn,
             'goes_on' => $goesOn,
             'why_not' => $forms($all($own['forms']['why_not'])),
+            // These count in a longer line too. The others are a yes only when the line is nothing else.
+            'sure_yes' => $forms($known($meaning['answer']['yes'])),
             'yes_words' => $forms([...$known($meaning['answer']['yes']), ...$known($meaning['answer_short']['words']), ...$all($own['words']['yes'])]),
             'no_words' => $forms([...$known($meaning['answer']['no']), ...$all($own['words']['no'])]),
             'neither' => $forms([...$known($meaning['answer']['not a no']), ...$known($meaning['answer_never_mind']['words'])]),
@@ -151,11 +156,13 @@ final class ShortAnswers
         // What stands before each word, also around the words that are left out, and behind the last one.
         $gaps = [];
         $pauses = [];
+        $apart = [];
         for ($n = 0; $n <= $count; $n++) {
             $from = $n === 0 ? 0 : $kept[$n - 1] + 1;
             $to = isset($kept[$n]) ? $kept[$n] + 1 : count($toks);
             $gaps[$n] = implode(' ', array_map(static fn (Token $token): string => $token->gap, array_slice($toks, $from, $to - $from))).($n === $count ? $tail : '');
             $pauses[$n] = $n === 0 || $n === $count ? self::STOP : self::pause($gaps[$n]);
+            $apart[$n] = $n > 0 && $n < $count && ($pauses[$n] !== 0 || $kept[$n] !== $kept[$n - 1] + 1);
             // "Yeah, no we can't": the no is an answer, and a sentence begins behind it.
             if ($pauses[$n] === 0 && isset($this->speakers[$words[$n]], $this->forms['no_words'][$words[$n - 1]])) {
                 $pauses[$n] = self::COMMA;
@@ -164,8 +171,9 @@ final class ShortAnswers
         // Nothing but an answer: an engine writes a full stop where it likes, "Yeah. No."
         if (! array_any(array_slice($gaps, 1), self::isAsked(...)) && $this->isCovered($words, ...self::every())) {
             $said = $this->answer($words);
+            $isTorn = $said !== null && $this->isTorn($said[0], $words, $apart, 0, $count);
 
-            return $said === null || $said[1] ? null : [$said[0], $kept[0], $kept[$count - 1]];
+            return $said === null || ($said[1] && ! $isTorn) ? null : [$isTorn ? self::ASK : $said[0], $kept[0], $kept[$count - 1]];
         }
         $found = [];
         for ($from = 0; $from < $count; $from = $end) {
@@ -175,13 +183,14 @@ final class ShortAnswers
             }
             $said = self::isAsked($gaps[$end]) ? null : $this->atBegin($words, $pauses, $from, $end);
             if ($said !== null) {
-                $found[] = $said;
+                $found[] = $this->isTorn($said[0], $words, $apart, $said[2], $said[3]) ? [self::ASK, false, $said[2], $said[3]] : $said;
             }
         }
         // Each part of the line says what it says; a yes here and a no there are both.
         $values = array_column($found, 0);
         $isBoth = in_array(self::NO, $values, true) && array_intersect([self::YES, self::WHY_NOT], $values) !== [];
-        $one = array_find($found, static fn (array $said): bool => $said[0] === self::ASK && ! $said[1]) ?? array_find($found, static fn (array $said): bool => ! $said[1]);
+        $one = array_find($found, static fn (array $said): bool => $said[0] === self::ASK && ! $said[1]) ?? array_find($found, static fn (array $said): bool => ! $said[1] && $said[0] !== self::GOES_ON)
+            ?? array_find($found, static fn (array $said): bool => ! $said[1]);
         if ($one === null) {
             return null;
         }
@@ -193,6 +202,48 @@ final class ShortAnswers
         };
 
         return [$value, $kept[$one[2]], $kept[$one[3] - 1]];
+    }
+
+    /**
+     * Whether this yes is one only because words were left out or a pause was not looked at: "No, sir, problem" is no "no problem", and
+     * کیوں بھائی، نہیں no "why not". "No, no problem" holds one whose words stand together.
+     *
+     * @param  list<string>  $words
+     * @param  array<int, bool>  $apart  whether something stands before this word: a pause, or a word that was left out
+     */
+    private function isTorn(string $value, array $words, array $apart, int $start, int $end): bool
+    {
+        if ($value !== self::YES && $value !== self::WHY_NOT) {
+            return false;
+        }
+        [$torn, $together] = [[], []];
+        for ($from = $start; $from < $end; $from++) {
+            for ($to = $from + 2; $to <= min($end, $from + self::LONGEST); $to++) {
+                $part = array_slice($words, $from, $to - $from);
+                $isOne = array_any($part, fn (string $word): bool => isset($this->inside[$word]))
+                    && array_any(['yes', 'yes_words', 'why_not'], fn (string $name): bool => isset($this->forms[$name][implode(' ', $part)]));
+                if ($isOne && array_any(array_slice($apart, $from + 1, $to - $from - 1), static fn (bool $is): bool => $is)) {
+                    $torn[] = [$from, $to];
+                } elseif ($isOne) {
+                    $together[] = [$from, $to];
+                }
+            }
+        }
+
+        return array_any($torn, static fn (array $one): bool => ! array_any($together, static fn (array $other): bool => $other[0] >= $one[0] && $other[1] <= $one[1]));
+    }
+
+    /**
+     * Whether a pause stands inside these words, which are a yes only together: "No. Problem is the price."
+     *
+     * @param  list<Token>  $toks
+     */
+    public static function isApart(array $toks, string $lang): bool
+    {
+        $inside = self::for($lang)->inside;
+
+        return array_any($toks, static fn (Token $token): bool => isset($inside[$token->word]))
+            && array_any(array_slice($toks, 1), static fn (Token $token): bool => self::pause($token->gap) !== 0);
     }
 
     /**
@@ -211,14 +262,19 @@ final class ShortAnswers
                 // "جی بالکل، نہیں آئیں گے": the comma may be the engine's.
                 $isOne = array_all(range($from, $end - 1), static fn (int $n): bool => $n === $from || $pauses[$n] === 0);
 
-                return [$isOne ? self::NO : self::ASK, false, $from, $end];
+                return [$isOne ? self::GOES_ON : self::ASK, false, $from, $end];
             }
             $before = array_filter($places, static fn (int $n): bool => $n > $from && $pauses[$n] !== 0);
             $end = $before === [] ? $from : max($before);
         }
-        $said = $end === $from ? null : $this->answer(array_slice($words, $from, $end - $from));
+        $part = array_slice($words, $from, $end - $from);
+        $said = $part === [] ? null : $this->answer($part);
+        if ($said === null) {
+            return null;
+        }
 
-        return $said === null ? null : [...$said, $from, $end];
+        // "We have no problem. The price is not fixed": alone it is a yes, before another sentence nobody knows.
+        return [$said[0], $said[1] || ($said[0] === self::YES && ! $this->isCovered($part, 'yes', 'sure_yes')), $from, $end];
     }
 
     /**

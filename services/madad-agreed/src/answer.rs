@@ -63,7 +63,7 @@ impl Asked<'_> {
         match short_answers::of(&line.shown.text, lang) {
             Some(Short::No) => return Verdict::No,
             Some(Short::Ask) => return Verdict::Unclear,
-            Some(Short::Yes | Short::WhyNot) | None => {}
+            Some(Short::Yes | Short::WhyNot | Short::GoesOn) | None => {}
         }
         let read = self.read(&Said::new(&line.shown.text, lang));
         if is_marked(&line.shown.text) || !(read.is_yes() || read.is_open()) {

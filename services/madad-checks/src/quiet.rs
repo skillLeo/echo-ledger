@@ -332,7 +332,7 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
     // "Absolutely not", "ok نہیں": the yes word in it is no yes.
     match short_answers::of(&seen.line.shown.text, Some(seen.lang)) {
-        Some(Short::No | Short::Ask) => return false,
+        Some(Short::No | Short::Ask | Short::GoesOn) => return false,
         Some(Short::WhyNot) if !answers_a_question(known, seen) => return false,
         _ => {}
     }

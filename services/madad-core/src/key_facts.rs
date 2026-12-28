@@ -4826,21 +4826,32 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
     };
     // "Yeah, no", طبعًا لا, "no problem at all": a yes word and a no word that are one answer
     let tail = toks.last().map_or_else(String::new, |t| slice(&r.chars, t.end, r.chars.len()));
-    let one = short_answers::read(toks, &tail, r.lang);
+    let one = short_answers::read(toks, &tail, r.lang).filter(|said| said.value != Short::GoesOn);
+    // No "no problem" whose words a comma or a full stop keeps apart: "No. Problem is the price."
+    let together = |list: &Phrases, i: usize, is_yes: bool| -> Option<(Pv, usize)> {
+        let mut end = toks.len();
+        loop {
+            let (hit, n) = list.at(&toks[..end], i, false)?;
+            if !(is_yes || hit.name() == "yes") || !short_answers::is_apart(&toks[i..i + n], r.lang) {
+                return Some((hit, n));
+            }
+            end = i + n - 1;
+        }
+    };
     while i < toks.len() {
         if let Some(said) = one.as_ref().filter(|said| said.words.contains(&i)) {
             let value = match said.value {
                 Short::Yes => "yes",
                 Short::No => "no",
-                Short::Ask | Short::WhyNot => "ask",
+                Short::Ask | Short::WhyNot | Short::GoesOn => "ask",
             };
             found.push((value.to_string(), toks[said.words.start].start, toks[said.words.end - 1].end));
             explained[said.words.clone()].fill(true);
             i = said.words.end;
             continue;
         }
-        let hit = b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
-        match hit.or_else(|| short.at(toks, i, false).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
+        let hit = together(&b.answer, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
+        match hit.or_else(|| together(short, i, true).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
             Some((hit, n)) => {
                 found.push((hit, toks[i].start, toks[i + n - 1].end));
                 explained[i..i + n].fill(true);

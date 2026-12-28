@@ -93,7 +93,11 @@ fn a_not_of_another_sentence_is_no_answer() {
             Short::Yes => "yes",
             Short::No => "no",
             Short::Ask | Short::WhyNot => "ask",
+            Short::GoesOn => "goes on",
         });
+        if case["line"] == "no yes" && answer(text, lang) == Some("yes") {
+            wrong.push(format!("{case}: the whole line is a yes"));
+        }
         if got.is_some() && got == case["never"].as_str() {
             wrong.push(format!("{case}: {got:?}"));
         }

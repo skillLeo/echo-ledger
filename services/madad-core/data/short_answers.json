@@ -593,7 +593,6 @@
     "Yeah, not really.",
     "Absolutely not.",
     "Absolutely not, sir.",
-    "Absolutely not at this price.",
     "Definitely not.",
     "No, definitely not.",
     "Of course not.",
@@ -607,6 +606,10 @@
     "No, not possible, sorry."
    ],
    "ask": [
+    "No sir, problem.",
+    "No, sorry, problem.",
+    "No, problem.",
+    "No. Problem.",
     "Yes, no.",
     "Yes and no.",
     "No, yes.",
@@ -691,7 +694,6 @@
     "أكيد لا.",
     "أكيد لا يا أخي.",
     "أكيد مو.",
-    "طبعًا مو بهذا السعر.",
     "مستحيل.",
     "لا، مستحيل.",
     "مو موافق.",
@@ -706,6 +708,10 @@
     "مو تمام."
    ],
    "ask": [
+    "لا والله مشكلة",
+    "لا يا أخي، مشكلة.",
+    "لا، مشكلة.",
+    "ليش يا أخي، لا.",
     "لا، تمام.",
     "لا تمام",
     "لا لا، تمام.",
@@ -802,6 +808,9 @@
     "یقیناً نہیں۔"
    ],
    "ask": [
+    "کیوں بھائی، نہیں۔",
+    "کیوں جی، نہیں۔",
+    "کوئی مسئلہ، نہیں۔",
     "ہاں نہیں",
     "ہاں، نہیں۔",
     "جی ہاں، نہیں۔",
@@ -873,6 +882,7 @@
     "mumkin nahi"
    ],
    "ask": [
+    "kyun bhai, nahi",
     "haan nahi",
     "haan, nahi",
     "nahi, haan",
@@ -1060,6 +1070,88 @@
     "lang": "ur",
     "text": "بالکل نیا ہے",
     "never": "no"
+   },
+   {
+    "lang": "en",
+    "text": "Absolutely not at this price.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "طبعًا مو بهذا السعر.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "en",
+    "text": "Absolutely not an issue.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "en",
+    "text": "Of course not an issue.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "طبعًا ما في إشكال.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "طبعًا ما عندنا أي مشكلة.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "أكيد مو غالي، موافق.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ur",
+    "text": "جی بالکل نہیں آئیں گے۔",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ur-Latn",
+    "text": "ji bilkul nahi aayenge",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "en",
+    "text": "No, problem is the price.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "en",
+    "text": "No. Problem is the price.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "لا، مشكلة كبيرة.",
+    "never": "no",
+    "line": "no yes"
+   },
+   {
+    "lang": "ar",
+    "text": "ما عندنا مشكلة. السعر مو ثابت.",
+    "never": "yes"
+   },
+   {
+    "lang": "ar",
+    "text": "السعر مو ثابت. ما عندنا مشكلة.",
+    "never": "yes"
    },
    {
     "lang": "en",

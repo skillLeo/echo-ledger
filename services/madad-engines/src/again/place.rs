@@ -525,7 +525,7 @@ fn short_answer(place: &Place, text: &str, lang: &str, has_yes: bool) -> Result<
     }
     let of = |text: &str| short_answers::of(text, Some(lang));
     let all = |value: &str| place.ears().all(|ear| ear.fact.as_ref().is_some_and(|fact| fact.kind == "yesno" && fact.value.as_str() == Some(value)));
-    let is_mixed = |ear: &Ear| matches!(of(&ear.text), Some(Short::No | Short::Ask | Short::WhyNot));
+    let is_mixed = |ear: &Ear| matches!(of(&ear.text), Some(Short::No | Short::Ask | Short::WhyNot | Short::GoesOn));
     if !all("yes") && !all("no") && place.ears().any(is_mixed) {
         return Err(NoVote::Elsewhere);
     }
@@ -534,7 +534,7 @@ fn short_answer(place: &Place, text: &str, lang: &str, has_yes: bool) -> Result<
         Some(Short::No) if all("no") => known(),
         // The line before decided what the ears' "why not" is.
         Some(Short::Yes | Short::WhyNot) if all("yes") => known(),
-        Some(Short::No) if !has_yes => Ok(None),
+        Some(Short::No | Short::GoesOn) if !has_yes => Ok(None),
         Some(Short::Yes) | None => Ok(None),
         Some(_) => Err(NoVote::Elsewhere),
     }
