@@ -40,6 +40,9 @@ final class Gates
     /** The other side may say "hmm" in between. */
     private const CORRECTS_WITHIN = 4;
 
+    /** A line with so few words can be the middle of a sentence. */
+    private const BROKEN_OFF = 2;
+
     /**
      * @param  list<Line>  $lines  the whole source, in order
      * @param  list<Claim>  $claims
@@ -126,7 +129,8 @@ final class Gates
         }
         $at = (int) array_search($line, $lines, true);
         if ($fact->value?->value === 'included' && (self::isUnsaid($fact, array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $names)
-            || self::isBegunOtherwise($fact, array_slice($lines, max(0, $at - self::CORRECTS_WITHIN), min($at, self::CORRECTS_WITHIN)), $names))) {
+            || self::isBegunOtherwise($fact, array_slice($lines, max(0, $at - self::CORRECTS_WITHIN), min($at, self::CORRECTS_WITHIN)), $names)
+            || GiftBack::isIn($fact->quote, $lines, $at, $names, self::deniedBy($fact, $facts)))) {
             return true;
         }
         if ($fact->yes !== null) {
@@ -175,6 +179,17 @@ final class Gates
     }
 
     /**
+     * The lines with a fact of their own that says the contrary of the same thing: "The hosting is included." – "It is not." Both are shown.
+     *
+     * @param  array<string, Found>  $facts
+     * @return list<Line>
+     */
+    private static function deniedBy(Found $fact, array $facts): array
+    {
+        return array_values(array_map(static fn (Found $other): Line => $other->quote->line, array_filter($facts, static fn (Found $other): bool => $other->topic !== null && $other->topic === $fact->topic && in_array($other->value?->value, ['not_included', 'own_price'], true))));
+    }
+
+    /**
      * The other side answered the offer in between, with more than "hmm", and the next offer does not begin with a "sorry".
      *
      * @param  list<Line>  $between
@@ -189,7 +204,7 @@ final class Gates
     /**
      * "ڈلیوری مفت" – "نہیں ہے" – "ٹھیک ہے": the same speaker ends the sentence in the next line, and the yes behind it is for that. The other
      * side can only have said "hmm" or "okay" in between: a "no" to a question of theirs is an answer. Behind the yes that counts only a whole
-     * "it is not" does it. "Included." – "Okay." – "Sorry, only the domain." takes the yes back, and the offer was made (AfterYes).
+     * "it is not" does it, or who takes it back: "Included." – "Okay." – "Sorry, only the domain.".
      *
      * @param  list<Line>  $next
      * @param  list<string>  $names
@@ -197,7 +212,7 @@ final class Gates
     private static function isUnsaid(Found $fact, array $next, array $names): bool
     {
         $isAgreed = $isAnswered = false;
-        foreach ($next as $other) {
+        foreach ($next as $n => $other) {
             if (self::isOfSame($fact->quote->line, $other)) {
                 // "جی", "um": it goes on in the next line.
                 if (Nearby::isOnly(['filler', 'with_yes'], $other->text, $other->lang())) {
@@ -206,10 +221,15 @@ final class Gates
 
                 return array_any(TwoLines::leftOut($other, $names), static fn (array $one): bool => ! $one['isInSentence'])
                     || (TwoLines::isRest($other) && (! $isAgreed || Words::has('is_words', $other->text, $other->lang())))
-                    || (! $isAnswered && (ScopeGate::isUnsaid($other) || self::isTakenBack($fact, $other) || Nearby::isRefusal($other->text, $other->lang())));
+                    || self::isTakenBack($fact, $other)
+                    || (! $isAnswered && (ScopeGate::isUnsaid($other) || Nearby::isRefusal($other->text, $other->lang())));
             }
             if (! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'thanks', 'friends'], $other->text, $other->lang())) {
-                return false;
+                // "Wow, that's kind of you." – "Sorry, it's not." A "no" to a question is an answer.
+                $behind = $next[$n + 1] ?? null;
+
+                return $behind !== null && self::isOfSame($fact->quote->line, $behind) && ! Nearby::asksAnything($other->text, $other->lang())
+                    && Words::has('slip', $behind->text, $behind->lang()) && TwoLines::isRest($behind);
             }
             $isAgreed = $isAgreed || $other === $fact->yes?->line;
             $isAnswered = $isAnswered || ! Nearby::isOnly(['filler'], $other->text, $other->lang());
@@ -226,6 +246,9 @@ final class Gates
      */
     private static function isBegunOtherwise(Found $fact, array $before, array $names): bool
     {
+        if (self::isLeftHanging($fact->quote, $before)) {
+            return true;
+        }
         $begun = null;
         foreach (array_reverse($before) as $other) {
             if (Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong'], $other->text, $other->lang())) {
@@ -243,6 +266,43 @@ final class Gates
         }
 
         return $begun !== null && TwoLines::isBegunOtherwise($begun, $fact->quote, $names);
+    }
+
+    /**
+     * "We don't offer" – "free delivery": what the same speaker said right before the gift, in its own line or in the lines before, breaks off
+     * behind a "not".
+     *
+     * @param  list<Line>  $before
+     */
+    private static function isLeftHanging(Span $quote, array $before): bool
+    {
+        $line = $quote->line;
+        $front = trim(mb_substr($line->text, 0, $quote->sentence(PHP_INT_MAX)->from, 'UTF-8'));
+        $read = static fn (string $text): Line => new Line(ref: '', text: $text, side: $line->side, speaker: $line->speaker, language: $line->language);
+        if ($front !== '') {
+            return TwoLines::isLeftHanging($read($front), $quote);
+        }
+        $text = '';
+        foreach (array_reverse($before) as $other) {
+            if (Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong'], $other->text, $other->lang()) && ($text === '' || ! self::isOfSame($line, $other))) {
+                continue;
+            }
+            if (! self::isOfSame($line, $other) || ($text !== '' && TwoLines::isEnded($other))) {
+                break;
+            }
+            // The line itself is read already.
+            $begun = $text === '' ? $other : $read(rtrim($other->text).' '.$text);
+            $text = rtrim($begun->text);
+            // "We don't" – "offer" – "free delivery": two words alone can go on from the line before.
+            if (TwoLines::isLeftHanging($begun, $quote)) {
+                return true;
+            }
+            if (TwoLines::isEnded($begun) || Nearby::words($begun, 0, mb_strlen($text, 'UTF-8')) > self::BROKEN_OFF) {
+                break;
+            }
+        }
+
+        return false;
     }
 
     private static function isOfSame(Line $line, Line $other): bool

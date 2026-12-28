@@ -37,6 +37,15 @@ final class Thing
      */
     public static function places(array $names, Line $line): array
     {
+        return $line->once('places '.json_encode($names, JSON_THROW_ON_ERROR), static fn (): array => self::findPlaces($names, $line));
+    }
+
+    /**
+     * @param  list<string>  $names
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function findPlaces(array $names, Line $line): array
+    {
         $lang = $line->lang();
         $places = [];
         foreach ($names as $name) {
@@ -267,10 +276,8 @@ final class Thing
         $line = $quote->line;
         $clause = self::withoutMark($quote)->clause();
         $area = new Span($line, $clause->from, max($quote->to, $clause->to));
-        $free = [...$said, ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts())];
-        foreach (self::SMALL as $list) {
-            array_push($free, ...Words::spans($list, $line->text, $line->lang()));
-        }
+        $small = $line->once('small words', static fn (): array => array_merge(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts()), ...array_map(static fn (string $list): array => Words::spans($list, $line->text, $line->lang()), self::SMALL)));
+        $free = [...$said, ...array_filter($small, static fn (array $span): bool => $area->touches($span[0], $span[1]))];
         $words = array_map(static fn ($token): array => [$area->from + $token->start, $area->from + $token->end], Text::tokens($area->text(), $line->lang()));
 
         return array_values(array_filter($words, static fn (array $word): bool => ! Nearby::isInside($word[0], $word[1], $free)));

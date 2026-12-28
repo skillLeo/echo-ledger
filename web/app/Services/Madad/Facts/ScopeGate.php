@@ -19,6 +19,9 @@ final class ScopeGate
 
     private const LISTS = ['cancel', 'not_included', 'own_price', 'included', 'for_free'];
 
+    /** What says that something costs nothing more. */
+    private const GIFTS = ['included', 'for_free', 'in_at_end'];
+
     /** A "not" right at the words turns these round: "can't be included", "no extra cost". "Not free" says no price. */
     private const TURNED = ['included' => 'not_included', 'own_price' => 'included'];
 
@@ -27,6 +30,9 @@ final class ScopeGate
 
     /** "You don't pay anything for it" has so many words at the most. */
     private const NOTHING = 7;
+
+    /** So many letters beside a "not" that tears a phrase apart are enough to find it. */
+    private const TORN = 200;
 
     /** Words that leave it open: [list, where it stands, why]. */
     private const AGAINST = [
@@ -206,6 +212,69 @@ final class ScopeGate
 
         // "The cable for the printer is not included" names the printer, and is still about the cable.
         return ($isNamed ? null : Thing::own($quote, self::places($said))) ?? Thing::long($quote, self::places($said));
+    }
+
+    /**
+     * Where a line says of anything that it is not free or not in the price, or where a "not" stands beside such words and nobody can tell
+     * what it is for.
+     *
+     * @return list<array{0: int, 1: int, 2: bool}> with true for a "no" that stands alone: "but the hooks, no"
+     */
+    public static function denied(Line $line): array
+    {
+        $isDenied = static fn (array $words): bool => $words[0] === 'not_included' || ($words[0] === null && in_array($words[3], self::GIFTS, true));
+
+        return array_values(array_map(static fn (array $words): array => [$words[1], $words[2], $words[3] === 'bare_no'], array_filter(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), $isDenied)));
+    }
+
+    /** @return list<array{0: int, 1: int}> where the sentence says what something costs or that it costs nothing */
+    public static function sayings(Span $words): array
+    {
+        return self::places(self::said($words->sentence(PHP_INT_MAX)));
+    }
+
+    /**
+     * Whether what stands here is said of the topic; null when its sentence does not name it.
+     *
+     * @param  list<string>  $topicWords
+     */
+    public static function isNamedIn(Span $words, array $topicWords): ?bool
+    {
+        $sentence = $words->sentence(PHP_INT_MAX);
+        if (! array_any(Thing::places($topicWords, $words->line), static fn (array $name): bool => $sentence->holds($name[0], $name[1]))) {
+            return null;
+        }
+        $said = self::said($sentence);
+        $mine = array_find($said, static fn (array $one): bool => $words->touches($one[1], $one[2]));
+
+        return $mine === null || self::isAbout($words, $topicWords, $mine, $said);
+    }
+
+    /** "The fitting is not free": this part names one thing of its own in front of the words. "It is not free", "ab free nahi rahi" name none. */
+    public static function namesOwn(Span $words): bool
+    {
+        // The "not" belongs to what is said, not to the thing.
+        $said = [...self::sayings($words), ...Nearby::nots($words)];
+        $thing = Thing::own($words, $said) ?? Thing::long($words, $said);
+
+        return $thing !== null && $thing[0] < $words->from;
+    }
+
+    /**
+     * "The delivery is extra", «التوصيل عليه رسوم»: the line gives the topic a price of its own, by its name.
+     *
+     * @param  list<string>  $topicWords
+     */
+    public static function hasOwnPrice(Line $line, array $topicWords, int $from = 0): bool
+    {
+        $priced = $line->once('own prices', static fn (): array => self::places(array_filter(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))), static fn (array $words): bool => $words[0] === 'own_price')));
+
+        return array_any($priced, static function (array $words) use ($line, $topicWords, $from): bool {
+            $here = new Span($line, ...$words);
+            $said = $words[0] >= $from && self::isNamedIn($here, $topicWords) === true ? self::find($here, $topicWords, answered: true) : null;
+
+            return $said instanceof Value && $said->value === 'own_price';
+        });
     }
 
     /**
@@ -390,7 +459,10 @@ final class ScopeGate
      */
     private static function said(Span $sentence): array
     {
-        return self::told($sentence->line, [...self::words($sentence), ...self::bareNo($sentence)]);
+        $line = $sentence->line;
+
+        // Kept: each "not" of a line and each gift before it ask for the same sentence. Who sells is found out later than the words.
+        return $line->once("said {$sentence->from} {$sentence->to} ".json_encode($line->sells), static fn (): array => self::told($line, [...self::words($sentence), ...self::bareNo($sentence)]));
     }
 
     /** @return list<array{0: string, 1: int, 2: int}> the words that say it, without a "no" that stands alone */
@@ -451,10 +523,12 @@ final class ScopeGate
         $found = [];
         foreach (Sentences::parts($line->text) as [$from, $to]) {
             foreach ($sentence->holds($from, $to) ? Nearby::nots(new Span($line, $from, $to)) : [] as [$no, $not]) {
-                $without = mb_substr($line->text, $from, $no - $from, 'UTF-8').str_repeat(' ', $not - $no).mb_substr($line->text, $not, $to - $not, 'UTF-8');
+                // Of a very long part only what stands near: it can hold a thousand of them.
+                [$first, $last] = $to - $from <= self::TORN ? [$from, $to] : [max($from, $no - self::TORN), min($to, $not + self::TORN)];
+                $without = mb_substr($line->text, $first, $no - $first, 'UTF-8').str_repeat(' ', $not - $no).mb_substr($line->text, $not, $last - $not, 'UTF-8');
                 foreach (Words::spans('included', $without, $line->lang()) as [$start, $end]) {
-                    if ($from + $start < $no && $from + $end > $not) {
-                        $found[] = ['not_included', $from + $start, $from + $end];
+                    if ($first + $start < $no && $first + $end > $not) {
+                        $found[] = ['not_included', $first + $start, $first + $end];
                     }
                 }
             }

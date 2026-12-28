@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
+
 /**
  * An engine begins a new line where a person breathes: "The delivery is not" – "free, sorry", "everything but the" – "delivery is free",
  * "ڈلیوری مفت" – "تو نہیں ہے". What the same speaker says right before some words and right behind them can turn what they say, in
@@ -22,6 +25,9 @@ final class TwoLines
 
     /** More words beside a thing say more than that it is left out. */
     private const LONGEST = 12;
+
+    /** So few words behind a "not" are a verb that still waits for its thing: "we don't offer", "ما نقدر نعطيك". */
+    private const VERB_ONLY = 2;
 
     /**
      * The next words are nothing but a "not": "نہیں ہے", "it is not", "تھوڑی ہے" ("it is hardly").
@@ -136,6 +142,78 @@ final class TwoLines
 
         return preg_match('/\p{Po}$/u', $text) !== 1
             && array_any(['before_thing', 'goes_on', 'is_words'], static fn (string $list): bool => array_any(Words::spans($list, $text, $lang), static fn (array $one): bool => $one[1] === $end));
+    }
+
+    /** The line ends as a sentence does. */
+    public static function isEnded(Line $line): bool
+    {
+        return preg_match('/[.!?؟۔]["”»)]*\s*$/u', $line->text) === 1;
+    }
+
+    /**
+     * "We don't offer" – "free delivery", "I don't believe" – "the delivery is free", «ما في» – «توصيل مجاني»: what stands before ends with a sentence
+     * that has a "not" and says nothing itself of what is free. Such a "not" can be for the gift, and nobody can tell. It is not where it has done
+     * its work: "no" and "it is not" are answers, Urdu ends its sentence with it ("warranty nahi hai"), and behind a full stop a longer sentence
+     * is over.
+     */
+    public static function isLeftHanging(Line $before, Span $quote): bool
+    {
+        $lang = $before->lang();
+        $end = mb_strlen(preg_replace('/[\s.!?؟۔…"”»)]+$/u', '', $before->text) ?? '', 'UTF-8');
+        if ($end === 0) {
+            return false;
+        }
+        $last = (new Span($before, $end - 1, $end))->sentence(PHP_INT_MAX);
+        $polite = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $before->text, $lang), ['thanks', 'trusts', 'friends']));
+        $isOnlyNo = static fn (Span $part): bool => Nearby::isOnly(['filler', 'with_yes', 'thanks'], $part->text(), $lang, Answers::no($part->text(), $lang));
+        $isOnlyAnswer = $isOnlyNo($last);
+        // "No, twelve nine": the "no" is an answer. "We hardly ever do", «مستحيل نعطيك» say no, "it is almost done" does not.
+        $isNot = static fn (array $not): bool => $last->holds(...$not) && ! Nearby::isInside($not[0], $not[1], $polite) && ($isOnlyAnswer || ! $isOnlyNo((new Span($before, ...$not))->clause()));
+        $hardly = Words::has('is_words', $last->text(), $lang) || preg_match('/\p{L}[\'’](?:s|re|m)(?!\p{L})/u', $last->text()) === 1 ? [] : Words::spans('un_sure', $before->text, $lang);
+        $nots = array_values(array_filter([...self::nots($before, $last->from, $last->to), ...$hardly], $isNot));
+        $isUrdu = in_array($lang, ['ur', 'ur-Latn'], true);
+        // "We don't do", "we don't include" still wait for their thing; "they are not included", "the fitting is not free" are whole.
+        $isSomebody = Words::has('persons', $last->text(), $lang);
+        $isWaiting = static fn (): bool => $isSomebody && ! GiftBack::isClear($last) && array_any(ScopeGate::denied($before), static fn (array $one): bool => $last->holds($one[0], $one[1]) && $one[1] >= $end);
+        if ($nots === [] || (ScopeGate::sayings($last) !== [] && ! $isWaiting())) {
+            return false;
+        }
+        $isPart = self::isOnlyPart($quote);
+        // "No." – "The delivery is free."; but "no" – "free delivery" can be one.
+        if ($isOnlyAnswer) {
+            return $isUrdu ? $isSomebody : $isPart && ! self::isEnded($before);
+        }
+        if ($isPart) {
+            return true;
+        }
+        $from = max(array_column($nots, 1));
+        $behind = mb_substr($before->text, $from, $last->to - $from, 'UTF-8');
+        // "Price kam nahi hogi", "price kam nahi", "it is not", "we don't"; but "ye sach nahi", "there is no".
+        $isAtEnd = $from >= $end;
+        $isDone = match (true) {
+            $isUrdu && $isAtEnd => ! Words::has('this_one', (new Span($before, $from - 1, $from))->clause()->text(), $lang),
+            $isUrdu => Nearby::isOnly(['is_words', 'links', 'closes'], $behind, $lang),
+            default => $isAtEnd && ! array_any($nots, static fn (array $not): bool => $not[1] === $from && mb_strtolower(mb_substr($before->text, $not[0], $not[1] - $not[0], 'UTF-8'), 'UTF-8') === 'no'),
+        };
+        if ($isDone && ! array_any(['maybe', 'hesitates'], static fn (string $list): bool => Words::has($list, $last->text(), $lang))) {
+            return false;
+        }
+
+        return ! self::isEnded($before) || Nearby::words($before, $from, $last->to) <= self::VERB_ONLY;
+    }
+
+    /** "Free delivery", «توصيل مجاني»: the gift has no "is" and nobody who gives it, so it can be the end of another sentence. */
+    private static function isOnlyPart(Span $quote): bool
+    {
+        [$sentence, $lang] = [$quote->sentence(PHP_INT_MAX), $quote->line->lang()];
+        $text = $sentence->text();
+        if ($lang === 'ar') {
+            return Nearby::words($quote->line, $sentence->from, $sentence->to) <= 3
+                && ! array_any(Text::tokens($text, $lang), static fn (Token $token): bool => PlainWords::hasArticle($token->word));
+        }
+
+        return preg_match('/\p{L}[\'’](?:s|re|ll)(?!\p{L})/u', $text) !== 1
+            && ! array_any(['is_words', 'persons', 'closes', 'will_words'], static fn (string $list): bool => Words::has($list, $text, $lang));
     }
 
     /**
