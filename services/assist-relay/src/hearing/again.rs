@@ -252,6 +252,8 @@ pub(super) struct Open {
     pub is_lost: bool,
     /// Both ears agree and the app has no doubt, but a "subah" stands directly before the number: the red line comes from here.
     pub is_morning: bool,
+    /// An ear wrote one of its readings with a half or a quarter word ([`Open::looks_at`]).
+    pub has_a_part: bool,
 }
 
 /// Which fact. Never what it says.
@@ -279,6 +281,7 @@ impl From<ListenAgain> for Open {
             waits: false,
             is_lost: false,
             is_morning: false,
+            has_a_part: false,
         }
     }
 }
@@ -287,6 +290,22 @@ impl Open {
     /// Whether the user sees that it is checked.
     fn is_seen(&self) -> bool {
         self.fact.state == State::Checking
+    }
+
+    /// The record has 1,500 for "one and a half thousand", so only what the ears wrote says whether there was a small word.
+    pub(super) fn looks_at(&mut self, of: &Of<'_>) {
+        if !is_number(&self.fact.kind) {
+            return;
+        }
+        let texts = || [of.heard].into_iter().chain(of.known.ear2.iter().map(|wrote| wrote.text.as_str()));
+        let is_ours = |own: &Core| self.fact.readings.iter().any(|reading| reading.value.as_ref().and_then(Value::as_f64) == own.value.num());
+        let is_part = |own: &Core| own.value.num().is_some() && is_ours(own) && said_with_a_part(own, of.lang());
+        self.has_a_part = texts().any(|text| key_facts::read(text, Some(of.lang())).iter().any(is_part));
+    }
+
+    /// An ear wrote a small word there that is quickly lost: "sawa" and its like, or a "subah" that may be one.
+    fn has_a_small_word(&self) -> bool {
+        self.is_morning || self.has_a_part
     }
 
     /// Nobody can confirm it. `as_written`: how the ears wrote it, for the question.
@@ -436,7 +455,7 @@ fn stands_at(own: &Core, (from, to): (usize, usize)) -> bool {
 }
 
 /// The number as it is with a "sawa" before it, for the question.
-fn a_quarter_more(fact: &Fact, own: &Core, more: f64, lang: &str) -> Reading {
+pub(super) fn a_quarter_more(fact: &Fact, own: &Core, more: f64, lang: &str) -> Reading {
     let sawa = if key_facts::language(lang) == "ur" { "سوا" } else { "sawa" };
     Reading {
         kind: None,
@@ -623,6 +642,7 @@ fn one_open(line: &Record, fact: &Fact) -> Open {
         waits: is_beside(fact, line, State::Held),
         is_lost: false,
         is_morning: false,
+        has_a_part: false,
     }
 }
 
@@ -1494,6 +1514,15 @@ struct Running {
     next_line: watch::Sender<Option<String>>,
 }
 
+/// A fact that had a loop: which one, which round, how many readings it had when that ended, and whether it knew of a small word there
+/// ([`Open::has_a_small_word`]).
+struct Looked {
+    fact_id: String,
+    round: u32,
+    readings: usize,
+    small_word: bool,
+}
+
 /// What a call has to say after a loop spoke.
 pub(super) struct Said {
     pub line_id: String,
@@ -1518,8 +1547,8 @@ pub(super) struct Again {
     tell: mpsc::UnboundedSender<(u64, Checking)>,
     told: mpsc::UnboundedReceiver<(u64, Checking)>,
     number: u64,
-    /// The facts of the last lines that had a loop: which one, which round, and how many readings it had when that ended.
-    done: VecDeque<(String, u32, usize)>,
+    /// The facts of the last lines that had a loop.
+    done: VecDeque<Looked>,
 }
 
 /// So many facts are remembered: more than a call can have open within the six seconds a doubt may last.
@@ -1542,28 +1571,28 @@ impl Again {
     }
 
     /// Whether this fact needs a loop now. The app says the state of a fact again with every step of its loop: that is no new
-    /// doubt. One that another engine opened later is.
+    /// doubt. One that another engine opened later is. And when that engine heard a small word of which the loop knew nothing, the loop has asked about
+    /// another thing: its yes would be no yes to this.
     pub(super) fn wants(&mut self, open: &Open) -> bool {
         if open.is_morning && !self.is_on {
             return false;
         }
-        if let Some(running) = self
-            .running
-            .iter_mut()
-            .find(|running| running.open.fact.id == open.fact.id)
-        {
-            if running.open.round >= open.round {
+        let is_known = |small_word: bool| small_word || !open.has_a_small_word();
+        let of_it = |running: &Running| running.open.fact.id == open.fact.id;
+        if let Some(at) = self.running.iter().position(of_it) {
+            let own = &mut self.running[at].open;
+            if own.round > open.round || (own.round == open.round && is_known(own.has_a_small_word())) {
                 if open.is_seen() {
-                    running.open.fact.state = State::Checking;
+                    own.fact.state = State::Checking;
                 }
                 return false;
             }
-            running.stop.abort();
+            self.running.swap_remove(at).stop.abort();
         }
-        let is_old = |(id, round, readings): &(String, u32, usize)| {
-            *id == open.fact.id
-                && (*round > open.round
-                    || (*round == open.round && *readings >= open.fact.readings.len()))
+        let is_old = |old: &Looked| {
+            old.fact_id == open.fact.id
+                && (old.round > open.round
+                    || (old.round == open.round && old.readings >= open.fact.readings.len() && is_known(old.small_word)))
         };
         !self.done.iter().any(is_old)
     }
@@ -1575,12 +1604,12 @@ impl Again {
 
     /// Nothing listens to this fact, so nobody has to ask again.
     pub(super) fn left(&mut self, open: &Open) {
-        self.remember(&open.fact.id, open.round, open.fact.readings.len());
+        self.remember(open, open.fact.readings.len());
     }
 
-    fn remember(&mut self, fact_id: &str, round: u32, readings: usize) {
-        self.done.retain(|(id, ..)| id != fact_id);
-        self.done.push_back((fact_id.to_owned(), round, readings));
+    fn remember(&mut self, open: &Open, readings: usize) {
+        self.done.retain(|old| old.fact_id != open.fact.id);
+        self.done.push_back(Looked { fact_id: open.fact.id.clone(), round: open.round, readings, small_word: open.has_a_small_word() });
         if self.done.len() > REMEMBERED {
             self.done.pop_front();
         }
@@ -1685,7 +1714,7 @@ impl Again {
                     .readings
                     .len()
                     .max(done.news.readings.len());
-                self.remember(&running.open.fact.id, running.open.round, readings);
+                self.remember(&running.open, readings);
                 Some(Said {
                     line_id: running.open.line_id,
                     answer,

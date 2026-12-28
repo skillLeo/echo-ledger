@@ -1300,6 +1300,19 @@ impl Call {
         if !(is_on || no_clips) {
             return;
         }
+        // The app may not know yet that this right is gone. It waits for nobody then, and may ask again when it has it.
+        if !self.claims.allows(Right::Ear2) {
+            self.count(NoClip::NotAllowed);
+            let data = json!({ "no_clip": NoClip::NotAllowed.code() });
+            let result = Reply::Result {
+                call: self.record.as_deref(),
+                line_id: &asked.line.id,
+                text: &asked.line.heard,
+                of: "ear2",
+                data: &data,
+            };
+            return self.send(result.text()).await;
+        }
         match self.lines.start(&asked.line, now) {
             Start::Now => {}
             Start::Again(results) => {
@@ -1310,8 +1323,8 @@ impl Call {
             }
             Start::No => return,
         }
-        // The app asks for them only with these rights. It may not know yet that one is gone, and then it waits for nobody.
-        if !self.claims.allows(Right::Ear2) || !self.claims.allows(Right::Ear2Me) && asked.is_spare() {
+        // The app asks for them only with this right too. It may not know yet that the right is gone.
+        if !self.claims.allows(Right::Ear2Me) && asked.is_spare() {
             return self.no_clip(&asked.line.id, NoClip::NotAllowed).await;
         }
         if no_clips {
@@ -1355,7 +1368,10 @@ impl Call {
     async fn listen_again(&mut self, open: Vec<Open>, now: Instant) {
         let is_word = open.iter().all(|open| open.fact.kind == "word");
         let mut sound = LineSound::NotCut(if is_word { ClipFor::Words } else { ClipFor::Again });
-        for open in open {
+        for mut open in open {
+            if let Some((line, known)) = self.lines.listen_to(&open.line_id) {
+                open.looks_at(&Of::new(line, known));
+            }
             if !self.again.wants(&open) {
                 continue;
             }

@@ -10,7 +10,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
-use madad_core::key_facts::{said_numbers, wrong_script};
+use madad_core::key_facts::{self, guess_lang, said_numbers, wrong_script};
+use madad_core::listen_again::or_a_quarter_more;
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::language::Language;
@@ -22,7 +23,7 @@ use madad_record::record::{Fact, Reading, Side, State};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::again::Wrote;
+use super::again::{Wrote, a_quarter_more};
 use super::pause::EDGE_MS;
 use super::row::{Question, Row};
 
@@ -193,12 +194,20 @@ pub fn of_the_part(job: &SecondEar, heard: &Heard, clip_from_ms: u64, until_ms: 
         let is_heard = found.readings.len() > 1 && found.readings.iter().all(|reading| reading.value.as_ref().is_some_and(|value| !value.is_null()));
         (is_heard && found.state == State::Checking && !found.readings[1..].iter().any(is_last)).then(|| found.readings.clone())
     };
+    // "Subah" directly before the same number may be a "sawa".
+    let lang = job.lang.as_deref().unwrap_or_else(|| guess_lang(&job.heard));
+    let mornings = or_a_quarter_more(&text, lang);
+    let behind_a_morning = |own: &Fact| {
+        let is_it = |(there, _): &&(key_facts::Fact, f64)| there.value.num().is_some() && there.value.num() == own.value.as_ref().and_then(Value::as_f64);
+        let (there, more) = mornings.iter().find(is_it)?;
+        Some(vec![own.readings.first()?.clone(), a_quarter_more(own, there, *more, lang)])
+    };
     let mut is_any = false;
     let mut facts = job.facts.clone();
     for fact in &mut facts {
         fact.state = State::Held;
         let own = part.facts.iter().find(|own| own.id == fact.id);
-        if let Some(readings) = own.and_then(differs) {
+        if let Some(readings) = own.and_then(|own| differs(own).or_else(|| behind_a_morning(own))) {
             is_any = true;
             (fact.state, fact.readings) = (State::Checking, readings);
         }

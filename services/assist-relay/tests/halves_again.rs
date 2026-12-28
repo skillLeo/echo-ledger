@@ -271,6 +271,41 @@ async fn a_morning_that_only_ear_2_heard_is_asked_also_when_nobody_can_listen() 
     }
 }
 
+/// The first engine is slow, so another one has answered already with what ear 1 wrote, and a check of a word that ear 1 was not sure of runs, or has just ended.
+/// Then the first one says "sawa" or "subah" after all: what the check knew before says nothing about that. The same in English and Arabic.
+#[tokio::test(start_paused = true)]
+async fn a_check_that_runs_already_never_wins_over_an_ear_that_hears_the_small_word_later() {
+    let mut wrong = Vec::new();
+    for (lang, own, unsure, late, one, more) in [
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", ["لاکھ", "تین"], "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+        ("ur", "کیا آپ تین لاکھ روپے دیں گے؟", ["لاکھ", "تین"], "کیا آپ صبح تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+        ("en", "The price is one thousand dollars now.", ["thousand", "one"], "The price is one and a half thousand dollars now.", 1_000.0, 1_500.0),
+        ("ar", "سعر الأرض ألف درهم.", ["ألف", "درهم."], "سعر الأرض ألف ونص درهم.", 1_000.0, 1_500.0),
+    ] {
+        for unsure in unsure {
+            for (first, others) in [(1_700, 100), (1_700, 500), (1_900, 900), (2_500, 300), (2_500, 1_500), (4_000, 500), (4_000, 1_400)] {
+                let relay = relay();
+                hears(&relay, first, late, own);
+                for engine in OTHERS {
+                    relay.stage.does(engine, says(others, own));
+                }
+                // Whoever hears the line once more has lost the word too.
+                relay.stage.does_first("mai-2.5", &[says(first, late), says(400, own)]);
+                relay.stage.judge_says(300, Says::A);
+                let what = format!("{own} / {late}, {unsure}, {first} and {others}");
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(own, lang, unsure).await;
+                app.pass(14_000).await;
+                let end = end(&app, &what);
+                if end.state != "ask" || end.values != [one, more] || !end.was_red || end.asked != 1 {
+                    wrong.push(format!("{what}: {} {:?}, red {}, asked {}, {} clips", end.state, end.values, end.was_red, end.asked, relay.stage.who().len()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Whether the shared reader itself calls a number one that may be another one.
 fn asks_itself(text: &str, lang: &str) -> bool {
     madad_core::key_facts::read(text, Some(lang)).iter().any(|fact| fact.alike)

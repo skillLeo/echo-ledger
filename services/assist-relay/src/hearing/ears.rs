@@ -567,21 +567,24 @@ fn answers(
     Box::pin(
         data.map(Some)
             .chain(stream::once(ready(None)))
-            .filter_map(move |data| {
+            .flat_map(move |data| {
                 // The bytes count for as long as an engine may have the sound.
                 let _ = &held;
-                ready(match data {
+                stream::iter(match data {
                     Some((data, wrote)) => {
                         answered = true;
-                        Some(Answer {
+                        vec![Answer {
                             of: "ear2",
                             data,
                             wrote: Some(wrote),
-                        })
+                        }]
                     }
-                    None if answered => None,
-                    // Nobody had an answer: the app need not wait to the end.
-                    None => Some(of_the_part.take().and_then(|(part, job, names)| part.answer(&job, &names)).unwrap_or_else(|| no_clip(why))),
+                    None if answered => Vec::new(),
+                    // Nobody had an answer: the app need not wait to the end, also not for what stands beside a question about the beginning.
+                    None => {
+                        let of_the_part = of_the_part.take().and_then(|(part, job, names)| part.answer(&job, &names));
+                        of_the_part.into_iter().chain([no_clip(why)]).collect()
+                    }
                 })
             }),
     )

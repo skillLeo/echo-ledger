@@ -170,6 +170,11 @@ async fn speaks(app: &mut App, parts: &[(u64, &str)], lang: &str) {
 /// The line `parts`, of which a second engine heard only the beginning, as `early`. `whole`: what it says to the whole line. The first number, and
 /// whether it was red at any time.
 async fn heard_early(relay: &Relay, parts: &[(u64, &str)], early: &'static str, whole: Option<&'static str>, lang: &str) -> (Value, bool) {
+    heard_early_in(relay, parts, early, whole, lang, &mut None).await
+}
+
+/// The same, and `kept`: the app at its end.
+async fn heard_early_in(relay: &Relay, parts: &[(u64, &str)], early: &'static str, whole: Option<&'static str>, lang: &str, kept: &mut Option<App>) -> (Value, bool) {
     let mut app = App::new(relay, EAR2).await;
     // Nobody starts early before the language of a call is known, nor right behind a hole in the sound.
     relay.stage.does("mai-2.5", says(300, "OK."));
@@ -191,9 +196,24 @@ async fn heard_early(relay: &Relay, parts: &[(u64, &str)], early: &'static str, 
     tokio::join!(play, change);
     let asked = relay.stage.asked().iter().filter(|asked| asked.clip_ms < first_ms + 700 && asked.clip_ms > first_ms).count();
     assert_eq!(asked, 1, "an engine heard the beginning");
+    // Nobody hears the line any more, so nothing in it waits: not the number, and nothing beside it.
+    let ended = app.seen.iter().rposition(|(_, message)| message["type"] == "line.final").unwrap();
+    let mut closed = None;
+    for (_, message) in &app.seen[ended..] {
+        let Some(facts) = message.pointer("/data/line/facts").and_then(Value::as_array) else { continue };
+        let is_open = facts.iter().any(|fact| fact["state"] == "held" || fact["state"] == "checking");
+        closed = if is_open { None } else { closed.or(message["at_ms"].as_u64()) };
+    }
+    if whole.is_none() {
+        assert!(app.now_shown()["facts"].as_array().unwrap().iter().all(|fact| fact["state"] != "held"), "{}", app.now_shown());
+        let last_ms = closed.expect("nothing is open") - app.seen[ended].1["at_ms"].as_u64().unwrap();
+        assert!(last_ms < 1_500, "{early}: {last_ms} ms after the line, {}", app.now_shown());
+    }
     let number = |line: &Value| line["facts"].as_array()?.iter().find(|fact| fact["kind"] == "amount").cloned();
     let was_red = app.seen.iter().filter_map(|(_, message)| number(message.pointer("/data/line")?)).any(|fact| fact["state"] == "checking");
-    (number(app.now_shown()).expect("a price"), was_red)
+    let price = number(app.now_shown()).expect("a price");
+    *kept = Some(app);
+    (price, was_red)
 }
 
 fn values(fact: &Value) -> Vec<f64> {
@@ -221,6 +241,34 @@ async fn a_price_that_was_heard_only_in_the_pause_is_a_question_when_it_differs(
         assert_ne!(price["state"], "ask", "{lang}: {price}");
         assert_eq!((values(&price), was_red), (vec![470_000.0], false), "{lang}: {price}");
     }
+}
+
+/// The date beside the price waits for nobody either, and is not checked.
+#[tokio::test(start_paused = true)]
+async fn what_stands_beside_such_a_question_does_not_wait() {
+    let relay = relay();
+    let parts = [(25, "We pay 470,000 riyals on 15 March for it,"), (12, "and the lunch is on me.")];
+    let mut app = None;
+    let (price, was_red) = heard_early_in(&relay, &parts, "We pay 74,000 riyals on 15 March for it.", None, "en", &mut app).await;
+    assert_eq!((price["state"].as_str(), values(&price), was_red), (Some("ask"), vec![74_000.0, 470_000.0], true));
+    let app = app.unwrap();
+    let date = app.now_shown()["facts"].as_array().unwrap().iter().find(|fact| fact["kind"] == "date").unwrap();
+    assert_eq!(date["state"], "not_checked", "{date}");
+}
+
+/// A "subah" that was heard there directly before the same number is a question too, as in a whole line.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_was_heard_only_in_the_pause_is_asked() {
+    for (lang, one, rest, early) in [
+        ("ur", "کیا آپ تین لاکھ روپے کل دیں گے،", "اور کھانا میری طرف سے ہے۔", "کیا آپ صبح تین لاکھ روپے کل دیں گے"),
+        ("ur-Latn", "Aap teen lakh rupay kal dein ge,", "aur khana meri taraf se hai.", "Aap subah teen lakh rupay kal dein ge"),
+    ] {
+        let (price, was_red) = heard_early(&relay(), &[(25, one), (12, rest)], early, None, lang).await;
+        assert_eq!((price["state"].as_str(), values(&price), was_red), (Some("ask"), vec![300_000.0, 325_000.0], true), "{lang}: {price}");
+    }
+    // And one before another word is not.
+    let (price, was_red) = heard_early(&relay(), &[(25, "کیا آپ تین لاکھ روپے کل دیں گے،"), (12, "اور کھانا میری طرف سے ہے۔")], "کیا آپ صبح ہی تین لاکھ روپے کل دیں گے", None, "ur").await;
+    assert_eq!((price["state"].as_str(), was_red), (Some("not_checked"), false), "{price}");
 }
 
 /// The same number, a number that goes on after the pause ("four hundred", and then "and fifty"), a number that is lost there, and words that have
