@@ -1298,6 +1298,12 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
   about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
+- `MADAD_LOOK_CENTS` (1 to 1000) is for the same server alone. The look for problems (`first_look`) then has money of its own in each
+  call, on top of `MADAD_CALL_CENTS`: it is the `most_cents` its row begins with, the ticket has both together, and the row says as
+  `keeps_cents` how much of the call is for everything else. The look never takes a cent of that, also when a ticket has less than both
+  together, and a share of the call ("the last fifth is for lines with a fact") is a share of that. Without the setting there is no
+  `keeps_cents`, and all is paid from one purse. When the money of the look is over the relay says `looks: "off"` once; the checks
+  by code, the second ear, the translation and the captions go on.
 - `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
   anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say

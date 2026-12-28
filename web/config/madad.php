@@ -73,7 +73,11 @@ return [
         // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
         // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
         // MADAD_CALL_CENTS lets it be more on a server for our own trial (1 to 1000): never on the live one, there it is for everybody.
-        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]]),
+        // MADAD_LOOK_CENTS (1 to 1000) is for the same server alone: there the look for problems (`first_look`) has money of its own in
+        // each call, on top of that. It ends with it, and it never takes a cent of what is for everything else (AiSteps::give).
+        'ticket_cents' => filter_var(env('MADAD_CALL_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 150, 'min_range' => 1, 'max_range' => 1000]])
+            + filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
+        'look_cents' => filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 0, 'min_range' => 1, 'max_range' => 1000]]),
         // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
         // questions of about 10 cents, and each one leaves only when its highest price is free.
         'after_call_cents' => 85,
@@ -247,7 +251,8 @@ return [
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card: until 3.5 s
             // there were 100 of 140 cards, until 5 s 123 (27 December 2026). The relay takes nothing later than 5 s.
             // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
-            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => 110],
+            // MADAD_LOOK_CENTS: see MA-04d.
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 5000, 'most_asks' => 1000, 'most_cents' => filter_var(env('MADAD_LOOK_CENTS'), FILTER_VALIDATE_INT, ['options' => ['default' => 110, 'min_range' => 1, 'max_range' => 1000]])],
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 90],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 50],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],

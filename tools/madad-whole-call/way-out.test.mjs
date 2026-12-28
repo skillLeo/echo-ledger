@@ -3,9 +3,11 @@
 
 import assert from 'node:assert/strict';
 import { createServer, request as askPlain } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { COMPANIES, companiesOf, mostUsdOf, translatesOf, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
+import { ASKS_LOOK, isLook } from './call.mjs';
+import { COMPANIES, companiesOf, mostUsdOf, OF_A_STAND, translatesOf, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
 
 const KEYS = { soniox: 'test-soniox-behind-the-way-out', assemblyai: 'test-assemblyai-behind-the-way-out' };
 const MADE_UP = 'pretend-key-of-the-run';
@@ -300,6 +302,35 @@ test('the money stops the model before it is asked, and a no of the company cost
   assert.equal(asked.length, 0);
   assert.equal((await send('POST', '/v1/messages', question())).status, 529);
   assert.deepEqual([asked.length, way.usd()], [1, 0]);
+});
+
+test('in a machine that stays the look for problems ends first, and the lines are translated and heard to the end', async () => {
+  // Each answer is one cent: 5,000 tokens of claude-sonnet-5-6.
+  const answers = await company((response) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [], usage: { input_tokens: 5_000, output_tokens: 0 } })));
+  const { look_part, models_part } = OF_A_STAND;
+  await open({ keys: MODEL_KEYS, most_usd: 1, look_part, models_part, ask: answers });
+  const asks = async (text) => (await send('POST', '/v1/messages', question({ model: 'claude-sonnet-5-6', max_tokens: 100, messages: [{ role: 'user', content: text }] }))).status;
+  const until_no = async (text) => { for (let n = 0; n < 200; n++) { const status = await asks(text); if (status !== 200) return status; } return 'never'; };
+
+  // A 402 would close the way to the company for every other question too.
+  assert.equal(await until_no(`${ASKS_LOOK} A price.`), 400);
+  const cents = () => Math.round(way.usd() * 1e6) / 1e4; // without the crumbs of adding decimals
+  assert.ok(cents() > 78 && cents() <= 100 * look_part, `${cents()}`);
+  // The look has no money, and all others have: also a look that asks again and again takes none of it.
+  assert.deepEqual([await asks('Translate one line of a live business phone call.'), await asks(ASKS_LOOK), await asks('What did I miss?')], [200, 400, 200]);
+  assert.equal(await until_no('Translate one line of a live business phone call.'), 402);
+  assert.ok(cents() > 93 && cents() <= 100 * models_part, `${cents()}`);
+  // The ears are last.
+  way.ask = at(far.port);
+  assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);
+  assert.equal((await lend()).status, 201);
+});
+
+test('the look for problems is known by the words that the relay begins with, and nothing else is taken for it', () => {
+  const [look, ...others] = ['look', 'say', 'missed', 'web'].map((name) => readFileSync(new URL(`../../services/assist-relay/src/checks/${name}.rs`, import.meta.url)));
+  assert.equal(look.toString('utf8').split(ASKS_LOOK).length, 2);
+  for (const other of others) assert.equal(isLook({ method: 'POST', body: other }), false);
+  assert.equal(isLook({ method: 'GET', body: Buffer.from(ASKS_LOOK) }), false);
 });
 
 test('a question that never left costs nothing', async () => {

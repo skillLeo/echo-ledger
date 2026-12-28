@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
 import { answersOf, EVERY_LINE, looksOf, tapeOf } from './call.mjs';
 import { keepDay, readDay } from './groq-day.mjs';
-import { SECOND_EARS, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
+import { OF_A_STAND, SECOND_EARS, WayOut, WITH_TRANSLATORS } from './way-out.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const ROOT = join(HERE, '../..');
@@ -180,6 +180,10 @@ export const keepsHeard = (folder, stands) => {
 /** So long a line waits for the models that somebody named for a run with real companies, and the money of the owner's own trial. */
 const REAL_WITHIN_MS = 2_500;
 const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
+/** A machine that stays: in each call the look for problems has 6 dollars of its own, and everything else has 10 (web/config/madad.php). */
+const STANDS_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '1000', MADAD_LOOK_CENTS: '600' };
+/** What whoever starts such a machine may say otherwise, in the settings of the start. */
+const FROM_THE_START = ['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS', 'MADAD_TRANSLATES', 'MADAD_TRANSLATES_MS', 'MADAD_TRANSLATES_QUESTION', ...Object.keys(STANDS_MONEY)];
 
 export class Machine {
   #programs = new Map();
@@ -298,7 +302,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, ...(this.real.translates && { models_part: WITH_TRANSLATORS }), ...(this.stands && { look_part: OF_A_STAND.look_part, models_part: OF_A_STAND.models_part }), heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {
@@ -319,7 +323,8 @@ export class Machine {
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
       // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
-      ...(this.stands && Object.fromEntries(['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))),
+      // And who translates every line, and what a call may cost there.
+      ...(this.stands && { ...STANDS_MONEY, ...Object.fromEntries(FROM_THE_START.filter((name) => process.env[name]).map((name) => [name, process.env[name]])) }),
     };
     const names = call.names.map(({ forms }) => forms[0]);
     this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });

@@ -9,7 +9,7 @@ import { createServer, request as askPlain } from 'node:http';
 import { Agent, request as askSafely } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
-import { isEveryLine } from './call.mjs';
+import { isEveryLine, isLook } from './call.mjs';
 import { MOST_OF_A_PLAY, notEnough, stillGood } from './groq-day.mjs';
 
 const HOUR_MS = 3_600_000;
@@ -66,6 +66,11 @@ const LONG_QUESTION = 100_000;
 const FOR_MODELS = 0.5;
 /** And this part where models translate every line too. The ears of a long call need about 0.30 of 2.00 dollars. */
 export const WITH_TRANSLATORS = 0.8;
+/**
+ * A machine that stays, for the owner's own trial: so much may all of it cost until it is stopped. The look for problems ends first,
+ * and nothing else ends with it. Then the other models, and the ears last. `warn` are the parts at which the person is told.
+ */
+export const OF_A_STAND = { most_usd: 12, look_part: 0.8, models_part: 0.95, warn: [0.7, 0.9] };
 const USD_A_SEARCH = 0.01;
 /** Those that hear a line again, the first one first: with both, Groq is asked only in a doubt or when AssemblyAI does not answer. */
 export const SECOND_EARS = ['assemblyai', 'groq'];
@@ -86,10 +91,10 @@ export function companiesOf(real) {
 }
 
 /** The models that shall translate every line in a run with real companies: known ones, two at the most, of companies that are let through. */
-export function translatesOf(names, companies) {
+export function translatesOf(names, companies, setting = '--translates') {
   const models = names.split(',');
   const strange = models.filter((model) => !companies.some((name) => Object.hasOwn(COMPANIES[name].models ?? {}, model)));
-  if (strange.length || models.length > 2 || new Set(models).size !== models.length) throw new Error(`--translates is one or two of the models of the companies that --real names${strange.length ? `, and not ${strange.join(', ')}` : ''}`);
+  if (strange.length || models.length > 2 || new Set(models).size !== models.length) throw new Error(`${setting} is one or two of the models of the companies that --real names${strange.length ? `, and not ${strange.join(', ')}` : ''}`);
   return names;
 }
 
@@ -145,16 +150,18 @@ export class WayOut {
 
   /**
    * `keys` holds the real key of each company that is let through. `most_usd` is all that this way out may cost: nothing new
-   * goes out once it is reached, and a stream that runs then is closed. `models_part` of it at the most is for the models. `ask` opens a request; tests give their own. `day` is
+   * goes out once it is reached, and a stream that runs then is closed. `models_part` of it at the most is for the models. With
+   * `look_part` the look for problems ends when so much of all is out, and both parts are counted from everything that went out.
+   * `ask` opens a request; tests give their own. `day` is
    * what Groq said last about its day (groq-day.mjs), and `told` hears each new word. `heard` gets each answer of an ear that
    * heard a line again, only when a run of an invented call wants to keep it.
    */
-  static async start({ keys, pretend, most_usd, models_part = FOR_MODELS, ask = askSafely, day, told = () => {}, heard = () => {} }) {
+  static async start({ keys, pretend, most_usd, models_part = FOR_MODELS, look_part, ask = askSafely, day, told = () => {}, heard = () => {} }) {
     const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
     if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
     if (!(most_usd > 0)) throw new Error('say how much the run may cost');
     const way = new WayOut();
-    Object.assign(way, { keys, pretend, most_usd, models_part, ask, told, heard });
+    Object.assign(way, { keys, pretend, most_usd, models_part, look_part, ask, told, heard });
     way.#day = day;
     for (const key of Object.values(keys)) way.#seen.add(key);
     way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
@@ -304,7 +311,10 @@ export class WayOut {
     const costs = (usage) => times * usdOf(price, usage);
     const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: most_tokens, server_tool_use: { web_search_requests: searches } });
     if (this.usd() + most > this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
-    if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * this.models_part) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
+    // A 400 is trouble of this question alone. After a 402 the relay would leave the company alone, and no line had its translation.
+    if (this.look_part && isLook({ method: request.method, body }) && this.usd() + most > this.most_usd * this.look_part) return this.#refuse(answer, 400, 'what the look for problems may cost here is used up');
+    const out_already = this.look_part ? this.usd() : this.#usdOf(this.asked.filter(({ model }) => model));
+    if (out_already + most > this.most_usd * this.models_part) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
 
     const { row, ended } = this.#note(place);
     Object.assign(row, { model: asks.model, usd: most, ...(isEveryLine({ method: request.method, body }) && { every_line: true }) });

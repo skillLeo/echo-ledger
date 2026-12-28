@@ -18,6 +18,7 @@ import { everywhere, table, timesOf } from './checks.mjs';
 import { groqSays, NOT_PLAYED } from './groq-day.mjs';
 import { Machine, timesIn } from './machine.mjs';
 import { seenOf, seenTable } from './seen.mjs';
+import { OF_A_STAND, translatesOf } from './way-out.mjs';
 
 const CLI = fileURLToPath(new URL('cli.mjs', import.meta.url));
 /** The app remembers the address of its server, so it is the same after every start. */
@@ -114,6 +115,9 @@ export function whoSpeaks({ companies, voices, may_hear_me }) {
 export async function start({ folder, companies, most_usd, practice, speaks, groq_day, ports = PORTS, input = process.stdin }) {
   const not_here = companies?.filter((name) => !FOR_AN_APP.includes(name) && !(name === 'assemblyai' && SPEAKS.includes(speaks))) ?? [];
   if (not_here.length) throw new Error(`${not_here.join(' and ')}: not for a machine that an app comes to, where a person may speak; it is --real ${FOR_AN_APP.join()}, or say who speaks: --voices computer, or --assemblyai-may-hear-me`);
+  // A pretended translation in a trial with real companies would look like a real one.
+  const { MADAD_TRANSLATES: translates = 'soniox' } = process.env;
+  if (companies && !practice && translates !== 'soniox') translatesOf(translates, companies, 'MADAD_TRANSLATES');
   const root = resolve(folder);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const place = join(root, new Date().toISOString().replace(/[:.]/g, '-'));
@@ -166,6 +170,26 @@ export async function start({ folder, companies, most_usd, practice, speaks, gro
   }
 }
 
+/**
+ * What the person is told before the money of a trial ends anything, each once: `[part, words]` for each part that is reached and not
+ * in `told` yet.
+ */
+export function warnings({ usd, most_usd }, told = []) {
+  const [first, last] = OF_A_STAND.warn;
+  const dollars = (value) => `US$${value.toFixed(2)}`;
+  const words = {
+    [first]: `${dollars(usd)} of ${dollars(most_usd)} are used. At ${dollars(most_usd * OF_A_STAND.look_part)} the look for problems ends. Captions, the second ear and the translation go on.`,
+    [last]: `${dollars(usd)} of ${dollars(most_usd)} are used. At ${dollars(most_usd * OF_A_STAND.models_part)} the translation ends, and at ${dollars(most_usd)} the captions too. The recording goes on.`,
+  };
+  return OF_A_STAND.warn.filter((part) => usd >= most_usd * part && !told.includes(part)).map((part) => [part, words[part]]);
+}
+
+/** On the screen of this Mac, without a sound. Where that is not possible it stands in stand.json alone. */
+function showOnTheMac(words) {
+  if (process.platform !== 'darwin') return;
+  execFile('osascript', ['-e', `display notification ${JSON.stringify(words)} with title "EchoLedger, your trial"`], () => {});
+}
+
 /** The settings of this program without those that `el-secret --env` made. */
 const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/_TEST_KEY$/.test(name)));
 
@@ -178,6 +202,13 @@ export async function keep({ folder }) {
   const cost = () => machine.way && { usd: Number(machine.way.usd().toFixed(4)), most_usd, requests: machine.way.asked.length, groq: machine.way.groq() };
   let [state, counting, ending] = [{ ...mine, keeper: me }, undefined, undefined];
   const say = (more) => { state = { ...state, ...more }; write(folder, state); };
+  const count = () => {
+    const now = cost();
+    const before = state.warned ?? [];
+    const news = warnings(now, before.map(({ part }) => part));
+    say({ cost: now, ...(news.length && { warned: [...before, ...news.map(([part, words]) => ({ part, words, at: new Date().toISOString() }))] }) });
+    if (!practice) for (const [, words] of news) showOnTheMac(words);
+  };
   const end = (code) => {
     ending ??= (async () => {
       clearInterval(counting);
@@ -201,7 +232,7 @@ export async function keep({ folder }) {
   }
   if (ending) return ending;
   say({ state: 'stands', programs: await programs(), ...(password && { sign_in: { email: machine.paired.email, password } }), cost: cost(), ...machine.standing(), relay_secret: machine.secrets.relay });
-  if (machine.way) counting = setInterval(() => say({ cost: cost() }), COUNTS_EVERY_MS);
+  if (machine.way) counting = setInterval(count, COUNTS_EVERY_MS);
   return new Promise(() => {});
 }
 

@@ -27,6 +27,10 @@ const ASKS_EVERY_LINE = 'Translate one line of a live business phone call';
 export const translatorsOf = ({ by }) => by.split(',');
 /** Whether a pretend company was asked for a finished line. */
 export const isEveryLine = ({ method, body }) => method === 'POST' && body.includes(ASKS_EVERY_LINE);
+/** How the question of the look for problems begins (services/assist-relay/src/checks/look.rs). */
+export const ASKS_LOOK = 'You help a program that follows a business call between ME (our user) and THEM (the other side).';
+/** Whether a company was asked what a line of the call is about. */
+export const isLook = ({ method, body }) => method === 'POST' && body.includes(ASKS_LOOK);
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
