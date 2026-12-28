@@ -32,8 +32,8 @@ final class ReconcileTranscripts extends Command
     /** A job without a usable result this long after it was sent has failed (TranscriptErrorCode::ProviderTimeout). */
     public const GIVE_UP_HOURS = 6;
 
-    /** Answers to a read that stay the same however often it is asked: the key is refused, or knows no such job (it was replaced by another account's). */
-    private const REFUSED = [400, 401, 403, 404, 410];
+    /** Answers to a read that stay the same however often it is asked: the key is refused, its account is empty, or it knows no such job (it was replaced by another account's). */
+    private const REFUSED = [400, 401, 402, 403, 404, 410];
 
     protected $signature = 'stt:reconcile {--limit=50}';
 

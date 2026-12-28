@@ -10,7 +10,9 @@ use App\Mail\SttRefusalMail;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Stt\SttRefusals;
+use App\Support\Brand;
 use Illuminate\Console\Command;
+use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -21,15 +23,19 @@ use Throwable;
  * scheduler runs it every 15 minutes, so the first refusal is known within a quarter of an hour. Never to a fixed
  * address: the active super admins' own. When no email can be sent it is tried again an hour later, and meanwhile the
  * super admins find it in their Activity, as a server problem.
+ *
+ * And one email of its own when Soniox says that our account is empty, at most once in 24 hours (SttRefusals::sonioxMailDue).
  */
 final class SttRefusalAlert extends Command
 {
     protected $signature = 'stt:refusal-alert';
 
-    protected $description = 'Emails the super admins, at most once a calendar day, while AssemblyAI refuses live sessions for no credit or a bad key';
+    protected $description = 'Emails the super admins, at most once a calendar day, while AssemblyAI refuses live sessions for no credit or a bad key, or Soniox has no credit left';
 
     public function handle(SttRefusals $refusals, ActivityFeed $activity): int
     {
+        rescue(fn () => $this->sonioxEmpty($refusals));
+
         // Over (hidden, or no refusal in the last day): an Activity item about an email that could not be sent goes too.
         $alert = $refusals->alert();
         if ($alert === null) {
@@ -84,5 +90,32 @@ final class SttRefusalAlert extends Command
         $this->line('Emailed the super admins.');
 
         return self::SUCCESS;
+    }
+
+    /** Three lines, as every alarm: what is broken, what the customer sees, what to do. A failed send is tried again in an hour. */
+    private function sonioxEmpty(SttRefusals $refusals): void
+    {
+        $at = $refusals->sonioxMailDue();
+        // Claimed before it is sent, so of two runs at the same moment only one goes on.
+        if ($at === null || ! Cache::add(SttRefusals::SONIOX_TRIED, true, now()->addHour())) {
+            return;
+        }
+        $text = implode("\n", [
+            'What is broken: Soniox says that our account has no credit left (last time: '.$refusals->shown($at).').',
+            'What the customer sees: finished recordings still get their text, from the next engine. Live captions and translations that need Soniox may not start.',
+            'What to do: add credit at https://console.soniox.com. The next recording goes to Soniox again by itself. This email comes at most once in 24 hours.',
+        ]);
+        $sent = false;
+        User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($text, &$sent): void {
+            try {
+                Mail::raw($text, fn (Message $mail) => $mail->to($admin->email)->subject('['.Brand::name().'] Soniox has no credit left'));
+                $sent = true;
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
+        if ($sent) {
+            $refusals->markSonioxMailed();
+        }
     }
 }

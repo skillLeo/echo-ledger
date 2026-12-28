@@ -14,6 +14,8 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Live sessions AssemblyAI refused (ADM-01): counted per day, kind and source when an app reports one
@@ -23,6 +25,9 @@ use Illuminate\Support\Facades\DB;
  * a calendar day while new ones happen. The table keeps counts only: no provider text, no audio, nothing about a
  * person. Which accounts reported a no-credit or bad-key refusal is kept apart, in the cache for two days, so a report
  * that was not true can be traced to its account.
+ *
+ * Soniox has a note of its own here, apart from all that: only when it last said that our account is empty (HTTP 402).
+ * The same command mails the super admins about it, at most once in 24 hours and only after Soniox said it again.
  */
 final class SttRefusals
 {
@@ -59,6 +64,15 @@ final class SttRefusals
      * lasts) and the minute to redeem it, so a refusal at the end of the longest session still counts.
      */
     public const GRANT_SECONDS = SttTokenController::MAX_SESSION_HOURS * 3600 + AssemblyAiDriver::REDEEM_SECONDS;
+
+    /** Setting: when Soniox last said that our account has no credit left. */
+    public const SONIOX_EMPTY = 'stt_refusals.soniox_empty_at';
+
+    /** Setting: when the last email about that went out. */
+    public const SONIOX_MAILED = 'stt_refusals.soniox_mailed_at';
+
+    /** Cache: an email about that was tried in the last hour (as MAIL_TRIED). */
+    public const SONIOX_TRIED = 'stt-refusals:soniox-tried';
 
     /** How long the accounts that reported on one day are kept. */
     public const REPORTERS_HOURS = 48;
@@ -227,6 +241,40 @@ final class SttRefusals
         }
 
         return $alert;
+    }
+
+    /**
+     * Soniox just said that our account is empty. A recording is on its way to the next engine here: nothing is sent, and a
+     * note that cannot be written is only logged (report() would send a mail).
+     */
+    public function noteSonioxEmpty(): void
+    {
+        try {
+            $this->settings->set(self::SONIOX_EMPTY, now()->toIso8601String());
+        } catch (Throwable $e) {
+            Log::warning('Soniox has no credit left, and that could not be noted', ['error' => $e::class]);
+        }
+    }
+
+    /**
+     * When Soniox last said that our account is empty, if an email should go out for it now, else null: it said so in the
+     * last 24 hours, after the last email, and that one is 24 hours old. Once it works again it says so no more.
+     */
+    public function sonioxMailDue(): ?Carbon
+    {
+        [$empty, $mailed] = array_map(function (string $key): ?Carbon {
+            $at = $this->settings->get($key);
+
+            return is_string($at) ? Carbon::parse($at) : null;
+        }, [self::SONIOX_EMPTY, self::SONIOX_MAILED]);
+        $dayAgo = now()->subDay();
+
+        return $empty?->greaterThan($dayAgo) === true && ($mailed === null || ($mailed->lessThanOrEqualTo($dayAgo) && $empty->greaterThan($mailed))) ? $empty : null;
+    }
+
+    public function markSonioxMailed(): void
+    {
+        $this->settings->set(self::SONIOX_MAILED, now()->toIso8601String());
     }
 
     /**

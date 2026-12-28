@@ -31,12 +31,14 @@ use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SonioxFallback;
 use App\Stt\SonioxKey;
+use App\Stt\SttRefusals;
 use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -83,7 +85,15 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
 
     private function http(): PendingRequest
     {
-        return Http::withToken($this->vault->require('soniox', 'api_key'))->acceptJson()->baseUrl(self::BASE)->connectTimeout(15)->timeout(60);
+        return Http::withToken($this->vault->require('soniox', 'api_key'))->acceptJson()->baseUrl(self::BASE)->connectTimeout(15)->timeout(60)
+            // An empty account is the admin's to know; the answer goes on as it came.
+            ->withResponseMiddleware(static function (ResponseInterface $answer): ResponseInterface {
+                if ($answer->getStatusCode() === 402) {
+                    app(SttRefusals::class)->noteSonioxEmpty();
+                }
+
+                return $answer;
+            });
     }
 
     /**

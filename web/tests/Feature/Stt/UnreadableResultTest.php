@@ -93,7 +93,7 @@ it('gives the recording to the next engine when no read worked for six hours', f
     expect($this->deletes)->not->toBe([])->and(ProviderDeletion::query()->count())->toBe(0);
 })->with(ENGINES_THAT_ANSWER_LATER)->with([429, 500, 'silent']);
 
-it('does so at once when the engine refuses the key or knows no such job', function (string $engine, int $answer) {
+it('does so at once when the engine refuses the key, has no credit for us or knows no such job', function (string $engine, int $answer) {
     $transcript = ($this->taken)($engine, 11);
     $this->answer = $answer;
 
@@ -102,7 +102,7 @@ it('does so at once when the engine refuses the key or knows no such job', funct
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)->and($transcript->error_code)->toBe(TranscriptErrorCode::ProviderRejected->value);
     ($this->handOver)($transcript);
     expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($transcript->provider)->toBe('groq');
-})->with(ENGINES_THAT_ANSWER_LATER)->with([401, 403, 404]);
+})->with(ENGINES_THAT_ANSWER_LATER)->with([401, 402, 403, 404]);
 
 it('does so at once when the engine\'s key was taken away', function (string $engine) {
     $transcript = ($this->taken)($engine, 11);
