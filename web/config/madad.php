@@ -53,7 +53,7 @@ return [
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
             'groq' => ['Ask Groq in writing for a higher limit and write it into config/madad.php: its paid plan hears only 10 lines a minute and 100 a day too, about ten minutes of one call.'],
-            'assemblyai' => ['Take a paid plan there: only then can training be switched off.', 'Our privacy page has to say that it keeps no live sound and does not train on it, once training is off. Then what the page says about its own training rules changes too.'],
+            'assemblyai' => ['Our privacy page has to say that it keeps no live sound, once that is proven. The plan is paid, and since 28 December 2026 it may not train with new sound from us. Never promise that for older sound.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say again that live captions can go there.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
             'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
