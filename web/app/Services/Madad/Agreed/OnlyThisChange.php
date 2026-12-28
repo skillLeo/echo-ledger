@@ -6,7 +6,9 @@ namespace App\Services\Madad\Agreed;
 
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\User;
 use App\Services\Madad\Pack\Known;
+use App\Services\Madad\Signing\SignSwitch;
 use App\Services\Madad\TwoValues;
 use Illuminate\Support\Carbon;
 
@@ -25,7 +27,8 @@ use Illuminate\Support\Carbon;
  */
 final readonly class OnlyThisChange
 {
-    private function __construct(private Known $known) {}
+    /** @param  bool  $signs  whether its owner has the pages on which agreements are signed */
+    private function __construct(private Known $known, private bool $signs) {}
 
     /**
      * What can be offered after the call [$recordingId]. `looked` is false while the person has not looked at the words: then there is
@@ -35,12 +38,12 @@ final readonly class OnlyThisChange
      */
     public static function offers(Client $file, string $recordingId): array
     {
-        $of = new self(Known::of($file));
+        $of = self::for($file);
         $offers = [];
         foreach ($of->known->changes as $change) {
             $fact = $change['fact'];
             $topic = $of->known->topics[$change['topic_id']] ?? null;
-            if ($fact === null || $topic === null || $fact['source']['recording_id'] !== $recordingId) {
+            if ($of->pageOf($change) === null || $fact === null || $topic === null || $fact['source']['recording_id'] !== $recordingId) {
                 continue;
             }
             $looked = $fact['checked'] && ! $fact['in_doubt'];
@@ -62,7 +65,7 @@ final readonly class OnlyThisChange
      */
     public static function make(Client $file, string $pageId, string $factId): ?string
     {
-        $of = new self(Known::of($file));
+        $of = self::for($file);
         $change = array_find($of->known->changes, static fn (array $one): bool => $one['line']['page'] === $pageId && ($one['fact']['id'] ?? null) === $factId);
         $fact = $change['fact'] ?? null;
         $draft = $change === null || $fact === null || ! $fact['checked'] || $fact['in_doubt'] ? null : $of->draft($change);
@@ -70,11 +73,30 @@ final readonly class OnlyThisChange
         return $draft === null ? null : $of->known->door->addPage($draft->body(), $draft->owner, $draft->others, $draft->kind, $fact['source']['recording_id'], once: true);
     }
 
+    private static function for(Client $file): self
+    {
+        $owner = User::query()->find($file->user_id);
+
+        return new self(Known::of($file), $owner !== null && app(SignSwitch::class)->isOn($owner, (int) $file->workspace_id));
+    }
+
+    /**
+     * The page that a change is about. None for an agreement while its owner cannot sign: the next version of it could not be opened.
+     *
+     * @param  Change  $change
+     */
+    private function pageOf(array $change): ?AgreedPage
+    {
+        $page = array_find($this->known->pages, static fn (AgreedPage $page): bool => $page->id === $change['line']['page']);
+
+        return $page?->page->kind === Kind::Agreement && ! $this->signs ? null : $page;
+    }
+
     /** @param  Change  $change */
     private function draft(array $change): ?Page
     {
         $fact = $change['fact'];
-        $agreed = array_find($this->known->pages, static fn (AgreedPage $page): bool => $page->id === $change['line']['page']);
+        $agreed = $this->pageOf($change);
         $call = $fact === null ? null : CaptureSession::query()->withoutGlobalScopes()->whereKey($fact['source']['recording_id'])->where(['client_id' => $this->known->door->projectId, 'deleted_at' => null])->first(['id', 'started_at']);
         if ($fact === null || $agreed === null || $call?->started_at === null) {
             return null;

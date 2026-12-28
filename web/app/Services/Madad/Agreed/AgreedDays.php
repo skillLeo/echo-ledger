@@ -10,6 +10,7 @@ use App\Services\ActivityFeed;
 use App\Services\Madad\Pack\AgreedInPack;
 use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Signing\SignSwitch;
 use App\Services\SettingsRepository;
 use App\Support\ServerNames;
 use Illuminate\Support\Facades\Cache;
@@ -26,7 +27,7 @@ final class AgreedDays
 
     private const UNTIL = 20;
 
-    public function __construct(private readonly ActivityFeed $feed, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly ActivityFeed $feed, private readonly SettingsRepository $settings, private readonly SignSwitch $signs) {}
 
     /** @return int how many bells rang */
     public function ring(): int
@@ -58,6 +59,9 @@ final class AgreedDays
         $rang = 0;
         foreach ($pages as $page) {
             $isToSign = array_find($known->pages, static fn (AgreedPage $one): bool => $one->id === $page)?->page->kind === Kind::Agreement;
+            if ($isToSign && ! $this->signs->isOn($owner, (int) $file->workspace_id)) {
+                continue; // It has no address then, and a bell always leads somewhere.
+            }
             $rang += (int) $this->feed->once($owner, ActivityFeed::PAGE_WAITS, implode(':', [ActivityFeed::PAGE_WAITS, 'day', $page, $now->toDateString()]),
                 ActivityFeed::line('A day that you both agreed on is today'), ActivityFeed::line('Open the page to see what it is.'), 'heroicon-o-calendar-days',
                 ServerNames::onMain(static fn (): string => route($isToSign ? 'madad.pages.send' : 'madad.pages.answer', ['page' => $page])), extra: ['agreement_id' => $page, 'client_id' => $projectId]);

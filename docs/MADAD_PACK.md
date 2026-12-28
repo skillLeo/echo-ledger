@@ -197,9 +197,9 @@ After a call its owner can send a page, and the other side says yes to it. That 
 3. **Only as strong replaces.** The `deal` is what the newest page says that is not weaker than the one before. The newest one is the one that was sent last: a late yes to an older page is a `change`, because one side
    alone never turns a deal back. So is what both sides said yes to in a call while the page still waited for its yes. A yes in a later call, and an offer, never take its place: they stand in `change`, with their own `strength`. A later call
    that is unread does not make a deal from a page unsure, because nothing in it can change the page.
-4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on another page, weaker or older.
+4. **`change`** has `status`, `strength`, `at`, and `by?`; `value` and `proof` only once the person has looked at it (else `checked` is `false`), or `page` when it stands on another page, weaker or older. Of several other pages the last yes counts; when it says the same as the deal, nothing is open.
 5. **What is no deal.** A line under "not included" gives `apart`, never a price. A question that is still open is in `open`. A page that says two different values about one topic gives a deal only when one of the two is what was said in its
-   call. A number of something has no place of its own on a page, so it is read from the words of the line, when they begin with one clear number: "25 pages". Beside "up to 25 pages" or "as many as the menu needs" nothing older is a deal,
+   call. A number of something has no place of its own on a page, so it is read from the words of the line, when they are the number and the name of its thing and nothing else: "25 pages". Beside "5 more pages" or "as many as the menu needs" nothing older is a deal,
    and nobody is asked about it. Of the tax only the page speaks: `tax` is what its line says beside the price, and nothing when it says nothing. A line that the other side added has a topic only when its name is the very name of one topic of this file; else it is only in `confirmed`.
 6. **The proof** is a `document`: `file_id` is the page, `name` says which version and who said yes in the person's language, `quote` is the line as the page shows it, with every number written by code. `page_id`, `version` and `strength` stand
    beside it; a reader that does not know them leaves them out.
@@ -207,14 +207,15 @@ After a call its owner can send a page, and the other side says yes to it. That 
    language), `strength`, `at`, `page` (`id`, `version`), and `topic?`, `by?`, `due?`. At most 60 in each, and 32 KiB in all three together: `due` has its room first, then `open`. The topics
    of the person's own rules have theirs before them. When something did not fit, `cut` says so.
 8. **Names.** Who said yes and what the lines are called go into `names`, for the word lists of the engines. A name with a number, a price or a day in it never does.
-9. **One promise is one promise.** The same task on a summary and on the agreement made from it counts once; the newest page that is as strong says until when.
+9. **One promise is one promise.** The same task on a summary and on the agreement made from it counts once; the newest page that is as strong says until when. It counts from the moment at which the page went out: what the person said is
+   done while the page waited for its yes stays done.
 
 What the server does with it outside of a call, all behind `md_page`:
 
 - **`POST /madad/pages/{page}/only-change`** with `fact`, the id of the change: "Send a page with only this change". It makes a draft with this one line, or finds the one it made before, and answers with the address of Send:
   `303`, or `{"open"}` with it for JSON. Nothing goes out. `404` for a page or a fact that is not this person's, `403` where the console only shows, `409` when something else was said or agreed on since.
 - **The bell of a day.** On the day that stands on a page, between 8 and 20 o'clock where its owner lives, one item: "A day that you both agreed on is today". It has no name, no price and no word of the page. A task that was kept or called off, a page
-  that does not count any more, or a newer page with another day is silent.
+  that does not count any more, or a newer page with another day is silent. So is an agreement while signing is switched off (`md_sign`): it has no address then, and no page with only a change is made of it.
 - **A project that is deleted** takes its pages, presses, links, files, PDFs and their items in the bell with it. The person is told before it that a link opens nothing any more; a PDF that somebody saved stays with them.
 
 The calls of `services/madad-checks/data/page_calls.json` have packs as the server makes them, with the card and the proof that is right for each. A change of this section starts there.

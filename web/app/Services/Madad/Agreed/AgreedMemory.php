@@ -34,7 +34,7 @@ use Illuminate\Support\Carbon;
  *
  * @phpstan-import-type FactRow from ProjectFacts
  *
- * @phpstan-type Topic array{slug: string, kind: string, names: array<string, string>, ...}
+ * @phpstan-type Topic array{slug: string, kind: string, names: array<string, string>, words?: array<string, list<string>>, ...}
  * @phpstan-type Line array{id: string, page: string, version: int, line: string, group: string, topic: ?string, by: 'me'|'them'|null, at: Carbon, time: string, sent: Carbon, strength: Strength, recording_id: ?string, values: list<array<string, mixed>>, isVague: bool, due: ?string, label: array<string, string>, words: array<string, array{0: string, 1: string}>, quote: string, lang: string, yes: string}
  * @phpstan-type Change array{topic_id: string, line: Line, fact: FactRow|null, page: Line|null}
  * @phpstan-type Known array{facts: list<FactRow>, doubts: list<FactRow>, deals: array<string, FactRow>, changes: list<Change>}
@@ -163,8 +163,7 @@ final readonly class AgreedMemory
         $lines = [];
         foreach ($body['points'] as $n => $line) {
             $topic = self::topicOf($line, $topics);
-            $kind = $topics[$topic ?? '']['kind'] ?? 'other';
-            $values = self::values($line, $kind);
+            $values = self::values($line, $topics[$topic ?? ''] ?? null);
             // The words that stand beside the number belong to it: "plus VAT", "a month".
             $says = array_map(static fn (array $in, string $of): array => [$in['points'][$n][0], implode(' · ', array_filter([$in['points'][$n][1], $line['note'][$of] ?? '']))], $shown, array_keys($shown));
             $words = array_combine(array_keys($shown), $says);
@@ -172,7 +171,7 @@ final readonly class AgreedMemory
             $lines[] = [
                 'id' => "{$agreed->id}.{$line['id']}", 'page' => $agreed->id, 'version' => $page->version(), 'line' => $line['id'], 'group' => $line['group'], 'topic' => $topic,
                 'by' => isset($line['who']) ? ($line['who'] === $page->owner ? 'me' : 'them') : null, 'at' => $at, 'time' => $at->copy()->setTimezone($now->getTimezone())->toIso8601String(), 'sent' => Carbon::createFromTimestamp($agreed->sentAt() ?? $agreed->at()), 'strength' => $agreed->strength(),
-                'recording_id' => $agreed->recordingId, 'values' => $values, 'isVague' => $values === [] && $line['group'] === 'price_dates' && self::isVague($line, $kind), 'due' => $line['value']['date'] ?? null,
+                'recording_id' => $agreed->recordingId, 'values' => $values, 'isVague' => $values === [] && $line['group'] === 'price_dates' && self::isVague($line, $topics[$topic ?? '']['kind'] ?? 'other'), 'due' => $line['value']['date'] ?? null,
                 'label' => $line['label'] ?? $line['text'] ?? [], 'words' => $words, 'quote' => $about === $says ? $says : "{$about}: {$says}", 'lang' => $lang, 'yes' => $yes,
             ];
         }
@@ -205,9 +204,10 @@ final readonly class AgreedMemory
      * The value of a line as facts have one, each way it can be compared, the one its topic is about first.
      *
      * @param  array<string, mixed>  $line
+     * @param  Topic|null  $topic
      * @return list<array<string, mixed>>
      */
-    private static function values(array $line, string $kind): array
+    private static function values(array $line, ?array $topic): array
     {
         $value = $line['value'] ?? [];
         $all = [];
@@ -230,31 +230,41 @@ final readonly class AgreedMemory
             $all['time'] = ['kind' => 'time', 'value' => ($hour % 12) * 60 + $minute, 'unit' => $hour < 12 ? 'am' : 'pm'];
         }
         if ($value === [] && $line['group'] === 'price_dates') {
-            $count = self::countIn($line['text'] ?? []);
+            $count = self::countIn($line, $topic);
             $all = $count === null ? [] : [$count['kind'] => $count];
         }
 
-        return array_values(array_filter(array_map(static fn (string $of): ?array => $all[$of] ?? null, self::SAYS[$kind] ?? self::SAYS['other'])));
+        return array_values(array_filter(array_map(static fn (string $of): ?array => $all[$of] ?? null, self::SAYS[$topic['kind'] ?? 'other'] ?? self::SAYS['other'])));
     }
 
     /**
-     * The number that the words of a line begin with, when they say one and leave nothing open: "25 pages". A page has no other place for a
-     * quantity. Null for "up to 25 pages", "about 25", "2 long ones and 5 short ones".
+     * The number in the words of a line, when they are this number and the name of its thing and nothing else: "25 pages" of "Number of
+     * pages". A page has no other place for a quantity. Any other word can change the number, so no list says which ones do: null for
+     * "5 more pages", "up to 25 pages", "25 pages if the menu fits".
      *
-     * @param  array<string, string>  $words
+     * @param  array<string, mixed>  $line
+     * @param  Topic|null  $topic
      * @return array<string, mixed>|null
      */
-    private static function countIn(array $words): ?array
+    private static function countIn(array $line, ?array $topic): ?array
     {
-        [$text, $lang] = self::inOne($words);
+        [$text, $lang] = self::inOne($line['text'] ?? []);
         $says = KeyFacts::read($text, $lang);
         $one = $says[0] ?? null;
+        $about = implode(' ', [$line['label'][$lang] ?? '', $topic['names'][$lang] ?? '', ...($topic['words'][$lang] ?? [])]);
         if ($one === null || count($says) > 1 || $one->start !== 0 || ! in_array($one->kind, self::COUNTS, true) || $one->soft || $one->maybe || $one->orTotal || $one->odd || $one->twoMeanings !== []
-            || preg_match('/^\s[^\p{Nd}]*$/u', mb_substr($text, $one->end, null, 'UTF-8').' ') !== 1 || Words::has('limit_after', $text, $lang)) {
+            || preg_match('/^(?:\s+[\p{L}\p{M}]+)*\s*$/u', $rest = mb_substr($text, $one->end, null, 'UTF-8')) !== 1 || array_diff(self::wordsOf($rest, $lang), self::wordsOf($about, $lang)) !== []
+            || Words::has('limit_before', $about, $lang) || Words::has('limit_after', $about, $lang)) {
             return null;
         }
 
         return ['kind' => $one->kind, 'value' => $one->value, ...($one->unit === null ? [] : ['unit' => $one->unit])];
+    }
+
+    /** @return list<string> */
+    private static function wordsOf(string $text, string $lang): array
+    {
+        return array_map(static fn (string $word): string => Text::fold($word, $lang), preg_split('/[^\p{L}\p{M}\p{N}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 
     /**
@@ -292,7 +302,7 @@ final readonly class AgreedMemory
     {
         $was = array_column($body['points'], null, 'id')[$line['line']] ?? [];
 
-        return $was === [] ? null : self::values($was, $this->topics[$line['topic'] ?? '']['kind'] ?? 'other')[0] ?? null;
+        return $was === [] ? null : self::values($was, $this->topics[$line['topic'] ?? ''] ?? null)[0] ?? null;
     }
 
     /** @return non-empty-list<string> */
@@ -417,14 +427,14 @@ final readonly class AgreedMemory
 
     /**
      * The line that stands for each topic; the first line of those of which the newest page says two things, or nothing that can be compared,
-     * so none is taken; and a page that asks for something else but is weaker than the one that stands, or is older and had its yes later.
+     * so none is taken; and a page that says something else and had its yes later, or was sent later but is weaker.
      *
      * @param  array<string, FactRow>  $facts  by id
      * @return array{0: array<string, Line>, 1: array<string, Line>, 2: array<string, Line>}
      */
     private function standing(array $facts): array
     {
-        $pages = $stands = $unclear = $later = [];
+        $pages = $stands = $unclear = $said = $later = [];
         foreach (array_reverse($this->lines) as $line) { // The oldest page first.
             if ($line['topic'] !== null && $line['group'] === 'price_dates' && ($line['values'] !== [] || $line['isVague'])) {
                 $pages[$line['page']][$line['topic']][] = $line;
@@ -436,20 +446,27 @@ final readonly class AgreedMemory
                 $line = $clear === [] ? null : $this->oneOf($clear, $facts);
                 $was = $stands[$topic] ?? null;
                 $strength = ($was ?? $unclear[$topic] ?? null)['strength'] ?? null;
+                if ($line !== null) {
+                    $said[$topic][] = $line;
+                }
                 if ($strength !== null && ! $strength->canBeReplacedBy($lines[0]['strength'])) {
-                    if ($was !== null && $line !== null && ! self::saysSame($was, $line['values'][0])) {
-                        $later[$topic] = $line;
-                    }
-                } elseif ($line === null) {
-                    unset($stands[$topic], $later[$topic]);
+                    continue;
+                }
+                if ($line === null) {
+                    unset($stands[$topic]);
                     $unclear[$topic] = $lines[0];
                 } elseif ($this->isAbout($line, $was, $facts)) {
-                    unset($unclear[$topic], $later[$topic]);
+                    unset($unclear[$topic]);
                     $stands[$topic] = $line;
-                    if ($was !== null && $was['at'] > $line['at'] && ! self::saysSame($line, $was['values'][0])) {
-                        $later[$topic] = $was;
-                    }
                 }
+            }
+        }
+        foreach ($stands as $topic => $line) {
+            // The last word on any other page since: when it is the same again, nothing is open.
+            $since = array_filter($said[$topic], static fn (array $other): bool => $other['page'] !== $line['page'] && self::isComparable($line, $other['values'][0]) && ($other['at'] > $line['at'] || $other['sent'] > $line['sent']));
+            usort($since, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
+            if ($since !== [] && ! self::saysSame($line, $since[0]['values'][0])) {
+                $later[$topic] = $since[0];
             }
         }
 
@@ -544,8 +561,9 @@ final readonly class AgreedMemory
             'proof' => [], 'second' => null, 'made_by' => 'page', 'verdict' => null, 'checked' => true, 'confirmed_at' => null, 'replaced_at' => null, 'replaced_by' => null, 'agreement_id' => null,
         ];
 
-        // Its time is that of the yes on the page: before it, it was not agreed like this.
-        return [...$fact, ...$is, 'happened_at' => $line['at'], 'confirmed_at' => $line['at'], 'checked' => true, 'in_doubt' => false, 'replaced_at' => null, 'replaced_by' => null,
+        // Its time is that of the yes on the page: before it, it was not agreed like this. A promise was made when the page went out: what was
+        // done while it waited for the yes is done.
+        return [...$fact, ...$is, 'happened_at' => $line['group'] === 'tasks' ? $line['sent'] : $line['at'], 'confirmed_at' => $line['at'], 'checked' => true, 'in_doubt' => false, 'replaced_at' => null, 'replaced_by' => null,
             'proof' => [$proof, ...$fact['proof']], 'strength' => $line['strength'], 'agreed_page' => ['id' => $line['page'], 'version' => $line['version'], 'line' => $line['line']]];
     }
 

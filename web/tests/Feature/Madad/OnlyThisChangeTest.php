@@ -6,6 +6,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\OnlyThisChange;
 use App\Services\Madad\Agreed\Page;
@@ -25,6 +26,7 @@ beforeEach(function () {
     madadOpen(base_path('routes/madad'));
     test()->travelTo(packTime('2026-12-25 11:00'));
     pageSwitch(true);
+    madadFlag(InterfaceFlags::MD_SIGN, true);
     $this->person = User::factory()->create(['timezone' => 'Asia/Riyadh']);
     $this->file = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'James', 'kind' => 'client']);
     $this->website = packTopic($this->file, 'website', 'price', ['en' => 'Website']);
@@ -43,6 +45,16 @@ beforeEach(function () {
     $this->post = fn (string $page, mixed $fact, ?User $by = null) => $this->actingAs($by ?? $this->person)->post("/madad/pages/{$page}/only-change", ['fact' => $fact]);
     $this->pages = fn (): int => ClientAgreement::acrossPeople()->whereNull('root_id')->count();
 });
+
+it('offers and makes no agreement while signing is switched off: nobody could open it', function (?string $verdict) {
+    $page = ($this->agree)(Kind::Agreement);
+    $fact = ($this->ask)(['verdict' => $verdict]);
+    madadFlag(InterfaceFlags::MD_SIGN, false);
+    $before = ($this->pages)();
+    expect(OnlyThisChange::offers($this->file, $this->later->id))->toBe([]);
+    ($this->post)($page, $fact->id)->assertStatus(409);
+    expect(($this->pages)())->toBe($before);
+})->with(['right', null]);
 
 it('makes a page with the new price and what is counted from it, and with nothing else', function (Kind $kind) {
     $page = ($this->agree)($kind);

@@ -163,6 +163,7 @@
     .el-pp .pp-deal-things ol > li + li::before { content: "→"; flex: none; color: var(--text-muted); font-family: var(--font-sans-stack); line-height: 1; }
     .el-pp[dir="rtl"] .pp-deal-things ol > li + li::before { content: "←"; }
     .el-pp .pp-deal-things small { color: var(--text-muted); font-size: .8125rem; }
+    .el-pp .pp-deal-things [data-step="was"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); }
     .el-pp .pp-deal-things [data-step="was"] s { color: var(--danger); text-decoration-thickness: 1px; }
     .el-pp .pp-deal-things [data-step="stands"] { border-color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
     .el-pp .pp-deal-things [data-step="stands"] span { color: var(--success); font-weight: 600; }
@@ -179,7 +180,7 @@
     .el-pp .pp-deal-bars i:nth-child(2) { height: 60%; }
     .el-pp .pp-deal-bars i:nth-child(3) { height: 80%; }
     .el-pp .pp-deal-bars i:nth-child(4) { height: 100%; }
-    .el-pp .pp-deal-bars i[data-on] { background: var(--text-muted); }
+    .el-pp .pp-deal-bars i[data-on] { background: var(--success); }
     .el-pp .pp-deal-side [data-best] i[data-on] { background: var(--success); }
     .el-pp .pp-deal-note { padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: .8125rem; }
 

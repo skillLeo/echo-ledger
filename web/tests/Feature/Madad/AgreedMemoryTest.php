@@ -416,7 +416,7 @@ it('gives no older number beside a line whose words have none that is clear, and
 
     $known = Known::of($this->file);
     expect($known->deals)->toBe([])->and(array_column(CallPack::of($this->file)['confirmed'], 'text'))->toBe(["Number of pages: {$text}"])->and($known->points()->all('2026-12-25'))->toBe([]);
-})->with(['up to 25 pages', 'about 25 pages', '25 pages or more', '2 long pages and 5 short pages', 'as many as the menu needs']);
+})->with(['up to 25 pages', 'about 25 pages', '25 pages or more', '2 long pages and 5 short pages', 'as many as the menu needs', '5 more pages', '25 pages extra', '25 more pages', '25 pages, maybe more', '25 pages if the menu fits', '25 pages plus the home page', '25+ pages', '25 pages?']);
 
 it('says nothing about a price for words that only count something', function () {
     $page = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00');
@@ -463,11 +463,43 @@ it('does not turn a deal back by a late yes to an older page, and shows that yes
         ->and($known->changes)->toHaveCount(1)->and([$known->changes[0]['page']['page'], $known->changes[0]['fact']])->toBe([$old, null])
         ->and(agreedTopic($this->file)['change'])->toMatchArray(['status' => 'agreed', 'page' => ['id' => $old, 'version' => 1]]);
 
-    // A page that was sent after both settles it.
+    // A page that was sent and said yes to after both settles it.
     $last = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(4800))], '2026-12-13 10:00');
     $known = Known::of($this->file);
     expect($known->deals[$this->website->id]['agreed_page']['id'])->toBe($last)->and($known->changes)->toBe([]);
 });
+
+it('shows a late yes also when more than one page came after it', function (int $third) {
+    $old = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00', until: 'sent');
+    agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(4500))], '2026-12-05 10:00');
+    $new = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney($third))], '2026-12-13 10:00');
+    test()->travelTo(packTime('2026-12-20 10:00'));
+    agreedAnswer($this->file, $old, 'yes');
+    test()->travelTo(packTime('2026-12-25 11:00'));
+
+    $known = Known::of($this->file);
+    expect($known->deals[$this->website->id]['agreed_page']['id'])->toBe($new)->and(array_map(fn (array $one): ?string => $one['page']['page'] ?? null, $known->changes))->toBe([$old]);
+})->with([4800, 4500]);
+
+it('shows no change any more when the last page says what was signed', function () {
+    $signed = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00', kind: Kind::Agreement);
+    agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(4500))], '2026-12-05 10:00');
+    expect(Known::of($this->file)->changes)->toHaveCount(1);
+    agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-08 10:00');
+    $known = Known::of($this->file);
+    expect($known->changes)->toBe([])->and($known->deals[$this->website->id]['agreed_page']['id'])->toBe($signed);
+});
+
+it('does not open a promise again that was done while its page waited for the yes', function (?string $verdict, int $open) {
+    $logo = packTopic($this->file, 'logo-payment', 'promise', ['en' => 'Logo payment']);
+    $page = agreedYesPage($this->file, null, [agreedLine('l', $logo, ['date' => '2026-12-28'], 'Logo payment', ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Pays for the logo']])], '2026-12-02 10:00', until: 'sent');
+    packSaid(packCall($this->file, '2026-12-09 10:00'), $logo, 60_000, 'I paid for the logo.', ['outcome' => 'kept', 'verdict' => $verdict, 'confirmed_at' => $verdict === null ? null : packTime('2026-12-09 12:00')]);
+    test()->travelTo(packTime('2026-12-12 10:00'));
+    agreedAnswer($this->file, $page, 'yes');
+    test()->travelTo(packTime('2026-12-25 11:00'));
+
+    expect(Known::of($this->file)->points()->promises())->toHaveCount($open)->and(CallPack::of($this->file)['due'] ?? [])->toHaveCount($open);
+})->with(['the person said Right' => ['right', 0], 'nobody looked at it' => [null, 1]]);
 
 it('shows what both said yes to in a call while the page was still waiting for its yes', function () {
     $page = agreedYesPage($this->file, null, [agreedLine('p', $this->website, agreedMoney(5000))], '2026-12-02 10:00', until: 'sent');

@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\User;
 use App\Services\ActivityFeed;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\AgreedDays;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Pack\CallPack;
@@ -28,6 +29,7 @@ beforeEach(function (): void {
     madadOpen(base_path('routes/madad'));
     test()->travelTo(packTime('2027-01-08 11:00'));
     pageSwitch(true);
+    madadFlag(InterfaceFlags::MD_SIGN, true);
     Mail::fake();
     Queue::fake();
     $this->person = User::factory()->create(['timezone' => 'Asia/Riyadh']);
@@ -39,6 +41,12 @@ beforeEach(function (): void {
     $this->bells = fn (?User $user = null) => ($user ?? $this->person)->notifications()->get()->filter(fn (DatabaseNotification $one): bool => ActivityFeed::kindOf($one) === ActivityFeed::PAGE_WAITS)->values();
     $this->ring = fn (string $at): int => tap(app(AgreedDays::class), fn () => test()->travelTo(packTime($at)))->ring();
 });
+
+it('does not ring for a signed page while signing is switched off: it would lead nowhere', function (bool $isOn) {
+    madadFlag(InterfaceFlags::MD_SIGN, $isOn);
+    $page = agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00', kind: Kind::Agreement);
+    expect(($this->ring)('2027-01-10 09:25'))->toBe((int) $isOn)->and(array_map(fn ($one): string => (string) json_encode($one->data, JSON_UNESCAPED_SLASHES), ($this->bells)()->all()))->each->toContain("/madad/pages/{$page}/send");
+})->with(['on' => true, 'off' => false]);
 
 it('rings once on the day, in the daytime, and leads to the page', function () {
     $page = agreedYesPage($this->file, null, ($this->task)('2027-01-10'), '2027-01-05 15:00');
