@@ -43,6 +43,8 @@ data class CallPolicy(
     /** The next ticket is fetched this long before the old one ends, and never sooner than [ticketRetryMs] after it. */
     val ticketEarlyMs: Long = 120_000,
     val ticketRetryMs: Long = 10_000,
+    /** How long after [TicketAnswer.NotOpen] the server is asked again when nothing changed in the call. */
+    val openAgainMs: Long = 600_000,
     /** How often a call that the server doesn't know yet is looked at again. That asks nobody but this app. */
     val notYetMs: Long = 1_000,
     /**
@@ -104,7 +106,8 @@ sealed interface CallNews {
  *
  * - It fetches its tickets itself: the first one, a new one before the old one ends, one whenever the relay wants another,
  *   and one when something else has to stand in it ([wantsAnother]). When the server says no, it is over; only a no to the
- *   last kind leaves the ticket that is still good.
+ *   last kind leaves the ticket that is still good. While only the language of the call is not open, nothing is sent and no
+ *   sound is kept, until something else has to stand in the ticket or it may have been opened.
  * - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first. Sound
  *   and text take turns, so neither waits for more than one message of the other. Of the whole call for a web page one
  *   part is on its way at a time ([Next.Part]).
@@ -148,6 +151,9 @@ class CallRelay(
     private sealed interface Served {
         data object Stopped : Served
         data object Refused : Served
+
+        /** Its language is not open any more: the ticket that is there is not used up either. */
+        data object NotOpen : Served
         data class Lost(val code: Int?) : Served
     }
 
@@ -261,6 +267,13 @@ class CallRelay(
 
                     Served.Refused -> return CallEnd.Refused
 
+                    Served.NotOpen -> {
+                        if (mayBeOpen() == Waited.Stopped) return CallEnd.Stopped
+                        attempt = 0
+                        refused = 0
+                        continue
+                    }
+
                     is Served.Lost -> when (served.code) {
                         NORMAL, CALL_OVER -> return CallEnd.Over
 
@@ -289,6 +302,11 @@ class CallRelay(
                     }
 
                     TicketAnswer.Never -> return CallEnd.Refused
+
+                    TicketAnswer.NotOpen -> {
+                        if (mayBeOpen() == Waited.Stopped) return CallEnd.Stopped
+                        continue
+                    }
 
                     TicketAnswer.NotYet -> if (used == null) {
                         if (pause(policy.notYetMs) == Waited.Stopped) return CallEnd.Stopped
@@ -360,6 +378,9 @@ class CallRelay(
                         if (clock() >= renewAt) return Served.Refused
                         ticketAt = if (askedFor == wanted.get()) renewAt else clock()
                     }
+
+                    // Not one word more of it goes to the relay.
+                    TicketAnswer.NotOpen -> return Served.NotOpen
 
                     else -> ticketAt = clock() + policy.ticketRetryMs
                 }
@@ -492,6 +513,8 @@ class CallRelay(
             // One that was asked for too early is no loss: the relay takes the newest.
             hurries()
         }
+        // Also between two connections: the one before would open the next with it.
+        if (answer == TicketAnswer.NotOpen) ticket = null
         return answer
     }
 
@@ -507,6 +530,23 @@ class CallRelay(
             }
         }
         return null
+    }
+
+    /**
+     * The language of the call is not open. Waits until something else has to stand in the ticket than in the one that was
+     * refused, or it may have been opened. What was said until then was in a closed language: no sound of it is kept, not
+     * even the last seconds.
+     */
+    private fun mayBeOpen(): Waited {
+        talk.notOpen()
+        val until = clock() + policy.openAgainMs
+        while (end == End.NotYet) {
+            sound.forget()
+            val left = until - clock()
+            if (left <= 0 || wanted.get() != askedFor) return Waited.Done
+            if (events.poll(left.coerceAtMost(LOOK_MS), TimeUnit.MILLISECONDS) == Event.Woken) woken.set(false)
+        }
+        return Waited.Stopped
     }
 
     /** Waits while the sound goes on coming in. */

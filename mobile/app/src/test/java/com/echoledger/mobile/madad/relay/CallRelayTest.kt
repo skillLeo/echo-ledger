@@ -404,6 +404,100 @@ class CallRelayTest {
     }
 
     @Test
+    fun `a call in a language that is not open connects nothing and keeps no sound, until it speaks another one`() {
+        val call = call { if (it == 1) TicketAnswer.NotOpen else ticket(it) }
+        waitFor("our user knows why") { talk.notOpens == 1 }
+        call.speak(0, 1_000)
+        waitFor("its sound is gone") { sound.waitingMs() == 0L }
+        Thread.sleep(200)
+        assertEquals("nobody asks again and again", 1, asked.get())
+        assertEquals("nobody is told that the relay is slow", emptyList<CallNews>(), news.toList())
+
+        call.wantsAnother()
+        val first = connected(1)
+        assertEquals("Bearer t2", first.ticket)
+        waitFor("ready") { talk.readies == 1 }
+        call.speak(1_000, 2_000)
+        waitFor("the sound from then on") { "them@1900" in first.came }
+        assertEquals("not one second from before", both(1_000, 2_000).toSet(), first.came.filter { '@' in it }.toSet())
+        assertEquals(1, talk.notOpens)
+    }
+
+    @Test
+    fun `a call that changes to a language that is not open loses its connection at once, and gets a new one with the next`() {
+        val call = call { if (it == 2) TicketAnswer.NotOpen else ticket(it) }
+        val first = connected(1)
+        waitFor("ready") { talk.readies == 1 }
+        call.wantsAnother()
+        waitFor("the goodbye") { first.closed == 1000 }
+        waitFor("our user knows why") { talk.notOpens == 1 }
+        assertEquals("the word of the lost connection comes before it", 1, talk.losses)
+        call.speak(5_000, 6_000)
+        waitFor("its sound is gone") { sound.waitingMs() == 0L }
+        assertEquals(1, relay.connections.size)
+        assertNull(ended())
+
+        call.wantsAnother()
+        assertEquals("a new ticket, never the one from before", "Bearer t3", connected(2).ticket)
+        waitFor("ready again") { talk.readies == 2 }
+        assertTrue(relay.connections.flatMap { it.came }.none { it.endsWith("@5000") })
+    }
+
+    @Test
+    fun `a language may be opened while the call runs, so it is asked for again now and then`() {
+        call(quick.copy(openAgainMs = 60)) { if (it < 4) TicketAnswer.NotOpen else ticket(it) }
+        assertEquals("Bearer t4", connected(1).ticket)
+        assertEquals(3, talk.notOpens)
+        assertEquals("ten minutes in the app", 600_000L, CallPolicy().openAgainMs)
+    }
+
+    @Test
+    fun `what the call changes to while the no is on its way is asked for at once`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call { n ->
+            if (n == 1) {
+                gate.await()
+                TicketAnswer.NotOpen
+            } else {
+                ticket(n)
+            }
+        }
+        waitFor("the first question") { asked.get() == 1 }
+        call.wantsAnother()
+        gate.complete(Unit)
+        assertEquals("Bearer t2", connected(1).ticket)
+    }
+
+    @Test
+    fun `a no for the language that comes between two connections takes the ticket too`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call(quick.copy(backoffMs = listOf(400))) { n ->
+            if (n == 2) gate.await()
+            if (n == 1) ticket(n) else TicketAnswer.NotOpen
+        }
+        connected(1)
+        waitFor("ready") { talk.readies == 1 }
+        call.wantsAnother()
+        waitFor("the second question") { asked.get() == 2 }
+        relay.connections[0].socket!!.close(1011, null)
+        waitFor("the connection is gone") { talk.losses == 1 }
+        gate.complete(Unit)
+        waitFor("our user knows why") { talk.notOpens == 1 }
+        Thread.sleep(200)
+        assertEquals("nothing is opened with the ticket from before", 1, relay.connections.size)
+        assertNull(ended())
+    }
+
+    @Test
+    fun `a call that ends in a language that is not open ends at once`() {
+        val call = call { TicketAnswer.NotOpen }
+        waitFor("our user knows why") { talk.notOpens == 1 }
+        call.stop()
+        assertEquals(CallEnd.Stopped, end())
+        assertEquals(0, relay.connections.size)
+    }
+
+    @Test
     fun `when something else has to stand in the ticket the next one comes at once, over the open connection`() {
         val call = call()
         val first = connected(1)

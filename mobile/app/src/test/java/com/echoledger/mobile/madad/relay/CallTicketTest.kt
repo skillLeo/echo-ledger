@@ -64,6 +64,18 @@ class CallTicketTest {
         assertEquals("not a word of it can be read", TicketAnswer.Later, says(200, "<html>"))
     }
 
+    @Test
+    fun `a no for the language of the call alone is not the end of its checks`() {
+        fun says(body: String): TicketAnswer {
+            server.on("POST", path, FakeServer.json(403, body))
+            return ask()
+        }
+        val no = """"code":"turned_off","feature":"madad","message":"Not yet.""""
+        assertEquals(TicketAnswer.NotOpen, says("""{$no,"reason":"language"}"""))
+        assertEquals("another reason is one for everybody", TicketAnswer.Never, says("""{$no,"reason":"other"}"""))
+        assertEquals(TicketAnswer.Never, says("""{"code":"not_allowed","reason":"language","message":"No."}"""))
+    }
+
     private val given = """{"url":"wss://relay.example.com/v1/call","token":"tick","expires_at":"2031-03-01T12:15:00+00:00","rights":[]}"""
     private val langs = """"langs":{"me":"ur","them":"ar-AE"}"""
 

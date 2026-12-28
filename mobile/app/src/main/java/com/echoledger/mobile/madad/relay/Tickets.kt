@@ -25,6 +25,12 @@ sealed interface TicketAnswer {
     /** The server says no: this call has no checks. */
     data object Never : TicketAnswer
 
+    /**
+     * The language of the call is not open. Asked for again as soon as something else has to stand in the ticket
+     * ([CallRelay.wantsAnother]), and now and then, because it may be opened meanwhile.
+     */
+    data object NotOpen : TicketAnswer
+
     companion object {
         /**
          * What a failed question means. A no of the server is one for this call: the person, the plan, the money, or a
@@ -37,6 +43,8 @@ sealed interface TicketAnswer {
             // What is left of the month is held back for the person's other calls: free again when they are over.
             failure is ApiException && failure.body?.get("reason") == HELD -> Later
 
+            failure is ApiException && failure.isNotOpen() -> NotOpen
+
             failure is ApiException && failure.status in NO -> Never
 
             else -> Later
@@ -46,6 +54,9 @@ sealed interface TicketAnswer {
         private val HELD = JsonPrimitive("held")
     }
 }
+
+/** The no for the language of a call alone. `turned_off` without this reason is one for everybody, and for the whole call. */
+internal fun ApiException.isNotOpen(): Boolean = code == "turned_off" && body?.get("reason") == JsonPrimitive("language")
 
 /** Fetches a ticket for this call. */
 fun interface Tickets {

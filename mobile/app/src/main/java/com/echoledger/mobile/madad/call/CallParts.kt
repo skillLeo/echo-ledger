@@ -87,6 +87,9 @@ internal interface Way {
     /** Whose file our user picked for the call, right behind the state that says so; null: nobody's. It must not wait. */
     fun isWith(file: String?)
 
+    /** The call speaks another language from now on: the server opens each one alone, and has to hear of it. It must not wait. */
+    fun language()
+
     /** The record has said its last. What waits here still goes, then the relay is told that the call is over. */
     fun stop()
 
@@ -99,7 +102,7 @@ internal interface FromRelay {
     /** A result, as the rules take it. */
     fun result(result: String)
 
-    /** The relay is `on`, `away`, or back without this call (`new`). */
+    /** The relay is `on`, `away`, or back without this call (`new`), or the call's `language` is not open. */
     fun relayIs(now: String)
 
     /** Somebody follows the call on a web page and has nothing of it yet. */

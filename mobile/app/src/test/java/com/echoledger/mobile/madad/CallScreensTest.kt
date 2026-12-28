@@ -512,6 +512,24 @@ class CallScreensTest {
     }
 
     @Test
+    fun `a language that is not open yet says so in one calm sentence, and that the rest goes on`() {
+        val closed = live.copy(checks = "paused", checksWhy = "language")
+        show(CallNow(closed))
+        for (reads in listOf("ur", "ar", "en")) {
+            language = reads
+            now = CallNow(closed)
+            compose.waitForIdle()
+            assertTrue(reads, has(words("strip.language") + " " + words("strip.restGoesOn")))
+            assertFalse(reads, has(words("strip.noChecks")) || has(words("strip.checksUsedUp")))
+        }
+        for (state in listOf(closed.copy(state = "after"), live)) {
+            now = CallNow(state)
+            compose.waitForIdle()
+            assertFalse("$state", has(words("strip.language")))
+        }
+    }
+
+    @Test
     fun `reading it back can be said with a tap, and only while it is being read`() {
         show(SavedCall.at("ur", SavedCall.READ_BACK))
         assertTrue(has(words("card.readBack")))

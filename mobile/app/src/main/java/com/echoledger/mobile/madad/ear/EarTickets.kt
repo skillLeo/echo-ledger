@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad.ear
 
 import com.echoledger.mobile.data.SttTokenResponse
+import com.echoledger.mobile.madad.relay.isNotOpen
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.SttCapacity
 import java.io.IOException
@@ -64,7 +65,7 @@ internal class EarTickets(
     @Volatile
     private var translate = false
 
-    /** The server said `turned_off`: nobody asks for a translation again in this call. */
+    /** The server said `turned_off` for everybody: nobody asks for a translation again in this call. */
     @Volatile
     private var off = false
 
@@ -104,9 +105,13 @@ internal class EarTickets(
             return null
         }
         answer.exceptionOrNull()?.let {
-            askAfterMs = steadyMs() + askAgainAfterMs(it)
-            off = (it as? ApiException)?.code == TURNED_OFF
-            turnedOff = off && translate
+            val isTurnedOff = (it as? ApiException)?.code == TURNED_OFF
+            // Only the language of the call is not open: another one is asked for at once, the same one now and then.
+            val isNotOpen = (it as? ApiException)?.isNotOpen() == true
+            // The call may have got other languages since, and this answer is not about those.
+            if (this.languages === languages) askAfterMs = steadyMs() + askAgainAfterMs(it)
+            off = isTurnedOff && !isNotOpen
+            turnedOff = isTurnedOff && translate
             return null
         }
         val token = answer.getOrThrow()

@@ -230,7 +230,8 @@ internal class AppCall(
         private val relay = CallRelay(
             ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, again ->
                 val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person, again)
+                (host.api() ?: throw IOException("signed out"))
+                    .callTicket(session, me = inTicket(oursOf(now)), them = inTicket(now.speaks), person, again)
             },
             talk,
             sound,
@@ -264,6 +265,8 @@ internal class AppCall(
             if (picked.pick(file)) relay.wantsAnother()
         }
 
+        override fun language() = relay.wantsAnother()
+
         override fun stop() = relay.stop()
 
         override fun leave() {
@@ -271,12 +274,5 @@ internal class AppCall(
             sound.stop()
             relay.leave()
         }
-    }
-
-    companion object {
-        /** The languages a side can be named in, in the relay's ticket. */
-        private val SPOKEN = setOf("ar", "ur", "en")
-
-        private fun single(speaks: String?): String? = speaks?.takeIf { it in SPOKEN }
     }
 }

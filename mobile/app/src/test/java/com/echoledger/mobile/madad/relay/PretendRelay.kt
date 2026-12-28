@@ -232,6 +232,9 @@ class PretendTalk : Talk {
 
     @Volatile var losses = 0
 
+    /** How often our user was told that the language of the call is not open. */
+    @Volatile var notOpens = 0
+
     /** What it answers once the relay knows on this connection that the call is recorded. */
     @Volatile var then = Sound.Goes
 
@@ -268,6 +271,10 @@ class PretendTalk : Talk {
         losses++
         told = false
         waiting.removeAll { it == LIVE }
+    }
+
+    override fun notOpen() {
+        notOpens++
     }
 
     companion object {

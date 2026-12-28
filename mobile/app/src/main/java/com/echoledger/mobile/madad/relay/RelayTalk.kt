@@ -93,6 +93,8 @@ internal class RelayTalk(
 
     override fun lost() = tell(locked { TalkLibrary.lost(it) })
 
+    override fun notOpen() = toRecord.relayIs(call, "language")
+
     /** After the end of the connection. The record may still give: it hears that the relay is away. */
     override fun close() = locked {
         Log.i(TAG, "the talk of a call ended: ${TalkLibrary.counts(it)?.decodeToString()}")

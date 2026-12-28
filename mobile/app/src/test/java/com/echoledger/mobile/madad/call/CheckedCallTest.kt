@@ -391,9 +391,11 @@ class CheckedCallTest {
         val play = play()
         play.call.language("ur")
         assertTrue("ear: another language" !in play.log)
+        assertTrue("way: another language" !in play.log)
         play.call.language(null)
         play.settle()
         assertEquals(1, play.log.count { it == "ear: another language" })
+        assertEquals("the server has to hear of it", 1, play.log.count { it == "way: another language" })
         assertEquals(1, play.ears.size)
     }
 

@@ -256,7 +256,7 @@ data class CallState(
     val captions: String = "on",
     /** on, paused or off. */
     val checks: String = "on",
-    /** used_up beside paused: this call has had as many checks as it may, until they are on again. */
+    /** Beside paused. used_up: this call has had as many checks as it may. language: its language is not open yet. */
     @SerialName("checks_why") val checksWhy: String? = null,
     /** Whether anybody can write a sentence to say: on or off. */
     val sentences: String = "on",
@@ -277,6 +277,9 @@ data class CallState(
 ) {
     /** The checks of this call are used up, and it still runs. */
     val checksUsedUp get() = checks == "paused" && checksWhy == "used_up" && (state == "live" || state == "paused")
+
+    /** The language of this call is not open yet, and it still runs: no checks and no translation of its captions. */
+    val notReady get() = checks == "paused" && checksWhy == "language" && (state == "live" || state == "paused")
 
     /** The suggested answers of this call are used up, and it still runs. */
     val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")

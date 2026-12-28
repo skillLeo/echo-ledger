@@ -121,6 +121,43 @@ class EarTicketsTest {
     }
 
     @Test
+    fun `a language that is not open ends the translated streams, and another one is asked for at once`() = runTest {
+        val tickets = tickets()
+        val no = Json.parseToJsonElement("""{"code":"turned_off","feature":"madad","reason":"language"}""").jsonObject
+        assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        answer = { throw ApiException(403, "not yet", code = "turned_off", body = no) }
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertTrue("those that are open end now", tickets.turnedOff)
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        assertEquals("not once more for this language", 2, asked.size)
+        assertFalse("today's captions translate nothing", tickets.turnedOff)
+
+        answer = { ticket("translated") }
+        tickets.languages = languages.copy(them = SideLanguages("en", true, "ur"))
+        assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+
+        // It may be opened while the call runs.
+        answer = { throw ApiException(403, "not yet", code = "turned_off", body = no) }
+        tickets.ask(everybody = false, secondEngine = false)
+        testScheduler.advanceTimeBy(EarTickets.ASK_AGAIN_MS)
+        answer = { ticket("translated") }
+        assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+    }
+
+    @Test
+    fun `a no for the language before says nothing about the one the call has now`() = runTest {
+        val tickets = tickets()
+        val no = Json.parseToJsonElement("""{"reason":"language"}""").jsonObject
+        answer = {
+            tickets.languages = languages.copy(them = SideLanguages("en", true, "ur"))
+            throw ApiException(403, "not yet", code = "turned_off", body = no)
+        }
+        assertEquals("plain", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+        answer = { ticket("translated") }
+        assertEquals("translated", tickets.ask(everybody = false, secondEngine = false)?.grantId)
+    }
+
+    @Test
     fun `turned off before anything translated ends nothing`() = runTest {
         val tickets = tickets()
         answer = { throw ApiException(403, "off", code = "turned_off") }
