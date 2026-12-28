@@ -97,7 +97,7 @@ async fn eight_changes(run: u64) -> usize {
     // A question has one file in it: that of the moment it was made.
     for body in world.model.asked.lock().unwrap().iter() {
         let body: Value = serde_json::from_str(body).expect("JSON");
-        let file = block(&body, 0, "file").to_string();
+        let file = block(&body, "file").to_string();
         let marks: Vec<&str> = file.match_indices("CHOICE").map(|(at, _)| &file[at..]).collect();
         assert!(marks.len() <= 1, "two files in one question: {file}");
     }
@@ -150,7 +150,7 @@ async fn a_name_that_only_the_app_says_opens_no_file() {
     // Without a file only what was said in this call is looked at, and no question knows a topic of anybody.
     for body in world.model.asked.lock().unwrap().iter() {
         let body: Value = serde_json::from_str(body).expect("JSON");
-        assert_eq!(block(&body, 0, "file")["topics"], json!([]));
+        assert_eq!(block(&body, "file")["topics"], json!([]));
     }
 }
 

@@ -118,14 +118,17 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter. The line waits at most 1.2 seconds; an answer until 5 seconds still counts (MADAD_CHECKS.md, section 7).
 
-**It gets,** in this order, so that the first part is written into the model's cache once and read from it every time after:
+**It gets,** in this order. What is the same in the next question stands first, so the model reads it once and takes it out of its cache every time after, for a twentieth of the price:
 
-1. Before the cache mark, and the same to the letter as long as this file is open: the instruction, then `topics`: those of the pack only (id, names, kind, and the value from before the call: the deal, else `last`).
-2. Behind the mark: `in_this_call`: the topics that came up in this call (`c-1`, …), and for a topic of the pack the value that was said in this call (id and value); the last lines; the new line with the
-   numbers of its facts (`f1`, `f2`, as in the call record). For a topic that stands in both, the value of `in_this_call` counts. In front of a line of our own also `wishes`, when there are any: the values that they
-   asked for in the last six lines (`{"w": "w1", "text": "4,000 riyals"}`), at most six.
+1. The instruction, then `<file>`, the same to the letter as long as this file is open: `topics`, those of the pack only (id, names, kind, and the value from before the call: the deal, else `last`).
+2. `<before>`: what was said in this call until this line. One entry for each line, the oldest first (`{"side": "them", "text": "…"}`), and behind it, in the same entry, `now`: what holds from there on. That is a topic of the
+   pack with the value that was said in this call (id and value), or a topic that came up in this call (`c-1`, …), the first time with its kind and names. The newest `now` of a topic counts, also against `<file>`; one without a
+   `value` has none any more. The list only grows at its end: at least the last 40 lines, at most 79. Then the 40 oldest go together, and what they changed stands in one entry without a text in front of the others.
+3. `<call>`: `line`, the new line with the numbers of its facts (`f1`, `f2`, as in the call record). In front of a line of our own also `wishes`, when there are any: the values that they asked for in the last six lines
+   (`{"w": "w1", "text": "4,000 riyals"}`), at most six.
 
-Never anything of `private`, never the file's name. Nothing that a line changes may stand before the mark: one value more there, and the whole file is written anew.
+Never anything of `private`, never the file's name. A cache mark stands behind the file, behind the entries without a text and behind the last line. Nothing that a new line changes may stand before the end of `<before>`: everything
+behind such a place is read anew at the full price, in every question.
 
 **It answers** in this shape and nothing else:
 
@@ -190,3 +193,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | 1.2 | 2026-12-26 | What was read in a finished call or a paper and nobody has looked at has no value in the pack (rule 4). No new field: `last` had no `value` before when something was called off, and a reader says "not sure" for both |
 | 1.3 | 2026-12-27 | The answer of the first look has three more things: `facts[].is` can be `limit`, `facts[].better`, and `open`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
 | 1.4 | 2026-12-27 | The first look says what our own yes is a yes to: the question about a line of ours holds `wishes`, the answer has `yes_to`. And what the speaker does with a number: `facts[].stance`. The checks read an answer without them as before; the relay asks for every field and takes no answer that lacks one. The pack itself has not changed |
+| 1.5 | 2026-12-28 | What was said before the line stands in the question of the first look as a list that only grows at its end (`<before>`), no longer as `in_this_call` and `lines`: it comes out of the cache too. The model learns the same as before, and up to 39 more lines. The pack itself has not changed |

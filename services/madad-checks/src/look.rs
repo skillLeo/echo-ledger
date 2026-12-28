@@ -11,6 +11,7 @@ use madad_record::record::{Side, Worth};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::before::{Before, before};
 use crate::known::Known;
 use crate::line::Seen;
 use crate::pack::{Topic, TopicKind, topic_kind};
@@ -82,10 +83,11 @@ impl Looked {
 
 /// The data part of the question. Never anything private, never the name of the file.
 ///
-/// It is written in two parts. The first one is long and stays word for word the same as long as the file is open, so a model
-/// can keep it (its prompt cache). What the call has changed stands in the second one.
+/// A model keeps the beginning of a question that it has read (its prompt cache), and most of this one is the same each time: first the file, which
+/// stays word for word the same as long as it is open, then what was said before, which only grows at its end, and last the line itself.
 pub struct LookQuestion {
     file: FilePart,
+    before: Before,
     call: CallPart,
 }
 
@@ -105,7 +107,17 @@ impl LookQuestion {
         written(&self.file)
     }
 
-    /// What comes behind it: what is new in this call, the lines before, and the line that is asked about. As JSON.
+    /// Behind it: what older lines have changed that do not stand in [`Self::lines`] any more. Each text is the JSON of one entry, the oldest first.
+    pub fn topics(&self) -> &[String] {
+        &self.before.topics
+    }
+
+    /// Then the lines before the one that is asked about, each with what it has changed. The same form.
+    pub fn lines(&self) -> &[String] {
+        &self.before.lines
+    }
+
+    /// At the end the line that is asked about, and what they asked for. As JSON.
     pub fn call(&self) -> String {
         written(&self.call)
     }
@@ -122,9 +134,6 @@ struct FilePart {
 
 #[derive(Serialize)]
 struct CallPart {
-    in_this_call: Vec<NewInCall>,
-    /// The lines before it, the oldest first.
-    lines: Vec<AskedLine>,
     line: NewLine,
     /// What they asked for a moment ago, when the line is ours.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -138,24 +147,6 @@ struct AskedTopic {
     names: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<Worth>,
-}
-
-/// Another value for a topic of the file, or a topic that came up in this call: then with its kind and its name.
-#[derive(Serialize)]
-struct NewInCall {
-    id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<TopicKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    names: Option<BTreeMap<String, String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<Worth>,
-}
-
-#[derive(Serialize)]
-struct AskedLine {
-    side: Side,
-    text: String,
 }
 
 #[derive(Serialize)]
@@ -274,32 +265,16 @@ fn wish_id(at: usize) -> String {
     format!("w{}", at + 1)
 }
 
-const LINES_BEFORE: usize = 40;
-
 /// More wishes than this no question holds. Nobody asks for so much at once.
 pub(crate) const MOST_WISHES: usize = 6;
 
 pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
     let seen = known.lines.get(at)?;
-    let changed = known.topics_of_file().iter().filter_map(|topic| {
-        let value = known.value_now(topic, at).filter(|now| Some(*now) != topic.value_before())?;
-        Some(NewInCall { id: topic.id.clone(), kind: None, names: None, value: Some(value.clone()) })
-    });
-    let new = known.topics_of_call().iter().map(|topic| NewInCall {
-        id: topic.id.clone(),
-        kind: Some(topic.kind),
-        names: Some(topic.names_as_written.clone()),
-        value: known.value_now(topic, at).cloned(),
-    });
     let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: seen.written(&seen.places[i]) });
-    let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE);
-    let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
-    lines.reverse();
     Some(LookQuestion {
         file: FilePart { topics: topics_of_file(known) },
+        before: before(known, at),
         call: CallPart {
-            in_this_call: changed.chain(new).collect(),
-            lines,
             line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
             wishes: seen.yes.in_question().iter().enumerate().map(|(at, wish)| AskedWish { w: wish_id(at), text: wish.text.clone() }).collect(),
         },

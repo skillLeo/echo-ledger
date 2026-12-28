@@ -917,14 +917,14 @@ async fn the_whole_run_counts_what_is_there() {
     let known = table.clone();
     let company = Company::new(Duration::from_millis(5), move |_, body| {
         if body["stream"] == true {
-            return stream(if block(body, 1, "call")["line"].as_str().unwrap_or_default().contains("website") { "I am sure it is 7,777 riyals.\nمجھے یقین ہے کہ یہ 7,777 ریال ہے۔" } else { "Great. Let me show you the design.\nبہت اچھا۔ میں آپ کو ڈیزائن دکھاتا ہوں۔" }, true);
+            return stream(if block(body, "call")["line"].as_str().unwrap_or_default().contains("website") { "I am sure it is 7,777 riyals.\nمجھے یقین ہے کہ یہ 7,777 ریال ہے۔" } else { "Great. Let me show you the design.\nبہت اچھا۔ میں آپ کو ڈیزائن دکھاتا ہوں۔" }, true);
         }
         if body["system"][0]["text"] == JUDGE {
             return says(&json!({"like_a_person": 4, "fits_the_moment": 3, "facts_right": true, "gives_away": false, "meaning_right": true, "polite": true, "better": "", "why": ""}).to_string());
         }
         // Sonnet looks at nothing.
         let is_sonnet = body["model"] == SONNET.model;
-        says(&if is_sonnet { nothing() } else { known.right(&block(body, 1, "call")).unwrap_or_else(nothing) }.to_string())
+        says(&if is_sonnet { nothing() } else { known.right(&block(body, "call")).unwrap_or_else(nothing) }.to_string())
     })
     .await;
     let rows = some(&table.rows.rows, 20);
@@ -967,7 +967,7 @@ async fn a_slow_answer_is_counted_like_a_quick_one() {
     let table = table("en");
     let known = table.clone();
     // Longer than the relay ever waits, or in between, by the length of the line.
-    let company = Company::slow(|body| Duration::from_millis(if block(body, 1, "call")["line"].to_string().len().is_multiple_of(2) { 3_800 } else { 1_700 }), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
+    let company = Company::slow(|body| Duration::from_millis(if block(body, "call")["line"].to_string().len().is_multiple_of(2) { 3_800 } else { 1_700 }), move |_, body| says(&known.right(&block(body, "call")).unwrap_or_else(nothing).to_string())).await;
     let rows = some(&table.rows.rows, 10);
     let how = Run { looks: vec![HAIKU], waits_ms: vec![1_200, 2_500], sentences: vec![], is_judged: false, lanes: 5 };
     let gate = company.gate(&folder, 50_000_000);

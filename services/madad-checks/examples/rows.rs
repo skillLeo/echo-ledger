@@ -35,7 +35,7 @@ use std::path::Path;
 
 use cases::text;
 use gate::{Came, KINDS, LANGS, Set, lines, right_look};
-use madad_checks::{Checks, Look, Out, Pack, Step};
+use madad_checks::{Checks, Look, LookQuestion, Out, Pack, Step};
 use madad_core::names::NameList;
 use madad_record::facts::{HeardLine, finished};
 use madad_record::record::{Heard, Line, Side, State};
@@ -66,6 +66,14 @@ fn with_our_ids(mut answer: Value, about: &Value, question: &Value) -> Value {
         }
     }
     answer
+}
+
+/// The new line, and in "lines" what was said before it.
+fn whole(question: &LookQuestion) -> Option<Value> {
+    let mut call: Value = serde_json::from_str(&question.call()).ok()?;
+    let said = question.lines().iter().filter_map(|entry| serde_json::from_str::<Value>(entry).ok()).filter(|entry| entry["text"].is_string());
+    call["lines"] = said.collect();
+    Some(call)
 }
 
 fn asked(call: &Value) -> Asked {
@@ -113,7 +121,7 @@ fn play(set: &Set, row: &Value, answers: &HashMap<(String, Asked), (Value, Value
         let (step, mut out) = checks.line(&line);
         let mut look = "not asked".to_owned();
         if let Step::Look(id) = step {
-            let question: Value = checks.question(&id).and_then(|question| serde_json::from_str(&question.call()).ok()).unwrap_or_default();
+            let question = checks.question(&id).and_then(|question| whole(&question)).unwrap_or_default();
             let kept = answers.get(&(text(row, "id").to_owned(), asked(&question)));
             let kept = kept.map(|(answer, about, ms)| (with_our_ids(answer.clone(), about, &question), *ms)).or_else(|| {
                 played.new_questions += 1;

@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
-use crate::checks::{KEY, block, listen, pieces};
+use crate::checks::{KEY, asked_about, listen, pieces};
 use crate::phone::digits;
 
 // ---- the models
@@ -674,7 +674,7 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
     }
     let now = lane.now.lock().unwrap().clone();
     let mut body: Value = serde_json::from_str(&body).expect("JSON");
-    let about = block(&body, 1, "call");
+    let about = asked_about(&body);
     let said = digits(&body["messages"].to_string());
     if now.private.iter().any(|number| said.contains(number)) {
         lane.gate.stop(&format!("a private number stood in a question of the call {}", now.call));

@@ -244,10 +244,10 @@ impl Known {
     /// The words of line `at` are settled: the topics its first look calls new are topics of this call from now on. `count` goes
     /// up by one for each.
     pub fn take_topics(&mut self, at: usize, count: &mut u32) {
-        let lang = self.lines[at].lang;
+        let (lang, start_ms) = (self.lines[at].lang, self.lines[at].line.start_ms);
         match std::mem::replace(&mut self.lines[at].look, Looked::NotAsked) {
             Looked::Fits(fitting) => {
-                let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, count));
+                let answer = fitting.with_ids(|topic| self.take_topic(topic, lang, start_ms, count));
                 self.lines[at].look = Looked::Answer(Box::new(answer));
             }
             look => self.lines[at].look = look,
@@ -255,7 +255,7 @@ impl Known {
     }
 
     /// Its id. One with the name of a known topic is that topic, one whose name cannot be trusted is none.
-    fn take_topic(&mut self, new: &NewTopic, lang: &str, count: &mut u32) -> Option<String> {
+    fn take_topic(&mut self, new: &NewTopic, lang: &str, start_ms: u64, count: &mut u32) -> Option<String> {
         let name = new.name.as_deref()?;
         if let Some(known) = self.topic_called(name, lang) {
             return Some(known);
@@ -263,7 +263,7 @@ impl Known {
         *count += 1;
         let id = format!("c-{count}");
         self.new_named.put(name, self.new_topics.len());
-        self.new_topics.push(Topic::new(id.clone(), new.kind, name, lang));
+        self.new_topics.push(Topic::new(id.clone(), new.kind, name, lang, start_ms));
         Some(id)
     }
 
@@ -296,6 +296,16 @@ impl Known {
         let start_ms = self.lines.get(at).map_or(u64::MAX, |seen| seen.line.start_ms);
         let of_call = self.deals.iter().rev().find(|known| known.topic == topic.id && known.after_ms < start_ms);
         of_call.and_then(|known| known.deal.as_ref()).or(topic.deal.as_ref())
+    }
+
+    /// The topics that something was agreed about in this call or taken back, each time with the start of the newest line at that moment.
+    pub fn agreed_here(&self) -> impl Iterator<Item = (&Topic, u64)> {
+        self.deals.iter().filter_map(|known| Some((self.topic(&known.topic)?, known.after_ms)))
+    }
+
+    /// The newest line at that moment of the call.
+    pub fn newest_at(&self, ms: u64) -> Option<usize> {
+        self.lines.partition_point(|seen| seen.line.start_ms <= ms).checked_sub(1)
     }
 
     /// Both sides have said yes to this value since line `at`: it is the newest deal of a topic of this card.

@@ -71,11 +71,20 @@ impl Model {
     }
 }
 
-pub fn block(body: &Value, at: usize, name: &str) -> Value {
-    let text = body["messages"][0]["content"][at]["text"].as_str().expect("a text");
-    let (_, rest) = text.split_once(&format!("<{name}>\n")).expect("its beginning");
+pub fn block(body: &Value, name: &str) -> Value {
+    let parts = body["messages"][0]["content"].as_array().expect("the parts of a question");
+    let (_, rest) = parts.iter().filter_map(|part| part["text"].as_str()?.split_once(&format!("<{name}>\n"))).next().expect("its beginning");
     let (block, _) = rest.split_once(&format!("\n</{name}>")).expect("its end");
     serde_json::from_str(block).expect("JSON")
+}
+
+/// The question about a line: its last block, and in "lines" what was said before it.
+pub fn asked_about(body: &Value) -> Value {
+    let mut call = block(body, "call");
+    let parts = body["messages"][0]["content"].as_array().expect("the parts of a question");
+    let entries = parts.iter().filter_map(|part| serde_json::from_str::<Value>(part["text"].as_str()?.trim()).ok());
+    call["lines"] = entries.filter(|entry| entry["text"].is_string()).map(|entry| json!({"side": entry["side"], "text": entry["text"]})).collect();
+    call
 }
 
 pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
@@ -88,7 +97,7 @@ pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
     model.asked.lock().unwrap().push(body);
     // "What did I miss?" has no block of a file: it takes the first thing it may choose.
     let is_missed = asked["messages"][0]["content"].as_array().is_some_and(|parts| parts.len() == 1);
-    let text = if is_missed { json!({"points": [1]}) } else { (model.knows)(&block(&asked, 1, "call")) }.to_string();
+    let text = if is_missed { json!({"points": [1]}) } else { (model.knows)(&block(&asked, "call")) }.to_string();
     // A stream begins with what was read, long before its end.
     let half = Duration::from_millis(model.takes_ms.load(Ordering::SeqCst)) / 2;
     sleep(half).await;
@@ -110,7 +119,7 @@ pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
 
 /// A sentence, as the company streams it.
 async fn write(model: &Model, asked: &Value) -> Response {
-    let about = block(asked, 1, "call");
+    let about = block(asked, "call");
     let text = (model.writes.lock().unwrap())(&about);
     model.wrote_for.lock().unwrap().push(about);
     sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;

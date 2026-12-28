@@ -95,7 +95,8 @@ impl Call {
         for id in looks {
             let Some(asked) = self.checks.question(&id) else { continue };
             let part = |text: String| serde_json::from_str::<Value>(&text).ok();
-            told.push(json!({"question": {"id": self.asked.len(), "line_id": id.line_id, "file": part(asked.file())?, "call": part(asked.call())?}}));
+            let before: Vec<Value> = asked.topics().iter().chain(asked.lines()).cloned().map(part).collect::<Option<_>>()?;
+            told.push(json!({"question": {"id": self.asked.len(), "line_id": id.line_id, "file": part(asked.file())?, "before": before, "call": part(asked.call())?}}));
             self.asked.push(id);
         }
         Some(told)

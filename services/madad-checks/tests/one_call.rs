@@ -31,11 +31,15 @@ fn percent(value: u32) -> Value {
     json!({"kind": "percent", "value": value})
 }
 
-/// Both parts of what a model is asked.
+/// What a model is asked: the file, and behind it everything else.
 fn question(checks: &Checks, id: &LookId) -> (Value, Value) {
     let question = checks.question(id).expect("it waits for its answer");
-    let read = |part: String| serde_json::from_str(&part).expect("JSON");
-    (read(question.file()), read(question.call()))
+    let read = |part: &str| serde_json::from_str::<Value>(part).expect("JSON");
+    let mut rest = read(&question.call());
+    for (part, entries) in [("topics", question.topics()), ("lines", question.lines())] {
+        rest[part] = entries.iter().map(|entry| read(entry)).collect();
+    }
+    (read(&question.file()), rest)
 }
 
 #[test]
@@ -80,7 +84,7 @@ fn what_matters_is_asked_once() {
     let (file, rest) = question(&checks, &id);
     assert_eq!(file["topics"][0], json!({"id": "t-website", "kind": "price", "names": {"ar": "الموقع", "en": "Website", "ur": "ویب سائٹ"}, "value": riyals(5000)}));
     let new = json!({"side": "them", "lang": "en", "text": "So the website is 4,000 riyals?", "facts": [{"f": "f1", "kind": "amount", "text": "4,000 riyals"}]});
-    assert_eq!(rest, json!({"in_this_call": [], "lines": [{"side": "me", "text": "Good morning."}], "line": new}));
+    assert_eq!(rest, json!({"topics": [], "lines": [{"side": "me", "text": "Good morning."}], "line": new}));
     assert!(checks.line(&later(&price, 2, State::Clear)).0 == Step::Quiet, "the second ear agrees: the same words, no second question");
     checks.look(&id, Look::new(answer("question", &[("f1", "t-website")])));
     assert!(checks.question(&id).is_none(), "the question is over");
@@ -189,12 +193,12 @@ fn what_is_new_in_the_call_stands_behind_the_file() {
     checks.deal(&serde_json::from_value::<Agreed>(agreed).expect("a deal"));
     let next = asked(checks.line(&line("them-2", 4_000, "And 200 riyals?")).0);
     assert_eq!(checks.question(&next).expect("it waits").file(), file);
-    let new = json!([
-        {"id": "t-website", "value": riyals(4800)},
-        {"id": "t-first-payment", "value": percent(30)},
-        {"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(800)},
+    let logo = json!({"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(800)});
+    let lines = json!([
+        {"side": "me", "text": "The first payment is 30 percent.", "now": [{"id": "t-first-payment", "value": percent(30)}]},
+        {"side": "them", "text": "The logo is 800 riyals.", "now": [logo, {"id": "t-website", "value": riyals(4800)}]},
     ]);
-    assert_eq!(question(&checks, &next).1["in_this_call"], new);
+    assert_eq!(question(&checks, &next).1["lines"], lines, "each value stands behind the line that it came with");
 }
 
 #[test]
@@ -459,7 +463,7 @@ fn an_answer_for_other_words_or_another_file_is_dropped() {
     checks.pack(1, old_pack());
     let id = asked(checks.line(&line("them-2", 1_500, "The website for 4,000 riyals.")).0);
     let (file, rest) = question(&checks, &id);
-    assert_eq!((&file["topics"], &rest["in_this_call"], &rest["lines"]), (&json!([]), &json!([]), &json!([])), "nothing of the old file, not even a name");
+    assert_eq!((&file["topics"], &rest["topics"], &rest["lines"]), (&json!([]), &json!([]), &json!([])), "nothing of the old file, not even a name");
     state(&mut checks, &call(Some("p_test")), 3_000);
     assert!(checks.pick() == 2 && checks.look(&id, look()).is_empty());
     checks.pack(0, old_pack());
@@ -556,7 +560,9 @@ fn what_was_said_before_the_pack_came_is_compared_with_it() {
     assert_eq!(topics, ["t-website"; 4]);
     let id = asked(checks.line(&line("them-7", 8_000, "The website is 5,000 riyals.")).0);
     // Nothing stands beside the file any more: the topic is the file's own, and its agreed price counts until another one is agreed.
-    assert_eq!(question(&checks, &id).1["in_this_call"], json!([]));
+    let rest = question(&checks, &id).1;
+    let changes = rest["lines"].as_array().expect("a list").iter().filter(|line| line.get("now").is_some()).count();
+    assert_eq!((&rest["topics"], changes), (&json!([]), 0));
 }
 
 /// Without the first look too: it may be late or switched off.

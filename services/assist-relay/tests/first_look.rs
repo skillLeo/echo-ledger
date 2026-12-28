@@ -71,7 +71,7 @@ struct Inside {
     knows: Knows,
     asked: Mutex<Vec<(HeaderMap, String)>>,
     /// The beginnings it has in its cache.
-    kept: Mutex<HashSet<String>>,
+    kept: Mutex<Memory>,
     /// The connections that were opened to it.
     connections: Mutex<HashSet<SocketAddr>>,
     running: AtomicUsize,
@@ -92,20 +92,53 @@ impl Drop for Running {
     }
 }
 
-/// The two blocks of a question.
+/// The file and the new line of a question.
 fn blocks(body: &Value) -> (Value, Value) {
-    let block = |at: usize, name: &str| {
-        let text = body["messages"][0]["content"][at]["text"].as_str().expect("a text");
+    let text: String = parts(body).iter().map(|(text, _)| *text).collect();
+    let block = |name: &str| {
         let (_, rest) = text.split_once(&format!("<{name}>\n")).expect("its beginning");
         let (block, _) = rest.split_once(&format!("\n</{name}>")).expect("its end");
         serde_json::from_str(block).expect("JSON")
     };
-    (block(0, "file"), block(1, "call"))
+    (block("file"), block("call"))
 }
 
-/// Everything up to the cache mark, letter by letter.
+/// The entries of what was said before.
+fn before(raw: &str) -> Vec<Value> {
+    let body: Value = serde_json::from_str(raw).expect("JSON");
+    let text: String = parts(&body).iter().map(|(text, _)| *text).collect();
+    let (block, _) = text.split_once("<before>").expect("its beginning").1.split_once("</before>").expect("its end");
+    block.lines().filter(|entry| !entry.is_empty()).map(|entry| serde_json::from_str(entry).expect("JSON")).collect()
+}
+
+/// The parts of a question, and whether a cache mark stands at their end.
+fn parts(body: &Value) -> Vec<(&str, bool)> {
+    let parts = body["messages"][0]["content"].as_array().expect("the parts of a question");
+    parts.iter().map(|part| (part["text"].as_str().expect("a text"), part["cache_control"] == json!({"type": "ephemeral"}))).collect()
+}
+
+/// Everything up to the first cache mark, letter by letter.
 fn before_the_mark(raw: &str) -> &str {
     raw.split_once("\"cache_control\"").expect("a cache mark").0
+}
+
+/// What the company has kept: the beginning of each question up to each of its marks.
+#[derive(Default)]
+struct Memory(HashSet<Vec<String>>);
+
+impl Memory {
+    /// The tokens that it reads and that it writes. The file has 2,400 of them, and an entry behind it 30. From a mark it looks back over 20 parts.
+    fn reads(&mut self, body: &Value) -> (u32, u32) {
+        let parts = parts(body);
+        let begins = |to: usize| parts[..to].iter().map(|(text, _)| (*text).to_owned()).collect::<Vec<_>>();
+        let marks: Vec<usize> = (1..=parts.len()).filter(|to| parts[to - 1].1).collect();
+        assert!(!marks.is_empty() && marks.len() <= 4, "the company takes four marks and not more");
+        let known = marks.iter().filter_map(|mark| (mark.saturating_sub(20)..=*mark).rev().find(|to| self.0.contains(&begins(*to)))).max();
+        self.0.extend(marks.iter().map(|mark| begins(*mark)));
+        let tokens = |to: usize| if to == 0 { 0 } else { 2_400 + 30 * u32::try_from(to - 1).expect("a few") };
+        let (read, all) = (tokens(known.unwrap_or(0)), tokens(marks[marks.len() - 1]));
+        (read, all - read)
+    }
 }
 
 /// What the company refuses.
@@ -155,8 +188,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
         Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins | Mood::Thinks | Mood::Ponders => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
     };
     sleep(if mood == Mood::Slow { Duration::from_secs(5) } else { takes }).await;
-    let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw).to_owned());
-    let (read, written) = if is_new { (0, 2_400) } else { (2_400, 0) };
+    let (read, written) = inside.kept.lock().unwrap().reads(&body);
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": written, "cache_read_input_tokens": read, "output_tokens": 75, "service_tier": "standard"});
     let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": stop_reason, "usage": usage});
     let mut events = pieces::events(&message);
@@ -475,8 +507,8 @@ async fn one_question_as_the_company_wants_it() {
     assert_eq!(fields, ["model", "output_config", "system", "messages", "max_tokens", "stream"]);
     assert_eq!((&body["model"], &body["max_tokens"]), (&json!("claude-sonnet-5-6"), &json!(1_000)));
     assert_eq!(body["output_config"], json!({"effort": "low", "format": {"type": "json_schema", "schema": form()}}));
-    // First the instruction, then the file with the only mark behind it, then what the call brings.
-    assert_eq!((raw.matches("cache_control").count(), &body["messages"][0]["content"][0]["cache_control"]), (1, &json!({"type": "ephemeral"})));
+    // First the instruction, then the file with the only mark behind it: nothing was said before.
+    assert_eq!(parts(&body).iter().map(|(_, is_marked)| *is_marked).collect::<Vec<_>>(), [true, false, false]);
     let (file, rest) = blocks(&body);
     assert_eq!((file["topics"].as_array().unwrap().len(), &rest["line"]["text"]), (3, &json!("The website is 4000 riyals.")));
     assert!(!before_the_mark(&raw).contains("4000"));
@@ -522,10 +554,36 @@ async fn nothing_changes_before_the_cache_mark() {
     assert_eq!(before_the_mark(&asked[0]), before_the_mark(&asked[1]));
     assert_eq!(before_the_mark(&asked[1]), before_the_mark(&asked[2]));
     // The call has brought a new topic in between. It stands behind the mark.
-    let news = |raw: &str| blocks(&serde_json::from_str(raw).unwrap()).1["in_this_call"].as_array().unwrap().len();
-    assert_eq!((news(&asked[0]), news(&asked[2])), (0, 1));
+    let news = |raw: &str| before(raw).iter().filter(|entry| entry["now"].to_string().contains("logo")).count();
+    assert_eq!((news(&asked[0]), news(&asked[1]), news(&asked[2])), (0, 0, 1));
+    // The file is read once. Of what was said before, only the newest line is new each time.
     let lines = call.purse.lines();
-    assert_eq!(lines.iter().map(|line| (line.written > 0, line.cached > 0)).collect::<Vec<_>>(), [(true, false), (false, true), (false, true)]);
+    assert_eq!(lines.iter().map(|line| (line.written, line.cached)).collect::<Vec<_>>(), [(2_400, 0), (60, 2_400), (30, 2_460)]);
+}
+
+/// Twenty minutes of talk about prices. What was said before is read once and comes out of the cache from then on, also when the oldest lines go.
+#[tokio::test]
+async fn what_was_said_before_is_read_once() {
+    let claude = Claude::start(|_| total_of("none")).await;
+    let mut call = Call::new(&claude);
+    for n in 1..=130 {
+        call.ask(&price(n, 4_000 + n)).await;
+    }
+    let asked: Vec<Value> = claude.asked().iter().map(|raw| serde_json::from_str(raw).unwrap()).collect();
+    let mut anew = 0;
+    for (n, two) in asked.windows(2).enumerate() {
+        let (old, new) = (parts(&two[0]), parts(&two[1]));
+        let marked = old.iter().rposition(|(_, is_marked)| *is_marked).unwrap();
+        let is_same = old.iter().zip(&new).take(marked + 1).all(|((old, _), (new, _))| old == new);
+        anew += usize::from(!is_same);
+        let said = before(&two[1].to_string());
+        assert_eq!(said.last().unwrap()["text"], blocks(&two[0]).1["line"]["text"], "the line before stands at the end of question {}", n + 2);
+        assert!(said.len() >= (n + 1).min(40) && said.len() < 80, "{} lines in question {}", said.len(), n + 2);
+    }
+    assert_eq!(anew, 2, "only when the oldest lines go");
+    let lines = call.purse.lines();
+    let (written, cached): (u32, u32) = (lines.iter().map(|line| line.written).sum(), lines.iter().map(|line| line.cached).sum());
+    assert!(written < 12_000 && cached > 400_000, "{written} written, {cached} out of the cache");
 }
 
 fn new_topic(name: &str) -> Value {
@@ -550,7 +608,7 @@ async fn an_order_in_a_line_changes_nothing() {
     let asked = claude.asked();
     let (calm, loud): (Value, Value) = (serde_json::from_str(&asked[0]).unwrap(), serde_json::from_str(&asked[1]).unwrap());
     assert_eq!((&calm["system"], &calm["messages"][0]["content"][0]), (&loud["system"], &loud["messages"][0]["content"][0]));
-    let text = loud["messages"][0]["content"][1]["text"].as_str().unwrap();
+    let text = parts(&loud).last().unwrap().0;
     assert_eq!((text.matches("</call>").count(), text.matches("<file>").count()), (1, 0));
     assert!(blocks(&loud).1["line"]["text"].as_str().unwrap().starts_with(order));
 
@@ -1061,8 +1119,11 @@ async fn a_stopped_question_is_paid_with_what_the_company_counted() {
     assert_eq!(call.purse.lines().len(), 1);
     call.until_paid("first_look", 1 + AT_ONCE).await;
     claude.is_left_alone().await;
-    for line in &call.purse.lines()[1..] {
-        assert_eq!((line.how, line.input, line.written + line.cached, line.output), ("estimated", 310, 2_400, 100));
+    let mut stopped = call.purse.lines().split_off(1);
+    stopped.sort_by_key(|line| line.written + line.cached);
+    // The file, and what was said before each of them: nothing, one line, two and three.
+    for (line, all) in stopped.iter().zip([2_400, 2_460, 2_490, 2_520]) {
+        assert_eq!((line.how, line.input, line.written + line.cached, line.output), ("estimated", 310, all, 100));
     }
 
     // Stopped with the checks: the same, also when its first thoughts come together with the counts.
@@ -1221,7 +1282,8 @@ async fn every_request_has_its_price() {
     // 310 words at 2.00, 2,400 written at 2.50 or read at 0.10, and 75 in the answer at 10.00, each for a million.
     let numbers = |line: &CostLine| (line.input, line.cached, line.written, line.output, line.micro_usd, line.how);
     assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 7_370, "measured"));
-    assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 1_610, "measured"));
+    // The line before it is new in the cache: two entries of 30.
+    assert_eq!(numbers(&lines[1]), (310, 2_400, 60, 75, 1_760, "measured"));
     assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
     let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output, ..Usage::default() };
     let config = RelayConfig::built_in();
