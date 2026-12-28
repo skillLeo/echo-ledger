@@ -76,7 +76,7 @@ final class Press
         if (! in_array($ask, $line['open'], true)) {
             throw new CannotCheck('changed');
         }
-        self::sawIt($check, $line, $do === 'pick' ? null : $typed['is'] ?? null);
+        self::sawIt($check, $line, $typed[$do === 'pick' ? 'line' : 'is'] ?? null);
         $isDay = $ask === Problem::TwoDays->value;
         if ($do === 'pick') {
             $options = $check->options($line, $ask);

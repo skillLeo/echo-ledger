@@ -9,8 +9,9 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 
 /**
- * Whether the line that the second reader names as somebody's yes can be one. It names a line far too easily: a question back, talk of
- * something else, the words of the same person. So code looks at the line itself. Pure.
+ * Whether the line that the second reader names as somebody's yes can be one. It names a line too easily: a question back, a line before
+ * the offer, the words of the same person. So code looks at the line itself. What is only talk of something else no rule can tell from a
+ * yes in words that we do not know, so that one is asked about. Pure.
  *
  * It decides nothing but whether the owner is asked. What holds here is still a question, and what does not is in the owner's list.
  */
@@ -19,15 +20,12 @@ final class NamedYes
     /** A bare "okay" counts for what was said not longer ago than this many lines. */
     private const FAR = 12;
 
-    /** Who speaks right behind it and does not only ask goes on as agreed, in words that no list of ours has. */
-    private const NEXT = 2;
-
     /**
      * @param  array<string, array{side: string|null, lang: string, text: string}>  $lines  of the call, in their order
      * @param  string  $ref  the line in which it was offered
      * @param  string  $quote  the words that offered it
      * @param  string  $yes  the line that was named
-     * @param  bool  $mustSay  only a yes or the same value counts, not the place of the line
+     * @param  bool  $mustSay  only a yes that we know or the same value counts, not that the other one speaks there and does not only ask
      */
     public static function holds(array $lines, string $ref, string $quote, string $yes, bool $mustSay = false): bool
     {
@@ -50,7 +48,7 @@ final class NamedYes
 
         $isNoQuestion = static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1;
 
-        return ! $mustSay && $far <= self::NEXT && array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], $isNoQuestion);
+        return ! $mustSay && array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], $isNoQuestion);
     }
 
     /**

@@ -49,17 +49,14 @@ final class Suggested
     private const SOON = '+183 days';
 
     /**
-     * The only day to tap that is near the call, and it is still to come. Two that are near are a riddle: "Friday" can be the one after
-     * the coming one, or the one of last week, in words that no rule of ours reads.
+     * The only day to tap, still to come and near the call. Where a day before the call can be meant too, nobody knows whether they spoke
+     * of what was or of what will be, and "Friday" can be the one after the coming one, in words that no rule of ours reads.
      *
      * @param  list<string>  $days
      */
     private static function day(array $days, string $call): ?string
     {
-        $isNear = static fn (string $one): bool => $one <= new DateTimeImmutable($call)->modify(self::SOON)->format('Y-m-d') && $call <= new DateTimeImmutable($one)->modify(self::SOON)->format('Y-m-d');
-        $near = array_values(array_filter($days, $isNear));
-
-        return count($near) === 1 && $near[0] >= $call ? $near[0] : null;
+        return count($days) === 1 && $days[0] >= $call && $days[0] <= new DateTimeImmutable($call)->modify(self::SOON)->format('Y-m-d') ? $days[0] : null;
     }
 
     /**

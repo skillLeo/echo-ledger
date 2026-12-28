@@ -178,3 +178,25 @@ it('takes a saved form in which nothing was changed as no change', function () {
 
     expect(checkDid($w)['lines'])->toBe($did);
 });
+
+it('takes no picked day for words that were not on the screen', function () {
+    $w = checkWorld([wholeTask(['asks' => [WHOLE_DAY], 'suggests' => []])]);
+    preg_match('/name="do" value="pick">.*?<\/form>/s', (string) checkOpen($w)->assertOk()->getContent(), $form);
+    preg_match_all('/name="(\w+)" value="([^"]*)"/', $form[0], $fields);
+    $typed = array_diff_key(array_combine($fields[1], $fields[2]), ['do' => 0, 'id' => 0]);
+    $w['draft']->update(['body' => ['lines' => [wholeTask(['asks' => [WHOLE_DAY], 'suggests' => [], 'text' => ['en' => 'Sends the bill']])]] + $w['draft']->body]);
+    checkPress($w, 'pick', 'l1', $typed)->assertStatus(422);
+    expect(checkDid($w)['lines'] ?? [])->toBe([]);
+    $w['draft']->update(['body' => ['lines' => [wholeTask(['asks' => [WHOLE_DAY], 'suggests' => []])]] + $w['draft']->body]);
+
+    checkPress($w, 'pick', 'l1', $typed)->assertStatus(303)->assertSessionHasNoErrors();
+});
+
+it('counts no yes to a part when the price it is a part of is another one now', function () {
+    $half = ['label' => ['en' => 'First part'], 'value' => ['percent' => 50, 'of' => 'l1'], 'asks' => [Problem::OneSide->value, Problem::Fits->value], 'suggests' => [Problem::OneSide->value => true, Problem::Fits->value => true]];
+    $w = checkWorld([checkLine('l1'), checkLine('l2', $half)]);
+    $seen = wholeSeen($w);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'money' => '9,000', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+    checkPress($w, 'right', 'l2', ['is' => $seen])->assertStatus(422);
+    checkPress($w, 'right', 'l2', ['is' => wholeSeen($w)])->assertStatus(303);
+});

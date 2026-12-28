@@ -304,7 +304,11 @@ final class CheckPage
      */
     public function seen(array $line): string
     {
-        return substr(hash('sha256', (string) json_encode([$this->them(), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
+        // "50%, website 5,000 riyals": the price that it is a part of stands there too.
+        $of = array_column([$line['value'], ...$line['options']], 'of');
+        $prices = array_map(static fn (array $one): array => [$one['id'], $one['label'], $one['value'], $one['out']], array_filter($this->lines(), static fn (array $one): bool => in_array($one['id'], $of, true)));
+
+        return substr(hash('sha256', (string) json_encode([$this->them(), array_values($prices), $line['id'], $line['mark'], $line['who'], $line['label'], $line['text'], $line['value'], $line['note'], $line['quote'], $line['open'], $this->parts($line)])), 0, 16);
     }
 
     /**

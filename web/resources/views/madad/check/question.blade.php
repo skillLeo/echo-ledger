@@ -46,7 +46,7 @@
             <a class="btn" data-stay href="{{ $here('.check', ['edit' => $id]) }}#line-{{ $id }}">{{ $say('change') }}</a>
         @elseif ($isPick)
             @foreach ($picks as $n => $value)
-                @include('madad.check.press', ['do' => 'pick', 'id' => $id, 'fields' => ['ask' => $ask, 'n' => $n, 'is' => \App\Services\Madad\Checking\CheckPage::sign($value)], 'text' => $sheet->answer($value, $language)])
+                @include('madad.check.press', ['do' => 'pick', 'id' => $id, 'fields' => ['ask' => $ask, 'n' => $n, 'is' => \App\Services\Madad\Checking\CheckPage::sign($value), 'line' => $seen], 'text' => $sheet->answer($value, $language)])
             @endforeach
         @elseif (\App\Services\Madad\Checking\CheckPage::isYes($ask))
             @include('madad.check.press', ['do' => 'yes', 'id' => $id, 'fields' => ['ask' => $ask, 'is' => $seen], 'text' => $say('yes')])
