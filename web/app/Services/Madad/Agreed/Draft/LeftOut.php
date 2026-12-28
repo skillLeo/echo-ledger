@@ -16,7 +16,8 @@ final readonly class LeftOut
     }
 
     /**
-     * In the order of the call, one line for the same words, and no more than somebody reads.
+     * In the order of the call, one line for the same words, and no more than somebody reads. What was only talked about gives way first:
+     * the other reasons say that something can be wrong.
      *
      * @param  list<self>  $all
      * @return list<self>
@@ -29,6 +30,11 @@ final readonly class LeftOut
             $once[$one->ref.' '.Said::squeezed($one->words)] ??= $one;
         }
 
-        return array_slice(array_values($once), 0, $most);
+        $isTalk = static fn (self $one): bool => $one->why === Problem::NotAgreed;
+        $room = $most - count(array_filter($once, static fn (self $one): bool => ! $isTalk($one)));
+
+        return array_slice(array_values(array_filter($once, static function (self $one) use ($isTalk, &$room): bool {
+            return ! $isTalk($one) || $room-- > 0;
+        })), 0, $most);
     }
 }

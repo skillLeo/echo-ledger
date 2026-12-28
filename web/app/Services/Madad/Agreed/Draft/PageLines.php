@@ -32,7 +32,7 @@ use App\Services\Madad\KeyFacts\Text;
  * @phpstan-import-type Verdict from SecondReader
  *
  * @phpstan-type Row array{ref: string, words: string, side: string|null, start_ms: int, why: string, fact: string|null}
- * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, end_ms: int, fact: string|null}
+ * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, end_ms: int, fact: string|null, suggests?: array<string, string|true>}
  */
 final class PageLines
 {
@@ -53,8 +53,8 @@ final class PageLines
     /** Nobody pays in so many parts: such a number without its money is an amount. */
     private const NO_PARTS = 20;
 
-    /** The owner looks through no longer list. */
-    private const LEFT_OUT = 30;
+    /** The owner looks through no longer list. A call of an hour has about fifteen things that only one side said. */
+    private const LEFT_OUT = 60;
 
     /**
      * What the writer gets of the points: the words of the call that say them, and what the program will print beside.
@@ -133,8 +133,9 @@ final class PageLines
 
     /**
      * What the second reader calls wrong goes. What it is not sure of, or did not look at, is a question to the owner, and so is a line
-     * in two languages of which it does not say that both are the same. What it
-     * misses goes to the owner's list, and only when its words really stand in the call. What it misses and calls agreed is a line
+     * in two languages of which it does not say that both are the same. What only one side said, by our own rules and by the second
+     * reader too, is no question: it goes to the owner's list ([isOnlyTalk]). What it
+     * misses goes there as well, and only when its words really stand in the call. What it misses and calls agreed is a line
      * with a question ([missed]), and never one without.
      *
      * @param  array{lines: list<Draft>, left_out: list<Row>}  $draft
@@ -151,9 +152,14 @@ final class PageLines
         $stays = array_filter($draft['lines'], static fn (array $line): bool => ! in_array($line['id'], $verdict['wrong'] ?? [], true) && ($isSame($line) || ! in_array(Problem::Differs->value, $line['asks'], true)));
         // Half of a price that is gone is half of nothing.
         $stays = array_filter($stays, static fn (array $line): bool => ! isset($line['value']['of']) || in_array($line['value']['of'], array_column($stays, 'id'), true));
-        $out = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::OtherMeaning, $line['fact']), array_values(array_diff_key($draft['lines'], $stays)));
+        $talk = array_filter($stays, static fn (array $line): bool => self::isOnlyTalk($line, $verdict['nobody'] ?? [], $stays));
+        $stays = array_diff_key($stays, $talk);
+        $out = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::OtherMeaning, $line['fact']), array_values(array_diff_key($draft['lines'], $stays, $talk)));
+        $only = array_map(static fn (array $line): LeftOut => new LeftOut($line['proof'][0][0], $line['proof'][0][1], $call['lines'][$line['proof'][0][0]]['side'], $line['start_ms'], Problem::NotAgreed, $line['fact']), array_values($talk));
+        // Our own rule read a yes, and the second reader says that there is none: one of the two is wrong.
+        $isDenied = static fn (array $line): bool => count($line['proof']) > 1 && in_array($line['id'], $verdict['nobody'] ?? [], true);
         $isAsked = static fn (array $line): bool => array_intersect(array_column(self::ASKS_THE_SAME, 'value'), $line['asks']) !== [];
-        $asked = array_map(static fn (array $line): array => $isSame($line) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
+        $asked = array_map(static fn (array $line): array => ($isSame($line) && ! $isDenied($line)) || $isAsked($line) ? $line : [...$line, 'asks' => [...$line['asks'], Problem::Agreed->value]], array_values($stays));
         // Each of the two reads one language only. What code cannot compare ("two doors and one window") a reader has to call the same.
         $asked = array_map(static fn (array $line): array => count($line['label']) < 2 || ($verdict['both'][$line['id']] ?? false) === true ? $line : [...$line, 'asks' => [...$line['asks'], Problem::BothLanguages->value]], $asked);
         $byRef = [];
@@ -161,7 +167,7 @@ final class PageLines
             $byRef[$line->ref] = $line;
         }
         $stopped = self::fromRows($draft['left_out']);
-        $leftOut = [...$stopped, ...$out];
+        $leftOut = [...$stopped, ...$out, ...$only];
         // The facts of a call can change while somebody reads: then its points are not those of these lines any more.
         $isSameCall = $points !== null && $languages !== [] && array_all($draft['lines'], static fn (array $line): bool => array_any($points->points, static fn (Point $point): bool => $point->id === $line['id'] && $point->factId === $line['fact'] && $point->proof === $line['proof']));
         $standing = $isSameCall ? array_values(array_filter($points->points, static fn (Point $point): bool => in_array($point->id, array_column($asked, 'id'), true))) : [];
@@ -189,8 +195,24 @@ final class PageLines
                 'options' => array_map(static fn (Point $price): array => [...$line['value'], 'of' => $price->id], $prices)], $asked);
         }
         usort($asked, static fn (array $one, array $other): int => $one['start_ms'] <=> $other['start_ms']);
+        $asked = array_map(static fn (array $line): array => [...$line, ...array_filter(['suggests' => Suggested::to($line, $verdict['who'][$line['id']] ?? null, $byRef[$line['proof'][0][0]] ?? null, $call['day'])])], $asked);
 
         return ['lines' => $asked, 'left_out' => self::rows(array_values($leftOut))];
+    }
+
+    /**
+     * Whether a line holds only what one side said: our own rule found no yes, and the second reader read the call to its end and found
+     * none either. One of the two alone decides nothing, for each of them misses a yes now and then. Two answers in the call and a price
+     * that a part is counted from stay questions, and so does what one of them promised: that needs no yes.
+     *
+     * @param  Draft  $line
+     * @param  list<string>  $nobody  the ids of the lines to which nobody said yes
+     * @param  array<int, Draft>  $lines  those that stay
+     */
+    private static function isOnlyTalk(array $line, array $nobody, array $lines): bool
+    {
+        return in_array($line['id'], $nobody, true) && count($line['proof']) === 1 && in_array(Problem::OneSide->value, $line['asks'], true) && ! in_array(Problem::TwoAnswers->value, $line['asks'], true)
+            && ! array_any($lines, static fn (array $other): bool => in_array($line['id'], array_column([$other['value'], ...$other['options']], 'of'), true));
     }
 
     /**

@@ -30,9 +30,11 @@ final class ClaudeSecondReader implements SecondReader
            "unsure": everything between the two, and whenever you cannot decide.
            "value" was printed by a program. "open" are questions that me still answers before the line is sent, and "choices" the answers me can tap. What is asked there is not missing in the line and makes it neither wrong nor unsure: a line "Start" whose day is still asked is "same" when they spoke of the day of the start. A line is short on purpose: a detail of the quotes that it leaves out makes it "unsure" only when somebody who reads the line alone would agree to something else.
            And in "both": would two people, each of whom reads only one of its languages, agree to the same? Hold the languages of the line against each other, without the quotes: the same things, each with its own number and its own place in a row, the same one who does it, gets it or pays it, the same day and part of the day, the same "not", "only", "if", "before", "until" and "at least". "yes": you looked at all of it and nothing is different. "no": one of them says something else. "unsure": you cannot decide. "one": the line has only one language. Other words for the same thing, or another order of the words, are no difference. That its languages differ makes no line "wrong": me is asked about it.
+           And in "yes": who agreed to it? The "id" of the line of the CALL in which the other one, not the one who said it first, says yes to this very thing in any words: "okay", "write it down", the same value said back as a yes, or going on as agreed. A yes can stand much later, and one yes can be for several things. "none": you read on to the end of the CALL and nobody did: it was only offered or asked for, the answer was a no, another value or about something else, or there was no answer. "unsure": everything between the two. The questions in "open" are no answer to this.
+           And in "who", for a line of the group "tasks": the one who does it by the words of the CALL, "me" or "them", also when that is only clear from what was said before. "unsure" when it can be either of them, both or somebody else, and for a line of every other group.
         2. "missing": read the CALL once and find prices, payments, days, promises, things that are or are not included, and rules (when, where, how, what happens if) that these two put forward for this deal and that no line holds, also when they were only maybe, and also what a line that you call "wrong" should have said. One entry for one thing: a price and its day are two. Not: what was taken back or replaced later, other people's deals, small talk, health, religion, politics, family, passwords, codes and card numbers. For each entry:
            "line": the id of its line in the CALL. "quote": the shortest words of that line that say it, copied letter by letter, with the number, the day and every "not" and "if" that belong to it.
-           "agreed": true only when the other one said yes to this very thing and nobody took it back, or when somebody promised to do it and nobody said no. false when it was only offered, asked for or maybe. When you cannot decide, true: me is asked.
+           "yes": as in "lines": the "id" of the line in which the other one says yes to this very thing, "none" or "unsure". A yes that was taken back later is "none".
            "kind": what it is. "price" is what a thing costs, "payment" when or in which parts money is paid, "date" a day or an hour of this deal, "promise" what one of them will do, "included" and "not included" only what they themselves call in the price or not in it, "condition" a rule, also who pays for a thing or brings it.
            "words": a short line about it in LANGUAGE. "label": the thing, 1 to 4 words; when they spoke LANGUAGE, their own words for it. "text": what was said about it, at most 14 words, or empty when the label says it all. Of an "included" thing say here that it is in the price. Never write an amount of money, a percent, "half", a date, "today" or "tomorrow" there: a program takes them from the quote. Keep every "not", "only", "if", "at least" and "until" of the quote, and add none. No name of a person. me is asked about each of these lines before anybody else sees it.
         3. "work": the kind of work of FORGOTTEN that this call is about, or null when none fits. "talked": the ids of that kind that the two talked about, also when nothing was decided.
@@ -47,7 +49,7 @@ final class ClaudeSecondReader implements SecondReader
         $text = ['type' => 'string'];
         $row = static fn (array $fields): array => ['type' => 'object', 'properties' => $fields, 'required' => array_keys($fields), 'additionalProperties' => false];
         $list = static fn (array $of): array => ['type' => 'array', 'items' => $of];
-        $schema = $row(['lines' => $list($row(['id' => $text, 'is' => ['type' => 'string', 'enum' => ['same', 'unsure', 'wrong']], 'both' => ['type' => 'string', 'enum' => ['yes', 'no', 'unsure', 'one']]])), 'missing' => $list($row(['line' => $text, 'quote' => $text, 'agreed' => ['type' => 'boolean'],
+        $schema = $row(['lines' => $list($row(['id' => $text, 'is' => ['type' => 'string', 'enum' => ['same', 'unsure', 'wrong']], 'both' => ['type' => 'string', 'enum' => ['yes', 'no', 'unsure', 'one']], 'yes' => $text, 'who' => ['type' => 'string', 'enum' => ['me', 'them', 'unsure']]])), 'missing' => $list($row(['line' => $text, 'quote' => $text, 'yes' => $text,
             'kind' => ['type' => 'string', 'enum' => self::KINDS], 'words' => $row(['label' => $text, 'text' => $text])])), 'work' => ['type' => ['string', 'null']], 'talked' => $list($text)]);
         $data = implode("\n", ['LINES', ...array_map(self::json(...), $shown), 'FORGOTTEN', ...array_map(static fn (string $work, array $things): string => self::json([$work, $things]), array_keys($forgotten), array_values($forgotten)),
             'LANGUAGE', $language, 'CALL: [id, who, words]', ...array_map(static fn (Line $line): string => self::json([$line->ref, $line->side ?? '?', $line->text]), $call)]);
@@ -55,18 +57,26 @@ final class ClaudeSecondReader implements SecondReader
         $rows = static fn (string $name): array => array_values(array_filter(is_array($answer[$name] ?? null) ? $answer[$name] : [], is_array(...)));
         $same = [];
         $both = [];
+        $nobody = [];
+        $who = [];
         $wrong = [];
         foreach ($rows('lines') as $one) {
             if (is_string($one['id'] ?? null)) {
                 // Named twice, once each way: it is not sure. Called wrong once, it is wrong.
                 $same[$one['id']] = ($one['is'] ?? null) === 'same' && ($same[$one['id']] ?? true);
                 $both[$one['id']] = ($one['both'] ?? null) === 'yes' && ($both[$one['id']] ?? true);
+                $nobody[$one['id']] = ($one['yes'] ?? null) === 'none' && ($nobody[$one['id']] ?? true);
+                $does = in_array($one['who'] ?? null, ['me', 'them'], true) ? $one['who'] : null;
+                $who[$one['id']] = ! array_key_exists($one['id'], $who) || $who[$one['id']] === $does ? $does : null;
                 ($one['is'] ?? null) === 'wrong' ? $wrong[] = $one['id'] : null;
             }
         }
         $words = static fn (mixed $words): array => is_array($words) && is_string($words['label'] ?? null) && is_string($words['text'] ?? null) ? ['label' => $words['label'], 'text' => $words['text']] : ['label' => '', 'text' => ''];
+        $sides = array_column(array_map(static fn (Line $line): array => [$line->ref, $line->side], $call), 1, 0);
+        // A yes counts only with its place: a line of the call that is there, and of the other one.
+        $isYes = static fn (string $of, mixed $yes): bool => is_string($yes) && isset($sides[$of], $sides[$yes]) && $sides[$of] !== $sides[$yes];
         $missing = array_map(static fn (array $one): array => [
-            'line' => $one['line'], 'quote' => $one['quote'], 'agreed' => ($one['agreed'] ?? null) === true, 'kind' => in_array($one['kind'] ?? null, self::KINDS, true) ? $one['kind'] : '',
+            'line' => $one['line'], 'quote' => $one['quote'], 'agreed' => $isYes($one['line'], $one['yes'] ?? null), 'kind' => in_array($one['kind'] ?? null, self::KINDS, true) ? $one['kind'] : '',
             'words' => $words($one['words'] ?? null),
         ], array_values(array_filter($rows('missing'), static fn (array $one): bool => is_string($one['line'] ?? null) && is_string($one['quote'] ?? null))));
         usort($missing, static fn (array $one, array $other): int => $other['agreed'] <=> $one['agreed']);
@@ -74,6 +84,8 @@ final class ClaudeSecondReader implements SecondReader
         return [
             'same' => $same,
             'both' => $both,
+            'nobody' => array_keys(array_filter($nobody)),
+            'who' => array_filter($who),
             'wrong' => array_values(array_unique($wrong)),
             'missing' => array_slice($missing, 0, self::MISSING),
             'work' => is_string($answer['work'] ?? null) ? $answer['work'] : null,

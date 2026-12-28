@@ -19,7 +19,7 @@ require_once __DIR__.'/Support/short_calls.php';
  * The draft of a call of a few lines after both models.
  *
  * @param  list<array{0: string, 1: string}>  $said  side, words
- * @param  list<array{0: int, 1: string, 2: string, 3?: int, 4?: string}>  $claimed  line, words, kind, line of the yes, its words
+ * @param  list<array{0: int, 1: string, 2: string, 3?: int|null, 4?: string|null, 5?: string}>  $claimed  line, words, kind, line of the yes, its words, the thing when it is not the website
  * @param  array<string, array<string, array{label: string, text: string}>|array{label: string, text: string}>  $written  by a word of the quote
  * @param  array<string, string>  $is  what the second reader says, by a word of the quote: same (as nothing), unsure, wrong, forgot
  * @param  list<array<string, mixed>>  $missing
@@ -32,9 +32,11 @@ function doubtDraft(array $said, array $claimed, array $written = [], array $is 
     $languages = $about['languages'] ?? [$lang];
     $rows = array_map(static fn (array $one, int $n): array => ['n' => $n + 1, 'at_ms' => $n * 5000, 'end_ms' => $n * 5000 + 4000, 'who' => $one[0], 'text' => $one[1]], $said, array_keys($said));
     $call = ['source' => 'call', 'recording' => 'two_channels', 'language' => $lang, 'start' => '2027-01-05T10:00', 'currency' => 'SAR', 'topics' => ['it' => ['names' => ['website']]], 'lines' => $rows, 'traps' => []];
-    $facts = static fn (array $claimed): array => shortRead($call, array_map(static fn (array $one): array => ['topic' => 'it', 'n' => $one[0], 'quote' => $one[1], 'kind' => $one[2], 'status' => $one[2] === 'promise' ? 'said' : 'offered',
+    $things = array_filter(array_column($claimed, 5));
+    $call['topics'] += array_combine($things, array_map(static fn (string $thing): array => ['names' => [$thing]], $things));
+    $facts = static fn (array $claimed): array => shortRead($call, array_map(static fn (array $one): array => ['topic' => $one[5] ?? 'it', 'n' => $one[0], 'quote' => $one[1], 'kind' => $one[2], 'status' => $one[2] === 'promise' ? 'said' : 'offered',
         ...isset($one[3]) ? ['yes' => ['n' => $one[3], 'quote' => $one[4]]] : []], $claimed));
-    $known = ['day' => '2027-01-05', 'countries' => ['SA'], 'private' => [], 'topics' => ($about['topic'] ?? true) ? ['it' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']] : [], ...$about['call'] ?? []];
+    $known = ['day' => '2027-01-05', 'countries' => ['SA'], 'private' => [], 'topics' => (($about['topic'] ?? true) ? ['it' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']] : []) + array_combine($things, array_map(static fn (string $thing): array => ['en' => ucfirst($thing)], $things)), ...$about['call'] ?? []];
     $lines = shortLines($call);
     $points = Points::of($facts($claimed), $lines, $known);
     $measured = Points::call($lines, $known);
@@ -97,6 +99,96 @@ it('asks nobody the same thing twice about one line', function () {
 
     expect(array_column($draft['lines'], 'asks'))->each->not->toContain(Problem::Agreed->value)->and(goesOut($draft))->toBe([]);
 });
+
+/* ---- What only one side said, and nobody said yes to ---- */
+
+const DOUBT_OFFER = [...DOUBT_DEAL, ['me', 'The banner is 900 riyals.'], ['them', 'Let me think about that.']];
+const DOUBT_BANNER = [7, 'The banner is 900 riyals', 'price', null, null, 'banner'];
+
+it('asks nothing about what only one side said when the second reader finds no yes to it either: it goes to the list of the owner', function (array $verdict, bool $isClosed) {
+    $draft = doubtDraft(DOUBT_OFFER, [...DOUBT_READ, DOUBT_BANNER], about: ['verdict' => $verdict]);
+
+    expect(array_column($draft['lines'], 'asks'))->toBe($isClosed ? [[]] : [[], [Problem::OneSide->value]])->and(goesOut($draft))->toBe(['Website'])
+        ->and(array_map(static fn (array $row): array => [$row['ref'], $row['words'], $row['start_ms'], $row['why']], $draft['left_out']))->toBe($isClosed ? [['L7', 'The banner is 900 riyals', 30000, Problem::NotAgreed->value]] : []);
+})->with([
+    'nobody said yes' => [['nobody' => ['p2']], true],
+    'it says nothing about this line' => [['nobody' => []], false],
+    'an answer from before' => [[], false],
+    'it means another line that is not there' => [['nobody' => ['p9']], false],
+]);
+
+it('closes a line with more questions too, and never one that both said, that has two answers or that is a promise', function (array $said, array $claimed, array $asks, array $goes = ['Website']) {
+    $draft = doubtDraft([...DOUBT_DEAL, ...$said], [...DOUBT_READ, ...$claimed], about: ['verdict' => ['nobody' => ['p2', 'p3']]]);
+
+    expect(array_slice(array_column($draft['lines'], 'asks'), 1))->toBe($asks)->and(goesOut($draft))->toBe($goes);
+})->with([
+    'a day beside it' => [[['me', 'The banner is 900 riyals until Thursday the 14th.'], ['them', 'Let me think about that.']], [[7, 'The banner is 900 riyals until Thursday the 14th', 'price', null, null, 'banner']], []],
+    // Our own rule read a yes there and the second reader read none: one of the two is wrong, and that is a question.
+    'both said it' => [[['me', 'The banner is 900 riyals.'], ['them', 'Okay, agreed.']], [[7, 'The banner is 900 riyals', 'price', 8, 'agreed', 'banner']], [[Problem::Agreed->value]]],
+    'a promise' => [[['me', 'I will send the contract.'], ['them', 'How is the weather there?']], [[7, 'I will send the contract', 'promise', null, null, 'contract']], [[]], ['Website', 'Contract']],
+]);
+
+it('keeps the price that an agreed part is counted from, whoever said it', function () {
+    $said = [['me', 'The website is 5,000 riyals.'], ['them', 'Hm, let me see.'], ['me', 'You pay 50 percent before we start.'], ['them', 'Okay, agreed.']];
+    $draft = doubtDraft($said, [[1, 'The website is 5,000 riyals', 'price'], [3, 'You pay 50 percent before we start', 'payment', 4, 'agreed']], ['50' => ['label' => 'First part', 'text' => '']], about: ['verdict' => ['nobody' => ['p1']]]);
+
+    expect($draft['lines'])->toHaveCount(2)->and($draft['lines'][0]['asks'])->toBe([Problem::OneSide->value])->and($draft['lines'][1]['value'])->toBe(['percent' => 50, 'of' => 'p1'])->and($draft['left_out'])->toBe([]);
+});
+
+it('loses no other reason for the many things that nobody said yes to', function () {
+    $many = array_merge(...array_map(static fn (int $n): array => [['me', "The banner number {$n} is ".(900 + $n).' riyals.'], ['them', 'Let me think about that.']], range(1, 34)));
+    $claimed = array_map(static fn (int $n): array => [2 * $n - 1, "The banner number {$n} is ".(900 + $n).' riyals', 'price', null, null, "banner {$n}"], range(1, 34));
+    $draft = doubtDraft([...$many, ...DOUBT_DEAL], [...$claimed, [69, 'The website is 5,000 riyals', 'price', 70, 'agreed']], is: ['website' => 'wrong'], about: ['verdict' => ['nobody' => array_map(static fn (int $n): string => "p{$n}", range(1, 34))]]);
+
+    expect($draft['lines'])->toBe([])->and(array_last($draft['left_out'])['why'])->toBe(Problem::OtherMeaning->value)
+        ->and($draft['left_out'])->toHaveCount(35)->and(array_column($draft['left_out'], 'start_ms'))->toBe(collect($draft['left_out'])->pluck('start_ms')->sort()->values()->all());
+});
+
+/* ---- What is suggested to the owner, for one tap on the whole line ---- */
+
+it('suggests the one day that the words can mean, and none where they can mean two', function (string $said, ?string $day, string $kind = 'date') {
+    // The call was on Tuesday, 5 January 2027.
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', $said], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, rtrim($said, '.'), $kind, 8, 'agreed', 'visit']]);
+    $line = $draft['lines'][1];
+
+    expect($line['asks'])->toContain(Problem::TwoDays->value)->and($line['value'])->toBe([])->and($line['suggests'][Problem::TwoDays->value] ?? null)->toBe($day)
+        ->and($day === null || in_array($day, array_column($line['options'], 'date'), true))->toBeTrue()->and(goesOut($draft))->toBe(['Website']);
+})->with([
+    'a promise' => ['I will come on Friday.', '2027-01-08', 'promise'],
+    'a weekday' => ['The visit is on Friday.', '2027-01-08'],
+    'a weekday with its day' => ['The visit is on Thursday the 14th.', '2027-01-14'],
+    'the weekday of the call itself' => ['The visit is on Tuesday.', null],
+    'next Friday, which people count in two ways' => ['I will come next Friday.', null, 'promise'],
+    'only a number' => ['The visit is on the 14th.', null],
+    'two days' => ['I will come on Thursday or Friday.', null, 'promise'],
+]);
+
+it('suggests no plain weekday when other weeks were spoken of beside it', function () {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'It takes two weeks.'], ['them', 'Fine.'], ['me', 'The visit is on Friday.'], ['them', 'Okay, agreed.']], [...DOUBT_READ, [9, 'The visit is on Friday', 'date', 10, 'agreed', 'visit']]);
+
+    expect($draft['lines'][1]['asks'])->toContain(Problem::TwoDays->value)->and($draft['lines'][1])->not->toHaveKey('suggests');
+});
+
+it('suggests who does it only as the second reader says it, and still asks', function (array $verdict, ?string $who) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The contract comes by mail.'], ['them', 'Fine.']], [...DOUBT_READ, [7, 'The contract comes by mail', 'promise', null, null, 'contract']], about: ['verdict' => $verdict]);
+    $line = $draft['lines'][1];
+
+    expect($line['asks'])->toContain(Problem::Who->value)->and($line['who'])->toBeNull()->and($line['suggests'][Problem::Who->value] ?? null)->toBe($who)->and(goesOut($draft))->toBe(['Website']);
+})->with(['me' => [['who' => ['p2' => 'me']], 'me'], 'them' => [['who' => ['p2' => 'them']], 'them'], 'it does not know' => [['who' => []], null], 'an answer from before' => [[], null]]);
+
+it('takes the words as they stand for a suggestion only where the question is about these words', function () {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The banner is 900 riyals until Thursday.'], ['them', 'Let me think about that.']], [...DOUBT_READ, [7, 'The banner is 900 riyals until Thursday', 'price', null, null, 'banner']], is: ['website' => 'unsure']);
+
+    expect($draft['lines'][0]['asks'])->toBe([Problem::Agreed->value])->and($draft['lines'][0]['suggests'])->toBe([Problem::Agreed->value => true])
+        // Nobody knows what goes with it, so there is nothing to suggest.
+        ->and(array_keys($draft['lines'][1]['suggests'] ?? []))->not->toContain(Problem::MoreSaid->value)->not->toContain(Problem::TwoDays->value);
+});
+
+it('suggests a time only when the words of the line hold all of it', function (string $text, bool $isHeld) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'The support runs for six months.'], ['them', 'Okay, agreed.']], [...DOUBT_READ, [7, 'The support runs for six months', 'condition', 8, 'agreed', 'support']], ['support' => ['label' => 'Support', 'text' => $text]]);
+
+    expect($draft['lines'][1]['asks'])->toContain(Problem::Time->value)->and(isset($draft['lines'][1]['suggests'][Problem::Time->value]))->toBe($isHeld);
+})->with(['with it' => ['For 6 months', true], 'without it' => ['For the shop', false]]);
 
 it('takes another "not" or "if" in the words only when the second reader calls it the same, and asks about it even then', function (string $is, array $asks) {
     // "After it stands" says what "not before it stands" says, and a program cannot know that.

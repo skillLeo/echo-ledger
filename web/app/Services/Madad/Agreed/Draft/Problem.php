@@ -32,6 +32,7 @@ enum Problem: string
     case NotForPage = 'stop it is no point for a page';
     case TooMany = 'stop there is no room for it';
     case Missing = 'stop it was said and no line holds it';
+    case NotAgreed = 'stop nobody said yes to it';
     case TwoReadings = 'ask two readings of the amount';
     case WhichMoney = 'ask which money was meant';
     case About = 'ask they said about';
@@ -90,6 +91,7 @@ enum Problem: string
             self::NotForPage => ['It does not belong on a page like this.', 'لا مكان له في صفحة كهذه.', 'یہ ایسے صفحے کی بات نہیں۔'],
             self::TooMany => ['The page is full.', 'الصفحة ممتلئة.', 'صفحہ بھر گیا ہے۔'],
             self::Missing => ['It was said in the call and stands in no line.', 'قيل في المكالمة ولا يوجد في أي سطر.', 'یہ کال میں کہا گیا مگر کسی سطر میں نہیں۔'],
+            self::NotAgreed => ['Only one of you said this. Madad found no yes to it.', 'قاله أحدكما فقط، ولم يجد مدد موافقة عليه.', 'یہ صرف ایک نے کہا تھا، مدد کو اس پر ہاں نہیں ملی۔'],
             self::TwoReadings => ['This amount can be read in two ways. Is it right?', 'يمكن قراءة هذا المبلغ بطريقتين. هل هو صحيح؟', 'یہ رقم دو طرح پڑھی جا سکتی ہے۔ کیا یہ درست ہے؟'],
             self::WhichMoney => ['Which money did you mean?', 'أي عملة قصدتما؟', 'کون سی کرنسی مراد تھی؟'],
             self::About => ['You said “about”. Is this the exact number?', 'قيل «تقريبًا». هل هذا هو الرقم بالضبط؟', '"تقریباً" کہا گیا تھا۔ کیا یہی درست رقم ہے؟'],
