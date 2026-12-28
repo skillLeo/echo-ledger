@@ -139,6 +139,52 @@ fn the_next_recording_ends_the_session_of_the_one_before_and_each_ends_once_by_i
     assert_eq!(app.decided(files), None);
 }
 
+/// Call Assistant helps beside a voice note, a call takes its place, and the computer asks its question first: the person's minutes
+/// never run on for a note that is over, however long the call waits and whether it ever records.
+#[test]
+fn the_session_of_a_note_ends_as_a_call_takes_its_place_and_not_when_that_call_has_its_answer() {
+    let app = app();
+    let note = app.begins();
+    let mut relay = helps(&app, "s-1", Some(&note));
+    says(&app, &note, "what I want to ask them");
+    assert_eq!(relay.heard().len(), 2);
+    let files = app.a_call_takes_over();
+    let recordings = crate::paths::recordings(&app.state.data_dir);
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| app.state.capture.call_nobody_answers(&recordings));
+        let since = Instant::now();
+        while !app.state.capture.is_opening() {
+            assert!(since.elapsed().as_secs() < 20, "the call waits");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let ended = taken_with(&app.state, Some(&note)).expect("while the call still waits");
+        assert_eq!((ended.id.as_str(), rows(&ended)), ("s-1", vec!["what I want to ask them"]), "with its last turns");
+        assert_eq!(at_end_of(&ended, None), AtEnd { stop_recording: false, captions_off: false }, "and stops nothing");
+        // The note's last words come late: they are its transcript's, and nobody's session's.
+        says(&app, &note, "and the price");
+        assert!(relay.heard().is_empty());
+        app.state.capture.stop_pressed();
+        assert!(call.join().unwrap().is_err());
+    });
+    assert!(!app.state.capture.is_recording() && app.state.assist.session_id().is_none(), "nothing began that could have ended it");
+    assert_eq!(app.state.captions.lock().unwrap().segments_of(&note).len(), 2);
+    assert!(taken_with(&app.state, Some(&note)).is_none(), "once");
+    assert_eq!(app.decided(files), None);
+    // The next call has its own.
+    let call = app.begins();
+    let _relay = helps(&app, "s-2", Some(&call));
+    assert!(taken_with(&app.state, Some(&note)).is_none() && taken_by_next(&app.state, &call).is_none());
+    // Taken at once, by its name, as soon as the note's capture stopped; its card and its end wait for nothing, and nothing waits
+    // for them: the call opens its devices next.
+    in_order(body(include_str!("../actions.rs"), "async fn stop_note_for_call("), &[
+        "let stopping = state.capture.detach();",
+        "note_save_started(&state, &stopping.info().client_ref);",
+        "crate::assist::live::end_with_note(app, &stopping.info().client_ref);",
+        "recording_over(app, PillAfter::Stay);",
+    ]);
+    in_order(body(include_str!("live.rs"), "pub fn end_with_note("), &["taken_with(&app.state::<crate::AppState>(), Some(note)) else { return };", "tauri::async_runtime::spawn(async move { end_at_once(&app, taken) });"]);
+}
+
 #[test]
 fn a_session_left_over_from_a_recording_that_is_over_ends_with_a_stop_that_finds_nothing() {
     let app = app();
@@ -236,7 +282,7 @@ fn the_end_of_a_session_leaves_the_captions_of_the_recording_that_began_since_al
     let files = app.quit_lets_go();
     let second = app.begins();
     let ended = taken_by_next(&app.state, &second).unwrap();
-    assert!(!ended.captions_were_on, "they were off before Call Assistant turned them on for the first one");
+    assert!(!ended.captions_were_on, "they were off before it turned them on for the first one");
     let nothing = AtEnd { stop_recording: false, captions_off: false };
     assert_eq!(at_end_of(&ended, Some(&second)), nothing);
     assert_eq!(at_end_of(&ended, Some(&first)), AtEnd { stop_recording: false, captions_off: true }, "as ever while its own runs");

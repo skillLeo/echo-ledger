@@ -870,6 +870,17 @@ fn a_stop_beside_files_that_are_being_finished_ends_the_start_that_waits() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "the second one left nothing");
 }
 
+impl CaptureController {
+    /// The start of a call while a question of the computer stands on the screen that nobody answers: it waits for the person's Stop.
+    pub(crate) fn call_nobody_answers(&self, root: &Path) -> AppResult<()> {
+        let (computer, is_stopped, in_time) = (Computer::new(Does::Hangs, Does::Hangs), self.is_stopped(), self.goes_on(None));
+        let goes_on = || in_time() && !is_stopped();
+        let told = self.begin_on(root, RecordingMode::Call, "test", None, &goes_on, |streams, tx, goes_on| computer.start(streams, tx, || true, goes_on));
+        *computer.does.lock().unwrap() = [Does::Opens; 2];
+        told.map(drop)
+    }
+}
+
 /// A call by hand takes the place of a note, and Stop is pressed before the call has come to its devices. What the call does itself
 /// with the note is no Stop.
 #[test]

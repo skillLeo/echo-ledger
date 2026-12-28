@@ -138,6 +138,7 @@
   "Only your voice was recorded",
   "Nothing is recorded: this computer did not open its sound. A question from it may be waiting, perhaps behind another window or for another app. Answer it, then start again.",
   "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.",
+  "Stopped before it began: nothing was recorded.",
   "The other side was recorded from :time on",
   "Before that this computer had not opened its sound, so only your voice was recorded.",
   "If a question of this computer stands on the screen, answer it before the next call.",

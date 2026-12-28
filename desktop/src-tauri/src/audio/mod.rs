@@ -679,7 +679,7 @@ impl CaptureController {
             if gives_way {
                 return Ok(None);
             }
-            return Err(AppError::msg("Stopped before it began: nothing was recorded."));
+            return Err(AppError::Message(crate::words::tr(crate::permissions::STOPPED_FIRST)));
         }
         let info = RecordingInfo {
             client_ref,

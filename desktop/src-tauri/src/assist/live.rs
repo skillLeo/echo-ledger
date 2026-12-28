@@ -1471,6 +1471,14 @@ pub fn end_with_recording(app: &AppHandle, recording: Option<&str>) {
     });
 }
 
+/// A call takes the place of `note`, and opens its devices next: the session is taken at once, and all else about its end is done
+/// beside that.
+pub fn end_with_note(app: &AppHandle, note: &str) {
+    let Some(taken) = taken_with(&app.state::<crate::AppState>(), Some(note)) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { end_at_once(&app, taken) });
+}
+
 /// The session that ends with `recording`. None: nothing recorded as it was stopped, so one whose recording is over.
 pub(crate) fn taken_with(state: &crate::AppState, recording: Option<&str>) -> Option<Taken> {
     let taken = match recording {
