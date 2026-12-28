@@ -618,8 +618,9 @@ class ApiClient(
     }
 
     /** Where the server looks for an engine with room, the sound of a stream may wait for one long. */
-    private fun waitsLong(token: SttTokenResponse) =
-        token.copy(grants = token.grants.map { it.copy(longWait = token.otherEngine != null) })
+    private fun waitsLong(token: SttTokenResponse) = token.copy(
+        grants = token.grants.map { it.copy(longWait = token.otherEngine != null) }
+    )
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */
     suspend fun liveTranslateToken(
