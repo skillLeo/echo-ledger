@@ -10,6 +10,7 @@ use App\Services\Madad\Sending\SendWords;
 use App\Support\Brand;
 use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\SentMessage;
 use Throwable;
 
 /**
@@ -38,8 +39,25 @@ final class PageAfterCallMail extends AccountMail
         );
     }
 
-    /** The mail server said no each time: the page "Send" tells its owner, unless they have sent the link once more since. */
+    /** Nothing goes to an address that can have no mailbox (App\Support\ReservedAddress), and that is no error: its owner is told all the same. */
+    public function send($mailer): ?SentMessage
+    {
+        $sent = parent::send($mailer);
+        if ($sent === null) {
+            $this->tellTheOwner();
+        }
+
+        return $sent;
+    }
+
+    /** The mail server said no each time. */
     public function failed(Throwable $e): void
+    {
+        $this->tellTheOwner();
+    }
+
+    /** The page "Send" says that the email did not go out, unless they have sent the link once more since. */
+    private function tellTheOwner(): void
     {
         $link = ClientAgreementLink::acrossPeople()->find($this->linkId);
         if ($link?->sent_by === How::Email && $link->last_sent_at->getTimestamp() === $this->sentAt) {
