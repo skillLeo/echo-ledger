@@ -5,6 +5,7 @@ import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.madad.keeper.KeptCall
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Picks
@@ -142,13 +143,19 @@ internal class CheckedCall(
         }
     }
 
-    // Its thread runs at once and asks for its way: everything above is there by then, and the lock holds it until this is.
-    private val record = synchronized(lock) {
-        if (!separate) missing += NoChecks.ONE_TRACK
-        if (noRelay) missing += NoChecks.LET_GO
-        whyNot.value = missing.firstOrNull()
-        recorded = changed()
-        parts.record(recorded, recordedMs, Forth(), watcher)
+    private val record: KeptCall
+
+    init {
+        // Its thread runs at once and asks for its way: everything above is there by then, and the lock holds it until this
+        // is. So it is written under the lock: with `record = synchronized(lock) { … }` the thread could come in between,
+        // find none, and a call without checks never said so.
+        synchronized(lock) {
+            if (!separate) missing += NoChecks.ONE_TRACK
+            if (noRelay) missing += NoChecks.LET_GO
+            whyNot.value = missing.firstOrNull()
+            recorded = changed()
+            record = parts.record(recorded, recordedMs, Forth(), watcher)
+        }
     }
 
     init {
