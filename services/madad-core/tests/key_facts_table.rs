@@ -55,7 +55,9 @@ fn read() {
             bad.push(format!("{} {:?}\n   got  {}\n   want {}", row["id"], text, show_facts(&got), row["facts"]));
         }
         // which of them are not clear when both ears wrote only this
-        let never: Vec<bool> = got.iter().map(|f| f.odd || f.late).collect();
+        // two pieces of one number that ask as one, 1000 و200 درهم, are both not clear
+        let in_pieces = |f: &Fact| got.iter().filter_map(|g| Some((g, g.pieces.as_ref().filter(|p| p.alone)?))).any(|(g, p)| std::ptr::eq(f, g) || f.end > p.at.0 && f.start < g.start);
+        let never: Vec<bool> = got.iter().map(|f| f.odd || f.late || in_pieces(f)).collect();
         if !row["never_clear"].is_null() && row["never_clear"] != serde_json::json!(never) {
             bad.push(format!("{} {:?}\n   never clear {never:?}\n   want        {}", row["id"], text, row["never_clear"]));
         }

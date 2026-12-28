@@ -124,7 +124,7 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>, round: array{int|float, int|float}} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
 
     /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
@@ -255,6 +255,7 @@ final class Book
                 array_values($u['late_money']['words']),
             ),
             'only_before' => array_map($all, $u['late_money']['only_before']),
+            'round' => $u['late_money']['round'],
         ];
         $link = $w['month_link']['joined'][$lang] ?? ['letter' => '', 'behind' => []];
         $this->monthJoined = ['letter' => $link['letter'], 'behind' => $all($link['behind'])];
@@ -354,6 +355,9 @@ final class Book
             'breath_the_one' => $all($d['one_breath']['the_one']),
             'breath_not_one' => $all($d['one_breath']['not_one']),
             'breath_owner' => $all($d['one_breath']['owner']),
+            // what may stand before a bare thousand and is no number that was misheard
+            'breath_known' => $all([...$d['one_breath']['before_one'], ...$u['late_money']['price_before'], ...$u['late_money']['price_behind'], ...$u['late_money']['price_between'],
+                ...$d['numbers']['ar']['own_number']]),
             'own_number' => $all($d['numbers']['ar']['own_number']),
             'breath_oh' => $all($d['one_breath']['oh']),
             'breath_to_six' => $all($d['one_breath']['to_six']),

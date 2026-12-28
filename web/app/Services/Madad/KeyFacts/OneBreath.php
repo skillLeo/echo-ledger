@@ -175,7 +175,8 @@ trait OneBreath
     }
 
     /**
-     * "From 5 and a quarter to 7 pm", من خمسة ونص إلى سبعة مساء, "from 9 am to 5 and a half": beside an hour the other one is an hour too.
+     * "From 5 and a quarter to 7 pm", من خمسة ونص إلى سبعة مساء, "from 9 am to 5 and a half": beside an hour the other one is an hour too. Only
+     * a half or a quarter that somebody said: "from 7.25 to 9 pm" is 7:25 or a quarter past, so its 7.25 stays as it stands and asks.
      *
      * @param  list<Fact>  $facts
      * @param  array<int, array{int, int}|null>  $spans
@@ -188,15 +189,30 @@ trait OneBreath
             }
             [$to, $start] = [$spans[$m - 1][1], $spans[$m][0]];
             [$one, $two] = [$facts[$m - 1], $facts[$m]];
+            $dot = $two->kind === 'time' && $this->isWithPoint($one) ? $one : ($one->kind === 'time' && $this->isWithPoint($two) ? $two : null);
             $part = $two->kind === 'time' && self::isHourWithAPart($one) ? $one : ($one->kind === 'time' && self::isHourWithAPart($two) ? $two : null);
-            if ($part === null || ! $this->joined($start)) {
+            if (($part === null && $dot === null) || ! $this->joined($start)) {
                 continue;
             }
             $word = $start === $to + 2 && $this->joined($to + 1) && $this->b->has('range', $this->word($to + 1));
-            if ($word || ($this->lang === 'ar' && $start === $to + 1 && array_any(Text::arabicPrefixes($this->word($start)), static fn (array $form): bool => str_ends_with($form[0], 'ل')))) {
+            if (! $word && ! ($this->lang === 'ar' && $start === $to + 1 && array_any(Text::arabicPrefixes($this->word($start)), static fn (array $form): bool => str_ends_with($form[0], 'ل')))) {
+                continue;
+            }
+            if ($dot !== null) {
+                $dot->odd = true;
+            } elseif (! $this->countedAfter($part === $two ? $spans[$m][1] : $to)) {
                 [$part->kind, $part->value, $part->also] = ['time', Text::tidy((Text::number($part->value) ?? 0) * 60), []];
             }
         }
+    }
+
+    /** "7.25" in digits, where an hour may stand. */
+    private function isWithPoint(Fact $f): bool
+    {
+        $x = $f->kind === 'number' ? Text::number($f->value) : null;
+
+        return $x !== null && $x >= 1 && $x < 25 && ! Text::isWhole($x)
+            && ! array_any($this->wordsOf($f), fn (int $k): bool => in_array($this->look($k)[0] ?? '', ['part', 'half', 'quarter', 'before_part'], true));
     }
 
     /** 5.5 or 7.25, where an hour may stand. */
@@ -293,6 +309,11 @@ trait OneBreath
                 return ! $behindCoin && ($round(floor($v)) || $round(ceil($v)));
             }
         }
+        // مليونين وخمسمية, 3 مليون و500: two and a half million, or five hundred more
+        $rest = $v >= 1_000_000_000 && Text::mod($v, 1_000_000_000) < 1000 ? Text::mod($v, 1_000_000_000) : Text::mod($v, 1_000_000);
+        if ($v >= 1_000_000 && $rest >= 100 && $rest < 1000 && Text::mod($rest, 100) == 0 && $to > $from) {
+            return true;
+        }
         $last = $f->kind === 'amount' ? array_find(range($to, $from), fn (int $k): bool => $this->look($k) !== null) : null;
         if ($last === null) {
             return false;
@@ -314,22 +335,44 @@ trait OneBreath
         return isset($this->toks[$k]) && in_array(Text::strip($this->toks[$k]->gap), ['', ',', '،', '.'], true);
     }
 
-    /**
-     * "Plot 8 and 60 thousand", "we pay on 7 and 20 thousand", "the meeting 4", "tomorrow 4": what stands in front of number [$n] may own it, so
-     * nobody knows it for a part of the next one. Behind "the price", behind a verb and at the beginning nothing owns it.
-     */
+    /** يوم 8 و40,000: the day has the 8. Nothing else in front of a number makes it sure: "the plot, 68 thousand" and "plot 8 and 60 thousand" sound the same. */
     private function isOwned(int $n): bool
     {
-        if ($n === 0 || ! $this->joined($n)) {
+        return $n > 0 && $this->joined($n) && $this->b->has('breath_owner', $this->word($n - 1));
+    }
+
+    /** Word [$k] is no part of a number that nobody could read: ندفع ألف, السعر مية, in Urdu ہمیں سو روپے. */
+    private function isKnown(int $k): bool
+    {
+        $word = $this->word($k);
+        $latin = $this->toks[$k]->latin;
+        $arabic = $this->lang === 'ar' && ! $latin;
+        $long = mb_strlen($word, 'UTF-8');
+        $rest = $arabic && preg_match('/^[وفبل](.*)$/us', $word, $found) === 1 ? $found[1] : null;
+
+        return $this->b->has('breath_known', $word) || ($rest !== null && $this->b->has('breath_known', $rest)) || self::small($word) || $this->look($k) !== null
+            || ($arabic && (str_starts_with($rest ?? $word, 'ال') || str_starts_with($word, 'لل')))
+            // يطلبون, نعطي, سعرها, مواصلات: a verb, a thing with its owner, or many things. No number begins or ends like them
+            || ($arabic && (($long > 4 && preg_match('/(?:ها|هم|كم|نا|وا|ون)$/u', $word) === 1) || ($long > 3 && preg_match('/^[ين]/u', $word) === 1) || ($long > 5 && str_ends_with($word, 'ات'))))
+            // an English word in an Arabic or Urdu line is a thing: website مية
+            || ($latin && ($this->lang === 'ar' || $this->lang === 'ur') && ! self::isLikeAPartWord($word))
+            || $this->at('currency', $k) !== null || $this->at('duration', $k) !== null || $this->at('payment', $k) !== null;
+    }
+
+    /** Sawa, saarhe, paune, derh and dhai in Latin letters, in the many ways that engines and people write them: sowa, savaa, sarhay, dirh, dai. */
+    private static function isLikeAPartWord(string $word): bool
+    {
+        if (preg_match('/^[\x00-\x7f]{3,8}$/D', $word) !== 1) {
             return false;
         }
-        $word = $this->word($n - 1);
-        $named = fn (string $word): bool => $this->b->has('own_number', $word);
-        $when = fn (int $k): bool => $n >= $k && array_any(['weekday', 'month', 'day', 'prayer', 'am', 'pm', 'night'], fn (string $list): bool => ($this->at($list, $n - $k)[1] ?? 0) === $k);
 
-        return $named($word) || array_any(Text::arabicPrefixes($word), static fn (array $cut): bool => $named($cut[1])) || $this->b->has('breath_owner', $word)
-            || $this->at('clock_before', $n - 1) !== null || array_any([1, 2, 3], $when)
-            || (str_starts_with($word, 'ال') && mb_strlen($word, 'UTF-8') > 4 && ! $this->b->has('price_before', $word));
+        return match (preg_replace('/[aeiouyh]/', '', $word)) {
+            'sw', 'sv', 'sww', 'svv' => preg_match('/[ah]$/D', $word) === 1,
+            'sr', 'srr', 'sd', 'pn', 'pnn' => preg_match('/[eiyh]$/D', $word) === 1,
+            'dr', 'drr', 'dd', 'drd' => str_ends_with($word, 'h'),
+            'd' => preg_match('/[iey]$/D', $word) === 1,
+            default => false,
+        };
     }
 
     /**
@@ -382,9 +425,18 @@ trait OneBreath
         if ($rest !== null) {
             array_push($odd, $n, $over[$rest] ?? null);
         }
-        // "48. 000 درهم", "48 .000" and "1 .500": one number cut in two, and no 48 and no nothing
-        $isCut = ($this->hasSmallGap($to + 1) && preg_match('/^000(?:[,.]000)*$/D', $this->word($to + 1)) === 1)
+        // "48. 000 درهم", "48 .000", قیمت 48۔ 000 and "1 .500": one number cut in two, and no 48 and no nothing
+        $zeros = fn (int $k): bool => preg_match('/^000(?:[,.]000)*$/D', $this->word($k)) === 1;
+        $isCut = ($zeros($to + 1) && preg_match('/[\p{L}\p{N}]/u', $this->toks[$to + 1]->gap) !== 1)
             || (preg_match('/^\s+\.$/D', $this->toks[$to + 1]->gap ?? '') === 1 && preg_match('/^\d{3}$/D', $this->word($to + 1)) === 1);
+        // "48. thousand dollars", قیمت 48۔ ہزار روپے, السعر 48. ألف درهم
+        $k = isset($this->toks[$to + 1]) && ! $this->joined($to + 1) ? $this->look($to + 1) : null;
+        if ($counts && $v > 0 && $v < 1000 && $k !== null && ! $k[2] && ($k[0] === 'scale' || $k[0] === 'hundred')) {
+            array_push($odd, $n, $over[$to + 1] ?? null);
+        }
+        if ($counts && $v == 0 && $zeros($from)) {
+            $odd[] = $n;
+        }
         if ($counts && Text::isWhole($v) && Text::startsWithDigit($this->word($to)) && $isCut) {
             // the fact of ".500" begins at its point, before its word
             $begins = $this->toks[$to + 1]->start;
@@ -438,6 +490,32 @@ trait OneBreath
             $ofDay = $hour !== null && (($hour >= 1 && $hour <= 12) || ($hour > 12 && $hour < 24 && ($f->kind === 'time' || $this->isHourOfDay($from))));
             if ($ofDay && $next === $to + 1 && ! $andBehind && $this->isHourAndMinutes($hour, $to, $next, $g, $last)) {
                 array_push($odd, $n, $m);
+            }
+        }
+        if ($g !== null) {
+            $y = Text::number($g->value) ?? 0;
+            $last = $this->tokenAt($g->end - 1) ?? $next;
+            // الساعة 8 و30: half past eight, or eight and thirty of something. Not و30 شخص
+            $minutes = ($g->kind === 'duration' && $g->unit === 'minute') || ($g->kind === 'number' && ! $this->countedAfter($last));
+            if ($f->kind === 'time' && Text::mod($v, 60) == 0 && $andBehind && Text::isWhole($y) && $y >= 1 && $y < 60 && Text::startsWithDigit($this->word($next)) && $minutes) {
+                array_push($odd, $n, $m);
+            }
+            // "a hundred two fifty dollars" is 250, or 102 and 50
+            $k = $to > $from ? $this->look($to) : null;
+            $ones = $k !== null && $k[0] === 'value' && $k[1] < 10 && ($this->look($to - 1)[0] ?? '') === 'hundred';
+            $tens = $y / ($g->size ?? 1) >= 10 && $y / ($g->size ?? 1) < 100;
+            if ($f->kind === 'number' && in_array($g->kind, self::COUNTED, true) && $next === $to + 1 && ! $andBehind && $ones && $tens && ! Text::startsWithDigit($this->word($next))) {
+                array_push($odd, $n, $m);
+            }
+        }
+        // "open 10 to 6": from ten to six, or ten minutes before six
+        $six = $over[$to + 2] ?? null;
+        $isTo = $this->joined($to + 1) && $this->toks[$to + 1]->latin && $this->b->has('to', $this->word($to + 1)) && $this->joined($to + 2);
+        if ($isTo && $six !== null && ($v == 5 || $v == 10) && ($f->kind === 'number' || $f->kind === 'duration')) {
+            $h = Text::number($facts[$six]->value);
+            $front = $this->word($from - 1);
+            if ($h !== null && (($h < $v && $h >= 1) || $facts[$six]->kind === 'time') && ! $this->b->has('range_from', $front) && ! isset(Lists::all()->between[$front])) {
+                array_push($odd, $n, $six);
             }
         }
         // the same behind a "one" that is no fact
@@ -606,20 +684,39 @@ trait OneBreath
         // "one point two mil", "5 mil of syrup": a million, or millilitres
         // mujhe 5 mil gaye, mil jaye, mil rahe: "got"
         $got = $this->lang === 'ur-Latn' && preg_match('/^[gjrsck]/', $word($to + 2)) === 1;
-        if ($counts && $own && ! $got && in_array($word($to + 1), ['mil', 'mill'], true)) {
+        if ($counts && $own && ! $got && in_array($word($to + 1), ['mil', 'mill', 'mln'], true)) {
             $odd[] = $n;
         }
         // "a million two", "two million five hundred": 1.2 and 2.5 million, or two and five hundred more
         if ($counts && $this->isMillionAndRest($from, $to)) {
             $odd[] = $n;
         }
-        // مية ألف إلا خمسة: five, or five thousand less
-        $isLess = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'less';
-        $k = $ar && $counts ? array_find(range($from, $to), $isLess) : null;
-        $less = $k === null ? null : $this->takenAway($k + 1);
-        if ($less !== null && $v > $less['value'] * 100) {
+        $k = array_find($to > $from + 1 ? range($from + 2, $to) : [], fn (int $k): bool => ($this->look($k)[0] ?? '') === 'hundred' && Text::startsWithDigit($this->word($k - 1)));
+        // ألف و 5 مية: 1,500 with its five in digits
+        if ($counts && $k !== null && array_any(range($from, $k - 2), fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale')) {
             $odd[] = $n;
         }
+        $free = $from > 0 && $this->joined($from) && ! isset($over[$from - 1]);
+        // سواتین لاکھ, ريثة ألف, "dirh lakh": a word that nobody knows, right before a bare thousand, is a number that was misheard. بألف is "for a thousand"
+        $first = $this->look($from);
+        if ($counts && $free && $first !== null && ! $first[2] && ($first[0] === 'hundred' || $first[0] === 'scale') && ! ($ar && preg_match('/^[بل]/u', $this->word($from)) === 1) && ! $this->isKnown($from - 1)) {
+            $odd[] = $n;
+        }
+        // "sowa teen lakh", "saarhe teen lakh": a quarter or a half more, as engines write it
+        $lakhs = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'scale' && ($this->lang === 'ur-Latn' || in_array($this->look($k)[1], [100_000, 10_000_000]));
+        if ($counts && $free && array_any(range($from, $to), $lakhs) && self::isLikeAPartWord($this->word($from - 1))) {
+            $odd[] = $n;
+        }
+        // دينار وخمسمية فلس, ريالين وخمسين هللة, "a dollar and fifty cents": 1.50, and no fifty
+        $link = $from > 0 && $this->joined($from) && $this->isAnd($from - 1) && $this->joined($from - 1) ? $from - 1 : $from;
+        if ($counts && $f->kind !== 'percent' && $link > 0 && $this->joined($link) && $this->isSmallMoney($to)) {
+            $coin = $link - 1;
+            $dual = $kind($coin) === 'amount' && $this->oneNumber($coin) === null && $this->tokenAt($facts[$over[$coin]]->start) === $coin;
+            if ($dual || (! isset($over[$coin]) && ($this->at('currency', $coin, $ar)[1] ?? 0) === 1)) {
+                array_push($odd, $n, $dual ? $over[$coin] : null);
+            }
+        }
+        $isLess = fn (int $k): bool => ($this->look($k)[0] ?? '') === 'less';
         // سنتين إلا شهر: a month less than two years
         if ($ar && $f->kind === 'duration' && $this->joined($to + 1) && $isLess($to + 1) && $this->joined($to + 2) && (isset($over[$to + 2]) || $this->at('duration', $to + 2) !== null || $this->anyNumber($to + 2) !== null)) {
             array_push($odd, $n, $over[$to + 2] ?? null);
@@ -716,8 +813,9 @@ trait OneBreath
         if ($this->b->has('breath_measure', $this->word($before)) && ($and || $counted())) {
             array_push($odd, $n, $over[$from - 2] ?? null);
         }
-        // درهم وخمسين and بدرهم وخمسين are 1.50, and no fifty
-        if ($ar && $and && $v < 100 && $kind($before) === null && $this->at('currency', $before, true) !== null) {
+        // درهم وخمسين and بدرهم وخمسين are 1.50, and دينار و500 is one and a half: no fifty and no 500
+        $coin = $and ? $before : ($before > 0 && $this->isAnd($before) && $this->joined($before) ? $before - 1 : null);
+        if ($ar && $coin !== null && $kind($coin) === null && $this->at('currency', $coin, true) !== null) {
             $odd[] = $n;
         }
 
@@ -734,18 +832,21 @@ trait OneBreath
     private function breathOfWord(array $facts, array $over, int $k): array
     {
         $isKind = static fn (int $k, array $kinds): bool => isset($over[$k]) && in_array($facts[$over[$k]]->kind, $kinds, true);
-        if (! $this->joined($k) || $isKind($k, ['code'])) {
+        $isLess = ($this->look($k)[0] ?? '') === 'less';
+        if ((! $this->joined($k) && ! $isLess) || $isKind($k, ['code'])) {
             return [];
         }
         $odd = [];
         $word = $this->word($k);
         // ثلاثة دراهم إلا ربع, ساعة إلا ربع, مليون إلا ربع: a quarter less, and no "not"
         $counted = [...self::COUNTED, 'time'];
-        if (($this->look($k)[0] ?? '') === 'less' && ! $isKind($k, $counted) && $this->joined($k + 1)) {
-            $part = ($this->look($k + 1)[0] ?? '') === 'part';
-            // المدة شهر إلا يومين: a month less two days, and no two days
-            if (($part || $isKind($k + 1, $counted) || $this->oneNumber($k + 1) !== null) && ($isKind($k - 1, $counted) || $this->unitAt($k - 1))) {
-                array_push($odd, $k - 1, $k, $k + 1);
+        if ($isLess && ! $isKind($k, $counted)) {
+            $number = ! in_array($this->look($k + 1)[0] ?? 'and', ['and', 'small', 'point', 'less'], true);
+            // المدة شهر إلا يومين: a month less two days, and no two days. من 9 إلا 5, ما دفع من 5000 درهم إلا بس 2000: less, "to" or "only"
+            $front = $isKind($k - 1, $counted) || $this->unitAt($k - 1) ? $k - 1 : ($isKind($k - 2, $counted) ? $k - 2 : null);
+            $back = $number || $isKind($k + 1, $counted) ? $k + 1 : ($isKind($k + 2, $counted) ? $k + 2 : null);
+            if ($front !== null && $back !== null) {
+                array_push($odd, $front, $k, $back);
             }
         }
         // من ثمان لست: to six

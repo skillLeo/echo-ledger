@@ -17,8 +17,10 @@ pub(super) struct OneBreath {
     not_one: HashSet<String>,
     /// "five oh five"
     oh: HashSet<String>,
-    /// ندفع في 7 و20 ألف: behind "in", "on" and "from" the first number may be a day.
+    /// يوم 7 و20 ألف: the 7 is the day.
     owner: HashSet<String>,
+    /// What stands before "a thousand" or "a lakh" and is no part of a number: ندفع ألف. A word that nobody knows may be one: ریثة ألف, سواتین لاکھ.
+    before_one: HashSet<String>,
     /// من ثمان لست: "to six", or "I am not".
     to_six: HashSet<String>,
     /// زيرو, said in a row of digits
@@ -58,7 +60,7 @@ pub(super) struct OneBreath {
 impl OneBreath {
     pub(super) fn new(v: &J, lang: &str) -> Self {
         let set = |name: &str| strings(&v[name]).iter().map(|w| fold(w, lang)).collect();
-        OneBreath { eight: set("eight"), whole: set("whole"), few: set("few"), the_one: set("the_one"), not_one: set("not_one"), oh: set("oh"), owner: set("owner"), to_six: set("to_six"), zero: set("zero"), paid_with: set("paid_with"), verb: set("verb"), or: set("or"), measure: set("measure"), with: [set("with"), set("with_behind")], hour_behind: set("hour_behind"), year_behind: set("year_behind"), first_days: set("first_days"), near_quarter: set("near_quarter"), ke: set("ke"), near_half: set("near_half"), near_dedh: set("near_dedh"), sau: set("sau"), dye: set("dye"), second_price: set("second_price") }
+        OneBreath { eight: set("eight"), whole: set("whole"), few: set("few"), the_one: set("the_one"), not_one: set("not_one"), oh: set("oh"), owner: set("owner"), before_one: set("before_one"), to_six: set("to_six"), zero: set("zero"), paid_with: set("paid_with"), verb: set("verb"), or: set("or"), measure: set("measure"), with: [set("with"), set("with_behind")], hour_behind: set("hour_behind"), year_behind: set("year_behind"), first_days: set("first_days"), near_quarter: set("near_quarter"), ke: set("ke"), near_half: set("near_half"), near_dedh: set("near_dedh"), sau: set("sau"), dye: set("dye"), second_price: set("second_price") }
     }
 }
 
@@ -77,6 +79,23 @@ impl OneBreath {
 /// Two numbers side by side that people say for "from ... to": 5 10, 10 15, 7 8, 10 12.
 pub(super) fn is_usual_range(a: f64, b: f64) -> bool {
     b == a + 1.0 || py_mod(a, 5.0) == 0.0 && py_mod(b, 5.0) == 0.0 && is_range(a, b) || a == 10.0 && b == 12.0
+}
+
+/// Sawa, saarhe, paune, derh and dhai in Latin letters, in the many ways that engines and people write them: sowa, savaa, sarhay, dirh, dai.
+fn sounds_like_a_part_word(word: &str) -> bool {
+    if !word.is_ascii() || !(3..=8).contains(&word.len()) {
+        return false;
+    }
+    let bones: String = word.chars().filter(|c| !matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'h')).collect();
+    let ends = |with: &[char]| word.ends_with(with);
+    match bones.as_str() {
+        "sw" | "sv" | "sww" | "svv" => ends(&['a', 'h']),
+        "sr" | "srr" | "sd" => ends(&['e', 'i', 'y', 'h']),
+        "pn" | "pnn" => ends(&['e', 'i', 'y', 'h']),
+        "dr" | "drr" | "dd" | "drd" => ends(&['h']),
+        "d" => ends(&['i', 'e', 'y']),
+        _ => false,
+    }
 }
 
 fn counts(f: &Fact) -> bool {
@@ -197,19 +216,28 @@ impl Reader<'_> {
         self.b.one_breath.paid_with.contains(self.word(k))
     }
 
-    /// "From 5 and a quarter to 7 pm", من خمسة ونص إلى سبعة مساء, "from 9 am to 5 and a half": beside an hour the other one is an hour too.
+    /// "From 5 and a quarter to 7 pm", من خمسة ونص إلى سبعة مساء, "from 9 am to 5 and a half": beside an hour the other one is an hour too. Only a
+    /// half or a quarter that somebody said: "from 7.25 to 9 pm" is 7:25 or a quarter past, so its 7.25 stays as it stands and asks.
     fn hours_with_a_part(&self, facts: &mut [Fact], spans: &[Option<(usize, usize)>]) {
+        let said = |f: &Fact| self.words_of(f).any(|k| self.look(k).is_some_and(|k| matches!(k.kind, K::Part | K::Half | K::Quarter | K::BeforePart)));
+        let with_point = |f: &Fact| f.kind == "number" && f.value.num().is_some_and(|x| (1.0..25.0).contains(&x) && !is_int(x)) && !said(f);
         let is_part = |f: &Fact| f.kind == "number" && f.value.num().is_some_and(|x| (1.0..13.0).contains(&x) && [0.25, 0.5, 0.75].contains(&x.fract()));
         for m in 1..facts.len() {
             let (Some((_, to)), Some((start, _))) = (spans[m - 1], spans[m]) else { continue };
             let word = start == to + 2 && self.near(to + 1) && self.near(start) && self.b.range_words.contains(self.word(to + 1));
             let joined = || self.lang == "ar" && start == to + 1 && self.near(start) && arabic_prefixes(self.word(start)).iter().any(|(p, _)| p.ends_with('ل'));
+            if let Some(at) = [(m - 1, m), (m, m - 1)].into_iter().find(|(at, hour)| facts[*hour].kind == "time" && with_point(&facts[*at])).filter(|_| word || joined()) {
+                facts[at.0].odd = true;
+                continue;
+            }
             let part = match (facts[m - 1].kind.as_str(), facts[m].kind.as_str()) {
                 (_, "time") if is_part(&facts[m - 1]) => m - 1,
                 ("time", _) if is_part(&facts[m]) => m,
                 _ => continue,
             };
+            let last = if part == m { spans[m].map_or(start, |(_, last)| last) } else { to };
             if (word || joined())
+                && !self.counted_after(last)
                 && let Some(hour) = facts[part].value.num()
             {
                 (facts[part].kind, facts[part].value) = ("time".to_string(), Value::Num(hour * 60.0));
@@ -244,7 +272,8 @@ impl Reader<'_> {
                 (facts[n].odd, facts[n].alike, facts[n].or_else) = (true, true, or);
             }
         }
-        // "8 و40,000" is ثمانية وأربعين ألف, 48,000, and "100 و3,000" 103,000: one number, and no two
+        // "8 و40,000" is ثمانية وأربعين ألف, 48,000, and "100 و3,000" 103,000: one number, and no two. Nobody hears which, also behind "the total" and
+        // "the instalment"
         for n in 0..facts.len() {
             let at = spans[n].filter(|(from, to)| self.lang == "ar" && facts[n].kind == "number" && from == to && !self.is_owned(*from));
             let Some(rest) = at.zip(facts[n].value.num()).and_then(|((_, to), v)| self.turned_around(v, to)) else { continue };
@@ -311,6 +340,11 @@ impl Reader<'_> {
             let behind_coin = coin(k - 1) || k > 1 && coin(k - 2);
             return (!behind_coin && (round(v.floor()) || round(v.ceil()))).then(|| of(0.5, 0.5).or_else(|| of(0.25, 0.25)).or_else(|| of(-0.25, -0.25)));
         }
+        // مليونين وخمسمية, 3 مليون و500: two and a half million, or five hundred more
+        let (million, rest) = if v >= 1e9 && py_mod(v, 1e9) < 1000.0 { (1e6, py_mod(v, 1e9)) } else { (1e3, py_mod(v, 1e6)) };
+        if v >= 1e6 && (100.0..1000.0).contains(&rest) && py_mod(rest, 100.0) == 0.0 && to > from {
+            return Some(Some(v - rest + rest * million));
+        }
         let last = (from..=to).rev().find(|k| self.look(*k).is_some()).filter(|_| f.kind == "amount")?;
         let word = self.word(last);
         if is_int(v) {
@@ -325,14 +359,10 @@ impl Reader<'_> {
         found.filter(|_| first_is_digit(word) && !cents).map(Some)
     }
 
-    /// "Plot 8 and 60 thousand", "we pay on 7 and 20 thousand", "the meeting 4", "tomorrow 4": what stands in front of number `n` may own it, so
-    /// nobody knows it for a part of the next one. Behind "the price", behind a verb and at the beginning nothing owns it.
+    /// يوم 8 و40,000: the day has the 8. Nothing else in front of a number makes it sure: "the plot, 68 thousand" and "plot 8 and 60 thousand" sound
+    /// the same.
     fn is_owned(&self, n: usize) -> bool {
-        if n == 0 || !self.near(n) {
-            return false;
-        }
-        let word = self.word(n - 1);
-        self.has_own_number(n) || self.b.one_breath.owner.contains(word) || word.strip_prefix("ال").is_some_and(|w| w.chars().count() > 2) && !self.b.late_price[0].contains(word)
+        n > 0 && self.near(n) && self.b.one_breath.owner.contains(self.word(n - 1))
     }
 
     /// Word `k` ends a number `v`, and behind its "and" stand digits that are the rest of it: 8 و40, 8 و40,000, 3 و100,000, 100 و40,
@@ -366,11 +396,17 @@ impl Reader<'_> {
         {
             hit(odd, over_word(k));
         }
-        // "48. 000 درهم", "48 .000" and "1 .500": one number cut in two, and no 48 and no nothing
-        let cut = |t: &Token| {
-            let zeros = matches!(strip(&t.gap), "" | "," | "،" | ".") && t.word.split([',', '.']).all(|part| part == "000");
-            zeros || t.gap.trim_start() == "." && t.gap != "." && t.word.len() == 3 && all_digits(&t.word)
-        };
+        // "48. 000 درهم", "48 .000", قیمت 48۔ 000 and "1 .500": one number cut in two, and no 48 and no nothing
+        let zeros = |t: &Token| t.word.split([',', '.']).all(|part| part == "000");
+        let cut = |t: &Token| t.gap.chars().all(|c| !c.is_alphanumeric()) && zeros(t) || t.gap.trim_start() == "." && t.gap != "." && t.word.len() == 3 && all_digits(&t.word);
+        // "48. thousand dollars", قیمت 48۔ ہزار روپے, السعر 48. ألف درهم
+        let scale = |k: usize| self.toks.get(k).is_some_and(|t| !strip(&t.gap).is_empty()) && self.look(k).is_some_and(|k| !k.and && matches!(k.kind, K::Scale | K::Hundred));
+        if counts(f) && 0.0 < v && v < 1000.0 && scale(to + 1) {
+            hit(odd, over_word(to + 1));
+        }
+        if counts(f) && v == 0.0 && zeros(&self.toks[from]) {
+            hit(odd, None);
+        }
         if counts(f) && is_int(v) && first_is_digit(self.word(to)) && self.toks.get(to + 1).is_some_and(cut) {
             // the fact of ".500" begins at its point, before its word
             let begins = self.toks[to + 1].start as i64;
@@ -418,6 +454,27 @@ impl Reader<'_> {
             if hour.is_some_and(|h| next == to + 1 && !and_behind && self.is_hour_and_minutes(h, (to, next), g, last)) {
                 hit(odd, Some(m));
             }
+        }
+        if let Some((m, g)) = behind {
+            // الساعة 8 و30: half past eight, or eight and thirty of something. Not و30 شخص
+            let y = g.value.num().filter(|y| is_int(*y) && (1.0..60.0).contains(y) && first_is_digit(self.word(next)));
+            let last = self.token_at(g.end - 1).unwrap_or(next);
+            let minutes = g.kind == "duration" && g.unit.as_deref() == Some("minute") || g.kind == "number" && !self.counted_after(last);
+            if f.kind == "time" && py_mod(v, 60.0) == 0.0 && and_behind && y.is_some() && minutes {
+                hit(odd, Some(m));
+            }
+            // "a hundred two fifty dollars" is 250, or 102 and 50
+            let tens = g.value.num().is_some_and(|y| (10.0..100.0).contains(&(y / g.size.unwrap_or(1.0))));
+            let ends_in_ones = to > from && self.look(to).is_some_and(|k| k.kind == K::Value && k.v < 10.0) && self.look(to - 1).is_some_and(|k| k.kind == K::Hundred);
+            if f.kind == "number" && counts(g) && next == to + 1 && !and_behind && ends_in_ones && tens && !first_is_digit(self.word(next)) {
+                hit(odd, Some(m));
+            }
+        }
+        // "open 10 to 6": from ten to six, or ten minutes before six
+        let to_hour = (v == 5.0 || v == 10.0) && matches!(f.kind.as_str(), "number" | "duration") && self.near(to + 1) && self.toks[to + 1].latin && b.to.contains(self.word(to + 1)) && self.near(to + 2);
+        let from_word = |k: usize| b.range_from.contains(self.word(k)) || lists().between.contains(self.word(k));
+        if let Some(m) = over_word(to + 2).filter(|m| to_hour && facts[*m].value.num().is_some_and(|h| h < v && h >= 1.0 || facts[*m].kind == "time") && !(from > 0 && from_word(from - 1))) {
+            hit(odd, Some(m));
         }
         // the same behind a "one" that is no fact
         let one = from.checked_sub(1).filter(|k| over_word(*k).is_none() && self.near(from)).and_then(|k| Some((k, self.one_number(k)?)));
@@ -572,7 +629,7 @@ impl Reader<'_> {
         // "one point two mil", "5 mil of syrup": a million, or millilitres
         // mujhe 5 mil gaye, mil jaye, mil rahe: "got"
         let got = || self.lang == "ur-Latn" && word(to + 2).starts_with(['g', 'j', 'r', 's', 'c', 'k']);
-        if counts(f) && self.toks[to].latin | first_is_digit(self.word(to)) && matches!(word(to + 1), "mil" | "mill") && !got() {
+        if counts(f) && self.toks[to].latin | first_is_digit(self.word(to)) && matches!(word(to + 1), "mil" | "mill" | "mln") && !got() {
             hit(odd, None);
         }
         // "a million two", "two million five hundred": 1.2 and 2.5 million, or two and five hundred more. "One lakh seventy" is only 170,000
@@ -581,10 +638,27 @@ impl Reader<'_> {
         if counts(f) && scale.is_some_and(|at| (at + 1..=to).take_while(|k| self.b.currency.at(&self.toks, *k, false).is_none()).all(plain) && plain(at + 1)) {
             hit(odd, None);
         }
-        // مية ألف إلا خمسة: five, or five thousand less
-        let less = (from..=to).find(|k| ar && self.look(*k).is_some_and(|k| k.kind == K::Less)).and_then(|k| self.taken_away(k + 1));
-        if counts(f) && less.is_some_and(|(less, _)| less * 100.0 < v) {
+        // ألف و 5 مية: 1,500 with its five in digits
+        if counts(f) && (from + 2..=to).any(|k| self.look(k).is_some_and(|k| k.kind == K::Hundred) && first_is_digit(self.word(k - 1)) && (from..k - 1).any(|k| self.look(k).is_some_and(|k| k.kind == K::Scale))) {
             hit(odd, None);
+        }
+        // سواتین لاکھ, ریثة ألف, "dirh lakh": a word that nobody knows, right before a bare thousand, is a number that was misheard. بألف is "for a thousand"
+        if counts(f) && !(ar && self.word(from).starts_with(['ب', 'ل'])) && self.look(from).is_some_and(|k| !k.and && matches!(k.kind, K::Hundred | K::Scale)) && from > 0 && self.near(from) && over_word(from - 1).is_none() && !self.is_known(from - 1) {
+            hit(odd, None);
+        }
+        // "sowa teen lakh", "saarhe teen lakh": a quarter or a half more, as engines write it
+        if counts(f) && from > 0 && self.near(from) && (from..=to).any(|k| self.look(k).is_some_and(|k| k.kind == K::Scale && (self.lang == "ur-Latn" || k.v == 1e5 || k.v == 1e7))) && over_word(from - 1).is_none() && sounds_like_a_part_word(self.word(from - 1)) {
+            hit(odd, None);
+        }
+        // دينار وخمسمية فلس, ريالين وخمسين هللة, "a dollar and fifty cents": 1.50, and no fifty
+        let link = if self.near(from) && from > 0 && self.is_and(from - 1) && self.near(from - 1) { from - 1 } else { from };
+        let small = || b.small_money.iter().any(|(words, _)| words.at(&self.toks, to + 1, false).is_some() || words.at(&self.toks, to, false).is_some());
+        if counts(f) && f.kind != "percent" && link > 0 && self.near(link) && small() {
+            let coin = link - 1;
+            let dual = over_word(coin).filter(|m| facts[*m].kind == "amount" && self.one_number(coin).is_none() && self.token_at(facts[*m].start) == Some(coin));
+            if dual.is_some() || over_word(coin).is_none() && b.currency.at(&self.toks, coin, ar).is_some_and(|(_, len)| len == 1) {
+                hit(odd, dual);
+            }
         }
         // سنتين إلا شهر: a month less than two years
         let is_less = |k: usize| self.near(k) && self.look(k).is_some_and(|k| k.kind == K::Less);
@@ -676,8 +750,9 @@ impl Reader<'_> {
         if list.measure.contains(self.word(before)) && (and || counted()) {
             hit(odd, from.checked_sub(2).and_then(over_word));
         }
-        // درهم وخمسين and بدرهم وخمسين are 1.50, and no fifty
-        if ar && and && v < 100.0 && over_word(before).is_none() && b.currency.at(&self.toks, before, true).is_some() {
+        // درهم وخمسين and بدرهم وخمسين are 1.50, and دينار و500 is one and a half: no fifty and no 500
+        let coin = if and { Some(before) } else { before.checked_sub(1).filter(|_| self.is_and(before) && self.near(before)) };
+        if ar && coin.is_some_and(|k| over_word(k).is_none() && b.currency.at(&self.toks, k, true).is_some()) {
             hit(odd, None);
         }
     }
@@ -687,18 +762,19 @@ impl Reader<'_> {
         let (b, list, word) = (self.b, &self.b.one_breath, self.word(k));
         let over_word = |k: usize| over.get(k).copied().flatten();
         let is_kind = |k: usize, kinds: &[&str]| over_word(k).is_some_and(|n| kinds.contains(&facts[n].kind.as_str()));
-        if k == 0 || !self.near(k) || is_kind(k, &["code"]) {
+        if k == 0 || is_kind(k, &["code"]) || !self.near(k) && self.look(k).is_none_or(|k| k.kind != K::Less) {
             return;
         }
         let all = |odd: &mut Vec<usize>, words: &[usize]| odd.extend(words.iter().filter_map(|k| over_word(*k)));
         // ثلاثة دراهم إلا ربع, ساعة إلا ربع, مليون إلا ربع: a quarter less, and no "not"
-        let less = self.look(k).is_some_and(|k| k.kind == K::Less) && !is_kind(k, &["amount", "number", "percent", "duration", "time"]);
-        if less && self.near(k + 1) {
-            let kinds = ["amount", "number", "percent", "duration", "time"];
-            let (part, number) = (self.look(k + 1).is_some_and(|k| k.kind == K::Part), self.one_number(k + 1).is_some() || is_kind(k + 1, &kinds));
-            // المدة شهر إلا يومين: a month less two days, and no two days
-            if (part || number) && (is_kind(k - 1, &kinds) || self.unit_at(k - 1)) {
-                all(odd, &[k - 1, k, k + 1]);
+        let kinds = ["amount", "number", "percent", "duration", "time"];
+        if self.look(k).is_some_and(|k| k.kind == K::Less) && !is_kind(k, &kinds) {
+            let number = self.look(k + 1).is_some_and(|k| !matches!(k.kind, K::And | K::Small | K::Point | K::Less));
+            // المدة شهر إلا يومين: a month less two days, and no two days. من 9 إلا 5, ما دفع من 5000 درهم إلا بس 2000: less, "to" or "only"
+            let front = if is_kind(k - 1, &kinds) || self.unit_at(k - 1) { Some(k - 1) } else { k.checked_sub(2).filter(|k| is_kind(*k, &kinds)) };
+            let back = if number || is_kind(k + 1, &kinds) { Some(k + 1) } else { Some(k + 2).filter(|k| is_kind(*k, &kinds)) };
+            if let (Some(front), Some(back)) = (front, back) {
+                all(odd, &[front, k, back]);
             }
         }
         // من ثمان لست: to six
@@ -722,6 +798,22 @@ impl Reader<'_> {
         if k + 1 < self.toks.len() && self.near(k + 1) && [k - 1, k, k + 1].into_iter().all(said) {
             all(odd, &[k - 1, k, k + 1]);
         }
+    }
+
+    /// Word `k` is no part of a number that nobody could read: ندفع ألف, السعر مية, in Urdu ہمیں سو روپے.
+    fn is_known(&self, k: usize) -> bool {
+        let (b, word) = (self.b, self.word(k));
+        let known = |w: &str| b.one_breath.before_one.contains(w) || b.late_price.iter().any(|list| list.contains(w)) || b.words.own_number.contains(w);
+        let arabic = self.lang == "ar" && !self.toks[k].latin;
+        let noun = arabic && (word.strip_prefix(['و', 'ف', 'ب', 'ل']).unwrap_or(word).starts_with("ال") || word.starts_with("لل"));
+        // يطلبون, نعطي, سعرها, مواصلات: a verb, a thing with its owner, or many things. No number begins or ends like them
+        let long = word.chars().count();
+        let own = arabic && (long > 4 && ["ها", "هم", "كم", "نا", "وا", "ون"].iter().any(|end| word.ends_with(end)) || long > 3 && word.starts_with(['ي', 'ن']) || long > 5 && word.ends_with("ات"));
+        let beside = arabic && word.strip_prefix(['و', 'ف', 'ب', 'ل']).is_some_and(known);
+        let unit = || b.currency.at(&self.toks, k, false).is_some() || b.duration.at(&self.toks, k, false).is_some() || b.payment.at(&self.toks, k, false).is_some();
+        // an English word in an Arabic or Urdu line is a thing: website مية
+        let thing = self.toks[k].latin && matches!(self.lang, "ar" | "ur") && !sounds_like_a_part_word(word);
+        known(word) || beside || noun || own || thing || small_word(word) || self.look(k).is_some() || unit()
     }
 
     /// What a second price is for stands at word `n`: خمسة آلاف ريال وخمسمية توصيل. In ألف درهم وخمسمية زيادة it is one price.
