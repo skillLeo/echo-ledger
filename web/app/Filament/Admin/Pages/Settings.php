@@ -617,7 +617,7 @@ class Settings extends Page
                                 ->helperText('Off (the default): a live session goes to its engine also when that engine has no room left, and is refused there. On: this server counts the live sessions that are open, and a new one goes to the next engine before that.'),
                             TextInput::make('open_streams_soniox')->label('Soniox: live sessions at the same time')
                                 ->integer()->minValue(EngineRoom::MIN)->maxValue(EngineRoom::MAX)->default(EngineRoom::DEFAULTS['soniox'])->required()
-                                ->helperText('What your Soniox account allows, for everyone together: 10 at first, more on request at Soniox. A call uses one for each side.'),
+                                ->helperText('What your Soniox account allows, for everyone together: 100 since 28 December 2026. A call uses one for each side.'),
                             TextInput::make('open_streams_assemblyai')->label('AssemblyAI: live sessions at the same time')
                                 ->integer()->minValue(EngineRoom::MIN)->maxValue(EngineRoom::MAX)
                                 ->helperText('Leave it empty when your AssemblyAI account has no such limit. How many it starts in a minute is set under AssemblyAI.'),
