@@ -185,6 +185,11 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
 // "15% or 50%?", and then "fifty": that is fifty percent and no price that lost two zeros. But "fifty, for the delivery" may be one. So a bare number is
 // taken for an answer only when the line says nothing else, and what may stand beside it is a list: every word that is not in it leaves the mark.
 
+/// Whether nobody said a coin with a number, or what it counts.
+pub fn is_bare_number(fact: &Fact) -> bool {
+    Number::of(fact).is_some_and(|number| number.is_bare())
+}
+
 /// What a bare number says when it is one of the readings of a question: that reading, with its kind, its coin and its thousand.
 pub fn as_reading_of(line: &SaidLine, k: usize, question: &Fact) -> Option<Fact> {
     let fact = line.facts.get(k)?;
