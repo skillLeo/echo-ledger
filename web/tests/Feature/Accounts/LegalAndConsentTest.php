@@ -53,7 +53,8 @@ it('names every engine that can get live audio in the Live audio paragraph', fun
     $page = (string) $this->get('/privacy')->getContent();
     preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
 
-    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->not->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->not->toContain('ElevenLabs')->toContain('Microsoft Azure Speech')
+        ->and(strip_tags($live[1] ?? ''))->toContain('Since 28 December 2026, AssemblyAI may not use new sound from us to train its models.');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
