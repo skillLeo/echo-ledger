@@ -15,10 +15,12 @@
 //!
 //! **The translator.** A ticket may name money for it beside that of the call (`translator`): then every translation is paid with it
 //! and with nothing else, and the call keeps all of its own. It is one sum, and a larger one when both sides speak Arabic and Urdu with
-//! each other. Only the lines tell which languages those are, so each line that is asked for is counted ([`Money::heard_speak`]). A call
-//! that had the larger one keeps it. A part is left for the model that stands in for the first one: so that one goes on alone
-//! when the first one's money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a
-//! call has to hear the languages again: until then it pays nothing with the larger sum, and says nothing of an end.
+//! each other. The lines tell which languages those are, so each line that is asked for is counted ([`Money::heard_speak`]). Until a side
+//! was heard, its language is the one in the ticket ([`Money::ticket_says`]). When no ticket has one and the side says only "yes" and "ok"
+//! ([`Money::heard_a_word`]), it is the one that the lines of the others are translated into. A call that was heard in Arabic and Urdu
+//! keeps the larger sum. A part is left for the model that stands in for the first one: so that one goes on alone when the first one's
+//! money is gone, and our user is told ([`Money::translator_is_over`]). A relay that starts again in the middle of a call may not know the
+//! languages: until it does it pays nothing with the larger sum, and says nothing of an end.
 //!
 //! Every question is counted here too, in the row of its language, engine and job ([`super::numbers`]): so nothing is spent
 //! that the server does not hear of.
@@ -109,8 +111,14 @@ struct OfTranslator {
     /// The language of the last lines of each side, and how many of them there are in a row. Our own side is the first.
     spoke: [(Option<Tongue>, u32); 2],
     speaks: [Option<Tongue>; 2],
-    /// They speak Arabic and Urdu with each other, or did once.
-    is_between: bool,
+    /// What the tickets say of each side. What was heard since counts more.
+    says: [Option<Tongue>; 2],
+    /// This side has said something, and it was too short to know the language.
+    said_a_word: [bool; 2],
+    /// What the lines of each side are translated into.
+    goes_into: [Option<Tongue>; 2],
+    /// They were heard to speak Arabic and Urdu with each other, now or once.
+    was_between: bool,
     /// The limit at which there was nothing left for the first model.
     over_at: Option<u64>,
     booked: Vec<(i64, u64)>,
@@ -133,11 +141,26 @@ impl Tongue {
             _ => Tongue::Other,
         }
     }
+
+    /// Whether the two sides speak Arabic and Urdu with each other.
+    fn are_between(sides: [Option<Self>; 2]) -> bool {
+        matches!(sides, [Some(Tongue::Arabic), Some(Tongue::Urdu)] | [Some(Tongue::Urdu), Some(Tongue::Arabic)])
+    }
 }
 
 impl OfTranslator {
     fn limit(&self) -> u64 {
-        self.limit_of(self.is_between)
+        self.limit_of(self.is_between())
+    }
+
+    /// What each side speaks, as far as anybody knows.
+    fn tongues(&self) -> [Option<Tongue>; 2] {
+        [0, 1].map(|i| self.speaks[i].or(self.says[i]).or(self.goes_into[1 - i].filter(|_| self.said_a_word[i])))
+    }
+
+    /// The larger sum is the one of this call.
+    fn is_between(&self) -> bool {
+        self.was_between || Tongue::are_between(self.tongues())
     }
 
     fn limit_of(&self, is_between: bool) -> u64 {
@@ -147,12 +170,12 @@ impl OfTranslator {
 
     /// The larger sum may be the one of this call: the relay has started again in the middle of it, and too little was said here since.
     fn may_be_between(&self) -> bool {
-        let is_heard = self.speaks.iter().all(Option::is_some) || self.used.saturating_sub(self.aside) >= HEARD_ENOUGH;
-        !self.is_between && !is_heard && self.limit_of(true) > self.limit_of(false)
+        let is_known = self.tongues().iter().all(Option::is_some) || self.used.saturating_sub(self.aside) >= HEARD_ENOUGH;
+        !self.is_between() && !is_known && self.limit_of(true) > self.limit_of(false)
     }
 
     fn a_lot(&self) -> u64 {
-        self.most[usize::from(self.is_between)] / A_LOT
+        self.most[usize::from(self.is_between())] / A_LOT
     }
 
     fn is_over(&self) -> bool {
@@ -162,7 +185,7 @@ impl OfTranslator {
     /// The limit with which the first model ends. When the server was away, it books a lot at once, and a ticket a moment later may count it
     /// already: then the next one can bring the first model back, and until that one comes it only waits. No money is spent on it.
     fn limit_of_its_end(&self) -> u64 {
-        let (at, limit) = (usize::from(self.is_between), self.limit());
+        let (at, limit) = (usize::from(self.is_between()), self.limit());
         let next = self.until[at].saturating_add(self.not_sure).min(self.most[at]);
         if next > limit.saturating_add(self.a_lot()) { next } else { limit }
     }
@@ -178,6 +201,16 @@ impl OfTranslator {
         }
     }
 
+    /// Another language than the ticket before is news: what was heard until now was said in the old one. One without a language is none.
+    fn ticket_says(&mut self, languages: [Option<String>; 2]) {
+        for (i, language) in languages.into_iter().enumerate() {
+            let said = language.map(|language| Tongue::of(&language));
+            if said.is_some() && said != self.says[i] {
+                (self.says[i], self.speaks[i], self.spoke[i]) = (said, None, (None, 0));
+            }
+        }
+    }
+
     fn speak(&mut self, side: Side, language: &str) {
         let (i, now) = (usize::from(side == Side::Them), Some(Tongue::of(language)));
         let (last, lines) = self.spoke[i];
@@ -185,7 +218,7 @@ impl OfTranslator {
         if self.spoke[i].1 >= SPEAKS {
             self.speaks[i] = now;
         }
-        self.is_between |= matches!(self.speaks, [Some(Tongue::Arabic), Some(Tongue::Urdu)] | [Some(Tongue::Urdu), Some(Tongue::Arabic)]);
+        self.was_between |= Tongue::are_between(self.speaks);
     }
 
     fn take(&mut self, price: u64, payer: Payer) -> bool {
@@ -282,14 +315,26 @@ impl Money {
         }
     }
 
-    /// The same ticket says what our own side and the other one speak. Nothing hangs on it yet.
-    pub(super) fn ticket_says(&self, _languages: [Option<String>; 2]) {}
+    /// The same ticket says what our own side and the other one speak. `None`: nobody has said it.
+    pub(super) fn ticket_says(&self, languages: [Option<String>; 2]) {
+        if let Some(own) = &mut self.purse().translator {
+            own.ticket_says(languages);
+        }
+    }
 
-    /// A line of this side is translated into this language. Nothing hangs on it yet.
-    pub(super) fn line_goes_into(&self, _side: Side, _language: &str) {}
+    /// A line of this side is translated into this language.
+    pub(super) fn line_goes_into(&self, side: Side, language: &str) {
+        if let Some(own) = &mut self.purse().translator {
+            own.goes_into[usize::from(side == Side::Them)] = Some(Tongue::of(language));
+        }
+    }
 
-    /// Somebody on this side said so little that it tells no language. Nothing hangs on it yet.
-    pub(super) fn heard_a_word(&self, _side: Side) {}
+    /// Somebody on this side said so little that it tells no language.
+    pub(super) fn heard_a_word(&self, side: Side) {
+        if let Some(own) = &mut self.purse().translator {
+            own.said_a_word[usize::from(side == Side::Them)] = true;
+        }
+    }
 
     /// Somebody on this side said a line in this language, which is asked for now.
     pub(super) fn heard_speak(&self, side: Side, language: &str) {
@@ -314,7 +359,8 @@ impl Money {
         self.purse().translator.as_ref().map(|own| own.used)
     }
 
-    /// The first model for the lines has no money any more, and a simpler one goes on.
+    /// The first model for the lines has no money any more, and a simpler one goes on. It can come back: when both sides speak Arabic and
+    /// Urdu after all.
     pub(super) fn translator_is_over(&self) -> bool {
         self.purse().translator.as_ref().is_some_and(OfTranslator::is_over)
     }

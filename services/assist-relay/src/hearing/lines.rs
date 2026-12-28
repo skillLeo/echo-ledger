@@ -1045,8 +1045,9 @@ pub(super) enum Reply<'a> {
         call: Option<&'a str>,
         state: &'static str,
     },
-    /// `used_up`: the first model for the lines has no money any more in this call, and the one that stands in for it goes on alone.
-    /// Each connection hears it once. A message of its own, because an app that does not know it leaves it out.
+    /// `used_up`: the first model for the lines has no money any more in this call, and the one that stands in for it goes on alone. `on`,
+    /// only after that word: it is there again. Each connection hears the one that is true. A message of its own, because an app that does not
+    /// know it leaves it out.
     Translator {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,

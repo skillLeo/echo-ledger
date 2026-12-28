@@ -26,6 +26,8 @@ impl Keeper {
             return;
         };
         next.contract.clone_from(&self.state.contract);
+        // Only the relay knows ([`Self::translator`]).
+        next.translator_used_up_ms = self.state.translator_used_up_ms;
         if !may_follow(self.state.state, next.state) {
             next.state = self.state.state;
         }
@@ -53,8 +55,6 @@ impl Keeper {
             // For the whole call: a relay that comes back, or a later word of it, gives nobody new ones.
             (next.sentences, next.sentences_why) = (self.state.sentences, self.state.sentences_why);
         }
-        // For the whole call, and where it stood first: our user is told once.
-        next.translator_used_up_ms = self.state.translator_used_up_ms.or(next.translator_used_up_ms);
         if !has_wall {
             next.wall = self.wall();
         }
@@ -185,11 +185,15 @@ impl Keeper {
         self.go_on(CallState { looks, ..self.state.clone() }, false);
     }
 
-    /// The first translator has no money any more, and the one that stands in for it goes on alone.
+    /// The first translator has no money any more, and the one that stands in for it goes on alone: from where it was said first, because
+    /// every connection says it again. Or the first one is there again, and the next end is another one.
     pub(super) fn translator(&mut self, said: TranslatorIs) {
-        if said.state == TranslatorState::UsedUp {
-            self.go_on(CallState { translator_used_up_ms: Some(self.at_ms), ..self.state.clone() }, false);
-        }
+        let translator_used_up_ms = match said.state {
+            TranslatorState::UsedUp => self.state.translator_used_up_ms.or(Some(self.at_ms)),
+            TranslatorState::On => None,
+            TranslatorState::Unknown => return,
+        };
+        self.go_on(CallState { translator_used_up_ms, ..self.state.clone() }, false);
     }
 
     /// What the checks have of the person's file.

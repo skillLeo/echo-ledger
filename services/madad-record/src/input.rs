@@ -69,7 +69,8 @@ pub enum Input {
     Sentences(CanWrite),
     /// A model looks at the lines now, or none does: `looks` in `call.state`.
     Looks(CanLook),
-    /// The first translator has no money any more in this call: `translator_used_up_ms` in `call.state`. It stays so until the call ends.
+    /// The first translator has no money any more in this call: `translator_used_up_ms` in `call.state`. It stays so until the relay says that
+    /// it is there again.
     Translator(TranslatorIs),
     /// What the checks have of the person's file: `pack` in `call.state` never says more than this. While the relay has said nothing
     /// of it, the app's own word counts.

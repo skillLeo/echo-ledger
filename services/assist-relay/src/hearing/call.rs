@@ -55,6 +55,7 @@ pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
 const NO_MONEY: &str = "The checks for this call are used up. Captions continue.";
 /// The same when the first translator's money is gone, and the second one goes on alone, or the translation of the captions.
 const SECOND_TRANSLATOR: &str = "The best translator is used up for this call. Translation goes on with a simpler one.";
+const FIRST_TRANSLATOR: &str = "The best translator is there again.";
 /// And what they read when a call has listened again as often as it may.
 const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
@@ -362,8 +363,10 @@ pub(super) struct Call {
     last_error: Option<Instant>,
     /// The app sent sound that its ticket does not allow, and heard so.
     told_not_allowed: bool,
-    /// This connection knows that the first translator is used up.
-    told_translator: bool,
+    /// What this connection was told of the first translator: that it is used up, or that it is there again.
+    told_translator: Option<bool>,
+    /// The app has heard once in this call that it is used up.
+    was_used_up: bool,
     viewers: Viewers,
     counts: Counts,
 }
@@ -446,7 +449,8 @@ impl Call {
             last_heard: now,
             last_error: None,
             told_not_allowed: false,
-            told_translator: false,
+            told_translator: None,
+            was_used_up: false,
             viewers: Viewers::new(now),
             counts: Counts::default(),
             config,
@@ -614,7 +618,7 @@ impl Call {
         let now = Instant::now();
         self.named = 0;
         self.names_told = None;
-        self.told_translator = false;
+        self.told_translator = None;
         self.left = None;
         self.place.waits(None);
         self.last_heard = now;
@@ -847,6 +851,24 @@ impl Call {
         }
     }
 
+    /// The first translator is used up, or it is there again after that was said. Each connection hears it, because the word before may have
+    /// been lost with the old one.
+    async fn say_translator(&mut self) {
+        if self.wire.is_none() || !self.translates_every_line() {
+            return;
+        }
+        let is_over = self.place.money.translator_is_over();
+        self.was_used_up |= is_over;
+        if !self.was_used_up || self.told_translator == Some(is_over) {
+            return;
+        }
+        self.told_translator = Some(is_over);
+        let (state, message) = if is_over { ("used_up", SECOND_TRANSLATOR) } else { ("on", FIRST_TRANSLATOR) };
+        tracing::info!(target: "assist_relay::telemetry", event = "call_translator", call = %self.place.id, state);
+        let call = self.record.as_deref();
+        self.send(Reply::Translator { call, state, message }.text()).await;
+    }
+
     /// After everything that happened: asks for the pack when there is a file to ask for, and says what the checks found.
     async fn go_on_checking(&mut self) {
         self.count_lines();
@@ -865,13 +887,7 @@ impl Call {
             };
             self.send(reply.text()).await;
         }
-        // Each connection hears it, because the word before may have been lost with the old one.
-        if self.wire.is_some() && !self.told_translator && self.translates_every_line() && self.place.money.translator_is_over() {
-            self.told_translator = true;
-            let (call, state) = (self.record.as_deref(), "used_up");
-            tracing::info!(target: "assist_relay::telemetry", event = "call_translator_used_up", call = %self.place.id);
-            self.send(Reply::Translator { call, state, message: SECOND_TRANSLATOR }.text()).await;
-        }
+        self.say_translator().await;
         if self.wire.is_some()
             && let Some(can_write) = self.checks.sentences_changed()
         {
