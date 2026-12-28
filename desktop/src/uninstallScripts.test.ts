@@ -45,27 +45,37 @@ describe("the Windows setup and uninstaller while EchoLedger runs", () => {
 
   it("close it before Tauri looks who holds the program, in EchoLedger's setup and in the test app's", () => {
     for (const hook of ["NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"]) {
-      expect(close).toContain(`!macro ${hook}\n  !insertmacro CLOSE_FIRST\n!macroend\n`);
+      expect(close).toContain(`!macro ${hook}\n  !insertmacro CLOSE_FIRST_IN_SECTION\n!macroend\n`);
     }
     expect(JSON.parse(read("desktop/src-tauri/tauri.windows.conf.json")).bundle.windows.nsis.installerHooks).toBe("./windows/hooks.nsh");
     expect(read("desktop/src-tauri/windows/hooks.nsh")).toContain('\n!include "${__FILEDIR__}\\close-first.nsh"\n');
     expect(JSON.parse(read("desktop/src-tauri/tauri.test.conf.json")).bundle.windows.nsis.installerHooks).toBe("./windows/close-first.nsh");
   });
 
-  it("never close a service of Windows, and never end anything by force themselves", () => {
+  it("close it at the first Next of the setup too: the next page starts the uninstaller that is there, and that one gives up", () => {
+    expect(code).toMatch(/\n!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CloseFirst\nFunction CloseFirst\n/);
+    const first = code.slice(code.indexOf("\nFunction CloseFirst"), code.indexOf("\nFunctionEnd"));
+    expect(first).toMatch(/StrCpy \$R5 0\n +!insertmacro CLOSE_FIRST "\$INSTDIR\\\$R3"\n +\$\{If\} \$R5 = 2\n +Abort/);
+  });
+
+  it("never close what is Windows' own, a service or its compiler of x64 programs, and never end anything by force themselves", () => {
     // Restart Manager closes what its session was given: that session is given processes that are no service, and no file.
     const [, given] = code.split("!insertmacro RestartManager_StartSession $R9");
-    expect(given).toMatch(/\$\{If\} \$1 <> \$\{RmService\}\n +System::Call 'RSTRTMGR::RmRegisterResources\(i R9, i 0, p 0, i 1, p r0, i 0, p 0\) i \.r1'/);
+    expect(given).toMatch(/\$\{If\} \$1 <> \$\{RmService\}\n +\$\{AndIf\} \$1 <> \$\{RmCritical\}\n +System::Call 'RSTRTMGR::RmRegisterResources\(i R9, i 0, p 0, i 1, p r0, i 0, p 0\) i \.r1'/);
     expect(given).not.toContain("RegisterFile");
     expect(code.match(/RmShutdown\([^,]+/g)).toEqual(["RmShutdown(i R9"]);
     expect(code).not.toMatch(/taskkill|TerminateProcess|KillProcess|ControlService|net stop/i);
   });
 
   it("ask the person first when there is a window, and stop when they say no", () => {
-    const asked = code.indexOf('$(appRunningOkKill)');
-    expect(code.slice(0, asked)).toMatch(/\$\{IfNot\} \$\{Silent\}\n +\$\{AndIf\} \$PassiveMode <> 1\n +\$\{AndIf\} \$R5 = 0\n[^\n]*$/);
-    expect(asked).toBeLessThan(code.indexOf("RmShutdown("));
-    expect(code.slice(asked, code.indexOf("RmShutdown("))).toMatch(/MessageBox MB_OKCANCEL \$0 IDCANCEL[^]*Abort \$0/);
+    const asked = code.indexOf("$(appRunningOkKill)"), closes = code.indexOf("RmShutdown(");
+    expect(asked).toBeLessThan(closes);
+    expect(code.slice(0, asked)).toMatch(/\$\{If\} \$R5 = 0\n +StrCpy \$R5 1\n[^\n]*$/);
+    expect(code.slice(asked, closes)).toMatch(/MessageBox MB_OKCANCEL \$0 IDCANCEL`\n +StrCpy \$R5 2\n[^]*\$\{If\} \$R5 <> 2\n/);
+    // Only a silent or passive setup, as our updater's, closes it without a question, as Tauri's does.
+    expect(code.match(/StrCpy \$R5 1/g)).toHaveLength(2);
+    expect(code).toMatch(/\$\{If\} \$\{Silent\}\n +\$\{OrIf\} \$PassiveMode = 1\n +StrCpy \$R5 1\n/);
+    expect(code).toMatch(/CLOSE_FIRST "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"\n +\$\{If\} \$R5 = 2\n[^\n]*\$\(appRunning\)[^\n]*\n +Abort \$0\n/);
   });
 
   it("wait for the service to let go, and not for ever", () => {

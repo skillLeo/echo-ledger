@@ -40,11 +40,13 @@ function Remove-App($App) {
 # EchoLedger Test's uninstaller waits for that itself (src-tauri/windows/close-first.nsh): it is started at once.
 function Wait-Free($App) {
   $since = [System.Diagnostics.Stopwatch]::StartNew()
+  $by = @()
   while ($held = (Holders $App.Exe) -join ' | ') {
+    if ($held -notin $by) { $by += $held }
     if ($since.Elapsed.TotalSeconds -gt 60) { throw "$($App.Name)'s program is still held 60 s after it ended: $held" }
     Start-Sleep -Milliseconds 100
   }
-  "$($App.Name)'s program was held for $([math]::Round($since.Elapsed.TotalSeconds, 1)) s after it ended."
+  "$($App.Name)'s program was held for $([math]::Round($since.Elapsed.TotalSeconds, 1)) s after it ended$(if ($by) { ", by: $($by -join '; then ')" })"
 }
 
 function Wait-File([string]$Path) {

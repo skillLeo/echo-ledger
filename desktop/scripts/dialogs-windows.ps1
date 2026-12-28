@@ -61,14 +61,19 @@ public static class EchoLedgerDialogs {
     return string.Join(" / ", words);
   }
 
-  // Next, Install, OK and Finish are number 1; a message box with OK alone has number 2 and nothing else to press.
+  // Next, Install, OK and Finish are number 1; a message box with OK alone has number 2 and nothing else to press, and a page
+  // that was given up has only Cancel (2) left. The dialog is told that the button was pressed (WM_COMMAND), as the button
+  // itself tells it: a button that is sent BM_CLICK takes no second one while its first still runs, and the last page of a
+  // setup is shown from inside the press on the page before it.
   public static string Press(IntPtr dialog) {
     var buttons = Inside(dialog).FindAll(window => Class(window) == "Button" && IsWindowEnabled(window));
     IntPtr button = buttons.Find(window => GetDlgCtrlID(window) == 1);
-    if (button == IntPtr.Zero && buttons.Count == 1 && Inside(dialog).Count <= 3) button = buttons[0];
+    if (button == IntPtr.Zero && (Read(dialog).Contains("Aborted") || (buttons.Count == 1 && Inside(dialog).Count <= 3))) {
+      button = buttons.Find(window => GetDlgCtrlID(window) == 2);
+    }
     if (button == IntPtr.Zero) return "";
     string name = Text(button);
-    PostMessageW(button, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+    PostMessageW(dialog, 0x0111, (IntPtr)GetDlgCtrlID(button), button);
     return name == "" ? "a button" : name;
   }
 }

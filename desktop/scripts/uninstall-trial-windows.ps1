@@ -11,7 +11,8 @@
 #   running         the uninstaller while it runs
 #   update-silent   the setup while it runs, without a window
 #   update-passive  the setup as our updater starts it: it runs, then EchoLedger ends at once
-#   update-window   the setup while it runs, as a person who presses the marked button on every page
+#   update-window   the setup while it runs, as a person who presses the marked button on every page: it is done only when
+#                   they never read that something failed
 param(
   [Parameter(Mandatory = $true)][string]$Released,
   [string]$Repaired = '',
@@ -25,6 +26,7 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw "uninstall-trial-windows.ps1 runs on
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
 $own = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'com.echoledger.desktop'
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
+$failed = $false
 function Say([string]$Text) { '{0,7:n1} s  {1}' -f $clock.Elapsed.TotalSeconds, $Text | Out-Host }
 
 # The uninstaller copies itself to a folder ~nsu… of the temp folder and works from there; the setup starts it where it is.
@@ -50,6 +52,7 @@ function Watch-It([scriptblock]$Done, [switch]$Press) {
       $words = [EchoLedgerDialogs]::Read($window)
       $new = $words -ne $read
       if ($new) { Say "it says: $words"; $read = $words }
+      if ($words -match 'Aborted|Failed|Unable') { $script:failed = $true }
       if ($Press -and ($new -or $clock.Elapsed.TotalSeconds - $pressed -gt 5)) {
         $button = [EchoLedgerDialogs]::Press($window)
         if ($button) { Say "pressed: $button"; $pressed = $clock.Elapsed.TotalSeconds }
@@ -154,7 +157,7 @@ $ok = switch ($Case) {
       $again.Count -gt 0
     )
   }
-  'update-window' { Update-It -Press }
+  'update-window' { (Update-It -Press) -and -not $failed }
 }
 if (-not (Test-Path $kept)) { throw "A recording's folder is gone." }
 Say 'the recordings are still there'
@@ -163,6 +166,7 @@ if (-not $ok) {
   # What helps a person today: the same once more, now that EchoLedger is closed.
   Say "EchoLedger still runs: $(@(Get-Process | Where-Object { $_.Path -eq $exe }).Count -gt 0)"
   Installers | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+  Say "they read that something failed: $failed"
   $again = if ($Case -like 'update-*') { Update-It '/S', '/UPDATE' } else { Uninstall-It }
   Say "a second time, done: $again"
 }
