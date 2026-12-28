@@ -129,6 +129,12 @@ pub fn by_quit() -> bool {
     BY_QUIT.try_with(|()| ()).is_ok()
 }
 
+/// `step` as a quit's own.
+#[cfg(test)]
+pub fn as_quit<T>(step: impl FnOnce() -> T) -> T {
+    BY_QUIT.sync_scope((), step)
+}
+
 /// How often a quit looks whether a stopped recording is stored, and how long it may take once its files are finished.
 const STORED_POLL: Duration = Duration::from_millis(50);
 const STORED_WITHIN: Duration = Duration::from_secs(3);
@@ -881,7 +887,7 @@ mod tests {
             rest(state, stopped.map(str::to_owned), runs.map(str::to_owned)).await;
             since.elapsed()
         };
-        let quit_stops = || BY_QUIT.sync_scope((), || link().begin_stop());
+        let quit_stops = || as_quit(|| link().begin_stop());
         let at_once = Duration::from_millis(100);
         // A full disk: the quit's own stop comes back with an error, and leaves both marks behind.
         begins("rec-1");

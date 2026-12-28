@@ -494,6 +494,9 @@ impl CaptureController {
             RecordingMode::VoiceNote => Some(Channel::System),
             RecordingMode::MicNote => Some(Channel::Mic),
         };
+        // Before the recorder's thread, which makes it too: whose a recording is and what it is are written beside its sound as
+        // soon as this returns. One that cannot be made is the thread's to say, as before.
+        let _ = std::fs::create_dir_all(&dir);
         let thread = spawn_recorder(dir, mono, rx, link.clone());
 
         let now = Instant::now();
