@@ -180,6 +180,8 @@ fn a_word_that_turns_a_number_or_a_day_round_is_seen() {
         ("en", "The shop is not closed.", "The shop is closed.", "not"),
         ("en", "Continue the work.", "Stop the work.", "not"),
         ("en", "That is true.", "That is false.", "not"),
+        ("en", "The news is good.", "The news is bad.", "not"),
+        ("en", "We can't deliver until Sunday.", "We can deliver until Sunday.", "not"),
         ("en", "It is in stock.", "It is out of stock.", "not"),
         ("ar", "نجتمع مرة في الأسبوع.", "نجتمع مرتين في الأسبوع.", "number"),
         ("ar", "كل الصناديق وصلت.", "بعض الصناديق وصلت.", "number"),
@@ -239,6 +241,90 @@ fn a_word_that_turns_a_number_or_a_day_round_is_seen() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Two times the same word, and one of them becomes another one. The right word stands in both texts.
+#[test]
+fn each_of_two_words_counts() {
+    let mut wrong = Vec::new();
+    for (to, one, two, what) in [
+        ("en", "Delivery takes a week and installation takes a week.", "Delivery takes a day and installation takes a week.", "number"),
+        ("en", "Delivery takes a week and installation takes a day.", "Delivery takes a day and installation takes a week.", "number"),
+        ("en", "We pay next week and deliver next week.", "We pay this week and deliver next week.", "day"),
+        ("en", "We pay the day after tomorrow and deliver the day after tomorrow.", "We pay tomorrow and deliver the day after tomorrow.", "day"),
+        ("en", "Delivery is one dollar and installation one dollar.", "Delivery is one riyal and installation one dollar.", "number"),
+        ("en", "Less than 500 now and more than 300 later.", "More than 500 now and more than 300 later.", "number"),
+        ("en", "Less than 500 now and more than 300 later.", "More than 500 now and less than 300 later.", "number"),
+        ("en", "The shop is closed and the warehouse is closed.", "The shop is open and the warehouse is closed.", "not"),
+        ("en", "The shop is closed and the warehouse is open.", "The shop is open and the warehouse is closed.", "not"),
+        ("en", "The shop is on the third floor and the office on the third floor.", "The shop is on the second floor and the office on the third floor.", "number"),
+        ("en", "Pay 10 now and 10 later, of 20 in all.", "Pay 20 now and 10 later, of 20 in all.", "number"),
+        ("en", "On Sunday and on Monday, then again on Monday.", "On Sunday and on Monday, then again on Sunday.", "day"),
+        ("en", "The commission is one riyal.", "The commission is one percent.", "number"),
+        ("en", "The commission is 5 riyals.", "The commission is 5 percent.", "number"),
+        ("en", "It is a few hundred riyals.", "It is a few thousand riyals.", "number"),
+        ("en", "We pay next week.", "We pay the week after next.", "day"),
+        ("en", "The cable is safe.", "The cable is unsafe.", "not"),
+        ("en", "They are willing to pay.", "They are unwilling to pay.", "not"),
+        ("en", "He has a permit.", "He lacks a permit.", "not"),
+        ("en", "The cable is not safe.", "The cable is unsafe.", ""),
+        ("ar", "ندفع الأسبوع الجاي ونوصل الأسبوع الجاي.", "ندفع هالأسبوع ونوصل الأسبوع الجاي.", "day"),
+        ("ar", "التوصيل ياخذ أسبوع والتركيب أسبوع.", "التوصيل ياخذ يوم والتركيب أسبوع.", "number"),
+        ("ar", "العمولة ريال واحد.", "العمولة واحد بالمية.", "number"),
+        ("ar", "كم مية ريال.", "كم ألف ريال.", "number"),
+        ("ur", "ہم اگلے ہفتے ادائیگی کریں گے اور اگلے ہفتے ڈیلیوری۔", "ہم اس ہفتے ادائیگی کریں گے اور اگلے ہفتے ڈیلیوری۔", "day"),
+        ("ur", "ڈیلیوری میں ایک ہفتہ اور تنصیب میں ایک ہفتہ لگے گا۔", "ڈیلیوری میں ایک دن اور تنصیب میں ایک ہفتہ لگے گا۔", "number"),
+        ("ur", "کمیشن ایک ریال ہے۔", "کمیشن ایک فیصد ہے۔", "number"),
+        ("ur", "چند سو ریال۔", "چند ہزار ریال۔", "number"),
+        ("ur", "وہ خوش ہے۔", "وہ ناخوش ہے۔", "not"),
+    ] {
+        let (from, line) = if to == "en" { ("ar", "تمام، بنشوف هالموضوع مع بعض.") } else { ("en", "Okay, we will look at it together.") };
+        for (before, now) in [(one, two), (two, one)] {
+            let found = found(line, from, to, before, now, &NameList::new(&[]));
+            if found != what {
+                wrong.push(format!("{from}-{to} {before} => {now}: {found:?}, not {what:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every word of `turns` in data/changed.json in the place of the first word of every other side: alone, and beside a second one that stays.
+#[test]
+fn every_word_of_the_table_counts() {
+    let table: serde_json::Value = serde_json::from_str(include_str!("../data/changed.json")).expect("data/changed.json");
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    for (lang, from, line, and) in [("en", "ar", "تمام، بنشوف هالموضوع مع بعض.", "and"), ("ar", "en", "Okay, we will look at it together.", "و"), ("ur", "en", "Okay, we will look at it together.", "اور")] {
+        for set in table["turns"].as_array().expect("sets") {
+            // beside a day, on the side where the language puts it
+            let put = |word: &str| match (lang, set["beside"].is_null(), set["about"].as_str() == Some("which week")) {
+                (_, true, _) => word.to_string(),
+                ("en", ..) => format!("{word} Sunday"),
+                ("ar", _, true) if !word.starts_with('ه') => format!("الأحد {word}"),
+                ("ar", ..) => format!("{word} الأحد"),
+                (_, _, true) => format!("{word} اتوار"),
+                _ => format!("اتوار {word}"),
+            };
+            let sides: Vec<Vec<&str>> = set["sides"].as_array().expect("sides").iter().map(|side| side[lang].as_array().into_iter().flatten().filter_map(|word| word.as_str()).collect()).collect();
+            for (i, one) in sides.iter().enumerate() {
+                for other in sides.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(_, other)| other.first()) {
+                    for word in one {
+                        let (one, two) = (put(word), put(other));
+                        let tries = [(one.clone(), two.clone()), (format!("{one} {and} {one}"), format!("{two} {and} {one}")), (format!("{one} {and} {two}"), format!("{two} {and} {one}"))];
+                        for (before, now) in tries.into_iter().take(if set["any_order"] == true { 2 } else { 3 }) {
+                            tried += 1;
+                            if found(line, from, lang, &before, &now, &NameList::new(&[])).is_empty() {
+                                wrong.push(format!("{lang} {before} => {now}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(tried > 3_000, "only {tried}");
+    assert!(wrong.is_empty(), "{} of {tried}\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Nobody has these names in a list. The line says them, and so does one of the two translations.
 #[test]
 fn a_name_in_no_list_is_seen_wherever_it_stands() {
@@ -247,6 +333,19 @@ fn a_name_in_no_list_is_seen_wherever_it_stands() {
             ("زرقوم بيوقع العقد.", "ar", "en", "Zarqum will sign the contract.", "Farquh will sign the contract.", "name"),
             ("زرقوم بيوقع العقد.", "ar", "en", "Zarqum will sign the contract.", "He will sign the contract.", "name"),
             ("إي. زرقوم وافق.", "ar", "en", "Yes. Zarqum agreed.", "Yes. Farquh agreed.", "name"),
+            // short ones, and such with only other vowels
+            ("توم بيوقع العقد.", "ar", "en", "Tim will sign the contract.", "Tom will sign the contract.", "name"),
+            ("انتقلت مع توم.", "ar", "en", "I moved with Tim.", "I moved with Tom.", "name"),
+            ("جو بيدفع.", "ar", "en", "He will pay.", "Joe will pay.", "name"),
+            ("مها بتدفع.", "ar", "en", "Maya will pay.", "Maha will pay.", "name"),
+            ("لولو بتدفع.", "ar", "en", "Carrefour will pay.", "Lulu will pay.", "name"),
+            ("نوہا آئے گی۔", "ur", "en", "Neha will come.", "Noha will come.", "name"),
+            ("Bob will pay.", "en", "ar", "روب بيدفع.", "بوب بيدفع.", "name"),
+            ("Joe will pay.", "en", "ar", "هو بيدفع.", "جو بيدفع.", "name"),
+            ("Tom will pay.", "en", "ur", "ٹم پیسے دے گا۔", "ٹوم پیسے دے گا۔", ""),
+            ("Tom will pay.", "en", "ar", "تيم بيدفع.", "توم بيدفع.", "name"),
+            ("يوسف بيدفع.", "ar", "en", "Yousef will pay.", "Yusuf will pay.", ""),
+            ("محمد بيدفع.", "ar", "en", "Mohammed will pay.", "Muhammad will pay.", ""),
             // the line was heard in another way
             ("إي. هو وافق.", "ar", "en", "Yes. Zarqum agreed.", "Yes. Farquh agreed.", "name"),
             ("برینوک ادا کرے گا۔", "ur", "en", "Brannock will pay.", "Brandon will pay.", "name"),
@@ -318,6 +417,12 @@ fn other_words_for_the_same_are_no_change() {
             ("إذا ناقص واحد...", "ar", "ar", "وهو يدفع، وإذا ناقص واحد...", "وهو يدفع، وإذا كان واحد ناقص...", ""),
             ("المستودع مو فاتح.", "ar", "ur", "گودام کھلا نہیں ہے۔", "گودام نہیں کھلا ہوتا۔", ""),
             ("السعر غير شامل الضريبة.", "ar", "en", "VAT is not included.", "VAT is excluded.", ""),
+            ("If they land before the 20th of December.", "en", "ur", "اگر دسمبر کی 20 تاریخ سے پہلے پہنچ گئے۔", "اگر 20 دسمبر سے پہلے پہنچ جائیں۔", ""),
+            ("The flight is on September 9 at 7:30.", "en", "ar", "الرحلة الساعة 7:30 يوم 9 سبتمبر.", "الرحلة يوم 9 سبتمبر الساعة 7:30.", ""),
+            ("للحين ما اندفع شي.", "ar", "ar", "للحين ما اندفع شي.", "ما اندفع شي لين الحين.", ""),
+            ("بنحسب له شاي.", "ar", "ar", "بنحسب له شاي وماء.", "بنحسب له حق الشاي.", ""),
+            ("ما نقدر ناخذ 200 إلا إذا انبنت الصفوف.", "ar", "en", "We can't take 200 until the classes are built.", "We can't take two hundred, not until the classrooms are built.", ""),
+            ("I have bad news about your container.", "en", "ar", "عندي خبر سيئ عن حاويتك.", "عندي خبر مو زين عن الحاوية مالتك.", ""),
             ("المحل مو فاتح.", "ar", "en", "The shop is not open.", "The shop is closed.", ""),
             ("المستودع مو فاتح يوم الجمعة.", "ar", "ur", "گودام جمعہ کو کھلا نہیں ہے۔", "گودام جمعہ کو بند ہے۔", ""),
             ("زیادہ سے زیادہ بارہ فیصد۔", "ur", "en", "Twelve percent max.", "Twelve percent at the most.", ""),

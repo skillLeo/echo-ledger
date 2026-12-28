@@ -1024,6 +1024,11 @@ pub fn are_two_people(one: &str, two: &str, lang: &str) -> bool {
     two_people(one, two, lang)
 }
 
+/// Whether two words are one name in two spellings: Khaled and Khalid, Tom and توم. Never for two words in Arabic letters.
+pub fn are_one_name(one: &str, two: &str) -> bool {
+    spelled_alike(one, two)
+}
+
 /// How everybody writes a name that an engine wrote as it heard it, and where it starts in the word: لاهور for لهور, also in فلهور.
 /// For a call without a list too. None for a name as it is and for any other word.
 pub(crate) fn usual(word: &str, lang: &str) -> Option<(usize, &'static str)> {

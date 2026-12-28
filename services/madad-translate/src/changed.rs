@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use madad_core::compare::same;
 use madad_core::data::{number_words, strings};
 use madad_core::key_facts::{Fact, language, read, read_digits};
-use madad_core::names::{KnownName, NameList, are_two_people, known_names, sounds};
+use madad_core::names::{KnownName, NameList, are_one_name, are_two_people, known_names, sounds};
 use madad_core::text::{Token, arabic_letters, fold, tokens};
 use madad_core::value::Value;
 use serde_json::Value as J;
@@ -108,9 +108,9 @@ impl Read {
         let text = if lang == "en" { without_s(text) } else { text.to_string() };
         let (facts, ones): (Vec<_>, Vec<_>) = read(&text, Some(lang)).into_iter().map(|fact| (says(&fact), fact)).map(|(says, fact)| (fact, says)).partition(|(_, says)| !says.is_empty());
         let ones = ones.into_iter().map(|(fact, _)| fact).filter(|fact| fact.unit.is_some()).collect();
-        let nots: HashSet<usize> = Lang::of(lang).map(|lang| WORDS.read(&text, lang)).map(|text| (0..text.toks.len()).filter(|i| WORDS.is_not_at(&text, *i)).map(|i| text.toks[i].start).collect()).unwrap_or_default();
+        let nots: HashSet<usize> = Lang::of(lang).map(|lang| WORDS.read(&text, lang)).map(|text| (0..text.toks.len()).filter(|i| WORDS.is_not_at(&text, *i) && text.toks[*i].word != "ولا").map(|i| text.toks[i].start).collect()).unwrap_or_default();
         let chars: Vec<char> = text.chars().collect();
-        let ends = |c: &char| matches!(c, '.' | '!' | '?' | ':' | '…' | '—' | '–' | '"' | '“' | '\n');
+        let ends = |c: &char| matches!(c, '.' | '۔' | '!' | '?' | '؟' | ':' | '…' | '—' | '–' | '"' | '“' | '\n');
         let mut known: HashMap<usize, KnownName> = known_names(&text, lang).into_iter().map(|name| (name.start, name)).collect();
         let word = |tok: Token| {
             let is_first = chars[..tok.start].iter().rev().find(|c| !c.is_whitespace()).is_none_or(ends);
@@ -157,7 +157,8 @@ impl Read {
         if self.facts.iter().any(|(own, _)| same(own, fact)) {
             return true;
         }
-        let units_fit = |own: &Fact| own.unit.is_none() || fact.unit.is_none() || own.unit == fact.unit;
+        let is_percent = |one: &Fact| one.kind == "percent";
+        let units_fit = |own: &Fact| own.unit == fact.unit && is_percent(own) == is_percent(fact) || (own.unit.is_none() && !is_percent(own)) || (fact.unit.is_none() && !is_percent(fact));
         let is_there = |one: &Says| match one {
             Says::Number(number) => self.facts.iter().any(|(own, all)| all.contains(one) && units_fit(own)) || self.has_word_for(*number),
             Says::Word(_) => self.facts.iter().any(|(_, all)| all.contains(one)) || self.has_words_of(fact, other),
@@ -167,7 +168,7 @@ impl Read {
 
     /// "The third floor" and "floor 3", "half of it" and "50%": a word that alone is no number for the reader.
     fn has_word_for(&self, number: f64) -> bool {
-        self.toks.iter().filter(|word| !self.is_in_a_fact(&word.tok)).any(|word| number_of(&word.tok.word, self.lang).any(|own| own == number))
+        self.toks.iter().filter(|word| !self.is_in_a_fact(&word.tok) && !self.ones.iter().any(|one| touches(one, &word.tok))).any(|word| number_of(&word.tok.word, self.lang).any(|own| own == number))
     }
 
     /// "ہفتے کے دن" is the Saturday of "ہفتے کو", and only the second one is read as one. When this text has a day of its own that the other
@@ -176,7 +177,9 @@ impl Read {
         let is_new = |own: &Fact| own.kind == fact.kind && !other.facts.iter().any(|(theirs, _)| same(theirs, own));
         !self.facts.iter().any(|(own, _)| is_new(own)) && {
             let words: Vec<String> = tokens(&fact.text, self.lang).iter().map(|tok| bare(&tok.word, self.lang)).filter(|word| word.chars().count() > 1).collect();
-            words.iter().any(|word| self.toks.iter().any(|own| bare(&own.tok.word, self.lang) == *word))
+            // the "tomorrow" of "the day after tomorrow" is none
+            let is_another = |own: &Word| self.facts.iter().any(|(theirs, _)| theirs.kind == fact.kind && touches(theirs, &own.tok));
+            words.iter().any(|word| self.toks.iter().any(|own| bare(&own.tok.word, self.lang) == *word && !is_another(own)))
         }
     }
 
@@ -200,6 +203,23 @@ impl Read {
         all.sort_by(|a, b| a.0.cmp(&b.0));
         all
     }
+}
+
+fn touches(fact: &Fact, tok: &Token) -> bool {
+    fact.start < tok.end as i64 && fact.end > tok.start as i64
+}
+
+/// What `one` has more often than `other`: "next week" of "next week, and next week" against "this week, and next week".
+fn left_of<T: PartialEq>(one: &[T], other: &[T]) -> Vec<usize> {
+    let mut theirs: Vec<&T> = other.iter().collect();
+    let mut left = Vec::new();
+    for (i, own) in one.iter().enumerate() {
+        match theirs.iter().position(|their| *their == own) {
+            Some(at) => drop(theirs.swap_remove(at)),
+            None => left.push(i),
+        }
+    }
+    left
 }
 
 fn kind_of(fact: &Fact) -> String {
@@ -252,15 +272,32 @@ fn says(fact: &Fact) -> Vec<Says> {
 /// "One day" and "one week", "this week" and "next week", "the second floor" and "the third floor": no number of the two differs for the reader,
 /// but where one text has one side of a set, the other one has another side.
 fn turned(was: &Read, is: &Read) -> Option<&'static str> {
-    let own = |one: &Read, other: &Read| -> Vec<String> { one.ones.iter().filter(|fact| !other.ones.iter().any(|theirs| same(theirs, fact))).map(|fact| fact.kind.clone()).collect() };
-    let come = own(is, was);
-    if own(was, is).iter().any(|kind| come.contains(kind)) {
+    // "10 now and 10 later" and "20 now and 10 later". "December, on the 20th" is "20 December"
+    let all = |read: &Read| -> Vec<(String, Says)> {
+        let kind = |fact: &Fact| if fact.kind == "month" { "date ".to_string() } else { kind_of(fact) };
+        read.facts.iter().flat_map(|(fact, says)| says.iter().map(|one| (kind(fact), one.clone())).collect::<Vec<_>>()).collect()
+    };
+    let (one, two) = (all(was), all(is));
+    let come = left_of(&two, &one);
+    let is_like = |(kind, says): &(String, Says), (theirs, new): &(String, Says)| kind == theirs && matches!(says, Says::Number(_)) == matches!(new, Says::Number(_));
+    if let Some(at) = left_of(&one, &two).into_iter().find(|at| come.iter().any(|new| is_like(&one[*at], &two[*new]))) {
+        return Some(if IN_DAYS.iter().any(|day| one[at].0.starts_with(day)) { "day" } else { "number" });
+    }
+    let what = |one: &Fact| (one.kind.clone(), one.unit.clone());
+    let ones = |read: &Read| read.ones.iter().map(what).collect::<Vec<_>>();
+    if are_turned(&ones(was), &ones(is)) {
         return Some("number");
     }
     WAYS[was.lang].turns.iter().find(|set| {
         let (one, two) = (set.sides_of(was), set.sides_of(is));
-        one.iter().any(|side| !two.contains(side)) && two.iter().any(|side| !one.contains(side))
+        are_turned(&one, &two) && !(set.has_any_order && left_of(&one, &two).is_empty())
     }).map(|set| set.what)
+}
+
+/// Whether one of these stands in the place of another one: "a week, and a week" and "a day, and a week", or both the other way round.
+fn are_turned<T: PartialEq>(was: &[T], is: &[T]) -> bool {
+    let (gone, come) = (left_of(was, is), left_of(is, was));
+    if gone.is_empty() && come.is_empty() { was != is } else { !gone.is_empty() && !come.is_empty() }
 }
 
 impl Read {
@@ -284,7 +321,7 @@ impl Read {
             (is_day, Of::Number) => !is_day,
         };
         let facts: Vec<Range<usize>> = self.facts.iter().filter(|(fact, _)| is_one(fact)).filter_map(|(fact, _)| {
-            let inside = |word: &Word| fact.start < word.tok.end as i64 && fact.end > word.tok.start as i64;
+            let inside = |word: &Word| touches(fact, &word.tok);
             Some(self.toks.iter().position(inside)?..self.toks.iter().rposition(inside)? + 1)
         }).collect();
         let is_fluent = |from: usize, to: usize| from <= to && to - from <= 1 && (from..=to).all(|k| self.toks.get(k).is_none_or(|word| !is_pause(&word.tok.gap, false)));
@@ -334,20 +371,28 @@ fn are_opposite(before: &str, now: &str, lang: &str) -> Option<&'static str> {
     let (was, is) = (WORDS.read(before, lang), WORDS.read(now, lang));
     let differs = |(at, sides): (usize, &[Group; 2])| {
         // each word of a side, and whether a "not" turns it round: "it takes not more than 10 days" is "10 days at most"
-        let words = |side: usize, text: &Text| -> Vec<(Vec<String>, Level)> {
+        let words = |side: usize, text: &Text| -> Vec<(usize, Vec<String>, Level)> {
             let hits = |group: &Group, denied: bool| {
                 let is_there = move |hit: &Hit| hit.level > Level::Other && (OF_A_LIMIT.contains(&at) && is_denied(text, hit)) == denied;
-                let word = |hit: Hit| (std::iter::once(denied.to_string()).chain(text.toks[hit.at..hit.at + hit.len].iter().map(|tok| tok.word.clone())).collect(), hit.level);
+                let word = |hit: Hit| (hit.at, std::iter::once(denied.to_string()).chain(text.toks[hit.at..hit.at + hit.len].iter().map(|tok| tok.word.clone())).collect(), hit.level);
                 group.hits(text).into_iter().filter(is_there).map(word).collect::<Vec<_>>()
             };
             hits(&sides[side], false).into_iter().chain(hits(&sides[1 - side], true)).collect()
         };
-        // the best level of a side among the words that the other text does not have
+        // the best level of a side among the words that the other text does not have as often
         let own = |side: usize, text: &Text, other: &Text| {
-            let theirs = words(side, other);
-            words(side, text).into_iter().filter(|(word, _)| !theirs.iter().any(|(own, _)| own == word)).map(|(_, level)| level).max()
+            let [mine, theirs] = [text, other].map(|text| words(side, text).into_iter().map(|(_, word, level)| (word, level)).collect::<Vec<_>>());
+            left_of(&mine, &theirs).into_iter().map(|at| mine[at].1).max()
         };
-        (0..2).any(|side| {
+        // "less than 500 and more than 300", and the other way round
+        let order = |text: &Text| {
+            let mut all: Vec<(usize, usize)> = (0..2).flat_map(|side| words(side, text).into_iter().filter(|(_, _, level)| *level == Level::Sure).map(move |(at, ..)| (at, side))).collect();
+            all.sort_unstable();
+            all.into_iter().map(|(_, side)| side).collect::<Vec<_>>()
+        };
+        let (one, two) = (order(&was), order(&is));
+        let have_swapped = one != two && left_of(&one, &two).is_empty() && left_of(&two, &one).is_empty();
+        have_swapped || (0..2).any(|side| {
             let (gone, come) = (own(side, &was, &is), own(1 - side, &is, &was));
             gone.max(come) == Some(Level::Sure) && gone.is_some() && come.is_some() && own(side, &is, &was).is_none() && own(1 - side, &was, &is).is_none()
         })
@@ -389,6 +434,8 @@ struct Turn {
     beside: Option<usize>,
     /// Of two sides a "not" makes the other one: "not open" is "closed".
     is_denied: bool,
+    /// Two of them may change places: "at 3 o'clock on that day".
+    has_any_order: bool,
     /// Not inside of a date or a time: "the second floor", and not "the second of May".
     is_alone: bool,
     sides: Vec<Vec<Vec<String>>>,
@@ -412,7 +459,7 @@ impl Turn {
                 continue;
             };
             let is_right_place = self.beside.is_none_or(|far| is_time(Some(i)) || (1..=far).any(|k| is_time(i.checked_sub(k)) || is_time(Some(i + len + k - 1))));
-            if is_right_place && !(self.is_alone && text.is_in_a_fact(&toks[i].tok)) {
+            if is_right_place && !(self.is_alone && text.is_in_a_date(&toks[i].tok)) {
                 let is_turned = self.is_denied && text.is_denied(i..i + len);
                 all.push((if is_turned { 1 - side } else { side }, is_turned));
             }
@@ -463,13 +510,13 @@ fn number_of<'a>(word: &'a str, lang: &'a str) -> impl Iterator<Item = f64> + 'a
 fn in_nots(line: Said<'_>, before: &str, now: &str, lang: &str, explained: [usize; 2]) -> bool {
     let Some(lang) = Lang::of(lang) else { return false };
     let (was, is) = (WORDS.read(before, lang), WORDS.read(now, lang));
-    let (mut gone, mut come) = (Nots::of(&without_what(&was, &is)), Nots::of(&without_what(&is, &was)));
+    let (mut gone, mut come) = (Nots::of(&without_what(&was, &is), Some(&is)), Nots::of(&without_what(&is, &was), Some(&was)));
     (gone.count, come.count) = (gone.count.saturating_sub(explained[0]), come.count.saturating_sub(explained[1]));
     if gone.says_the_same(&come) {
         return denies_another_word(&was, &is);
     }
     let Some(said) = Lang::of(line.lang).map(|lang| WORDS.read(line.text, lang)) else { return true };
-    let has_limit = [&gone, &come, &Nots::of(&said)].iter().any(|nots| nots.is_limit);
+    let has_limit = [&gone, &come, &Nots::of(&said, None)].iter().any(|nots| nots.is_limit);
     has_limit || gone.without_one != come.without_one || counts_differ(&said, &was) || counts_differ(&said, &is)
 }
 
@@ -516,7 +563,8 @@ impl Nots {
         self.count == other.count && (!self.is_limit || other.is_limit || other.can_be_one) && (!other.is_limit || self.is_limit || self.can_be_one)
     }
 
-    fn of(text: &Text) -> Self {
+    /// `other`: the text that it is held against. "Unsafe" is a "not" when that one says "safe".
+    fn of(text: &Text, other: Option<&Text>) -> Self {
         let table = &WAYS[text.lang.tag()];
         let mut toks = text.toks.clone();
         let has = |toks: &[Token], phrases: &[Vec<String>]| -> Vec<Range<usize>> {
@@ -528,8 +576,21 @@ impl Nots {
         }
         let denies = has(&toks, &table.denies);
         denies.iter().flat_map(Clone::clone).for_each(|k| toks[k].word = "=denies".to_string());
-        let without_one = denies.len();
+        let mut without_one = denies.len();
+        let says = |text: &Text, word: &str| text.toks.iter().any(|tok| tok.word == word);
+        for tok in &mut toks {
+            if other.is_some_and(|other| without_un(&tok.word, text.lang).any(|word| says(other, word) && !says(text, word))) {
+                tok.word = "=denies".to_string();
+                without_one += 1;
+            }
+        }
         for i in 0..toks.len() {
+            // "وماء" is "and water", and "we can't, not until you pay" has one "not"
+            let is_water = text.lang == Lang::Ar && toks[i].text.ends_with("ماء");
+            let is_again = toks[i].word == "not" && toks.get(i + 1).is_some_and(|next| ["until", "till", "unless"].contains(&next.word.as_str())) && (0..i).any(|k| WORDS.is_not_at(text, k));
+            if is_water || is_again {
+                toks[i].word = "=nothing".to_string();
+            }
             // "14؟ ولا 40؟" and "مشمولة ولا إضافية؟" ask "or", and "وما راح" is "and will not"
             let is_asked = text.asks.get(i) == Some(&true) && !toks[..i].iter().any(|tok| ["لا", "ما", "مو", "مب", "لم", "لن", "ليس"].contains(&tok.word.as_str()));
             if toks[i].word == "ولا" && (is_asked || toks[i].gap.contains(['؟', '?'])) {
@@ -555,6 +616,17 @@ impl Nots {
         }
         Self { count, without_one, is_limit, can_be_one }
     }
+}
+
+/// "Safe" of "unsafe", and "come" not of "income".
+fn without_un(word: &str, lang: Lang) -> impl Iterator<Item = &str> {
+    let small: &[&str] = match lang {
+        Lang::En => &["un", "in", "im", "ir", "il", "dis", "non", "non-"],
+        Lang::Ur => &["نا", "بے"],
+        Lang::Ar | Lang::UrLatn => &[],
+    };
+    let is_whole = lang == Lang::En && EVERYDAY.contains(word) && (!word.starts_with("un") || word == "unless");
+    small.iter().filter(move |_| !is_whole).filter_map(|small| word.strip_prefix(small)).filter(|rest| rest.chars().count() > 2)
 }
 
 /// What data/changed.json says for one language, in the words of the tables.
@@ -589,7 +661,7 @@ static WAYS: LazyLock<HashMap<&'static str, Ways>> = LazyLock::new(|| {
         let sides = |set: &J| set["sides"].as_array().into_iter().flatten().map(|side| phrases(&side[lang.tag()], lang)).collect();
         let what = |set: &J| ["day", "not"].into_iter().find(|what| set["what"] == *what).unwrap_or("number");
         let beside = |set: &J| set["beside"].as_u64().and_then(|far| usize::try_from(far).ok());
-        TABLE["turns"].as_array().into_iter().flatten().map(|set| Turn { what: what(set), beside: beside(set), is_denied: set["denied"] == true, is_alone: set["alone"] == true, sides: sides(set) }).collect()
+        TABLE["turns"].as_array().into_iter().flatten().map(|set| Turn { what: what(set), beside: beside(set), is_denied: set["denied"] == true, has_any_order: set["any_order"] == true, is_alone: set["alone"] == true, sides: sides(set) }).collect()
     };
     let ways = |lang: Lang| {
         let words = |list: &J| -> Vec<Vec<String>> { strings(list).iter().map(|phrase| WORDS.read(phrase, lang).toks.into_iter().map(|tok| tok.word).collect()).collect() };
@@ -607,7 +679,7 @@ static SHARED: LazyLock<HashSet<String>> = LazyLock::new(|| strings(&TABLE["shar
 fn in_names(line: Said<'_>, before: &str, now: &str, was: &Read, is: &Read, names: &NameList) -> bool {
     let ids = |text: &str| -> HashSet<Vec<String>> { names.find(text, was.lang).into_iter().map(|found| found.ids).collect() };
     let spoken = Spoken::new(line);
-    ids(before) != ids(now) || was.lacks_a_name(is, &spoken) || is.lacks_a_name(was, &spoken) || are_two(was, is, &spoken) || begin_with_two(was, is) || have_changed_places(was, is, &spoken)
+    ids(before) != ids(now) || was.lacks_a_name(is, &spoken) || is.lacks_a_name(was, &spoken) || are_two(was, is, &spoken) || have_changed_places(was, is, &spoken)
 }
 
 fn sounds_of(tok: &Token, lang: &str) -> Vec<Vec<String>> {
@@ -628,18 +700,29 @@ impl Read {
             let differ = |one: &str, two: &str| are_two_people(one, two, self.lang) || (self.lang == "ur" && fold(one, "ur") != fold(two, "ur"));
             // and so they are when only one of them is in a list. The last letter is written in many ways: نادیہ, نادیا
             let end = |word: &str| fold(word, "ur").trim_end_matches(['ا', 'ہ', 'ی', 'ے']).to_string();
+            let is_latin = !arabic_letters(&own.tok.text) && !arabic_letters(&theirs.tok.text);
             let are_two = || match (&own.known, &theirs.known) {
+                // Tim and Tom, Maya and Maha: the same sounds, and other vowels
+                _ if is_latin => !are_one_name(without_al(&own.tok.text), without_al(&theirs.tok.text)),
+                _ if have_other_vowels(&own.tok.word, &theirs.tok.word) => true,
                 (Some(one), Some(two)) => differ(&one.name, &two.name),
                 (Some(_), None) => self.lang == "ur" && end(&own.tok.text) != end(&theirs.tok.text),
                 _ => false,
             };
-            own.tok.word == theirs.tok.word || (own.sounds.iter().any(|sounds| theirs.sounds.contains(sounds)) && !are_two())
+            // جو and جا have the same one sound
+            let is_short = || arabic_letters(&own.tok.text) && spoken.says_short(own);
+            own.tok.word == theirs.tok.word || (!is_short() && own.sounds.iter().any(|sounds| theirs.sounds.contains(sounds)) && !are_two())
         };
         self.toks.iter().any(|word| (self.is_name(word, spoken) || self.may_be_name(word, spoken)) && !other.toks.iter().any(|theirs| is_same(word, theirs)))
     }
 
+    /// "The fifth of May" and "the second hour", and not "the fifth": that can be the fifth floor.
+    fn is_in_a_date(&self, tok: &Token) -> bool {
+        self.facts.iter().any(|(fact, says)| (fact.kind != "date" || says.len() > 1) && touches(fact, tok))
+    }
+
     fn is_in_a_day(&self, tok: &Token) -> bool {
-        self.facts.iter().any(|(fact, _)| IN_DAYS.contains(&fact.kind.as_str()) && fact.start < tok.end as i64 && fact.end > tok.start as i64)
+        self.facts.iter().any(|(fact, _)| IN_DAYS.contains(&fact.kind.as_str()) && touches(fact, tok))
     }
 
     /// Whether a "not" stands a few words in front of it, in Urdu behind it or right in front, without a pause between the two.
@@ -654,15 +737,16 @@ impl Read {
     }
 
     fn is_in_a_fact(&self, tok: &Token) -> bool {
-        self.facts.iter().any(|(fact, _)| fact.start < tok.end as i64 && fact.end > tok.start as i64)
+        self.facts.iter().any(|(fact, _)| touches(fact, tok))
     }
 
-    fn is_none(&self, word: &Word) -> bool {
-        self.is_in_a_fact(&word.tok) || word.sounds.iter().all(|sounds| sounds.len() < 2) || NO_NAMES.contains(&word.tok.word) || word.known.as_ref().is_some_and(|name| NO_NAMES.contains(&fold(&name.name, self.lang)))
+    fn is_none(&self, word: &Word, spoken: &Spoken) -> bool {
+        let is_short = word.sounds.iter().all(|sounds| sounds.len() < 2) && !has_capital(&word.tok) && !spoken.says_short(word);
+        self.is_in_a_fact(&word.tok) || is_short || NO_NAMES.contains(&word.tok.word) || word.known.as_ref().is_some_and(|name| NO_NAMES.contains(&fold(&name.name, self.lang)))
     }
 
     fn is_name(&self, word: &Word, spoken: &Spoken) -> bool {
-        if self.is_none(word) {
+        if self.is_none(word, spoken) {
             return false;
         }
         match &word.known {
@@ -671,23 +755,70 @@ impl Read {
             Some(_) if spoken.says(word) => return true,
             _ => {}
         }
-        if arabic_letters(&word.tok.text) { spoken.lang == "en" && spoken.says(word) } else { has_capital(&word.tok) && !word.is_first }
+        if arabic_letters(&word.tok.text) { spoken.lang == "en" && (spoken.says(word) || spoken.says_short(word)) } else { can_be_name(word) }
     }
 }
 
-/// A name in no list, where no capital letter tells it from another word: the first word of an English sentence, and every word between Arabic
-/// and Urdu. The line says it as it sounds, and it is none of the many everyday words that both languages write alike.
+/// A name in no list between Arabic and Urdu, where no capital letter tells it from another word. The line says it as it sounds, and it is
+/// none of the many everyday words that both languages write alike.
 impl Read {
     fn may_be_name(&self, word: &Word, spoken: &Spoken) -> bool {
-        let has_letters = arabic_letters(&word.tok.text);
-        let is_marked = spoken.lang == "en" || (!has_letters && has_capital(&word.tok));
-        // "Alnoor" has only two sounds
-        let is_long = word.sounds.first().is_some_and(|sounds| sounds.len() > 2) || (is_marked && word.tok.text.chars().count() > 4);
-        if self.is_none(word) || !is_long || !spoken.may_say(word) {
-            return false;
-        }
-        is_marked || (has_letters && spoken.lang != self.lang && !word.ways.iter().any(|own| SHARED.contains(own)))
+        let is_long = word.sounds.first().is_some_and(|sounds| sounds.len() > 2);
+        let are_both = arabic_letters(&word.tok.text) && spoken.lang != "en" && spoken.lang != self.lang;
+        are_both && is_long && !self.is_none(word, spoken) && spoken.says(word) && !word.ways.iter().any(|own| SHARED.contains(own))
     }
+}
+
+/// "Alnoor" and "Al Noor".
+fn without_al(name: &str) -> &str {
+    let rest = ["Al-", "El-", "al-", "el-", "Al", "El"].iter().find_map(|small| name.strip_prefix(small));
+    rest.filter(|rest| rest.chars().count() > 2).unwrap_or(name)
+}
+
+/// An English word with a capital letter: every one inside of a sentence, and at its beginning one that is no everyday word.
+fn can_be_name(word: &Word) -> bool {
+    has_capital(&word.tok) && !(word.is_first && is_everyday(&word.tok.word))
+}
+
+fn is_everyday(word: &str) -> bool {
+    EVERYDAY.contains(word) || ["s", "es", "d", "ed", "ing"].iter().filter_map(|end| word.strip_suffix(end)).any(|rest| rest.len() > 2 && EVERYDAY.contains(rest))
+}
+
+static EVERYDAY: LazyLock<HashSet<&'static str>> = LazyLock::new(|| include_str!("../data/everyday_en.txt").lines().collect());
+
+/// A short name with its vowels: Joe and جو, Bob and بوب. An "a" is left out, because Arabic letters write only a long one.
+fn letter_by_letter(name: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    let mut is_vowel = false;
+    for c in name.chars().flat_map(char::to_lowercase) {
+        let vowel = match c {
+            'o' | 'u' | 'w' | 'و' => Some("O"),
+            'e' | 'i' | 'y' | 'ي' | 'ی' | 'ے' => Some("I"),
+            'a' | 'ا' | 'أ' | 'آ' | 'ى' => Some(""),
+            _ => None,
+        };
+        match (vowel, c) {
+            (Some(""), _) => {}
+            // "oe" and "oy" are one
+            (Some(sound), _) if !is_vowel => all.push(sound.to_string()),
+            (Some(_), _) => {}
+            (None, 'h' | 'ه' | 'ہ' | 'ح') => all.push("H".to_string()),
+            (None, _) => all.extend(sounds(&c.to_string())),
+        }
+        is_vowel = vowel.is_some();
+    }
+    all
+}
+
+/// تيم and توم, نیہا and نوہا: Arabic letters write only the long vowels, and here they are others.
+fn have_other_vowels(one: &str, two: &str) -> bool {
+    let vowels = |word: &str| -> Vec<bool> { word.chars().skip(1).filter_map(|c| match c {
+        'و' => Some(true),
+        'ي' | 'ی' => Some(false),
+        _ => None,
+    }).collect() };
+    let (one, two) = (vowels(one), vowels(two));
+    one.len() == two.len() && one != two
 }
 
 /// "Khalid pays Omar" and "Omar pays Khalid": the same names, and each does what the other one did. Only for two that everybody knows or that the
@@ -725,27 +856,25 @@ struct Spoken {
     lang: &'static str,
     /// Those that can be a name: of an English line only the ones with a capital letter.
     names: Vec<Vec<String>>,
-    /// The same with the first word of an English line: it has a capital letter also when it is no name.
-    maybe: Vec<Vec<String>>,
+    /// The names of an English line that have only one sound, letter by letter: Joe, Lee, Bob.
+    short: Vec<Vec<String>>,
 }
 
 impl Spoken {
     fn new(line: Said<'_>) -> Self {
         let read = Read::new(line.text, line.lang);
-        let is_name = |word: &&Word| read.lang != "en" || (!NO_NAMES.contains(&word.tok.word) && (word.known.is_some() || (has_capital(&word.tok) && !word.is_first)));
-        let heard = |sounds: &&Vec<String>| sounds.len() > 1;
-        let names = read.toks.iter().filter(is_name).flat_map(|word| &word.sounds).filter(heard).cloned().collect();
-        let maybe = read.toks.iter().filter(|word| read.lang != "en" || word.known.is_some() || (has_capital(&word.tok) && !NO_NAMES.contains(&word.tok.word))).flat_map(|word| &word.sounds).filter(heard).cloned().collect();
-        Spoken { lang: read.lang, names, maybe }
+        let is_name = |word: &&Word| read.lang != "en" || (!NO_NAMES.contains(&word.tok.word) && (word.known.is_some() || can_be_name(word)));
+        let (names, short): (Vec<&Word>, Vec<&Word>) = read.toks.iter().filter(is_name).partition(|word| word.sounds.iter().any(|sounds| sounds.len() > 1));
+        let names = names.into_iter().flat_map(|word| &word.sounds).filter(|sounds| sounds.len() > 1).cloned().collect();
+        Spoken { lang: read.lang, names, short: if read.lang == "en" { short.into_iter().map(|word| letter_by_letter(&word.tok.text)).filter(|name| name.len() > 1).collect() } else { Vec::new() } }
     }
 
     fn says(&self, word: &Word) -> bool {
         word.sounds.iter().any(|sounds| self.names.iter().any(|name| are_alike(sounds, name)))
     }
 
-    /// Also when it is the first word of an English line.
-    fn may_say(&self, word: &Word) -> bool {
-        word.sounds.iter().any(|sounds| self.maybe.iter().any(|name| are_alike(sounds, name)))
+    fn says_short(&self, word: &Word) -> bool {
+        !self.short.is_empty() && self.short.iter().any(|name| are_alike(name, &letter_by_letter(&word.tok.text)))
     }
 }
 
@@ -761,21 +890,7 @@ fn are_two(was: &Read, is: &Read, spoken: &Spoken) -> bool {
     };
     let is_beside_the_same = |one: &[Option<String>; 2], two: &[Option<String>; 2]| one[0] == two[0] || one[1] == two[1];
     let (was, is) = (own(was, is), own(is, was));
-    was.iter().any(|(one, at)| is.iter().any(|(two, there)| is_beside_the_same(at, there) && spoken.maybe.iter().any(|heard| are_alike(heard, one) || are_alike(heard, two)) && is_near(one, two)))
-}
-
-/// "Zarqum agreed." and "Farquh agreed.": two first words with a capital letter in front of the same word, no everyday words, and each stands in
-/// only one of the two. Also when the line itself says none of them.
-fn begin_with_two(was: &Read, is: &Read) -> bool {
-    let first = |one: &Read, other: &Read| -> Vec<(Vec<String>, String)> {
-        let is_name = |i: usize| {
-            let word = &one.toks[i];
-            word.is_first && has_capital(&word.tok) && word.sounds.first().is_some_and(|sounds| sounds.len() > 2) && !one.is_none(word) && !other.toks.iter().any(|theirs| theirs.sounds.iter().any(|sounds| word.sounds.contains(sounds)))
-        };
-        (0..one.toks.len().saturating_sub(1)).filter(|i| is_name(*i)).map(|i| (one.toks[i].sounds[0].clone(), one.toks[i + 1].tok.word.clone())).collect()
-    };
-    let (gone, come) = (first(was, is), first(is, was));
-    gone.iter().any(|(one, behind)| come.iter().any(|(two, next)| behind == next && one != two))
+    was.iter().any(|(one, at)| is.iter().any(|(two, there)| is_beside_the_same(at, there) && spoken.names.iter().any(|heard| are_alike(heard, one) || are_alike(heard, two)) && is_near(one, two)))
 }
 
 /// One sound more, less or another one. An "s" more is only the English plural: پیمنٹس.
