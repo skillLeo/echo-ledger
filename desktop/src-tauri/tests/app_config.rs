@@ -338,7 +338,9 @@ fn a_test_build_shares_no_name_with_echoledger_and_is_the_same_app_otherwise() {
         assert_eq!(test["plugins"]["deep-link"]["desktop"]["schemes"], serde_json::json!(["echoledger-test"]));
         // EchoLedger's file types, what its uninstaller takes away and its updates are not this app's.
         assert_eq!(test["bundle"]["fileAssociations"], Value::Null);
-        assert_eq!(test["bundle"]["windows"]["nsis"]["installerHooks"], Value::Null);
+        // Its setup and uninstaller close it first, as EchoLedger's do, and take nothing else away.
+        assert_eq!(test["bundle"]["windows"]["nsis"]["installerHooks"], "./windows/close-first.nsh");
+        assert!(text_of("windows/hooks.nsh").contains("\n!include \"${__FILEDIR__}\\close-first.nsh\"\n") && !text_of("windows/close-first.nsh").contains("DeleteReg"));
         assert_eq!(test["bundle"]["createUpdaterArtifacts"], false);
         // Everything else is EchoLedger's own, so what is tested is what is shipped: only these places differ.
         let mut same = test.clone();
