@@ -41,17 +41,32 @@ async fn play_with(lang: &str, one: &str, ear2: [&'static str; 2], third: Option
     play_judged(lang, one, ear2, third, ear2_ms, None).await
 }
 
+/// Who listens again beside the second ear.
+const OTHERS: [&str; 3] = ["groq-whisper", "gpt-transcribe", "scribe-v3"];
+
+/// As the second answer of the second ear: it does not come.
+const FAILS: &str = "-";
+
 /// `judge`: a word of the reading that the judge chooses. `None`: there is no judge.
 async fn play_judged(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, ear2_ms: u64, judge: Option<&'static str>) -> End {
+    play_all(lang, one, ear2, third, &OTHERS, ear2_ms, judge).await
+}
+
+/// `who`: only these of [`OTHERS`] write `third`, nothing comes from the rest.
+async fn play_all(lang: &str, one: &str, ear2: [&'static str; 2], third: Option<&'static str>, who: &[&str], ear2_ms: u64, judge: Option<&'static str>) -> End {
     let relay = relay();
     if let Some(judge) = judge {
         relay.stage.judge_says(500, Says::Reading(judge));
     }
     let again = |ms: u64| -> Does { third.map_or_else(|| fails(ms, EngineError::Network), |third| says(ms, third)) };
-    let once_more = if ear2[1].is_empty() { again(700) } else { says(700, ear2[1]) };
+    let once_more = match ear2[1] {
+        "" => again(700),
+        FAILS => fails(700, EngineError::Network),
+        text => says(700, text),
+    };
     relay.stage.does_first("mai-2.5", &[says(ear2_ms, ear2[0]), once_more]);
-    for engine in ["groq-whisper", "gpt-transcribe", "scribe-v3"] {
-        relay.stage.does(engine, again(900));
+    for engine in OTHERS {
+        relay.stage.does(engine, if who.contains(&engine) { again(900) } else { fails(900, EngineError::Network) });
     }
     let mut app = App::new(&relay, AGAIN).await;
     app.line(one, lang, "").await;
@@ -208,6 +223,31 @@ async fn a_judge_is_no_second_engine_for_a_month() {
                     let is_asked = end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(|value| value["month"] == 8) && heard.len() == 2);
                     if !is_asked || !end.clear_months().is_empty() {
                         wrong.push(format!("@{ear2_ms} {one} | {two} | {}: {}", third.unwrap_or("-"), end.told()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// One ear has the month, and one single engine that listens later writes another one. It can stand in for a second ear that is late. The judge takes
+/// the month of the ear: still one engine for each month.
+#[tokio::test(start_paused = true)]
+async fn a_judge_does_not_choose_between_the_month_of_one_ear_and_that_of_a_stand_in() {
+    let mut wrong = Vec::new();
+    for (lang, name, alone, month, other) in [
+        ("en", "August", "The offer stands until 1.", "The offer stands until 1 August.", "The offer stands until 1 April."),
+        ("en", "August", "The offer stands until the 1st.", "The offer stands until the 1st of August.", "The offer stands until the 1st of April."),
+        ("ar", "أغسطس", "العرض لين 3 ثابت.", "العرض لين 3 أغسطس ثابت.", "العرض لين 3 أبريل ثابت."),
+        ("ur", "اگست", "28 تک دے دیں۔", "28 اگست تک دے دیں۔", "28 اپریل تک دے دیں۔"),
+    ] {
+        for (one, two) in [(alone, month), (month, alone)] {
+            for ear2_ms in EAR2_MS {
+                for (once_more, who) in [two, FAILS].into_iter().flat_map(|once_more| OTHERS.map(|who| (once_more, who))) {
+                    let end = play_all(lang, one, [two, once_more], Some(other), &[who], ear2_ms, Some(name)).await;
+                    if !end.clear_months().is_empty() || !end.facts.iter().any(|(_, state, _, heard)| state == "ask" && heard.iter().any(|value| value["month"] == 8)) {
+                        wrong.push(format!("@{ear2_ms} {one} | {two}, then {once_more} | {who} {other}: {}", end.told()));
                     }
                 }
             }

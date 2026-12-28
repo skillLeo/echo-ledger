@@ -1106,6 +1106,39 @@ fn a_judge_alone_does_not_make_a_date_clear_that_one_ear_wrote() {
     }
 }
 
+/// Two months at one place: the second ear, or who stands in for it, wrote another one. The judge's choice makes no second engine out of one. With
+/// a second engine it is clear as before.
+#[test]
+fn a_judge_alone_does_not_choose_between_two_months() {
+    let mut wrong = Vec::new();
+    for (lang, before, [name, other], after) in [
+        ("en", "The offer stands until", ["August", "April"], "for you."),
+        ("ar", "العرض ثابت لين", ["أغسطس", "أبريل"], "لكم."),
+        ("ur", "یہ آفر", ["اگست", "اپریل"], "تک آپ کے لیے ہے۔"),
+    ] {
+        for day in [1, 9, 14, 22, 28] {
+            let [alone, august, april] = [String::new(), format!(" {name}"), format!(" {other}")].map(|month| format!("{before} {day}{month} {after}"));
+            for (one, two) in [(&august, &april), (&april, &august)] {
+                let run = |third: Says| {
+                    let bench = Bench::new()
+                        .engine("mai-2.5", [(400, Says::Fails(EngineError::Network))])
+                        .engine("gpt-transcribe", [(500, third)])
+                        .judge("gemini-3.8-flash", [(600, words(name))]);
+                    date_of(&bench.listen(&place(lang, one, two)).0)
+                };
+                for third in [Says::Fails(EngineError::Network), words(&alone)] {
+                    let (state, date, heard) = run(third);
+                    if state == State::Clear {
+                        wrong.push(format!("{one} / {two}: {date:?} {heard:?}"));
+                    }
+                }
+                assert_eq!(run(words(&august)).1, Some(format!("{day}-8")), "{one} / {two}: two engines wrote it");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// "Until 1" is a number for the reader, and its writer has not heard the month either. Every day, because some of them sound more alike than others.
 #[test]
 fn a_judge_alone_does_not_make_the_month_beside_a_number_clear() {

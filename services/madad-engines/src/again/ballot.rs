@@ -215,7 +215,7 @@ impl<'a> Ballot<'a> {
             // At most one ear has a month here, whatever the other one wrote: "the 1st", "until 1", an hour, nothing. Then two engines have to write
             // this whole date.
             Some(_) if ears.iter().filter(|ear| month_of(ear).is_some()).count() < 2 => self.wrote_date(&date) < 2,
-            Some(month) => dates.iter().any(|fact| month_of(fact).is_none()) && self.wrote_month(&month) < 2,
+            Some(month) => self.wrote_month(&month) < 2,
         };
         let wrote_year = |year: &str| group.voters.iter().zip(&group.facts).filter(|(voter, fact)| **voter != JUDGE && fact.unit.as_deref() == Some(year)).count();
         let is_one_year = |ear: &&Fact| ear.unit.as_deref().is_some_and(|year| wrote_year(year) == 1);
