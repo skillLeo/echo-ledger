@@ -45,7 +45,7 @@ internal fun drawnRow(text: String, rtl: Boolean): DrawnRow {
     val (plain, whole) = flat(text)
     val between = LTR_RUN.findAll(plain).map { it.range }.filter { run -> whole.none { run.first in it } }
     val found = (whole + between).sortedBy { it.first }
-    if (found.isEmpty()) return DrawnRow(plain, emptyList(), null)
+    if (found.isEmpty()) return DrawnRow(text, emptyList(), null)
     val at = IntArray(text.length + 1)
     val runs = ArrayList<IntRange>()
     val out = StringBuilder(text.length + found.size * 2)
@@ -59,17 +59,17 @@ internal fun drawnRow(text: String, rtl: Boolean): DrawnRow {
         }
         if (found.getOrNull(next)?.first == i) out.append(ISOLATE_LTR)
         at[i] = out.length
-        if (i < text.length) out.append(plain[i])
+        if (i < text.length && plain[i] == text[i]) out.append(text[i])
     }
     return DrawnRow(out.toString(), runs, at)
 }
 
 /**
- * [text] with no part inside another part, each letter in its old place, and the parts that go from left to right.
+ * [text] where [GONE] stands for each mark that began or ended a part, and the parts that go from left to right.
  *
  * Android orders a row wrongly when a part from the right that holds a number stands behind an earlier number: its
  * AndroidBidi.directions steps over a part, and "40 boxes · 3,200 riyals" in Urdu came out with the money before its number.
- * With no part inside another there is nothing to step over. In a row from the right, a part from the right needs no marks.
+ * So those marks are not drawn, and no part stands inside another: in a row from the right, a part from the right needs none.
  */
 private fun flat(text: String): Pair<String, List<IntRange>> {
     if (text.none { it in PART_BEGINS }) return text to emptyList()
@@ -83,12 +83,12 @@ private fun flat(text: String): Pair<String, List<IntRange>> {
         }
         val end = endOfPart(text, i)
         val inside = i + 1..<end
-        out[i] = FROM_RIGHT
-        if (end < text.length) out[end] = FROM_RIGHT
+        out[i] = GONE
+        if (end < text.length) out[end] = GONE
         if (isFromRight(text, i, inside)) {
             i++ // What stands in it is looked at too.
         } else {
-            for (k in inside) if (text[k] in PART_BEGINS || text[k] == ISOLATE_END) out[k] = FROM_LEFT
+            for (k in inside) if (text[k] in PART_BEGINS || text[k] == ISOLATE_END) out[k] = GONE
             if (!inside.isEmpty()) whole += inside
             i = end + 1
         }
@@ -139,9 +139,8 @@ private const val ISOLATE_RTL = '\u2067'
 private const val ISOLATE_FIRST = '\u2068'
 private const val ISOLATE_END = '\u2069'
 
-/** Marks of a direction that begin no part. */
-private const val FROM_LEFT = '\u200E'
-private const val FROM_RIGHT = '\u200F'
+/** In the place of a mark that is not drawn, so that two numbers on its two sides stay two. */
+private const val GONE = '\u200F'
 
 private val PART_BEGINS = setOf(ISOLATE_LTR, ISOLATE_RTL, ISOLATE_FIRST)
 

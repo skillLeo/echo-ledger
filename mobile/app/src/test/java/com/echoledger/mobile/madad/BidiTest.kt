@@ -46,21 +46,22 @@ class BidiTest {
 
     @Test
     fun `no part of a row stands inside another one, because Android then puts the money before its number`() {
-        assertEquals("<40> کارٹن · |<3,200> ریال|", marks("40 کارٹن · \u20683,200 ریال\u2069"))
-        assertEquals("|<Website, 8 pages>|: میری تجویز", marks("\u2068Website, 8 pages\u2069: میری تجویز"))
-        assertEquals("ورژن |<2>| · |منگل <5> جنوری، <8:16 AM>|", marks("ورژن \u20682\u2069 · \u2068منگل 5 جنوری، 8:16 AM\u2069"))
+        assertEquals("<40> کارٹن · <3,200> ریال", marks("40 کارٹن · \u20683,200 ریال\u2069"))
+        assertEquals("<Website, 8 pages>: میری تجویز", marks("\u2068Website, 8 pages\u2069: میری تجویز"))
+        assertEquals("ورژن <2> · منگل <5> جنوری، <8:16 AM>", marks("ورژن \u20682\u2069 · \u2068منگل 5 جنوری، 8:16 AM\u2069"))
         val two = "\u2068James · First payment، \u206850%\u2069\u2069 اب \u2068\u20682,250 ریال\u2069، منگل 5 جنوری\u2069"
-        assertEquals("|<James · First payment، ^50%^>| اب ||<2,250> ریال|، منگل <5> جنوری|", marks(two))
+        assertEquals("<James · First payment، 50%> اب <2,250> ریال، منگل <5> جنوری", marks(two))
         val twice = marks(drawnRow(two, rtl = true).text)
         assertEquals("a second time adds no part", marks(two).count { it == '<' }, twice.count { it == '<' })
-        assertEquals("nothing ends it", "|<Ahmed>", marks("\u2068Ahmed"))
-        assertEquals("|<3,200> ریال|", marks("\u2067\u20663,200\u2069 ریال\u2069").replace("|<3,200>|", "<3,200>"))
+        assertEquals("nothing ends it", "<Ahmed>", marks("\u2068Ahmed"))
+        assertEquals("<3,200> ریال", marks("\u2067\u20663,200\u2069 ریال\u2069"))
+        assertEquals("two numbers stay two", "<2><3>", marks("\u20682\u2069\u20683\u2069"))
     }
 
     @Test
     fun `what a person wrote comes as it is, but for its parts in a row from the right`() {
         val said = saidRow("40 کارٹن: \u20683,200 ریال\u2069").map { MARKS[it] ?: it }.joinToString("")
-        assertEquals("<40> کارٹن: |<3,200> ریال|", said)
+        assertEquals("<40> کارٹن: <3,200> ریال", said)
         val same = listOf("40 کارٹن: 3,200 ریال", "\u2068احمد\u2069 sends 40 boxes", "\u20683,200 ریال\u2069", "Harbor Foods", "")
         assertEquals(same, same.map(::saidRow))
     }
