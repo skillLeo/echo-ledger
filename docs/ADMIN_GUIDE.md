@@ -257,6 +257,22 @@ stays as it is, with what the engine wrote beside it. The first one is **Write �
 - Keyterms that are only a currency ("riyals", "SAR") are then not given to an engine, which would write them where rupees
   were said.
 
+**Soniox first for live captions.** Two more of these changes stand where they belong, under Admin panel → Settings →
+Captions → **Live captions**: one row for captions in Urdu and one for captions in Arabic, each **Off** (as it starts), **Our
+test account only** or **Everyone**. Each row has the numbers that were measured, and says what is missing while it can do
+nothing (Soniox's key, or **Move on before a speech engine is full**).
+
+- Only a call whose language somebody chose in the app or on the project, never Auto. Dictation, practice and a call with
+  the Call Assistant keep today's engine.
+- Today's engine stands behind Soniox. When Soniox is full, down, slow to start or without credit, the call goes on with
+  today's engine by itself, with the words said meanwhile, and keeps it for the rest of the call.
+- The app must be new enough: older apps get today's engine, whatever the switch says.
+- In Arabic, Soniox writes numbers as they are spoken ("5 and 70,000"). The caption shows 75,000 where it can be nothing
+  else, and leaves the parts where there can be two numbers ("between 5 and 70"). What is kept with the recording stays as it
+  was heard. This was measured with computer voices only: let a speaker of the Gulf listen before Arabic is for everyone.
+- **Back to today's engine** turns both off at once. Calls that are on keep the engine they have until their stream
+  ends; the next start is as before.
+
 **Privacy.** The admin panel shows metadata and usage only, never recordings or transcripts. A customer who wants help
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself

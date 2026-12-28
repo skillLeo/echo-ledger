@@ -698,6 +698,16 @@ pub struct Grant {
     /// `Authorization: Bearer`, never in a message (`stt::stream::soniox_opening`).
     #[serde(default)]
     pub api_key: Option<String>,
+    /// The language whose numbers this engine writes in parts (API 2.0.0-dc: "ar"): [`Grant::joins_numbers`].
+    #[serde(default)]
+    pub join_numbers: Option<String>,
+}
+
+impl Grant {
+    /// Captions show an Arabic number of this engine in one piece (`stt::captions::CaptionHub::numbers_in_parts`).
+    pub fn joins_numbers(&self) -> bool {
+        self.join_numbers.as_deref() == Some("ar")
+    }
 }
 
 impl std::fmt::Debug for Grant {
@@ -712,6 +722,7 @@ impl std::fmt::Debug for Grant {
             .field("audio", &self.audio)
             .field("init_messages", &self.init_messages.len())
             .field("api_key", &self.api_key.as_ref().map(|_| "…"))
+            .field("join_numbers", &self.join_numbers)
             .finish()
     }
 }
@@ -733,6 +744,14 @@ pub struct SttTokenResponse {
     /// this one (`refused`). None from a server that never changes engines.
     #[serde(default)]
     pub other_engine: Option<bool>,
+    /// Another engine stands behind this one (API 2.0.0-dc): it takes over when this one is lost before it began, or
+    /// refuses for good.
+    #[serde(default)]
+    pub falls_back: bool,
+    /// The server's choice of an engine may have taken its time (API 2.0.0-dc): the stream gets what was said since the
+    /// token was asked for.
+    #[serde(default)]
+    pub keeps_sound: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

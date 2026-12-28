@@ -309,12 +309,16 @@ struct Granted {
     translated: bool,
     /// The server has another engine should this one refuse the stream as full; none: it never changes engines.
     other_engine: Option<bool>,
+    /// Another engine stands behind this one ([`one_stream::StreamPlan::falls_back`]).
+    falls_back: bool,
+    /// Its streams get what was said since the token was asked for.
+    keeps_sound: bool,
 }
 
 impl Granted {
     /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
-        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false, other_engine: token.other_engine }
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false, other_engine: token.other_engine, falls_back: token.falls_back, keeps_sound: token.keeps_sound }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -421,6 +425,25 @@ struct KeptCall {
     /// Only for captions that waited for an engine with room ([`LiveCaptions::keep_for_room`]).
     for_room: bool,
     inputs: [UnboundedSender<Vec<u8>>; 2],
+}
+
+/// The sound of a call kept since a token was asked for. It goes again, also when the ask fails, unless the answer needs it.
+struct FromTheAsk {
+    app: AppHandle,
+    /// None: the answer needs it.
+    kept: Option<Arc<kept::Kept>>,
+    channels: Vec<Channel>,
+}
+
+impl Drop for FromTheAsk {
+    fn drop(&mut self) {
+        let state = self.app.state::<crate::AppState>();
+        if self.kept.as_ref().is_some_and(|kept| state.live.let_go(kept)) {
+            for channel in &self.channels {
+                state.capture.set_live_sink(*channel, None);
+            }
+        }
+    }
 }
 
 /// How long a stream that is opened again waits for the last words of the one before: they say where its sound starts.
@@ -630,6 +653,7 @@ impl RunSpec {
         for (index, (grant, pcm_rx, stop_rx)) in receivers.into_iter().enumerate() {
             let socket_run = run.clone();
             let channel = run.sockets[index].channel;
+            let joins_numbers = grant.joins_numbers();
             let probe = probing.then(latency::Probe::new_registered);
             let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
             if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine.is_some() || granted.provider.is_none()) {
@@ -703,6 +727,7 @@ impl RunSpec {
                     let said = caption.as_ref().and_then(seam::Said::of).map(|said| said.with(part.as_ref()));
                     run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
                         let told = part.map(|part| (part, treat.clone()));
+                        app.state::<CaptionHub>().numbers_in_parts(spec.targets, (channel.index() + 1) as u8, joins_numbers);
                         let became = on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref());
                         if let (Some(ear), Some((part, treat))) = (&ear, told) {
                             ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
@@ -722,9 +747,14 @@ impl RunSpec {
                 }
             };
             let end = {
-                let (app, spec, provider) = (app.clone(), self.clone(), provider.clone());
+                let (app, spec, provider, falls_back) = (app.clone(), self.clone(), provider.clone(), granted.falls_back);
                 move |result: Result<(), String>| match (&spec.hooks, result) {
-                    (Some(hooks), result) => app.state::<crate::AppState>().stream.session_ended(&app, hooks.generation, provider.as_deref(), result),
+                    (Some(hooks), result) => {
+                        let stream = &app.state::<crate::AppState>().stream;
+                        // Of a run that took over unseen the stream has not heard who stands behind its engine.
+                        stream.falls_back(hooks.generation, falls_back);
+                        stream.session_ended(&app, hooks.generation, provider.as_deref(), result);
+                    }
                     (None, Err(e)) => {
                         if reports_refusals(provider.as_deref())
                             && !spec.waiting.as_ref().is_some_and(|waiting| waiting.refusal_told())
@@ -821,7 +851,7 @@ impl RunSpec {
     fn no_engine_yet(&self) -> Granted {
         let grants = self.channels.iter().map(|channel| (*channel, crate::net::models::Grant { channel: channel.grant_name().into(), ..Default::default() })).collect();
         let sign_in = self.app.state::<crate::AppState>().signed_in_now();
-        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: Some(true) }
+        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: Some(true), falls_back: false, keeps_sound: false }
     }
 
     /// One line in this run's own windows (a dictation's box).
@@ -1137,12 +1167,26 @@ impl LiveCaptions {
         let fallback = hooks.fallback;
         // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
         let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));
-        let inputs = self.kept_call(app, &mut spec, &recording, base_offset_ms);
+        // What is said while the server chooses an engine, which may take its time: its answer says whether that is needed.
+        // Captions that go on, and a call whose words are kept, have their sound already.
+        let from_the_ask = use_case == "live_captions" && spec.heard.is_none() && !app.state::<crate::AppState>().stream.resumes()
+            && self.keep_for_room(app, &recording, base_offset_ms, &channels.iter().map(|channel| (*channel, 0)).collect::<Vec<_>>());
+        let mut inputs = self.kept_call(app, &mut spec, &recording, base_offset_ms);
+        let mut early = from_the_ask.then(|| FromTheAsk { app: app.clone(), kept: spec.kept.clone(), channels: channels.to_vec() });
         // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
         // beside this recording).
         let names = spec.names();
         let asked_at = Instant::now();
         let granted = spec.grants(fallback).await?;
+        if let Some(early) = &mut early {
+            if granted.keeps_sound {
+                early.kept = None;
+            } else {
+                // As always: a stream hears from its token on.
+                (spec.kept, inputs) = (None, None);
+            }
+        }
+        drop(early);
         if spec.kept.is_some() {
             self.wait_closed(LAST_WORDS).await;
         }
@@ -1158,6 +1202,7 @@ impl LiveCaptions {
             old.stop();
         }
         stream.other_engine(granted.other_engine);
+        stream.falls_back(generation, granted.falls_back);
         let sign_in = granted.sign_in.clone();
         let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
         if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
@@ -1239,11 +1284,11 @@ impl LiveCaptions {
 
     /// No engine has room for the captions of `recording`: from now on (`at_ms`) up to a minute of what `sides` say is
     /// kept for the one that has, behind what the capture still has of each (since its last finished line, `ms`). A call
-    /// whose words are kept has its sound already.
-    pub fn keep_for_room(&self, app: &AppHandle, recording: &str, at_ms: u64, sides: &[(Channel, u64)]) {
+    /// whose words are kept has its sound already. Returns whether it is kept from now on, and was not before.
+    pub fn keep_for_room(&self, app: &AppHandle, recording: &str, at_ms: u64, sides: &[(Channel, u64)]) -> bool {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
         if !sound_waits(recording) || call.as_ref().is_some_and(|call| call.kept.recording() == recording) {
-            return;
+            return false;
         }
         // The plan may be carried out on a thread of its own; the sound goes through a task.
         let _within = tauri::async_runtime::handle().inner().enter();
@@ -1256,6 +1301,18 @@ impl LiveCaptions {
             app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink_since(*channel, inputs[channel.index()].clone(), *since)));
         }
         *call = Some(KeptCall { kept, for_room: true, inputs });
+        true
+    }
+
+    /// `kept` is not needed after all. Returns whether it was still the one the capture gives its sound to: captions that
+    /// were switched off and on again meanwhile have another one.
+    fn let_go(&self, kept: &Arc<kept::Kept>) -> bool {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let mine = call.as_ref().is_some_and(|call| Arc::ptr_eq(&call.kept, kept));
+        if mine {
+            *call = None;
+        }
+        mine
     }
 
     /// No next stream is on its way. Nobody `listens` any more, or the wait for an engine with room is over: what was kept
@@ -1792,6 +1849,12 @@ mod tests {
             }
             assert!(gone.upgrade().is_none(), "for room: {for_room}, listens: {listens}");
         }
+        // The server's answer needs no sound from before it: it goes, but never what a newer start keeps.
+        let old = keep(true).upgrade().unwrap();
+        let new = keep(true);
+        assert!(!live.let_go(&old));
+        assert!(live.let_go(&new.upgrade().unwrap()));
+        assert!(live.kept.lock().unwrap().is_none());
         // A call whose words are kept: its own sound stays while somebody listens.
         let kept = keep(false);
         assert!(!live.forget_kept(true));
@@ -1909,7 +1972,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None, falls_back: false, keeps_sound: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1928,7 +1991,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None, falls_back: false, keeps_sound: false };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 
@@ -2028,7 +2091,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: None };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: None, falls_back: false, keeps_sound: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();
@@ -2098,6 +2161,10 @@ mod tests {
         let seam = spawn.find("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {").expect("through its seam");
         let heard = spawn.find("on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())").expect("then on");
         assert!(seam < heard && !spawn[seam..heard].contains("});"), "under the seam's lock");
+        // How its engine writes numbers goes with each of its words, so a stream before or after it never says it for them.
+        let parts = spawn.find("app.state::<CaptionHub>().numbers_in_parts(spec.targets, (channel.index() + 1) as u8, joins_numbers);").expect("told to the windows");
+        assert!(seam < parts && parts < heard);
+        assert!(spawn.contains("let joins_numbers = grant.joins_numbers();"));
         let ended = spawn.find("seams.ended(channel, serial);").expect("the socket's end at its seam");
         assert!(ended < spawn.find("if let Some(result) = result {").unwrap() && ended < spawn.find("open.closed_one();").unwrap());
         // A run that was stopped before its engine had heard all that waited is a break for the call's record, as a lost one is.

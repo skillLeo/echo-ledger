@@ -65,6 +65,7 @@ async fn fallback_captions_open_the_real_soniox_with_the_key_on_the_connection()
         init_messages: vec![json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1,
             "enable_endpoint_detection": true, "language_hints": ["en"]})],
         api_key: Some(key),
+        join_numbers: None,
     };
     let (pcm, pcm_rx) = unbounded_channel();
     let (stop, stop_rx) = watch::channel(false);

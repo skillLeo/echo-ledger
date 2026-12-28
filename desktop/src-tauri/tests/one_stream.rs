@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use desktop_lib::stt::one_stream::{
-    BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
+    BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLS_BACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
     Phase, RECONNECTS_PER_WINDOW, Reads, RECONNECT_WINDOW, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
@@ -1183,6 +1183,74 @@ fn a_first_start_its_engine_refuses_gives_its_sound_to_the_engine_that_takes_ove
     stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
     assert_eq!(app.opens(), 1);
     assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
+}
+
+/// Its credit is used up: a refusal for good.
+const NO_CREDIT: &str = "soniox refused the stream (402): Organization balance exhausted.";
+
+#[test]
+fn a_first_start_that_is_lost_goes_to_the_engine_behind_it_at_once_with_its_sound() {
+    // The line breaks, the engine refuses for good, or it says nothing at all.
+    for lost in [Some(DROPPED), Some(NO_CREDIT), None] {
+        let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+        let start = Instant::now();
+        stream.want(&app, Feature::Captions);
+        let run = app.last_open();
+        stream.other_engine(Some(true));
+        stream.falls_back(run, true);
+        match lost {
+            Some(why) => stream.session_ended(&app, run, SONIOX, Err(why.into())),
+            None => {
+                stream.tick(&app, start + FALLS_BACK_AFTER - secs(1), false);
+                assert_eq!(app.opens(), 1, "it still has time");
+                stream.tick(&app, Instant::now() + FALLS_BACK_AFTER, false);
+            }
+        }
+        assert_eq!(app.opens(), 2, "at once: {lost:?}");
+        assert_eq!(stream.refused_by(), None, "it is not full: {lost:?}");
+        assert!(stream.resumes(), "{lost:?}");
+        assert_eq!(*app.sound.lock().unwrap(), ["keep", "room"], "{lost:?}");
+
+        // Nothing stands behind the engine that took over: it has its usual time, and its refusal is the end.
+        stream.other_engine(Some(true));
+        stream.falls_back(app.last_open(), false);
+        stream.tick(&app, Instant::now() + FALLS_BACK_AFTER + secs(2), false);
+        assert_eq!(app.opens(), 2, "{lost:?}");
+        stream.session_ended(&app, app.last_open(), AAI, Err("http error: 401 Unauthorized".into()));
+        assert_eq!(app.shown.lock().unwrap().last(), Some(&Shown::Unavailable), "{lost:?}");
+        assert_eq!(app.sound.lock().unwrap().last(), Some(&"forget"), "{lost:?}");
+    }
+}
+
+#[test]
+fn an_engine_that_refuses_for_good_in_the_middle_of_a_call_gives_way_to_the_one_behind_it() {
+    let (app, stream) = live_captions("rec-1");
+    stream.falls_back(app.last_open(), true);
+    stream.session_ended(&app, app.last_open(), SONIOX, Err(NO_CREDIT.into()));
+    assert_eq!(app.shown.lock().unwrap().last(), Some(&Shown::Reconnecting), "never \"not available\"");
+    assert!(stream.resumes());
+    stream.tick(&app, Instant::now() + BACKOFF[0], false);
+    assert_eq!(app.opens(), 2);
+
+    // The late news of the run before says nothing about this one.
+    let before = app.last_open() - 1;
+    stream.falls_back(before, true);
+    stream.session_ended(&app, app.last_open(), SONIOX, Err(NO_CREDIT.into()));
+    assert_eq!(app.shown.lock().unwrap().last(), Some(&Shown::Unavailable));
+}
+
+#[test]
+fn a_line_that_is_gone_for_good_never_goes_round_and_round() {
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    for _ in 0..6 {
+        stream.other_engine(Some(true));
+        stream.falls_back(app.last_open(), true);
+        stream.session_ended(&app, app.last_open(), SONIOX, Err(DROPPED.into()));
+    }
+    // Two changes a minute; then it waits as for any lost line.
+    assert_eq!(app.opens(), 3);
+    assert!(stream.resumes());
 }
 
 #[test]

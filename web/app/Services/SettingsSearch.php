@@ -40,7 +40,7 @@ final class SettingsSearch
         'elevenlabs' => ['recording', 'ElevenLabs', 'scribe base url batch model may hear customers switch off'],
         'azure' => ['recording', 'Azure Speech', 'region endpoint mai transcribe model'],
         'whisper' => ['recording', 'whisper.cpp (self-hosted)', 'server url slice length vad'],
-        'captions' => ['captions', 'Live captions', 'engine provider channels client only cost streaming'],
+        'captions' => ['captions', 'Live captions', 'engine provider channels client only cost streaming urdu arabic soniox assemblyai first test account everyone'],
         'dictation' => ['dictation', 'Dictation', 'engine provider voice typing keyboard'],
         'access' => ['privacy', 'Sign-in and access', 'two-factor 2fa passkeys browsers sessions audit log password'],
         'signup' => ['privacy', 'Members and sign-up', 'who can sign up register registration accounts new people invite invitation anyone nobody google members console viewers'],

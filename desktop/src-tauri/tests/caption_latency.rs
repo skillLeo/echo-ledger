@@ -302,6 +302,7 @@ fn grant(ws_url: String) -> Grant {
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: FRAME_MS }),
         init_messages: vec![],
         api_key: None,
+        join_numbers: None,
     }
 }
 

@@ -32,6 +32,7 @@ import com.echoledger.mobile.calls.MissedReason
 import com.echoledger.mobile.calls.PhoneCallLog
 import com.echoledger.mobile.calls.PostCallPrompt
 import com.echoledger.mobile.calls.SkippedCalls
+import com.echoledger.mobile.captions.NumberParts
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.core.CallNotices
 import com.echoledger.mobile.core.CallTargets
@@ -1931,7 +1932,7 @@ class RecordingService : LifecycleService() {
             // No engine has room: what is said until one has waits, and goes to it first (Madad's ear keeps its own).
             onFull = {
                 session.noRoom = true
-                if (keepsSound && run == session.captionsRun) session.soundWaits()
+                if (keepsSound && run == session.captionsRun) session.soundWaits(fromNow = true)
                 notice(captionWords(CaptionTokens.words(session.capacity.queued(full = true))), true)
             },
             refusedBy = refusedBy,
@@ -2013,11 +2014,14 @@ class RecordingService : LifecycleService() {
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
         val secondEngine = session.capacity.fallback()
+        // What is said while the server chooses an engine, which may take its time: its answer says whether that is needed.
+        val fromTheAsk = !session.noRoom && session.soundWaits()
         val given = captionTicket(session, clientId, secondEngine, refusedBy = session.capacity.refused(), keepsSound = true) {
             lifecycleScope.launch { startCaptions(session, clientId) }
             null
-        } ?: return
-        val token = given.token
+        }
+        if (fromTheAsk && !session.noRoom && run == session.captionsRun && given?.token?.keepsSound != true) session.soundWaitsNoMore()
+        val token = (given ?: return).token
         // A token with no stream for this phone opens nothing; one that names a grant is reported at 0 ms (API 2.0.0-bx).
         if (token.mode != "cloud") {
             session.reportUnopened(token)
@@ -2027,7 +2031,7 @@ class RecordingService : LifecycleService() {
             session.reportUnopened(token)
             return
         }
-        session.capacity.granted(token.provider, token.otherEngine)
+        session.capacity.granted(token.provider, token.otherEngine, token.fallsBack)
         session.provider = token.provider
         val set = ++session.streamSet
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
@@ -2045,7 +2049,7 @@ class RecordingService : LifecycleService() {
             val sound = SoundPlace(session::recordedMs)
             val streamer = SttStreamer(
                 grant,
-                { event -> onCaption(session, channel, sound.place(event), set) },
+                { event -> onCaption(session, channel, sound.place(event), set, joinsNumbers = grant.joinNumbers == "ar") },
                 wsClient,
                 terms = names,
                 onEnd = { end -> captionStreamEnded(session, set, end) }
@@ -2591,8 +2595,13 @@ class RecordingService : LifecycleService() {
         }
     }
 
-    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int) {
+    /** [joinsNumbers]: its engine writes an Arabic number in parts; the bubble shows it in one piece, and what is kept stays. */
+    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int, joinsNumbers: Boolean = false) {
         val speaker = Speakers.forChannel(channel, session.channels == 2)
+        fun shown(text: String, closed: Boolean): String {
+            val line = Devanagari.toUrdu(text)
+            return if (joinsNumbers) NumberParts.joined(line, closed) else line
+        }
         when (event) {
             // Every stream of the set started: its refusals and failures are over, and the bubble's line goes (CA-A9).
             SttEvent.Started -> {
@@ -2611,7 +2620,7 @@ class RecordingService : LifecycleService() {
                 // Live Assist of this phone, when one runs: the other side (or one mixed channel) is what it answers.
                 AssistHub.caption(speaker != Speakers.ME, event.text, final = false)
                 main.post {
-                    captionFeed.value = captionFeed.value.copy(partial = CaptionLine(speaker, Devanagari.toUrdu(event.text)))
+                    captionFeed.value = captionFeed.value.copy(partial = CaptionLine(speaker, shown(event.text, closed = false)))
                 }
             }
 
@@ -2627,7 +2636,7 @@ class RecordingService : LifecycleService() {
                     val feed = captionFeed.value
                     captionFeed.value =
                         feed.copy(
-                            lines = (feed.lines + CaptionLine(speaker, Devanagari.toUrdu(event.text))).takeLast(MAX_CAPTION_LINES),
+                            lines = (feed.lines + CaptionLine(speaker, shown(event.text, closed = true))).takeLast(MAX_CAPTION_LINES),
                             partial = null
                         )
                 }
@@ -3098,10 +3107,21 @@ class RecordingService : LifecycleService() {
         /** No engine had room for the first streams: what each side says meanwhile, in memory only. */
         private val waiting = ConcurrentHashMap<Int, HeldSound>()
 
-        /** From here on the sound of a side without a stream waits. */
-        fun soundWaits() {
+        /** The first no of a server without room: the sound waits from there on, not from the ask. */
+        private var waitsFromNo = false
+
+        /**
+         * From here on the sound of a side without a stream waits; true when it did not before. [fromNow]: the server has no
+         * room, and what waited since the ask is not needed.
+         */
+        @Synchronized
+        fun soundWaits(fromNow: Boolean = false): Boolean {
+            if (fromNow && !waitsFromNo) waiting.clear()
+            waitsFromNo = waitsFromNo || fromNow
             val sides = if (channels == 2) listOf(1, 2) else listOf(1)
-            for (side in sides) if (streamers[side] == null) waiting.putIfAbsent(side, HeldSound())
+            var begins = false
+            for (side in sides) if (streamers[side] == null) begins = (waiting.putIfAbsent(side, HeldSound()) == null) || begins
+            return begins
         }
 
         fun waitedSound(channel: Int): ByteArray = waiting.remove(channel)?.take() ?: ByteArray(0)
