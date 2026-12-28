@@ -466,16 +466,24 @@ fn a_running_recording_looks_at_its_permissions_again() {
     let actions = include_str!("../src/actions.rs");
     let ticker = &actions[actions.find("fn start_ticker").unwrap()..actions.find("/// Seconds between looks").unwrap()];
     assert!(ticker.contains("read_recording_permissions(&app)"));
-    let reader = &actions[actions.find("fn read_recording_permissions").unwrap()..];
-    // What the system says, with the other side's check (2.0.6) in place of any other line about system audio.
-    assert!(reader.contains("let permissions = state.permissions_now();"));
-    assert!(reader.contains("missing_with(info.mode, &permissions, warning)"));
-    assert!(reader.contains("spawn_blocking"), "the ticker never waits for the system");
+    let body = |start: &str| {
+        let from = &actions[actions.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    };
+    let reader = body("fn read_recording_permissions(");
+    assert!(reader.contains("spawn_blocking(move || {\n        if let Some(kinds) = look_at_missing("), "the ticker never waits for the system");
+    // What the system says, with the other side's check (2.0.6) in place of any other line about system audio; and what is known
+    // of both when the system does not say it in time.
+    let look = body("fn look_at_missing(");
+    assert!(look.contains("let said = state.permissions_in_time();"));
+    assert!(look.contains("let warning = state.system_watch.lock().unwrap_or_else(|p| p.into_inner()).warning();"));
+    assert!(look.contains("missing_in(info.mode, said.as_ref(), &missing, warning)") && look.contains("*missing = next;"));
+    assert!(!reader.contains("permissions_now") && !look.contains("permissions_now"), "never without a limit");
     // The other side is looked at every second; what that reads and writes runs beside the ticker too.
     assert!(ticker.contains("check_system_side(&app)"));
     let check = &actions[actions.find("fn check_system_side").unwrap()..actions.find("fn system_side_changed").unwrap()];
     assert!(check.contains("spawn_blocking(move || system_side_changed(&app, verdict))"));
-    assert!(!check.contains("permissions_now"), "no system read on the ticker");
+    assert!(!["permissions_now", "permissions_in_time", "look_at_missing"].iter().any(|asks| check.contains(asks)), "no system read on the ticker");
     // The process list is read by the detection loop's thread, at most every 5 s, never on the ticker.
     assert!(!check.contains("others_playing"));
     let detect = include_str!("../src/detect/mod.rs");
