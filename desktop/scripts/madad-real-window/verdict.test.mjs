@@ -263,7 +263,13 @@ test("healthy: a second tap beside a recording that is whole, and short words", 
   const rounds = Array.from({ length: 24 }, (_, i) => ({ change: (20 + i * 6) * RATE, back: (20.6 + i * 6) * RATE, until: (26 + i * 6) * RATE }));
   const spoken = rounds.flatMap(({ change }) => [3, 4, 5].map((after) => [change + after * RATE, 150]));
   const step = (theirs) => [0, `listener 7: the recording hears the other side too, 150 ms of it, and the listener ${theirs} ms`];
-  const judged = ({ lines = rounds.map(() => step(140)), jumps = [], holes: cut = [], without = -1, cutTo = 0, failures = [], loud = 49, ...more } = {}) => {
+  // Two in each round, as when the microphone goes and comes back; only the second one counts.
+  const tap = ({ change, back }, i) => [
+    [change + 800, `listener ${2 * i + 1}: a second tap listens beside the recording`], [back - 800, `listener ${2 * i + 1}: closed after 0.4 s, it heard 0 ms of clear sound`],
+    [back + 9_000, `listener ${2 * i + 2}: a second tap listens beside the recording`], [back + 40_000, `listener ${2 * i + 2}: closed after 2.1 s, it heard 150 ms of clear sound`]
+  ];
+  const taps = rounds.flatMap(tap);
+  const judged = ({ lines = [...taps, ...rounds.map(() => step(140))], jumps = [], holes: cut = [], without = -1, cutTo = 0, failures = [], loud = 49, ...more } = {}) => {
     const mic = Int16Array.from({ length: 170 * RATE }, (_, at) => Math.round(loud * Math.sin((2 * Math.PI * 660 * at) / RATE)));
     // The tap hears that tone too.
     const system = mic.map((one) => one);
@@ -274,7 +280,7 @@ test("healthy: a second tap beside a recording that is whole, and short words", 
   };
   const good = judged({ failures: ["The microphone side was silent in minute 2 (-59.6 dB over the last 10 s)."] });
   assert.equal(good.result, "passed", good.words);
-  assert.match(good.words, /^24 of 24 times the microphone came back, and a second tap heard 24 times the same as the recording, out of step by 10 ms at most .*; 72 short words, 0 of them missing; the stream was opened anew 0 times; the microphone had 0 holes after its return; its card itself stood still 0 times/);
+  assert.match(good.words, /^24 of 24 times the microphone came back, in 24 of these rounds a second tap opened and closed, and it heard 24 times the same as the recording, out of step by 10 ms at most .*; 72 short words, 0 of them missing; the stream was opened anew 0 times; the microphone had 0 holes after its return; its card itself stood still 0 times/);
   const wrong = {
     "a whole recording is cut": { lines: [...rounds.map(() => step(140)), [0, "the system's sound had stood still for 0 ms, the other side came as nothing but silence, and a second tap heard it: opened anew"]] },
     "the microphone has a hole as the second tap opens": { holes: [[22, 5]] },
@@ -287,7 +293,18 @@ test("healthy: a second tap beside a recording that is whole, and short words", 
   };
   for (const [why, how] of Object.entries(wrong)) assert.equal(judged(how).result, "FAILED", why);
   assert.equal(judged({ holes: [[22, 5]], jumps: [[22, 5]] }).result, "passed", "the card had that hole itself");
-  assert.equal(judged({ lines: [step(140)] }).result, "not measured", "there was hardly ever a second tap");
+  assert.equal(judged({ lines: rounds.map(() => step(140)) }).result, "not measured", "nothing says that a second tap opened");
+  assert.equal(judged({ lines: [...taps, step(140)] }).result, "not measured", "it hardly ever heard what the recording did");
+  const heard = rounds.map(() => step(140));
+  assert.equal(judged({ lines: [...taps.slice(0, -2), ...heard] }).result, "not measured", "one round had none after the microphone was back");
+  assert.equal(judged({ lines: [...taps.slice(0, -1), ...heard] }).result, "not measured", "the last one never closed");
+  // macOS 27 breaks no tap, so the app opens no second one: the rest is judged, and one that opens all the same is a fault.
+  const without = judged({ taps: false, lines: [] });
+  assert.equal(without.result, "passed", without.words);
+  assert.match(without.words, /^24 of 24 times the microphone came back, no second tap on this macOS; 72 short words, 0 of them missing/);
+  assert.equal(judged({ taps: false, lines: taps }).result, "FAILED");
+  assert.equal(judged({ taps: false, lines: [], holes: [[22, 5]] }).result, "FAILED");
+  assert.equal(judged({ taps: false, lines: [], without: 30 }).result, "FAILED");
   assert.equal(judged({ loud: 0 }).result, "not measured");
   assert.equal(judged({ rounds: [] }).result, "not measured");
 });

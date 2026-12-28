@@ -576,6 +576,9 @@ pub struct MissingSound {
     pub side: Side,
     pub start_ms: u64,
     pub end_ms: u64,
+    /// For a part of it nobody can say whether anything is missing: it is as long as it can be.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maybe: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

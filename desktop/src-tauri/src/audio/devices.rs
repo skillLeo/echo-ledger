@@ -415,6 +415,7 @@ impl<S> Supervisor<S> {
         }
         self.missing.look(counted, beside);
         let Some(broken) = self.mending.look(counted, beside, now) else { return Vec::new() };
+        self.missing.opens_anew();
         self.mending.opens_anew(broken, counted);
         // A headset whose rate moved with the stop is like a device that has just changed.
         let moved = self.stream.as_ref().is_some_and(|stream| host.rate_moved(stream));

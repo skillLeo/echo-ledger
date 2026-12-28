@@ -3401,6 +3401,12 @@
       "ar": "لا يُسجَّل إلا ميكروفونك، وليس الشخص الآخر.",
       "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے، دوسرا شخص نہیں۔",
       "note": "New text, not in the design: the same, when the computer does not let the app record its sound"
+    },
+    "missing.maybe": {
+      "en": "The computer’s sound may be missing for up to {n} seconds",
+      "ar": "ربما غاب صوت الكمبيوتر. أقصى عدد للثواني: {n}",
+      "ur": "شاید کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی",
+      "note": "New text, not in the design: the same where nobody can say for sure how much is missing. The length is the longest it can be, never 1"
     }
   }
 }

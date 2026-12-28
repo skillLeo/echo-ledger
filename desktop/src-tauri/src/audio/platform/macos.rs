@@ -434,8 +434,9 @@ struct Listener {
     _open: Sender<()>,
 }
 
-/// A Mac whose sound stops every second writes no more lines than this about its listeners.
-const LISTENERS_SAID: u64 = 20;
+/// A Mac whose sound stops every second writes no more lines than this about its listeners. EchoLedger Test says it of each one that its
+/// test counts: 24 rounds had 49.
+const LISTENERS_SAID: u64 = if crate::package::TEST_APP { 200 } else { 20 };
 
 /// Lives as long as a listener's thread.
 struct Listens(&'static AtomicBool);
@@ -681,7 +682,8 @@ impl MacBackend {
                     for hole in holes {
                         told += 1;
                         if told <= missing_sound::MOST {
-                            eprintln!("[echoledger] capture: the other side was missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
+                            let was = if hole.maybe { "may have been" } else { "was" };
+                            eprintln!("[echoledger] capture: the other side {was} missing for {} ms, {}", hole.ms(), if hole.in_pieces { "it came in pieces" } else { "nothing of it came" });
                         }
                         missed.lock().unwrap_or_else(|p| p.into_inner()).push(hole);
                     }

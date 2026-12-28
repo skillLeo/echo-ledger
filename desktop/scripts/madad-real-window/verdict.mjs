@@ -521,8 +521,10 @@ const withoutFaint = (failures) => failures.filter((one) => !/^The microphone si
  * `change` on to a silent one, at `back` to the one with a tone), the other side says nothing, and then short single words (`words`, `[place,
  * ms]`). The app must not open its stream anew for them, no word may be missing, and the microphone may have no hole after the change. A hole
  * that the microphone's own card had (`jumps`) is not the app's; but a card that stands still more often then is stopped by the second tap.
+ * `taps`: whether the app opens second taps on this macOS (only on 26, sound_stops.rs, breaks_taps). Then its log has to say of each round that
+ * one opened and closed, and at least 20 times that it heard the same; else it must not say it once, and the rest is judged.
  */
-export function healthy({ mic, system, rounds, words: spoken, lines, jumps, failures: all }) {
+export function healthy({ mic, system, rounds, words: spoken, lines, jumps, failures: all, taps = true }) {
   const failures = withoutFaint(all);
   if (!rounds.length) return unmeasured("the microphone was never changed");
   const samples = (ms) => (ms * RATE) / 1000;
@@ -542,6 +544,10 @@ export function healthy({ mic, system, rounds, words: spoken, lines, jumps, fail
   const good = seen.filter(Boolean);
   const steps = lines.map(([, line]) => line.match(/hears the other side too, (\d+) ms of it, and the listener (\d+) ms/)).filter(Boolean).map(([, ours, theirs]) => Math.abs(ours - theirs));
   const anew = lines.filter(([, line]) => line.includes("opened anew")).length;
+  // It takes no word of the other side for this.
+  const saysOf = (what) => lines.flatMap(([at, line]) => (line.match(new RegExp(`^listener (\\d+): ${what}`)) ? [[at, line.match(/\d+/)[0]]] : []));
+  const [open, closed] = [saysOf("a second tap listens beside the recording"), saysOf("closed after ")];
+  const tapped = rounds.filter(({ back, until }) => open.some(([at, number]) => at >= back && at < until && closed.some(([after, one]) => one === number && after >= at))).length;
   // A word is there when most of it is: its place by the clock is a little off.
   const missing = spoken.filter(([at, long]) => {
     const part = system.subarray(Math.max(0, Math.round(at - samples(PLACE_MS))), Math.round(at + samples(long + PLACE_MS)));
@@ -554,11 +560,11 @@ export function healthy({ mic, system, rounds, words: spoken, lines, jumps, fail
   const shared = good.reduce((sum, one) => sum + one.shared, 0);
   const [begins, ends] = [rounds[0].change - samples(15_000), rounds.at(-1).until];
   const elsewhere = [jumps.filter(([at]) => at >= begins && at < ends).length - shared, (ends - begins) / RATE - inside];
-  const words = `${good.length} of ${rounds.length} times the microphone came back, and a second tap heard ${steps.length} times the same as the recording, out of step by ${steps.length ? `${Math.max(...steps)} ms at most (${steps.join(", ")})` : "nothing that was said"}; ${spoken.length} short words, ${missing.length} of them missing; the stream was opened anew ${anew} times; the microphone had ${lost.length} holes after its return${lost.length ? ` (${lost.slice(0, 12).map(({ long }) => `${ms(long)} ms`).join(", ")})` : ""}; its card itself stood still ${shared} times in these ${Math.round(inside)} s, and ${elsewhere[0]} times in the other ${Math.round(elsewhere[1])} s${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
-  if (anew || lost.length || missing.length || steps.some((one) => one >= 200) || failures.length) return failed(words);
+  const words = `${good.length} of ${rounds.length} times the microphone came back, ${taps ? `in ${tapped} of these rounds a second tap opened and closed, and it heard ${steps.length} times the same as the recording, out of step by ${steps.length ? `${Math.max(...steps)} ms at most (${steps.join(", ")})` : "nothing that was said"}` : `${open.length ? `${open.length} second taps` : "no second tap"} on this macOS`}; ${spoken.length} short words, ${missing.length} of them missing; the stream was opened anew ${anew} times; the microphone had ${lost.length} holes after its return${lost.length ? ` (${lost.slice(0, 12).map(({ long }) => `${ms(long)} ms`).join(", ")})` : ""}; its card itself stood still ${shared} times in these ${Math.round(inside)} s, and ${elsewhere[0]} times in the other ${Math.round(elsewhere[1])} s${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
+  if (anew || lost.length || missing.length || steps.some((one) => one >= 200) || failures.length || (!taps && open.length)) return failed(words);
   if (shared >= 3 && shared / inside > (2 * Math.max(1, elsewhere[0])) / elsewhere[1]) return failed(`the card stands still when a second tap opens: ${words}`);
-  // Without a second tap beside it nothing is shown.
-  return steps.length >= 20 && spoken.length >= 60 ? passed(words) : unmeasured(words);
+  // Where the app opens second taps, nothing is shown without one in each round.
+  return (!taps || (tapped === rounds.length && steps.length >= 20)) && spoken.length >= 60 ? passed(words) : unmeasured(words);
 }
 
 /** Stop was pressed `at` ms after the first of two stops of the sound service had begun, the second one 4 s long. What the recording's own script says counts. */

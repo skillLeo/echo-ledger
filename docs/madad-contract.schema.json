@@ -791,7 +791,12 @@
           "items": {
             "type": "object",
             "required": ["side", "start_ms", "end_ms"],
-            "properties": {"side": {"enum": ["me", "them", "both"]}, "start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}}
+            "properties": {
+              "side": {"enum": ["me", "them", "both"]},
+              "start_ms": {"$ref": "#/$defs/ms"},
+              "end_ms": {"$ref": "#/$defs/ms"},
+              "maybe": {"type": "boolean", "description": "For a part of it nobody can say whether anything is missing: it is as long as it can be. Missing means: it is."}
+            }
           }
         },
         "message_key": {"$ref": "#/$defs/id"},
