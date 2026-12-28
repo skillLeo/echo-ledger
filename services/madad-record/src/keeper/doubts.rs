@@ -1,6 +1,8 @@
 //! The facts of a line after `line.final`: what ear 2 heard, in time or late, listening again, open questions, and their
 //! answers (contract, section 5).
 
+mod far;
+
 use super::line::{
     add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
     with_partners, with_reading,
@@ -218,6 +220,7 @@ impl Keeper {
             fact.state = State::Held;
         }
         let mut own = own.to_vec();
+        let far = self.find_far(i, &mut line, &mut own);
         // The ears look first at what may turn the whole line. The others keep what was heard, so nothing looks surer than it is.
         let mut open: Vec<usize> = (0..own.len()).filter(|k| matches!(own[*k], State::Held | State::Checking)).collect();
         open.sort_by_key(|k| !is_line_open(&line.facts[*k]));
@@ -242,6 +245,10 @@ impl Keeper {
             if let Some(fact) = self.lines[i].fact(&id).cloned() {
                 self.put(i, &Change::new(Fact { tries: Some(1), ..fact }, State::Checking, By::Ears), None);
             }
+        }
+        // Nobody can hear more in a number that both ears heard alike.
+        for id in far {
+            self.end_try(i, &id, false);
         }
         self.ask_after_settled(i, changed);
         self.answered(i);
@@ -911,6 +918,10 @@ impl Keeper {
             }
         };
         let id = change.fact.id.clone();
+        if let Some(far) = self.far_later(i, &line, &asked, change) {
+            self.put_into(i, shape, &far, text);
+            return self.end_try(i, &id, false);
+        }
         let Some(k) = line.facts.iter().position(|fact| fact.id == id) else { return };
         if change.fact.state == State::Ask {
             line.facts[k].question = Some(self.question(&line, &change.fact, &lang));

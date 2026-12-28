@@ -30,7 +30,7 @@ const LARGE: f64 = 100.0;
 /// A count that explains the distance stands in one of these lines before the number, or right before the older one.
 const LINES_OF_A_COUNT: usize = 3;
 /// How far back a word in common is looked for: some twenty minutes. So a call of three hours costs no more than a short one.
-pub(super) const LINES_BACK: usize = 200;
+pub const LINES_BACK: usize = 200;
 
 /// A line of the call as the record has it now.
 #[derive(Clone, Copy)]

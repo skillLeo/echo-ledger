@@ -23,7 +23,7 @@ mod translate;
 mod value;
 mod words;
 
-pub use far::{SaidLine, last_of_the_same};
+pub use far::{LINES_BACK, SaidLine, last_of_the_same};
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.
