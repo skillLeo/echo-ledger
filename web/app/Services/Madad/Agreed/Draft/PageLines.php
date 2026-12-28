@@ -216,20 +216,15 @@ final class PageLines
 
     /**
      * Whether the line that the second reader names as the yes to this one can be it ([NamedYes]). An agreed amount is never put away by
-     * a rule of ours: there it is enough that the line can be a yes by its place.
+     * a rule of ours. Where it names no line of the call it did not look, and the question stays.
      *
      * @param  Draft  $line
      * @param  Call  $call
      */
     private static function isYes(array $line, string $yes, array $call): bool
     {
-        [$ref, $quote] = $line['proof'][0];
-        if (! isset($call['lines'][$yes])) {
-            return true; // It names nothing: then it did not look, and the question stays.
-        }
-
-        return array_any([$line['value'], ...$line['options']], static fn (array $value): bool => isset($value['money']) || isset($value['percent']))
-            ? NamedYes::behind($call['lines'], $ref, $yes) !== null : NamedYes::holds($call['lines'], $ref, $quote, $yes);
+        return ! isset($call['lines'][$yes]) || NamedYes::canBe($call['lines'][$yes]['text'])
+            || array_any([$line['value'], ...$line['options']], static fn (array $value): bool => isset($value['money']) || isset($value['percent']));
     }
 
     /**

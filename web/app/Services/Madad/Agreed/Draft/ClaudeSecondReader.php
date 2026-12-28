@@ -77,7 +77,7 @@ final class ClaudeSecondReader implements SecondReader
         $words = static fn (mixed $words): array => is_array($words) && is_string($words['label'] ?? null) && is_string($words['text'] ?? null) ? ['label' => $words['label'], 'text' => $words['text']] : ['label' => '', 'text' => ''];
         $lines = array_column(array_map(static fn (Line $line): array => [$line->ref, ['side' => $line->side, 'lang' => $line->lang(), 'text' => $line->text]], $call), 1, 0);
         // A yes counts only with its place, and only when it stands there: nobody has looked at such a line before.
-        $isYes = static fn (string $of, string $quote, mixed $yes): bool => is_string($yes) && NamedYes::holds($lines, $of, $quote, $yes, mustSay: true);
+        $isYes = static fn (string $of, string $quote, mixed $yes): bool => is_string($yes) && NamedYes::isSaid($lines, $of, $quote, $yes);
         $missing = array_map(static fn (array $one): array => [
             'line' => $one['line'], 'quote' => $one['quote'], 'agreed' => $isYes($one['line'], $one['quote'], $one['yes'] ?? null), 'kind' => in_array($one['kind'] ?? null, self::KINDS, true) ? $one['kind'] : '',
             'words' => $words($one['words'] ?? null),

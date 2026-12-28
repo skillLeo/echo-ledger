@@ -134,35 +134,40 @@ it('looks itself at the line which the second reader names as the yes', function
     // No rule of ours knows every word for a yes. "Madad found no yes" would be false here, so it is asked, also when it is only talk.
     'a yes later on in words that we do not know' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'Let us do it like that.']], 'L12', true],
     'only a question later on' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'And who opens the door?']], 'L12', false],
-    'a line of the same person' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'Okay, agreed.']], 'L9', false],
+    // "You told me 900 riyals." "Fine, put it in.": the offer of the other one said again, and the yes to it in the next line.
+    'a line of the same person' => ['Parking is not in it.', 'condition', [['them', 'And the garden?'], ['me', 'Okay, agreed.']], 'L9', true],
+    'an amount said again, and the yes in the next line' => ['You told me that parking is 900 riyals.', 'price', [['me', 'Fine, put it in.'], ['them', 'And the garden?']], 'L8', true],
+    'a line of the same person that only asks' => ['Parking is not in it.', 'condition', [['me', 'And the garden?']], 'L8', false],
     // Who says the offer of the other one again can say yes in the same line, so its own line is asked about.
     'the offer again, and a yes to it' => ['You told me that parking is 900 riyals. Fine, put it in.', 'price', [['them', 'And the garden?']], 'L7', true],
     'its own line' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L7', true],
-    'a yes to something before it' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L2', false],
-    // An agreed amount is never put away by a rule of ours: there a line of the other one behind it is enough to ask.
+    // The reading may have taken words that were said once more, behind the yes to them.
+    'a line before it' => ['So, as I said, parking is not in it.', 'condition', [['them', 'And the garden?']], 'L2', true],
+    // An agreed amount is never put away by a rule of ours.
     'an amount, and no word that we know' => ['Parking is 900 riyals.', 'price', [['them', 'And the garden?'], ['me', 'That is in.'], ['them', 'My cousin has one too.'], ['me', 'Nice.'], ['them', 'Put me down for that.']], 'L12', true],
-    'an amount, and a line before it' => ['Parking is 900 riyals.', 'price', [['them', 'And the garden?']], 'L2', false],
+    'an amount, and a line before it' => ['So parking is 900 riyals.', 'price', [['them', 'And the garden?']], 'L2', true],
+    'an amount, and a line that only asks' => ['Parking is 900 riyals.', 'price', [['them', 'And the garden?']], 'L8', true],
     'it is not sure' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'unsure', true],
     'a line that is not there' => ['Parking is not in it.', 'condition', [['them', 'And the garden?']], 'L99', true],
 ]);
 
-it('knows no other side where one person tells it all, or where nobody knows who speaks', function (array $sides, string $yes, bool $holds, bool $isFound) {
-    $say = ['The banner is in it.', 'And who prints it?', 'I took that with pleasure.', 'Okay, agreed.'];
-    $lines = array_combine(['L1', 'L2', 'L3', 'L4'], array_map(static fn (string $text, ?string $side): array => ['side' => $side, 'lang' => 'en', 'text' => $text], $say, $sides));
+it('makes a line of its own only where the other one is known to say yes behind it', function (array $sides, string $offer, string $yes, bool $isFound) {
+    $say = ['The banner is in it.', 'And who prints it?', 'I took that with pleasure.', 'Okay, agreed. And who prints it?', 'You said the banner is in it. Fine, put it in.', 'You said the banner is in it.'];
+    $lines = array_combine(['L1', 'L2', 'L3', 'L4', 'L5', 'L6'], array_map(static fn (string $text, ?string $side): array => ['side' => $side, 'lang' => 'en', 'text' => $text], $say, $sides));
 
-    expect(NamedYes::holds($lines, 'L1', 'The banner is in it', $yes))->toBe($holds)
-        // Of what nobody has looked at before, a line is made only where the other one is known to say yes.
-        ->and(NamedYes::holds($lines, 'L1', 'The banner is in it', $yes, mustSay: true))->toBe($isFound)
-        // Its own line that only asks is no yes, whoever says it.
-        ->and(NamedYes::holds($lines, 'L2', 'who prints it', 'L2'))->toBeFalse();
+    expect(NamedYes::isSaid($lines, $offer, 'the banner is in it', $yes))->toBe($isFound);
 })->with([
-    'one person tells what both agreed' => [['me', 'me', 'me', 'me'], 'L3', true, false],
-    'one person, and a word that we know' => [['me', 'me', 'me', 'me'], 'L4', true, false],
-    'one person, and only a question' => [['me', 'me', 'me', 'me'], 'L2', false, false],
-    'nobody knows who speaks' => [[null, null, null, null], 'L3', true, false],
-    'nobody knows who said the yes' => [['me', 'them', null, null], 'L4', true, false],
-    'two people, and the same one' => [['me', 'them', 'me', 'me'], 'L4', false, false],
-    'two people, and the other one' => [['me', 'me', 'me', 'them'], 'L4', true, true],
+    'the other one' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L1', 'L4', true],
+    'words that no rule of ours knows' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L1', 'L3', false],
+    'only a question' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L1', 'L2', false],
+    'the same one' => [['me', 'them', 'them', 'me', 'them', 'them'], 'L1', 'L4', false],
+    'before it' => [['me', 'them', 'them', 'me', 'them', 'them'], 'L5', 'L4', false],
+    'the offer again, with a yes to it' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L5', 'L5', true],
+    'the offer again, and no yes' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L6', 'L6', false],
+    'one person tells what both agreed' => [['me', 'me', 'me', 'me', 'me', 'me'], 'L1', 'L4', false],
+    'nobody knows who speaks' => [[null, null, null, null, null, null], 'L1', 'L4', false],
+    'nobody knows who said the yes' => [['me', 'them', 'them', null, 'them', 'them'], 'L1', 'L4', false],
+    'a line that is not there' => [['me', 'them', 'them', 'them', 'them', 'them'], 'L1', 'L9', false],
 ]);
 
 it('closes a line with more questions too, and never one that both said, that has two answers or that is a promise', function (array $said, array $claimed, array $asks, array $goes = ['Website']) {

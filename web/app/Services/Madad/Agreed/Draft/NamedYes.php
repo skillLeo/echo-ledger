@@ -9,65 +9,54 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 
 /**
- * Whether the line that the second reader names as somebody's yes can be one. It names a line too easily: a question back, a line before
- * the offer, a later line of the same person. So code looks at the line itself. "You said 900 riyals. Fine, put it in" is an offer and its
- * yes in one line, and where one person tells it all, or nobody knows who speaks, there is no other side to look for. What is only talk of something else no rule can tell from a
- * yes in words that we do not know, so that one is asked about. Pure.
+ * The line that the second reader names as somebody's yes. It names one too easily, so code looks at the line itself. Pure.
  *
- * It decides nothing but whether the owner is asked. What holds here is still a question, and what does not is in the owner's list.
+ * [canBe] is for a line that our own reading found: all that it decides is whether its owner is asked, or finds it in their list with "no
+ * yes was found". Only a line that does nothing but ask back is surely no yes. Talk of something else no rule can tell from a yes in
+ * words that we do not know. Nor does it prove anything who said it or where: one can say the offer of the other one again and then yes
+ * to it, one can tell what both agreed, and the offer can be said once more behind its yes.
+ *
+ * [isSaid] is for what only the second reader found. Nobody has looked at that before, so there the yes has to be plain.
  */
 final class NamedYes
 {
     /** A bare "okay" counts for what was said not longer ago than this many lines. */
     private const FAR = 12;
 
+    public static function canBe(string $text): bool
+    {
+        return array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1);
+    }
+
     /**
+     * A yes that we know, or the same value, said by the other one behind the offer; or a yes in the line of the offer itself.
+     *
      * @param  array<string, array{side: string|null, lang: string, text: string}>  $lines  of the call, in their order
      * @param  string  $ref  the line in which it was offered
      * @param  string  $quote  the words that offered it
      * @param  string  $yes  the line that was named
-     * @param  bool  $mustSay  only a yes that we know or the same value counts, not that the other one speaks there and does not only ask
      */
-    public static function holds(array $lines, string $ref, string $quote, string $yes, bool $mustSay = false): bool
+    public static function isSaid(array $lines, string $ref, string $quote, string $yes): bool
     {
-        $far = self::behind($lines, $ref, $yes);
-        $sides = [$lines[$ref]['side'] ?? null, $lines[$yes]['side'] ?? null];
-        if ($far === null || ($mustSay && $far > 0 && (in_array(null, $sides, true) || $sides[0] === $sides[1]))) {
+        [$offer, $is] = [$lines[$ref] ?? null, $lines[$yes] ?? null];
+        if ($offer === null || $is === null) {
             return false;
         }
-        $text = $lines[$yes]['text'];
-        $lang = Said::language($text, $lines[$yes]['lang']);
+        $at = array_flip(array_map(strval(...), array_keys($lines)));
+        $far = $at[$yes] - $at[$ref];
+        if ($far < 0 || ($far > 0 && ($offer['side'] === null || $is['side'] === null || $offer['side'] === $is['side']))) {
+            return false;
+        }
+        $lang = Said::language($is['text'], $is['lang']);
         // "Okay. And who opens the door?" is a yes with a question behind it.
         $saysYes = static fn (string $part): bool => KeyFacts::answer($part, $lang) === 'yes';
-        if ($far <= self::FAR && ($saysYes($text) || array_any(Sentences::parts($text), static fn (array $part): bool => $saysYes(mb_substr($text, $part[0], $part[1] - $part[0]))))) {
+        if ($far <= self::FAR && ($saysYes($is['text']) || array_any(Sentences::parts($is['text']), static fn (array $part): bool => $saysYes(mb_substr($is['text'], $part[0], $part[1] - $part[0]))))) {
             return true;
         }
-        $again = KeyFacts::read($text, $lang);
         // The line of the offer holds its own value: that is no yes.
-        $offered = $far === 0 ? [] : array_filter(KeyFacts::read($quote, Said::language($quote, $lines[$ref]['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
-        if (array_any($offered, static fn (Fact $fact): bool => array_any($again, static fn (Fact $other): bool => KeyFacts::same($fact, $other)))) {
-            return true;
-        }
+        $offered = $far === 0 ? [] : array_filter(KeyFacts::read($quote, Said::language($quote, $offer['lang'])), static fn (Fact $fact): bool => $fact->kind !== 'not' && $fact->value != 1);
+        $again = KeyFacts::read($is['text'], $lang);
 
-        $isNoQuestion = static fn (string $sentence): bool => preg_match('/[?؟]\s*$/u', $sentence) !== 1;
-
-        return ! $mustSay && array_any(preg_split('/(?<=[.!?؟۔\n])\s+/u', trim($text)) ?: [], $isNoQuestion);
-    }
-
-    /**
-     * How many lines behind the offer it was said, 0 for the same line. Null: before it, or by the same one of two people.
-     *
-     * @param  array<string, array{side: string|null, lang: string, text: string}>  $lines
-     */
-    public static function behind(array $lines, string $ref, string $yes): ?int
-    {
-        $at = array_flip(array_map(strval(...), array_keys($lines)));
-        if (! isset($at[$ref], $at[$yes]) || $at[$yes] < $at[$ref]) {
-            return null;
-        }
-        $side = $lines[$ref]['side'];
-        $isSame = $yes !== $ref && $side !== null && $lines[$yes]['side'] === $side && array_any($lines, static fn (array $line): bool => $line['side'] !== $side);
-
-        return $isSame ? null : $at[$yes] - $at[$ref];
+        return array_any($offered, static fn (Fact $fact): bool => array_any($again, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
     }
 }
