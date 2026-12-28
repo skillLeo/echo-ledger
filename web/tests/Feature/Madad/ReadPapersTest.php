@@ -55,6 +55,7 @@ beforeEach(function () {
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     app()->instance(FactModel::class, $this->model = new PaperModel);
     Queue::fake();
+    openLanguages();
     $this->freezeSecond();
     $this->w = papersShut(fn (): array => factsWorld());
     $this->w['file']->deleteQuietly();

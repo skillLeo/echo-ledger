@@ -28,7 +28,7 @@ use crate::facts;
 use crate::input::{EarsMode, Input, Relay, SpokenTo};
 use crate::json;
 use crate::output::{Job, Message, Out};
-use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, Sides, State};
+use crate::record::{CallState, Checks, ChecksWhy, Fact, Line, Moment, Pack, PackState, Side, Sides, State};
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy, Debug)]
@@ -95,8 +95,8 @@ pub struct Keeper {
     /// What the app wants of the checks. The readers see `paused` while the relay is away.
     checks: Checks,
     relay: Relay,
-    /// The relay said last that the checks of this call are used up.
-    checks_used_up: bool,
+    /// Why the checks are away, when our user is told: said last by the relay, or by the server that gives the call no ticket.
+    checks_why: Option<ChecksWhy>,
     /// What the app itself said of the person's file, and what the checks of the relay have of it. `None`: nobody said anything.
     pack: Option<Pack>,
     relay_pack: Option<PackState>,
@@ -265,7 +265,7 @@ impl Keeper {
             relay_pack: None,
             state,
             relay: Relay::On,
-            checks_used_up: false,
+            checks_why: None,
             trusts: [facts::certain, facts::believable],
             compared: RefCell::default(),
             commands: HashSet::new(),

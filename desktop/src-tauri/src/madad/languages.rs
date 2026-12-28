@@ -34,6 +34,12 @@ impl Pair {
     pub fn shown(&self) -> (&str, &str) {
         (&self.reads, self.speaks.as_ref().unwrap_or(&self.reads))
     }
+
+    /// What our user is thought to speak: he may speak his own language and have it translated, so the language of the call says
+    /// nothing about him unless it is the one he reads.
+    pub fn ours(&self) -> Option<&str> {
+        self.speaks.as_deref().filter(|speaks| *speaks == self.reads)
+    }
 }
 
 /// Who says that a call goes on in other languages.
@@ -52,6 +58,8 @@ pub struct Asked {
     pub pair: Pair,
     /// Theirs was picked for this call, so the ear keeps to it.
     pub is_picked: bool,
+    /// What our user was heard to speak, while that counts. No ear is asked for it, only the server.
+    pub heard_of_us: Option<String>,
 }
 
 /// Why nothing was changed.
@@ -85,6 +93,16 @@ pub trait Around: Send + Sync {
     /// The captions of `recording` go on in `pair`. Answers once they do and the old ear has said its last words; Err: there
     /// is no new ear, and nothing has changed.
     fn hears(&self, recording: String, pair: Pair, by: By) -> BoxFuture<'_, Result<Since, String>>;
+    /// Our user was heard to speak `language` in `recording`. His ear hears any language and stays as it is; the server opens each
+    /// language alone and has to know it (docs/MADAD_API.md, MX-42).
+    fn hears_us(&self, _recording: &str, _language: &str) {}
+    /// What our user was heard to speak in `recording` ([`Around::hears_us`]), while that counts.
+    fn heard_of_us(&self, _recording: &str) -> Option<String> {
+        None
+    }
+    /// Our user picked `pair` for `recording`, which is in it already: no ear is asked for, but what was heard of him may count
+    /// no more ([`picked_now`]).
+    fn picks_again(&self, _recording: &str, _pair: &Pair) {}
     /// `recording` is in `pair`, and its new ear hears from `at_ms` on: everything that asks for its languages gets these.
     fn keeps(&self, recording: &str, pair: &Pair, by: By, at_ms: Option<u64>);
 }
@@ -115,6 +133,9 @@ impl Changes {
             return Err(No::Unknown);
         }
         if pair == before {
+            if by == By::Person {
+                self.around.picks_again(recording, &pair);
+            }
             return Ok(());
         }
         self.goes_on(recording, before, pair, by).await
@@ -122,7 +143,14 @@ impl Changes {
 
     /// What the ear of `recording` is asked for now. `None`: it is not the call that is recorded.
     pub fn asked(&self, recording: &str) -> Option<Asked> {
-        Some(Asked { pair: self.around.pair(recording)?, is_picked: self.around.is_picked(recording) })
+        Some(Asked { pair: self.around.pair(recording)?, is_picked: self.around.is_picked(recording), heard_of_us: self.around.heard_of_us(recording) })
+    }
+
+    /// Our user was heard to speak `language`. No ear is asked for because of it, so it waits for no other change.
+    pub fn heard_us(&self, recording: &str, language: &str) {
+        if self.around.pair(recording).is_some() {
+            self.around.hears_us(recording, language);
+        }
     }
 
     /// They were heard to speak `speaks` since `from_ms`. The same one as before: the ear shall not keep to it any more.
@@ -180,6 +208,37 @@ pub fn reads(recording: &str) -> String {
 pub fn reads_now(recording: &str, language: &str) {
     if reads(recording) != language {
         *picked_to_read() = Some((recording.to_string(), language.to_string()));
+    }
+}
+
+/// What our user was heard to speak, in the call it was heard in.
+static OURS: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn heard_ours() -> MutexGuard<'static, Option<(String, String)>> {
+    OURS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What our user was heard to speak in `recording`.
+pub fn heard_of_us(recording: &str) -> Option<String> {
+    heard_ours().as_ref().filter(|(of, _)| of == recording).map(|(_, language)| language.clone())
+}
+
+/// `recording` is in `pair` from now on, picked or heard. When it is in the language our user reads he is thought to speak that
+/// one, and what was heard of him before counts no more. True: something had been heard.
+pub fn picked_now(recording: &str, pair: &Pair) -> bool {
+    let is_over = pair.ours().is_some() && heard_of_us(recording).is_some();
+    if is_over {
+        heard_of_us_now(recording, None);
+    }
+    is_over
+}
+
+/// He was heard to speak `language` in `recording`; `None`: that counts no more.
+pub fn heard_of_us_now(recording: &str, language: Option<&str>) {
+    let mut heard = heard_ours();
+    match language {
+        Some(language) => *heard = Some((recording.to_string(), language.to_string())),
+        None => drop(heard.take_if(|(of, _)| of == recording)),
     }
 }
 

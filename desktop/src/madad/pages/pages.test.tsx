@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
 import { word, type WindowLang } from "../words";
 import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
+import type { AfterData } from "./data";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
@@ -243,6 +244,26 @@ describe("after the call", () => {
     expect(container.textContent).toContain(word("after.reading", "en", { assistant: "Madad" }));
     expect(container.textContent).not.toContain(word("after.noSteps", "en"));
     expect(container.textContent).not.toContain(word("after.nothingAgreed", "en"));
+  });
+
+  it.each(["en", "ar", "ur"] as const)("says of a call in a language that is not open that nobody read it, and never that there was nothing, in %s", (lang) => {
+    const { container } = render(<After lang={lang} assistant="Madad" data={after(lang, "language")} goal="" onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} />);
+    expect(screen.getByRole("status").textContent).toBe(word("after.language", lang, { assistant: "Madad" }));
+    for (const guess of ["after.noSteps", "after.nothingAgreed", "after.noCard", "after.reading", "before.notReadYet"] as const) expect(container.textContent).not.toContain(word(guess, lang, { assistant: "Madad" }));
+    // What was promised before this call is still there.
+    expect(container.textContent).toContain(after(lang, "language").open[0].text);
+  });
+
+  it.each(["en", "ar", "ur"] as const)("does not say of such a call that there is nothing to check either, beside the name, in %s", (lang) => {
+    const data = after(lang, "language");
+    const head = (more: Partial<AfterData>) => { cleanup(); return render(<AfterStripHead lang={lang} assistant="Madad" data={{ ...data, ...more }} />).container.textContent; };
+    expect(data.learned).toEqual([]);
+    expect(head({})).toBe(word("after.notRead", lang));
+    // A question from before is still one, and with its answer nobody has read the call.
+    const [asked] = after(lang, "agreed").learned.filter((l) => !l.answer);
+    expect(head({ learned: [asked] })).toBe(word("after.learnedOne", lang, { assistant: "Madad" }));
+    expect(head({ learned: [{ ...asked, answer: "yes" }] })).toBe(word("after.notRead", lang));
+    expect(head({ notReady: undefined })).toBe(word("after.nothingToCheck", lang));
   });
 
   it("says once that a call which was only read left nothing, and offers nothing beside it", () => {

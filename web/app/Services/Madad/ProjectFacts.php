@@ -395,6 +395,14 @@ final class ProjectFacts
         ];
     }
 
+    /** Why this call still waits to be read, in a fixed word (wasRead); null: it does not wait, or it is only not its turn yet. */
+    public function whyItWaits(string $recordingId): ?string
+    {
+        $words = Transcript::query()->where(['capture_session_id' => $recordingId, 'kind' => TranscriptKind::Final])->select('id');
+
+        return $this->rows(ClientFactSource::class)->where(['capture_session_id' => $recordingId, 'state' => 'waiting'])->whereIn('transcript_id', $words)->value('reason');
+    }
+
     /**
      * Saves one fact. Its project, workspace and person are this door's; a row it points to must be of this project. A
      * deal takes the place of the one before it, or finds that a later one is there already (settle). A call may be read
@@ -1934,14 +1942,15 @@ final class ProjectFacts
     /**
      * The calls that wait because the person asked. One that was tried says only why it waits (`busy`, `money`, `key`): an old
      * one was asked for, a new one is read by itself. A long one that is read in part is not among them: the rest of it is
-     * read as well, or what was paid would be lost.
+     * read as well, or what was paid would be lost. Nor is one whose language is not open: it can wait for months, nobody can
+     * hurry it, and it holds up no other call.
      *
      * @return Builder<ClientFactSource>
      */
     private function askedFor(Carbon $before): Builder
     {
         return $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where(['state' => 'waiting', 'parts' => 0])
-            ->where(fn (Builder $why) => $why->where('reason', 'asked')->orWhere(fn (Builder $late) => $late->whereNotIn('reason', ['asked', 'edited', 'who'])->where('happened_at', '<', $before)));
+            ->where(fn (Builder $why) => $why->where('reason', 'asked')->orWhere(fn (Builder $late) => $late->whereNotIn('reason', ['asked', 'edited', 'who', LanguageSwitch::REASON])->where('happened_at', '<', $before)));
     }
 
     /**
@@ -2289,9 +2298,9 @@ final class ProjectFacts
     /**
      * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
      * the transcript that was read and a document by its file. One that is not here was never given to a reader; a paper that
-     * waits for a yes to its price is not here either.
+     * waits for a yes to its price is not here either. `closed`: the transcripts that wait only until their language is open.
      *
-     * @return array{transcripts: array<string, string>, files: array<string, string>}
+     * @return array{transcripts: array<string, string>, files: array<string, string>, closed: list<string>}
      */
     public function sourceStates(): array
     {
@@ -2300,6 +2309,7 @@ final class ProjectFacts
         return [
             'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
             'files' => $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id')->all(),
+            'closed' => array_values($sources->where('state', 'waiting')->where('reason', LanguageSwitch::REASON)->pluck('transcript_id')->filter()->all()),
         ];
     }
 

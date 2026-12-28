@@ -35,6 +35,7 @@ use App\Services\Madad\CallSwitch;
 use App\Services\Madad\EngineKeys;
 use App\Services\Madad\Engines;
 use App\Services\Madad\EveryLine;
+use App\Services\Madad\LanguageSwitch;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Contracts\Console\Kernel;
@@ -84,6 +85,10 @@ foreach ($asked['ears'] as $engine) {
     $engines->set($engine, true, 4_000, $user->id);
 }
 app(CallSwitch::class)->set(true, $user->id);
+// Our invented person is a customer: a call gets its ticket only in a language that is open for customers.
+foreach (array_keys(LanguageSwitch::KINDS) as $kind) {
+    app(LanguageSwitch::class)->set($kind, true);
+}
 app(SettingsRepository::class)->set('relay.url', getenv('MADAD_STANDS') === '1' ? 'ws://127.0.0.1:'.getenv('RELAY_PORT') : RELAY_HOST);
 app(RelaySecret::class)->rotate($asked['relay_secret']);
 app(CallKeys::class)->rotate();

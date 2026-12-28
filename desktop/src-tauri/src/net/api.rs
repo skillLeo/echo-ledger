@@ -2861,6 +2861,9 @@ pub struct EarSide {
     pub chosen: bool,
     /// What it is translated into: `ar`, `ur` or `en`.
     pub into: String,
+    /// What this side was heard to speak, when that is not in `language`. Only the server's switch for one language looks at it
+    /// (docs/MADAD_API.md, MX-42); the engine is never asked with it.
+    pub speaks: Option<String>,
 }
 
 /// An answer that stands under `data`.
@@ -2877,6 +2880,10 @@ pub fn call_ear_body(sides: &[(&str, EarSide)], file_id: Option<&str>) -> serde_
         body["sides"][*name] = json!({ "language": side.language, "into": side.into });
         if side.chosen && side.language.is_some() {
             body["sides"][*name]["chosen"] = json!(true);
+        }
+        // Only when there is one: a server from before it refuses a name it does not know.
+        if let Some(speaks) = &side.speaks {
+            body["sides"][*name]["speaks"] = json!(speaks);
         }
     }
     if let Some(id) = file_id {

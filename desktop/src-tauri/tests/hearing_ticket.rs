@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{MockServer, Recorded, Reply, Router};
-use desktop_lib::hearing::app::{Choice, ticket};
+use desktop_lib::audio::types::Channel;
+use desktop_lib::hearing::app::{Choice, spoken, ticket};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::Person;
+use desktop_lib::madad::languages::Pair;
 use desktop_lib::net::api::ApiClient;
 use serde_json::{Value, json};
 
@@ -40,6 +42,69 @@ async fn the_ticket_names_the_picked_person_and_nobody_picked_is_the_body_it_alw
         (Person::Is("01JF3QPERSON".into()), json!({"file_id": "01JF3QPERSON"})),
     ] {
         assert_eq!(ask(person, |_| given()).await, (vec![body], Ok("t1".into())));
+    }
+}
+
+/// What each side speaks stands in every question, `null` for the one nobody has said, and a no for them is not one for good.
+#[tokio::test]
+async fn the_ticket_names_the_languages_of_the_call_and_hears_that_one_is_not_open() {
+    common::init_tls();
+    let server = MockServer::start(Router::new().route("POST", PATH, |request: &Recorded, _| {
+        let is_open = request.json()["langs"] == json!({"me": "en", "them": "en"});
+        let is_known = !request.json()["langs"].as_object().unwrap().values().any(Value::is_null);
+        let reason = if is_known { "language" } else { "language_unknown" };
+        let refusal = json!({"code": "turned_off", "feature": "madad", "reason": reason, "message": "Not ready."});
+        if is_open { given() } else { Reply::json(403, refusal) }.into()
+    }));
+    let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
+    let choice = Mutex::<Choice>::default();
+    let pair = |reads: &str, speaks: Option<&str>| Pair { reads: reads.into(), speaks: speaks.map(str::to_string) };
+    let rows = [
+        (pair("en", Some("en")), json!({"me": "en", "them": "en"}), true),
+        // Our user reads Urdu in an English call: nobody knows what they speak themselves.
+        (pair("ur", Some("en")), json!({"me": null, "them": "en"}), false),
+        (pair("ur", Some("ur")), json!({"me": "ur", "them": "ur"}), false),
+        (pair("ur", None), json!({"me": null, "them": null}), false),
+        (pair("en", Some("en")), json!({"me": "en", "them": "en"}), true),
+    ];
+    for (pair, langs, is_open) in rows {
+        choice.lock().unwrap().speak(Some(spoken(&pair, None)));
+        let answer = ticket(&api, "s-1", &Person::AsBefore, &choice, vec![]).await.map(|grant| grant.token);
+        let no = if langs["me"].is_null() { NoTicket::NotKnown } else { NoTicket::NotOpen };
+        assert_eq!(answer, if is_open { Ok("t1".into()) } else { Err(no) }, "{pair:?}");
+        assert_eq!(server.requests_to("POST", PATH).last().unwrap().json(), json!({"langs": langs}), "{pair:?}");
+    }
+
+    // The same no goes to the live captions, which there are only once: so it stands in this one test. Nobody knows the language
+    // because no translated stream hears the call: that one is still asked for. Any other no ends those that run.
+    let ears = desktop_lib::stt::heard::ears();
+    let recording = ears.start("r-ticket", false);
+    let side = || desktop_lib::net::api::EarSide { language: Some("en".into()), chosen: false, into: "en".into(), speaks: None };
+    for (names, goes_on) in [(false, true), (true, false)] {
+        ears.translate(Some(desktop_lib::stt::heard::Languages { me: side(), them: side() }));
+        choice.lock().unwrap().speak(Some(spoken(&pair("ur", Some("en")), None)));
+        choice.lock().unwrap().names(names);
+        assert_eq!(ticket(&api, "s-1", &Person::AsBefore, &choice, vec![]).await.map(|grant| grant.token), Err(NoTicket::NotKnown));
+        assert_eq!(recording.translated(&[Channel::System], Instant::now()).is_some(), goes_on, "named: {names}");
+    }
+}
+
+/// Today's captions don't name the language of a line. What our user speaks is unknown then, whatever the call is set to, and the
+/// language that the others are set to still stands there: a closed one is never taken for an unknown one.
+#[tokio::test]
+async fn while_nobody_listens_for_the_language_the_ticket_says_that_nobody_knows_it() {
+    common::init_tls();
+    let server = MockServer::start(Router::new().route("POST", PATH, |_, _| given().into()));
+    let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
+    for them in ["en", "ur", "fr"] {
+        // A call that begins, and the same one later.
+        let choice = Mutex::<Choice>::default();
+        for (names, me) in [(false, None), (true, Some(them)), (false, None)] {
+            choice.lock().unwrap().speak(Some(spoken(&Pair { reads: them.into(), speaks: Some(them.into()) }, None)));
+            choice.lock().unwrap().names(names);
+            assert_eq!(ticket(&api, "s-1", &Person::Nobody, &choice, vec![]).await.map(|grant| grant.token), Ok("t1".into()));
+            assert_eq!(server.requests_to("POST", PATH).last().unwrap().json()["langs"], json!({"me": me, "them": them}), "{names}");
+        }
     }
 }
 

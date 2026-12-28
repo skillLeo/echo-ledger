@@ -18,6 +18,7 @@ use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\KeyFacts\Lists;
+use App\Services\Madad\LanguageSwitch;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\PagesAMonth;
 use App\Services\Madad\ProjectFacts;
@@ -130,6 +131,9 @@ final class PageMaker
         }
         if ($draft->busy_at?->isAfter(now()->subMinutes(self::LOST_MINUTES))) {
             return self::SOON;
+        }
+        if (! $this->calls->mayRead($file, $owner, $session, $world['lines'])) {
+            return $this->fail($draft, LanguageSwitch::REASON); // also of a call that was read while its language was open
         }
         if (! $this->month->take($session->id, $owner, (int) $file->workspace_id)) {
             return $this->fail($draft, 'month'); // Nothing stood on it, so it was given back, and others took the last one meanwhile.

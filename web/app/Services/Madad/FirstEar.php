@@ -96,6 +96,7 @@ final class FirstEar
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly CallSwitch $calls,
+        private readonly LanguageSwitch $languages,
         private readonly Entitlements $entitlements,
         private readonly SttGrants $grants,
         private readonly StreamingGrants $reports,
@@ -110,7 +111,7 @@ final class FirstEar
     /**
      * The streams for the sides [$asked] of the call [$callId] of [$device].
      *
-     * @param  array{sides: array<string, array{into: string, language?: string|null, chosen?: bool}>, file_id?: string|null, sample_rate?: int|null, reports_all?: bool}  $asked
+     * @param  array{sides: array<string, array{into: string, language?: string|null, chosen?: bool, speaks?: string|null}>, file_id?: string|null, sample_rate?: int|null, reports_all?: bool}  $asked
      * @return array<string, mixed>
      */
     public function for(Device $device, string $callId, array $asked): array
@@ -129,7 +130,7 @@ final class FirstEar
             return ['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => [], 'translate' => 'off'];
         }
 
-        $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        $longest = $this->longest($device, self::spoken($asked['sides']), count($sides), (bool) ($asked['reports_all'] ?? false));
         // It has just refused this device as full: the captions go on at another engine meanwhile.
         if ($this->room->on() && $this->room->refusedLately($device, SttProviderKey::Soniox->value)) {
             throw self::unavailable();
@@ -227,11 +228,14 @@ final class FirstEar
      * What the person may do and what they have left, as for today's captions: how many seconds each stream may last. Never
      * longer than a short grant, also while the server gives long ones: only the engine itself ends a stream for certain,
      * so a place that was given back too early is wrong for that long at most. The apps move to the next stream by then.
+     *
+     * @param  list<string|null>  $spoken  what both sides speak ([spoken])
      */
-    private function longest(Device $device, int $streams, bool $reportsAll): int
+    private function longest(Device $device, array $spoken, int $streams, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
         $this->calls->check();
+        $this->languages->check($device->user, $workspaceId, $spoken);
         if (! $this->entitlements->allows($workspaceId, $userId, self::FEATURE)) {
             throw Entitlements::locked(self::FEATURE);
         }
@@ -251,6 +255,26 @@ final class FirstEar
         $this->grants->assertRoom($device, SttGrants::KIND_CAPTIONS);
 
         return min(SttGrants::MAX_SESSION_SECONDS, $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, $streams));
+    }
+
+    /**
+     * What the switch for one language is asked about: of both sides, also of one that gets no stream, the language it is set to
+     * and the one it was heard to speak, so that neither opens what the other one closes. Null for a side of which nobody has
+     * said any. The engine is asked with `language` alone.
+     *
+     * @param  array<string, array{into: string, language?: string|null, chosen?: bool, speaks?: string|null}>  $sides
+     * @return list<string|null>
+     */
+    private static function spoken(array $sides): array
+    {
+        $spoken = [];
+        foreach (['me', 'client'] as $side) {
+            $set = $sides[$side]['language'] ?? null;
+            $heard = $sides[$side]['speaks'] ?? null;
+            $spoken = [...$spoken, ...(array_values(array_filter([LanguageSwitch::isUnknown($set) ? null : $set, $heard])) ?: [null])];
+        }
+
+        return $spoken;
     }
 
     /** The project of the call, when it is the person's own in this workspace. */

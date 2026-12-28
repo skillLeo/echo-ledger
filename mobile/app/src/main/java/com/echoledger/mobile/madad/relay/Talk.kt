@@ -52,6 +52,9 @@ interface Talk {
 
     /** The connection is over. What still waits here was for that one. */
     fun lost()
+
+    /** The server gives this call no ticket, because its language is not open: our user is told why nothing is checked. */
+    fun notOpen()
 }
 
 /**

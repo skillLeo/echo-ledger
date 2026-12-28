@@ -15,6 +15,8 @@ export interface AfterAnswer {
   /** False: the call was only read, and nothing of it was kept. */
   kept: boolean;
   state: string;
+  /** `language`: the call is not read, because its language is not open for customers yet. */
+  reason?: string;
   file: { id: string; name: string; kind: string | null } | null;
   steps: OpenEntry[];
   open: OpenEntry[];
@@ -26,12 +28,13 @@ export interface AfterAnswer {
 const ANSWERS: readonly string[] = ["right", "fixed", "not_important"] satisfies NonNullable<Learned["answer"]>[];
 
 /** `known`: what the window calls the other side; the file says it better. */
-export function afterFrom(answer: AfterAnswer, lang: WindowLang, known?: string): Pick<AfterData, "them" | "reading" | "keptNothing" | "steps" | "heard" | "open" | "learned"> {
+export function afterFrom(answer: AfterAnswer, lang: WindowLang, known?: string): Pick<AfterData, "them" | "reading" | "notReady" | "keptNothing" | "steps" | "heard" | "open" | "learned"> {
   const them = answer.file ? { id: answer.file.id, name: calledName(answer.file) } : known ? { name: known } : null;
   const { open, learned } = entriesIn(lang, them?.name ?? word("before.they", lang));
   return {
     them,
     reading: answer.state === "reading",
+    notReady: (answer.kept && answer.reason === "language") || undefined,
     keptNothing: !answer.kept || undefined,
     steps: answer.steps.filter((step) => !isUnchecked(step)).flatMap(open).map((step) => ({ ...step, done: false })),
     heard: answer.steps.filter(isUnchecked).flatMap(open),

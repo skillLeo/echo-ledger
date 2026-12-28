@@ -43,13 +43,18 @@ class CallShotsTest {
         val dark: Boolean = true,
         val scale: Float = 1f,
         val used: Boolean = false,
-        val checksUsed: Boolean = false
+        val checksUsed: Boolean = false,
+        val notReady: Boolean = false
     ) {
-        /** [used]: with suggested answers that are used up, [checksUsed]: with checks that are. */
+        /**
+         * [used]: with suggested answers that are used up, [checksUsed]: with checks that are. [notReady]: in a language that
+         * is not open.
+         */
         fun call(): CallNow {
             var call = SavedCall.at(language, ms)
             if (used) call = call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "used_up"))
             if (checksUsed) call = call.copy(state = call.state?.copy(checks = "paused", checksWhy = "used_up"))
+            if (notReady) call = call.copy(state = call.state?.copy(checks = "paused", checksWhy = "language"))
             return call
         }
     }
@@ -129,5 +134,12 @@ class CallShotsTest {
         listOf("ur", "ar", "en").map { Shot("narrow-checks-used-up", SavedCall.TALK, it, checksUsed = true) } +
             Shot("narrow-checks-used-up", SavedCall.TALK, "ur", dark = false, scale = 2f, checksUsed = true) +
             Shot("narrow-both-used-up", SavedCall.TALK, "ur", used = true, checksUsed = true)
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun `a language that is not open yet, with large letters too`() = take(
+        listOf("ur", "ar", "en").map { Shot("narrow-not-ready", SavedCall.TALK, it, notReady = true) } +
+            Shot("narrow-not-ready", SavedCall.TALK, "ur", dark = false, scale = 2f, notReady = true)
     )
 }

@@ -61,6 +61,11 @@ pub enum NoTicket {
     Later,
     /// The server says no: this call has no checks.
     Never,
+    /// The language of the call is not open. Asked for again as soon as something else has to stand in the ticket
+    /// ([`Sender::wants_another`]), and now and then, because it may be opened meanwhile.
+    NotOpen,
+    /// The same while nobody knows the language: it can still turn out to be an open one.
+    NotKnown,
 }
 
 /// Fetches a ticket for this call.
@@ -100,6 +105,8 @@ pub struct Policy {
     pub lost_after: Duration,
     /// How long the last sound and the goodbye may take once the call is over.
     pub goodbye: Duration,
+    /// How long after [`NoTicket::NotOpen`] the server is asked again when nothing changed in the call.
+    pub open_again: Duration,
 }
 
 impl Default for Policy {
@@ -111,6 +118,7 @@ impl Default for Policy {
             ping_every: Duration::from_secs(5),
             lost_after: Duration::from_secs(12),
             goodbye: Duration::from_secs(1),
+            open_again: Duration::from_secs(600),
         }
     }
 }
@@ -237,6 +245,8 @@ enum Served {
     Lost { code: Option<u16> },
     /// The server gives this call no other ticket.
     Refused,
+    /// Its language is not open any more: the ticket that is there is not used up either.
+    NotOpen,
 }
 
 /// All that is read of the relay's messages here: what kind it is.
@@ -275,6 +285,12 @@ impl Task {
                         match served {
                             Served::Stopped => return EndReason::Closed,
                             Served::Refused => return no_checks(),
+                            Served::NotOpen => {
+                                if self.may_be_open().await.is_none() {
+                                    return EndReason::Closed;
+                                }
+                                continue;
+                            }
                             Served::Lost { code: Some(CALL_OVER) } => return EndReason::GaveUp("The relay has ended this call.".into()),
                             Served::Lost { code } => match after_close(code) {
                                 AfterClose::End(Ended::Closed) => return EndReason::Closed,
@@ -306,6 +322,13 @@ impl Task {
                         }
                     }
                     Some(Err(NoTicket::Never)) => return no_checks(),
+                    Some(Err(NoTicket::NotOpen | NoTicket::NotKnown)) => {
+                        self.has = wanted;
+                        if self.may_be_open().await.is_none() {
+                            return EndReason::Closed;
+                        }
+                        continue;
+                    }
                     Some(Err(NoTicket::NotYet)) => {
                         if self.meanwhile(sleep(NOT_YET)).await.is_none() {
                             return EndReason::Closed;
@@ -327,6 +350,17 @@ impl Task {
                 return EndReason::Closed;
             }
         }
+    }
+
+    /// The language of the call is not open. Waits until something else has to stand in the ticket than in the one that was
+    /// refused, or it may have been opened, and forgets the ticket that is there; `None` once the app stopped it. What was said
+    /// until then was in a closed language: the relay never gets that sound, not even its last seconds.
+    async fn may_be_open(&mut self) -> Option<()> {
+        self.grant = None;
+        let (mut wanted, refused, again) = (self.wanted.clone(), self.has, self.policy.open_again);
+        let waited = self.meanwhile(async move { drop(tokio::time::timeout(again, wanted.wait_for(|now| *now != refused)).await) }).await;
+        self.lines.iter_mut().for_each(Line::forget);
+        waited
     }
 
     /// Does `work` while the sound goes on coming in; `None` once the app stopped it.
@@ -532,6 +566,11 @@ impl Task {
                         // something else again was wanted meanwhile.
                         Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
+                        // Not one word more of it goes to the relay.
+                        Err(NoTicket::NotOpen | NoTicket::NotKnown) => {
+                            self.has = wanted;
+                            return Served::NotOpen;
+                        }
                         Err(NoTicket::NotYet | NoTicket::Later) => now + self.policy.connection.refresh_retry,
                     };
                 }

@@ -18,6 +18,7 @@ use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\LanguageSwitch;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
@@ -58,6 +59,7 @@ final class CallReader
         private readonly Paying $paying,
         private readonly Saver $saver,
         private readonly SettingsRepository $settings,
+        private readonly LanguageSwitch $languages,
     ) {}
 
     /**
@@ -91,6 +93,10 @@ final class CallReader
             if (array_filter($lines, static fn (Line $line): bool => $line->clear) === []) {
                 return $over('skipped', 'empty');
             }
+            // It waits, for nothing, and is read when somebody opens the language (ReadForFacts::nightly). The next one goes on.
+            if (! $this->mayRead($file, $person, $session, $lines)) {
+                return $over('waiting', LanguageSwitch::REASON, asked: false);
+            }
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
@@ -121,6 +127,17 @@ final class CallReader
 
             return $over('failed', 'error');
         }
+    }
+
+    /**
+     * Whether the languages of this call, as its [$lines] have them, are open for this person. A voice note was no call with
+     * captions, and nobody asks.
+     *
+     * @param  list<Line>  $lines
+     */
+    public function mayRead(Client $file, User $person, CaptureSession $session, array $lines): bool
+    {
+        return $session->source_app === SourceApp::VoiceNote || $this->languages->mayRead($person, (int) $file->workspace_id, $lines);
     }
 
     /**

@@ -171,7 +171,7 @@ async fn a_call_that_ends_meanwhile_gets_nothing_and_a_later_press_on_the_langua
 async fn what_our_user_picks_counts_more_than_what_was_heard() {
     let (app, changes) = changes(App::new(pair("en", Some("en"))));
     let was = changes.asked("c_1").unwrap();
-    assert_eq!(was, Asked { pair: pair("en", Some("en")), is_picked: false });
+    assert_eq!(was, Asked { pair: pair("en", Some("en")), is_picked: false, heard_of_us: None });
     assert_eq!(changes.heard("c_1", &was, "ar", 48_200).await, Ok(()));
     assert_eq!(app.asked()[..2], ["a new ear for c_1: en, ar (a hint)", "c_1 is in en, ar from Some(61500) (heard since 48200)"]);
     // Their next lines still tell of the call as it was before that.
@@ -200,7 +200,7 @@ async fn the_language_chip_pressed_while_the_heard_one_is_opened_stays() {
         app.opens.as_ref().unwrap().notify_one();
         assert_eq!(heard.await.unwrap(), Ok(()));
         assert_eq!(app.asked(), ["a new ear for c_1: en, ar (a hint)", "the new words go on"], "{picked}");
-        assert_eq!(changes.asked("c_1"), Some(Asked { pair: pair("en", Some(picked)), is_picked: true }));
+        assert_eq!(changes.asked("c_1"), Some(Asked { pair: pair("en", Some(picked)), is_picked: true, heard_of_us: None }));
     }
 }
 
@@ -221,6 +221,29 @@ fn a_side_nobody_named_is_shown_in_the_language_our_user_reads() {
     assert_ne!(pair("en", None).shown(), pair("en", Some("ar")).shown());
 }
 
+/// What our user was heard to speak belongs to one call. A language he picks takes it back.
+#[test]
+fn what_was_heard_of_us_is_of_one_call_alone() {
+    assert_eq!(heard_of_us("c_of_us"), None);
+    heard_of_us_now("c_of_us", Some("ur"));
+    assert_eq!((heard_of_us("c_of_us").as_deref(), heard_of_us("c_next")), (Some("ur"), None));
+    heard_of_us_now("c_next", None);
+    assert_eq!(heard_of_us("c_of_us").as_deref(), Some("ur"), "another call takes nothing back");
+    heard_of_us_now("c_of_us", None);
+    assert_eq!(heard_of_us("c_of_us"), None);
+
+    // In the same test: there is one place for it, and tests run side by side. Only a call in the language he reads says what he speaks.
+    heard_of_us_now("c_picked", Some("en"));
+    for elsewhere in [pair("ur", None), pair("ur", Some("en")), pair("ur", Some("ar"))] {
+        assert!(!picked_now("c_picked", &elsewhere), "{elsewhere:?}");
+        assert_eq!(heard_of_us("c_picked").as_deref(), Some("en"), "{elsewhere:?}");
+    }
+    assert!(!picked_now("c_other", &pair("ur", Some("ur"))), "of another call");
+    assert!(picked_now("c_picked", &pair("ur", Some("ur"))));
+    assert_eq!(heard_of_us("c_picked"), None);
+    assert!(!picked_now("c_picked", &pair("ur", Some("ur"))), "nothing new is told");
+}
+
 /// Whoever asks for the languages of a call has to get those of the call. One that still asked for the app's would turn the
 /// translation back with the next word.
 #[test]
@@ -236,11 +259,34 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     let itself = keeps.find("self.translate(").expect("the engine is told");
     assert!(told < itself && keeps[told..itself].contains("before.shown() == pair.shown()"));
     assert_eq!(keeps.matches("translate(").count(), 1, "never twice");
+    // The server decides by the languages whether the call has checks, so it hears of them there too.
+    assert!(keeps[itself..].contains("crate::madad::languages_known();"));
+    assert!(engine.matches("spoken(&pair, languages::heard_of_us(recording))").count() == 1 && engine.contains("self.recording().and_then(|recording| self.spoken(&recording))"), "compared with what the ticket says");
+    // What our user was heard to speak goes to the server at once, and what he picks counts more.
+    let hears_us = &engine[engine.find("fn hears_us(").unwrap()..];
+    let hears_us = &hears_us[..hears_us.find("\n    }\n").unwrap()];
+    assert!(hears_us.contains("self.translate(Some(recording));") && hears_us.contains("crate::madad::languages_known();"));
+    assert_eq!(keeps.matches("languages::picked_now(recording, pair);").count(), 1);
+    assert!(keeps.find("languages::picked_now(") < keeps.find("emit_recording_state("), "before anybody asks for it");
+    let again = &engine[engine.find("fn picks_again(").unwrap()..];
+    assert!(again.starts_with("fn picks_again(&self, recording: &str, pair: &Pair) {\n        if languages::picked_now(recording, pair) {\n            self.translate(Some(recording));\n            crate::madad::languages_known();"));
     // What is picked in the window is a wall for the engine, and it is marked where the new ear hears.
     assert!(include_str!("../languages.rs").contains("change(&call, Pair { reads: me, speaks: them }, By::Person)"));
     assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));
     // What was heard is only a hint, also for every ear after the first one, and marked where it was heard first.
     assert!(engine.contains("state.heard_language(recording).is_none()\n        && state.recording_language.of(recording)") && keeps.contains("(By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms)"));
+    // The language button of the captions says it before the stream opens anew, and before the state is told.
+    let button = include_str!("../../actions.rs");
+    let button = &button[button.find("pub async fn set_recording_language(").unwrap()..];
+    let button = &button[..button.find("\n}\n").unwrap()];
+    let places = ["speaks_from(", "crate::madad::languages::picked_now(", "crate::madad::language_picked();", "language_changed(", "emit_recording_state("].map(|step| button.find(step).expect(step));
+    assert!(places.is_sorted(), "{places:?}");
+    // A call whose language is open again: the wait is over, and a stream that translates nothing is changed for one that does.
+    let again = &engine[engine.find("fn opens_again(").unwrap()..];
+    let again = &again[..again.find("\n    }\n").unwrap()];
+    assert!(again.contains("self.translate(Some(recording));") && again.contains("live.translates_again(&recording).await"));
+    let streams = include_str!("../../stt/mod.rs");
+    assert!(streams.contains("heard.languages().is_some()") && streams.contains("self.goes_on(recording, language, Some(languages), is_plain).await"));
     // The transcript of the file goes by what our user said alone: a heard language is in its marks, and only as "not known".
     let actions = include_str!("../../actions.rs");
     assert_eq!(actions.matches("language: state.recording_language(").count(), 2);

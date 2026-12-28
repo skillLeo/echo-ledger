@@ -42,7 +42,7 @@ impl Keeper {
     /// The state that follows. `has_wall`: the app said what time it is.
     fn go_on(&mut self, mut next: CallState, has_wall: bool) {
         next.checks = self.checks_now();
-        next.checks_why = (self.checks_used_up && next.checks == Checks::Paused).then_some(ChecksWhy::UsedUp);
+        next.checks_why = self.checks_why.filter(|_| next.checks == Checks::Paused);
         if next.file_id != self.state.file_id {
             // The checks have the old file until the relay says otherwise. The new one is at most on its way.
             let is_open = next.file_id.is_some();
@@ -133,8 +133,10 @@ impl Keeper {
     pub(super) fn change_relay(&mut self, relay: Relay) {
         let was_away = self.relay == Relay::Away;
         match relay {
-            Relay::UsedUp => self.checks_used_up = true,
-            Relay::On | Relay::New => self.checks_used_up = false,
+            Relay::UsedUp => self.checks_why = Some(ChecksWhy::UsedUp),
+            Relay::Language => self.checks_why = Some(ChecksWhy::Language),
+            Relay::LanguageUnknown => self.checks_why = Some(ChecksWhy::LanguageUnknown),
+            Relay::On | Relay::New => self.checks_why = None,
             // A connection that is lost brings none back.
             Relay::Away => {}
         }

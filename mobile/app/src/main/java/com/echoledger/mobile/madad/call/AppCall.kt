@@ -248,8 +248,9 @@ internal class AppCall(
         private val picked = Picked()
         private val relay = CallRelay(
             ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, again ->
-                val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person, again)
+                // Nobody listens for the language on the phone, so what our user speaks is never said (docs/MADAD_API.md, MX-42).
+                (host.api() ?: throw IOException("signed out"))
+                    .callTicket(session, me = null, them = inTicket(host.now().speaks), person, again)
             },
             talk,
             sound,
@@ -285,6 +286,8 @@ internal class AppCall(
             if (picked.pick(file)) relay.wantsAnother()
         }
 
+        override fun language() = relay.wantsAnother()
+
         override fun stop() = relay.stop()
 
         override fun leave() {
@@ -297,10 +300,5 @@ internal class AppCall(
     companion object {
         /** When the server could not be reached, how the two are spoken to is asked for again after so long. */
         private val ASK_AGAIN_MS = listOf(3_000L, 20_000L, 60_000L)
-
-        /** The languages a side can be named in, in the relay's ticket. */
-        private val SPOKEN = setOf("ar", "ur", "en")
-
-        private fun single(speaks: String?): String? = speaks?.takeIf { it in SPOKEN }
     }
 }

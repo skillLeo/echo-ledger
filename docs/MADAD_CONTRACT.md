@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.15.0
+# Madad contract · one line, one record · version 1.17.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.15.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.17.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -528,6 +528,9 @@ the other times and says in a note when a call misses them, all but the first ro
   message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
 - `checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may. Captions go on. It ends when `checks` is `on`
   again. Without it the pause is for a moment, and a window promises nothing else. A window says `used_up` once and calmly, without red and without an offer.
+  `language` means that the server has no translation and no checks for the language of this call yet: it is said in the same way and ends in the same way,
+  mostly because the call goes on in another language. `language_unknown` means that nobody knows the language of this call yet, and until then there is
+  no translation and there are no checks: a window does not say that a language is not ready, and does not promise that it becomes known. A reader that does not know a reason takes the pause as one without it.
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
@@ -658,6 +661,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.17.0 | 2026-12-28 | `language` in `checks_why`: a call in a language that is not open for customers has no translation and no checks, and a window said that they are off right now · `language_unknown`: an English call on Auto was told that its language is not ready, before anybody had heard which one it is |
 | 1.15.0 | 2026-12-28 | `trial` on a card: a check that finds too few problems is off for customers, and the people of our trial have to see which cards those are · `looks` is `off` too while one of the checks 1 to 6 is off for this person: without its card a wrong price stood under "Nothing to fix" |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: `not_checked` may still become `checking` by the ears. 470,000 stood grey for 74,000, although an engine had heard the right number before the person went on |
 | 1.13.0 | 2026-12-28 | Said exactly, no new field: a name, a coin or a "not" that is found only at `line.settled` may be written in its usual way there, and the button for a piece of a number says a plain number. A question offered «8 و40,000 ريال», which everybody reads as 48,000, and stored 40,000. An answer that nobody can know ("ok نہیں") is asked with a yes and a no, and never counts as a yes |

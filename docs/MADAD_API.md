@@ -167,7 +167,8 @@ missing:
   Left out, `file_id` counts in any case. So an app sends a pick once without `file_v`, because the newest pick counts; again with
   it, when the answer was lost; and no `file_id` when it only asks for the next ticket. When it told more than one pick without an
   answer, the choice that counts can be an older one of its own: then it sends the newest once more, without `file_v`.
-- `langs`: the language of each side, when known.
+- `langs`: the language of each side, `null` for one that nobody has said. Send it with every ticket, and ask for a new ticket when
+  a language changes: for a customer's call it decides whether there is one ([MX-42](#mx-42)).
 
 `200`, never kept by a cache:
 
@@ -189,6 +190,8 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `403 not_allowed` | The person may only view in this workspace |
 | `403 turned_off`, `feature`: `call_checks` | Every part is turned off for this person |
 | `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language` | A side speaks a language that is not open for customers ([MX-42](#mx-42)) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language_unknown` | Nobody knows yet what a side speaks, and not every language is open for customers ([MX-42](#mx-42)) |
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
@@ -379,6 +382,10 @@ right `stt:token`, and the flag `gt_captions` or `md_window`.
   server does not compare it with `language`: a side that already speaks it gets a translated stream all the same.
 - `language`: what this side speaks. Missing or `null`: nobody knows yet, and the engine listens for Arabic, Urdu and
   English. English may always be mixed in.
+- `speaks`: what this side was heard to speak, when that is not what `language` says. It counts for the languages that are open
+  for customers (MX-42) and for nothing else: the engine is asked with `language`. Leave it out when nothing was heard yet. An
+  app that does not listen for the language, as the phone, says `auto` for `me`: then nobody knows what is spoken in the call,
+  whatever it is set to.
 - `chosen`: the user picked this language. Only then does the engine keep to it. Leave it out for a language that was
   guessed, or words in another one are lost.
 - `file_id`: the project of the call. Its names are heard better and are never translated.
@@ -412,6 +419,8 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language` | A side speaks a language that is not open for customers ([MX-42](#mx-42)) |
+| `403 turned_off`, `feature`: `madad`, `reason`: `language_unknown` | Nobody knows yet what a side speaks, and not every language is open for customers ([MX-42](#mx-42)) |
 | `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
 | `403 budget_exceeded` | The server's month is used up |
@@ -703,6 +712,7 @@ somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
 |---|---|
 | `kept` | `false`: a call that was only read, and nothing of it was kept. Then `reason` is `keep_nothing`, `state` is `ready` and every list is empty: the page says one sentence and shows nothing else |
 | `state` | `reading`: more may come, ask again in 10 seconds. `ready`: this is all. What is known already is there in both |
+| `reason` | beside `"kept": true` only `language`: the language of this call is not open for customers yet ([MADAD_OPEN.md](runbooks/MADAD_OPEN.md)), so nobody read it. The page says so, and never that nothing was agreed. Once the language is open the call is read in the night, and the field is gone |
 | `file` | the person or project the recording is in, or null. Without one nothing is read for facts, and the lists are empty |
 | `private` | only with the flag `md_page` ([AG-17](#ag-17)). `true`: the call is about something that nobody sends on. `null`: its words are not written down yet, so nobody knows |
 | `steps` | what was promised in this call and is not kept yet, by both sides: the earliest day first, those without a day last |
@@ -1438,6 +1448,66 @@ This is not the pause of the AI features (`ai_paused`): that one ends no running
 
 A new address that gives a call something of Madad asks `CallSwitch::check()` right before it asks the plan.
 
+## MX-42
+
+Which languages are open for customers in calls: Admin › AI in calls, five switches, one for each kind of talk that has its own
+quality number: English, Arabic, Urdu, Arabic with English, Urdu with English. All are closed at the start, and also when what is
+saved is missing or broken (`App\Services\Madad\LanguageSwitch`, the settings `madad.open.<kind>`). The super admin and our test
+accounts (`workspaces.is_test`) are never asked: they have every language.
+
+What the two sides speak decides, and both have to be open. `ear1` counts both sides also when one gets no stream, and of each
+side what it is set to and what was heard: neither opens what the other one closes.
+
+| A side speaks | It needs |
+|---|---|
+| English | English |
+| Arabic, Urdu | the language, and the language with English: English words can come at any time, and nobody knows it before |
+| nobody knows it (`null`, `auto`, or an app that sends no languages) | all five |
+| any other language | never open: nobody measured it |
+
+Closed, `ticket` and `ear1` answer as while Madad in calls is off (MM-14d), so an app that knows only that switch does the right
+thing: it hands the captions over to today's and closes the translated streams. `reason` says that it is about this call:
+
+```json
+{"message": "The translation and the checks aren’t ready for the language of this call yet, but everything else in your call goes on.", "code": "turned_off", "feature": "madad", "reason": "language"}
+```
+
+While nobody knows what a side speaks, the other one is open and at least one language is, the `reason` is `language_unknown`, with a
+message that says nothing of a language: it can still turn out to be an open one. In every other case it is `language`.
+
+It comes after the switch for everybody and before the plan: nobody is offered a plan for a language that is closed. A running call
+keeps the languages of its newest ticket (`madad_calls.langs`). When one of them is closed, `must-stop` names the call and it loses
+the checks within 20 seconds; the translated streams end as in MM-14d. When the language of a call becomes an open one, the next
+ticket is given. `POST /api/stt/token` and the recording never ask this switch.
+
+After this no the computer app sends no sound and no words of the call to the relay. It asks for a ticket again as soon as the
+languages of the call change, and every 10 minutes because the language may be open by then. The sound that came in until then is
+thrown away, and a new connection gets none of the lines before. The window says it once and calmly (`checks_why`: `language` or
+`language_unknown`, docs/MADAD_CONTRACT.md) and the captions go on. What our user is heard to speak counts from 3 lines on (5 in
+English), as for the other side.
+
+**Today's captions do not name the language of a line** (the engines are asked for it only in translated streams). A customer's call
+that begins on Auto has only those, so nothing is heard of its language and it stays `language_unknown` until somebody picks one. The
+same is true for our user's own side when they read another language than the call is in.
+
+So `langs.me` is `null` as long as no translated stream hears both sides of the call, whatever it is set to: at its start, while the
+engine has no room, after a break. `langs.them` stays what the call is set to, so a closed language is still called closed. The app
+asks for a ticket again at the moment other streams hear the call. While all five are open a ticket is given each time, over the
+connection that is there. If one is not, the ticket is refused and the app sends nothing more. That no ends no translated stream and
+keeps nobody from asking for one: it is what the call waits for.
+
+**The phone does not listen for the language of a call.** Somebody can go on in Urdu in a call that is set to English, and nobody
+would notice. So it never says what our user speaks (`langs.me` is `null`, `speaks` is `auto`), and a customer's call there has
+Madad only while all five are open. Its sentence says nothing of a language. The same holds for the translated captions of a call that
+is only read on the computer (`speaks` is `auto` there too).
+
+A finished call follows the same five switches, by the languages its lines are in (3 lines and a tenth of what one voice says). In a
+closed one it is not read for its file, no page is made of it, it costs nothing and is none of the pages of the month. The page after
+the call says so (`reason`: `language`). It is read in the night after its language was opened. Voice notes, papers and what was read
+before stay as they are.
+
+Into which language a call is translated is not asked.
+
 ## MM-01b
 
 After a restore from a backup the site stays closed until the list of deletions has run (docs/runbooks/BACKUP_RESTORE.md).
@@ -1475,7 +1545,8 @@ from one app (`429`).
 - **`kind`:** `call`, `voice_note`, `document` or `text` (pasted, or a message that came through a request link). `pages` is there for a document that has them, `ms` for a
   call and a voice note. `messages` is `null` for now.
 - **`state`:** `read`, `reading` (also while a call is still sent or written down) or `unread` (it could not be read: no words,
-  sound only, a file that does not open, a picture). `null` when nobody has begun to read it: show no word for it, never "Read".
+  sound only, a file that does not open, a picture). `null` when nobody has begun to read it, also while the language of the
+  call is not open ([MX-42](#mx-42)): show no word for it, never "Read".
 - A call that still runs, one in Trash and the project's own instructions are no sources and are not in the list.
 - **Pasted text is somebody's words, often the other side's.** It is stored as a document of the file, sealed like the others,
   and takes the person's storage (`507 storage_full`). It makes no rule, no deal and no instruction, and nothing read in it is
@@ -1676,7 +1747,7 @@ Every answer is the whole state, so an app draws the screen from the last one:
   Calls that were stopped are in `price` and not in `failed`.
 - **`asked`:** calls wait that the person said yes to. Only then say "Reading earlier calls" and offer Stop: a call that ended just
   now is in `waiting` too, is read by itself, and is not stopped.
-- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached or is switched off); else `null`.
+- **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached, is switched off, or the language of a call is not open yet); else `null`.
 - **`left_out`:** recordings that were uploaded or came through a link. Nobody knows their day, so they are not read.
 - **`questions`**, three at most: recordings with one channel and two voices. Until it is answered nothing in that call counts as
   agreed. One with `usd` 0 still waits and is read with the answer. The others were read already and are read once more, for the

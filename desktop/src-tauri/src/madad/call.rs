@@ -84,12 +84,29 @@ impl Picked {
     }
 }
 
+/// The languages that stand in a ticket: what our user speaks and what they speak. `None`: nobody has said it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spoken {
+    pub me: Option<String>,
+    pub them: Option<String>,
+}
+
 /// What a call needs of the app around it. Nothing here may take long, only the ticket may.
 pub trait Here: Send + Sync {
     /// The call that is recorded now (its client_ref).
     fn recording(&self) -> Option<Arc<str>>;
     /// The server's own id of `recording`, once its captions have opened it there.
     fn session(&self, recording: &str) -> Option<String>;
+    /// The languages that a ticket for `recording` would name now. `None`: it is not the call that is recorded.
+    fn spoken(&self, _recording: &str) -> Option<Spoken> {
+        None
+    }
+    /// Whether the captions of `recording` name the language of each line, on both sides. When they don't, the call may go on in
+    /// another language than it is set to and nobody notices, so the ticket says that nobody knows what our user speaks: it is given
+    /// only while every language is open (docs/MADAD_API.md, MX-42). `None`: nothing hears the call at this moment.
+    fn names_language(&self, _recording: &str) -> Option<bool> {
+        Some(true)
+    }
     /// Asks the server for the relay's ticket for its recording `session`, with the file of `person`. A person the server
     /// does not know (any more) means a ticket without a file, not a no.
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
@@ -100,6 +117,8 @@ pub trait Here: Send + Sync {
     fn quiet(&self, recording: &str, side: Channel, quiet: bool);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
+    /// The server gives `recording` its tickets again, after it had said that the language is not open.
+    fn opens_again(&self, _recording: &str) {}
     /// The folder `recording` is written into. Without one no older line can be heard again.
     fn folder(&self, _recording: &str) -> Option<PathBuf> {
         None
@@ -152,12 +171,28 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The languages that the questions for a ticket name.
+#[derive(Default)]
+struct AskedIn {
+    /// Those of the last question.
+    last: Option<Spoken>,
+    /// Those a question is wanted for that is not asked yet.
+    next: Option<Spoken>,
+    /// At the last question the captions named the language of each line ([`Here::names_language`]). The server hears of each
+    /// change, also after a ticket: by what it knows it ends a running call when one language is closed.
+    named: bool,
+    /// The answer to it was that nobody knows the language, and whether the window was told.
+    unknown: Option<bool>,
+}
+
 /// One record's way to the relay.
 struct Run {
     recording: Arc<str>,
     way: Arc<Way>,
     sender: Sender,
     picked: Arc<Mutex<Picked>>,
+    /// The languages the questions for a ticket name.
+    asked_in: Arc<Mutex<AskedIn>>,
     over: Arc<AtomicBool>,
     /// Its other end goes with the connection.
     gone: Mutex<Receiver<()>>,
@@ -205,6 +240,59 @@ impl Calls {
             run.way.mute(of(side), muted);
         }
         true
+    }
+
+    /// The languages of the call that runs may be known better than before, and its state shows nothing new.
+    pub fn languages_known(&self) {
+        let run = self.lock().run.clone();
+        if let Some(run) = run {
+            self.names_the_languages(&run);
+            self.says_unknown(&run);
+        }
+    }
+
+    /// Our user picked the language of the call that runs, and its state may show nothing new. Nothing happens without a call
+    /// that has a link: with the switch off no stream is ever asked to translate.
+    pub fn language_picked(&self) {
+        let run = self.lock().run.clone();
+        if let Some(run) = run {
+            self.speaks_anew(&run);
+            self.names_the_languages(&run);
+        }
+    }
+
+    /// A new ticket when the last question for one named other languages than the call has now. The state of the call doesn't
+    /// always show it: without a chosen language it shows the one our user reads (`super::recorded`).
+    fn names_the_languages(&self, run: &Run) {
+        if self.are_named(run) == Some(false) {
+            self.wants_to_name(run);
+        }
+    }
+
+    /// Whether the last question for a ticket named the languages the call has now, or one that does is on its way. `None`: there
+    /// was none, or the app says nothing of them.
+    fn are_named(&self, run: &Run) -> Option<bool> {
+        let (now, names) = (self.here.spoken(&run.recording)?, self.here.names_language(&run.recording) == Some(true));
+        let asked = lock(&run.asked_in);
+        if asked.next.as_ref() == Some(&now) { Some(true) } else { asked.last.as_ref().map(|last| *last == now && asked.named == names) }
+    }
+
+    /// The window hears once that nobody knows the language, when that is not over at once: at the start of a call the captions that
+    /// will name it are only on their way.
+    fn says_unknown(&self, run: &Run) {
+        let mut asked = lock(&run.asked_in);
+        if asked.unknown == Some(false) && self.here.names_language(&run.recording) != Some(true) {
+            asked.unknown = Some(true);
+            run.way.not_open(false);
+        }
+    }
+
+    /// The next question names the languages the call has now. A press and the state that shows it may both ask for it before it
+    /// is asked, and it is one question.
+    fn wants_to_name(&self, run: &Run) {
+        let now = self.here.spoken(&run.recording);
+        lock(&run.asked_in).next = now;
+        run.sender.wants_another();
     }
 
     /// The names of the call that runs, the likeliest first.
@@ -272,13 +360,13 @@ impl Calls {
             Own { folder, format: self.policy.format, can }
         });
         let way = Arc::new(Way::with_older(call.clone(), door, own));
-        let picked = Arc::<Mutex<Picked>>::default();
+        let (picked, asked_in) = (Arc::<Mutex<Picked>>::default(), Arc::<Mutex<AskedIn>>::default());
         let (held, gone) = channel();
         let sender = {
             let _within = self.runtime.enter();
             // What it tells is of the connection alone, and the record hears that from the way.
             let on_event = Arc::new(move |_| drop(held.clone()));
-            sender::spawn(self.tickets(recording.clone(), picked.clone()), way.clone(), self.policy.clone(), on_event)
+            sender::spawn(self.tickets(recording.clone(), picked.clone(), asked_in.clone(), way.clone()), way.clone(), self.policy.clone(), on_event)
         };
         let muted = *now.muted(&recording);
         for side in [Channel::Mic, Channel::System] {
@@ -286,22 +374,45 @@ impl Calls {
             way.mute(of(side), muted[side.index()]);
         }
         self.here.translate(Some(&recording));
-        let run = Arc::new(Run { recording, way, sender, picked, over, gone: Mutex::new(gone) });
+        let run = Arc::new(Run { recording, way, sender, picked, asked_in, over, gone: Mutex::new(gone) });
         now.run = Some(run.clone());
         self.runtime.spawn(self.clone().watch(run.clone()));
         Box::new(Line { calls: self.clone(), run, sides: None })
     }
 
-    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>) -> Tickets {
+    fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>, asked_in: Arc<Mutex<AskedIn>>, way: Arc<Way>) -> Tickets {
         let here = self.here.clone();
+        let was_closed = Arc::new(AtomicBool::new(false));
         Arc::new(move || {
             let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
             let person = lock(&picked).ask();
-            let (answer, picked) = (here.ticket(session, person.clone()), picked.clone());
+            // Before the question itself: a change between the two brings one ticket too many, never one too few.
+            let (last, names) = (here.spoken(&recording), here.names_language(&recording));
+            *lock(&asked_in) = AskedIn { last, next: None, named: names == Some(true), unknown: None };
+            let (answer, picked, way, asked_in) = (here.ticket(session, person.clone()), picked.clone(), way.clone(), asked_in.clone());
+            let (here, recording, was_closed) = (here.clone(), recording.clone(), was_closed.clone());
             Box::pin(async move {
                 let answer = answer.await;
-                if answer.is_ok() {
-                    lock(&picked).told(&person);
+                match answer {
+                    Ok(_) => {
+                        lock(&picked).told(&person);
+                        if was_closed.swap(false, Ordering::SeqCst) {
+                            here.opens_again(&recording);
+                        }
+                    }
+                    Err(NoTicket::NotOpen) => {
+                        was_closed.store(true, Ordering::SeqCst);
+                        way.not_open(true);
+                    }
+                    Err(NoTicket::NotKnown) => {
+                        was_closed.store(true, Ordering::SeqCst);
+                        let is_told = names.is_some();
+                        lock(&asked_in).unknown = Some(is_told);
+                        if is_told {
+                            way.not_open(false);
+                        }
+                    }
+                    Err(_) => {}
                 }
                 answer
             })
@@ -348,6 +459,10 @@ impl Calls {
                 return;
             }
             gone = if self.here.recording().as_deref() == Some(&*run.recording) { 0 } else { gone + 1 };
+            if gone == 0 {
+                self.names_the_languages(&run);
+                self.says_unknown(&run);
+            }
         }
         self.end(&run, Rest::Stays);
     }
@@ -377,6 +492,11 @@ impl Link for Line {
         if let Some(sides) = Way::sides(out) {
             if self.sides.as_ref().is_some_and(|before| *before != sides) {
                 self.calls.speaks_anew(&self.run);
+            }
+            // Whether the call has checks is decided by its languages, so the server hears of the new ones at once.
+            let is_another = self.sides.as_ref().is_some_and(|before| (&before.me.lang, &before.them.lang) != (&sides.me.lang, &sides.them.lang));
+            if is_another && self.calls.are_named(&self.run) != Some(true) {
+                self.calls.wants_to_name(&self.run);
             }
             self.sides = Some(sides);
             if self.run.way.is_over() {

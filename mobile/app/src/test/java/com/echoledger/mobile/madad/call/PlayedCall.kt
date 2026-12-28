@@ -299,6 +299,10 @@ internal class PlayedCall(
             if (with.isEmpty() || with.last() != file) with += file
         }
 
+        override fun language() {
+            log += "way: another language"
+        }
+
         override fun stop() {
             log += "way: stop"
         }

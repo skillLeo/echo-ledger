@@ -35,6 +35,9 @@ class RelayTalkTest {
     /** Each record that began, with its talk; only the first one gets a connection here. */
     private val talks = ConcurrentHashMap<String, RelayTalk>()
 
+    /** What the server says to each question for a ticket. */
+    private var tickets: () -> TicketAnswer = { TicketAnswer.Here(CallTicket(relay.url, "t1", 900_000, emptyList())) }
+
     @Volatile private var connection: CallRelay? = null
     private var kept: KeptCall? = null
 
@@ -98,7 +101,7 @@ class RelayTalkTest {
     private fun connect(talk: RelayTalk) = talk.also {
         if (connection != null) return@also
         val call = CallRelay(
-            tickets = { TicketAnswer.Here(CallTicket(relay.url, "t1", 900_000, emptyList())) },
+            tickets = { tickets() },
             talk = talk,
             sound = sound,
             networks = { AutoCloseable {} },
@@ -192,6 +195,25 @@ class RelayTalkTest {
         val came = relay.connections[0].came.toList()
         assertEquals("all of it before the pause, nothing after", (0L until 1_000 step 100).map { "me@$it" }, came.filter { '@' in it })
         assertTrue(came.indexOfLast { '@' in it } < came.lastIndexOf("call.state"))
+    }
+
+    @Test
+    fun `a language that is not open says so until the relay is there again`() {
+        val open = tickets
+        record()
+        waitFor("the relay") { connection != null && relay.connections.isNotEmpty() }
+        waitFor("the checks") { state().word("checks") == "on" }
+        tickets = { TicketAnswer.NotOpen }
+        connection!!.wantsAnother()
+        waitFor("why") { state().word("checks_why") == "language" }
+        assertEquals("paused", state().word("checks"))
+        assertEquals("the captions go on", "on", state().word("captions"))
+
+        tickets = open
+        connection!!.wantsAnother()
+        waitFor("the relay again") { relay.connections.size == 2 }
+        waitFor("the checks again") { state().word("checks") == "on" }
+        assertNull(state().word("checks_why"))
     }
 
     @Test

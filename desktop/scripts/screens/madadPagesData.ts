@@ -77,14 +77,14 @@ export function before(lang: WindowLang, state: BeforeState): BeforeData {
 }
 export const goal = (lang: WindowLang) => W[lang].goal;
 
-/** `state`: everything there · still being read · points that not both sides said yes to · nothing at all · a call that was only read. */
-export function after(lang: WindowLang, state: "agreed" | "reading" | "said" | "nothing" | "kept-nothing"): AfterData {
+/** `state`: everything there · still being read · points that not both sides said yes to · nothing at all · a call that was only read · one in a language that is not open. */
+export function after(lang: WindowLang, state: "agreed" | "reading" | "said" | "nothing" | "kept-nothing" | "language"): AfterData {
   const w = W[lang];
   const second = lang === "ur" ? "ur" : "ar";
-  const none = state === "nothing" || state === "reading" || state === "kept-nothing";
+  const none = state === "nothing" || state === "reading" || state === "kept-nothing" || state === "language";
   const sides = [CARD.en, CARD[second]].map((side) => (state === "said" ? { ...side, yes: undefined } : side));
   return {
-    them: { name: w.them }, reading: state === "reading", keptNothing: state === "kept-nothing", steps: none ? [] : w.steps.map(([text, from], n) => ({ id: `t${n}`, text, from, done: false })), open: none ? [] : [{ id: "o1", text: w.openAfter[0], from: w.openAfter[1] }],
+    them: { name: w.them }, reading: state === "reading", notReady: state === "language", keptNothing: state === "kept-nothing", steps: none ? [] : w.steps.map(([text, from], n) => ({ id: `t${n}`, text, from, done: false })), open: none && state !== "language" ? [] : [{ id: "o1", text: w.openAfter[0], from: w.openAfter[1] }],
     card: none ? { state: "none", sides: [] } : { state: state === "said" ? "said" : "agreed", sides },
     message: state === "agreed" ? { text: { lang: "en", text: "Hi James. This is what we agreed today. Please open it and tap “Yes, this is right”." }, meaning: { lang: second, text: HELLO[second] } } : null,
     learned: none ? [] : w.learned.map(([topic, text, from], n) => ({ id: `l${n}`, topic, text, from })),

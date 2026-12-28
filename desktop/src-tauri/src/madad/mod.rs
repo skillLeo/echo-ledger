@@ -153,6 +153,30 @@ fn changes() -> Option<Arc<languages::Changes>> {
     runs().as_ref().map(|runs| runs.languages.clone())
 }
 
+/// The languages of the call that runs are known better, and its state shows nothing new: the server hears of them at once.
+pub fn languages_known() {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(calls) = calls {
+        calls.languages_known();
+    }
+}
+
+/// Other streams hear the call that runs than before. Only some of them name the language of a line, and without that nobody
+/// knows what is spoken ([`call::Here::names_language`]). On its own: whoever says so may hold what is asked here.
+pub fn others_hear() {
+    if runs().is_some() {
+        tauri::async_runtime::spawn(async { languages_known() });
+    }
+}
+
+/// Our user picked the language of the call with the button of the captions: the live engine and the server hear of it at once.
+pub fn language_picked() {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(calls) = calls {
+        calls.language_picked();
+    }
+}
+
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
 pub fn app_ends() {
     const WAIT: Duration = Duration::from_millis(500);

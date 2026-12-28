@@ -171,7 +171,10 @@ internal class KeptCall(
     /** A result of the relay for [call]. One for a record that is gone is for nobody. */
     fun result(call: String, result: String) = orders.put(FromRelay(call, result))
 
-    /** The relay is `on`, `away`, back without this call (`new`), or has no checks left for it (`used_up`). */
+    /**
+     * The relay is `on`, `away`, back without this call (`new`), has no checks left for it (`used_up`), or was not asked:
+     * its `language` is not open.
+     */
     fun relayIs(call: String, now: String) = orders.put(RelayIs(call, now))
 
     /** A web page follows the call and has nothing of it yet: the relay gets all of it ([ToRelay.whole]). */
@@ -300,7 +303,7 @@ internal class KeptCall(
     }
 
     private fun relayIs(now: String) {
-        away = now == "away" || now == "used_up"
+        away = now == "away" || now == "used_up" || now == "language"
         give { record.app(it, """{"in":"relay","data":"$now"}""") }
     }
 
@@ -512,7 +515,7 @@ internal class KeptCall(
         private const val TAG = "KeptCall"
 
         /** The version of docs/MADAD_CONTRACT.md the messages follow. */
-        private const val CONTRACT = "1.15.0"
+        private const val CONTRACT = "1.17.0"
         private const val AWAY = """{"in":"relay","data":"away"}"""
 
         /** What the checks have of the file is said anew on the connection of the new record. */

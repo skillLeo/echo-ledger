@@ -17,7 +17,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, HELP_ME, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, notKnown, notReady, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -230,6 +230,8 @@ export function CallStrip(props: CallStripProps) {
     places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "",
     places.say && usedUp(call.state) ? word("strip.usedUp", lang) : "",
     places.check && checksUsedUp(call.state) ? word("strip.checksUsedUp", lang) : "",
+    places.check && notReady(call.state) ? word("strip.language", lang) : "",
+    places.check && notKnown(call.state) ? word("strip.languageUnknown", lang) : "",
   ];
   return (
     <>

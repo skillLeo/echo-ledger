@@ -632,6 +632,10 @@ pub enum Sentences {
 pub enum ChecksWhy {
     /// This call has had as many as it may. It ends when the checks are on again.
     UsedUp,
+    /// The server has no checks and no translation for the language of this call yet. It ends when the checks are on again.
+    Language,
+    /// Nobody knows the language of this call yet, and until then the server has no checks and no translation for it.
+    LanguageUnknown,
     #[serde(other, skip_serializing)]
     Unknown,
 }

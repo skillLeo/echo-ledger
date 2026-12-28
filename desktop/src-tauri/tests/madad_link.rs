@@ -3,23 +3,28 @@
 //! (services/assist-relay/PROTOCOL.md): it takes no sound before a `call.state` that says the call is recorded with checks
 //! on, and one connection for a call. The app around it, the server and the window are the test's. All words are invented.
 
+mod common;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use common::{MockServer, Reply, Router};
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Piece};
 use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::Channel;
+use desktop_lib::hearing::app::{Choice, ticket};
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
-use desktop_lib::madad::call::{Calls, Here, Person};
+use desktop_lib::madad::call::{Calls, Here, Person, Spoken};
 use desktop_lib::madad::desk::{self, Desk};
 use desktop_lib::madad::door::{self, Door, FromRelay, Order, Reader, Told, queue};
 use desktop_lib::madad::link::Way;
 use desktop_lib::madad::recorded::{Recorded, Time};
 use desktop_lib::madad::relay::{Link, Links};
+use desktop_lib::net::api::ApiClient;
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use madad_record::input::{Command, Name, Relay as There};
@@ -240,6 +245,10 @@ enum Server {
     /// `t1`, `t2` and so on, each good for this long.
     Gives(String, chrono::Duration),
     Says(NoTicket),
+    /// A ticket only while the captions name the language of each line, else nobody knows it.
+    OnlyNamed(String),
+    /// The app's own question, over HTTP.
+    Asks(Arc<ApiClient>, Arc<Mutex<Choice>>),
 }
 
 /// The app around a call.
@@ -253,6 +262,14 @@ struct App {
     sinks: Mutex<[Option<CheckSink>; 2]>,
     /// The sides whose place in the live captions is silence.
     quiet: Mutex<[bool; 2]>,
+    /// What a ticket would say about the languages, and what each question for one was asked with.
+    spoken: Mutex<Option<Spoken>>,
+    asked_in: Mutex<Vec<Option<Spoken>>>,
+    /// Whether the captions name the language of each line, and what was so at each question.
+    names: Mutex<Option<bool>>,
+    asked_while: Mutex<Vec<Option<bool>>>,
+    /// The calls whose language was open again.
+    opened: Mutex<Vec<String>>,
     /// What the live engine was told, call by call.
     translated: Mutex<Vec<Option<String>>>,
     /// Everything this module did to the app.
@@ -271,6 +288,11 @@ impl App {
             people: Mutex::default(),
             sinks: Mutex::default(),
             quiet: Mutex::default(),
+            spoken: Mutex::default(),
+            asked_in: Mutex::default(),
+            names: Mutex::new(Some(true)),
+            asked_while: Mutex::default(),
+            opened: Mutex::default(),
             translated: Mutex::default(),
             touched: AtomicU64::new(0),
             heard: relay.lines.clone(),
@@ -320,14 +342,35 @@ impl Here for App {
         lock(&self.session).clone().filter(|_| lock(&self.recording).as_deref() == Some(recording))
     }
 
+    fn spoken(&self, recording: &str) -> Option<Spoken> {
+        lock(&self.spoken).clone().filter(|_| lock(&self.recording).as_deref() == Some(recording))
+    }
+
+    fn names_language(&self, recording: &str) -> Option<bool> {
+        lock(&self.names).filter(|_| lock(&self.recording).as_deref() == Some(recording))
+    }
+
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         self.touched.fetch_add(1, Ordering::SeqCst);
+        let names = *lock(&self.names);
+        lock(&self.asked_while).push(names);
         lock(&self.people).push(person);
+        lock(&self.asked_in).push(lock(&self.spoken).clone());
         let mut asked = lock(&self.asked);
         asked.push(session);
         let answer = match lock(&self.server).clone() {
+            // As `hearing::app::App` asks.
+            Server::Asks(api, choice) => {
+                lock(&choice).speak(lock(&self.spoken).clone());
+                lock(&choice).names(names == Some(true));
+                let (session, person) = (asked.last().unwrap().clone(), lock(&self.people).last().unwrap().clone());
+                return Box::pin(async move { ticket(&api, &session, &person, &choice, vec![]).await });
+            }
             Server::Gives(url, long) => Ok(RelayGrant { url, token: format!("t{}", asked.len()), expires_at: Utc::now() + long, pins: vec![] }),
             Server::Says(no) => Err(no),
+            // As the server answers while only the language that the call is set to is open.
+            Server::OnlyNamed(url) if names == Some(true) => Ok(RelayGrant { url, token: format!("t{}", asked.len()), expires_at: Utc::now() + chrono::Duration::minutes(15), pins: vec![] }),
+            Server::OnlyNamed(_) => Err(NoTicket::NotKnown),
         };
         Box::pin(async move { answer })
     }
@@ -343,6 +386,10 @@ impl Here for App {
         if lock(&self.recording).as_deref() == Some(recording) {
             lock(&self.quiet)[side.index()] = quiet;
         }
+    }
+
+    fn opens_again(&self, recording: &str) {
+        lock(&self.opened).push(recording.to_string());
     }
 
     fn translate(&self, recording: Option<&str>) {
@@ -424,7 +471,12 @@ impl Stage {
 
     /// The links of the calls go through `change` first.
     fn with(app: &Arc<App>, policy: Policy, change: impl FnOnce(Links) -> Links) -> Self {
-        let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, Duration::from_millis(100));
+        Self::looking_every(app, policy, Duration::from_millis(100), change)
+    }
+
+    /// `look`: how often the call is looked at.
+    fn looking_every(app: &Arc<App>, policy: Policy, look: Duration, change: impl FnOnce(Links) -> Links) -> Self {
+        let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, look);
         let ms = Arc::new(AtomicU64::new(1_000_000));
         let clock = {
             let ms = ms.clone();
@@ -898,6 +950,367 @@ async fn a_server_that_gives_no_ticket_leaves_the_call_as_it_was() {
     }
 }
 
+/// Nobody knows the language yet: nothing leaves the computer, and the window does not say that it is not ready. When it is heard
+/// the server is asked again at once, and the call has its checks, or the window says that this one is not ready.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn while_nobody_knows_the_language_the_window_says_that_and_not_that_it_is_not_ready() {
+    for is_open in [true, false] {
+        let relay = Relay::start().await;
+        let app = App::new(&relay);
+        *lock(&app.server) = Server::Says(NoTicket::NotKnown);
+        let stage = Stage::new(&app, quick());
+        let says = || (stage.window.state()["checks"].clone(), stage.window.state().get("checks_why").cloned());
+        stage.records(0, |recorded| recorded.speaks = None);
+        app.records(0, 2_000).await;
+        until("the reason", || says() == (json!("paused"), Some(json!("language_unknown")))).await;
+        a_moment().await;
+        assert_eq!((lock(&app.asked).len(), relay.connections(), relay.refused.load(Ordering::SeqCst)), (1, 0, 0), "nothing leaves this computer");
+        assert_eq!(stage.window.state()["captions"], "on");
+
+        let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+        *lock(&app.server) = if is_open { gives } else { Server::Says(NoTicket::NotOpen) };
+        stage.records(2_000, |recorded| recorded.speaks = Some("ur".into()));
+        let then = if is_open { (json!("on"), None) } else { (json!("paused"), Some(json!("language"))) };
+        until("what is true now", || says() == then).await;
+        assert_eq!((lock(&app.asked).len(), relay.connections()), (2, usize::from(is_open)));
+    }
+}
+
+const NOT_KNOWN: (&str, &str) = ("paused", "language_unknown");
+
+/// The call is set to English, only English is open, and everybody speaks Urdu. Today's captions don't name the language of a line,
+/// so nobody would notice: nothing of the call leaves the computer, and nobody asks the server again and again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sixty_urdu_lines_in_plain_captions_reach_no_relay_while_only_english_is_open() {
+    common::init_tls();
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    // App\Services\Madad\LanguageSwitch with "English" alone.
+    let url = relay.url.clone();
+    let server = MockServer::start(Router::new().route("POST", "/api/madad/calls/s-1/ticket", move |request: &common::Recorded, _| {
+        let langs = request.json()["langs"].clone();
+        let of = |side: &str| langs[side].as_str().map(str::to_string);
+        let reason = if [of("me"), of("them")].iter().flatten().any(|lang| lang != "en") { "language" } else { "language_unknown" };
+        let refusal = json!({"code": "turned_off", "feature": "madad", "reason": reason, "message": "Not yet."});
+        let given = json!({"url": url, "token": "t1", "expires_at": Utc::now() + chrono::Duration::minutes(15), "rights": ["ear2"]});
+        if langs == json!({"me": "en", "them": "en"}) { Reply::json(200, given) } else { Reply::json(403, refusal) }.into()
+    }));
+    let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
+    *lock(&app.server) = Server::Asks(Arc::new(api), Arc::default());
+    *lock(&app.names) = Some(false);
+    *lock(&app.spoken) = Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    let stage = Stage::new(&app, quick());
+    let says = || { let state = stage.window.state(); (state["checks"].clone(), state["checks_why"].clone()) };
+    stage.records(0, |recorded| recorded.reads = "en".into());
+    until("the reason", || says() == (json!(NOT_KNOWN.0), json!(NOT_KNOWN.1))).await;
+    for n in 0..60 {
+        let from = 2_000 * n;
+        app.records(from, from + 2_000).await;
+        stage.passes(2_000);
+        stage.told(json!({"in": "end", "data": {"side": "them", "ear_line": n + 1, "start_ms": from, "end_ms": from + 1_800, "text": format!("قیمت {},000 روپے ہے", n + 2)}}));
+    }
+    a_moment().await;
+    assert_eq!((relay.connections(), relay.refused.load(Ordering::SeqCst)), (0, 0), "no question to the relay, no second of the second ear");
+    assert_eq!(lock(&app.asked).len(), 1);
+    assert_eq!(stage.window.state()["captions"], "on");
+
+    // The same call once translated captions hear it: this server does give a ticket.
+    *lock(&app.names) = Some(true);
+    until("the checks", || says().0 == "on" && relay.line().takes).await;
+}
+
+/// The streams that name the language come a moment after the call: then it has its checks at once, and the window never said that it
+/// has none. When plain captions hear it again, the ticket goes back and nothing more leaves, until the others are there once more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_has_checks_only_while_its_captions_name_the_language() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.server) = Server::OnlyNamed(relay.url.clone());
+    *lock(&app.names) = None;
+    *lock(&app.spoken) = Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    // Nobody looks by themselves here: each change is told.
+    let stage = Stage::looking_every(&app, quick(), Duration::from_secs(600), |links| links);
+    let says = || { let state = stage.window.state(); (state["checks"].clone(), state["checks_why"].clone()) };
+    let hear = |names: bool| {
+        *lock(&app.names) = Some(names);
+        stage.calls.languages_known();
+    };
+    stage.records(0, |_| {});
+    until("the first question", || lock(&app.asked).len() == 1).await;
+    a_moment().await;
+    assert_ne!(says().1, NOT_KNOWN.1, "it may be over in a moment");
+    hear(true);
+    until("the checks", || says().0 == "on" && relay.line().takes).await;
+    assert_eq!(*lock(&app.asked_while), [None, Some(true)]);
+    assert!(stage.window.of("call.state").iter().all(|state| state["data"]["checks_why"] != NOT_KNOWN.1), "the window never said it");
+
+    app.records(0, 2_000).await;
+    hear(false);
+    until("the reason", || says() == (json!(NOT_KNOWN.0), json!(NOT_KNOWN.1))).await;
+    until("the end of the connection", || relay.line().closed.is_some()).await;
+    let heard = relay.line().sound_to(Side::Them);
+    app.records(2_000, 6_000).await;
+    a_moment().await;
+    assert_eq!((relay.connections(), relay.line().sound_to(Side::Them)), (1, heard), "not one second more");
+    hear(true);
+    until("the checks again", || says().0 == "on" && relay.connections() == 2 && relay.line().takes).await;
+    assert_eq!(*lock(&app.asked_while), [None, Some(true), Some(false), Some(true)], "one question for each change");
+}
+
+/// No stream comes at all, and nobody tells: whoever looks at the call says it to the window, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_that_no_captions_hear_says_that_it_has_no_checks() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.server) = Server::OnlyNamed(relay.url.clone());
+    *lock(&app.names) = None;
+    *lock(&app.spoken) = Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the reason", || stage.window.state()["checks_why"] == NOT_KNOWN.1).await;
+    a_moment().await;
+    assert_eq!((lock(&app.asked).len(), relay.connections()), (1, 0));
+    assert_eq!(stage.window.of("call.state").iter().filter(|state| state["data"]["checks_why"] == NOT_KNOWN.1).count(), 1);
+}
+
+/// With every language open the server gives a ticket whatever is known: whichever streams hear the call, it keeps its one connection
+/// and its checks, and every second of it is heard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_every_language_open_it_does_not_matter_which_captions_hear_the_call() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.names) = None;
+    *lock(&app.spoken) = Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    for (n, names) in [Some(true), Some(false), None, Some(true)].into_iter().enumerate() {
+        *lock(&app.names) = names;
+        stage.calls.languages_known();
+        let from = 2_000 * n as u64;
+        app.records(from, from + 2_000).await;
+        a_moment().await;
+    }
+    until("all of the sound", || relay.line().sound_to(Side::Them) == 8_000 && relay.line().sound_to(Side::Me) == 8_000).await;
+    assert_eq!((relay.connections(), relay.line().closed), (1, None));
+    assert!(stage.window.of("call.state").iter().all(|state| state["data"].get("checks_why").is_none()), "never a word about the language");
+    assert_eq!(stage.window.state()["checks"], "on");
+    assert_eq!(*lock(&app.asked_while), [None, Some(true), Some(false), Some(true)], "the server hears of each change and of nothing else");
+}
+
+/// The language of the call is not open for this person: nothing leaves the computer, the window says why, and nobody asks again
+/// and again. In an open language the call has its checks, and in the next closed one it loses them at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_has_checks_only_in_an_open_language_and_the_window_says_why_not() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    let stage = Stage::new(&app, quick());
+    let speaks = |elapsed_ms: u64, lang: &str| stage.records(elapsed_ms, |recorded| recorded.speaks = Some(lang.into()));
+    let says = || (stage.window.state()["checks"].clone(), stage.window.state().get("checks_why").cloned());
+    let not_open = (json!("paused"), Some(json!("language")));
+    speaks(0, "ur");
+    app.records(0, 2_000).await;
+    until("the reason", || says() == not_open).await;
+    a_moment().await;
+    assert_eq!((lock(&app.asked).len(), relay.connections(), relay.refused.load(Ordering::SeqCst)), (1, 0, 0), "nothing leaves this computer");
+    assert_eq!(stage.window.state()["captions"], "on");
+
+    // Our user picks an open one.
+    *lock(&app.server) = gives.clone();
+    speaks(2_000, "en");
+    until("the checks", || says() == (json!("on"), None) && relay.line().takes).await;
+    assert_eq!((lock(&app.asked).len(), relay.connections()), (2, 1));
+    app.records(2_000, 4_000).await;
+    until("the sound", || relay.line().sound_of(Side::Them, 2_000, 4_000) > 1_000).await;
+    assert_eq!(relay.line().sound_of(Side::Them, 0, 2_000), 0, "what was said in the closed language stays here");
+
+    // The call goes on in a closed one: the connection ends, though its ticket is good for a quarter of an hour.
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    speaks(4_000, "ur");
+    until("the reason again", || says() == not_open).await;
+    until("the end of the connection", || !relay.line().takes).await;
+    let (before, sound) = (relay.connections(), relay.line().sound_to(Side::Them));
+    app.records(4_000, 6_000).await;
+    a_moment().await;
+    assert_eq!((relay.connections(), relay.line().sound_to(Side::Them), lock(&app.asked).len()), (before, sound, 3));
+
+    // Another name of theirs is no other language.
+    stage.records(6_000, |recorded| (recorded.speaks, recorded.with) = (Some("ur".into()), Some("James".into())));
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 3);
+
+    *lock(&app.server) = gives;
+    speaks(8_000, "en");
+    until("the checks once more", || says() == (json!("on"), None) && relay.line().takes).await;
+    app.records(8_000, 10_000).await;
+    until("the sound again", || relay.line().sound_of(Side::Them, 8_000, 10_000) > 1_000).await;
+    assert_eq!(relay.line().sound_of(Side::Them, 0, 8_000), 0, "nor the last seconds of it");
+}
+
+/// Nobody has said the language of the call, and the app shows it in the one our user reads. When exactly that one is heard or
+/// picked, the state of the call looks as before. The server hears of it all the same: at once, and also when nobody says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_becomes_known_brings_the_checks_though_the_state_shows_nothing_new() {
+    let english = || Some(Spoken { me: Some("en".into()), them: Some("en".into()) });
+    for (is_told, look) in [(true, Duration::from_secs(600)), (false, Duration::from_millis(100))] {
+        let relay = Relay::start().await;
+        let app = App::new(&relay);
+        let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+        *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+        *lock(&app.spoken) = Some(Spoken::default());
+        let stage = Stage::looking_every(&app, quick(), look, |links| links);
+        let on_auto = |elapsed_ms: u64, speaks: Option<&str>| stage.records(elapsed_ms, |recorded| (recorded.reads, recorded.speaks) = ("en".into(), speaks.map(str::to_string)));
+        on_auto(0, None);
+        until("the reason", || stage.window.state()["checks_why"] == "language").await;
+        a_moment().await;
+        stage.calls.languages_known();
+        a_moment().await;
+        assert_eq!(lock(&app.asked).len(), 1, "nothing is known yet, so nobody asks again");
+
+        *lock(&app.server) = gives;
+        *lock(&app.spoken) = english();
+        on_auto(2_000, Some("en"));
+        if is_told {
+            a_moment().await;
+            assert_eq!(lock(&app.asked).len(), 1, "the state alone does not say it");
+            stage.calls.languages_known();
+        }
+        until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+        stage.calls.languages_known();
+        a_moment().await;
+        assert_eq!(*lock(&app.asked_in), [Some(Spoken::default()), english()], "one more ticket, and no third one");
+        assert_eq!(relay.connections(), 1);
+    }
+}
+
+/// The language button of the captions. The live engine hears of it also when the state of the call shows nothing new, and a
+/// change that the state does show costs one ticket and not two.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picked_language_reaches_the_engine_and_the_server_once() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let spoken = |language: &str| Some(Spoken { me: Some(language.into()), them: Some(language.into()) });
+    *lock(&app.spoken) = Some(Spoken::default());
+    let stage = Stage::looking_every(&app, quick(), Duration::from_secs(600), |links| links);
+    stage.calls.language_picked();
+    assert!(lock(&app.translated).is_empty(), "without a call nothing is asked to translate");
+    let picks = |elapsed_ms: u64, language: &str| {
+        *lock(&app.spoken) = spoken(language);
+        stage.calls.language_picked();
+        stage.records(elapsed_ms, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), Some(language.into())));
+    };
+    stage.records(0, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), None));
+    until("the first ticket", || relay.line().takes).await;
+    let told = lock(&app.translated).len();
+
+    // Until now it was shown in Urdu because our user reads that.
+    picks(2_000, "ur");
+    until("a ticket that says so", || lock(&app.asked_in).last() == Some(&spoken("ur"))).await;
+    assert_eq!(lock(&app.translated).len(), told + 1);
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 2);
+
+    picks(4_000, "ar");
+    until("a ticket for the next one", || lock(&app.asked_in).last() == Some(&spoken("ar"))).await;
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 3, "the state shows it too, and that is no second change");
+}
+
+/// The captions of a call whose language was closed are plain ones. They are told once when it is open again, however it came to
+/// be: another language, or the owner opened this one. A call that was never closed is told nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_is_told_once_that_its_language_is_open_again() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let gives = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(200), ..quick() });
+    let speaks = |elapsed_ms: u64, lang: &str| stage.records(elapsed_ms, |recorded| recorded.speaks = Some(lang.into()));
+    let says = |why: Value| stage.window.state().get("checks_why").cloned().unwrap_or_default() == why;
+    let opened = || lock(&app.opened).clone();
+    speaks(0, "en");
+    until("the checks", || relay.line().takes).await;
+    speaks(1_000, "ar");
+    until("another ticket", || lock(&app.asked).len() == 2).await;
+    a_moment().await;
+    assert!(opened().is_empty(), "it was open all the time");
+
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    speaks(2_000, "ur");
+    until("the reason", || says(json!("language"))).await;
+    let asked = lock(&app.asked).len();
+    until("two more questions", || lock(&app.asked).len() >= asked + 2).await;
+    assert!(opened().is_empty());
+    // The owner opens it.
+    *lock(&app.server) = gives.clone();
+    until("the checks again", || says(Value::Null) && relay.line().takes).await;
+    assert_eq!(opened(), ["rec-1"]);
+    speaks(3_000, "ar");
+    a_moment().await;
+    assert_eq!(opened(), ["rec-1"], "once");
+}
+
+/// The languages that were open are known better now, and that one is closed: the same way back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_becomes_known_and_is_closed_takes_the_checks() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.spoken) = Some(Spoken::default());
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |recorded| (recorded.reads, recorded.speaks) = ("ur".into(), None));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    *lock(&app.spoken) = Some(Spoken { me: Some("ur".into()), them: Some("ur".into()) });
+    until("the reason", || stage.window.state()["checks_why"] == "language").await;
+    a_moment().await;
+    assert_eq!((lock(&app.asked).len(), relay.connections()), (2, 1));
+
+    // The recording is over: whatever its languages are now, nobody asks for it any more.
+    *lock(&app.recording) = None;
+    *lock(&app.spoken) = Some(Spoken::default());
+    a_moment().await;
+    assert_eq!(lock(&app.asked).len(), 2);
+}
+
+/// The owner opens the language while the call runs: nobody has to press anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_is_opened_meanwhile_brings_the_checks() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(200), ..quick() });
+    stage.records(0, |_| {});
+    until("a second question", || lock(&app.asked).len() >= 2).await;
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+}
+
+/// The owner closes the language while the call runs: the server names the call to the relay, which ends the connection as for a
+/// ticket that is over (docs/MADAD_API.md, MX-42). The window says why, and the captions go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_language_that_is_closed_meanwhile_takes_the_checks_and_says_why() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, Policy { open_again: Duration::from_millis(500), ..quick() });
+    stage.records(0, |recorded| recorded.speaks = Some("ur".into()));
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+
+    *lock(&app.server) = Server::Says(NoTicket::NotOpen);
+    relay.says(json!({"type": "checks", "state": "stopped"}));
+    relay.goes(4401);
+    until("the reason", || stage.window.state()["checks_why"] == "language").await;
+    assert_eq!((stage.window.state()["checks"].clone(), stage.window.state()["captions"].clone()), (json!("paused"), json!("on")));
+    app.records(2_000, 4_000).await;
+    until("one more question", || lock(&app.asked).len() >= 3).await;
+    assert_eq!((relay.connections(), stage.window.state()["checks_why"].clone()), (1, json!("language")), "it is not tried without a ticket");
+
+    // And opens it again.
+    *lock(&app.server) = Server::Gives(relay.url.clone(), chrono::Duration::minutes(15));
+    until("the checks again", || stage.window.state()["checks"] == "on" && stage.window.state().get("checks_why").is_none()).await;
+    assert_eq!(relay.connections(), 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_ticket_is_asked_for_before_the_server_knows_the_call() {
     let relay = Relay::start().await;
@@ -1261,6 +1674,8 @@ fn told(orders: &door::Orders) -> Vec<Value> {
                 FromRelay::Is(There::Away) => json!("away"),
                 FromRelay::Is(There::New) => json!("new"),
                 FromRelay::Is(There::UsedUp) => json!("used_up"),
+                FromRelay::Is(There::Language) => json!("language"),
+                FromRelay::Is(There::LanguageUnknown) => json!("language_unknown"),
                 FromRelay::Result(text) => serde_json::from_str(&text).unwrap(),
                 FromRelay::Whole => json!("whole"),
             })

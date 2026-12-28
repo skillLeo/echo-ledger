@@ -60,7 +60,7 @@ final readonly class Teach
 
         return [
             'sources' => array_values(collect([
-                ...$calls->map(fn (CaptureSession $call): array => [$call->started_at, self::call($call, $states['transcripts'])]),
+                ...$calls->map(fn (CaptureSession $call): array => [$call->started_at, self::call($call, array_diff_key($states['transcripts'], array_flip($states['closed'])))]),
                 ...$files->map(fn (ClientFile $file): array => [$file->created_at, self::document($file, $states['files'][$file->id] ?? null)]),
             ])->sortByDesc(static fn (array $one): Carbon => $one[0])->take($most)->map(static fn (array $one): array => $one[1])->all()),
             'total' => $this->calls()->count() + $this->files()->count(),
@@ -124,7 +124,7 @@ final readonly class Teach
         return $name !== '' ? $name : ($bare(Str::limit(trim(Str::before($text, "\n")), self::NAME_LETTERS, '…')) ?: '…');
     }
 
-    /** @return array{transcripts: array<string, string>, files: array<string, string>} how far each source is read */
+    /** @return array{transcripts: array<string, string>, files: array<string, string>, closed: list<string>} how far each source is read */
     private function states(): array
     {
         return ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id)->sourceStates();
@@ -150,7 +150,7 @@ final readonly class Teach
     }
 
     /**
-     * @param  array<string, string>  $read  how far the reading of each transcript is
+     * @param  array<string, string>  $read  how far the reading of each transcript is, without one whose language is not open: nobody has begun to read it
      * @return Source
      */
     private static function call(CaptureSession $call, array $read): array

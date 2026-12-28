@@ -152,12 +152,17 @@ pub enum Relay {
     /// Like `Away`, and our user is told why: the checks of this call are used up. It ends with `On` or `New`, not with `Away`.
     #[serde(rename = "used_up")]
     UsedUp,
+    /// Like `Away`, and our user is told why: the server does not open the language of this call yet. It ends with `On` or `New` too.
+    Language,
+    /// Like `Language`, while nobody knows the language: it can still turn out to be an open one.
+    #[serde(rename = "language_unknown")]
+    LanguageUnknown,
 }
 
 impl Relay {
     /// Nobody checks a line now.
     pub fn is_away(self) -> bool {
-        matches!(self, Relay::Away | Relay::UsedUp)
+        matches!(self, Relay::Away | Relay::UsedUp | Relay::Language | Relay::LanguageUnknown)
     }
 }
 

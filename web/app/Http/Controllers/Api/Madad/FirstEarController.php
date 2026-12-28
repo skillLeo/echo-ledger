@@ -22,8 +22,9 @@ final class FirstEarController extends Controller
         $device = $request->user();
         $asked = $request->validate([
             'sides' => ['required', Rule::array(['me', 'client']), 'min:1'],
-            'sides.*' => ['array:language,chosen,into'],
+            'sides.*' => ['array:language,chosen,into,speaks'],
             'sides.*.language' => ['sometimes', 'nullable', 'string', 'max:16'],
+            'sides.*.speaks' => ['sometimes', 'nullable', 'string', 'max:16'],
             'sides.*.chosen' => ['sometimes', 'boolean'],
             'sides.*.into' => ['required', 'string', Rule::in(FirstEar::LANGUAGES)],
             'file_id' => ['sometimes', 'nullable', 'string', 'size:26'],

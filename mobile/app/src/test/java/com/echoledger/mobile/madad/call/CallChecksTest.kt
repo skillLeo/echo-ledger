@@ -315,6 +315,8 @@ class CallChecksTest {
 
         override fun isWith(file: String?) = Unit
 
+        override fun language() = Unit
+
         override fun stop() = Unit
 
         override fun leave() {

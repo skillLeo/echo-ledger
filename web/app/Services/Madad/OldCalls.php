@@ -66,7 +66,7 @@ final readonly class OldCalls
             // `too_long` is only that, whatever stopped it.
             if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
                 $waiting += $calls;
-                $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
+                $waitsFor = ['money' => 'credits', 'key' => 'ai', LanguageSwitch::REASON => 'ai'][$reason] ?? $waitsFor;
             } elseif ($state === 'failed' && $reason !== 'stopped') {
                 $why = self::WHY[$reason] ?? 'try_again';
                 $failed[$why] = ($failed[$why] ?? 0) + $calls;

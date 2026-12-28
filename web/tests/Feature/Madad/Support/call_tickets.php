@@ -15,7 +15,7 @@ use Illuminate\Testing\TestResponse;
 
 /*
 | For the tests of the calls' tickets: a relay that takes them, a key, the switch for all of Madad in
-| calls on, and a person with every flag and the Pro plan.
+| calls on, every language open for customers, and a person with every flag and the Pro plan.
 */
 
 require_once __DIR__.'/open_engines.php';
@@ -33,10 +33,11 @@ function callTicketsSetUp(): void
     }
 }
 
-/** The one switch for all of Madad in calls is on. What a test switched itself stays as it is, however often this is called. */
+/** The one switch for all of Madad in calls is on, and every language open. What a test switched itself stays as it is, however often this is called. */
 function madadInCallsOn(): void
 {
     app(CallSwitch::class)->row()['at'] === null && app(CallSwitch::class)->set(true, 0);
+    openLanguages();
 }
 
 /** A question of the relay to [$uri], signed with [$secret]. */

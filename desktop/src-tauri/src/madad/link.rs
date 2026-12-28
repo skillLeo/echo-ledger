@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use madad_record::input::Name;
+use madad_record::input::{Name, Relay};
 use madad_record::keeper::Now;
 use madad_record::output::{Job, Message, Out};
 use madad_record::record::Sides;
@@ -114,6 +114,12 @@ impl Way {
     /// Whose file our user picked for the call, when `out` is a state of it: `Some(None)` is nobody's.
     pub fn picked(out: &Out) -> Option<Option<String>> {
         way::Way::picked(out)
+    }
+
+    /// The server gives the call no ticket, because its language is not open or not known yet: our user is told why nothing is
+    /// checked.
+    pub fn not_open(&self, is_known: bool) {
+        self.tell(Says::Is(if is_known { Relay::Language } else { Relay::LanguageUnknown }));
     }
 
     /// The last message of the call was given.

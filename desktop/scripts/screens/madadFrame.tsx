@@ -2,7 +2,7 @@
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 //     window: (window.madadTo(ms) lets the saved call go on) &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm|writing|no-sentences (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
+//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm|writing|no-sentences (before) or agreed|reading|said|nothing|kept-nothing|language (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=said (the answer of "What did I miss?") or 0 (without its button) &again=1 (the button that asks for a line again)
@@ -217,10 +217,12 @@ function WindowBoard() {
   const [ask, setAsk] = useState("");
   const known = side.file(lang);
   // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it. Or its checks are, or both.
+  // Or there are none for the language of the call yet.
   const usedUp = params.get("used");
   const used = {
     ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
     ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
+    ...((usedUp === "language" || usedUp === "language_unknown") && { checks: "paused", checks_why: usedUp } as const),
   };
   // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
   const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
@@ -235,7 +237,7 @@ function WindowBoard() {
     state: { ...story.state, level, ...used, ...missing },
   };
   const [goal, setGoal] = useState(sample.goal(lang));
-  const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
+  const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing", "language"] as const)));
   const [person, setPerson] = useState<string | null>("p0");
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"

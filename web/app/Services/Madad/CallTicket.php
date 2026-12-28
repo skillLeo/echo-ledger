@@ -62,6 +62,7 @@ final class CallTicket
         private readonly CallKeys $keys,
         private readonly CallRights $rights,
         private readonly CallSwitch $calls,
+        private readonly LanguageSwitch $languages,
         private readonly RelayHealth $relay,
         private readonly SettingsRepository $settings,
         private readonly Workspaces $workspaces,
@@ -90,11 +91,12 @@ final class CallTicket
         }
         $file = $this->file($asked, $user, $workspaceId);
         $this->workspaces->assertMay($user, $workspaceId, 'record');
-        $rights = $this->rights($user, $workspaceId);
+        $spoken = ['me' => $asked['langs']['me'] ?? null, 'them' => $asked['langs']['them'] ?? null];
+        $rights = $this->rights($user, $workspaceId, $spoken);
         $url = $this->address();
 
         // Under a lock on the person, so that tickets asked for at the same time never hold more than is left.
-        [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $came_ms): array {
+        [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $spoken, $came_ms): array {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             // Locked, so that no move on the website comes between what is read here and what is saved.
             $row = MadadCall::query()->lockForUpdate()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
@@ -103,7 +105,7 @@ final class CallTicket
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
-            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'held_cents' => $cents, 'live_cents' => max((int) $row->live_cents, $this->spending->ofChecks($user, $call->id) + $cents), 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
+            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'langs' => $spoken, 'held_cents' => $cents, 'live_cents' => max((int) $row->live_cents, $this->spending->ofChecks($user, $call->id) + $cents), 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
 
             return [$row, $now];
         });
@@ -140,7 +142,9 @@ final class CallTicket
         if (! self::runs($call->status, $call->created_at)) {
             throw new ApiError(409, 'session_not_recording', 'This call is over.');
         }
-        $this->planned($user, $workspaceId);
+        // A call that never had a ticket is not at the relay: there is nothing of it to read.
+        $row = MadadCall::query()->find($callId);
+        $this->planned($user, $workspaceId, $row === null ? null : CallsThatMustStop::spoken($row->langs));
         $url = $this->address();
 
         return $this->answer($url, [...$this->claims(self::AUDIENCE_VIEW, $call, now()), 'role' => self::ROLE_VIEW, 'rights' => []], now());
@@ -206,13 +210,14 @@ final class CallTicket
     }
 
     /**
-     * What the person may use in this call; with nothing, the reason.
+     * What the person may use in this call, in which the sides speak [$spoken]; with nothing, the reason.
      *
+     * @param  array<string, mixed>  $spoken
      * @return non-empty-list<string>
      */
-    private function rights(User $user, int $workspaceId): array
+    private function rights(User $user, int $workspaceId, array $spoken): array
     {
-        $planned = $this->planned($user, $workspaceId);
+        $planned = $this->planned($user, $workspaceId, $spoken);
         if (AiPause::on()) {
             throw new ApiError(402, 'budget_exhausted', 'Checks during calls are paused for now: this month\'s AI limit is reached. Captions keep working.',
                 ['reason' => AiPause::REASON, 'fallback' => 'captions_only']);
@@ -223,18 +228,22 @@ final class CallTicket
     }
 
     /**
-     * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
-     * nobody hears a word about their plan.
+     * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off, or
+     * closed for the languages [$spoken] of the call (null: none are asked about), nobody hears a word about their plan.
      *
+     * @param  array<string, mixed>|null  $spoken
      * @return non-empty-list<string>
      */
-    private function planned(User $user, int $workspaceId): array
+    private function planned(User $user, int $workspaceId, ?array $spoken): array
     {
         $on = $this->rights->switchedOn($user, $workspaceId);
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
         $this->calls->check();
+        if ($spoken !== null) {
+            $this->languages->check($user, $workspaceId, $spoken);
+        }
         $planned = $this->rights->inPlan($on, $user, $workspaceId);
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
