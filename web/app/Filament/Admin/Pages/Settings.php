@@ -391,7 +391,7 @@ class Settings extends Page
                         ]),
                 ]),
                 'recording' => $this->tab('recording', [
-                    $this->section('engine')->description('Accuracy first. Keys live on API Credentials.')->columns(2)->schema([
+                    $this->section('engine')->description('Accuracy first. Keys live on API Credentials. Google Gemini works only while it may hear customers (its section below); until then AssemblyAI takes its place.')->columns(2)->schema([
                         Select::make('provider_final_transcript')->label(SttUseCase::FinalTranscript->getLabel())->options($final)->required(),
                         Select::make('provider_voice_note')->label(SttUseCase::VoiceNote->getLabel())->options($final)->required(),
                     ]),

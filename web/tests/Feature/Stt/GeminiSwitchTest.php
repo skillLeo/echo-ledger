@@ -261,7 +261,7 @@ it('is turned on only by a person on the settings page, never by a settings file
     $admin->forceFill(['is_super_admin' => true, 'app_authentication_secret' => 'JBSWY3DPEHPK3PXP'])->save();
     $this->actingAs($admin->fresh(), 'web');
     Filament::setCurrentPanel('app');
-    Livewire::test(Settings::class)->assertFormSet(['gemini_hears' => false])
+    Livewire::test(Settings::class)->set('activeTab', 'recording')->assertFormSet(['gemini_hears' => false])->assertSee('until then AssemblyAI takes')
         ->fillForm(['gemini_hears' => true])->call('save')->assertHasNoFormErrors();
     expect(app(SettingsRepository::class)->get('gemini.hears_customers'))->toBeTrue();
 
