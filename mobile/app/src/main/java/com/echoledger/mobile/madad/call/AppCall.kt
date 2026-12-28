@@ -264,6 +264,8 @@ internal class AppCall(
             if (picked.pick(file)) relay.wantsAnother()
         }
 
+        override fun knowsMore() = relay.wantsAnother()
+
         override fun stop() = relay.stop()
 
         override fun leave() {

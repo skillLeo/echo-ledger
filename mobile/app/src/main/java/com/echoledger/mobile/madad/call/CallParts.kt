@@ -87,6 +87,9 @@ internal interface Way {
     /** Whose file our user picked for the call, right behind the state that says so; null: nobody's. It must not wait. */
     fun isWith(file: String?)
 
+    /** The server knows more of that file than the newest ticket says: the next one says it. It must not wait. */
+    fun knowsMore() = Unit
+
     /** The record has said its last. What waits here still goes, then the relay is told that the call is over. */
     fun stop()
 
