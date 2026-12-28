@@ -233,10 +233,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       line.setAttribute("data-far", "");
     }
   }
-  function noneIsFar() {
-    for (const line of far) line.removeAttribute("data-far");
-    far.clear();
+  function isNear(line: HTMLElement) {
+    if (far.delete(line)) line.removeAttribute("data-far");
   }
+  /** The window got higher or the letters smaller: lines come into sight again without anybody scrolling. */
+  function seenAreNear() {
+    for (const { id } of places) isNear(lines.get(id)!.el);
+  }
+  const noneIsFar = () => far.forEach(isNear);
 
   /** The lines that are seen, also those that are only on their way out. */
   function seen(): Place[] {
@@ -435,6 +439,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     else {
       if (!goOn()) return;
       scrollTop = box.scrollTop;
+      seenAreNear();
       // While they go up the browser has enough to do: then with the next word.
       if (!fitting && !moving.size) markFar();
     }
@@ -564,7 +569,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
         // A line of another size takes only the room it needs.
         if (before && before.isBig !== isBig) free(el);
         // It may have a note now, or be of another height.
-        if (far.delete(el)) el.removeAttribute("data-far");
+        isNear(el);
         lines.set(id, { el, isBig });
         fresh.add(id);
       } else {

@@ -983,6 +983,18 @@ describe("a long call costs a new word no more than a short one", () => {
     expect(it.far()).toContain(one);
   });
 
+  it.each([
+    ["the window gets higher", (it: Column) => it.tall(900)],
+    ["the letters get smaller", (it: Column) => it.letters(0.5)],
+  ])("lines above that come into sight without scrolling have all they have again, also when nobody speaks: %s", async (_, change) => {
+    const it = await after(40);
+    const before = seenLines(it);
+    await change(it);
+    it.frames(REST);
+    expect(seenLines(it).length).toBeGreaterThan(before.length + 2);
+    expect(it.near()).toEqual(it.ids().slice(-seenLines(it).length));
+  });
+
   it("whoever scrolls up has every line with all it has, and back at the end the far ones are told again", async () => {
     const it = await after(200);
     const before = it.seen();
