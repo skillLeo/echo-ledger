@@ -38,6 +38,7 @@ mod call;
 mod calls;
 pub mod compare;
 mod early;
+pub mod every_line;
 pub mod ears;
 pub mod keys;
 pub mod file;

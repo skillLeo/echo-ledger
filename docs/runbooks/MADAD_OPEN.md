@@ -66,6 +66,10 @@ website every 15 seconds.
 
 ## 3. Put it there, everything off
 
+The relay first, then the website, never the other way round. A relay from before 27 December 2026 asks Claude Haiku first for a doubtful
+line, and this website no longer allows it that model: between the two steps a doubtful line would keep the translation of the live engine.
+On the way back it is the website first, then the relay.
+
 1. **Relay** (`services/assist-relay/DEPLOY.md`, section 4): build and install the release, note the old one.
    - nginx: the four places `/v1/call`, `/v1/call/view`, `/v1/madad/try` and `/healthz` as in section 6, with the two zones
      `relay_try_conn` and `relay_try`. Without `/v1/call` no call is checked, without `/v1/call/view` the page of the

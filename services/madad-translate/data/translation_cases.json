@@ -925,6 +925,19 @@
   {"id": "N12-1", "lang": "en", "to": "ur", "source": "No, Mariam is going to sign with Khalid", "translation": "نہیں، مریم خالد کے ساتھ دستخط کریں گی", "doubts": []},
   {"id": "N13-1", "lang": "ur", "to": "en", "source": "مریم نہیں آئے گی، عبدالرحمن آئیں گے", "translation": "Mariam won't come, Abdulrahman will", "doubts": []},
   {"id": "N14-1", "lang": "en", "to": "ur", "source": "Khalid and Omar are not coming", "translation": "خالد اور عمر نہیں آ رہے", "doubts": []},
-  {"id": "N15-1", "lang": "ar", "to": "en", "source": "خالد مو في دبي، عمر في دبي", "translation": "Khalid is not in Dubai, Omar is in Dubai", "doubts": []}
+  {"id": "N15-1", "lang": "ar", "to": "en", "source": "خالد مو في دبي، عمر في دبي", "translation": "Khalid is not in Dubai, Omar is in Dubai", "doubts": []},
+  {"id": "Y1-1", "lang": "ur", "to": "en", "source": "کل کتنے بجے ملیں گے؟", "translation": "At what time shall we meet?", "doubts": [["day", "tomorrow", null]]},
+  {"id": "Y1-2", "lang": "ur", "to": "en", "source": "کل کتنے بجے ملیں گے؟", "translation": "At what time shall we meet tomorrow?", "doubts": []},
+  {"id": "Y1-3", "lang": "ur", "to": "en", "source": "آپ کو کل کتنے جوڑے چاہییں؟", "translation": "How many sets do you need in total?", "doubts": []},
+  {"id": "Y2-1", "lang": "ur", "to": "en", "source": "کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں", "translation": "Tomorrow we give 500,000, then it comes to 1,000,000", "doubts": []},
+  {"id": "Y2-2", "lang": "ur", "to": "en", "source": "کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں", "translation": "We give 500,000, then it comes to 1,000,000", "doubts": [["day", "tomorrow", null]]},
+  {"id": "Y2-3", "lang": "ur", "to": "en", "source": "کل کتنے پیسے دیں گے؟", "translation": "How much money will you give tomorrow?", "doubts": []},
+  {"id": "Y2-4", "lang": "ur", "to": "en", "source": "کل کتنے پیسے دیں گے؟", "translation": "How much money will you give?", "doubts": [["day", "tomorrow", null]]},
+  {"id": "Y2-5", "lang": "ur", "to": "en", "source": "کل کتنے لوگ آئے تھے؟", "translation": "How many people came yesterday?", "doubts": []},
+  {"id": "Y2-6", "lang": "ur", "to": "en", "source": "کل کتنے لوگ آئے تھے؟", "translation": "How many people came?", "doubts": [["day", "yesterday", null]]},
+  {"id": "Y2-7", "lang": "ur", "to": "en", "source": "آپ کو کل کتنے جوڑے چاہییں؟", "translation": "How many sets do you need tomorrow?", "doubts": []},
+  {"id": "Y2-8", "lang": "ur", "to": "en", "source": "تو پھر کل خرچہ کتنا آئے گا؟", "translation": "So what will the total cost be?", "doubts": []},
+  {"id": "Y2-9", "lang": "ur", "to": "en", "source": "کل پیسے کتنے دیں گے؟", "translation": "How much money will you give?", "doubts": [["day", "tomorrow", null]]},
+  {"id": "Y2-10", "lang": "ur", "to": "en", "source": "کل 5 لاکھ دینا بنتا ہے", "translation": "You have to give 500,000", "doubts": [["day", "tomorrow", null]]}
  ]
 }

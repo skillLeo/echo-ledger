@@ -954,13 +954,15 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     if no_line(&a, &b) {
         return all_doubts(&a);
     }
-    for (l, text, lang) in [(&mut a, first, lang), (&mut b, second, to)] {
+    let is_total = [(&a, &b, to), (&b, &a, lang)].map(|(own, other, lang)| own.every.iter().any(|f| f.or_total) && total_in(other, lang).is_some());
+    for ((l, text, lang), is_total) in [(&mut a, first, lang), (&mut b, second, to)].into_iter().zip(is_total) {
         // کل is already decided by the verb when it can be; when it cannot, no translation may choose
         for f in l.every.iter_mut().filter(|f| f.kind == "day" && f.value == Value::from("kal")) {
             if let Some(d) = which_day(text, Some(lang)) {
                 f.value = Value::from(d);
             }
             f.two_meanings.clear();
+            f.soft |= f.or_total && is_total;
         }
     }
     prayer_said(&mut a, &mut b, to);
@@ -981,6 +983,19 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     out.extend(not.into_iter().chain(turned));
     out.extend(turned_round((&a, lang), (&b, to)));
     out
+}
+
+/// "in total", "altogether", "in all", بالمجموع.
+fn total_in(l: &Line, lang: &str) -> Option<(usize, usize)> {
+    let said = &book(lang).total_said;
+    let one = |t: &&[Token]| said.contains(&t[0].word);
+    let two = |t: &&[Token]| said.contains(&format!("{} {}", t[0].word, t[1].word));
+    l.toks.chunks(1).find(one).or_else(|| l.toks.windows(2).find(two)).map(|t| (t[0].start, t[t.len() - 1].end))
+}
+
+/// Where a text says "in total", in characters.
+pub fn says_total(text: &str, lang: &str) -> Option<(usize, usize)> {
+    total_in(&line(text, lang), lang)
 }
 
 /// "Not more than 5,000" that the translation makes "more than 5,000": the words of the limit in the first text, with their "not",

@@ -3,10 +3,11 @@
 // by the bench (words.py), so they mean the same as in its tables.
 
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { everywhere, table, timesOf } from './checks.mjs';
+import { everyLineOf, everywhere, table, timesOf } from './checks.mjs';
 import { SECOND_EARS } from './way-out.mjs';
 
 /** The goals of card MD-01d in ms, and those of gate A for 95 of 100 lines, which are harder: a line may take longer when the second ear changed it. */
@@ -210,6 +211,9 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   // With two of them the first one is the second ear, and the other one hears only what is in doubt.
   const second = SECOND_EARS.find((name) => asked.some(({ company }) => company === name));
   const ear2 = spread(asked.filter(({ company, status }) => company === second && status === 200).map(({ ms }) => ms));
+  // The models that translate every line, when the run let them through: what the app counted, and what the companies took.
+  const [every, of_models] = [everyLineOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8')), Object.entries(Object.groupBy(asked.filter(({ every_line }) => every_line), ({ model }) => model))];
+  const by_model = of_models.map(([model, all]) => ({ model, asked: all.length, waited: spread(all.filter(({ status }) => status === 200).map(({ ms }) => ms)), usd: all.reduce((sum, one) => sum + one.usd, 0) }));
   const row = (what, value, more = '', goal = '', reached = undefined, gate = '') => ({ what, value, more, goal, reached, gate });
   const gate = (name, { n, most }) => (n ? `${GATE_A[name] / 1000} s: ${most <= GATE_A[name] ? 'reached' : 'NOT YET'}` : '-');
   const table_rows = [
@@ -231,9 +235,17 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
     row('a red line stays, s', seconds(red.middle), red.n ? `${seconds(red.most)}, ${seconds(red.longest)} the longest of ${red.n}` : ''),
     row('red lines still there at the end', red.still),
     row('second ear answers, ms', whole(ear2.middle), `${whole(ear2.most)}, ${ear2.n} clips`),
+    ...(by_model.length ? [
+      row('every line by a model', `${every?.taken} of ${every?.asked}`, `${every?.marked} more with a mark, ${every?.late} late, ${every?.refused} refused, ${every?.nobody} without an answer`),
+      row('  the second model stood in', every?.stood_in, `${every?.after} came late and took the place of a mark`),
+      ...by_model.flatMap(({ model, asked: lines, waited, usd: dollars }) => [
+        row(`  ${model}, ms`, whole(waited.middle), `${whole(waited.most)}, ${waited.n} of ${lines} lines`),
+        row(`  ${model}, US cents an hour`, cents((dollars * 3_600_000) / call.duration_ms), `${cents(dollars)} in this call`),
+      ]),
+    ] : []),
     row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear and models`),
   ];
-  return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd } };
+  return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd, ...(by_model.length && { every_line: { ...every, by_model } }) } };
 }
 
 /** The table of one call; a time has the middle one, and the one that 95 of 100 stay under. */
