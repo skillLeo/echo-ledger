@@ -7,6 +7,7 @@ import { AskAgain } from "../again";
 import { CaptionLine, type PaintedLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useLineIds, useLineStore } from "../store/hooks";
+import { saysWas } from "../store/paintLine";
 import { faces } from "../styles";
 import { word } from "../words";
 import { usePainted, type BoxView } from "./Column";
@@ -142,11 +143,12 @@ function LatestLine({ id, isShown, view, stay, drawn, hasWords, onOpen }: Latest
 }
 
 /** A better translation came for a line that is not seen here any more. It stands under the last line until our user has seen it. While
- *  the last line has one itself, that one comes first: both together leave too little room for the words. */
+ *  the last line has one itself, that one comes first: both together leave too little room for the words. A line that shows no translation
+ *  here says nothing of it, so it never keeps the place. */
 function EarlierChange({ view, shown }: { view: BoxView; shown?: string }) {
   const store = useLineStore();
   const newest = () => {
-    const ids = store.unseen();
+    const ids = store.unseen().filter((id) => saysWas(store.line(id)!, { rows: view.rows, old: id !== shown }));
     return shown && ids.includes(shown) ? "" : (ids[ids.length - 1] ?? "");
   };
   const id = useSyncExternalStore(store.subscribeLines, newest);

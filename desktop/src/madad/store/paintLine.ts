@@ -77,6 +77,12 @@ const isOwnLang = ({ translation }: LineRecord) => translation?.state === "settl
 /** Theirs is read in the translation, yours in your own words. */
 export const readsSpoken = (record: LineRecord, rows?: Rows) => columnOf(record) === "me" || !record.translation || isOwnLang(record) || rows === "spoken";
 
+/** Two rows. An older line in the reader's own language keeps no place for a second one that never comes. */
+const hasSecondRow = (record: LineRecord, { rows = "both", old }: Pick<LineView, "rows" | "old">) => rows === "both" && !(old && isOwnLang(record));
+const seesTranslation = (record: LineRecord, view: Pick<LineView, "rows" | "old">) => !readsSpoken(record, view.rows) || hasSecondRow(record, view);
+/** Whether the line says what stood there before. Where nobody sees its translation, nobody has read the old one either. */
+export const saysWas = ({ record, was }: StoredLine, view: Pick<LineView, "rows" | "old">) => was !== undefined && !!record.translation && seesTranslation(record, view);
+
 /** The words of the big row and their language, for whoever hears them. */
 export function bigWords(record: LineRecord, { call, rows }: Pick<LineView, "call" | "rows">): { lang: string; text: string } {
   return readsSpoken(record, rows) ? { lang: langOf(record, call), text: record.shown.text } : record.translation!;
@@ -146,9 +152,7 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     segments: cut(old ? together(translation.text, inTranslated) : translation.text, [...doubts.map(({ at }): Place => ({ at, wears: { look: "unsure" } })), ...inTranslated], translatedGrey),
   };
   const isSpoken = readsSpoken(record, rows);
-  // An older line in the reader's own language keeps no place for a row that never comes.
-  const hasSmall = rows === "both" && !(old && ownLang);
-  const seesTranslation = !isSpoken || hasSmall;
+  const hasSmall = hasSecondRow(record, { rows, old });
 
   /** The small words under the newest line: what the user can do first, then what runs, then what to be careful with. */
   const noteOf = (): Note | undefined => {
@@ -156,7 +160,7 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     if (question) return { kind: "ask", question: question.meaning?.lang === uiLang ? question.meaning.text : question.text };
     if (has("checking")) return { kind: "listening" };
     if (pointed) return { kind: "notHeard" };
-    if (doubts.length && seesTranslation) {
+    if (doubts.length && seesTranslation(record, { rows, old })) {
       const about = doubts.map(({ fact_id }) => facts.find((fact) => fact.id === fact_id)?.in_shown).find(Boolean);
       return { kind: "translation", value: about ? shown.text.slice(...about) : shown.text.length <= SHORT ? shown.text : undefined };
     }
@@ -181,7 +185,7 @@ export function paintLine(line: StoredLine, view: LineView): PaintedLine {
     big: isSpoken ? spoken : translated!,
     note: old ? undefined : noteOf(),
     // On older lines too: whoever has said the old words needs to know it, also when the talk went on.
-    was: line.was !== undefined && translation && seesTranslation ? { lang: translation.lang, segments: [{ text: line.was }] } : undefined,
+    was: saysWas(line, { rows, old }) ? { lang: translation!.lang, segments: [{ text: line.was! }] } : undefined,
     hearsName,
     smallFirst,
     localDigits,
