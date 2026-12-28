@@ -8,11 +8,11 @@
     <string name="sh_menu_off">Screen help: Off</string>
     <string name="sh_sheet_title">Turn on screen help?</string>
     <string name="sh_sheet_line1">Press Look at screen and EchoLedger takes one picture of your screen, after Android asks you, then helps you explain it.</string>
-    <string name="sh_sheet_line2">The picture is used for that answer only. Nothing is kept unless you press Keep.</string>
+    <string name="sh_sheet_line2">The picture goes through our server to the company that writes the answer, which deletes it within 30 days, or later if its safety check flags it. It\'s saved on your phone only if you press Keep.</string>
     <string name="sh_sheet_line3">Apps that keep their screen private, like password managers, come out black and are never sent.</string>
     <string name="sh_not_now">Not now</string>
     <string name="sh_turn_on">Turn on</string>
-    <string name="sh_one_line">%1$s looks only when you press Look at screen. The phone can\'t check a picture for passwords or keys, so it asks before the first look of each call, and again once your OK is over 10 minutes old. Nothing is kept unless you press Keep.</string>
+    <string name="sh_one_line">%1$s looks only when you press Look at screen or Look closer. The phone can\'t check a picture for passwords, keys or test pages, so it asks before it sends the first one of each call, and again once your OK is over 10 minutes old. The picture is saved on your phone only if you press Keep.</string>
     <string name="sh_look">Look at screen</string>
     <string name="sh_looking">Looking</string>
     <string name="sh_ask">Ask</string>
@@ -23,7 +23,7 @@
     <string name="sh_unread">Couldn\'t check this screen for passwords or keys. Send it anyway?</string>
     <string name="sh_send_anyway">Send anyway</string>
     <string name="sh_dont_send">Don\'t send</string>
-    <string name="sh_test_page">Screen help is off on test and exam pages.</string>
+    <string name="sh_test_page">Screen help isn\'t for tests and exams. Your question names one, so nothing was sent.</string>
     <string name="sh_private_app">This app keeps its screen private, so screen help can\'t see it.</string>
     <string name="sh_capture_failed">Couldn\'t take a picture of the screen. Try again.</string>
     <string name="sh_busy">Still looking at the last one.</string>
@@ -47,7 +47,7 @@
         <item quantity="other">%1$d screen looks left</item>
     </plurals>
     <string name="sh_looked">Looked at the screen · %1$s</string>
-    <string name="sh_not_kept">Not kept</string>
+    <string name="sh_not_kept">Not saved</string>
     <string name="sh_keep">Keep</string>
     <string name="sh_kept">Kept with this call\'s screenshots</string>
     <string name="sh_look_closer">Look closer</string>
@@ -73,6 +73,6 @@
     <string name="sh_working">Working on a better answer…</string>
     <string name="sh_after_title">Screen help answers from this call (%1$d)</string>
     <string name="sh_copy_all">Copy all</string>
-    <string name="sh_after_line">Only on this phone, until you close the card.</string>
+    <string name="sh_after_line">We don\'t save these answers. They stay here until you close the card.</string>
     <string name="sh_close">Close</string>
 </resources>

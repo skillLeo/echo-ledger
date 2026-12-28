@@ -233,7 +233,7 @@ class ScreenHelpPanelTest : ScreenTest() {
         // No Code view without code.
         compose.onAllNodesWithText("Code").assertCountEquals(0)
         compose.onNodeWithTag(SCREEN_HELP_LOOKED_TAG).assertExists()
-        compose.onNodeWithText("Not kept", substring = true).assertExists()
+        compose.onNodeWithText("Not saved", substring = true).assertExists()
         compose.onNodeWithContentDescription("Copy what to say").performClick()
         compose.onNodeWithText("Keep").performClick()
         compose.onNodeWithText("Look closer").performClick()
@@ -391,7 +391,7 @@ class ScreenHelpPanelTest : ScreenTest() {
     fun `a test page and a private app say why nothing was sent`() {
         var looks by mutableStateOf(ScreenLooks.State(on = true, line = ScreenLooks.Line.TestPage))
         show { V2AssistCardV2(live, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(looks, ScreenState(), actions = actions)) }
-        compose.onNodeWithText("Screen help is off on test and exam pages.").assertExists()
+        compose.onNodeWithText("Screen help isn't for tests and exams. Your question names one, so nothing was sent.").assertExists()
         looks = looks.copy(line = ScreenLooks.Line.PrivateApp)
         compose.waitForIdle()
         compose.onNodeWithText("This app keeps its screen private, so screen help can't see it.").assertExists()

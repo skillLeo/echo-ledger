@@ -50,7 +50,7 @@ describe("Settings › Call Assistant (V23-18)", () => {
     await show();
     const toggle = screen.getByRole("switch", { name: "Screen help" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.")).toBeInTheDocument();
+    expect(screen.getByText("Call Assistant sends a picture of a window only when you press Look at screen, Look closer or Help me now. It is saved only if you press Keep.")).toBeInTheDocument();
     expect(screen.getByText("Only on this computer. Another computer starts with screen help off.")).toBeInTheDocument();
     expect(screen.queryByText("Looks at")).toBeNull();
     expect(screen.queryByText("Apps never captured")).toBeNull();

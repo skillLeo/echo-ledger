@@ -272,7 +272,7 @@ final class InterfaceFlags
         'gt_read_only' => 'Madad: the choice "Read only, keep nothing" at the start of a call: no recording, text or session is kept after it',
         'md_window' => 'Madad: the new call window',
         'md_ear2' => 'Madad: a second engine also hears every finished line, to catch wrong amounts, dates and names',
-        'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. Only once the privacy page says so',
+        'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. The privacy page says so from the moment this is on for anybody, so turn it on before the second engine',
         'md_check' => 'Madad: Check (warnings with their proof) and What to say, in a strip in the call window',
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',

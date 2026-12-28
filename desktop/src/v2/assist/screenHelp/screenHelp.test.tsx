@@ -10,6 +10,7 @@ import { formatTime } from "../../../lib/format";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "./ProjectChange";
+import { findSetting } from "../../../lib/settingsRegistry";
 import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
@@ -492,14 +493,14 @@ describe("the screen help panel", () => {
     expect(screen.queryByText(QUICK_LOOK)).toBeNull();
   });
 
-  it("the last look: its small picture, what and when, Not kept, Keep (only when it can) and Look closer", () => {
+  it("the last look: its small picture, what and when, Not saved, Keep (only when it can) and Look closer", () => {
     const at = Date.UTC(2026, 11, 22, 10, 42);
     const looked = { window: ZOOM, at_ms: at, thumb: "data:image/jpeg;base64,/9j/AA==", kept: false, keep: true };
     const a = panel({ state: { ...ON, window: ZOOM, looked }, answers: answered(EXPLAIN) });
     const line = document.querySelector(".el-sh__looked")!;
-    expect(line).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))} · Not kept`);
-    // "Not kept" is never broken across two lines.
-    expect(screen.getByText("Not kept")).toHaveClass("el-sh__nowrap");
+    expect(line).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))} · Not saved`);
+    // "Not saved" is never broken across two lines.
+    expect(screen.getByText("Not saved")).toHaveClass("el-sh__nowrap");
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Keep" }));
     expect(a.onKeep).toHaveBeenCalled();
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Look closer" }));
@@ -515,7 +516,7 @@ describe("the screen help panel", () => {
     cleanup();
     panel({ state: { ...ON, looked: { ...looked, kept: true, keep: false } } });
     expect(document.querySelector(".el-sh__looked")).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))}Kept in screen moments`);
-    expect(document.querySelector(".el-sh__looked")).not.toHaveTextContent("Not kept");
+    expect(document.querySelector(".el-sh__looked")).not.toHaveTextContent("Not saved");
   });
 
   it("nothing moves under the pointer: Keep stays in place until Kept takes it, Look closer stays last and greys while a look runs", () => {
@@ -536,7 +537,7 @@ describe("the screen help panel", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toContain(".el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }");
     expect(css).toContain(".el-sh__nowrap { white-space: nowrap; }");
-    expect(document.querySelector(".el-sh__looked")).toHaveTextContent("Not kept");
+    expect(document.querySelector(".el-sh__looked")).toHaveTextContent("Not saved");
     // Stored: Kept in Keep's place.
     a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, window: ZOOM, looked: { ...looked, keep: false, kept: true } }} />);
     expect(order().slice(1)).toEqual(["Kept in screen moments", "Look closer"]);
@@ -639,7 +640,7 @@ describe("the screen help panel", () => {
     expect(list).not.toHaveTextContent("⟦");
     fireEvent.click(within(list).getByRole("button", { name: "Copy all" }));
     expect(a.onCopy).toHaveBeenCalledWith(copyAllText(answered(EXPLAIN, SQL).list));
-    expect(screen.getByText("Only on this computer, until you close the card.")).toBeInTheDocument();
+    expect(screen.getByText("We don't save these answers. They stay here until you close the card.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
     cleanup();
     const none = panel({ ended: true, state: { ...OFF_STATE, session_id: "as-1" } });
@@ -1007,11 +1008,11 @@ describe("the screen help panel", () => {
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "You've used this month's screen looks.", "Ask a question or pick a window first.", ...Object.values(SCREEN_CODES).map((c) => c.line),
       ...SHEET_LINES, ONE_LINE, "Turn on screen help?", "Looks at: :window", "Change", "Change what screen help looks at", "Pick a window", "Looked at: :window",
-      "Not kept", "Kept in screen moments", "Keep", "Look closer", "Show the picture larger", "Show all (:count lines)", "This changes data. Check it before you run it.", "Check before you run it.",
+      "Not saved", "Kept in screen moments", "Keep", "Look closer", "Show the picture larger", "Show all (:count lines)", "This changes data. Check it before you run it.", "Check before you run it.",
       "Steps (for you, not to read out)", "Change this answer", "Shorter", "More detail", "Explain in Urdu", "Go deeper", "Working on a better answer…",
-      "Screen help answers from this call (:count)", "Copy all", "Only on this computer, until you close the card.", ":app meeting window", "the screen",
+      "Screen help answers from this call (:count)", "Copy all", "We don't save these answers. They stay here until you close the card.", ":app meeting window", "the screen",
       "Screen help: On for this call", "Screen help: Off", "Keep works while a recording keeps screen moments.", "The picture wasn't kept in screen moments.", "Screens are paused. Turn them on to capture this screen.", "Resume the recording to capture the screen.", "An app you keep out of screens is showing, so nothing was captured.", "Screens are still starting. Try again in a moment.", "There's no picture to keep.", "Press Look at screen first.",
-      "Screen help can't look at your screen on this connection.", "Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.", "Looks at",
+      "Screen help can't look at your screen on this connection.", "Call Assistant sends a picture of a window only when you press Look at screen, Look closer or Help me now. It is saved only if you press Keep.", "Looks at",
       "The meeting window", "My screen", "Ask me each call", "Apps never captured", "Only on this computer. Another computer starts with screen help off.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
       "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
@@ -1020,6 +1021,26 @@ describe("the screen help panel", () => {
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
+  });
+  it("says what is true of a picture: who deletes it and when, and that only Keep saves it; in Urdu a button's name stands in quotation marks", () => {
+    const catalogue = ur as Record<string, string>;
+    const about = [SWITCH_LINE, ONE_LINE, SHEET_LINES[1], findSetting("assistant.screen_help")!.description!];
+    for (const line of about) {
+      expect(line).toMatch(/ saved (with your recording )?only if you press Keep\.$/);
+      expect(line).not.toMatch(/nothing is (kept|saved)/i);
+      expect(catalogue[line]).toContain("“رکھیں” دبائیں");
+    }
+    expect(SHEET_LINES[1]).toContain("through our server to the company that writes the answer, which deletes it within 30 days, or later if its safety check flags it.");
+    // Help me now sends the picture too while screen help is on.
+    for (const line of [ONE_LINE, about[3]]) expect(line).toContain("only when you press Look at screen, Look closer or Help me now.");
+
+    // Urdu has no capital letters: a button inside a sentence is quoted, in the words the button itself shows.
+    const quoted = { "Look at screen": /Look at screen/, "Look closer": /Look closer/, "Help me now": /^Help me now keys|or Help me now/, "Apply anyway": /press Apply anyway/, Undo: /^(Adds|Writes) only .*Undo/, Keep: /press Keep|^Keep works/ };
+    for (const [name, says] of Object.entries(quoted)) {
+      const lines = Object.keys(catalogue).filter((key) => key !== name && says.test(key));
+      expect(lines.length, name).toBeGreaterThan(0);
+      expect(lines.filter((key) => !catalogue[key].includes(`“${catalogue[name]}”`)), name).toEqual([]);
+    }
   });
   it("in Urdu every line that names Go deeper says the chip's own words, never Go deeper in Latin", () => {
     const catalogue = ur as Record<string, string>;

@@ -51,12 +51,86 @@ it('names every other service that gets data, says what screen help sends, and c
     foreach (['Cloudflare R2 (backup storage)', 'Sentry (EU)', 'Have I Been Pwned', '<h2>Screen help</h2>', '<h2>Connecting Claude or ChatGPT</h2>'] as $part) {
         expect($page)->toContain($part);
     }
-    expect($page)->toContain('only when you press Look at screen, its shortcut or Help me now')
-        ->toContain('Anthropic does not use it to train its models.')
+    expect($page)->toContain('Anthropic does not use it to train its models.')
         ->toContain('Soniox does not store live audio or the words it hears')
         ->toContain('kept 90 days after that with your name, email and internet address removed')
         ->toContain('under your own Groq key')
         ->not->toContain('certificate pinning');
+});
+
+it('says what screen help sends from a computer and from Android, what is kept of a picture and for how long', function () {
+    $page = (string) preg_replace('/\s+/', ' ', (string) $this->get('/privacy')->getContent());
+    preg_match('#<h2>Screen help</h2>(.*?)<h2>#s', $page, $help);
+
+    expect($help[1] ?? '')
+        ->toContain('one picture: on a computer, of one window, the one named on the card (never an app you keep out of screen shares); on Android, of your whole screen.')
+        ->toContain('only when you press Look at screen (or its shortcut), Look closer or Help me now.')
+        ->toContain('The picture is saved only if you press Keep: on a computer with your recording, on Android in the phone\'s Screenshots folder.')
+        ->toContain('Our server has it in memory only while the answer is written, and the app for 5 minutes after you send it.')
+        ->toContain('Anthropic deletes it within 30 days, or keeps it for up to 2 years if its safety system finds a break of its rules.')
+        ->toContain('On a computer, the app never sends a test or exam page that it recognises')
+        ->toContain('On Android the app cannot check the picture, so it asks you before it sends the first one of each call, and again when your OK is more than 10 minutes old.')
+        ->not->toContain('nothing. The picture')->not->toContain('one picture of the one window');
+    // The list of companies says the same.
+    expect($page)->toContain('for screen help, the one picture you send and what goes with it')->not->toContain('the one picture of a window you send');
+});
+
+/** The page's words in one line, without the list's and the table's tags. */
+function privacyWords(): string
+{
+    return (string) preg_replace('/\s+/', ' ', (string) test()->get('/privacy')->assertOk()->getContent());
+}
+
+it('says nothing of a call\'s sound on our own server while no call sends it there', function () {
+    $this->travelTo('2027-01-15 09:00:00');
+    app(SettingsRepository::class)->set('assemblyai.region', 'eu');
+    // A switch that was on and is off again is off.
+    foreach ([fn () => null, fn () => app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, false, 0, [], [], 'off')] as $off) {
+        $off();
+        expect(privacyWords())->not->toContain('Calls that are checked')->not->toContain('the call window checks a call')
+            ->toContain('the call\'s text, and a screen help picture, on their way to the engines above')
+            ->toContain('or the live audio while captions, dictation or '.oldNameNow('Live Assist').' run; the vocabulary you added.')
+            ->toContain('Last changed December 28, 2026');
+    }
+});
+
+it('says that a checked call goes to our own server and to AssemblyAI, from the moment every line is heard for anybody', function (array $given) {
+    $this->travelTo('2027-01-15 09:00:00');
+    app(SettingsRepository::class)->set('assemblyai.region', 'eu');
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, ...$given);
+    $page = privacyWords();
+    $assist = oldNameNow('Live Assist');
+
+    expect($page)->toContain('<strong>Calls that are checked.</strong> While the call window checks a call, your app also sends the sound of the call to our own server in Malaysia, rented from Hostinger. The server never saves the sound. It has the last 90 seconds of each side in its memory, and each piece is gone after 90 seconds at the latest, also when the connection is lost. Every line of the call, what you say and what the other people say, goes from there to AssemblyAI, which hears it a second time on servers in Europe. When you ask to hear an older line again, your app sends that one line once more.</p>')
+        // The two rows of the list of companies.
+        ->toContain("or the live audio while captions, dictation or {$assist} run; while the call window checks a call, every line of it, in short pieces, with the names of the call; the vocabulary you added.")
+        ->toContain('the call\'s text, a screen help picture and, while the call window checks a call, the sound of the call, on their way to the engines above and their suggestions on the way back. It saves none of it: a picture stays in its memory for that one answer, the sound for at most 90 seconds, the text until the call is over.')
+        ->not->toContain('It keeps none of it')
+        // The page changed on that day.
+        ->toContain('Last changed January 15, 2027');
+})->with([
+    'everyone' => [[true, 0, [], [], 'everyone']],
+    'one person of the list' => [[false, 0, [], [7], 'off']],
+    'one workspace of the list' => [[false, 0, [7], [], 'off']],
+    'a part of the accounts' => [[false, 5, [], [], 'off']],
+]);
+
+it('says Europe only while all sound goes there', function () {
+    app(SettingsRepository::class)->set('assemblyai.region', 'us');
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, true, 0, [], [], 'everyone');
+
+    expect(privacyWords())->toContain('goes from there to AssemblyAI, which hears it a second time. When you ask')->not->toContain('servers in Europe');
+});
+
+it('does not say that AssemblyAI neither keeps nor learns from the sound before that is so', function () {
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, true, 0, [], [], 'everyone');
+
+    // The value of the code, not of a setting: it changes only with a release, when learning is off in our account there.
+    expect(config('madad.MX-74.assemblyai_learning_off'))->toBeFalse()
+        ->and(privacyWords())->not->toContain('AssemblyAI does not keep')->toContain('AssemblyAI handles live audio under its own');
+
+    config(['madad.MX-74.assemblyai_learning_off' => true]);
+    expect(privacyWords())->toContain('AssemblyAI does not keep the sound or learn from it. When you ask to hear an older line again');
 });
 
 it('names every engine that can get live audio in the Live audio paragraph, and none that cannot', function () {
