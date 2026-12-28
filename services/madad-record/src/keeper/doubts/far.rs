@@ -46,48 +46,55 @@ impl Keeper {
         let Some(meant) = self.as_it_is_meant(i, &heard, k) else {
             return facts::is_ten_times_away(&heard, k, i, &|at| older(&heard.facts[k], at));
         };
-        // "Fifty. Is the delivery okay with that?": what names the thing of an older price may be about that price after all.
-        let of_its_thing = |at: usize| older(&heard.facts[k], at).filter(|old| facts::share_a_thing(&heard, old));
         let mut line = said();
         line.facts.to_mut()[k] = meant;
-        facts::is_ten_times_away(&heard, k, i, &of_its_thing) || facts::is_ten_times_away(&line, k, i, &|at| older(&line.facts[k], at))
+        facts::is_ten_times_away(&line, k, i, &|at| older(&line.facts[k], at))
     }
 
-    /// Bare number `k` of line `i` with the kind of the question that it answers: "fifty" behind "15% or 50%?". The question is the last that was said
-    /// before it, and the side that was asked says the number and nothing else. Or somebody asks for all its readings once more. `None`: what was heard.
+    /// Bare number `k` of line `i` with the kind of the question that it answers: "fifty" behind "15% or 50%?". Only when it is all that the line says, and
+    /// the line is the next one of the side that was asked. In between somebody may have asked for the same readings once more, and nothing else. `None`:
+    /// it is what was heard, and is compared with every older number.
     fn as_it_is_meant(&self, i: usize, line: &SaidLine, k: usize) -> Option<Fact> {
-        if !line.facts.get(k).is_some_and(facts::is_bare_number) {
+        if self.lines[i].was_cut || !line.facts.get(k).is_some_and(facts::is_bare_number) {
             return None;
         }
-        if let Some(fact) = facts::as_said_just_before(line, k) {
-            return Some(fact);
-        }
-        let side = |at: usize| self.lines[at].line.side;
         let before = || (0..i).rev().take(2 * ANSWER_LINES as usize).filter(|at| !self.lines[*at].line.echo);
         let is_question = |entry: &Entry, fact: &Fact| match fact.state {
             State::Ask => entry.asked.iter().any(|one| one.id == fact.id && one.until > self.ended(i)),
             State::Clear => entry.picked.contains(&fact.id),
             _ => false,
         };
-        let mut found: Vec<(usize, &Fact, Fact)> = Vec::new();
+        let mut questions: Vec<(usize, &Fact)> = Vec::new();
         for at in before() {
             let entry = &self.lines[at];
-            for question in entry.line.facts.iter().filter(|fact| !entry.was_cut && is_question(entry, fact)) {
-                found.extend(facts::as_reading_of(line, k, question).map(|said| (at, question, said)));
-            }
+            questions.extend(entry.line.facts.iter().filter(|fact| !entry.was_cut && is_question(entry, fact)).map(|fact| (at, fact)));
         }
-        let Some((at, question, said)) = found.first() else {
-            let asked = before().next().filter(|at| side(*at) != side(i))?;
-            return facts::as_just_asked(line, k, &self.said_line(asked)?);
-        };
-        // Two questions with this number, and nobody knows which one it answers.
-        let is_one = found.iter().all(|(_, _, other)| (&other.kind, &other.unit, &other.value) == (&said.kind, &said.unit, &said.value));
-        let is_next = before().take_while(|between| between > at).all(|between| self.said_line(between).is_some_and(|line| facts::asks_again(&line, question)));
-        let is_last = self.said_line(*at).is_some_and(|line| line.facts.iter().any(|fact| fact.id == question.id && facts::is_in_the_last_sentence(&line, fact)));
-        // A question that is over counts only for the reading that was picked.
-        let is_so = question.state == State::Ask || question.value == said.value;
-        let is_answer = side(*at) == side(i) && is_so && facts::says_nothing_else(line, k);
-        (is_one && is_next && is_last && (is_answer || facts::asks_again(line, question))).then(|| said.clone())
+        let mut between: Vec<SaidLine> = Vec::new();
+        let mut meant = None;
+        for at in before() {
+            // A line without a number asks for no number.
+            let said = self.said_line(at)?;
+            if self.lines[at].line.side != self.lines[i].line.side {
+                meant = facts::as_just_asked(line, k, &said).filter(|_| between.is_empty());
+                if meant.is_some() {
+                    break;
+                }
+                between.push(said);
+                continue;
+            }
+            let (_, question) = questions.iter().find(|(line, _)| *line == at)?;
+            let answer = facts::as_reading_of(line, k, question)?;
+            // A question that is over counts only for the reading that was picked.
+            let is_so = question.state == State::Ask || question.value == answer.value;
+            let is_next = facts::is_the_end_of(&said, &question.id) && between.iter().all(|one| facts::asks_again(one, question));
+            meant = Some(answer).filter(|_| is_so && is_next);
+            break;
+        }
+        // The whole line is read last: a long call has thousands of older numbers.
+        let meant = meant.filter(|_| facts::is_all_that_is_said(line, k))?;
+        // Another question with this number, and nobody knows which of the two it answers.
+        let is_the_same = |other: Fact| (&other.kind, &other.unit, &other.value) == (&meant.kind, &meant.unit, &meant.value);
+        questions.iter().filter_map(|(_, question)| facts::as_reading_of(line, k, question)).all(is_the_same).then_some(meant)
     }
 
     /// "500 or 5,000?", and the same person says "5,000 riyals": that is the answer and no number beside an earlier 500.
@@ -820,23 +827,34 @@ mod tests {
             ("en", "The discount is 5 percent.", "The rent is fifteen thousand riyals.", "The rent is fifty thousand riyals.", "Fifteen or fifty?", "Fifty.", 50_000.0),
         ] {
             for (one, two) in [(one, two), (two, one)] {
+                let open = |call: &mut Call| {
+                    both(call, 2_000, "me", lang, price);
+                    let asked = two_ways(call, 10_000, "them", lang, one, two);
+                    call.until(18_000);
+                    assert_eq!(state_of(call, &asked), "ask", "{one}");
+                    asked
+                };
                 let mut call = Call::new();
-                both(&mut call, 2_000, "me", lang, price);
-                let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
-                call.until(18_000);
-                assert_eq!(state_of(&call, &asked), "ask", "{one}");
-                let mine = both(&mut call, 19_000, "me", lang, again);
-                assert_eq!(numbers(&call, &mine).into_iter().map(|number| number.1).collect::<Vec<_>>(), ["clear", "clear"], "{again}");
-                let answer = both(&mut call, 24_000, "them", lang, answer);
+                let asked = open(&mut call);
+                let answered = both(&mut call, 19_000, "them", lang, answer);
                 call.until(80_000);
-                let now = [&asked, &answer, &mine].map(|id| state_of(&call, id));
-                assert_eq!((numbers(&call, &asked)[0].0, now), (value, ["clear"; 3].map(String::from)), "{one} {again}");
+                let now = [&asked, &answered].map(|id| state_of(&call, id));
+                assert_eq!((numbers(&call, &asked)[0].0, now), (value, ["clear"; 2].map(String::from)), "{one} {answer}");
+                // The one who asks is not the one who was asked: his bare number may be a price, and it is asked. The answer is one all the same, but the
+                // bare "fifty" before it is ten times away from fifty thousand.
+                let mut call = Call::new();
+                let asked = open(&mut call);
+                let mine = both(&mut call, 19_000, "me", lang, again);
+                let answered = both(&mut call, 24_000, "them", lang, answer);
+                call.until(80_000);
+                let states = [&asked, &answered, &mine].map(|id| state_of(&call, id));
+                assert_eq!(states, if value == 50.0 { ["clear", "clear", "ask"] } else { ["ask"; 3] }, "{one} {again} {answer}");
             }
         }
     }
 
-    /// It keeps this kind for what is said later: our user sums up, and the price is no question because of the "fifty". But a fifty that names a thing, or
-    /// that answers nothing, may have been a price, and then the later price is asked.
+    /// It keeps this kind for what is said later: our user sums up, and the price is no question because of the "fifty". But a bare number that asks, that
+    /// names a thing or that answers nothing may have been a price, and then the later price is asked.
     #[test]
     fn a_bare_number_that_was_an_answer_is_no_price_for_a_later_one() {
         for (lang, one, two, again, answer, other, sum) in [
@@ -844,27 +862,28 @@ mod tests {
             ("ar", "أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا.", "خمسة عشر أم خمسون؟", "نعم، خمسون.", "التوصيل بخمسين.", "الموقع بـ 5,000 ريال."),
             ("ur", "میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔", "پندرہ یا پچاس؟", "جی، پچاس۔", "ڈیلیوری پچاس کی ہے۔", "ویب سائٹ 5,000 ریال کی ہے۔"),
         ] {
-            for (last, state) in [(answer, "clear"), (other, "ask")] {
+            for (again, last, state) in [(None, answer, "clear"), (None, other, "ask"), (Some(again), answer, "ask")] {
                 let mut call = Call::new();
                 two_ways(&mut call, 2_000, "them", lang, one, two);
                 call.until(10_000);
-                both(&mut call, 11_000, "me", lang, again);
+                if let Some(again) = again {
+                    both(&mut call, 11_000, "me", lang, again);
+                }
                 both(&mut call, 16_000, "them", lang, last);
                 let sum = both(&mut call, 30_000, "me", lang, sum);
                 call.until(90_000);
-                assert_eq!(state_of(&call, &sum), state, "{last} {lang}");
+                assert_eq!(state_of(&call, &sum), state, "{again:?} {last}");
             }
         }
     }
 
-    /// The same for a question that was only said: "Shall we keep it at 50%?", "Yes, fifty". And "you said fifty percent first, shall we keep fifty?".
+    /// The same for a question that was only said, and that is all that its line says: "Shall we keep it at 50%?", "Yes, fifty".
     #[test]
     fn a_bare_number_that_was_just_asked_for_is_of_its_kind() {
         for (lang, price, question, answer) in [
-            ("en", "The website is 5,000 riyals.", "The first payment is 50%. Shall we keep it at 50%?", "Sorry, yes. Fifty."),
-            ("ar", "الموقع بـ 5,000 ريال.", "الدفعة الأولى 50%. هل نبقيها 50%؟", "نعم. خمسون."),
-            ("ur", "ویب سائٹ 5,000 ریال کی ہے۔", "پہلی قسط 50% ہے۔ کیا 50% ہی رکھیں؟", "جی۔ پچاس۔"),
-            ("en", "The website is 5,000 riyals.", "Earlier in this call you said fifty percent first. Shall we keep fifty?", "Yes. Fifty percent."),
+            ("en", "The website is 5,000 riyals.", "Shall we keep it at 50%?", "Sorry, yes. Fifty."),
+            ("ar", "الموقع بـ 5,000 ريال.", "هل نبقيها 50%؟", "نعم. خمسون."),
+            ("ur", "ویب سائٹ 5,000 ریال کی ہے۔", "کیا 50% ہی رکھیں؟", "جی۔ پچاس۔"),
         ] {
             let mut call = Call::new();
             both(&mut call, 2_000, "them", lang, price);
@@ -891,8 +910,16 @@ mod tests {
             ("The website is 5,000 riyals.", percent, "Fifty. For the delivery."),
             ("The website is 5,000 riyals.", percent, "For Khalid, fifty."),
             ("The website is 5,000 riyals.", percent, "Two hundred. Fifty."),
-            // The next question names the thing of the older price.
+            // Whatever stands behind it, also a question about something else.
             ("The delivery is 500 riyals.", percent, "Fifty. Is the delivery okay with that?"),
+            ("The delivery is 500 riyals.", percent, "Fifty. For the delivery, right?"),
+            ("The website is 5,000 riyals.", percent, "Fifty. Can it be live on Friday?"),
+            // Words that stand beside many numbers name a thing as well.
+            ("The course is 500 riyals.", percent, "The course is fifty."),
+            ("The installment is 500 riyals.", percent, "The installment is fifty."),
+            ("The website is 5,000 riyals.", percent, "It is fifty."),
+            // The line of the question goes on with something else.
+            ("The delivery is 500 riyals.", ["I can pay fifteen percent first, and for the delivery.", "I can pay fifty percent first, and for the delivery."], "Fifty."),
         ] {
             for (one, two) in [(one, two), (two, one)] {
                 let mut call = Call::new();
@@ -911,7 +938,10 @@ mod tests {
             ("Shall we keep it at 50%? And the delivery?", "Fifty."),
             ("Shall we keep it at 50%? And the other one?", "Fifty."),
             ("Shall we keep it at 50%?", "Two hundred. Fifty."),
+            ("So fifty percent first, and how much is the delivery?", "Fifty."),
+            ("The first payment is 50%. Shall we keep it at 50%?", "Yes. Fifty."),
             ("You pay fifty percent first.", "Fifty."),
+            ("Good, thank you.", "You said fifty percent first. Shall we keep fifty?"),
             ("Good, thank you.", "You pay fifty percent first. Is the delivery fifty?"),
             ("Good, thank you.", "You pay fifty percent first. And the delivery? Fifty?"),
             ("Good, thank you.", "You pay fifty percent first, and the delivery. Fifty?"),
@@ -929,9 +959,9 @@ mod tests {
     #[test]
     fn a_bare_number_that_is_not_the_next_word_of_the_one_who_was_asked_stays_what_was_heard() {
         for (lang, price, [one, two], between, last) in [
-            ("en", "The delivery is 500 riyals.", ["I can pay fifteen percent first.", "I can pay fifty percent first."], ["And the delivery?", "And the other one?"], "Fifty."),
-            ("ar", "التوصيل بـ 500 ريال.", ["أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا."], ["والتوصيل؟", "والثاني؟"], "خمسون."),
-            ("ur", "ڈیلیوری 500 روپے کی ہے۔", ["میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔"], ["اور ڈیلیوری؟", "اور دوسرا؟"], "پچاس۔"),
+            ("en", "The delivery is 500 riyals.", ["I can pay fifteen percent first.", "I can pay fifty percent first."], ["And the delivery?", "And the other one?", "Fifteen or fifty? And the delivery?", "Okay, thank you."], "Fifty."),
+            ("ar", "التوصيل بـ 500 ريال.", ["أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا."], ["والتوصيل؟", "والثاني؟", "خمسة عشر أم خمسون؟ والتوصيل؟", "طيب، شكرا."], "خمسون."),
+            ("ur", "ڈیلیوری 500 روپے کی ہے۔", ["میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔"], ["اور ڈیلیوری؟", "اور دوسرا؟", "پندرہ یا پچاس؟ اور ڈیلیوری؟", "ٹھیک ہے، شکریہ۔"], "پچاس۔"),
         ] {
             let open = |call: &mut Call| {
                 both(call, 2_000, "them", lang, price);
@@ -961,6 +991,21 @@ mod tests {
             let id = both(&mut call, 22_000, "them", lang, last);
             call.until(80_000);
             assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["clear", "ask"], "15%, then {last}");
+        }
+        // The month, the installment and the day are things too.
+        for (lang, price, one, two, last) in [
+            ("ar", "القسط بـ 500 ريال.", "أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا.", "القسط خمسين."),
+            ("ar", "الشهر بـ 500 ريال.", "أستطيع دفع 15% أولا.", "أستطيع دفع 50% أولا.", "الشهر بخمسين."),
+            ("ur", "قسط 500 روپے کی ہے۔", "میں پہلے 15% دے سکتا ہوں۔", "میں پہلے 50% دے سکتا ہوں۔", "قسط پچاس ہے۔"),
+            ("ur-Latn", "Qist 500 rupay hai.", "Main pehle 15% de sakta hoon.", "Main pehle 50% de sakta hoon.", "Qist pachas hai."),
+        ] {
+            let mut call = Call::new();
+            both(&mut call, 2_000, "them", lang, price);
+            let asked = two_ways(&mut call, 10_000, "them", lang, one, two);
+            call.until(18_000);
+            let id = both(&mut call, 19_000, "them", lang, last);
+            call.until(80_000);
+            assert_eq!([&asked, &id].map(|id| state_of(&call, id)), ["ask", "ask"], "{last}");
         }
         // The two are asked once more, but for something else.
         let mut call = Call::new();

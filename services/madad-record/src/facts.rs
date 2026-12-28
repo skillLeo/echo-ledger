@@ -25,8 +25,8 @@ mod value;
 mod words;
 
 pub use far::{
-    SaidLine, as_just_asked, as_reading_of, as_said_just_before, asks_again, is_bare_number, is_in_the_last_sentence, is_ten_times_away, is_ten_times_question,
-    may_be_ten_times_away, nothing_else, says_nothing_else, share_a_thing,
+    SaidLine, as_just_asked, as_reading_of, asks_again, is_all_that_is_said, is_bare_number, is_ten_times_away, is_ten_times_question, is_the_end_of,
+    may_be_ten_times_away, nothing_else,
 };
 pub(crate) use translate::{Beside, Spoken};
 

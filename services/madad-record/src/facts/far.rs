@@ -32,13 +32,17 @@ use super::value::to_core;
 use super::words::lists;
 use crate::record::{Fact, Reading, State};
 
-/// What may stand beside a bare number that answers or asks a question, besides the small words, in all languages: "just to be sure", "shall we keep".
-const BESIDE: [&str; 24] = [
-    "just", "be", "shall", "we", "keep", "فقط", "للتأكد", "أم", "هل", "نبقي", "نبقيها", "نخلي", "نخليها", "صرف", "تصدیق", "کے", "لیے", "کیا", "ہی", "رکھیں", "sirf", "kya", "hi",
-    "rakhein",
+/// All that may stand beside a bare number that answers a question, in all languages: a yes, an "okay" or a "sorry". These lists are short on purpose: a
+/// word that may name something ("course", "installment") must never be in them.
+const YES: [&str; 20] =
+    ["yes", "yeah", "yep", "ok", "okay", "sorry", "نعم", "أيوه", "طيب", "أوكي", "عفوا", "جی", "ہاں", "اوکے", "معاف", "کیجیے", "haan", "han", "ji", "jee"];
+/// And in a question that asks for a number and for nothing else: "just to be sure: fifteen or fifty?", "shall we keep it at 50%?".
+const ASKS: [&str; 34] = [
+    "just", "to", "be", "sure", "or", "shall", "we", "keep", "it", "at", "للتأكد", "فقط", "أم", "أو", "هل", "نبقي", "نبقيها", "نخلي", "نخليها", "على", "صرف", "تصدیق", "کے", "لیے",
+    "یا", "کیا", "ہی", "رکھیں", "sirf", "ya", "kya", "hi", "rakhein", "par",
 ];
-/// And behind the number that was just said with its word: "fifty percent first".
-const FIRST: [&str; 4] = ["first", "أولا", "پہلے", "pehle"];
+/// And behind the number in the line that was not sure: "I can pay 15% or 50% first".
+const BEHIND: [&str; 15] = ["first", "أولا", "مقدما", "پہلے", "دے", "سکتا", "سکتی", "ہوں", "ہے", "pehle", "de", "sakta", "sakti", "hoon", "hai"];
 
 /// So many times is about ten times.
 const TEN: std::ops::RangeInclusive<f64> = 8.0..=12.0;
@@ -183,7 +187,7 @@ fn is_one_short_word(a: &str, b: &str) -> bool {
 // ---------------------------------------------------------------- the answer to another question
 //
 // "15% or 50%?", and then "fifty": that is fifty percent and no price that lost two zeros. But "fifty, for the delivery" may be one. So a bare number is
-// taken for an answer only when the line says nothing else, and what may stand beside it is a list: every word that is not in it leaves the mark.
+// taken for an answer only when its line says nothing else at all. Each word that is not in the lists above leaves the mark.
 
 /// Whether nobody said a coin with a number, or what it counts.
 pub fn is_bare_number(fact: &Fact) -> bool {
@@ -209,58 +213,35 @@ fn says(fact: &Fact, reading: &Reading, question: &Fact) -> bool {
     Number::of(fact).filter(Number::is_bare).is_some_and(|new| value == Some(new.value) || value == Some(new.value * scale(question)))
 }
 
-/// "Just to be sure: fifteen or fifty?": whoever asks for all readings asks the question once more, and nothing else.
+/// "Just to be sure: fifteen or fifty?": the line asks for all readings once more, and for nothing else.
 pub fn asks_again(line: &SaidLine, question: &Fact) -> bool {
-    let said: Vec<usize> = (0..line.facts.len()).filter(|k| as_reading_of(line, *k, question).is_some()).collect();
-    let has_all = readings_of(question).all(|one| said.iter().any(|k| says(&line.facts[*k], one, question)));
+    let has_all = readings_of(question).all(|one| line.facts.iter().any(|fact| says(fact, one, question)));
     let all: Vec<f64> = readings_of(question).filter_map(|one| one.value.as_ref()?.as_f64()).flat_map(|value| [value, value / scale(question)]).collect();
-    !said.is_empty() && has_all && said.iter().all(|k| says_only(line, *k, &all) && is_asked(line, &line.facts[*k]))
+    has_all && says_only(line, &[&YES, &ASKS], &all) && ends_as_a_question(line)
 }
 
-/// Whether number `k` is all that the line says. Nothing but small words stands there up to the end of its sentence, and a sentence behind it has no
-/// others either or asks for the next thing: "Fifty. Can it be live on Friday?".
-pub fn says_nothing_else(line: &SaidLine, k: usize) -> bool {
-    let value = line.facts.get(k).and_then(|fact| fact.value.as_ref()?.as_f64());
-    value.is_some_and(|value| says_only(line, k, &[value]))
+/// Whether bare number `k` is all that the line says, with a yes at most.
+pub fn is_all_that_is_said(line: &SaidLine, k: usize) -> bool {
+    let value = line.facts.get(k).filter(|fact| is_bare_number(fact)).and_then(|fact| fact.value.as_ref()?.as_f64());
+    value.is_some_and(|value| says_only(line, &[&YES], &[value]))
 }
 
-/// `numbers`: the only ones that may stand there. "Two hundred. Fifty." is no answer to "15% or 50%?".
-fn says_only(line: &SaidLine, k: usize, numbers: &[f64]) -> bool {
-    let Some(words) = Words::of(line) else { return false };
-    let Some((_, end)) = line.facts.get(k).and_then(|fact| words.text.span(fact.in_shown)) else { return false };
-    words.is_small(0, words.end(end), &[], numbers) && words.goes_on_with_questions(words.end(end), numbers)
+/// Whether the question is the only number of its line, and nothing is named behind it.
+pub fn is_the_end_of(line: &SaidLine, question: &str) -> bool {
+    let text = Text::new(&line.text, &line.lang);
+    let numbers: Vec<&Fact> = line.facts.iter().filter(|fact| Number::of(fact).is_some()).collect();
+    let [one] = numbers[..] else { return false };
+    let Some((_, end)) = text.span(one.in_shown).filter(|_| one.id == question && has_lists(&line.lang)) else { return false };
+    text.words.iter().filter(|word| word.end > end).all(|word| is_one_of(&word.text, &[&YES, &BEHIND]))
 }
 
-/// Whether nothing is said any more behind the sentence in which a fact stands.
-pub fn is_in_the_last_sentence(line: &SaidLine, fact: &Fact) -> bool {
-    let Some(words) = Words::of(line) else { return false };
-    words.text.span(fact.in_shown).is_some_and(|(_, end)| words.text.words.iter().all(|word| word.start < words.end(end)))
-}
-
-/// Whether the sentence in which a fact stands is a question.
-fn is_asked(line: &SaidLine, fact: &Fact) -> bool {
-    let Some(words) = Words::of(line) else { return false };
-    words.text.span(fact.in_shown).is_some_and(|(_, end)| words.asks(words.end(end)))
-}
-
-/// "Shall we keep it at 50%?", and then "yes, fifty". `asked` is the line just before this one, of the other side, and this question is the last that it says.
+/// "Shall we keep it at 50%?", and then "yes, fifty". `asked`: the line of the other side just before this one, and this is all that it asks.
 pub fn as_just_asked(line: &SaidLine, k: usize, asked: &SaidLine) -> Option<Fact> {
     let fact = line.facts.get(k)?;
-    let is_it = |one: &&Fact| one.state == State::Clear && is_with_its_word(one, fact) && is_asked(asked, one) && is_in_the_last_sentence(asked, one);
-    let one = asked.facts.iter().find(is_it).filter(|_| says_nothing_else(line, k))?;
+    let value = fact.value.as_ref()?.as_f64()?;
+    let is_it = |one: &&Fact| one.state == State::Clear && is_with_its_word(one, fact);
+    let one = asked.facts.iter().find(is_it).filter(|_| says_only(asked, &[&YES, &ASKS], &[value]) && ends_as_a_question(asked))?;
     Some(Fact { kind: one.kind.clone(), unit: one.unit.clone(), ..fact.clone() })
-}
-
-/// "You said fifty percent first. Shall we keep fifty?": the number stands just before it with its word, and nothing is named between the two.
-pub fn as_said_just_before(line: &SaidLine, k: usize) -> Option<Fact> {
-    let fact = line.facts.get(k)?;
-    let is_before = |one: &&Fact| one.in_shown[1] <= fact.in_shown[0] && Number::of(one).is_some();
-    let one = line.facts.iter().filter(is_before).max_by_key(|one| one.in_shown[1]).filter(|one| one.readings.len() < 2 && is_with_its_word(one, fact))?;
-    let words = Words::of(line)?;
-    let (from, end) = (words.text.span(one.in_shown)?.1, words.end(words.text.span(fact.in_shown)?.1));
-    let value = [fact.value.as_ref()?.as_f64()?];
-    let is_it = words.asks(end) && words.is_small(from, end, &FIRST, &value) && words.goes_on_with_questions(end, &value);
-    is_it.then(|| Fact { kind: one.kind.clone(), unit: one.unit.clone(), ..fact.clone() })
 }
 
 /// The same number as the bare one, with its percent, its time or its coin.
@@ -268,72 +249,23 @@ fn is_with_its_word(one: &Fact, bare: &Fact) -> bool {
     Number::of(one).zip(Number::of(bare)).is_some_and(|(one, bare)| bare.is_bare() && !one.is_bare() && one.is_same(&bare))
 }
 
-/// Whether a word that names something stands in both lines.
-pub fn share_a_thing(a: &SaidLine, b: &SaidLine) -> bool {
-    let named = |line: &SaidLine| Words::of(line).map(|words| words.named()).unwrap_or_default();
-    have_one_word(&named(a), &named(b))
+fn is_one_of(word: &str, lists: &[&[&str]]) -> bool {
+    lists.iter().any(|list| list.iter().any(|one| fold(one, "ar") == fold(word, "ar")))
 }
 
-/// The words of a line, and the places and kinds of its facts.
-struct Words<'a> {
-    text: Text<'a>,
-    facts: Vec<((usize, usize), &'a str)>,
+/// Whether a line has no other words than these and no other numbers. `false` in a language whose words we do not know.
+fn says_only(line: &SaidLine, lists_of_words: &[&[&str]], numbers: &[f64]) -> bool {
+    let text = Text::new(&line.text, &line.lang);
+    let places: Vec<_> = line.facts.iter().filter(|fact| Number::of(fact).is_some()).filter_map(|fact| text.span(fact.in_shown)).collect();
+    let is_in_a_number = |at: usize| places.iter().any(|(from, to)| (*from..*to).contains(&at));
+    let is_allowed = |said: &f64| numbers.iter().any(|one| (one - said).abs() < 1e-6 * one.max(1.0));
+    has_lists(&line.lang)
+        && said_numbers(&line.text, Some(text.lang)).iter().all(is_allowed)
+        && text.words.iter().all(|word| is_in_a_number(word.start) || lists().is_a_number(&word.text) || is_one_of(&word.text, lists_of_words))
 }
 
-impl<'a> Words<'a> {
-    /// `None` in a language whose small words we do not know.
-    fn of(line: &'a SaidLine) -> Option<Self> {
-        let text = Text::new(&line.text, &line.lang);
-        let facts = line.facts.iter().filter_map(|fact| Some((text.span(fact.in_shown)?, fact.kind.as_str()))).collect();
-        has_lists(&line.lang).then_some(Words { text, facts })
-    }
-
-    /// The kinds of the facts in which a character stands.
-    fn kinds(&self, at: usize) -> impl Iterator<Item = &'a str> {
-        self.facts.iter().filter(move |((from, to), _)| (*from..*to).contains(&at)).map(|(_, kind)| *kind)
-    }
-
-    /// Where the sentence ends that goes on at `from`: its sign, or the end of the line.
-    fn end(&self, from: usize) -> usize {
-        let chars = &self.text.chars;
-        let is_sign = |k: &usize| matches!(chars[*k], '.' | ';' | '!' | '?' | '؛' | '؟' | '۔' | '…' | '\n') && self.kinds(*k).next().is_none();
-        (from..chars.len()).find(is_sign).unwrap_or(chars.len())
-    }
-
-    fn asks(&self, end: usize) -> bool {
-        self.text.chars.get(end).is_some_and(|sign| Text::asks(std::slice::from_ref(sign)))
-    }
-
-    /// Whether nothing but small words, these numbers and a yes stands there. `also`: what may stand there too.
-    fn is_small(&self, from: usize, to: usize, also: &[&str], numbers: &[f64]) -> bool {
-        let is_one = |said: &f64| numbers.iter().any(|one| (one - said).abs() < 1e-6 * one.max(1.0));
-        let part: String = self.text.chars[from.min(to)..to].iter().collect();
-        said_numbers(&part, Some(self.text.lang)).iter().all(is_one) && self.text.words.iter().filter(|word| (from..to).contains(&word.start)).all(|word| {
-            if self.kinds(word.start).next().is_some() {
-                return self.kinds(word.start).all(|kind| matches!(kind, "number" | "percent" | "yesno"));
-            }
-            let is_it = |one: &&str| fold(one, "ar") == fold(&word.text, "ar");
-            lists().is_small(&word.text) || lists().is_a_number(&word.text) || BESIDE.iter().any(is_it) || also.iter().any(is_it)
-        })
-    }
-
-    /// Whether every sentence behind `end` is small too, or a question.
-    fn goes_on_with_questions(&self, end: usize, numbers: &[f64]) -> bool {
-        let mut from = end + 1;
-        while from < self.text.chars.len() {
-            let to = self.end(from);
-            if !self.is_small(from, to, &[], numbers) && !self.asks(to) {
-                return false;
-            }
-            from = to + 1;
-        }
-        true
-    }
-
-    fn named(&self) -> Vec<String> {
-        let is_word = |word: &&madad_core::text::Token| self.kinds(word.start).next().is_none() && !word.word.contains(|c: char| c.is_ascii_digit()) && !lists().is_a_number(&word.text);
-        self.text.words.iter().filter(is_word).filter_map(|word| thing(&word.text)).collect()
-    }
+fn ends_as_a_question(line: &SaidLine) -> bool {
+    line.text.trim_end().ends_with(['?', '؟'])
 }
 
 // ---------------------------------------------------------------- the question

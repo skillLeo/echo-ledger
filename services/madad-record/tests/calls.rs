@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use madad_record::Input;
 use madad_record::input::{By, FactNews, FromChecks, WhyNot};
 use madad_record::output::{Job, Out};
-use madad_record::record::{Line, Side, State, TranslationState};
+use madad_record::record::{Fact, Line, Side, State, TranslationState};
 use madad_record::{Now, output::Message};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -826,6 +826,28 @@ fn every_saved_call_comes_out_again() {
         wrong += new + played.broken.len();
     }
     assert_eq!(wrong, 0, "broken rules and new differences, see above");
+}
+
+/// Which numbers of the saved calls are asked because they have the same digits as an earlier one but other zeros. The deal is 5,000 riyals and fifty
+/// percent first, so each "fifty" without its percent is one, and then the 5,000 when our user sums up. Nobody taps in these calls. No other number is asked.
+#[test]
+fn the_saved_calls_ask_for_each_number_with_other_zeros() {
+    for (name, wanted) in [
+        ("story-ar", vec![("me-5", 50.0), ("them-7", 50.0), ("me-9", 5_000.0)]),
+        ("story-en", vec![("me-5", 50.0), ("them-7", 50.0), ("them-10", 50.0), ("me-9", 5_000.0)]),
+        ("story-ur", vec![("me-5", 50.0), ("them-7", 50.0), ("me-8", 50.0), ("me-9", 5_000.0)]),
+    ] {
+        let call = all().into_iter().find(|call| call.name == name).expect("a saved call");
+        let (_, played) = replay(&call);
+        let mut lines: Vec<&Line> = played.reader.lines.values().collect();
+        lines.sort_by_key(|line| line.start_ms);
+        let is_nothing_else = |fact: &&Fact| fact.state == State::Ask && fact.readings.iter().any(|one| one.value.as_ref().is_some_and(Value::is_null));
+        let asked: Vec<(&str, f64)> = lines
+            .iter()
+            .flat_map(|line| line.facts.iter().filter(is_nothing_else).map(|fact| (line.id.as_str(), fact.value.as_ref().and_then(Value::as_f64).unwrap_or_default())))
+            .collect();
+        assert_eq!(asked, wanted, "{name}");
+    }
 }
 
 /// The work that must be handed out: ear 2 for every finished line of them, a model for every translation that is not right yet.

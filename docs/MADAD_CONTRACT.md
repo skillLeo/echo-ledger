@@ -302,8 +302,9 @@ fact:  held ─► clear
   an ear had heard nothing there, and no text says the other number. Only a tap in its own line ends it, and so it is with "500 or 5,000?": no number
   that is said later answers that. An ordinary question of the same side stays open too, for our user to tap, when a number that is asked in this way
   stands in its line, in the answer or between them.
-  A bare number that answers a question is of the kind of that question: "fifty" behind "15% or 50%?", or behind "shall we keep 50%?", is fifty percent and
-  no price. Only when the side that was asked says it next and names nothing else, or when somebody asks for both readings once more.
+  A bare number that answers a question is of the kind of that question: "fifty" behind "15% or 50%?", or behind "shall we keep it at 50%?", is fifty percent
+  and no price. Only when it is all that the line says, with a yes at most, and the line is the next one of the side that was asked. Between them somebody may
+  have asked for the same readings once more, and nothing else. Every other bare number is compared with all.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
   what the other ear heard instead of it has no translation.
