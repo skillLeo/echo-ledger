@@ -120,8 +120,6 @@ const View = WINDOW_VIEWS.get(label) ?? (recordingWindow ? RecordingWindowApp : 
 const root = document.getElementById("root") as HTMLElement;
 // The v2 design gallery: a development build with ?v2gallery only. The build check comes first and nothing of the
 // gallery is imported above, so a release build removes this branch and the gallery with it (v2/gallery/release.test.ts).
-// The owner's own trial: every card of Madad carries the word "test" (madad/cards/cards.css).
-if (import.meta.env.VITE_MADAD_ALL_ON === "1") document.documentElement.dataset.trial = "";
 if (import.meta.env.DEV && new URLSearchParams(location.search).has("v2gallery")) {
   void import("./v2/gallery/mount").then((m) => m.mountGallery(root));
 } else {

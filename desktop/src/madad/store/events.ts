@@ -201,6 +201,8 @@ export type CheckCard = {
   since_ms: number;
   /** Never in a shared window, on a client's page or in an export. */
   private?: boolean;
+  /** This kind of check is not good enough for customers yet: only the people of our trial have it, and the card says "test". */
+  trial?: boolean;
   file_id?: string;
 } & (
   | { check: 1; level: "amber"; title_key: "check.price_changed" | "check.deal_changed"; vars: { agreed: CardValue; now: CardValue; agreed_for?: Topic[]; now_for?: Topic[]; difference?: CardValue } }
@@ -215,7 +217,7 @@ export type CheckCard = {
 );
 
 /** A private card on a web page: all else was taken out on the way. */
-export type HiddenCard = Pick<CheckCard, "id" | "check" | "level" | "title_key"> & { private: true; vars?: undefined; proof?: undefined; why?: undefined };
+export type HiddenCard = Pick<CheckCard, "id" | "check" | "level" | "title_key" | "trial"> & { private: true; vars?: undefined; proof?: undefined; why?: undefined };
 
 /** A sentence to say, whole and already checked, or a short note only for our user: at least one of the two. "What did I
  *  miss?" has points instead, the oldest first: who spoke and when stands in each one's line. */
