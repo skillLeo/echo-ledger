@@ -35,7 +35,7 @@
 .mdn-paper { --mdn-sheet: var(--el-role-avatar-text); --mdn-ink: var(--el-role-hud-on-accent); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); margin-block-start: auto; padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--mdn-sheet); color: var(--mdn-ink); }
 .mdn-paper b { min-inline-size: 0; font-weight: 600; }
 .mdn-paper-yes { display: flex; flex: none; align-items: center; gap: var(--el-space-8); margin-inline-start: auto; padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: color-mix(in srgb, var(--el-role-accent-default) 60%, var(--mdn-ink)); color: var(--mdn-sheet); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 600; }
-.mdn-pen { inline-size: calc(2 * var(--el-space-64)); block-size: var(--el-space-32); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.mdn-pen { inline-size: calc(var(--el-space-32) + var(--el-space-8)); block-size: calc(var(--el-space-32) + var(--el-space-8)); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
 .mdn-because { display: flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-weight: 500; }
 .mdn-way[data-best] .mdn-because { color: var(--el-role-accent-text); }
 .mdn-because .mdf-icon, .mdn-paper .mdf-icon, .mdn-hear .mdf-icon, .mdn-open h3 .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }

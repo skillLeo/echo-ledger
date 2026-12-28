@@ -21,7 +21,6 @@ export type Ask = CallChoices["ask"];
 const EAR = "M4 14v-2a8 8 0 0 1 16 0v2M4 14.5A1.5 1.5 0 0 1 5.5 13H7v6H5.5A1.5 1.5 0 0 1 4 17.5zM20 14.5a1.5 1.5 0 0 0-1.5-1.5H17v6h1.5a1.5 1.5 0 0 0 1.5-1.5z";
 const SIGN = "M3.5 16.5c2.5 0 3.2-9.5 5.2-9.5 1.7 0-.6 8.5 1 8.5 1.4 0 1.7-3.7 3-3.7 1.1 0 .6 3.2 2 3.2 1.2 0 1.5-1.6 2.8-1.6 1 0 1.5.8 3 .8M3.5 20.5h17";
 const PLANE = "M20.5 3.5 10 14M20.5 3.5 14 20.5 10 14 3.5 10z";
-const PEN = "M6 28c10-2 15-22 20-21 4 1-6 24-1 24 5-1 7-14 12-14 4 0-1 12 4 12s7-11 11-11c4 1 0 10 4 10 6 0 6-16 11-17 4 0-4 18 1 18 6 0 9-11 14-11 3 0 1 9 5 9 7 0 12-6 26-7 10-1 18 1 28-1";
 const Sign = ({ d }: { d: string }) => <Drawn d={d} className="mdf-icon" />;
 
 export interface QuestionProps {
@@ -81,7 +80,7 @@ export function Question({ lang, name, best, why, sample, isRead, reason, said, 
           {because && best === "confirm" && <Because icon={<Sign d={EAR} />}>{because}</Because>}
         </Way>
         <Way kind="big" icon={<Sign d={SIGN} />} title={w("sign")} about={w("signAbout")} reason={w("soon")}>
-          <span className="mdn-paper" dir="ltr" aria-hidden="true"><svg className="mdn-pen" viewBox="0 0 150 40" focusable="false"><path d={PEN} /></svg></span>
+          <span className="mdn-paper" dir="ltr" aria-hidden="true"><Drawn d={SIGN} className="mdn-pen" /></span>
           <Because icon={<FrameIcon name="clock" />}>{w("soon")}</Because>
         </Way>
         <Way kind="small" icon={<Sign d={PLANE} />} title={w("copy")} about={w("copyAbout")} reason={reason} reasonId={`${id}-why`} busy={busy} onPress={() => onOpen(true)} />
