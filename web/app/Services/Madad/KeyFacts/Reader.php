@@ -510,9 +510,9 @@ final class Reader
             return false;
         }
         $and = $first === $last + 2 && $this->joined($first) && ($this->look($last + 1)[0] ?? '') === 'and';
-        // English and Urdu read "2 crore, 10 lakh" as one number already
+        // English and Urdu read "2 crore, 10 lakh" as one number already, and so do two ears with "2000، و800"
         $gap = Text::strip($this->toks[$last + 1]->gap ?? '');
-        if (! ($and || $first === $last + 1) || (preg_match('/^[.…۔]+$/u', $gap) !== 1 && ! ($this->lang === 'ar' && in_array($gap, [',', '،'], true)))) {
+        if (! ($and || $first === $last + 1) || (preg_match('/^[.…۔]+$/u', $gap) !== 1 && ! ($this->lang === 'ar' && in_array($gap, [',', '،'], true) && preg_match('/^[0-9]/', $this->toks[$last]->word) !== 1))) {
             return false;
         }
         $k = $this->look($first);

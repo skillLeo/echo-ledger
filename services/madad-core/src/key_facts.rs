@@ -2296,8 +2296,9 @@ impl<'a> Reader<'a> {
         let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let is_sum = |f: &Fact| matches!(f.kind.as_str(), "number" | "amount") && !f.soft;
         let gap = |n: usize| strip(&self.toks[n].gap);
-        // English and Urdu read "2 crore, 10 lakh" as one number already
-        let is_stop = |gap: &str| !gap.is_empty() && gap.chars().all(|c| matches!(c, '.' | '…' | '۔')) || self.lang == "ar" && matches!(gap, "," | "،");
+        // English and Urdu read "2 crore, 10 lakh" as one number already, and so does `two_or_one` with "2000، و800"
+        let is_comma = |gap: &str| self.lang == "ar" && matches!(gap, "," | "،") && !first_is_digit(self.word(last));
+        let is_stop = |gap: &str| !gap.is_empty() && gap.chars().all(|c| matches!(c, '.' | '…' | '۔')) || is_comma(gap);
         let and = first == last + 2 && gap(first).is_empty() && self.look(last + 1).is_some_and(|k| k.kind == K::And);
         if !is_sum(a) || !is_sum(b) || !(and || first == last + 1) || !is_stop(gap(last + 1)) {
             return None;
@@ -2312,7 +2313,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let of_number = (first..=end).rev().find(|n| first_is_digit(self.word(*n)) || self.look(*n).is_some())?; // not its coin
-        let or = if self.same_sentence(end + 1) { Or::Nothing } else { Or::Sentence };
+        let or = if is_comma(gap(last + 1)) || self.same_sentence(end + 1) { Or::Nothing } else { Or::Sentence };
         let written = if its_word.is_some() { None } else { self.in_one_piece([last, first], value) };
         Some(Pieces { at: (a.start, self.toks[of_number].end as i64), value, written, alone: true, or })
     }
