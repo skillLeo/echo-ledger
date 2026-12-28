@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Console\Commands\ReconcileTranscripts;
 use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
@@ -14,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
+use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\SonioxDriver;
@@ -522,6 +524,53 @@ describe('a long recording whose pieces are answered slowly', function () {
         Queue::assertNotPushed(TranscribeFinalJob::class);
         expect($transcript->refresh()->provider)->toBe('groq')->and($this->assembly)->toBe([]);
     });
+
+    it('is not sent on when it was deleted between two runs, and can be tried again after an undo', function () {
+        $transcript = hangRecording($this);
+        ($this->once)($transcript);
+        $sent = count($this->sent);
+        expect($transcript->status)->toBe(TranscriptStatus::Pending)->and($sent)->toBeGreaterThan(0);
+
+        $transcript->captureSession()->first()?->delete();
+        ($this->once)($transcript);
+        expect($this->sent)->toHaveCount($sent)->and($transcript->status)->toBe(TranscriptStatus::Failed)
+            ->and($transcript->error_code)->toBe(TranscriptErrorCode::ProviderUnreachable->value);
+
+        $transcript->captureSession()->first()?->restore();
+        app(FinalTranscriptCoordinator::class)->start($transcript->captureSession()->first(), $transcript, queued: true);
+        for ($runs = 0; $transcript->refresh()->status === TranscriptStatus::Pending && $runs < 10; $runs++) {
+            ($this->once)($transcript);
+        }
+        expect($transcript->status)->toBe(TranscriptStatus::Completed)
+            ->and($this->sent)->toHaveCount(20)->and(array_unique($this->sent))->toHaveCount(20); // what it had is not paid twice
+    });
+
+    it('is written whole again when it is heard once more in another language', function (bool $ownKey) {
+        $slow = $this->groq;
+        $this->groq = function (HttpRequest $request) use ($slow) {
+            $slow($request);
+            $n = count($this->sent);
+
+            return Http::response($n <= 20
+                ? [...hangWhisper("यह बैठक सुबह नौ बजे शुरू होगी और हम बात करेंगे {$n}"), 'language' => 'hindi']
+                : hangWhisper("یہ میٹنگ صبح نو بجے شروع ہوگی اور ہم بات کریں گے {$n}"));
+        };
+        $transcript = hangRecording($this);
+        if ($ownKey) {
+            $transcript->captureSession->user->forceFill(['transcription_key' => 'gsk_their_own_key_1234567890', 'transcription_key_provider' => 'groq'])->save();
+            $transcript->update(['meta' => ['own_key' => true]]);
+        }
+        for ($runs = 0; $transcript->status === TranscriptStatus::Pending && $runs < 20; $runs++) {
+            ($this->once)($transcript);
+            $this->travel(1)->minutes();
+        }
+
+        expect($transcript->status)->toBe(TranscriptStatus::Completed)
+            ->and($transcript->provider)->toBe('groq')
+            ->and($this->sent)->toHaveCount(40)
+            ->and($transcript->text)->toContain('گے 21')->toContain('گے 40')->not->toContain('यह');
+        Queue::assertNotPushed(EngineFallbackJob::class);
+    })->with(['our key' => false, 'the person\'s own key' => true]);
 
     it('is never worked on by two runs at once', function () {
         $transcript = hangRecording($this);

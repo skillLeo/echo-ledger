@@ -97,6 +97,13 @@ final class TranscribeFinalJob implements ShouldQueue
             return; // waiting for its engine: the run scheduled for later goes on then
         }
 
+        if (self::longRun($transcript) !== [] && ! self::stillThere($transcript)) {
+            // Deleted between two runs of a long recording: no further piece of it is sent. Undone, it can be tried again.
+            $store->fail($transcript, TranscriptErrorCode::ProviderUnreachable->message(), TranscriptErrorCode::ProviderUnreachable, mayWait: false);
+
+            return;
+        }
+
         $session = $transcript->captureSession;
         $recordings = $session->recordings()->get()->keyBy(fn ($r) => $r->role->value);
         $primary = $recordings->get(RecordingRole::Primary->value);
@@ -373,20 +380,44 @@ final class TranscribeFinalJob implements ShouldQueue
         if ($now === null) {
             return true; // another run or engine has it
         }
-        $session = $now->captureSession()->first(); // the relation also finds one in Trash
-        if ($session === null || $session->trashed()) {
+        if (! self::stillThere($now)) {
             return false;
         }
-        $before = is_array($now->meta['long_run'] ?? null) ? $now->meta['long_run'] : [];
+        $before = self::longRun($now);
         $since = Carbon::parse($before['since'] ?? now()->subSeconds((int) $ranSeconds));
         $kept = app(PartCache::class)->count($now->id);
-        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($session)))->isPast()) {
+        if ($kept <= (int) ($before['kept'] ?? 0) || $since->copy()->addMinutes(EngineLimits::wholeMinutes(PlanLimits::recordingMs($now->captureSession)))->isPast()) {
             return false;
         }
-        $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept]]]);
+        $now->update(['status' => TranscriptStatus::Pending, 'meta' => [...($now->meta ?? []), 'long_run' => ['since' => $since->toAtomString(), 'kept' => $kept, 'of' => self::startOf($now)]]]);
         self::dispatch($now->id)->afterCommit();
 
         return true;
+    }
+
+    /**
+     * What the run before noted for this one, when both belong to one start of the transcript. Heard again in another
+     * language, by another engine or after Try again, it begins anew: what an earlier start took does not count.
+     *
+     * @return array{since?: string, kept?: int, of?: string}
+     */
+    private static function longRun(Transcript $transcript): array
+    {
+        $noted = ($transcript->meta ?? [])['long_run'] ?? null;
+
+        return is_array($noted) && ($noted['of'] ?? null) === self::startOf($transcript) ? $noted : [];
+    }
+
+    /** One start of a transcript: `attempts` counts its runs, and `meta.earlier_runs` changes when they begin at 0 again. */
+    private static function startOf(Transcript $transcript): string
+    {
+        return $transcript->provider.':'.$transcript->earlierRunCount();
+    }
+
+    /** Neither deleted nor in Trash; the relation also finds a recording in Trash, so it is asked directly. */
+    private static function stillThere(Transcript $transcript): bool
+    {
+        return $transcript->captureSession()->first()?->trashed() === false;
     }
 
     /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */
