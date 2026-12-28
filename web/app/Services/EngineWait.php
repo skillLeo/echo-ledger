@@ -55,6 +55,9 @@ final class EngineWait
 
     public const MAX_HOURS = 72;
 
+    /** From here on a wait is long enough for another engine to recover ([onceMore]). */
+    private const REAL_WAIT_SECONDS = 60;
+
     /** The shortest wait, whatever Retry-After says. */
     public const MIN_SECONDS = 5;
 
@@ -293,18 +296,19 @@ final class EngineWait
     }
 
     /**
-     * Nobody is left for a recording that waited for room after every engine had it ([askAgain]). An engine that failed before
-     * that wait for a reason that passes by itself (it hung, say) may work by now: the first one of the list is asked once more
-     * before the recording fails. Null when there is none. An engine with a second try in the list has had this chance, whatever
-     * the time is, so the recording never goes round.
+     * Nobody is left for a recording that waited a minute or more. An engine that failed before that wait for a reason that
+     * passes by itself (it hung, say) may work by now: the first one of the list is asked once more before the recording fails.
+     * Null when there is none. An engine with a second try in the list has had this chance, whatever the time is, so the
+     * recording never goes round; one that named a time for its room ([$room]) is left out until then.
      *
      * @param  list<array<string, mixed>>  $tried
      */
-    public static function onceMore(LanguageRouter $router, Transcript $transcript, CaptureSession $session, array $tried): ?SttProviderKey
+    public static function onceMore(LanguageRouter $router, Transcript $transcript, CaptureSession $session, array $tried, mixed $room = null): ?SttProviderKey
     {
+        $full = is_array($room) && self::parse($room['at'] ?? null)?->isFuture() === true ? $room['engine'] ?? null : null;
         foreach (self::listed($router, $transcript, $session) as $engine) {
             $tries = array_values(array_filter($tried, fn (array $t): bool => ($t['engine'] ?? null) === $engine->value));
-            if (count($tries) === 1 && isset($tries[0]['transient'], $tries[0]['before_wait'])) {
+            if ($engine->value !== $full && count($tries) === 1 && isset($tries[0]['transient'], $tries[0]['before_wait'])) {
                 return $engine;
             }
         }
@@ -334,8 +338,7 @@ final class EngineWait
     /**
      * Every engine has had the recording, and it waits for room until [$at]. Those that answered that they are busy, or could
      * not be reached, may be free before: they count as not asked, and the wait is no longer than the next one of
-     * BACKOFF_MINUTES. One that refused it, hung, or took it and did not finish is not asked again now; its try is marked as
-     * one from before the wait ([onceMore]).
+     * BACKOFF_MINUTES. One that refused it, hung, or took it and did not finish is not asked again now ([onceMore]).
      *
      * @param  array<string, mixed>  $route
      * @return array{CarbonInterface, array<string, mixed>}
@@ -345,10 +348,8 @@ final class EngineWait
         $tried = self::tried($route);
         $over = array_values(array_filter($tried, fn (array $t): bool => ($t['transient'] ?? null) === null || isset($t['hung'])
             || ! in_array($t['code'] ?? null, [TranscriptErrorCode::ProviderRejected->value, TranscriptErrorCode::ProviderUnreachable->value], true)));
-        $asked = count($tried) > count($over);
-        $over = array_map(fn (array $t): array => [...$t, 'before_wait' => true], $over);
-        if (! $asked) {
-            return [$at, $over === [] ? $route : [...$route, 'tried' => $over]];
+        if (count($over) === count($tried)) {
+            return [$at, $route];
         }
         $rounds = (int) ($route['rounds'] ?? 0);
 
@@ -474,6 +475,9 @@ final class EngineWait
         $provider = $transcript->providerKey();
         if ($provider !== null && $transcript->provider_job_id !== null && $transcript->provider_job_id !== '') {
             app(ProviderCopyEraser::class)->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
+        }
+        if (self::tried($route) !== [] && now()->diffInSeconds($at) >= self::REAL_WAIT_SECONDS) {
+            $route['tried'] = array_map(fn (array $t): array => [...$t, 'before_wait' => true], self::tried($route)); // for [onceMore]
         }
         $token = $at->copy()->utc()->toAtomString();
         $waited = (int) ceil(($left ?? now())->diffInSeconds($at));

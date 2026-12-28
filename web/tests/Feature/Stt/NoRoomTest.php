@@ -43,6 +43,7 @@ uses(InteractsWithDeviceApi::class);
 
 const NO_ROOM_KEY = 'gsk_no_room_key_1234567890';
 const NO_ROOM_START = '2026-12-28 12:00:00';
+const NO_ROOM_HUNG = 'cURL error 28: Operation timed out after 60000 milliseconds with 0 bytes received';
 
 beforeEach(function () {
     Queue::fake();
@@ -110,6 +111,9 @@ beforeEach(function () {
         if ($host === 'api.assemblyai.com') {
             if ($path === '/v2/upload') {
                 $this->asked['assemblyai']++;
+                if (is_string($this->assembly)) {
+                    throw new ConnectionException($this->assembly);
+                }
 
                 return $this->assembly === 200 ? Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/abc']) : Http::response(['error' => 'Insufficient funds'], $this->assembly);
             }
@@ -231,6 +235,12 @@ function expectOneText(Transcript $transcript, string $engine): void
         ->and($transcript->captureSession->final_provider)->toBe($engine)
         ->and($transcript->captureSession->transcripts()->count())->toBe(1);
 }
+
+dataset('every order', [
+    'assemblyai, groq, soniox' => [['assemblyai', 'groq', 'soniox']], 'assemblyai, soniox, groq' => [['assemblyai', 'soniox', 'groq']],
+    'groq, assemblyai, soniox' => [['groq', 'assemblyai', 'soniox']], 'groq, soniox, assemblyai' => [['groq', 'soniox', 'assemblyai']],
+    'soniox, assemblyai, groq' => [['soniox', 'assemblyai', 'groq']], 'soniox, groq, assemblyai' => [['soniox', 'groq', 'assemblyai']],
+]);
 
 dataset('every language', ['English' => ['en'], 'Arabic' => ['ar'], 'Hindi' => ['hi'], 'Urdu' => ['ur'], 'French' => ['fr'], 'Auto' => [null]]);
 
@@ -489,6 +499,31 @@ describe('no other engine is free', function () {
         'Soniox first' => [['soniox', 'groq']],
         'Soniox second' => [['assemblyai', 'soniox', 'groq']],
     ])->with(['and works again' => true, 'and still hangs' => false]);
+
+    it('one that works again after a few minutes writes it in the end, in every order of the list', function (array $list, string $engine, int|string $first, int|string $other, bool $hurry) {
+        ($this->lists)($list);
+        app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
+        ($this->groqFull)(72_000);
+        [$this->assembly, $this->soniox] = $engine === 'soniox' ? [$other, $first] : [$first, $other]; // the other one stays as it is
+        $transcript = noRoomRecording($this, 'ur', $list[0]);
+        ($this->work)(4);
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending);
+
+        $engine === 'soniox' ? $this->soniox = 200 : $this->assembly = 200;
+        if ($hurry) {
+            app(EngineWait::class)->hurry($transcript, 3);
+        }
+        ($this->work)($hurry ? 30 : 450);
+
+        expectOneText($transcript, $engine);
+        expect($this->asked['groq'])->toBe([])->and($this->asked['assemblyai'])->toBeLessThan(20)->and(count($this->asked['soniox']))->toBeLessThan(20);
+    })->with('every order')->with(['Soniox works again' => 'soniox', 'AssemblyAI works again' => 'assemblyai'])->with([
+        'it hung, the other is down' => [NO_ROOM_HUNG, 503, false],
+        'it hung, the other is down, somebody waits' => [NO_ROOM_HUNG, 503, true],
+        'both hung' => [NO_ROOM_HUNG, NO_ROOM_HUNG, false],
+        'it was down, the other hung, somebody waits' => [503, NO_ROOM_HUNG, true],
+        'it hung, the other refuses, somebody waits' => [NO_ROOM_HUNG, 402, true],
+    ]);
 
     it('all of them hang or refuse to the end: it fails once, and the person can try again', function (?string $language) {
         app(SettingsRepository::class)->set('routing.urdu_wait_hours', 6);
