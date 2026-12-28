@@ -23,6 +23,8 @@ const CARD_WITHIN_MS = 1_200 + 300;
 /** From the end of a line until the text of the model for every line stands there, when the server says nothing else, and a busy machine. */
 const TRANSLATED_WITHIN_MS = 2_000;
 const BUSY_MS = 100;
+/** So long after the last word of a line the first of two models may still take it back from the one that stood in for it (docs/MADAD_API.md). */
+const TAKEN_BACK_WITHIN_MS = 6_000;
 /** The number of the green card. */
 const BOTH_SAID_YES = 9;
 
@@ -291,9 +293,35 @@ export function withoutPieces(clips, pieces, lines) {
   });
 }
 
+/** What anybody could read of a line as finished: `{ at_ms, text, is_marked }`, each time that its text or its mark was another one. */
+export const finishedOf = (messages, id) => messages.filter(({ data }) => data.line?.id === id && data.line.translation?.state === 'settled')
+  .map(({ at_ms, data: { line: { translation } } }) => ({ at_ms, text: translation.text, is_marked: Boolean(translation.doubt?.length) }))
+  .filter((one, i, all) => one.text !== all[i - 1]?.text || one.is_marked !== all[i - 1].is_marked);
+
+/**
+ * What is wrong when the first of two models is late. `reads` are the texts that a line has to have as finished ones, letter by letter and
+ * in this order, none of them with a mark and no other one: first the text of the model that stands in, in the time the server gives, and
+ * where there are two, then that of the first model, at most 6 s after the last word.
+ */
+export function readsOf({ lines, messages, within_ms }) {
+  return lines.flatMap(({ line: { n }, row, reads }) => {
+    const finished = finishedOf(messages, row?.id);
+    const [stood_in_ms, back_ms] = finished.map(({ at_ms }) => at_ms - row.line.end_ms);
+    return [
+      finished.length !== reads.length && `line ${n} had ${finished.length} finished translations, and not ${reads.length}`,
+      ...finished.slice(0, reads.length).flatMap(({ text, is_marked }, i) => [
+        text !== reads[i] && `line ${n} says as number ${i + 1} ${JSON.stringify(text)}`,
+        is_marked && `line ${n} has a mark on number ${i + 1}`,
+      ]),
+      !(stood_in_ms <= within_ms + BUSY_MS) && `line ${n}: its translation came after ${seconds(stood_in_ms)} s`,
+      reads.length > 1 && !(back_ms <= TAKEN_BACK_WITHIN_MS) && `line ${n} was taken back ${seconds(back_ms)} s after its last word`,
+    ].filter(Boolean);
+  });
+}
+
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep, stands = ({ translated }) => translated, ends_so, stood_in = () => false } = fault;
+  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep, stands = ({ translated }) => translated, ends_so, stood_in = () => false, reads } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
   const [by_one, may_be_late, were_open] = [fault.one_ear, fault.late, fault.open].map(linesOf);
   const times = timesOf(call, bytes);
@@ -344,18 +372,20 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const [every, to_it] = [everyLineOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8')), requests.filter(isEveryLine)];
   if (ends_so) {
     const wanted = theirs.map(({ line }) => ends_so(line));
-    const count = { asked: wanted.length, ...Object.fromEntries(['taken', 'marked', 'late', 'refused', 'nobody'].map((end) => [end, wanted.filter((one) => one === end).length])), stood_in: theirs.filter(({ line }) => stood_in(line)).length };
+    const count = { asked: wanted.length, ...Object.fromEntries(['taken', 'marked', 'late', 'refused', 'nobody'].map((end) => [end, wanted.filter((one) => one === end).length])), stood_in: theirs.filter(({ line }) => stood_in(line)).length, ...(reads && { after: theirs.filter(({ line }) => reads(line).length > 1).length }) };
     const [models, asked_of] = [translatorsOf(call), Object.groupBy(to_it, ({ body }) => JSON.parse(body.toString('utf8')).model)];
     const waits = theirs.filter(({ line }) => ['taken', 'marked'].includes(ends_so(line))).map(({ row }) => row.translated_at - row.line.end_ms);
-    // What anybody read as finished: one text, and it never changed again.
+    // What anybody read as finished: one text, and it never changed again. Where the first of two models is late, `reads` says what comes.
     const read = theirs.map(({ line, row }) => ({ n: line.n, texts: [...new Set(times.messages.map(({ data }) => data.line).filter((one) => one?.id === row?.id && one.translation?.state === 'settled').map((one) => one.translation.text))] }));
     add('a model translates every line', [
       ...Object.entries(count).filter(([end, lines]) => every?.[end] !== lines).map(([end, lines]) => `${every?.[end]} ${end}, and not ${lines}`),
       ...models.filter((model) => asked_of[model]?.length !== count.asked).map((model) => `${asked_of[model]?.length ?? 0} questions to ${model} for ${count.asked} lines`),
       Object.keys(asked_of).some((model) => !models.includes(model)) && `another model than ${call.by} was asked`,
       ...waits.filter((ms) => !(ms <= (call.within_ms ?? TRANSLATED_WITHIN_MS) + BUSY_MS)).map((ms) => `a translation came after ${seconds(ms)} s`),
-      ...read.filter(({ texts }) => texts.length !== 1).map(({ n, texts }) => `line ${n} had ${texts.length} finished translations`),
-    ].filter(Boolean), `${count.asked} asked, ${count.taken} taken, ${count.marked} with a mark, ${count.stood_in} by the second model, ${count.late} late, ${count.refused} refused, ${count.nobody} without an answer${waits.length ? `, there ${seconds(Math.max(...waits))} s after the line at the latest` : ''}`);
+      ...(reads
+        ? readsOf({ lines: theirs.map(({ line, row }) => ({ line, row, reads: reads(line) })), messages: times.messages, within_ms: call.within_ms ?? TRANSLATED_WITHIN_MS })
+        : read.filter(({ texts }) => texts.length !== 1).map(({ n, texts }) => `line ${n} had ${texts.length} finished translations`)),
+    ].filter(Boolean), `${count.asked} asked, ${count.taken} taken, ${count.marked} with a mark, ${count.stood_in} by the second model, ${reads ? `${count.after} taken back by the first, ` : ''}${count.late} late, ${count.refused} refused, ${count.nobody} without an answer${waits.length ? `, there ${seconds(Math.max(...waits))} s after the line at the latest` : ''}`);
   } else {
     add('nobody translates every line', [to_it.length && `${to_it.length} questions`, every?.asked && `${every.asked} lines were to be asked for`].filter(Boolean), 'the model for it was never asked');
   }
