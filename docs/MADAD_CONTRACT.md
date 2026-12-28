@@ -224,8 +224,10 @@ The same line while the person still speaks:
 | `code` | text | | 0551234567 |
 | `not` | `"not"` | | we can't |
 | `name` | text | | Khalid |
-| `yesno` | `"yes"`, `"no"`, `"not yet"` ("inshallah", "we will see", "yes, but"). An answer with a yes word and a no word in it that nobody can know ("ok نہیں") is `"no"` while it is `held`, never `"yes"`. When both ears heard it, it gets the two readings `"no"` and `"yes"` with the same `text`, and is asked. "Why not" is a yes only behind a line of the other side that asks for one | | agreed |
+| `yesno` | `"yes"`, `"no"`, `"not yet"` ("inshallah", "we will see", "yes, but") | | agreed |
 | `word` | text: an ordinary word that was not heard well | | |
+
+**An answer that nobody can know.** An answer with a yes word and a no word in it that nobody can know ("ok نہیں") is `"no"` while it is `held`, never `"yes"`. When both ears heard it, it gets the two readings `"no"` and `"yes"` with the same `text`, and is asked. "Why not" is a yes only behind a line of the other side that asks for one.
 
 - The first 14 kinds and their words are the ones of the shared tables in `services/madad-core/data/`.
 - A full date that a check works out stands in the card, never in `value`.
