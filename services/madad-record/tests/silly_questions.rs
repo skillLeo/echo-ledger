@@ -116,7 +116,8 @@ fn a_word_that_only_may_be_a_rate_is_no_second_ear() {
 fn a_date_beside_a_part_of_itself_is_no_question_and_not_sure() {
     all_end_so(&[
         row("ur", "براہ کرم بل 1 مارچ سے پہلے مت بھیجیں۔", "براہِ کرم بل یہ کم مارچ سے پہلے مت بھیجیں", &[], &["مارچ"]),
-        row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ سترہ مائی کو ہے", &[], &["17"]),
+        // The same day, and only one ear has heard a month: that is asked.
+        row("ur", "فلائٹ 17 مئی کو ہے۔", "فلائٹ سترہ مائی کو ہے", &["17 مئی یا 17؟"], &["17"]),
         row("ar", "الـlease يخلص May 16، ونبي renewal لمدة 24 يوم.", "الليس يخلص مايو 16 ونبي رينيول لمدة 24 يوم.", &[], &["May 16"]),
     ]);
 }

@@ -439,14 +439,20 @@ impl Pair<'_> {
         }
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
-        // Nobody has to choose between a date and a part of it. The other ear has not heard all of it, so it waits for one more ear and is not sure.
+        // Nobody has to choose between a date and its month, or between "May 16" and a "مايو 16" that is read as two facts. The other ear has not heard
+        // all of it as one date, so it waits for one more ear and is not sure. The same day without a month is asked: nobody else has heard the month.
+        let twos_in_open = open.iter().filter_map(|(_, two)| if let Side::Fact(j) = two { Some(*j) } else { None });
+        let paired: Vec<usize> = both.iter().map(|pair| pair.1).chain(twos_in_open).collect();
         open.retain(|pair| {
-            let of_date = match *pair {
-                (Side::Fact(i), Side::Fact(j)) => Some(i).filter(|i| self.is_part_of_date(j, *i)),
-                _ => None,
-            };
-            alone.extend(of_date);
-            of_date.is_none()
+            let (Side::Fact(i), Side::Fact(j)) = *pair else { return true };
+            if !self.is_part_of_date(j, i) {
+                return true;
+            }
+            let month = if self.twos[j].kind == "month" { Some(j) } else { self.month_apart(i, &paired) };
+            let Some(month) = month else { return true };
+            right[month] = false;
+            alone.push(i);
+            false
         });
         // A "no" that is said twice ("لا ما نقدر") needs its partner once. Every other "not" that the other ear has nowhere is a doubt, also
         // where the shared rules see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
@@ -703,6 +709,13 @@ impl Pair<'_> {
                 "date" => value.get("day") == Some(day) && value.get("month").is_none(),
                 _ => false,
             }
+    }
+
+    /// The month of this date where ear 2 wrote it as a fact of its own, beside the day. `paired`: facts of ear 2 that belong to another one of ear 1.
+    fn month_apart(&self, i: usize, paired: &[usize]) -> Option<usize> {
+        let here = self.one.words_at(self.ones[i].at);
+        let is_it = |k: &usize| self.twos[*k].kind == "month" && !paired.contains(k) && self.is_part_of_date(*k, i);
+        (0..self.twos.len()).filter(is_it).find(|k| self.there.faces(here, self.two.words_at(self.twos[*k].at)))
     }
 
     /// "Fifteen. One five." and "15.15": ear 1 has one bare number two times, somebody says it again, and ear 2 wrote the same digits with a point
