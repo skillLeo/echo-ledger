@@ -676,7 +676,9 @@ fn another_word_in_the_other_alphabet_stays_a_doubt() {
         ("ar", "نحتاج printer جديد للمكتب.", "نحتاج بدون برينتر جديد للمكتب.", "printer"),
         ("ur", "ہمیں discount چاہیے جناب۔", "ہمیں ڈاکومنٹ چاہیے جناب۔", "discount"),
         ("ur", "کل meeting میں ملتے ہیں۔", "کل مارکیٹنگ میں ملتے ہیں۔", "meeting"),
-        // "percent", before, an instalment, and two people
+        // November, in debt, "percent", before, an instalment, and two people
+        ("ur", "ہمیں number میں چاہیے جناب۔", "ہمیں نومبر میں چاہیے جناب۔", "number"),
+        ("ar", "المكتب building من زمان.", "المكتب بالدين من زمان.", "building"),
         ("ar", "نحتاج present في العقد الجديد.", "نحتاج برسنت في العقد الجديد.", "present"),
         ("ar", "التسليم cable الخميس القادم.", "التسليم قبل الخميس القادم.", "cable"),
         ("ar", "ندفع cost كل شهر للمكتب.", "ندفع قسط كل شهر للمكتب.", "cost"),

@@ -7,7 +7,7 @@ use madad_core::glued::part;
 use madad_core::key_facts::{self, Fact as Core};
 use madad_core::names::{NameList, Written};
 use madad_core::settle::{self, NOT_SURE, State};
-use madad_core::text::tokens;
+use madad_core::text::{fold, tokens};
 use madad_core::value::num_str;
 
 use super::letters::same_word;
@@ -122,8 +122,8 @@ fn other_word(settled: &settle::Settled, one: &Text, two: &Text, words: &[HeardW
     taken.extend(settled.doubts.iter().filter_map(|d| d.first.as_ref().map(|f| (f.start, f.end))));
     let low = || not_sure(words).iter().flat_map(|(word, _)| tokens(&part(word, one.lang, Some(names)).text, one.lang)).map(|token| token.word).collect();
     let mut unsure = None;
-    // "Present" and برسنت: the reader knows one of them, "percent", so they are two words.
-    let is_known = |fact: &Core| fact.text.split_whitespace().any(|word| lists().is_small(word));
+    // "Present" and برسنت, "number" and نومبر: the reader knows one of them, "percent" and "November", so they are two words.
+    let is_known = |fact: &Core| fact.text.split_whitespace().any(|word| lists().is_small(word) || lists().months.contains_key(&fold(word, "ar")));
     while let (Some(first), Some(second)) = (&word.first, &word.second)
         && is_known(first) == is_known(second)
         && same_word(&first.text, &second.text, one.lang)

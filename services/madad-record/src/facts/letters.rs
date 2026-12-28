@@ -78,7 +78,8 @@ const FORMS: [(&[char], Option<char>, bool); 7] = [
 /// The words of a text. `None`: other letters, a digit or an apostrophe stand between them, and "I'll" is no الـ. Before Latin letters Arabic
 /// ones may stand.
 fn words_of(text: &str, latin: bool) -> Option<Vec<Word>> {
-    if text.contains(['\'', '’']) {
+    // No English word ends with the ں of کریں and پرسوں.
+    if text.contains(['\'', '’', 'ں']) {
         return None;
     }
     let text = fold(text, "ar").replace('\u{0640}', "");
@@ -207,8 +208,8 @@ impl Sounds {
             "i" | "y" => &["", "ي", "اي"],
             "o" => &["", "و", "ا"],
             "u" => &["", "و", "ا", "يو"],
-            "ee" | "ea" | "ei" | "ey" => &["", "ي"],
-            "ie" => &["", "ي", "اي"],
+            "ee" | "ea" | "ei" | "ey" => &["ي"],
+            "ie" => &["ي", "اي"],
             "ai" | "ay" => &["ي", "اي", "يي"],
             "oo" | "ou" | "ow" | "au" | "aw" | "oa" => &["و", "او", "ا"],
             "oi" | "oy" => &["وي", "واي"],
@@ -237,29 +238,27 @@ impl Sounds {
         const K: &[&str] = &["ك"];
         const SH: &[&str] = &["ش"];
         const N: &[&str] = &["ن"];
-        const R: &[&str] = &["ر", "ڑ"];
+        const R: &[&str] = &["ر"];
         let ch: &'static [&'static str] = if is_urdu { &["چ"] } else { &["تش", "چ", "ش"] };
         let g: &'static [&'static str] = if is_urdu { &["گ", "ج"] } else { &["ج", "غ", "ق", "گ"] };
-        for (letters, ways) in [("tch", ch), ("ch", ch), ("sh", SH), ("ph", &["ف"][..]), ("th", &["ث", "ذ", "ت", "ته", "د"]), ("ck", K), ("wh", &["و"]), ("dg", &["ج", "دج"])] {
+        let th: &'static [&'static str] = if is_urdu { &["ته"] } else { &["ث", "ذ"] };
+        for (letters, ways) in [("tch", ch), ("ch", ch), ("sh", SH), ("ph", &["ف"][..]), ("th", th), ("ck", K), ("wh", &["و"]), ("dg", &["ج", "دج"])] {
             if begins(letters) {
                 return say(ways, letters.len());
             }
         }
         if ["tion", "ssion", "sion", "cian"].iter().any(|end| begins(end)) {
             let count = if begins("ssion") { 5 } else { 4 };
-            say(&["ش", "شي", "ج", "ژ"], count);
+            say(if begins("sion") { &["ج", "ژ"] } else { &["ش", "شي"] }, count);
             return say(N, count);
         }
+        // Never a bare ن: بالدين is "in debt", and no "building".
         if begins("ng") && is_last(2) {
-            return say(&["نج", "نغ", "نق", "نك", "نگ", "ن"], 2);
+            return say(&["نج", "نغ", "نق", "نك", "نگ"], 2);
         }
         // "Sign", "designer", and "signal"
         if at > 0 && begins("gn") {
             return say(&["ن", "جن", "غن", "قن", "گن"], 2);
-        }
-        // "Furnished" ends like a t.
-        if rest == ['d'] && word.ends_with(&['e', 'd']) {
-            return say(&["د", "ڈ", "ت", "ٹ"], 1);
         }
         if begins("ture") && is_last(4) {
             return say(&["تشر", "تشير", "چر"], 4);
@@ -297,8 +296,8 @@ impl Sounds {
             'f' => &["ف"],
             'v' if is_urdu => &["و"],
             'v' => &["ف", "ڤ"],
-            // "Photos" ends like a z.
-            's' if count == 1 => &["س", "ز"],
+            // "Photos" ends like a z, and "ingest" does not.
+            's' if count == 1 && !matches!(next, Some('t' | 'p' | 'k' | 'c' | 'q')) => &["س", "ز"],
             's' => S,
             'z' => &["ز"],
             'l' => &["ل"],
@@ -326,7 +325,7 @@ mod tests {
     fn a_word_is_the_same_in_both_alphabets() {
         let arabic = [
             ("printer", "برينتر"), ("catering", "كيترينج"), ("catering", "كيترينغ"), ("presentation", "بريزنتيشن"), ("discount", "ديسكاونت"), ("delivery", "ديليفري"),
-            ("contract", "كونتراكت"), ("location", "لوكيشن"), ("sample", "سامبل"), ("agreement", "أقريمنت"), ("furnished", "فرنيشت"), ("chairman", "شيرمان"), ("chairman", "تشيرمان"),
+            ("contract", "كونتراكت"), ("location", "لوكيشن"), ("sample", "سامبل"), ("agreement", "أقريمنت"), ("furnished", "فرنيشد"), ("chairman", "شيرمان"), ("chairman", "تشيرمان"),
             // An "and" or a "for" of Arabic is one piece with the word, and both ears have it.
             ("balance", "بالانس"), ("الـ balance", "البالانس"), ("الـ printer", "البرينتر"), ("والـ client", "والكلاينت"), ("للprinter", "للبرينتر"), ("بالـ discount", "بالديسكاونت"),
             // The Arabic "the" as an engine writes it among English words.
@@ -356,6 +355,11 @@ mod tests {
             // Other English words: card, class, coast, current, metre, pound, litre, shares, bills, jeans
             ("guard", "كارد"), ("glass", "كلاس"), ("guest", "كوست"), ("grant", "كرنت"), ("matter", "متر"), ("bound", "باوند"), ("later", "ليتر"), ("chairs", "شيرز"), ("chairs", "شیئرز"),
             ("pills", "بلز"), ("guard", "کارڈ"), ("glass", "کلاس"), ("gains", "جينز"),
+            // Delete, remote, plate, slot, a market, an expert: "ed" is no t
+            ("delayed", "ڈیلیٹ"), ("removed", "ریموٹ"), ("played", "پلیٹ"), ("solved", "سلوٹ"), ("marked", "ماركت"), ("expired", "اكسبيرت"), ("designed", "ڈزنٹ"),
+            // In debt, do, a crane, a drone, let him drink, a dozen, bright, right, entrusted, the day after tomorrow, neighbours, an estimate, denial, I finished
+            ("building", "بالدين"), ("carrying", "کریں"), ("carrying", "كرين"), ("drawing", "درون"), ("playing", "پلائیں"), ("duration", "درجن"), ("revision", "روشن"), ("dearest", "درست"),
+            ("spread", "سپرد"), ("person", "پرسوں"), ("privacy", "پڑوسی"), ("together", "تقدير"), ("threaded", "تردید"), ("ingest", "أنجزت"),
             // One of the two words is too short to be sure of.
             ("cable contract", "كيبل كونتراكت"), ("security guard", "سكيورتي جارد"),
             // Two people

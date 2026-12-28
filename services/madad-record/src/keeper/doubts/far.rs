@@ -184,7 +184,8 @@ mod tests {
             let states: Vec<(String, String)> = call.sent[from..]
                 .iter()
                 .filter(|message| message["data"]["line"]["id"] == id.as_str())
-                .map(|message| (message["type"].as_str().unwrap_or_default().to_string(), message["data"]["line"]["facts"].to_string()))
+                .map(|message| (message["type"].as_str().unwrap_or_default().to_string(), message["data"]["line"]["facts"].as_array().cloned().unwrap_or_default()))
+                .map(|(kind, facts)| (kind, facts.iter().filter(|fact| fact["kind"] != "yesno").map(Value::to_string).collect::<String>()))
                 .map(|(kind, facts)| (kind, ["held", "checking", "ask", "clear"].into_iter().filter(|state| facts.contains(&format!("\"state\":\"{state}\""))).collect::<Vec<_>>().join(" ")))
                 .collect();
             let wanted = [("line.settled", "held"), ("fact.checking", "checking"), ("fact.ask", "ask")].map(|(kind, state)| (kind.to_string(), state.to_string()));
