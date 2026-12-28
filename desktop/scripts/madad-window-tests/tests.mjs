@@ -378,14 +378,14 @@ export const TESTS = [
           // What the browser looks at one by one, whatever is in it: a place of its own, a picture of its own, a part that may be drawn or not.
           const own = (el) => { const its = getComputedStyle(el); return its.position !== "static" || its.opacity !== "1" || its.contentVisibility === "auto" || its.clipPath !== "none" || its.overflow !== "visible"; };
           const flex = plain.filter((line) => [...line.querySelectorAll(".mdg-place")].some((place) => /flex|grid/.test(getComputedStyle(place).display))).length;
-          const names = plain.filter((line) => line.querySelector(".mdg-name")).length;
+          const names = lines.filter((line) => line.querySelector(".mdg-name")).length;
           return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.length - plain.length, moved, nameless, names, flex, costly: plain.filter((line) => [line, ...line.querySelectorAll(".mdg-place, .mdg-again, .mdg-name")].some(own)).length };
         }));
         counted.push({ minute, sides });
       }
       const [first, later] = counted.map(({ sides }) => sides);
       need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
-      need(later.every(({ names }) => names > 0), "lines above from which a name can be added");
+      need(later.every(({ names, seen }) => names > seen), "more lines from which a name can be added than are seen");
       for (const [i, { lines, seen, whole, hangs, display, ownPicture, moved, nameless, flex, costly }] of later.entries()) {
         const side = i ? "them" : "me";
         for (const rule of hangs) problems.push(`${side}: "${rule}" hangs a line on the one before it: for each that comes or goes Chromium takes several times as long to put the lines in their places`);
