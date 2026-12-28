@@ -10,7 +10,10 @@
     // The assistant's name: the new one once the ca_names flag is on for everyone (AssistName::onSite), the old one until then.
     $assist = \App\Support\AssistName::onSite() ? 'Call Assistant' : 'Live Assist';
     // Live captions that Soniox hears first: said while a switch for it is on (SonioxFirstOnSite), and the date with it.
+    // The United States: that is where the address of App\Stt\SonioxFallback::WS_URL stands.
     $sonioxFirst = \App\Support\SonioxFirstOnSite::languages();
+    $sonioxFirstText = $sonioxFirst === '' ? '' : " When you choose {$sonioxFirst} as the spoken language, live captions can go to Soniox first, because it hears "
+        .(str_contains($sonioxFirst, ' or ') ? 'them' : $sonioxFirst).' better, and to AssemblyAI when Soniox is busy or down. Soniox hears them on servers in the United States.';
     $text = \Illuminate\Support\Carbon::parse('2026-12-28');
     $changed = collect([$text, \App\Support\SonioxFirstOnSite::changedOn()])->filter()->max();
 @endphp
@@ -64,7 +67,7 @@
 
         <h2>Transcription and translation</h2>
         <p>A transcript is made by sending the recording's audio to a speech-recognition engine; the readable versions in Roman Urdu, Urdu and English, the titles, the notes and the summaries are made by sending the transcript's text to a language engine. These engines are the only ones that receive your recordings, and only for the task you asked for. Any speech engine may also receive the words you added to your vocabulary.</p>
-        <p><strong>Live audio.</strong> Live captions, dictation and {{ $assist }} usually send live audio straight from your app to AssemblyAI, or to Soniox when AssemblyAI is busy, with a key that works for a few minutes.{{ \App\Support\SonioxFirstOnSite::sentence() }} When we choose another engine, live captions and dictation can go to Microsoft Azure Speech. Live Translate for games and videos sends the sound your phone plays straight from your phone to Soniox in the same way. Soniox does not store live audio or the words it hears, and does not use them to train its models. AssemblyAI handles live audio under its own <a href="https://www.assemblyai.com/docs/data-retention-and-model-training" rel="noopener">data retention and model training policy</a>.</p>
+        <p><strong>Live audio.</strong> Live captions, dictation and {{ $assist }} usually send live audio straight from your app to AssemblyAI, or to Soniox when AssemblyAI is busy, with a key that works for a few minutes.{{ $sonioxFirstText }} When we choose another engine, live captions and dictation can go to Microsoft Azure Speech. Live Translate for games and videos sends the sound your phone plays straight from your phone to Soniox in the same way. Soniox does not store live audio or the words it hears, and does not use them to train its models. AssemblyAI handles live audio under its own <a href="https://www.assemblyai.com/docs/data-retention-and-model-training" rel="noopener">data retention and model training policy</a>.</p>
         @if (($free = \App\Support\SitePricing::minutesThenOwnKey(\App\Models\Plan::free())) !== null)
             <p><strong>Free plan:</strong> {{ $free }}.</p>
         @endif

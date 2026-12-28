@@ -148,7 +148,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 'max_session_seconds' => $request->maxSessionSeconds,
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
                 'init_messages' => [$config],
-            ] + ($request->keyOnConnect ? ['api_key' => $key] : []) + ($request->joinNumbers ? ['join_numbers' => 'ar'] : []);
+            ] + ($request->keyOnConnect ? ['api_key' => $key] : []);
         }
 
         return new StreamingGrant(SttProviderKey::Soniox->value, 'cloud', $expires, $keyterms, $grants);

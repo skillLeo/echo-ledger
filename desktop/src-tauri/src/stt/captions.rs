@@ -1,10 +1,9 @@
 //! Caption events for the overlay and a rolling buffer of final turns ("copy last 2 minutes", live transcript upload).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ops::{Deref, DerefMut};
 use std::sync::Mutex;
 
-use madad_core::number_parts::joined;
 use madad_ear::AsCaption;
 use madad_ear::turns::{Caption, Turns};
 use serde::Serialize;
@@ -72,40 +71,6 @@ struct HubInner {
     /// What each caption window shows now. Windows are built on demand (C9), so a window that subscribes late gets
     /// this first and loses nothing sent while it was being built.
     shown: HashMap<String, ShownCaptions>,
-    /// The channels of a window whose engine writes an Arabic number in parts ([`CaptionHub::numbers_in_parts`]).
-    in_parts: HashMap<String, HashSet<u8>>,
-}
-
-impl HubInner {
-    /// `event` as `window` shows it: a number in one piece where its engine writes it in parts. A line is taken back as
-    /// it was shown.
-    fn as_shown(&self, window: &str, event: &CaptionEvent) -> CaptionEvent {
-        let mut event = event.clone();
-        let in_parts = |channel: u8| self.in_parts.get(window).is_some_and(|channels| channels.contains(&channel));
-        match &mut event {
-            CaptionEvent::Partial { channel, text, .. } if in_parts(*channel) => {
-                if let Some(one) = joined(text, false) {
-                    *text = one;
-                }
-            }
-            CaptionEvent::Final { channel, text, .. } if in_parts(*channel) => {
-                if let Some(one) = joined(text, true) {
-                    *text = one;
-                }
-            }
-            // By now another engine may be heard there.
-            CaptionEvent::Retract { channel, text } => {
-                let newest = |text: &str| self.shown.get(window).and_then(|shown| shown.newest(*channel, text));
-                if let Some(one) = joined(text, true)
-                    && newest(&one) > newest(text)
-                {
-                    *text = one;
-                }
-            }
-            _ => {}
-        }
-        event
-    }
 }
 
 impl CaptionHub {
@@ -123,26 +88,12 @@ impl CaptionHub {
         self.inner.lock().unwrap().subscribers.retain(|(l, _)| l != label);
     }
 
-    /// Whether the engine that `channel` of `targets` is heard by writes an Arabic number in parts (`join_numbers` of its
-    /// grant): these windows then show it in one piece (`madad_core::number_parts`). What is kept stays as it was heard.
-    pub fn numbers_in_parts(&self, targets: &[&str], channel: u8, yes: bool) {
-        let mut inner = self.inner.lock().unwrap();
-        for target in targets {
-            if yes {
-                inner.in_parts.entry((*target).to_string()).or_default().insert(channel);
-            } else if let Some(channels) = inner.in_parts.get_mut(*target) {
-                channels.remove(&channel);
-            }
-        }
-    }
-
     pub fn send(&self, targets: &[&str], event: CaptionEvent) {
         let mut inner = self.inner.lock().unwrap();
         for target in targets {
-            let event = inner.as_shown(target, &event);
             inner.shown.entry((*target).to_string()).or_default().push(&event);
-            inner.subscribers.retain(|(label, ch)| label != target || ch.send(event.clone()).is_ok());
         }
+        inner.subscribers.retain(|(label, ch)| !targets.contains(&label.as_str()) || ch.send(event.clone()).is_ok());
     }
 }
 
@@ -157,18 +108,14 @@ pub struct ShownCaptions {
 }
 
 impl ShownCaptions {
-    /// The place of the newest finished line of `channel` with exactly `text`.
-    fn newest(&self, channel: u8, text: &str) -> Option<usize> {
-        self.lines.iter().rposition(|e| matches!(e, CaptionEvent::Final { channel: c, text: t, .. } if *c == channel && t == text))
-    }
-
     pub fn push(&mut self, event: &CaptionEvent) {
         match event {
             CaptionEvent::Clear => *self = Self::default(),
             CaptionEvent::Probe { .. } => {}
             CaptionEvent::Status { .. } => self.status = Some(event.clone()),
             CaptionEvent::Retract { channel, text } => {
-                if let Some(at) = self.newest(*channel, text) {
+                let newest = self.lines.iter().rposition(|e| matches!(e, CaptionEvent::Final { channel: c, text: t, .. } if c == channel && t == text));
+                if let Some(at) = newest {
                     self.lines.remove(at);
                 }
             }

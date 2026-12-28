@@ -335,15 +335,17 @@ final class SttTokenController extends Controller
             // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
             // Soniox's own limits; any other start waits its turn, as before.
             // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
+            // Since 2.0.0-dc: where Soniox is first in line, the no is the one that the app keeps the sound for.
+            $no = static fn (int $seconds): ApiError => $sonioxIsFirst ? self::noRoom($useCase, $changes, $seconds) : self::busy($seconds);
             if (! $mayFallBack) {
-                throw self::busy($busyFor);
+                throw $no($busyFor);
             }
             if (! $seat->moveTo(SttProviderKey::Soniox)) {
                 throw self::noRoom($useCase, $changes, $busyFor);
             }
             $grant = $fallbacks->grant($device, $onSoniox, $busyFor, $asked);
             if (is_int($grant)) {
-                throw self::busy($grant);
+                throw $no($grant);
             }
         } elseif ($provider === SttProviderKey::Soniox) {
             // The router's own choice for these captions: within Soniox's limits, as every start on its general key.

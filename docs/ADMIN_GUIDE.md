@@ -267,9 +267,9 @@ nothing (Soniox's key, or **Move on before a speech engine is full**).
 - Today's engine stands behind Soniox. When Soniox is full, down, slow to start or without credit, the call goes on with
   today's engine by itself, with the words said meanwhile, and keeps it for the rest of the call.
 - The app must be new enough: older apps get today's engine, whatever the switch says.
-- In Arabic, Soniox writes numbers as they are spoken ("5 and 70,000"). The caption shows 75,000 where it can be nothing
-  else, and leaves the parts where there can be two numbers ("between 5 and 70"). What is kept with the recording stays as it
-  was heard. This was measured with computer voices only: let a speaker of the Gulf listen before Arabic is for everyone.
+- In Arabic, Soniox writes some numbers as they are spoken ("5 and 70,000" for 75,000), and the captions show them so.
+- The Privacy Policy on the website names Soniox first for a language from the minute its row is not **Off**, our test account
+  included, and shows that day as its last change.
 - **Back to today's engine** turns both off at once. Calls that are on keep the engine they have until their stream
   ends; the next start is as before.
 

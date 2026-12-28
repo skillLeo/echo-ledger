@@ -13,8 +13,10 @@ use App\Stt\SonioxFallback;
 use App\Support\RecordingConsent;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+use Tests\TestCase;
 
 beforeEach(fn () => Filament::setCurrentPanel('app'));
 
@@ -70,12 +72,21 @@ it('names every engine that can get live audio in the Live audio paragraph, and 
         ->not->toContain('ElevenLabs');
 });
 
+/** The policy itself, from its heading to its last line: what stands around it (styles, scripts, tokens) is not its text. */
+function privacyText(TestCase $test): string
+{
+    $text = Str::between((string) $test->get('/privacy')->assertOk()->getContent(), '<div class="legal">', '<p class="muted">See also the');
+    expect($text)->toStartWith("\n")->toContain('<h1>Privacy Policy</h1>')->toContain('When this policy changes, the date above changes')->not->toContain('</html>');
+
+    return $text;
+}
+
 it('names Soniox first for live captions in a language from the moment its switch is on for anybody, and not before', function (array $on, ?string $sentence, ?string $row) {
-    $before = (string) $this->get('/privacy')->getContent();
+    $before = privacyText($this);
     expect($before)->not->toContain('Soniox first')->not->toContain('servers in the United States');
 
     app(SettingsRepository::class)->setMany($on);
-    $page = (string) $this->get('/privacy')->getContent();
+    $page = privacyText($this);
     if ($sentence === null) {
         expect($page)->toBe($before);
 

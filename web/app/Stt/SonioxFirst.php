@@ -84,7 +84,7 @@ final class SonioxFirst
     public function grant(Device $device, StreamingRequest $request): ?StreamingGrant
     {
         $asked = new StreamingRequest($request->useCase, $request->channels, $request->sampleRate, $request->language, $request->keyterms, $request->assist,
-            $request->maxSessionSeconds, $request->keyOnConnect, keyWithinSeconds: self::KEY_SECONDS, joinNumbers: $request->language === 'ar');
+            $request->maxSessionSeconds, $request->keyOnConnect, keyWithinSeconds: self::KEY_SECONDS);
         $grant = $this->fallbacks->grant($device, $asked, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true, first: true);
 
         return $grant instanceof StreamingGrant ? $grant : null;

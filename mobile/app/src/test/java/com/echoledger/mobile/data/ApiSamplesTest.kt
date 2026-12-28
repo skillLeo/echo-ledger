@@ -285,7 +285,6 @@ class ApiSamplesTest {
         // Only an answer that tried Soniox first has these (2.0.0-dc): stt_token_soniox_first is one, and has them all.
         "stt_token.falls_back",
         "stt_token.keeps_sound",
-        "stt_token.grants[0].join_numbers",
         // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
         "entitlements.plan.trial",
         // limits.prep is Get ready's settings (files, pages, voice notes, tiers: docs/API_ASSIST.md "Preps"), not a
@@ -328,13 +327,11 @@ class ApiSamplesTest {
     }
 
     @Test
-    fun `an answer with Soniox first says who stands behind it and how its numbers are shown since 2_0_0_dc`() {
+    fun `an answer with Soniox first says who stands behind it since 2_0_0_dc`() {
         val first = ApiJson.decodeFromString(SttTokenResponse.serializer(), text("stt_token_soniox_first"))
         assertEquals(listOf("soniox", true, true), listOf(first.provider, first.fallsBack, first.keepsSound))
-        assertEquals(listOf("ar", "ar"), first.grants.map { it.joinNumbers })
         val today = ApiJson.decodeFromString(SttTokenResponse.serializer(), text("stt_token"))
         assertEquals(listOf("assemblyai", false, false), listOf(today.provider, today.fallsBack, today.keepsSound))
-        assertEquals(listOf(null, null), today.grants.map { it.joinNumbers })
     }
 
     @Test

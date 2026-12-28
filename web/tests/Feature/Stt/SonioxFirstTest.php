@@ -12,6 +12,7 @@ use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
+use App\Services\Usage\LiveEngines;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\ChangeSwitch;
@@ -290,8 +291,23 @@ describe('when Soniox can\'t take it, today\'s engine does, by itself', function
         sfAsk($this, 'en')->assertJsonPath('provider', 'assemblyai');
         sfEngines(Http::response([], 503));
 
-        sfAsk($this)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+        // The no that this app keeps the sound for: at streaming_busy it would let the words of the wait go.
+        sfAsk($this)->assertStatus(429)->assertJsonPath('code', 'engines_full')->assertJsonPath('retry_after_ms', LiveEngines::RETRY_SECONDS * 1000);
         expect(sfAsked('soniox.com'))->toBe(1)->and(app(EngineRoom::class)->open('soniox'))->toBe(0)->and(app(EngineRoom::class)->open('assemblyai'))->toBe(2);
+
+        // Without the switch it is the answer it always was.
+        sfSwitch();
+        sfAsk($this)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    });
+
+    it('lost a call, the minute of today\'s engine is over and Soniox gives no second key: the sound waits', function () {
+        $call = $this->openSession();
+        sfAsk($this, session: $call)->assertJsonPath('provider', 'soniox');
+        sfSet(StreamingStarts::SETTING, 2);
+        sfAsk($this, 'en')->assertJsonPath('provider', 'assemblyai');
+        sfEngines(Http::response([], 503));
+
+        sfAsk($this, session: $call)->assertStatus(429)->assertJsonPath('code', 'engines_full');
     });
 });
 
@@ -385,19 +401,6 @@ describe('a switch that changes during a call', function () {
         sfSwitch();
         $this->travel(5)->minutes();
         sfAsk($this, session: $call)->assertOk()->assertJsonPath('provider', 'assemblyai');
-    });
-});
-
-describe('Arabic numbers in two parts', function () {
-    it('asks the app to join them for Arabic at Soniox first, and only there', function () {
-        sfSwitch('everyone', 'everyone');
-
-        foreach (sfAsk($this, 'ar')->assertJsonPath('provider', 'soniox')->json('grants') as $grant) {
-            expect($grant['join_numbers'])->toBe('ar');
-        }
-        foreach (sfAsk($this, 'ur')->assertJsonPath('provider', 'soniox')->json('grants') as $grant) {
-            expect($grant)->not->toHaveKey('join_numbers');
-        }
     });
 });
 

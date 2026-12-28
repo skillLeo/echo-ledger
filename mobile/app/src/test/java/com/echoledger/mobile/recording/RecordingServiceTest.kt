@@ -2117,7 +2117,7 @@ class RecordingServiceTest : AppTest() {
      * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there);
      * [instead] is what the server does in a token's place, null: it gives one. [microphone] is what the phone hears.
      * [sonioxFirst] says of the n-th token whether the server asked Soniox first: true, and it has the start; false, and
-     * it gave no key; null, it was not asked. [joinNumbers] is what Soniox's grant says of its numbers.
+     * it gave no key; null, it was not asked.
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
@@ -2126,7 +2126,6 @@ class RecordingServiceTest : AppTest() {
         instead: () -> mockwebserver3.MockResponse? = { null },
         otherEngine: Boolean = false,
         sonioxFirst: (nth: Int) -> Boolean? = { null },
-        joinNumbers: String? = null,
         microphone: () -> Unit = { toneMicrophone() },
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
@@ -2161,8 +2160,7 @@ class RecordingServiceTest : AppTest() {
                 if (first == true || asked.contains("\"fallback\":\"soniox\"")) {
                     com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(
                         wsUrl = ws + "soniox",
-                        grantId = grant,
-                        joinNumbers = joinNumbers
+                        grantId = grant
                     )
                 } else {
                     com.echoledger.mobile.testsupport.ServerFixtures.assemblyAiGrants(
@@ -2277,39 +2275,6 @@ class RecordingServiceTest : AppTest() {
             assertTrue(reported().all { it.second == "live_captions" })
         }
     }
-
-    /** Soniox's stream says an Arabic number in parts: what the bubble shows, as it comes and finished, and what is kept. */
-    private fun numberInParts(joinNumbers: String?, shown: String) {
-        val heard = "السعر 5 و70,000 ريال"
-        val hears = java.util.concurrent.atomic.AtomicReference<okhttp3.WebSocket>()
-        val soniox = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
-            object : okhttp3.WebSocketListener() {
-                override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) = hears.set(webSocket)
-            }
-        ).build()
-        captionsOn(listOf(soniox), { shortWaits() }, sonioxFirst = { true }, joinNumbers = joinNumbers) { service, _, look ->
-            pumpUntil("the stream to hear") { look().let { hears.get() != null } }
-            hears.get().send("""{"tokens":[{"text":"$heard","is_final":false,"start_ms":0,"end_ms":900}]}""")
-            pumpUntil("the line as it comes") { look().let { RecordingService.captionFeed.value.partial != null } }
-            assertEquals("as it comes", shown, RecordingService.captionFeed.value.partial?.text)
-            hears.get().send(
-                """{"tokens":[{"text":"$heard","is_final":true,"start_ms":0,"end_ms":900},{"text":"<end>","is_final":true}]}"""
-            )
-            pumpUntil("the finished line") { look().let { RecordingService.captionFeed.value.lines.isNotEmpty() } }
-            assertEquals("finished", listOf(shown), RecordingService.captionFeed.value.lines.map { it.text })
-            stopRecording(service)
-            pumpUntil("the recording to be stored") { app.graph.recordings.all().any { it.liveSegments.isNotEmpty() } }
-            assertEquals("kept as it was heard", listOf(heard), app.graph.recordings.all().flatMap { it.liveSegments }.map { it.text })
-        }
-    }
-
-    @Test
-    fun `an Arabic number in parts shows in one piece, and the record keeps what was heard`() =
-        numberInParts(joinNumbers = "ar", shown = "السعر 75,000 ريال")
-
-    @Test
-    fun `a grant that says nothing of numbers shows them as they were heard`() =
-        numberInParts(joinNumbers = null, shown = "السعر 5 و70,000 ريال")
 
     private val noRoom = "Captions come back as soon as there is room. Your recording goes on and will have every word."
 

@@ -653,7 +653,6 @@ impl RunSpec {
         for (index, (grant, pcm_rx, stop_rx)) in receivers.into_iter().enumerate() {
             let socket_run = run.clone();
             let channel = run.sockets[index].channel;
-            let joins_numbers = grant.joins_numbers();
             let probe = probing.then(latency::Probe::new_registered);
             let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
             if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine.is_some() || granted.provider.is_none()) {
@@ -727,7 +726,6 @@ impl RunSpec {
                     let said = caption.as_ref().and_then(seam::Said::of).map(|said| said.with(part.as_ref()));
                     run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
                         let told = part.map(|part| (part, treat.clone()));
-                        app.state::<CaptionHub>().numbers_in_parts(spec.targets, (channel.index() + 1) as u8, joins_numbers);
                         let became = on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref());
                         if let (Some(ear), Some((part, treat))) = (&ear, told) {
                             ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
@@ -2145,10 +2143,6 @@ mod tests {
         let seam = spawn.find("run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {").expect("through its seam");
         let heard = spawn.find("on_stt_event(&app, channel, spec.targets, spec.record_turns.as_deref(), caption, treat, event_probe.as_deref())").expect("then on");
         assert!(seam < heard && !spawn[seam..heard].contains("});"), "under the seam's lock");
-        // How its engine writes numbers goes with each of its words, so a stream before or after it never says it for them.
-        let parts = spawn.find("app.state::<CaptionHub>().numbers_in_parts(spec.targets, (channel.index() + 1) as u8, joins_numbers);").expect("told to the windows");
-        assert!(seam < parts && parts < heard);
-        assert!(spawn.contains("let joins_numbers = grant.joins_numbers();"));
         let ended = spawn.find("seams.ended(channel, serial);").expect("the socket's end at its seam");
         assert!(ended < spawn.find("if let Some(result) = result {").unwrap() && ended < spawn.find("open.closed_one();").unwrap());
         // A run that was stopped before its engine had heard all that waited is a break for the call's record, as a lost one is.

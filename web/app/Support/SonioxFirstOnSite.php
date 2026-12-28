@@ -30,19 +30,6 @@ final class SonioxFirstOnSite
         return implode(' or ', array_intersect_key(self::NAMES, $on));
     }
 
-    /**
-     * The sentences behind "to Soniox when AssemblyAI is busy", with a space in front; empty when no language goes there
-     * first. The United States: that is where SonioxFallback::WS_URL stands.
-     */
-    public static function sentence(): string
-    {
-        $languages = self::languages();
-        $them = str_contains($languages, ' or ') ? 'them' : $languages;
-
-        return $languages === '' ? '' : " When you choose {$languages} as the spoken language, live captions can go to Soniox first, because it hears {$them} better, "
-            .'and to AssemblyAI when Soniox is busy or down. Soniox hears them on servers in the United States.';
-    }
-
     /** The last day on which the page began or stopped to say it, for the day of the page's last change; null: never. */
     public static function changedOn(): ?Carbon
     {

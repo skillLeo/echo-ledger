@@ -30,8 +30,7 @@
                     ]
                 }
             ],
-            "api_key": "tmp_key",
-            "join_numbers": "ar"
+            "api_key": "tmp_key"
         },
         {
             "channel": "client",
@@ -59,8 +58,7 @@
                     ]
                 }
             ],
-            "api_key": "tmp_key",
-            "join_numbers": "ar"
+            "api_key": "tmp_key"
         }
     ],
     "grant_id": "01kxsamplegrant0000000000b",

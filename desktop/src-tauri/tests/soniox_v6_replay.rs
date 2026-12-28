@@ -450,7 +450,6 @@ fn grant(network: &Network, side: usize) -> Grant {
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: 120 }),
         init_messages: vec![json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le"})],
         api_key: Some(KEY.into()),
-        join_numbers: None,
     }
 }
 

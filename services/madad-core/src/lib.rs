@@ -12,7 +12,6 @@ pub mod glued;
 pub mod key_facts;
 pub mod listen_again;
 pub mod names;
-pub mod number_parts;
 pub mod settle;
 pub mod text;
 mod urdu_names;

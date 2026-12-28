@@ -178,11 +178,10 @@ fn every_feature_reaches_the_page_in_the_registry_order_the_server_sends() {
 }
 
 #[test]
-fn an_answer_with_soniox_first_says_who_stands_behind_it_and_how_its_numbers_are_shown_since_2_0_0_dc() {
+fn an_answer_with_soniox_first_says_who_stands_behind_it_since_2_0_0_dc() {
     let first: SttTokenResponse = serde_json::from_str(&sample("stt_token_soniox_first")).unwrap();
     assert_eq!((first.provider.as_deref(), first.falls_back, first.keeps_sound), (Some("soniox"), true, true));
     assert_eq!(first.grants.len(), 2);
-    assert!(first.grants.iter().all(|grant| grant.joins_numbers()));
     let today: SttTokenResponse = serde_json::from_str(&sample("stt_token")).unwrap();
-    assert!(!today.falls_back && !today.keeps_sound && !today.grants.iter().any(|grant| grant.joins_numbers()));
+    assert!(!today.falls_back && !today.keeps_sound);
 }
