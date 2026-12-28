@@ -71,6 +71,16 @@ impl Here for App {
         ears().translate(languages);
     }
 
+    fn opens_again(&self, recording: &str) {
+        // The wait after the no is over for the streams after this one too.
+        self.translate(Some(recording));
+        let (app, recording) = (self.0.clone(), recording.to_string());
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState>();
+            state.live.translates_again(&recording).await;
+        });
+    }
+
     fn folder(&self, recording: &str) -> Option<PathBuf> {
         Some(self.0.state::<AppState>().data_dir.join("recordings").join(recording))
     }

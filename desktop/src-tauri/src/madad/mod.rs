@@ -155,6 +155,14 @@ pub fn languages_known() {
     }
 }
 
+/// Our user picked the language of the call with the button of the captions: the live engine and the server hear of it at once.
+pub fn language_picked() {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    if let Some(calls) = calls {
+        calls.language_picked();
+    }
+}
+
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
 pub fn app_ends() {
     const WAIT: Duration = Duration::from_millis(500);

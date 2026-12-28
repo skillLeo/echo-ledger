@@ -266,6 +266,12 @@ impl Recording {
         channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect()
     }
 
+    /// What the call is translated into, also while the server said to ask later: that was about the languages before.
+    /// `None`: it is not translated.
+    pub fn languages(&self) -> Option<Languages> {
+        self.own.clone().unwrap_or_else(|| self.ears.lock().languages.clone())
+    }
+
     /// The translated streams were refused with `error`.
     pub fn not_translated(&self, error: &AppError, now: Instant) {
         self.ears.lock().ask_after = Some(now + ask_again_after(error));
@@ -356,6 +362,23 @@ impl Ear {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another language is another question, so whoever changes it doesn't wait until the no for the one before is over.
+    #[test]
+    fn the_languages_of_a_call_are_known_while_the_server_said_no() {
+        let ears = Arc::<Ears>::default();
+        let of = ears.start("r-1", false);
+        assert_eq!(of.languages(), None, "with the switch off nothing is translated, whatever is picked");
+        let side = |language: &str| EarSide { language: Some(language.into()), chosen: true, into: "en".into() };
+        let urdu = Languages { me: side("ur"), them: side("ur") };
+        ears.translate(Some(urdu.clone()));
+        ears.not_open(Instant::now());
+        assert!(of.translated(&[Channel::System], Instant::now()).is_none(), "the next stream of the same language waits");
+        assert_eq!(of.languages(), Some(urdu));
+        assert_eq!(ears.start("r-2", false).with_languages(None).languages(), None, "a call that is only read has its own");
+        ears.translate(None);
+        assert_eq!(of.languages(), None);
+    }
 
     /// The server's no is about the languages it was asked for. One that comes late, when our user has already picked an open
     /// one, ends no stream of that and keeps nobody from asking for the next.

@@ -244,6 +244,18 @@ fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
     assert!(engine.contains("by == By::Person && pair.speaks.is_some()") && keeps.contains("speaks_from(&state, recording, speaks.clone(), at_ms.unwrap_or_else("));
     // What was heard is only a hint, also for every ear after the first one, and marked where it was heard first.
     assert!(engine.contains("state.heard_language(recording).is_none()\n        && state.recording_language.of(recording)") && keeps.contains("(By::Heard { from_ms }, Some(speaks)) => crate::actions::heard_from(&state, recording, speaks, from_ms)"));
+    // The language button of the captions says it before the stream opens anew, and before the state is told.
+    let button = include_str!("../../actions.rs");
+    let button = &button[button.find("pub async fn set_recording_language(").unwrap()..];
+    let button = &button[..button.find("\n}\n").unwrap()];
+    let places = ["speaks_from(", "crate::madad::language_picked();", "language_changed(", "emit_recording_state("].map(|step| button.find(step).expect(step));
+    assert!(places.is_sorted(), "{places:?}");
+    // A call whose language is open again: the wait is over, and a stream that translates nothing is changed for one that does.
+    let again = &engine[engine.find("fn opens_again(").unwrap()..];
+    let again = &again[..again.find("\n    }\n").unwrap()];
+    assert!(again.contains("self.translate(Some(recording));") && again.contains("live.translates_again(&recording).await"));
+    let streams = include_str!("../../stt/mod.rs");
+    assert!(streams.contains("heard.languages().is_some()") && streams.contains("self.goes_on(recording, language, Some(languages), is_plain).await"));
     // The transcript of the file goes by what our user said alone: a heard language is in its marks, and only as "not known".
     let actions = include_str!("../../actions.rs");
     assert_eq!(actions.matches("language: state.recording_language(").count(), 2);

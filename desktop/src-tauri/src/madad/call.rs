@@ -111,6 +111,8 @@ pub trait Here: Send + Sync {
     fn quiet(&self, recording: &str, side: Channel, quiet: bool);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
+    /// The server gives `recording` its tickets again, after it had said that the language is not open.
+    fn opens_again(&self, _recording: &str) {}
     /// The folder `recording` is written into. Without one no older line can be heard again.
     fn folder(&self, _recording: &str) -> Option<PathBuf> {
         None
@@ -228,13 +230,29 @@ impl Calls {
         }
     }
 
+    /// Our user picked the language of the call that runs, and its state may show nothing new. Nothing happens without a call
+    /// that has a link: with the switch off no stream is ever asked to translate.
+    pub fn language_picked(&self) {
+        let run = self.lock().run.clone();
+        if let Some(run) = run {
+            self.speaks_anew(&run);
+            self.names_the_languages(&run);
+        }
+    }
+
     /// A new ticket when the last question for one named other languages than the call has now. The state of the call doesn't
     /// always show it: without a chosen language it shows the one our user reads (`super::recorded`).
     fn names_the_languages(&self, run: &Run) {
-        let now = self.here.spoken(&run.recording);
-        if now.is_some() && lock(&run.asked_in).as_ref().is_some_and(|asked| Some(asked) != now.as_ref()) {
+        if self.are_named(run) == Some(false) {
             run.sender.wants_another();
         }
+    }
+
+    /// Whether the last question for a ticket named the languages the call has now. `None`: there was none, or the app says
+    /// nothing of them.
+    fn are_named(&self, run: &Run) -> Option<bool> {
+        let now = self.here.spoken(&run.recording)?;
+        lock(&run.asked_in).as_ref().map(|asked| *asked == now)
     }
 
     /// The names of the call that runs, the likeliest first.
@@ -316,17 +334,27 @@ impl Calls {
 
     fn tickets(&self, recording: Arc<str>, picked: Arc<Mutex<Picked>>, asked_in: Arc<Mutex<Option<Spoken>>>, way: Arc<Way>) -> Tickets {
         let here = self.here.clone();
+        let was_closed = Arc::new(AtomicBool::new(false));
         Arc::new(move || {
             let Some(session) = here.session(&recording) else { return Box::pin(std::future::ready(Err(NoTicket::NotYet))) };
             let person = lock(&picked).ask();
             // Before the question itself: a change between the two brings one ticket too many, never one too few.
             *lock(&asked_in) = here.spoken(&recording);
             let (answer, picked, way) = (here.ticket(session, person.clone()), picked.clone(), way.clone());
+            let (here, recording, was_closed) = (here.clone(), recording.clone(), was_closed.clone());
             Box::pin(async move {
                 let answer = answer.await;
                 match answer {
-                    Ok(_) => lock(&picked).told(&person),
-                    Err(NoTicket::NotOpen) => way.not_open(),
+                    Ok(_) => {
+                        lock(&picked).told(&person);
+                        if was_closed.swap(false, Ordering::SeqCst) {
+                            here.opens_again(&recording);
+                        }
+                    }
+                    Err(NoTicket::NotOpen) => {
+                        was_closed.store(true, Ordering::SeqCst);
+                        way.not_open();
+                    }
                     Err(_) => {}
                 }
                 answer
@@ -408,7 +436,8 @@ impl Link for Line {
                 self.calls.speaks_anew(&self.run);
             }
             // Whether the call has checks is decided by its languages, so the server hears of the new ones at once.
-            if self.sides.as_ref().is_some_and(|before| (&before.me.lang, &before.them.lang) != (&sides.me.lang, &sides.them.lang)) {
+            let is_another = self.sides.as_ref().is_some_and(|before| (&before.me.lang, &before.them.lang) != (&sides.me.lang, &sides.them.lang));
+            if is_another && self.calls.are_named(&self.run) != Some(true) {
                 self.run.sender.wants_another();
             }
             self.sides = Some(sides);

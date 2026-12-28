@@ -253,6 +253,11 @@ impl Live {
         self.runs.iter().find(|run| self.chain.is_current(run.serial) && run.hears()).cloned()
     }
 
+    /// Whether these are the captions of `recording`.
+    fn is_of(&self, recording: &str) -> bool {
+        self.spec.use_case == "live_captions" && self.spec.record_turns.as_deref() == Some(recording)
+    }
+
     /// Asks every socket of every listed run to terminate (they flush their final turn first).
     fn stop(self) {
         for run in self.runs {
@@ -1178,18 +1183,37 @@ impl LiveCaptions {
     /// translated into from there. `None`: nothing hears it at this moment (captions are off, or only start), so there is
     /// nothing to hand over. Err: the next run could not be opened, and the one that hears goes on.
     pub async fn speaks(&self, recording: &str, language: Option<String>, languages: Option<heard::Languages>) -> Result<Option<handover::Changed>, String> {
+        self.goes_on(recording, language, languages, |_| true).await
+    }
+
+    /// The server gives the call `recording` its translated streams again: its captions go on in one at once, in the language they
+    /// are in, when the stream that hears now translates nothing. If it can't be opened, that one goes on.
+    pub async fn translates_again(&self, recording: &str) {
+        let is_plain = |run: &handover::Run| !run.translates.load(Ordering::SeqCst);
+        let now = {
+            let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            live.as_ref().filter(|live| live.is_of(recording) && live.hearing().is_some_and(|run| is_plain(&run))).and_then(|live| Some((live.spec.language.clone(), live.spec.heard.as_ref()?.languages()?)))
+        };
+        let Some((language, languages)) = now else { return };
+        if let Err(why) = self.goes_on(recording, language, Some(languages), is_plain).await {
+            eprintln!("[echoledger] captions: no translated stream yet ({why}), the one before goes on");
+        }
+    }
+
+    /// [`Self::speaks`], when the run that hears once its turn has come is one that `counts`.
+    async fn goes_on(&self, recording: &str, language: Option<String>, languages: Option<heard::Languages>, counts: impl Fn(&handover::Run) -> bool) -> Result<Option<handover::Changed>, String> {
         let (chain, opener) = {
             let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
-            let of_call = |live: &&Live| live.spec.use_case == "live_captions" && live.spec.record_turns.as_deref() == Some(recording) && live.hearing().is_some();
-            let Some(live) = live.as_ref().filter(of_call) else { return Ok(None) };
-            let is_translated = live.spec.heard.as_ref().is_some_and(|heard| heard.translated(&live.spec.channels, Instant::now()).is_some());
+            let Some(live) = live.as_ref().filter(|live| live.is_of(recording) && live.hearing().is_some()) else { return Ok(None) };
+            // Also while the server said to ask later: that was about the language before.
+            let is_translated = live.spec.heard.as_ref().is_some_and(|heard| heard.languages().is_some());
             let spec = RunSpec { language, ..live.spec.clone() };
             let opener = AppOpener { spec, open: live.open.clone(), sign_in: live.sign_in.clone(), anew: Mutex::new(languages.filter(|_| is_translated)) };
             (live.chain.clone(), Arc::new(opener))
         };
         let current = {
             let (live, chain) = (self.live.clone(), chain.clone());
-            move || live.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|live| Arc::ptr_eq(&live.chain, &chain)).and_then(Live::hearing)
+            move || live.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|live| Arc::ptr_eq(&live.chain, &chain)).and_then(Live::hearing).filter(|run| counts(run))
         };
         handover::hand_over_now(opener, chain, current, handover::NowTiming::LANGUAGE, one_stream::HandoverTiming::GRANTS, latency::enabled()).await.map(Some)
     }
