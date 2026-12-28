@@ -1,1 +1,3 @@
-ci/madad-39
+ci/madad-desktop-33
+only: again,browser
+calls: none
