@@ -203,7 +203,7 @@ final class Belongs
     private static function isAsked(Line $line, array $per): bool
     {
         [$from, $to, $what] = $per;
-        $behind = $what === 'piece' && preg_match('/^\s*و\s*/u', mb_substr($line->text, $to, null, 'UTF-8'), $and) === 1 ? $to + mb_strlen($and[0], 'UTF-8') : null;
+        $behind = $what === 'piece' && preg_match('/^(?:\s+الواحد[ةه]?)?\s*و\s*/u', mb_substr($line->text, $to, null, 'UTF-8'), $and) === 1 ? $to + mb_strlen($and[0], 'UTF-8') : null;
 
         return array_any($line->facts(), static fn (Fact $fact): bool => $fact->odd && (in_array($fact->kind, ['per', 'day'], true)
             ? $fact->start < $to && $fact->end > $from

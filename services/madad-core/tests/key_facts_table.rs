@@ -267,9 +267,9 @@ fn a_day_and_the_one_and_twenty_only_ask() {
             }
         }
     }
-    assert!(lines >= 3300, "the table lost lines: {lines}");
+    assert!(lines >= 4900, "the table lost lines: {lines}");
     let pairs = list(&section["pairs"]);
-    assert!(pairs.len() >= 55, "the table lost pairs");
+    assert!(pairs.len() >= 74, "the table lost pairs");
     for pair in pairs {
         let (first, second) = (word(&pair["first"]), word(&pair["second"]));
         is_sure(&first, &second, &list(&pair["sure"]), &mut bad);

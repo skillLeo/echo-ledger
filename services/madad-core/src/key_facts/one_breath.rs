@@ -161,30 +161,43 @@ impl Reader<'_> {
         if !per && !(f.kind == "day" && f.value.as_str() == Some("today")) {
             return false;
         }
-        let Some(last) = self.token_at(f.end - 1) else { return false };
-        let plain = |w: &str| w.strip_prefix(['و', 'ف']).unwrap_or(w).to_string();
-        let on = match plain(self.word(last)).as_str() {
-            "باليوم" | "لليوم" => true,
-            "اليوم" => per || last > 0 && self.near(last) && matches!(self.word(last - 1), "في" | "وفي"),
-            _ => false,
-        };
-        on && self.is_day_of_month(last + 1, facts)
+        self.token_at(f.end - 1).is_some_and(|last| self.day_word(last).is_some_and(|on| per || on) && self.is_day_of_month(last + 1, facts))
+    }
+
+    /// Word `n` is باليوم, لليوم or اليوم, and whether "on" stands in it or before it: في اليوم.
+    fn day_word(&self, n: usize) -> Option<bool> {
+        let word = self.word(n);
+        match word.strip_prefix(['و', 'ف']).unwrap_or(word) {
+            "باليوم" | "لليوم" => Some(true),
+            "اليوم" => Some(n > 0 && self.near(n) && matches!(self.word(n - 1), "في" | "وفي")),
+            _ => None,
+        }
+    }
+
+    /// The words of [`Reader::day_word`] that have a day of the month behind them, for the comparison with another ear.
+    pub(super) fn words_before_a_day(&self, facts: &[Fact]) -> Vec<(usize, bool)> {
+        let words = if self.lang == "ar" { self.toks.len() } else { 0 };
+        (0..words).filter_map(|n| Some((n, self.day_word(n)?))).filter(|(n, _)| self.is_day_of_month(n + 1, facts)).collect()
+    }
+
+    /// A sentence ends before word `n`. A comma ends none.
+    fn ends_a_sentence(&self, n: usize) -> bool {
+        self.toks.get(n).is_some_and(|t| t.gap.contains(['.', '!', '?', '؟', ';', '؛', '۔', '…', '\n']))
     }
 
     /// A day of the month stands at word `n`, the first to the thirty first: الخامس, الواحد والعشرين, 25, 25/3, رقم خمسة وعشرين, الموافق 25. Not what is counted, and no weekday.
     fn is_day_of_month(&self, n: usize, facts: &[Fact]) -> bool {
         let named = |w: &str| matches!(w, "رقم" | "الموافق" | "المصادف" | "ال") || self.b.date_word.contains(w.strip_prefix('ب').unwrap_or(w).strip_prefix("ال").unwrap_or(w)) || self.b.date_word.contains(w.strip_prefix('ب').unwrap_or(w));
         let at = (n..n + 3).find(|k| !named(self.word(*k))).unwrap_or(n + 3);
-        let goes_on = |k: usize| self.toks.get(k).is_some_and(|t| !t.gap.contains(['.', '!', '?', '؟', ';', '؛', '۔', '…', '\n']));
-        if !(n..=at).all(goes_on) {
+        if at >= self.toks.len() || (n..=at).any(|k| self.ends_a_sentence(k)) {
             return false;
         }
         if self.digit_date(at).is_some() || self.one_and_ten(at, facts).is_some() {
             return true;
         }
-        // في اليوم الاثنين is Monday, and في اليوم الاثنين والعشرين the 22nd
-        if self.b.weekday.at(&self.toks, at, false).is_some() {
-            return self.ten_behind(at).is_some();
+        // في اليوم الاثنين is Monday, في اليوم الاثنين والعشرين the 22nd, and في اليوم الأحد 25/3 the 25th
+        if let Some((_, words)) = self.b.weekday.at(&self.toks, at, false) {
+            return self.ten_behind(at).is_some() || self.is_day_of_month(at + words, facts);
         }
         if self.word(at).starts_with("ال") && self.ordinal(at).is_some_and(|(v, _)| (1.0..=31.0).contains(&v)) {
             return true;
@@ -195,20 +208,18 @@ impl Reader<'_> {
         self.month_behind(day.next).is_some() || !counted()
     }
 
-    /// والعشرين, و العشرين, وتسعين, و20 behind word `n`: where the ten stands, and the ten. A comma may stand before it only where it has its ال.
-    fn ten_behind(&self, n: usize) -> Option<(usize, f64)> {
-        let at = if self.word(n + 1) == "و" { n + 2 } else { n + 1 };
-        let ten = self.word(at);
-        let own = ten.strip_prefix('و');
-        if at == n + 1 && own.is_none() || !self.near(at) && at == n + 2 {
+    /// والعشرين, و العشرين, وال عشرين, وتسعين, و20, وال20 behind word `n`: where the ten stands, the ten, and whether it has its ال. With it, a comma or a
+    /// stop of the engine may stand before it.
+    fn ten_behind(&self, n: usize) -> Option<(usize, f64, bool)> {
+        let at = (n + 1..n + 4).find(|k| !matches!(self.word(*k), "و" | "وال" | "ال"))?;
+        let and = (n + 1..at).any(|k| self.word(k).starts_with('و'));
+        let own = if and { self.word(at) } else { self.word(at).strip_prefix('و')? };
+        let the = own.starts_with("ال") || (n + 1..at).any(|k| self.word(k).ends_with("ال"));
+        if !(the || self.near(n + 1)) || !(n + 2..=at).all(|k| self.near(k)) {
             return None;
         }
-        let gap = strip(&self.toks.get(n + 1)?.gap);
-        if !(gap.is_empty() || matches!(gap, "،" | ",") && own.unwrap_or(ten).starts_with("ال")) {
-            return None;
-        }
-        let digits = || own.filter(|w| first_is_digit(w)).and_then(read_digits).map(|(v, _)| v);
-        self.one_number(at).or_else(digits).filter(|v| (20.0..=90.0).contains(v) && py_mod(*v, 10.0) == 0.0).map(|v| (at, v))
+        let digits = || Some(own.strip_prefix("ال").unwrap_or(own)).filter(|w| first_is_digit(w)).and_then(read_digits).map(|(v, _)| v);
+        self.one_number(at).or_else(digits).filter(|v| (20.0..=90.0).contains(v) && py_mod(*v, 10.0) == 0.0).map(|v| (at, v, the))
     }
 
     /// الواحد والعشرين, الحادي والثلاثين, الخامس والعشرين, also with ب, ل or و in front: "the one" or "the fifth" at word `n`, and a ten behind its "and".
@@ -224,22 +235,23 @@ impl Reader<'_> {
             if one || FIRST_OF_TENS.contains(&w) { Some((1.0, one)) } else { ordinal().map(|v| (v, false)) }
         };
         let (one, each) = arabic_prefixes(word).into_iter().filter(|(p, _)| p.ends_with("ال") || p.ends_with("لل")).find_map(|(_, w)| first(&w))?;
-        let (at, ten) = self.ten_behind(n)?;
-        (!each || !self.is_price_for_each(n, at, facts)).then_some((at, one + ten))
+        let (at, ten, the) = self.ten_behind(n)?;
+        (!each || the || !self.is_price_for_each(n, at, facts)).then_some((at, one + ten))
     }
 
-    /// خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not with a second ال, and not
-    /// before a thousand.
+    /// خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not before a
+    /// thousand, and not over the end of a sentence.
     fn is_price_for_each(&self, n: usize, at: usize, facts: &[Fact]) -> bool {
-        let ten = self.word(at);
-        let second = self.near(at + 1) && (self.b.currency.at(&self.toks, at + 1, false).is_some() || self.word(at + 1).starts_with("لل"));
-        if !second || ten.strip_prefix('و').unwrap_or(ten).starts_with("ال") {
+        if !(self.near(at + 1) && (self.b.currency.at(&self.toks, at + 1, false).is_some() || self.word(at + 1).starts_with("لل"))) {
             return false;
         }
         let from = self.toks[n].start as i64;
         let Some(price) = facts.iter().filter(|f| f.kind == "amount" && f.end <= from).filter_map(|f| self.token_at(f.end - 1)).max() else { return false };
         let per = |k: usize| facts.iter().any(|f| f.kind == "per" && f.start <= self.toks[k].start as i64 && f.end >= self.toks[k].end as i64);
         let noun = |k: usize, front: &[&str]| front.iter().any(|p| self.word(k).strip_prefix(p).is_some_and(|w| !self.b.date_word.contains(w)));
+        if (price + 1..=n).any(|k| self.ends_a_sentence(k)) {
+            return false;
+        }
         match n - price - 1 {
             0 => true,
             1 if noun(n - 1, &["لل", "بال"]) => true,

@@ -114,8 +114,8 @@ it('is never sure of a price a day before a day of the month, nor of the ten in 
             $wrong[] = $pair['first'].' beside '.$pair['second'].' is no doubt';
         }
     }
-    expect($wrong)->toBe([])->and(count($lines))->toBeGreaterThanOrEqual(3300)
-        ->and(array_values(array_unique(array_column($days, 1))))->toEqualCanonicalizing(range(1, 31))->and(count($pairs))->toBeGreaterThanOrEqual(55);
+    expect($wrong)->toBe([])->and(count($lines))->toBeGreaterThanOrEqual(4900)
+        ->and(array_values(array_unique(array_column($days, 1))))->toEqualCanonicalizing(range(1, 31))->and(count($pairs))->toBeGreaterThanOrEqual(74);
 });
 
 it('says yes, no or not yet as the shared table does', function (array $row) {

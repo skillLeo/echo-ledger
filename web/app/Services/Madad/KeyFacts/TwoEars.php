@@ -39,6 +39,8 @@ final class TwoEars
             return;
         }
         $this->beside = new Beside($a->toks, $b->toks);
+        $this->onADay(true, $a, $b);
+        $this->onADay(false, $b, $a);
         foreach (KeyFacts::GROUPS as $group) {
             $this->facts($group);
         }
@@ -164,6 +166,24 @@ final class TwoEars
     }
 
     /**
+     * في اليوم of one ear and في اليوم الخامس of the other: a price a day, or the fifth. The one asks as the other does. Where the other ear has no "on",
+     * اليوم 25 مارس, only the price a day asks: today may be the 25th.
+     */
+    private function onADay(bool $first, Line $own, Line $other): void
+    {
+        foreach ($other->days === [] ? [] : $own->of(['per', 'day']) as $f) {
+            $last = $own->span($f)[1] - 1;
+            if (! str_ends_with($own->toks[$last]->word ?? '', 'ليوم')) {
+                continue;
+            }
+            [$from, $to] = $this->beside->other($first, $last);
+            foreach ($other->days as $k => $on) {
+                $f->odd = $f->odd || (($on || $f->kind === 'per') && $from <= $k && $k < $to);
+            }
+        }
+    }
+
+    /**
      * A fact only one ear has. No doubt when the other ear has the same number behind a word that is no fact there ("one
      * thing", "1 thing"), or the very same words.
      *
@@ -194,6 +214,12 @@ final class TwoEars
         } elseif (! ($f->weak || $f->soft || $f->maybe)) {
             $this->know($first, $span);
             $this->doubts[] = $first ? new Doubt($f->kind, $f, null, 'only first') : new Doubt($f->kind, null, $f, 'only second');
+
+            return;
+        }
+        // في اليوم الخامس beside اليوم: the fifth, a price a day, or today
+        if ($f->odd && in_array($f->kind, ['per', 'day'], true)) {
+            $this->odd[] = $first ? new Doubt($f->kind, $f, null, 'only first') : new Doubt($f->kind, null, $f, 'only second');
         }
     }
 

@@ -1033,15 +1033,44 @@ trait OneBreath
     {
         $per = $f->kind === 'per' && $f->value === 'day';
         $last = $per || ($f->kind === 'day' && $f->value === 'today') ? $this->tokenAt($f->end - 1) : null;
-        if ($last === null) {
-            return false;
+        $on = $last === null ? null : $this->dayWord($last);
+
+        return $on !== null && ($per || $on) && $this->isDayOfMonth($last + 1, $facts);
+    }
+
+    /** Word [$n] is باليوم, لليوم or اليوم, and whether "on" stands in it or before it: في اليوم. */
+    private function dayWord(int $n): ?bool
+    {
+        return match (preg_replace('/^[وف]/u', '', $this->word($n))) {
+            'باليوم', 'لليوم' => true,
+            'اليوم' => $n > 0 && $this->joined($n) && in_array($this->word($n - 1), ['في', 'وفي'], true),
+            default => null,
+        };
+    }
+
+    /**
+     * The words of dayWord() that have a day of the month behind them, for the comparison with another text.
+     *
+     * @param  list<Fact>  $facts
+     * @return array<int, bool>
+     */
+    private function wordsBeforeADay(array $facts): array
+    {
+        $out = [];
+        for ($n = 0; $this->lang === 'ar' && $n < $this->n; $n++) {
+            $on = $this->dayWord($n);
+            if ($on !== null && $this->isDayOfMonth($n + 1, $facts)) {
+                $out[$n] = $on;
+            }
         }
 
-        return match (preg_replace('/^[وف]/u', '', $this->word($last))) {
-            'باليوم', 'لليوم' => true,
-            'اليوم' => $per || ($last > 0 && $this->joined($last) && in_array($this->word($last - 1), ['في', 'وفي'], true)),
-            default => false,
-        } && $this->isDayOfMonth($last + 1, $facts);
+        return $out;
+    }
+
+    /** A sentence ends before word [$n]. A comma ends none. */
+    private function endsASentence(int $n): bool
+    {
+        return isset($this->toks[$n]) && preg_match('/[.!?؟;؛۔…\n]/u', $this->toks[$n]->gap) === 1;
     }
 
     /**
@@ -1054,17 +1083,16 @@ trait OneBreath
     {
         $isNamed = fn (string $w): bool => in_array($w, ['رقم', 'الموافق', 'المصادف', 'ال'], true) || $this->b->has('date_word', (string) preg_replace('/^ب?(?:ال)?(?=.)/u', '', $w)) || $this->b->has('date_word', (string) preg_replace('/^ب(?=.)/u', '', $w));
         for ($at = $n; $at < $n + 3 && $isNamed($this->word($at)); $at++);
-        for ($k = $n; $k <= $at; $k++) {
-            if (! isset($this->toks[$k]) || preg_match('/[.!?؟;؛۔…\n]/u', $this->toks[$k]->gap) === 1) {
-                return false;
-            }
+        if (! isset($this->toks[$at]) || array_any(range($n, $at), $this->endsASentence(...))) {
+            return false;
         }
         if ($this->digitDate($at) !== null || $this->oneAndTen($at, $facts) !== null) {
             return true;
         }
-        // في اليوم الاثنين is Monday, and في اليوم الاثنين والعشرين the 22nd
-        if ($this->at('weekday', $at) !== null) {
-            return $this->tenBehind($at) !== null;
+        // في اليوم الاثنين is Monday, في اليوم الاثنين والعشرين the 22nd, and في اليوم الأحد 25/3 the 25th
+        $weekday = $this->at('weekday', $at);
+        if ($weekday !== null) {
+            return $this->tenBehind($at) !== null || $this->isDayOfMonth($at + $weekday[1], $facts);
         }
         $day = str_starts_with($this->word($at), 'ال') ? $this->ordinal($at)[0] ?? 0 : 0;
         if ($day >= 1 && $day <= 31) {
@@ -1082,25 +1110,31 @@ trait OneBreath
     }
 
     /**
-     * والعشرين, و العشرين, وتسعين, و20 behind word [$n]: where the ten stands, and the ten. A comma may stand before it only where it has its ال.
+     * والعشرين, و العشرين, وال عشرين, وتسعين, و20, وال20 behind word [$n]: where the ten stands, the ten, and whether it has its ال. With it, a comma or
+     * a stop of the engine may stand before it.
      *
-     * @return array{0: int, 1: int|float}|null
+     * @return array{0: int, 1: int|float, 2: bool}|null
      */
     private function tenBehind(int $n): ?array
     {
-        $at = $this->word($n + 1) === 'و' ? $n + 2 : $n + 1;
-        $ten = $this->word($at);
-        $own = str_starts_with($ten, 'و') ? substr($ten, strlen('و')) : null;
-        if (! isset($this->toks[$at]) || ($at === $n + 1 && $own === null) || ($at === $n + 2 && ! $this->joined($at))) {
+        $and = $the = false;
+        for ($at = $n + 1; in_array($this->word($at), ['و', 'وال', 'ال'], true); $at++) {
+            $and = $and || str_starts_with($this->word($at), 'و');
+            $the = $the || str_ends_with($this->word($at), 'ال');
+        }
+        $own = $this->word($at);
+        if ($at > $n + 3 || ! isset($this->toks[$at]) || (! $and && ! str_starts_with($own, 'و'))) {
             return null;
         }
-        $gap = Text::strip($this->toks[$n + 1]->gap);
-        if ($gap !== '' && ! (in_array($gap, ['،', ','], true) && str_starts_with($own ?? $ten, 'ال'))) {
+        $own = $and ? $own : substr($own, strlen('و'));
+        $the = $the || str_starts_with($own, 'ال');
+        if ((! $the && ! $this->joined($n + 1)) || ($at > $n + 1 && ! array_all(range($n + 2, $at), $this->joined(...)))) {
             return null;
         }
-        $v = $this->oneNumber($at) ?? ($own !== null && Text::startsWithDigit($own) ? self::readDigits($own)[0] ?? null : null);
+        $digits = (string) preg_replace('/^ال/u', '', $own);
+        $v = $this->oneNumber($at) ?? (Text::startsWithDigit($digits) ? self::readDigits($digits)[0] ?? null : null);
 
-        return $v !== null && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0 ? [$at, $v] : null;
+        return $v !== null && $v >= 20 && $v <= 90 && Text::mod($v, 10) == 0 ? [$at, $v, $the] : null;
     }
 
     /**
@@ -1126,7 +1160,7 @@ trait OneBreath
             if ($one < 10) {
                 $ten = $this->tenBehind($n);
 
-                return $ten === null || ($each && $this->isPriceForEach($n, $ten[0], $facts)) ? null : [$ten[0], $one + $ten[1]];
+                return $ten === null || ($each && ! $ten[2] && $this->isPriceForEach($n, $ten[0], $facts)) ? null : [$ten[0], $one + $ten[1]];
             }
         }
 
@@ -1134,15 +1168,15 @@ trait OneBreath
     }
 
     /**
-     * خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not with a second
-     * ال, and not before a thousand.
+     * خمسين ريال في اليوم الواحد وعشرين للسواق, خمسين ريال للشخص الواحد وعشرين ريال للطفل: a price for each one, and a second price behind it. Not
+     * before a thousand, and not over the end of a sentence.
      *
      * @param  list<Fact>  $facts
      */
     private function isPriceForEach(int $n, int $at, array $facts): bool
     {
         $isSecond = $this->joined($at + 1) && ($this->at('currency', $at + 1) !== null || str_starts_with($this->word($at + 1), 'لل'));
-        if (! $isSecond || preg_match('/^و?ال/u', $this->word($at)) === 1) {
+        if (! $isSecond) {
             return false;
         }
         $price = null;
@@ -1151,7 +1185,7 @@ trait OneBreath
                 $price = max($price ?? 0, $this->tokenAt($f->end - 1) ?? 0);
             }
         }
-        if ($price === null) {
+        if ($price === null || array_any(range($price + 1, $n), $this->endsASentence(...))) {
             return false;
         }
         $isPer = fn (int $k): bool => array_any($facts, fn (Fact $f): bool => $f->kind === 'per' && $f->start <= $this->toks[$k]->start && $f->end >= $this->toks[$k]->end);

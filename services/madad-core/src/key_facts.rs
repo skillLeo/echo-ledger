@@ -4682,6 +4682,8 @@ pub(crate) struct Line {
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
     pub answer: Option<(&'static str, usize, usize)>,
+    /// The words في اليوم, اليوم with a day of the month behind them, and whether "on" stands before them.
+    pub days: Vec<(usize, bool)>,
 }
 
 /// Between two ears each ولا of an Arabic line is a "not" that waits, always: also where the line seems to say "or", which is no "not" for
@@ -4739,6 +4741,7 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word) && !holds_hamza(x)).map(|x| (x.start, x.end))),
         maybe_not,
         answer,
+        days: r.words_before_a_day(&every),
         every,
         toks: r.toks.clone(),
         chars: r.chars,

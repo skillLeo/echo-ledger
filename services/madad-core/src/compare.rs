@@ -545,14 +545,14 @@ fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
     }
 }
 
-/// في اليوم of one ear and في اليوم 25 of the other are the same words: a price a day, or the 25th. The other ear's asks already, so this one does too.
+/// في اليوم of one ear and في اليوم الخامس of the other: a price a day, or the fifth. The one asks as the other does. Where the other ear has no "on",
+/// اليوم 25 مارس, only the price a day asks: today may be the 25th.
 fn on_a_day(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
     let Line { every, toks, .. } = own;
-    let ends_so = |toks: &[Token], r: &Range<usize>| r.end > r.start && toks[r.end - 1].word.ends_with("اليوم");
-    for f in every.iter_mut().filter(|f| f.kind == "per" && !f.odd) {
+    for f in every.iter_mut().filter(|f| matches!(f.kind.as_str(), "per" | "day")) {
         let r = span(toks, f);
-        let asks = |g: &Fact| g.odd && matches!(g.kind.as_str(), "per" | "day") && Some(span(&other.toks, g)).is_some_and(|o| ends_so(&other.toks, &o) && touch(&r, &o));
-        f.odd = ends_so(toks, &r) && other.every.iter().any(asks);
+        let day = r.end > r.start && toks[r.end - 1].word.ends_with("ليوم");
+        f.odd |= day && other.days.iter().any(|(k, on)| (*on || f.kind == "per") && touch(&(r.end - 1..r.end), &(*k..k + 1)));
     }
 }
 

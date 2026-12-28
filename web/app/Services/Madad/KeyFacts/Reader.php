@@ -3837,6 +3837,6 @@ final class Reader
             }
         }
 
-        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include, $but);
+        return new Line($this->text, $this->toks, $every, $numbers, $loose, $maybeNot, $include, $but, $this->wordsBeforeADay($every));
     }
 }
