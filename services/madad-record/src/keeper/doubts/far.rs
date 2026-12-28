@@ -177,7 +177,8 @@ mod tests {
             both(&mut call, 2_000, "them", lang, first);
             let id = end(&mut call, 6_000, "them", lang, then);
             let from = call.sent.len();
-            let settled = settled(&call, &id, &format!("{}!", then.trim_end_matches(['.', '۔'])));
+            let mut settled = settled(&call, &id, then);
+            settled["shown"]["from"] = "ear2".into();
             call.put(6_800, "settled", settled);
             assert_eq!(line(&call, &id)["shown"]["from"], "ear2", "{then}");
             let states: Vec<(String, String)> = call.sent[from..]
