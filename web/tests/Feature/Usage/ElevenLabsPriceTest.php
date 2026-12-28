@@ -53,6 +53,7 @@ it('hears no clip earlier than before, though it costs less', function () {
         app(CredentialVault::class)->put($engine, 'api_key', "{$engine}-test-key-1234567890");
     }
     elevenLabsHearsCustomers(lists: false);
+    geminiHearsCustomers();
 
     $order = app(ShortNoteCheck::class)->cheapest('en', []);
 

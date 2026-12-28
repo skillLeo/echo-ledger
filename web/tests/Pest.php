@@ -223,8 +223,15 @@ function elevenLabsHearsCustomers(bool $lists = true): void
     }
 }
 
+/** Google Gemini may hear customers (since MX-89 off, until staff switch it on): for the tests of what happens with it while it is on. */
+function geminiHearsCustomers(): void
+{
+    app(SettingsRepository::class)->set(SettingsRepository::GEMINI_HEARS, true);
+}
+
 /** A premium engine is on here (MX-70): the plans speak of premium engines, as they always did before. */
 function premiumEngineOn(): void
 {
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+    geminiHearsCustomers();
 }

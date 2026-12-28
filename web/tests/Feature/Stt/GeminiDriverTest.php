@@ -39,6 +39,7 @@ beforeEach(function () {
     Sleep::fake();
     [$this->device] = $this->enroll(platform: 'android');
     app(CredentialVault::class)->put('gemini', 'api_key', GEMINI_KEY);
+    geminiHearsCustomers();
     geminiNoPrep();
     $this->calls = [];
     $this->answers = [];

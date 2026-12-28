@@ -13,7 +13,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
  * MX-70: a plan sells "premium engines" only while at least one of them works here: ElevenLabs with its key and its switch
- * on, Gemini with its key. While none does, no page and no app names them: not the feature, not its line on a plan's card,
+ * on, Gemini the same. While none does, no page and no app names them: not the feature, not its line on a plan's card,
  * not the words in the plan's own sentence (Admin › Plans), in English and in Urdu.
  */
 
@@ -24,7 +24,7 @@ beforeEach(function (): void {
         (string) $this->get('/pricing'.$query)->assertOk()->getContent(), $m) === 1 ? html_entity_decode($m[0]) : '';
     $this->sentence = fn (string $description): ?string => SitePlans::description(Plan::query()->where('key', 'business')->firstOrFail()->forceFill(['description' => $description]));
     $this->gemini = function (): void {
-        app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+        premiumEngineOn();
         app(Entitlements::class)->forget();
     };
 });

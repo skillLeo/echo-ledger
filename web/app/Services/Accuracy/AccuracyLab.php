@@ -319,7 +319,7 @@ final class AccuracyLab
      * Why the winner of category [$key] changes no list; null when "Apply winners" puts its engine first. The list must be
      * one it may change, and the engine must write its languages (Urdu and English for mixed calls): one that is only
      * compared on them (Microsoft on Arabic and Urdu, EngineComparison::COMPARE_ONLY) never leads a list, however well it
-     * scores. A chosen model must be the one new recordings run.
+     * scores. It must be allowed to hear customers, and a chosen model must be the one new recordings run.
      */
     private function winnerNote(string $winner, string $key): ?string
     {
@@ -331,6 +331,7 @@ final class AccuracyLab
             $key === self::ARABIC_MIXED => 'Mixed Arabic and English has no engine list of its own.',
             ! in_array($key, self::WINNER_LISTS, true) => 'The other languages share one engine list, so it stays as it is.',
             ! array_all($languages, fn (string $language): bool => $this->router->supportsFinal($pick->engine, $language)) => $pick->engine->getLabel().' can only be compared here, never first.',
+            ! $this->settings->mayHear($pick->engine) => 'This engine may not hear customers now, so it cannot be the first engine of a language.',
             default => $pick->notWhatRuns($this->settings),
         };
     }
