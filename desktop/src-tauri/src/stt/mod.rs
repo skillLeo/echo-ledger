@@ -1581,22 +1581,32 @@ pub(crate) fn push_kept(captions: &mut captions::CaptionBuffer, state: &crate::A
 
 /// Live Assist hears every finished turn of its recording that is kept ([`session_hears`]). Screen help hears it too.
 fn assist_heard(app: &AppHandle, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) {
-    if let Some(line) = session_hears(&app.state::<crate::AppState>().assist, recording, channel, words, heard) {
+    if let Some(line) = session_hears(&app.state::<crate::AppState>(), recording, channel, words, heard) {
         crate::assist::live::emit_line(app, line);
         crate::assist::screen_help::heard(app, channel, &words.text);
     }
 }
 
 /// A finished turn of `recording` for the session of that recording, the microphone's as context; never an echo, and one sent
-/// before it was found to be one no longer goes with the session's turns. None: nothing of it is the session's that runs.
-pub(crate) fn session_hears(assist: &crate::assist::Registry, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) -> Option<crate::assist::Line> {
+/// before it was found to be one no longer goes with the session's turns. None: nothing of it is the session's that runs, or the
+/// person wants that recording gone.
+pub(crate) fn session_hears(state: &crate::AppState, recording: &str, channel: Channel, words: &seam::Words, heard: &Heard) -> Option<crate::assist::Line> {
+    let assist = &state.assist;
     if let Heard::Replaced { echo } = heard {
         assist.unheard_final(recording, echo.channel, &echo.text);
     }
-    if matches!(heard, Heard::Echo { .. }) || !assist.hears(recording) {
+    if matches!(heard, Heard::Echo { .. }) || !assist.hears(recording) || crate::assist::live::unwanted(state, recording) {
         return None;
     }
     Some(assist.heard_final(recording, channel, &words.text, words.start_ms, words.end_ms))
+}
+
+/// [`session_hears`] for words of `recording` as they come.
+pub(crate) fn session_hears_partial(state: &crate::AppState, recording: &str, channel: Channel, text: &str) -> crate::assist::Line {
+    if !state.assist.hears(recording) || crate::assist::live::unwanted(state, recording) {
+        return crate::assist::Line::default();
+    }
+    state.assist.heard_partial(recording, channel, text)
 }
 
 /// A turn's half that a hand-over cut and nothing followed (`seam`): shown when it came, kept now on its own as any
@@ -1665,7 +1675,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
         (CaptionEvent::Partial { text, .. }, Some(recording)) => {
             // Live Assist (1.9.0-e): the other person's words as they come, of its own recording; never the microphone's.
             if let Some(seam::Said::Partial(words)) = &kept {
-                let line = state.assist.heard_partial(recording, channel, words);
+                let line = session_hears_partial(&state, recording, channel, words);
                 crate::assist::live::emit_line(app, line);
             }
             if shows {
@@ -2100,7 +2110,7 @@ mod tests {
         assert!(on_caption.contains("let kept = treat.kept(&caption);"));
         assert!(on_caption.contains("practice_heard(app, channel, kept.as_ref());"));
         assert!(on_caption.contains("&& let Some(said) = &kept\n    {\n        state.screens.heard(said.text());"));
-        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = state.assist.heard_partial(recording, channel, words);"));
+        assert!(on_caption.contains("if let Some(seam::Said::Partial(words)) = &kept {\n                let line = session_hears_partial(&state, recording, channel, words);"));
         assert!(on_caption.contains("if let Some(words) = kept {\n                heard = push_kept(&mut captions, &state, recording, channel, words);"));
         assert!(on_caption.contains("if let Some(words) = kept {\n                assist_heard(app, recording, channel, words, &heard);"));
         assert!(on_caption.contains("(CaptionEvent::Final { text, .. }, None) => state.dictation_text.lock().unwrap().push(text.clone()),"));

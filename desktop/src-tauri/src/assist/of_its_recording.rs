@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 
-use super::live::{AtEnd, Attempt, at_end_of, gone_meanwhile, taken_by_next, taken_with};
+use super::live::{AtEnd, Attempt, at_end_of, due_turns, gone_meanwhile, taken_by_next, taken_with};
 use super::protocol::ClientMessage;
 use super::{Running, card, client::AssistHandle};
 use crate::actions::press;
@@ -15,7 +15,7 @@ use crate::audio::types::Channel;
 use crate::pending::Press;
 use crate::stt::captions::Heard;
 use crate::stt::shared::PRACTICE_RUN;
-use crate::stt::{push_kept, seam, session_hears};
+use crate::stt::{push_kept, seam, session_hears, session_hears_partial};
 
 /// What the relay's connection of one session would take.
 struct Relay {
@@ -73,11 +73,11 @@ fn helps(app: &Runs, id: &str, recording: Option<&str>) -> Relay {
 /// The other side says `text` in `recording`: in progress, then finished, as its captions bring it (`stt::on_caption`).
 fn says(app: &Runs, recording: &str, text: &str) {
     let state = &app.state;
-    state.assist.heard_partial(recording, Channel::System, text);
+    session_hears_partial(state, recording, Channel::System, text);
     let words = seam::Words { text: text.into(), start_ms: 1_000, end_ms: 2_000, parts: Vec::new() };
     let heard = push_kept(&mut state.captions.lock().unwrap(), state, recording, Channel::System, &words);
     assert!(!matches!(heard, Heard::Echo { .. }), "{text}");
-    session_hears(&state.assist, recording, Channel::System, &words, &heard);
+    session_hears(state, recording, Channel::System, &words, &heard);
 }
 
 fn on_the_card(app: &Runs) -> String {
@@ -159,8 +159,9 @@ fn of_a_call_that_the_person_wants_gone_nothing_more_is_sent_whenever_that_was_p
             let what = format!("{pressed:?}, late {late}, by the next one {by_next}");
             let app = app();
             let first = app.begins();
-            let _relay = helps(&app, "s-1", Some(&first));
+            let mut relay = helps(&app, "s-1", Some(&first));
             says(&app, &first, "the first client asks");
+            assert_eq!(relay.heard().len(), 2);
             if !late {
                 press(&app.state, pressed, None);
             }
@@ -168,6 +169,12 @@ fn of_a_call_that_the_person_wants_gone_nothing_more_is_sent_whenever_that_was_p
             if late {
                 press(&app.state, pressed, None);
             }
+            // Its last words come, and the look of every second finds that its turns are due, until the session ends.
+            says(&app, &first, "and thanks");
+            assert_eq!(relay.heard().is_empty(), gone, "{what}");
+            let due = due_turns(&app.state, false, Instant::now() + super::card::BATCH_EVERY);
+            assert_eq!(due.map_or(0, |(_, rows)| rows.len()), if gone { 0 } else { 2 }, "{what}");
+            says(&app, &first, "goodbye");
             let ended = if by_next {
                 let second = app.begins();
                 let ended = taken_by_next(&app.state, &second);
@@ -269,6 +276,8 @@ fn every_start_of_a_recording_ends_the_session_before_and_its_late_end_leaves_th
     let later = &at_once[at_once.find("tauri::async_runtime::spawn(").unwrap()..];
     assert!(!later.contains("emit(") && !later.contains("hide(") && !later.contains("stop_"), "{later}");
     // An end that waited for the server finds the card of another session.
+    // Every sending of the turns while a session runs goes through the one look at what is due.
+    in_order(body(live, "async fn flush_turns("), &["due_turns(&state, force, Instant::now()) else { return };", "assist_turns(&id, &rows).await"]);
     in_order(body(live, "async fn finish_end("), &["assist_end(&taken.id).await", "if state.assist.session_id().is_none() {\n        close_card(app, screen_answers);", "at_end_of(&taken, running.as_deref())"]);
 }
 

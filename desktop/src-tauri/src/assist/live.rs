@@ -872,11 +872,21 @@ pub fn emit_line(app: &AppHandle, line: super::Line) {
     }
 }
 
-/// Sends the turns that are due (all that wait with `force`); a batch that fails waits for the next try.
+/// The turns of the session that runs that are due at `now` (all that wait with `force`), with its id. None of a call that is
+/// [`unwanted`].
+pub(crate) fn due_turns(state: &crate::AppState, force: bool, now: Instant) -> Option<(String, Vec<card::TurnRow>)> {
+    let (id, recording) = state.assist.with_current(|r| (r.id.clone(), r.recording.clone()))?;
+    if recording.is_some_and(|of| unwanted(state, &of)) {
+        return None;
+    }
+    let rows = state.assist.with(&id, |r| (force || r.batch.due(now)).then(|| r.batch.take(now))).flatten()?;
+    Some((id, rows))
+}
+
+/// Sends the turns that are due ([`due_turns`]); a batch that fails waits for the next try.
 async fn flush_turns(app: &AppHandle, force: bool) {
     let state = app.state::<crate::AppState>();
-    let now = Instant::now();
-    let Some((id, rows)) = state.assist.with_current(|r| (force || r.batch.due(now)).then(|| (r.id.clone(), r.batch.take(now)))).flatten() else { return };
+    let Some((id, rows)) = due_turns(&state, force, Instant::now()) else { return };
     if rows.is_empty() {
         return;
     }
@@ -1477,11 +1487,15 @@ pub(crate) fn taken_by_next(state: &crate::AppState, begun: &str) -> Option<Take
     state.assist.take_call_beside(Some(begun)).map(|taken| but_unwanted(state, taken))
 }
 
-/// `taken`, without its last turns when the person discarded or deleted its recording, also after its stop, or somebody said no
-/// to it: nothing more of that call goes anywhere.
+/// Whether the person discarded or deleted `recording`, also after its stop, or somebody said no to it: from then on its session
+/// hears and sends nothing more of it.
+pub(crate) fn unwanted(state: &crate::AppState, recording: &str) -> bool {
+    crate::said_yes::gate::goes(recording) || state.session_link.lock().unwrap_or_else(|p| p.into_inner()).unwanted(recording)
+}
+
+/// `taken`, without its last turns when its recording is [`unwanted`].
 fn but_unwanted(state: &crate::AppState, mut taken: Taken) -> Taken {
-    let unwanted = |of: &str| crate::said_yes::gate::goes(of) || state.session_link.lock().unwrap_or_else(|p| p.into_inner()).unwanted(of);
-    if taken.recording.as_deref().is_some_and(unwanted) {
+    if taken.recording.as_deref().is_some_and(|of| unwanted(state, of)) {
         taken.rows.clear();
     }
     taken
