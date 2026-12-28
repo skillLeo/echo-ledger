@@ -51,7 +51,7 @@ final class CallSoundOnSite
         return AssemblyAiDriver::region(app(SettingsRepository::class)) === AssemblyAiDriver::EUROPE;
     }
 
-    /** Whether AssemblyAI neither keeps the sound nor learns from it (config/madad.php, MX-74). */
+    /** Whether the part about checked calls says that AssemblyAI may not train with new sound from us (config/madad.php, MX-74). */
     public static function learningOff(): bool
     {
         return config('madad.MX-74.assemblyai_learning_off') === true;

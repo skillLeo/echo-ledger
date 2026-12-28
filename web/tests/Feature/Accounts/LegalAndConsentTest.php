@@ -148,15 +148,16 @@ it('says Europe only while all sound goes there', function () {
     expect(privacyWords())->toContain('goes from there to AssemblyAI, which hears it a second time. When you ask')->not->toContain('servers in Europe');
 });
 
-it('does not say that AssemblyAI neither keeps nor learns from the sound before that is so', function () {
+it('never says that AssemblyAI does not keep the sound, and of learning only what is true since 28 December 2026', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_EAR2_ME, true, 0, [], [], 'everyone');
 
-    // The value of the code, not of a setting: it changes only with a release, when learning is off in our account there.
+    // The value of the code, not of a setting: it changes only with a release. Learning is off for new sound only, never for the past.
     expect(config('madad.MX-74.assemblyai_learning_off'))->toBeFalse()
         ->and(privacyWords())->not->toContain('AssemblyAI does not keep')->toContain('AssemblyAI handles live audio under its own');
 
     config(['madad.MX-74.assemblyai_learning_off' => true]);
-    expect(privacyWords())->toContain('AssemblyAI does not keep the sound or learn from it. When you ask to hear an older line again');
+    expect(privacyWords())->toContain('Since 28 December 2026, AssemblyAI may not use new sound from us to train its models. When you ask to hear an older line again')
+        ->not->toContain('AssemblyAI does not keep')->not->toContain('learn from it');
 });
 
 it('names every engine that can get live audio in the Live audio paragraph, and none that cannot', function () {
