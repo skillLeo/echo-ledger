@@ -3209,7 +3209,7 @@ impl<'a> Reader<'a> {
             let at = i + said + n;
             let less = || self.look(at).is_some_and(|k| k.kind == K::Less) && self.look(at + 1).is_some_and(|k| matches!(k.kind, K::Part | K::Value | K::Digits));
             let part = self.and_a_part(at).is_some() || less();
-            if part && !(strip(t.get(next).map_or("", |t| t.gap.as_str())).is_empty() && self.look(next).is_none() && self.word(next).starts_with("ال")) {
+            if part && !self.owns_the_part(next) && !(strip(t.get(next).map_or("", |t| t.gap.as_str())).is_empty() && self.look(next).is_none() && self.word(next).starts_with("ال")) {
                 return Some(never_clear(self.time_fact(hours, next, i), true));
             }
         }
@@ -3360,9 +3360,8 @@ impl<'a> Reader<'a> {
         if word == "past" || (b.past.contains(word) && five) {
             return Some(self.time_fact(hour.value + value / 60.0, hour.next, i));
         }
-        // "five to ten" is a range, "at five to ten" and "twenty to five" are not. "We are open 10 to 6" is from ten to six, or ten minutes before six:
-        // both numbers stay as they stand, and only without "from" they ask (one_breath)
-        if b.to.contains(word) && five && value < 30.0 && (value > hour.value && value > 12.0 || at == "at") {
+        // "five to ten" is a range, "at five to ten" and "ten to five" are not
+        if b.to.contains(word) && five && value < 30.0 && (value > hour.value || at == "at") {
             return Some(self.time_fact(hour.value - value / 60.0, hour.next, i));
         }
         None
@@ -4414,9 +4413,10 @@ impl<'a> Reader<'a> {
         }
         // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a month and a quarter deposit"
         let is_coin = self.b.currency.at(t, j, false).is_some();
-        let has = |n: usize| self.part_ends(n) || is_coin && !self.owns_the_part(n);
+        let has = |n: usize| self.line_ends(n) || is_coin && !self.owns_the_part(n);
         let a_part = |n: usize| match [self.word(n), self.word(n + 1), self.word(n + 2)] {
             ["and", "a", "half"] => Some(0.5),
+            _ if (n..n + 3).any(|k| self.line_ends(k)) => None, // "after a month, and a quarter after two months"
             ["and", "a", "quarter"] if has(n + 3) => Some(0.25),
             ["and", "three", "quarters"] if has(n + 3) => Some(0.75),
             _ => None,

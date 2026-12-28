@@ -2396,7 +2396,7 @@ final class Reader
             // نلتقي الوحدة ونص, الموعد السابعة إلا ربع, السابعة إلا خمس: an hour, or "the seventh" of something. Not الوحدة ونص المبلغ
             $at = $i + $said + $hour[1];
             $part = $this->partAnd($at) !== null || (($this->look($at)[0] ?? '') === 'less' && in_array($this->look($at + 1)[0] ?? '', ['part', 'value', 'digits'], true));
-            if ($part && ! ($this->joined($next) && $this->look($next) === null && str_starts_with($this->word($next), 'ال'))) {
+            if ($part && ! $this->ownsThePart($next) && ! ($this->joined($next) && $this->look($next) === null && str_starts_with($this->word($next), 'ال'))) {
                 $time = $this->timeFact($hours, $next, $i);
                 $time[0]->odd = true;
 
@@ -2580,9 +2580,8 @@ final class Reader
         if ($word === 'past' || ($five && $this->b->has('past', $word))) {
             return $this->timeFact($hour['value'] + $value / 60, $hour['next'], $i);
         }
-        // "five to ten" is a range, "at five to ten" and "twenty to five" are not. "We are open 10 to 6" is from ten to six, or ten minutes before six:
-        // both numbers stay as they stand, and only without "from" they ask (OneBreath)
-        if ($five && $value < 30 && $this->b->has('to', $word) && (($value > $hour['value'] && $value > 12) || $this->word($i - 1) === 'at')) {
+        // "five to ten" is a range, "at five to ten" and "ten to five" are not
+        if ($five && $value < 30 && $this->b->has('to', $word) && ($value > $hour['value'] || $this->word($i - 1) === 'at')) {
             return $this->timeFact($hour['value'] - $value / 60, $hour['next'], $i);
         }
 
@@ -3593,11 +3592,13 @@ final class Reader
         $next = ($a ? $i + 1 : $i) + $hit[1];
         $half = $this->partAnd($next);
         // "a dollar and a half", "an hour and three quarters". Not "a dollar and a quarter of the rest", "a month and a quarter deposit"
-        $has = fn (int $n): bool => $this->partEnds($n) || ($coin !== null && ! $this->ownsThePart($n));
+        $has = fn (int $n): bool => $this->lineEnds($n) || ($coin !== null && ! $this->ownsThePart($n));
+        $isClosed = array_any([$next, $next + 1, $next + 2], fn (int $n): bool => $this->lineEnds($n));
         $said = $half !== null || ! $a ? null : match (implode(' ', [$this->word($next), $this->word($next + 1), $this->word($next + 2)])) {
             'and a half' => 0.5,
-            'and a quarter' => $has($next + 3) ? 0.25 : null,
-            'and three quarters' => $has($next + 3) ? 0.75 : null,
+            // not "after a month, and a quarter after two months"
+            'and a quarter' => $has($next + 3) && ! $isClosed ? 0.25 : null,
+            'and three quarters' => $has($next + 3) && ! $isClosed ? 0.75 : null,
             default => null,
         };
         if ($coin !== null && (($half === null && $said === null) || ($this->isUnknownBefore($i) && $this->looksLikeNumber($this->word($i - 1))))) {

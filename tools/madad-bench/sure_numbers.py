@@ -9,8 +9,9 @@ by shape:
 2. sure now with a value that the base asked,
 3. a number that was sure in the base and is gone now, without a question and without a better value in its place.
 
-Three groups are played whole each time, whatever the seed: 300 ordinary nouns behind every part and behind plain numbers, an end behind "from ten to
-nine", and two ears that differ by a point. For them a fourth list holds a part that is sure before a word that may own it, also where the base had it.
+Some groups are played whole each time, whatever the seed: 300 ordinary nouns behind every part and behind plain numbers, minutes before an hour in
+every sentence, a stop or a second payment behind a length, two numbers side by side, and two ears that differ by a point. In them nothing may be
+sure that the base did not have, only a question. For them a fourth list holds a part that is sure before a word that may own it, also where the base had it.
 
 It ends with 0 only when the four lists are empty. A number word that the base cannot read at all would fill the first list with right values: such
 words are played alone first, printed, and left out of the lines."""
@@ -274,6 +275,29 @@ UNITS = {"en": [(f"a {u}", 1) for u in ("month", "year", "week", "day", "dollar"
 COUNTED = {"en": [("five thousand", 5000), ("three", 3), ("200", 200)], "ar": [("خمسة آلاف", 5000), ("ثلاثة", 3), ("200", 200)], "ur": [("پانچ ہزار", 5000), ("تین لاکھ", 300_000), ("200", 200)]}
 
 
+def as_in_the_base() -> list:
+    """(language, text, shape): what the base reads here is right, or it may only become a question."""
+    rows = []
+    heads = {"en": ["it is", "the meeting is", "we open", "he came", "the train leaves", "see you", "open from", "from", "between", "until", "by", "about", "about 40 boxes"], "ar": ["", "الدوام من", "نتقابل"], "ur": ["", "میٹنگ", "کل 50 ڈالر"]}
+    hours = {"en": TAKEN + ["ten", "eleven", "twelve", "1", "2", "6", "9"], "ar": ["واحد", "ثلاثة", "خمسة", "4", "nine"], "ur": ["ایک", "دو", "پانچ", "4", "nine"]}
+    tails = {"en": ["", "today", "please", "and we left", "until nine pm", "every day until five", "sharp until two", "all the way to 7 pm", "with a break until two"], "ar": ["", "حتى خمسة", "لين خمسة", "بعدين"], "ur": ["", "بتائیں پچاس", "تک"]}
+    minutes = [m + u for m in ("ten", "five", "10", "5", "twenty", "25", "fifteen") for u in ("", " minutes")] + ["a quarter", "quarter"]
+    for lang in heads:
+        rows += [(lang, join(head, m, link, hour, tail), ("before the hour", m, link)) for head in heads[lang] for m in minutes for link in ("to", "till", "before") for hour in hours[lang] for tail in tails[lang]]
+    pays = ["we pay half", "we pay the first half", "pay a third", "we pay three quarters", "they pay 40 percent"]
+    lengths = ["after a month", "within a week", "after a year", "in an hour", "within a day", "after two months"]
+    seconds = ["and a quarter", "and three quarters", "and a half", "and a third"]
+    ends = ["after two months", "at signing", "at handover", "on delivery", "for the agent", "to the owner", "in March", "until the end", "at the start", "next week", "to nine", "later", ""]
+    rows += [("en", join(pay, length + stop, second, end), ("a second payment", stop or "-", second)) for pay in pays for length in lengths for stop in ("", ",", ".", ";", "?", "،") for second in seconds for end in ends if stop or end]
+    rows += [("en", join(said + stop, part, end), ("closed", said, stop)) for said in ("the lease is a year", "it takes a month", "it costs a dollar", "give him an hour", "it is five", "three thousand") for stop in (",", ".", "!", ";", "...") for part in ("and a quarter", "And a quarter", "and three quarters", "and a half") for end in ends + ["is mine"]]
+    rows += [("ar", join(front, flat, part, scale, end), ("the flat and a part of a million", flat, part)) for front in ("حجزنا", "شفنا", "نحتاج", "بعنا", "") for flat in ("الوحدة", "السابعة", "الثالثة", "الشقة") for part in ("وربع", "ونص", "وثلث") for scale in ("مليون", "ألف", "مليار") for end in ("عربون", "درهم", "مقدم", "يوم", "")]
+    rows += [("ar", join(unit + stop, part, end), ("closed", unit, stop)) for unit in ("المدة شهر", "سنة", "خمسة آلاف", "درهم", "ثلاثة أشهر", "ساعة") for stop in ("،", ".", "؛") for part in ("وربع", "ونص", "ونصف") for end in ("", "المبلغ", "للعميل", "بعدين")]
+    first = ["ایک لاکھ", "دس ہزار", "تین لاکھ", "پانچ ہزار", "ہزار", "بیس ہزار", "20", "ڈھائی لاکھ سے", "سو"]
+    odd = ["سوا لاکھ", "سوالاکھ", "سوالاک", "ڈھائ", "ڈیڈھ", "ڈیرڑھ", "ڈائی", "دھائی", "سوا ہزار", "سوا سو"]
+    rows += [("ur", join(front, a, b, end), ("side by side", a, b)) for front in ("", "کرایہ", "صبح", "نہیں") for a in first for b in odd for end in ("", "روپے", "روپے لگیں گے", "دن", "گھنٹے میں", "ہزار", "مہنگا", "مہینے", "payment")]
+    return rows
+
+
 def whole_groups() -> list:
     """(language, text or the texts of two ears, shape, the values that may be sure, the values that may never be)"""
     rows = []
@@ -291,6 +315,7 @@ def whole_groups() -> list:
                 for middle in ("", "o'clock", "in the morning", "am"):
                     for end in ("until five pm", "till 5", "to seven pm", "and seven pm", "and seven", "through five", "up to 5 pm"):
                         rows.append(("en", join(head, a, "to", b, middle, end), ("end", a, middle, end), (hour - minutes / 60, 5, 7, 17, 19), ()))
+    rows += [(lang, text, shape, (), ()) for lang, text, shape in as_in_the_base()]
     for x, y in ((33, 33), (99, 48), (75, 35), (24, 75), (7, 30), (12, 50), (4, 99), (20, 25)):
         long, short = f"{F.english(x)} point {F.english(y)}", f"{F.english(x)} {F.english(y)}"
         for front in ("", "it is"):

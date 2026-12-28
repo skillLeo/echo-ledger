@@ -22135,14 +22135,14 @@
    "facts": [
     [
      "amount",
-     150000,
+     100000,
      "rupee"
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
-   "note": "another spelling of one and a half"
+   "note": "perhaps one and a half lakh in another spelling, which is no number word: asks"
   },
   {
    "id": "R1708",
@@ -22151,14 +22151,14 @@
    "facts": [
     [
      "amount",
-     250000,
+     100000,
      "rupee"
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
-   "note": "another spelling of two and a half"
+   "note": "perhaps two and a half lakh in another spelling: asks"
   },
   {
    "id": "R1709",
@@ -22718,17 +22718,9 @@
    "id": "R1741",
    "lang": "ur",
    "text": "قیمت سوالاکھ روپے ہے۔",
-   "facts": [
-    [
-     "amount",
-     125000,
-     "rupee"
-    ]
-   ],
-   "never_clear": [
-    false
-   ],
-   "note": "in one word"
+   "facts": [],
+   "never_clear": [],
+   "note": "in one word: not read, and nothing sure"
   },
   {
    "id": "R1742",
@@ -22801,14 +22793,14 @@
    "facts": [
     [
      "amount",
-     125000,
+     100000,
      "rupee"
     ]
    ],
    "never_clear": [
     true
    ],
-   "note": "or apart from the box a lakh"
+   "note": "apart from the box a lakh, or a lakh and a quarter"
   },
   {
    "id": "R1747",
@@ -25850,21 +25842,15 @@
    "text": "We are open 10 to 6",
    "facts": [
     [
-     "number",
-     10,
-     null
-    ],
-    [
-     "number",
-     6,
+     "time",
+     350,
      null
     ]
    ],
    "never_clear": [
-    true,
     true
    ],
-   "note": "from ten to six, or ten minutes before six"
+   "note": "ten minutes before six, or from ten to six: asks"
   },
   {
    "id": "R1893",
@@ -25872,21 +25858,15 @@
    "text": "We are open from 10 to 6",
    "facts": [
     [
-     "number",
-     10,
-     null
-    ],
-    [
-     "number",
-     6,
+     "time",
+     350,
      null
     ]
    ],
    "never_clear": [
-    false,
-    false
+    true
    ],
-   "note": "two hours, and no 5:50"
+   "note": "the same with \"from\""
   },
   {
    "id": "R1894",
@@ -26777,14 +26757,14 @@
    "facts": [
     [
      "duration",
-     1.25,
+     1,
      "year"
     ]
    ],
    "never_clear": [
-    false
+    true
    ],
-   "note": "\"for\" may stand behind it: a year and a quarter"
+   "note": "only where nothing follows the quarter is sure: asks"
   },
   {
    "id": "R1937",
@@ -26938,13 +26918,8 @@
    "text": "We are open from ten to nine until five pm",
    "facts": [
     [
-     "number",
-     10,
-     null
-    ],
-    [
      "time",
-     540,
+     530,
      null
     ],
     [
@@ -26955,10 +26930,9 @@
    ],
    "never_clear": [
     true,
-    true,
     false
    ],
-   "note": "8:50, or ten and nine: an end stands behind it"
+   "note": "8:50, or from ten to nine: asks"
   },
   {
    "id": "R1946",
@@ -26967,12 +26941,7 @@
    "facts": [
     [
      "time",
-     600,
-     null
-    ],
-    [
-     "time",
-     480,
+     470,
      "am"
     ],
     [
@@ -26982,7 +26951,6 @@
     ]
    ],
    "never_clear": [
-    true,
     true,
     false
    ],
@@ -26994,14 +26962,9 @@
    "text": "I am free between ten to six and seven pm",
    "facts": [
     [
-     "number",
-     10,
-     null
-    ],
-    [
-     "number",
-     6,
-     null
+     "time",
+     350,
+     "am"
     ],
     [
      "time",
@@ -27010,7 +26973,6 @@
     ]
    ],
    "never_clear": [
-    true,
     true,
     false
    ],
@@ -27022,21 +26984,15 @@
    "text": "We are open from ten to six",
    "facts": [
     [
-     "number",
-     10,
-     null
-    ],
-    [
-     "number",
-     6,
+     "time",
+     350,
      null
     ]
    ],
    "never_clear": [
-    false,
-    false
+    true
    ],
-   "note": "nothing stands behind it: two hours"
+   "note": "the same, and nothing stands behind it"
   },
   {
    "id": "R1949",
@@ -27203,6 +27159,366 @@
     false
    ],
    "note": "half an instalment is no smaller part of an hour"
+  },
+  {
+   "id": "R1959",
+   "lang": "en",
+   "text": "it is ten to one",
+   "facts": [
+    [
+     "time",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "12:50, or ten to one"
+  },
+  {
+   "id": "R1960",
+   "lang": "en",
+   "text": "the meeting is ten minutes to two",
+   "facts": [
+    [
+     "time",
+     110,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "ten minutes before two"
+  },
+  {
+   "id": "R1961",
+   "lang": "en",
+   "text": "from ten minutes to six until nine",
+   "facts": [
+    [
+     "time",
+     350,
+     null
+    ],
+    [
+     "number",
+     9,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "ten minutes before six, and nine"
+  },
+  {
+   "id": "R1962",
+   "lang": "en",
+   "text": "we pay half after a month, and a quarter after two months",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ],
+    [
+     "duration",
+     2,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the comma closes the month"
+  },
+  {
+   "id": "R1963",
+   "lang": "en",
+   "text": "The lease is a year. And a quarter for the agent.",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a new sentence closes the year"
+  },
+  {
+   "id": "R1964",
+   "lang": "en",
+   "text": "we pay half after a month and a quarter at signing",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a quarter at signing, or a month and a quarter: asks"
+  },
+  {
+   "id": "R1965",
+   "lang": "ar",
+   "text": "حجزنا الوحدة وربع مليون عربون",
+   "facts": [
+    [
+     "number",
+     250000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the flat, and a quarter of a million"
+  },
+  {
+   "id": "R1966",
+   "lang": "ar",
+   "text": "المدة شهر، ونص المبلغ مقدم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the half is of the amount"
+  },
+  {
+   "id": "R1967",
+   "lang": "ur",
+   "text": "پانچ ہزار ڈھائ گھنٹے میں",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "no 5,002.5"
+  },
+  {
+   "id": "R1968",
+   "lang": "ur",
+   "text": "ایک لاکھ سوا لاکھ روپے لگیں گے",
+   "facts": [
+    [
+     "amount",
+     100000,
+     "rupee"
+    ],
+    [
+     "amount",
+     125000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "two prices, and no 225,000"
+  },
+  {
+   "id": "R1969",
+   "lang": "ur",
+   "text": "بیس ہزار سوالاکھ ہزار",
+   "facts": [
+    [
+     "number",
+     20000,
+     null
+    ],
+    [
+     "number",
+     1000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "no 125 million"
+  },
+  {
+   "id": "R1970",
+   "lang": "ur",
+   "text": "پندرہ سو",
+   "facts": [
+    [
+     "number",
+     1500,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "1,500"
+  },
+  {
+   "id": "R1971",
+   "lang": "ur",
+   "text": "کرایہ پندرہ سو روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     1500,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "1,500 with its coin"
+  },
+  {
+   "id": "R1972",
+   "lang": "ur",
+   "text": "بارہ سو",
+   "facts": [
+    [
+     "number",
+     1200,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "1,200"
+  },
+  {
+   "id": "R1973",
+   "lang": "ur",
+   "text": "پینتیس ہزار",
+   "facts": [
+    [
+     "number",
+     35000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "35,000"
+  },
+  {
+   "id": "R1974",
+   "lang": "ur",
+   "text": "چار ہزار پانچ سو",
+   "facts": [
+    [
+     "number",
+     4500,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "4,500"
+  },
+  {
+   "id": "R1975",
+   "lang": "ur",
+   "text": "پانچ پانچ صفر نو",
+   "facts": [
+    [
+     "code",
+     "5509",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a code, digit by digit"
+  },
+  {
+   "id": "R1976",
+   "lang": "ur",
+   "text": "آرڈر نمبر پانچ پانچ صفر نو",
+   "facts": [
+    [
+     "code",
+     "5509",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same behind its name"
+  },
+  {
+   "id": "R1977",
+   "lang": "ur",
+   "text": "ساڑھے چار بجے",
+   "facts": [
+    [
+     "time",
+     270,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "half past four"
+  },
+  {
+   "id": "R1978",
+   "lang": "ur",
+   "text": "ساڑھے بارہ بجے",
+   "facts": [
+    [
+     "time",
+     750,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "half past twelve"
+  },
+  {
+   "id": "R1979",
+   "lang": "ur",
+   "text": "یکم مارچ",
+   "facts": [
+    [
+     "date",
+     "1-3",
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the first of March"
   },
   {
    "id": "R1652",
