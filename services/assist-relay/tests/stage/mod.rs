@@ -405,6 +405,8 @@ pub struct App<S = DuplexStream> {
     stood_ms: u64,
     /// What the live engine's side says about the sound of a line, `gaps` for one.
     pub sound: Option<&'static str>,
+    /// Whose engine writes the lines live from now on, as the app says it with each of them. `None`: it says nothing.
+    pub live: Option<&'static str>,
     /// When ear 1 heard each word of a line, from its start on. Empty: it does not say.
     pub said: Vec<[u64; 2]>,
     /// The connection takes nothing: what the keeper gives out for the relay waits here, with the time of it.
@@ -547,6 +549,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             stands_at_ms: None,
             stood_ms: 0,
             sound: None,
+            live: None,
             said: Vec::new(),
             held: None,
         };
@@ -617,7 +620,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
                 Out::Do(_) if is_held => {}
                 Out::Do(Job::SecondEar(job)) => {
                     let mut message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
-                    message["data"]["ear1"] = json!("soniox-rt-v6");
+                    if message["data"].get("ear1").is_none() {
+                        message["data"]["ear1"] = json!("soniox-rt-v6");
+                    }
                     self.send(&message).await;
                 }
                 Out::Do(Job::ListenAgain(job)) => self.job("listen_again", &json!(job)).await,
@@ -814,6 +819,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
         let mut end = json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang});
         if let Some(sound) = self.sound {
             end["sound"] = json!(sound);
+        }
+        if let Some(live) = self.live {
+            end["ear1"] = json!(live);
         }
         self.put("end", end).await;
     }

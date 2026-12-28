@@ -428,6 +428,38 @@ mod tests {
         }
     }
 
+    /// Kotlin gives everything on as it is: what the ear tells to the record, and what the record wants to the relay. So a job says whose
+    /// engine wrote its line, also after a new ear has taken the place of one that broke.
+    #[test]
+    fn the_job_for_the_second_ear_says_whose_engine_wrote_the_line() {
+        const STATE: &str = r#"{"contract":"1.3.0","state":"live","captions":"on","checks":"on","wall":"2026-12-22T11:00:00+03:00","level":"needed","sides":{"me":{"lang":"ur"},"them":{"lang":"en"}}}"#;
+        let at = |ms: u64| Now { steady_ms: ms, rec_ms: ms };
+        let soniox = r#"{"tokens": [{"text": "Good", "start_ms": 100, "end_ms": 300, "is_final": true}, {"text": " morning.", "start_ms": 350, "end_ms": 700, "is_final": true}, {"text": "<end>", "is_final": true}]}"#;
+        let assemblyai = r#"{"type": "Turn", "turn_order": 0, "turn_is_formatted": true, "end_of_turn": true, "transcript": "Good morning.", "words": [{"text": "Good", "start": 100, "end": 300, "confidence": 0.9}, {"text": "morning.", "start": 350, "end": 700, "confidence": 0.9}]}"#;
+        let elevenlabs = r#"{"message_type": "committed_transcript", "text": "Good morning."}"#;
+        for (protocol, name, message) in [
+            ("soniox_rt_header", "soniox", soniox),
+            ("soniox_rt", "soniox", soniox),
+            ("assemblyai_v3", "assemblyai", assemblyai),
+            ("elevenlabs_realtime", "elevenlabs", elevenlabs),
+        ] {
+            for breaks in [false, true] {
+                let mut ear = Ear::new(false);
+                ear.opened(at(0), Channel::System, 0, protocol);
+                if breaks {
+                    ear.with(at(500), |_| panic!("what was said"));
+                }
+                let inputs = told(&ear.heard(at(1_000), Channel::System, 0, 0, message));
+                let mut call = crate::call::Call::default();
+                call.open("c_1", at(0), STATE, false);
+                let answers: String = inputs.lines().map(|input| call.app(at(1_000), input)).collect();
+                let jobs: Vec<Value> = answers.lines().filter_map(|line| line.strip_prefix('j')).map(|job| serde_json::from_str(job).unwrap()).collect();
+                let job = jobs.iter().find(|job| job["do"] == "second_ear").unwrap_or_else(|| panic!("{protocol}: {answers}"));
+                assert_eq!(job["data"]["ear1"], name, "{protocol}, breaks: {breaks}");
+            }
+        }
+    }
+
     #[test]
     fn a_fault_costs_the_line_being_spoken_and_its_number_never_comes_again() {
         let at = |ms: u64| Now { steady_ms: ms, rec_ms: ms };

@@ -498,3 +498,82 @@ fn a_word_that_is_said_again_is_there_at_once_and_waits_for_nothing() {
     assert_eq!(waits(1), [AGAIN_MS; 9], "the engine has said it again");
     assert_eq!(waits(4), [AGAIN_MS; 9]);
 }
+
+// ---- Whose engine wrote a line live -------------------------------------------------------------------------------------
+
+impl Call {
+    fn open_at(&mut self, engine: Engine, channel: Channel, run: u64, base_ms: u64) -> Stream {
+        self.ear.opened(channel, run, engine);
+        Stream { channel, run, base_ms }
+    }
+
+    /// AssemblyAI ends a turn whose first word begins `from` into the call, and says so 0.3 s after its end.
+    fn turn(&mut self, stream: Stream, from: u64, text: &str) {
+        let words = spoken(text, from);
+        let ms = words.last().unwrap().2 + 300;
+        self.until(ms);
+        let list: Vec<Value> = words.iter().map(|(word, from, to)| json!({"text": word, "start": from - stream.base_ms, "end": to - stream.base_ms, "confidence": 0.97, "word_is_final": true})).collect();
+        let turn = json!({"type": "Turn", "turn_order": 0, "turn_is_formatted": true, "end_of_turn": true, "transcript": text, "words": list, "language_code": "en"});
+        let told = self.ear.heard(stream.channel, stream.run, stream.base_ms, at(ms), &turn.to_string());
+        self.give(ms, told);
+    }
+
+    fn moved(&mut self, from: Stream, to: Stream, ms: u64) {
+        self.until(ms);
+        let told = self.ear.moved(from.channel, from.run, to.run, at(ms));
+        self.give(ms, told);
+    }
+
+    /// Each line that goes to a second ear, and who wrote it live, as the relay reads it.
+    fn who(&mut self) -> Vec<(String, String)> {
+        self.until(30_000);
+        let text = |value: &Value| value.as_str().unwrap_or("nobody").to_string();
+        self.jobs.iter().filter(|(_, job)| job["do"] == "second_ear").map(|(_, job)| (text(&job["data"]["heard"]), text(&job["data"]["ear1"]))).collect()
+    }
+}
+
+fn who<const N: usize>(expected: [(&str, &str); N]) -> Vec<(String, String)> {
+    expected.into_iter().map(|(text, name)| (text.into(), name.into())).collect()
+}
+
+/// Soniox is full when the network comes back, so the captions go on with AssemblyAI.
+#[test]
+fn after_a_break_each_line_goes_to_the_second_ear_with_its_own_engine() {
+    let mut call = Call::new(false);
+    let first = call.open(Channel::System, 0, 0);
+    call.said(first, 1_000, "We can pay fifteen percent.", "");
+    call.ended(first, 4_000, true);
+    let told = call.ear.start(at(5_000));
+    call.give(5_000, told);
+    let second = call.open_at(Engine::AssemblyAi, Channel::System, 1, 5_000);
+    call.turn(second, 6_000, "The rest comes on Friday.");
+    assert_eq!(call.who(), who([("We can pay fifteen percent.", "soniox"), ("The rest comes on Friday.", "assemblyai")]));
+}
+
+/// A stream may not live as long as a call does. The next one takes over in the middle of a sentence, and it is one of another company.
+#[test]
+fn a_line_that_two_engines_wrote_goes_to_the_second_ear_with_both() {
+    let mut call = Call::new(false);
+    let old = call.open(Channel::System, 0, 0);
+    call.said(old, 1_000, "Good morning to all of you.", "");
+    call.hear(old, 4_600, &[("We", 4_000, 4_240), ("can", 4_250, 4_490)], "", false);
+    let new = call.open_at(Engine::AssemblyAi, Channel::System, 1, 4_700);
+    call.moved(old, new, 4_700);
+    call.hear(old, 4_800, &[], "", true);
+    call.ended(old, 4_900, false);
+    call.turn(new, 4_750, "pay fifteen percent.");
+    call.turn(new, 8_000, "The rest comes on Friday.");
+    let wanted = who([("Good morning to all of you.", "soniox"), ("We can pay fifteen percent.", "assemblyai+soniox"), ("The rest comes on Friday.", "assemblyai")]);
+    assert_eq!(call.who(), wanted);
+}
+
+/// The sides have streams of their own: the microphone's may stand at another company than the call's.
+#[test]
+fn each_side_says_its_own_engine() {
+    let mut call = Call::new(false);
+    let mine = call.open_at(Engine::AssemblyAi, Channel::Mic, 0, 0);
+    let theirs = call.open(Channel::System, 0, 0);
+    call.said(theirs, 1_000, "We can pay fifteen percent.", "");
+    call.turn(mine, 4_000, "Then we need the other 85 percent on Friday.");
+    assert_eq!(call.who(), who([("We can pay fifteen percent.", "soniox"), ("Then we need the other 85 percent on Friday.", "assemblyai")]));
+}
