@@ -122,6 +122,30 @@ fn a_number_lost_behind_or_beside_another_one_is_no_vote() {
     }
 }
 
+/// An engine writes English words of an Urdu line in English letters too, and the app reads the numbers among them.
+#[test]
+fn a_number_lost_beside_an_english_one_is_no_vote() {
+    let lost = ["कीमत फिफ्थी thousand रुपये है", "कीमत चार hundred बारा है", "कीमत 4 lakh बारा है", "2 million बारा", "5k बारा", "twenty फाइब"];
+    for line in lost {
+        assert_eq!(vote(line), None, "{line}");
+    }
+    assert_eq!(price_with("قیمت چار سو ہے", "قیمت چار hundred بارا ہے"), Some(State::Clear), "with a vote 400 would be clear");
+    for (line, number) in [("कीमत पचास thousand रुपये है", 50_000.0), ("कीमत चार hundred बारह है", 412.0)] {
+        assert_eq!(said_numbers(&vote(line).expect(line), Some("ur")), [number], "{line}");
+    }
+}
+
+/// पास is "near", and पचास, 50, without its च. Beside a thousand nobody can tell, everywhere else it is the everyday word.
+#[test]
+fn an_everyday_word_one_letter_from_a_number_is_open_beside_a_thousand() {
+    for line in ["कीमत पास हज़ार रुपये है", "कीमत चार सौ पास है", "कीमत पास thousand रुपये है"] {
+        assert_eq!(vote(line), None, "{line}");
+    }
+    for line in ["मेरे पास पाँच लोग हैं", "इसी तरह करते हैं", "पाँच बजे फाइल दो", "वो मेरे पास है"] {
+        assert!(vote(line).is_some(), "{line}");
+    }
+}
+
 /// Every number word of the list with one letter or sign more, less or changed, behind a hundred: a word of the list, or no vote.
 #[test]
 fn a_number_word_with_one_slip_is_never_lost_behind_a_hundred() {
