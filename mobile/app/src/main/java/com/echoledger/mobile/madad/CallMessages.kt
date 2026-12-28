@@ -279,7 +279,7 @@ data class CallState(
     val checksUsedUp get() = checks == "paused" && checksWhy == "used_up" && (state == "live" || state == "paused")
 
     /** The language of this call is not open yet, and it still runs: no checks and no translation of its captions. */
-    val notReady get() = checks == "paused" && checksWhy == "language" && (state == "live" || state == "paused")
+    val notReady get() = checks == "never" && checksWhy == "language" && (state == "live" || state == "paused")
 
     /** The suggested answers of this call are used up, and it still runs. */
     val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")

@@ -43,7 +43,7 @@ sealed interface TicketAnswer {
             // What is left of the month is held back for the person's other calls: free again when they are over.
             failure is ApiException && failure.body?.get("reason") == HELD -> Later
 
-            failure is ApiException && failure.isNotOpen() -> NotOpen
+            failure is ApiException && failure.isNotOpen() && failure.status == 0 -> NotOpen
 
             failure is ApiException && failure.status in NO -> Never
 

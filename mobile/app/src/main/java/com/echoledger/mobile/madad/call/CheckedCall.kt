@@ -274,7 +274,6 @@ internal class CheckedCall(
             if (stage != Stage.RECORDS || recorded.speaks == speaks) return
             tell(changed(speaks = speaks))
             attempt { hearing?.ear?.language() }
-            attempt { link?.way?.language() }
         }
     }
 

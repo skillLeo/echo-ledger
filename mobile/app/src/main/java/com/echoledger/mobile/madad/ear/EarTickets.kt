@@ -109,8 +109,8 @@ internal class EarTickets(
             // Only the language of the call is not open: another one is asked for at once, the same one now and then.
             val isNotOpen = (it as? ApiException)?.isNotOpen() == true
             // The call may have got other languages since, and this answer is not about those.
-            if (this.languages === languages) askAfterMs = steadyMs() + askAgainAfterMs(it)
-            off = isTurnedOff && !isNotOpen
+            askAfterMs = steadyMs() + askAgainAfterMs(it)
+            off = isTurnedOff
             turnedOff = isTurnedOff && translate
             return null
         }

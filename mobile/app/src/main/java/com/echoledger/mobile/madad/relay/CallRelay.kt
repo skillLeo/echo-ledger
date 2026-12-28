@@ -303,10 +303,7 @@ class CallRelay(
 
                     TicketAnswer.Never -> return CallEnd.Refused
 
-                    TicketAnswer.NotOpen -> {
-                        if (mayBeOpen() == Waited.Stopped) return CallEnd.Stopped
-                        continue
-                    }
+                    TicketAnswer.NotOpen -> return CallEnd.Refused
 
                     TicketAnswer.NotYet -> if (used == null) {
                         if (pause(policy.notYetMs) == Waited.Stopped) return CallEnd.Stopped
@@ -380,7 +377,7 @@ class CallRelay(
                     }
 
                     // Not one word more of it goes to the relay.
-                    TicketAnswer.NotOpen -> return Served.NotOpen
+                    TicketAnswer.NotOpen -> ticketAt = renewAt
 
                     else -> ticketAt = clock() + policy.ticketRetryMs
                 }
@@ -514,7 +511,6 @@ class CallRelay(
             hurries()
         }
         // Also between two connections: the one before would open the next with it.
-        if (answer == TicketAnswer.NotOpen) ticket = null
         return answer
     }
 

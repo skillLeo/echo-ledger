@@ -20,7 +20,7 @@ private val NAMED = Regex("[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?")
  * [language] for a call's ticket; null: nobody knows. Any language is named, also one that Madad has no ear for: the server
  * opens each one alone, and one that nobody named could be any of them.
  */
-internal fun inTicket(language: String?): String? = language?.takeIf(NAMED::matches)
+internal fun inTicket(language: String?): String? = language?.takeIf { it in INTO && NAMED.matches(it) }
 
 /**
  * What the call's streams are asked for: the other people's words in the language our user reads, and ours in theirs.
