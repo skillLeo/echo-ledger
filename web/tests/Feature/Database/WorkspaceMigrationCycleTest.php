@@ -1188,13 +1188,13 @@ it('says the Pro plan in plain words where its description is still v1.6\'s, lea
     $plain = 'Transcripts made for you, Roman Urdu and English views, double-check, screen moments and asking an AI assistant.';
     $description = fn (string $key): ?string => $db->table('plans')->where('key', $key)->value('description');
     // Every plan as stored, the Pro plan's words left out: nothing else changes either way, not even updated_at.
-    // (Live Assist's limits, the storage fields, Keep recordings for's and Screen help's looks, and the launch's plan values
-    // with Free's description, later migrations rolled back with it, are left out too.)
+    // (Live Assist's limits, the storage fields, Keep recordings for's and Screen help's looks, the pages after a call, and the
+    // launch's plan values with Free's description, later migrations rolled back with it, are left out too.)
     $rest = fn (): array => $db->table('plans')->orderBy('id')->get()->map(fn (object $p): array => array_diff_key((array) $p, ['description' => true,
         'assist_minutes' => true, 'assist_usd' => true, 'practice_minutes' => true, 'practice_usd' => true,
         'storage_bytes' => true, 'addons_allowed' => true, 'full_device_days' => true,
         'max_retention_days' => true, 'default_retention_days' => true, 'never_delete_allowed' => true, 'screen_looks' => true,
-        'prep_builds' => true, 'deeper_units' => true, 'prep_usd' => true, 'monthly_minutes' => true, 'engines' => true, 'features' => true, 'seats' => true]))->all();
+        'prep_builds' => true, 'deeper_units' => true, 'prep_usd' => true, 'monthly_minutes' => true, 'engines' => true, 'features' => true, 'seats' => true, 'pages_a_month' => true]))->all();
     $others = fn (): array => $db->table('plans')->whereNotIn('key', ['pro', 'free'])->orderBy('key')->pluck('description', 'key')->all();
     expect($description('pro'))->toBe($plain);
     $before = [$others(), $rest()];
@@ -2668,7 +2668,7 @@ it('adds the signatures of an agreement, one of each person for each version, an
     expect((int) $db->table('client_agreement_codes')->max('tries'))->toBe(0)->and(strlen((string) $db->table('client_agreement_signatures')->where('version', 1)->value('seal')))->toBe(120_000);
 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIGNATURES)]);
-    expect(array_values(array_diff($everything, $tables())))->toEqualCanonicalizing(['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signed_papers', 'client_agreement_signings'])->and($db->table('client_agreements')->count())->toBe(1);
+    expect(array_values(array_diff($everything, $tables())))->toEqualCanonicalizing(['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signed_papers', 'client_agreement_signings', 'madad_pages_made'])->and($db->table('client_agreements')->count())->toBe(1);
 
     // They go with their agreement.
     cycleArtisan('migrate');
@@ -2702,7 +2702,7 @@ it('adds the PDFs of signed agreements beside those that are there, and takes on
     expect(strlen((string) $db->table('client_agreement_signed_papers')->where('version', 1)->value('file')))->toBe(120_000);
 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIGNED_PAPERS)]);
-    expect(array_values(array_diff($everything, $tables())))->toBe(['client_agreement_signed_papers'])->and($db->table('client_agreement_papers')->count())->toBe(1);
+    expect(array_values(array_diff($everything, $tables())))->toEqualCanonicalizing(['client_agreement_signed_papers', 'madad_pages_made'])->and($db->table('client_agreement_papers')->count())->toBe(1);
 
     // They go with their agreement.
     cycleArtisan('migrate');
@@ -3407,4 +3407,27 @@ it('adds the count of pages without a limit for any plan, keeps a counted call t
     $db->table('madad_pages_made')->insert($page);
     $db->table('workspaces')->where('id', $workspace)->delete();
     expect($db->table('madad_pages_made')->count())->toBe(0);
+});
+
+/** When a counted page was sent, opened and answered the first time. */
+const CYCLE_PAGE_TIMES = '2027_03_26_000002_a_counted_page_keeps_its_times';
+
+it('adds the times of a counted page, all empty, and takes only them away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $all = $db->getSchemaBuilder()->getColumnListing('madad_pages_made');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_TIMES)]);
+    expect(array_values(array_diff($all, $db->getSchemaBuilder()->getColumnListing('madad_pages_made'))))->toEqualCanonicalizing(['sent_at', 'opened_at', 'yes_at', 'changes_at', 'no_at']);
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $db->table('madad_pages_made')->insert(['workspace_id' => $workspace, 'user_id' => $user, 'capture_session_id' => (string) Str::ulid(), 'page_id' => (string) Str::ulid(), 'made_at' => now()]);
+    $before = (array) $db->table('madad_pages_made')->sole();
+    cycleArtisan('migrate');
+    expect((array) $db->table('madad_pages_made')->sole())->toEqual([...$before, 'sent_at' => null, 'opened_at' => null, 'yes_at' => null, 'changes_at' => null, 'no_at' => null]);
+    $db->table('madad_pages_made')->update(['sent_at' => now()]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_TIMES)]);
+    expect((array) $db->table('madad_pages_made')->sole())->toEqual($before);
+    cycleArtisan('migrate');
 });

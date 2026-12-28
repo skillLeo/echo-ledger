@@ -76,7 +76,9 @@
         @if ($used !== '')
             <p class="t2 lead">{{ $used }}</p>
         @endif
-        @if ($state === 'failed' && $canPress)
+        @if ($state === 'failed' && $month['is_full'])
+            <p class="note">{{ $month['limit'] === 0 ? $say('month_none') : $say('month_full_text', ['of' => $month['limit'], 'day' => $day($month['next']->copy()->addHours(12))]) }}</p>
+        @elseif ($state === 'failed' && $canPress)
             <form method="post" action="{{ $here('.want') }}">@csrf<button class="btn">{{ $say('again') }}</button></form>
         @endif
         @if ($isReady)

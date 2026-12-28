@@ -27,23 +27,31 @@ final class HeardSoFar
         [$state, $lines] = self::heard($check);
         $isWritten = $check->call->finalTranscript()->first()?->status === TranscriptStatus::Completed;
 
+        // While it is made only what is sure: what waits for its owner is asked on the page itself.
+        $sure = array_filter($lines, static fn (array $line): bool => ! $line['in_doubt']);
+
         return ['step' => $isWritten ? ($state === 'read' ? 3 : 2) : 1,
-            'lines' => array_map(static fn (array $line): array => [...$line, 'words' => Str::limit($line['words'], self::LETTERS, '…')], array_slice($lines, 0, self::MOST))];
+            'lines' => array_map(static fn (array $line): array => ['at_ms' => $line['at_ms'], 'words' => Str::limit($line['words'], self::LETTERS, '…'), 'by' => $line['by']], array_slice(array_values($sure), 0, self::MOST))];
     }
 
-    /** @return list<array{at_ms: int, words: string, by: string|null}> everything that was heard in the call, whole: its owner can take it with them without a page */
+    /**
+     * Everything that was heard in the call, whole: its owner can take it with them without a page. No page asks about a doubt then,
+     * so the notes hold both prices, and `in_doubt` says which one does not fit to another.
+     *
+     * @return list<array{at_ms: int, words: string, by: string|null, in_doubt: bool}>
+     */
     public static function notes(CheckPage $check): array
     {
         return self::heard($check)[1];
     }
 
-    /** @return array{0: string|null, 1: list<array{at_ms: int, words: string, by: string|null}>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
+    /** @return array{0: string|null, 1: list<array{at_ms: int, words: string, by: string|null, in_doubt: bool}>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
     private static function heard(CheckPage $check): array
     {
         $file = $check->file;
         $heard = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->heardIn($check->call->id);
-        $lines = array_map(static fn (array $fact): array => ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by']],
-            array_filter($heard['facts'], static fn (array $fact): bool => ! $fact['in_doubt'] && $fact['source']['start_ms'] !== null));
+        $lines = array_map(static fn (array $fact): array => ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by'], 'in_doubt' => $fact['in_doubt'] || $fact['second'] !== null],
+            array_filter($heard['facts'], static fn (array $fact): bool => $fact['source']['start_ms'] !== null));
         usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
 
         return [$heard['state'], $lines];

@@ -256,6 +256,32 @@ it('shows the notes to copy when no page is left, and makes, reads and pays noth
     expect(draftRow($w))->toBeNull()->and(monthUsed())->toBe(0)->and(draftPaid($w))->toBe([]);
 });
 
+it('marks the price that does not fit to another in the notes, and leaves none of the two out', function () {
+    $w = monthCall(readJobFile());
+    monthOf($w, 0);
+    $said = fn (string $quote, string $by, int $at, array $more = []) => factsFact($w, ['quote' => $quote, 'status' => 'offered', 'kind' => 'price', 'said_by' => $by, 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => $at, ...$more]);
+    $said('The website is five thousand riyals', 'me', 61_000);
+    $said('The website is four thousand riyals', 'them', 72_000, ['proof_state' => 'changed']);
+    $said('The app is nine hundred riyals', 'me', 80_000, ['second' => ['500']]);
+    $page = (string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent();
+    $lines = explode("\n", html_entity_decode((string) preg_replace('/.*<textarea[^>]*id="notes"[^>]*>(.*?)<\/textarea>.*/s', '$1', $page)));
+    $mark = ' (not sure: another price was heard too, check it)';
+    expect($lines)->toContain('1:01 · You: The website is five thousand riyals', '1:12 · James Miller: The website is four thousand riyals'.$mark, '1:20 · You: The app is nine hundred riyals'.$mark)
+        ->and(end($lines))->toStartWith('These are notes, not every word.');
+});
+
+it('offers no other try that would do nothing, and says why', function () {
+    $w = monthCall(readJobFile());
+    monthWant($w);
+    draftRun();
+    draftRow($w)->forceFill(['state' => 'failed', 'reason' => 'words'])->save();
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Try again');
+    // A page from before there was a count: it has lines, and none is left for another try.
+    DB::table('madad_pages_made')->delete();
+    monthOf($w, 0);
+    $this->get($w['at'])->assertOk()->assertDontSee('Try again')->assertSee('Your plan has no pages after a call')->assertSee('Summary to confirm');
+});
+
 it('leads from the recording to that screen too, and not to a wrong reason', function () {
     $w = monthCall(readJobFile());
     monthOf($w, 0);
