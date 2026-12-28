@@ -65,6 +65,14 @@ it('still asks about every line when only one side of a private call was recorde
     expect(ClientPageDraft::query()->withoutGlobalScopes()->first()->body['now'][0])->toBe('look');
 });
 
+it('marks no way while the words of the call are being written down again', function () {
+    $w = checkWorld([checkLine('l1')]);
+    privateSaid($w, 'The doctor found something.');
+    $w['session']->finalTranscript()->first()->update(['status' => 'processing']);
+
+    expect(privateMarked((string) $this->actingAs($w['user'])->get($w['at'])->assertOk()->getContent()))->toBe([]);
+});
+
 it('tells the app whether the call is private, and that nobody knows before its words are there', function () {
     $w = checkWorld([checkLine('l1')]);
     $token = Fx::token(Fx::device($w['user'], ['workspace_id' => $w['client']->workspace_id]));

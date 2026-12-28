@@ -18,7 +18,7 @@ use App\Services\Madad\KeyFacts\Token;
  * and no summary. The call window has the same rules for its live lines (desktop/src/madad/now/private.ts), and both read
  * private_calls.json as their test.
  *
- * @phpstan-type Said array{text: string, lang: string|null}
+ * @phpstan-type SpokenLine array{text: string, lang: string|null}
  */
 final class PrivateSubject
 {
@@ -41,6 +41,9 @@ final class PrivateSubject
     /** The letters that Urdu has and Arabic does not. */
     private const URDU = '/[ٹڈڑںےہگچپژکیھۂۓ]/u';
 
+    /** A letter that is neither Latin nor Arabic: no list has its words. */
+    private const OTHER_LETTERS = '/(?![\p{Latin}\p{Arabic}\x{0640}])\p{L}/u';
+
     /** @var array<string, Phrases> */
     private static array $phrases = [];
 
@@ -56,27 +59,26 @@ final class PrivateSubject
     }
 
     /**
-     * @param  list<Said>  $lines
+     * @param  list<SpokenLine>  $lines
      * @return string|null one of WhatNow::PRIVATE_SUBJECTS, or UNREAD; null: nothing private in it
      */
     public static function of(array $lines): ?string
     {
         [$all, $unread, $asked] = [0, 0, false];
         foreach ($lines as $line) {
-            $lists = self::lists($line['text'], $line['lang']);
-            $count = null;
+            $words = preg_split('/[^\p{L}\p{M}\p{N}]+/u', $line['text'], -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $count = count($words);
             $isCode = false;
-            foreach ($lists as $lang) {
+            foreach (self::lists($line['text'], $line['lang']) as $lang) {
                 $tokens = Text::tokens($line['text'], $lang);
-                $count ??= count($tokens);
                 $subject = self::inLine($tokens, $lang, $asked, $isCode);
                 if ($subject !== null) {
                     return $subject;
                 }
             }
-            $count ??= count(preg_split('/\P{L}+/u', $line['text'], -1, PREG_SPLIT_NO_EMPTY) ?: []);
             $all += $count;
-            $unread += $lists === [] || ! self::isRead($line['lang']) ? $count : 0;
+            // Word by word: a digit or an "ok" in a line of Hindi does not make the rest of it readable.
+            $unread += self::isRead($line['lang']) ? count(preg_grep(self::OTHER_LETTERS, $words) ?: []) : $count;
             $asked = $count === 0 ? $asked : $isCode;
         }
 
@@ -114,7 +116,7 @@ final class PrivateSubject
         $isCode = $isCode || $codes !== [];
         foreach ($digits as [$from, $to, $number]) {
             $isShort = strlen($number) >= self::CODE[0] && strlen($number) <= self::CODE[1];
-            if (self::isLong($number) || ($isShort && (($asked && $from < self::NEAR) || array_any($codes, static fn (int $code): bool => ($from > $code && $from - $code <= self::NEAR) || ($to < $code && $code - $to < self::NEAR))))) {
+            if (self::isLong($number) || ($isShort && (($asked && $from < self::NEAR && ! self::isPrice($tokens[$from]->word)) || array_any($codes, static fn (int $code): bool => ($from > $code && $from - $code <= self::NEAR) || ($to < $code && $code - $to < self::NEAR))))) {
                 return 'bank codes';
             }
         }
@@ -122,14 +124,27 @@ final class PrivateSubject
         return null;
     }
 
+    /** "5,000": as an answer to a line about a code that is a price, not a code. */
+    private static function isPrice(string $word): bool
+    {
+        return preg_match('/\d\D000$/', $word) === 1;
+    }
+
     /**
-     * The digits that begin here, said one by one, in groups or as words.
+     * The digits that begin here, said one by one, in groups or as words. A number that is written with commas or dots stands alone, or
+     * three prices or two days in a row would make the number of a card.
      *
      * @param  list<Token>  $tokens
      * @return array{0: int, 1: string}|null how many tokens, and the number
      */
     private static function run(array $tokens, int $at, string $lang): ?array
     {
+        if (preg_match('/^\d+(?:\D\d+)+$/u', $tokens[$at]->word) === 1) {
+            $number = (string) preg_replace('/\D+/u', '', $tokens[$at]->word);
+
+            // A time or a day with strokes is no code, but nothing else is as long as a card.
+            return preg_match('/[:\/]/', $tokens[$at]->word) === 1 && strlen($number) < self::CARD_FROM ? null : [1, $number];
+        }
         $number = '';
         for ($n = 0; isset($tokens[$at + $n]); $n++) {
             $word = $tokens[$at + $n]->word;
@@ -183,7 +198,7 @@ final class PrivateSubject
             $lists = [...$lists, 'en', 'ur-Latn'];
         }
 
-        return preg_match('/(?![\p{Latin}\p{Arabic}])\p{L}/u', $text) === 1 && $lists === [] ? [] : $lists;
+        return $lists;
     }
 
     private static function isRead(?string $tag): bool

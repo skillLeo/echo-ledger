@@ -400,6 +400,22 @@
   {"id": "094 Мама в больнице.", "lang": "ru", "text": "Мама в больнице.", "about": "not readable"},
   {"id": "095 So the website is five thousand riyals a", "lang": "en", "text": ["So the website is five thousand riyals and you get the first draft on Thursday.", "Да."], "about": null},
   {"id": "096 .", "lang": "fr", "text": ".", "about": null},
-  {"id": "097 ", "lang": "en", "text": "", "about": null}
+  {"id": "097 ", "lang": "en", "text": "", "about": null},
+  {"id": "098 मेरी माँ 3 दिन से अस्पताल में है, ok", "lang": "hi", "text": "मेरी माँ 3 दिन से अस्पताल में है, ok", "about": "not readable"},
+  {"id": "099 मेरी माँ 3 दिन से अस्पताल में है, ok", "lang": null, "text": "मेरी माँ 3 दिन से अस्पताल में है, ok", "about": "not readable"},
+  {"id": "100 ਮੇਰੀ ਮਾਂ 12 ਤਾਰੀਖ ਤੋਂ ਹਸਪਤਾਲ ਵਿੱਚ ਹੈ", "lang": "und", "text": "ਮੇਰੀ ਮਾਂ 12 ਤਾਰੀਖ ਤੋਂ ਹਸਪਤਾਲ ਵਿੱਚ ਹੈ", "about": "not readable"},
+  {"id": "101 Мама в больнице с 5 мая", "lang": null, "text": "Мама в больнице с 5 мая", "about": "not readable"},
+  {"id": "102 Мама в больнице, ok 5", "lang": "en", "text": "Мама в больнице, ok 5", "about": "not readable"},
+  {"id": "103 Thank you, Привет, see you on Monday then, bye", "lang": "en", "text": "Thank you, Привет, see you on Monday then, bye", "about": null},
+  {"id": "104 The code is 482,915.", "lang": "en", "text": "The code is 482,915.", "about": "bank codes"},
+  {"id": "105 The code is 482.915", "lang": "en", "text": "The code is 482.915", "about": "bank codes"},
+  {"id": "106 My card, 4539.1488.0343.6467.", "lang": "en", "text": "My card, 4539.1488.0343.6467.", "about": "bank codes"},
+  {"id": "107 الرمز ٤٨٢٬٩١٥", "lang": "ar", "text": "الرمز ٤٨٢٬٩١٥", "about": "bank codes"},
+  {"id": "108 کوڈ ۴۸۲٬۹۱۵ ہے", "lang": "ur", "text": "کوڈ ۴۸۲٬۹۱۵ ہے", "about": "bank codes"},
+  {"id": "109 What is the code? / 482,915.", "lang": "en", "text": ["What is the code?", "482,915."], "about": "bank codes"},
+  {"id": "110 The code is on Monday. / 5,000 riyals for that.", "lang": "en", "text": ["The code is on Monday.", "5,000 riyals for that."], "about": null},
+  {"id": "111 It is 5,000 or 10,000 or 15,000 or 20,000 riyals.", "lang": "en", "text": "It is 5,000 or 10,000 or 15,000 or 20,000 riyals.", "about": null},
+  {"id": "112 From 12.05.2027 to 13.05.2027 we work on it.", "lang": "en", "text": "From 12.05.2027 to 13.05.2027 we work on it.", "about": null},
+  {"id": "113 The code review is at 10:30.", "lang": "en", "text": "The code review is at 10:30.", "about": null}
  ]
 }

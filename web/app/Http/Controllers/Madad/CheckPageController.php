@@ -174,8 +174,12 @@ final class CheckPageController extends Controller
         $state = $state === 'failed' && $check->draft['reason'] === 'month' && ! $month['is_full'] && ! $check->hasLines() ? 'none' : $state;
         // What the words of the call say today, over what was written down with the page: they can have been corrected since. The draft
         // keeps its own answer, because "look" makes every line a question also when the owner sends a summary of a private call.
-        $isPrivate = in_array($state, ['ready', 'failed'], true) && PrivateSubject::isIn($check->call) === true;
-        $now = $isPrivate ? WhatNow::PRIVATE_SUBJECT : $check->draft['page']['now'] ?? ['', ''];
+        // While they are written down again nobody knows, and no way is marked.
+        $now = ! in_array($state, ['ready', 'failed'], true) ? ['', ''] : match (PrivateSubject::isIn($check->call)) {
+            true => WhatNow::PRIVATE_SUBJECT,
+            null => ['', ''],
+            false => $check->draft['page']['now'] ?? ['', ''],
+        };
 
         return $this->show('now', $request, $check, $no, [
             'state' => $state,

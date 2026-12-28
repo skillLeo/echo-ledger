@@ -1739,7 +1739,7 @@ the web and in the call window. The person can still choose the summary. Code de
 (`private_subjects` in `page_words.json`: English, Arabic, Urdu, Roman Urdu), and in doubt the call is private: so is one of which more than a
 fifth of the words are in a language that the table cannot read, a line with the number of a card or an account, and one with a
 code beside its digits. The server reads the finished words whenever the page is opened (`Agreed/Draft/PrivateSubject.php`), so a
-corrected call is judged anew; the window reads the live lines with the same rules (`desktop/src/madad/now/private.ts`). One of the two is
+corrected call is judged anew, and while they are written down again no way is marked; the window reads the live lines with the same rules (`desktop/src/madad/now/private.ts`). One of the two is
 enough. A mistake becomes a row in `private_calls.json` first, which both read as their test.
 
 ## AG-02

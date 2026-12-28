@@ -20,6 +20,12 @@ const CODE = [4, 8] as const;
 const NEAR = 3;
 /** The letters that Urdu has and Arabic does not. */
 const URDU = /[ٹڈڑںےہگچپژکیھۂۓ]/u;
+/** A letter that is neither Latin nor Arabic: no list has its words. */
+const OTHER_LETTERS = /(?![\p{Script=Latin}\p{Script=Arabic}\u0640])\p{L}/u;
+/** Written with commas or dots. */
+const PARTED = /^\d+(?:\D\d+)+$/u;
+/** "5,000": as an answer to a line about a code that is a price, not a code. */
+const isPrice = (word: string) => /\d\D000$/.test(word);
 const TOKEN = /\p{Nd}+(?:[.,:/٬٫،]\p{Nd}+)*|[\p{L}\p{Nl}\p{No}]+(?:'[\p{L}\p{Nl}\p{No}]+)*/gu;
 
 /** Digits as 0 to 9, whichever way they are written. */
@@ -57,8 +63,14 @@ const isCard = (number: string) =>
 /** The number of a card or an account. What begins with 00 is a phone number with its country. */
 const isLong = (number: string) => !number.startsWith("00") && (number.length >= LONG_NUMBER || (number.length >= CARD_FROM && isCard(number)));
 
-/** The digits that begin here, said one by one, in groups or as words: how many words, and the number. */
+/** The digits that begin here, said one by one, in groups or as words: how many words, and the number. One that is written with commas or dots
+ *  stands alone, or three prices or two days in a row would make the number of a card. */
 function runAt(words: readonly string[], n: number, lang: string): [number, string] {
+  if (PARTED.test(words[n])) {
+    const number = words[n].replace(/\D+/g, "");
+    // A time or a day with strokes is no code, but nothing else is as long as a card.
+    return /[:/]/.test(words[n]) && number.length < CARD_FROM ? [0, ""] : [1, number];
+  }
   let [count, number] = [0, ""];
   for (; n + count < words.length; count++) {
     const word = words[n + count];
@@ -88,8 +100,8 @@ interface Line {
 interface Read {
   subject: PrivateSubject | null;
   words: number;
-  /** Nobody can read it. */
-  unread: boolean;
+  /** How many of them nobody can read: a digit or an "ok" in a line of Hindi does not make the rest of it readable. */
+  unread: number;
   /** It speaks of a code, so digits at the beginning of the next line can be it. */
   isCode: boolean;
   /** It begins with digits that would be the answer to that. */
@@ -98,7 +110,9 @@ interface Read {
 function read({ text, lang }: Line): Read {
   const tag = (lang ?? "").trim().toLowerCase().split(/[-_]/)[0];
   const lists = listsOf(text, tag);
-  const out: Read = { subject: null, words: lists.length ? tokensOf(text, lists[0]).length : (text.match(/\p{L}+/gu) ?? []).length, unread: !lists.length || (tag !== "" && !WORDS.reads.tags.includes(tag)), isCode: false, begins: false };
+  const all = text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const isRead = tag === "" || WORDS.reads.tags.includes(tag);
+  const out: Read = { subject: null, words: all.length, unread: isRead ? all.filter((word) => OTHER_LETTERS.test(word)).length : all.length, isCode: false, begins: false };
   for (const list of lists) {
     const words = tokensOf(text, list);
     const codes: number[] = [];
@@ -120,7 +134,7 @@ function read({ text, lang }: Line): Read {
     out.isCode ||= codes.length > 0;
     for (const [from, to, number] of digits) {
       const isShort = number.length >= CODE[0] && number.length <= CODE[1];
-      out.begins ||= isShort && from < NEAR;
+      out.begins ||= isShort && from < NEAR && !isPrice(words[from]);
       if (isLong(number) || (isShort && codes.some((code) => (from > code && from - code <= NEAR) || (to < code && code - to < NEAR)))) out.subject ??= "bank codes";
     }
   }
@@ -148,7 +162,7 @@ export function privateIn(lines: readonly Line[]): PrivateSubject | null {
     if (is.subject) return is.subject;
     if (asked && is.begins) return "bank codes";
     all += is.words;
-    if (is.unread) unread += is.words;
+    unread += is.unread;
     if (is.words) asked = is.isCode;
   }
   return unread * UNREAD_ONE_IN > all ? "not readable" : null;
