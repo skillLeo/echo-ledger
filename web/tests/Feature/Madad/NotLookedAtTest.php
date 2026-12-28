@@ -346,6 +346,7 @@ it('gives facts to nobody but the parts that are looked at here', function () {
         'Services/Madad/AfterCall.php', // Says it, and takes the answer.
         'Services/Madad/Checking/CheckPage.php', // Says it beside the words of the older call (CheckPageTest).
         'Services/Madad/Checking/HeardSoFar.php', // Says it: while a page is made, and in the notes to copy (PagesAMonthTest).
+        'Services/Madad/OnPhone/CallOnPhone.php', // Only which way is best, and no value. What was heard comes from HeardSoFar, in its own words, and says it (PhonePageTest).
         'Services/Madad/Pack/BeforeCall.php', // Says it.
         'Services/Madad/Pack/CallPack.php', // Leaves it out.
         'Services/Madad/Pack/Known.php', // Hands it on with its mark.

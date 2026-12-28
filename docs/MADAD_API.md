@@ -2174,7 +2174,9 @@ What the first address gives:
 - `marked`: `confirm`, `keep` or null. **With only one side recorded it is null**, `check.each` is true, and every line has its own `tick`: a
   line without one stays off the page.
 - `heard`: names and values for beside "What now?". A line with an open question has an empty value: there is never one sure number when two
-  readings disagree.
+  readings disagree. Before there is a page the name is empty and the value is a quote: what was heard in the words it was said in, without
+  what is in doubt, and never a price that code read out of them. `heard_note` says that the owner has not looked at all of it yet (else empty);
+  it stands above the lines.
 - `check`: the lines in the language of the other person (`means` in the owner's own), one `question` at a time with its `presses`, `seen` for `next`.
   `check.send` is the message as it will go out (`message`, `means`, `lock_text`), to be read before the press; null while no page can be made.
 - `call.is_call`: it was a call, not a file or a voice note that was brought in. Only after a call may the page open by itself.

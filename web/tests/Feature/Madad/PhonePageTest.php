@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientFact;
 use App\Models\ClientPageDraft;
 use App\Models\Device;
 use App\Models\Plan;
@@ -16,6 +17,7 @@ use App\Services\Madad\Agreed\Draft\OtherWords;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
@@ -239,6 +241,48 @@ it('asks about a file that was brought in when an amount or a date is in its wor
 
     phoneAsks($w, 'POST', "calls/{$w['session']->id}/page/want")->assertOk()->assertJson(['state' => 'waiting']);
 })->with([['The website is five thousand riyals.', true], ['We deliver on 14 January.', true], ['How are you, my friend?', false]]);
+
+/** A call that was read, with no page: two prices nobody has looked at, and a third one that two ears heard in two ways. */
+function phoneHeard(): array
+{
+    $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    draftWanted($w);
+    draftRun();
+    ClientPageDraft::query()->withoutGlobalScopes()->delete();
+    ClientFact::acrossPeople()->where('capture_session_id', $w['session']->id)->delete();
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $heard = [];
+    foreach (['website' => ['The website is five thousand riyals', 5000, []], 'logo' => ['The logo is one thousand riyals', 1000, []], 'shop' => ['The shop is six hundred riyals', 600, ['second' => ['900']]]] as $slug => [$quote, $sum, $more]) {
+        $heard[$slug] = factsFact($w, ['quote' => $quote, 'status' => 'offered', 'value' => ['kind' => 'amount', 'value' => $sum, 'unit' => 'SAR'], 'topic_id' => factsTopic($w, 'heard-'.$slug, name: ucfirst($slug))->id,
+            'start_ms' => 1000 + 1000 * count($heard), ...$more])->id;
+    }
+
+    return [...$w, 'door' => $door, 'heard' => $heard];
+}
+
+it('shows a price that nobody has looked at only in the words it was said in, and says so', function (string $lang, string $before, string $after): void {
+    $w = phoneHeard();
+    $now = phoneNow($w, $lang)->assertOk();
+    $said = [['name' => '', 'value' => "{$before}The website is five thousand riyals{$after}"], ['name' => '', 'value' => "{$before}The logo is one thousand riyals{$after}"]];
+    expect($now->json('state'))->toBe('none')->and($now->json('has_price'))->toBeTrue()
+        ->and($now->json('heard'))->toBe($said, 'no value of ours, and nothing of the price that is in doubt')
+        ->and($now->json('heard_note'))->toBe(CheckWords::say($lang, 'heard_unchecked'));
+    // Nowhere else in the answer either: it says that there is a price, and never which one.
+    expect($now->getContent())->not->toContain('5,000')->not->toContain('1,000')->not->toContain('six hundred')->not->toContain('SAR');
+
+    // One of the two is right: the other one has still not been looked at.
+    $w['door']->confirm($w['heard']['website']);
+    expect(phoneNow($w, $lang)->json('heard_note'))->toBe(CheckWords::say($lang, 'heard_unchecked'));
+    $w['door']->confirm($w['heard']['logo']);
+    expect(phoneNow($w, $lang)->json('heard_note'))->toBe('')->and(phoneNow($w, $lang)->json('heard'))->toBe($said);
+})->with([['en', '“', '”'], ['ar', '«', '»'], ['ur', '“', '”']]);
+
+it('says nothing about looking where nothing was heard, or where the page itself asks', function (): void {
+    $empty = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    expect(phoneNow($empty)->json('heard'))->toBe([])->and(phoneNow($empty)->json('heard_note'))->toBe('');
+    $page = checkWorld([checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'AED']]])]);
+    expect(phoneNow($page)->json('heard.0.value'))->toBe('', 'the question stands there, and no number')->and(phoneNow($page)->json('heard_note'))->toBe('');
+});
 
 it('is worth asking again only while the words or their reading are still to come', function (): void {
     $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);

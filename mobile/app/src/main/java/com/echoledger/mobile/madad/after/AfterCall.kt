@@ -28,6 +28,8 @@ data class CallPage(
     /** While the page is made: 1, 2 or 3. */
     val step: Int? = null,
     val heard: List<Told> = emptyList(),
+    /** Above [heard], while nobody has looked at all of it yet. */
+    @SerialName("heard_note") val heardNote: String = "",
     val voices: List<Voice> = emptyList(),
     val page: String? = null,
     val check: Sheet? = null,

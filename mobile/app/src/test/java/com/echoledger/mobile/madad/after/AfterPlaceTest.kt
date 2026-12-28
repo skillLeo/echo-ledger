@@ -260,6 +260,21 @@ class AfterPlaceTest : ScreenTest() {
     }
 
     @Test
+    fun `what nobody has looked at yet stands there in its own words, and the page says so`() {
+        val note = "Madad heard this. You have not checked all of it yet."
+        after.call = AfterSample.call("ready").copy(
+            state = "none",
+            check = null,
+            heard = listOf(Told(value = "“The website is five thousand riyals”")),
+            heardNote = note
+        )
+        open()
+        wait("What now?")
+        assertTrue(sees("“The website is five thousand riyals”") && sees(note))
+        assertFalse("a quote is no open question", sees(after.call.words.say("has_question")))
+    }
+
+    @Test
     fun `keep it for me sends nothing and says no more`() {
         after.call = AfterSample.call("keep")
         open()

@@ -69,6 +69,7 @@ internal fun ColumnScope.WhatNow(page: CallPage, desk: CallDesk) {
     if (page.heard.isNotEmpty()) {
         CardBox(null) {
             Marked(EchoIcons.Assist, words.say("heard"), c.accentText)
+            if (page.heardNote.isNotBlank()) Line(page.heardNote, EchoV2.type.meta, color = c.textSecondary)
             Column { ToldRows(page.heard, words.say("has_question")) }
         }
     }

@@ -28,7 +28,6 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Sending\FirstName;
 use App\Services\Madad\Sending\SendWords;
-use App\Services\Madad\Shown\ValueWords;
 use App\Services\SettingsRepository;
 
 /**
@@ -78,6 +77,7 @@ final class CallOnPhone
         };
         $because = isset(self::REASONS[$why]) ? $this->say(self::REASONS[$why]) : '';
         $isMarked = $which === 'confirm' || $which === 'keep';
+        $soFar = $sheet === null ? HeardSoFar::of($check) : null;
 
         return [
             'call' => ['id' => $check->call->id, 'person' => $check->them(), 'project' => $check->file->name, 'project_id' => $check->file->id, 'started_at' => $check->call->started_at->toAtomString(), 'duration_ms' => $check->call->duration_ms,
@@ -95,8 +95,10 @@ final class CallOnPhone
             'note' => $this->note($state, $isReady, $isMarked ? '' : $because),
             'confirm_text' => $this->say('confirm_text', ['person' => $check->them()]),
             'can_want' => $this->canWant($state, $isReady),
-            'step' => $state === 'waiting' ? HeardSoFar::of($check)['step'] : null,
-            'heard' => $sheet !== null ? $this->heardOnPage($sheet) : $this->heardInCall(),
+            'step' => $state === 'waiting' ? $soFar['step'] ?? null : null,
+            'heard' => $sheet !== null ? $this->heardOnPage($sheet) : $this->inItsWords(array_column($soFar['lines'] ?? [], 'words')),
+            // Beside words that nobody has looked at yet, as the web says it.
+            'heard_note' => $soFar === null || $soFar['is_checked'] ? '' : $this->say('heard_unchecked'),
             'voices' => $state === 'who' ? array_map(static fn (array $voice): array => ['voice' => $voice['voice'], 'lines' => array_map(static fn (array $line): array => ['words' => $line['words'], 'at' => ClientWorkspace::clock($line['at_ms'])], $voice['lines'])], HeardSoFar::voices($check->call)) : [],
             'page' => $check->pageId(),
             'check' => $isReady ? $this->sheet() : null,
@@ -241,27 +243,17 @@ final class CallOnPhone
     }
 
     /**
-     * The same before there is a page: only what is sure, by the name of its thing, or as it was said.
+     * The same before there is a page: what was heard only in the words it was said in, and never a value that code read out of them,
+     * for nobody has looked at it yet. What is in doubt is not among them (HeardSoFar).
      *
+     * @param  list<string>  $words
      * @return list<array{name: string, value: string}>
      */
-    private function heardInCall(): array
+    private function inItsWords(array $words): array
     {
-        $file = $this->check->file;
-        $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $this->owner->id);
-        $names = array_column($door->topics(), 'names', 'id');
-        $rows = [];
-        foreach ($door->heardIn($this->check->call->id)['facts'] as $fact) {
-            if (! in_array($fact['kind'], [...self::PRICES, ...self::DATES, ...self::TASKS, 'quantity'], true) || $fact['verdict'] === 'not_important' || $fact['in_doubt'] || $fact['replaced_at'] !== null || ($fact['second'] !== null && $fact['verdict'] === null)) {
-                continue;
-            }
-            $of = $names[$fact['topic_id'] ?? ''] ?? [];
-            $value = $fact['value'] === null ? null : ValueWords::text($fact['value'], $this->language);
-            $name = $of[$this->language] ?? $of['en'] ?? '';
-            $rows[] = $value === null || $name === '' ? ['name' => '', 'value' => '“'.trim($fact['quote']).'”'] : ['name' => $name, 'value' => $value];
-        }
+        [$before, $after] = $this->language === 'ar' ? ['«', '»'] : ['“', '”'];
 
-        return array_slice(array_values(array_unique($rows, SORT_REGULAR)), 0, self::MOST_HEARD);
+        return array_map(static fn (string $said): array => ['name' => '', 'value' => $before.$said.$after], array_values(array_unique($words)));
     }
 
     // ---- Check --------------------------------------------------------------------------------------------------------
