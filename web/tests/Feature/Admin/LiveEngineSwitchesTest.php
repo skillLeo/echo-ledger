@@ -54,6 +54,33 @@ it('keeps each row by itself', function (string $field, string $setting, string 
     ['changes_live_arabic_soniox', ChangeSwitch::LIVE_ARABIC, ChangeSwitch::LIVE_URDU],
 ]);
 
+it('changes the privacy page together with a row, and its day only when the page says something else', function (): void {
+    $page = fn (): string => (string) $this->get('/privacy')->getContent();
+    $day = fn (): string => preg_match('#Last changed ([^<]+)</p>#', $page(), $found) === 1 ? $found[1] : '';
+    // Each day begins with a sign-in: the page asks for the password again after a while.
+    $save = function (string $on, string $value): void {
+        $this->travelTo("{$on} 10:00");
+        $this->signInAsAdmin();
+        liveTab($this)->fillForm(['changes_live_arabic_soniox' => $value])->call('save')->assertHasNoFormErrors();
+        expect(app(SettingsRepository::class)->get(ChangeSwitch::LIVE_ARABIC))->toBe($value);
+    };
+    $today = $day();
+
+    $save('2027-01-04', 'off');
+    expect($day())->toBe($today, 'a save that leaves both off');
+
+    $save('2027-01-05', 'test');
+    expect($page())->toContain('live captions can go to Soniox first')->and($day())->toBe('January 5, 2027');
+
+    $save('2027-01-06', 'everyone');
+    expect($day())->toBe('January 5, 2027', 'the page says the same');
+
+    $this->travelTo('2027-01-07 10:00');
+    $this->signInAsAdmin();
+    liveTab($this)->call('liveBack');
+    expect($page())->not->toContain('Soniox first')->and($day())->toBe('January 7, 2027');
+});
+
 it('says what is missing for the rows to do anything, and nothing when all is there', function (): void {
     $says = 'These two do nothing yet:';
     liveTab($this)->assertSee($says)->assertSee('“Move on before a speech engine is full” is off')->assertSee('Soniox has no key');

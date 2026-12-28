@@ -62,6 +62,7 @@ use App\Stt\ProviderEndpoints;
 use App\Stt\SonioxFirst;
 use App\Support\Brand;
 use App\Support\Limits;
+use App\Support\SonioxFirstOnSite;
 use App\Support\UnsureMarkers;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -1012,7 +1013,9 @@ class Settings extends Page
     {
         $settings = app(SettingsRepository::class);
         $on = array_values(array_filter(ChangeSwitch::LIVE, fn (string $change): bool => ChangeSwitch::choice($settings->get($change)) !== ChangeSwitch::OFF));
+        $said = SonioxFirstOnSite::languages();
         $settings->setMany(array_fill_keys(ChangeSwitch::LIVE, ChangeSwitch::OFF));
+        SonioxFirstOnSite::remember($said);
         foreach (ChangeSwitch::LIVE as $change) {
             $this->data[ChangeSwitch::field($change)] = ChangeSwitch::OFF;
         }
@@ -1492,7 +1495,10 @@ class Settings extends Page
                 Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
                 ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
         }
+        $said = SonioxFirstOnSite::languages();
         $settings->setMany([...$this->values($state, $before), ...$signUp]);
+        // The Privacy Policy says it from this moment on, and shows today as its day.
+        SonioxFirstOnSite::remember($said);
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;

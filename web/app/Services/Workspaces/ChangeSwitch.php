@@ -44,11 +44,11 @@ final class ChangeSwitch
         ],
         self::LIVE_URDU => [
             'Urdu chosen: Soniox hears live captions first',
-            'Real people read 180 sentences: 8.7 of 100 words wrong with Soniox, 12.2 with AssemblyAI. Wrong or missing numbers: 20 with Soniox, 21 with AssemblyAI, of 103, so numbers get no better.',
+            'Real people read 180 sentences: 8.7 of 100 words wrong with Soniox, 12.2 with AssemblyAI. Wrong or missing numbers: 20 with Soniox, 21 with AssemblyAI, of 103, so numbers get no better. The Privacy Policy says it by itself while this is on.',
         ],
         self::LIVE_ARABIC => [
             'Arabic chosen: Soniox hears live captions first',
-            'Real people read 200 sentences: 3.3 of 100 words wrong with Soniox, 9.0 with AssemblyAI. Wrong or missing numbers: 8 with Soniox, 12 with AssemblyAI, of 110. All of them read written Arabic; nobody from the Gulf was heard yet, so not for customers before that. Soniox writes a number as it is spoken, “5 and 70,000”: the captions show 75,000 where it can be nothing else (computer voices, 532 numbers: 20 wrong this way, 40 without it, 22 with AssemblyAI).',
+            'Real people read 200 sentences: 3.3 of 100 words wrong with Soniox, 9.0 with AssemblyAI. Wrong or missing numbers: 8 with Soniox, 12 with AssemblyAI, of 110. All of them read written Arabic; nobody from the Gulf was heard yet. Soniox writes a number as it is spoken, “5 and 70,000”: the captions show 75,000 where it can hardly be anything else (computer voices, 532 numbers: 23 wrong this way, 40 without it, 22 with AssemblyAI). The Privacy Policy says it by itself while this is on.',
         ],
     ];
 
