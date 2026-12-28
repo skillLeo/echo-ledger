@@ -54,13 +54,13 @@ final class HeardSoFar
     }
 
     /**
-     * Whether the owner looked at everything. If not, it is said beside the lines. What was replaced asks nothing of them any more.
+     * Whether the owner looked at everything. If not, it is said beside the lines.
      *
      * @param  list<Heard>  $lines
      */
     public static function isChecked(array $lines): bool
     {
-        return array_all($lines, static fn (array $line): bool => $line['is_checked'] || $line['is_replaced']);
+        return array_all($lines, static fn (array $line): bool => $line['is_checked']);
     }
 
     /** @return array{0: string|null, 1: list<Heard>} how far the reading is, and what was heard. A quote that is not in the words of the call any more is left out */
@@ -69,14 +69,19 @@ final class HeardSoFar
         $file = $check->file;
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
         $heard = $door->heardIn($check->call->id);
+        $left = array_map(static fn (array $fact): array => self::now($door, $fact), $heard['facts']);
+        $answers = array_column(array_filter($left, static fn (array $now): bool => $now['checked']), 'id');
         $lines = [];
-        foreach ($heard['facts'] as $fact) {
-            $now = self::now($door, $fact);
+        foreach ($heard['facts'] as $n => $fact) {
+            $now = $left[$n];
+            // They picked another price of this call, so they were asked about this one too. What a later call replaced says nothing of that.
+            $by = $now['checked'] || $now['replaced_by'] === null ? null : $door->fact($now['replaced_by']);
+            $isAnswered = $by !== null && in_array(self::now($door, $by)['id'], $answers, true);
             if ($fact['source']['start_ms'] === null || $now['verdict'] === 'not_important') {
                 continue;
             }
             $lines[] = ['at_ms' => (int) $fact['source']['start_ms'], 'words' => trim($fact['quote']), 'by' => $fact['said_by'], 'right' => $now['quote'] === $fact['quote'] ? null : trim($now['quote']),
-                'is_replaced' => $now['replaced_at'] !== null, 'in_doubt' => $now['in_doubt'] || ($now['second'] !== null && $now['verdict'] === null), 'is_checked' => $now['checked']];
+                'is_replaced' => $now['replaced_at'] !== null, 'in_doubt' => ! $isAnswered && ($now['in_doubt'] || ($now['second'] !== null && $now['verdict'] === null)), 'is_checked' => $now['checked'] || $isAnswered];
         }
         usort($lines, static fn (array $one, array $other): int => $one['at_ms'] <=> $other['at_ms']);
 
