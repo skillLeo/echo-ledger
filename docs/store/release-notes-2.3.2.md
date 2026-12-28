@@ -9,14 +9,16 @@ This version repairs one mistake of the Call Assistant.
 - **Words of a new call could go to the Call Assistant of the recording before.** This could happen in two ways: when a new
   call began while EchoLedger was still saving a long one, and when a call began while the Call Assistant was helping you in a
   voice note or a recording in the room. The words could then appear in the report or the follow-up message of the earlier
-  recording. Now the Call Assistant hears only the recording it was started for, and it ends when the next recording begins.
-  To have its help in the new call too, start it there.
+  recording, and in what the Call Assistant remembered about that client in the project's Memory. Now the Call Assistant hears
+  only the recording it was started for, and it ends when the next recording begins. To have its help in the new call too,
+  start it there.
 - **Your recordings and transcripts were not mixed.** Only what the Call Assistant wrote could be.
 
 Nothing else changed.
 
 **Is an older report affected?** Did another call begin right after a call, or during a voice note, in which the Call Assistant
-helped you? Then read the report of the earlier one again before you send its follow-up message.
+helped you? Then read the report of the earlier one again before you send its follow-up message, and look at the
+Memory of that project: remove a line that does not belong there.
 
 ## Still open on macOS 26
 
