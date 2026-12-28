@@ -29,7 +29,7 @@ address() { plain "$1" "$2"; case "$2" in *@*@*|@*|*@) stop "$1 is not an e-mail
 for place in WEB_APP_FOLDER RELAY_ENV_FILE WEB_PHP MAIL_SERVER MAIL_SERVER_PORT; do plain "The place $place" "${!place}"; done
 case "$WEB_APP_FOLDER$RELAY_ENV_FILE" in /*/*) ;; *) stop "WEB_APP_FOLDER and RELAY_ENV_FILE begin with /. Nothing was changed." ;; esac
 
-# On the web server: the MAIL_ lines of the .env. The password is the one line on the standard input.
+# On the web server: the MAIL_ lines of the .env, and who gets the alarms. The password is the one line on the standard input.
 read -r -d '' web <<'SH'
 set -u; umask 077
 IFS= read -r password && [ -n "$password" ] || { echo "No password arrived."; exit 1; }
@@ -43,8 +43,8 @@ trap leave EXIT; trap 'exit 1' HUP INT TERM
 cp -p .env "$old" && cp -p .env "$new" || exit 1
 quoted=$(printf '%s' "$password" | sed 's/[\\"$]/\\&/g')
 {
-  grep -v -E '^[[:space:]]*(export[[:space:]]+)?MAIL_(MAILER|URL|SCHEME|HOST|PORT|USERNAME|PASSWORD|FROM_ADDRESS)[[:space:]]*=' "$old"
-  printf 'MAIL_MAILER=smtp\nMAIL_SCHEME=smtps\nMAIL_HOST=%s\nMAIL_PORT=%s\nMAIL_USERNAME="%s"\nMAIL_FROM_ADDRESS="%s"\n' "$SERVER" "$PORT" "$BOX" "$BOX"
+  grep -v -E '^[[:space:]]*(export[[:space:]]+)?(MAIL_(MAILER|URL|SCHEME|HOST|PORT|USERNAME|PASSWORD|FROM_ADDRESS)|ERROR_ALERT_EMAIL)[[:space:]]*=' "$old"
+  printf 'MAIL_MAILER=smtp\nMAIL_SCHEME=smtps\nMAIL_HOST=%s\nMAIL_PORT=%s\nMAIL_USERNAME="%s"\nMAIL_FROM_ADDRESS="%s"\nERROR_ALERT_EMAIL="%s"\n' "$SERVER" "$PORT" "$BOX" "$BOX" "$TO"
   printf 'MAIL_PASSWORD="%s"\n' "$quoted"
 } >"$new" || exit 1
 changed=1

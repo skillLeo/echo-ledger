@@ -116,7 +116,8 @@ value stands in single quotes:
 | `ALERT_MAIL_TO` | who gets the mails |
 
 `harden.sh` writes the empty lines into a new `alert.env` only. `deploy/alarm-mail.sh`, started on a computer that reaches both
-servers, asks for the password and writes the five lines here and the `MAIL_` lines on the web server. By hand it works too.
+servers, asks for the password and writes the five lines here, and the `MAIL_` lines and
+`ERROR_ALERT_EMAIL` on the web server. By hand it works too.
 Then send a test mail and look at the check:
 
 ```

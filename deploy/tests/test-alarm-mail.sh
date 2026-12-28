@@ -34,7 +34,9 @@ case "$*" in
   "artisan config:cache") echo cached >>"$T/cached.log" ;;
   "artisan echoledger:alarms --test-mail")
     [ ! -e "$T/web-refuses" ] || { echo "The mail server said no."; exit 1; }
-    "$REAL_PHP" -r 'require $argv[1]."/web/vendor/autoload.php"; echo json_encode(Dotenv\Dotenv::parse(file_get_contents(".env")));' "$ROOT" >"$T/read.json" ;;
+    "$REAL_PHP" -r 'require $argv[1]."/web/vendor/autoload.php"; echo json_encode(Dotenv\Dotenv::parse(file_get_contents(".env")));' "$ROOT" >"$T/read.json"
+    # As the real command: without a recipient it sends nothing.
+    grep -q '"ERROR_ALERT_EMAIL":"[^"]' "$T/read.json" || { echo "The test mail was not sent: ERROR_ALERT_EMAIL in the .env names nobody."; exit 1; } ;;
   *) echo "unexpected: $*"; exit 9 ;;
 esac
 SH
@@ -94,6 +96,7 @@ fresh; types "$PASSWORD" "$PASSWORD"; code=$?
 ok "it ends well and says so" '[ $code = 0 ] && grep -q "Two test mails" "$T/screen"'
 ok "the app reads the same password from the .env" '[ "$(read_env MAIL_PASSWORD)" = "$PASSWORD" ]'
 ok "the app reads the account" '[ "$(read_env MAIL_MAILER) $(read_env MAIL_SCHEME) $(read_env MAIL_HOST) $(read_env MAIL_USERNAME) $(read_env MAIL_FROM_ADDRESS)" = "smtp smtps localhost alarms@example.test alarms@example.test" ]'
+ok "the app sends the alarms to the address that was typed" '[ "$(read_env ERROR_ALERT_EMAIL)" = owner@example.test ]'
 ok "the other lines of the .env stay" '[ "$(read_env APP_NAME) $(read_env MAIL_FROM_NAME)" = "EchoLedger EchoLedger" ] && grep -qF "DB_PASSWORD=\"x\$y\"" "$T/app/.env"'
 ok "the .env keeps its rights" '[ "$(ls -l "$T/app/.env" | cut -c1-10)" = "-rw-r-----" ]'
 ok "the settings of the app are cached again" '[ "$(grep -c cached "$T/cached.log")" = 1 ]'
