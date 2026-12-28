@@ -388,7 +388,7 @@ fn part(heard: &Heard, from_ms: u64, (before, after): (usize, usize)) -> (String
 }
 
 /// How many of the first `cut` words, which are over before the line begins, are its own all the same because ear 1 lost them: from the
-/// first number, day or "not" on that is not of the line before. The comparison then sees that only one ear has it. Without this
+/// first number, day or "not" on that is not of the line before, or a "subah" that may be the "sawa" of the line's first number. The comparison then sees that only one ear has it. Without this
 /// "six hundred" stands as a sure 100 when ear 1 lost the "six". Other words are left out as ever: a word more or less is no doubt, and a
 /// name that begins no line of ear 1 is on no list of what a line must have.
 fn lost(
@@ -408,7 +408,12 @@ fn lost(
         text.push_str(word.text.trim());
         text.push(' ');
     }
-    let line_from = starts[cut - others];
+    let line_from = starts.get(cut - others).copied().unwrap_or_else(|| {
+        // The engine gave no times for the words of the line itself: they stand behind all that it timed.
+        let from = text.chars().count();
+        text.push_str(&part(heard, from_ms, (cut, after)).0);
+        from
+    });
     // "A week" says no more than "the week". But a "no" is soft when it can be the "not" of its sentence too (نہیں, لا).
     let is_doubt = |fact: &key_facts::Fact| match fact.kind.as_str() {
         "not" => true,
@@ -416,12 +421,17 @@ fn lost(
         _ => !fact.soft,
     };
     let facts = key_facts::read(&text, tag(lang));
-    let first = facts
+    let doubts = facts
         .iter()
         .filter(|fact| is_doubt(fact))
-        .filter_map(|fact| usize::try_from(fact.start).ok())
-        .filter(|start| *start < line_from)
-        .min();
+        .filter_map(|fact| usize::try_from(fact.start).ok());
+    // A "subah" directly before a number may be a "sawa". It is no number itself, and it is asked only when the line still has it.
+    let mornings = or_a_quarter_more(&text, tag(lang).unwrap_or_else(|| guess_lang(&text)));
+    let mornings = mornings.iter().filter_map(|(number, _)| {
+        let is_before = |start: &&usize| (**start as i64) < number.start;
+        starts.iter().rev().find(is_before).copied()
+    });
+    let first = doubts.chain(mornings).filter(|start| *start < line_from).min();
     first.map_or(0, |first| {
         let word = starts.partition_point(|start| *start <= first) - 1;
         cut - others - word
