@@ -129,6 +129,8 @@ export interface AfterData {
   filing?: Filing | null;
   /** At most five. */
   learned: Learned[];
+  /** The server read that the call is about something private: no summary of it is marked. */
+  isPrivate?: boolean;
 }
 
 export interface Person {

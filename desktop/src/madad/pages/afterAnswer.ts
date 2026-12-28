@@ -19,6 +19,8 @@ export interface AfterAnswer {
   steps: OpenEntry[];
   open: OpenEntry[];
   learned: LearnedEntry[];
+  /** It is about something that nobody sends on (health, a court case, bank codes). Null: its words are not written down yet. */
+  private?: boolean | null;
 }
 
 const ANSWERS: readonly string[] = ["right", "fixed", "not_important"] satisfies NonNullable<Learned["answer"]>[];

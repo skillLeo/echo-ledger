@@ -15,9 +15,10 @@ import type { Proof } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView, StoredLine } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { agreedIn, finished, priceIn, saidIn } from "./heard";
+import { agreedIn, allSaid, finished, priceIn, saidIn } from "./heard";
 import { ASK, Heard, Question } from "./WhatNow";
 import { whatNow, type Best, type Why } from "./best";
+import { privateIn } from "./private";
 import { say } from "./words";
 
 export const PAGE_FLAG = "md_page";
@@ -114,9 +115,15 @@ function safely<T>(work: () => T): T | undefined {
     return undefined;
   }
 }
-/** What the rules say. Without them nothing is asked. */
-const bestOf = (lines: readonly StoredLine[], data: AfterData | null, country: string | undefined): { best: Best; why: Why } | undefined =>
-  safely(() => whatNow(saidIn(finished(lines), { task: Boolean(data?.steps.length || data?.heard?.length), country })));
+/** What the rules say. Without them nothing is asked. `isWorthIt`: there is something in the call that could be sent. A private one has that no
+ *  less than another, and its mark alone is no reason to ask. */
+const bestOf = (lines: readonly StoredLine[], data: AfterData | null, country: string | undefined): { best: Best; why: Why; isWorthIt: boolean } | undefined =>
+  safely(() => {
+    const said = saidIn(finished(lines), { task: Boolean(data?.steps.length || data?.heard?.length), country });
+    // The window heard it live, the server read the finished words: one of the two is enough.
+    const isPrivate = data?.isPrivate === true || privateIn(allSaid(lines)) !== null;
+    return { ...whatNow({ ...said, private: isPrivate }), isWorthIt: whatNow(said).best !== "none" };
+  });
 
 export function NowOf({ lang, call, them, over, keepsNothing, after, choices, onChange, onHear, children }: NowOfProps) {
   const id = useLineStore().callId();
@@ -132,7 +139,7 @@ export function NowOf({ lang, call, them, over, keepsNothing, after, choices, on
   const often = isOn ? safely(() => ({ name: say("ask", lang), options: ASK.map((value) => ({ value, label: say(`ask.${value}`, lang) })) })) : undefined;
   if (of === null || broken === of || data?.keptNothing || after?.isGone) return children({ asks: false, often, around: asItIs });
 
-  const asks = now !== undefined && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.best !== "none");
+  const asks = now !== undefined && stands === "transcribe" && kept !== of && !data?.filing && choices.ask !== "never" && (choices.ask === "always" || now.isWorthIt);
   return children({
     asks,
     often,

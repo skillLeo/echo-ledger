@@ -9,7 +9,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Agreed\Draft\PrivateSubject;
 use App\Services\Madad\Agreed\Draft\Problem;
+use App\Services\Madad\Agreed\Draft\WhatNow;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
@@ -161,7 +163,6 @@ final class CheckPageController extends Controller
 
     private function whatNow(Request $request, CheckPage $check, ?CannotCheck $no = null): Response
     {
-        $now = $check->draft['page']['now'] ?? ['', ''];
         $state = match (true) {
             $check->draft === null => 'none',
             $check->draft['state'] === 'waiting' && $check->draft['reason'] === 'who' => 'who',
@@ -171,6 +172,10 @@ final class CheckPageController extends Controller
         $month = $check->month();
         // Nothing was made because none was left, and now there are pages again: it begins as if nobody had asked.
         $state = $state === 'failed' && $check->draft['reason'] === 'month' && ! $month['is_full'] && ! $check->hasLines() ? 'none' : $state;
+        // What the words of the call say today, over what was written down with the page: they can have been corrected since. The draft
+        // keeps its own answer, because "look" makes every line a question also when the owner sends a summary of a private call.
+        $isPrivate = in_array($state, ['ready', 'failed'], true) && PrivateSubject::isIn($check->call) === true;
+        $now = $isPrivate ? WhatNow::PRIVATE_SUBJECT : $check->draft['page']['now'] ?? ['', ''];
 
         return $this->show('now', $request, $check, $no, [
             'state' => $state,

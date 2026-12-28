@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, Channel, flushAsync, resetTauriMock, respondAll, respondWith } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
@@ -218,6 +218,47 @@ describe("never two questions, and never a wrong one", () => {
     fireEvent.click(button("Adjust"));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("radio", { name: say("ask.always", "en") }));
     expect(question()).not.toBeNull();
+  });
+});
+
+describe("a call about something private", () => {
+  const marked = () => [...document.querySelectorAll<HTMLElement>("[data-best]")].map((one) => one.querySelector("strong")!.textContent);
+
+  it("gets \"Keep it for me\" marked and says why, and the summary can still be chosen", async () => {
+    respondAll({ madad_after: read({ steps: [STEP], private: false }) });
+    const { call } = await ended((call) => [call.said(4, "them", "The doctor found something, I need surgery."), call.price(5, "them"), call.deal()]);
+    await screen.findByText(say("who", "en"));
+    expect(marked()).toEqual([say("keep", "en")]);
+    expect(way(say("keep", "en")).textContent).toContain(say("why.private", "en"));
+    fireEvent.click(way(say("confirm", "en")));
+    await screen.findByText(say("opened", "en"));
+    expect(callsOf("madad_page_open")).toEqual([{ call, lang: "en", copy: false }]);
+  });
+
+  it("is private too when only the server found it in the finished words", async () => {
+    respondAll({ madad_after: read({ private: true }) });
+    await ended();
+    await waitFor(() => expect(marked()).toEqual([say("keep", "en")]));
+    cleanup();
+    // Nobody knows yet, or a server that never says it: what the window heard counts.
+    for (const says of [{ private: null }, {}]) {
+      respondAll({ madad_after: read(says) });
+      await ended();
+      await screen.findByRole("heading", { name: TITLE });
+      expect(marked()).toEqual([say("confirm", "en")]);
+      cleanup();
+    }
+  });
+
+  it("asks no question when nothing was said that could be sent, unless the person wants to be asked always", async () => {
+    await ended((call) => [call.said(5, "them", "My lawyer is ill.")]);
+    await wait(50);
+    expect(question()).toBeNull();
+    cleanup();
+    localStorage.setItem(KEPT_KEY, JSON.stringify({ ask: "always" }));
+    await ended((call) => [call.said(5, "them", "My lawyer is ill.")]);
+    await screen.findByRole("heading", { name: TITLE });
+    expect(marked()).toEqual([say("keep", "en")]);
   });
 });
 

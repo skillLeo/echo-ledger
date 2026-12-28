@@ -73,6 +73,11 @@
       "ar": "لا يُرسل شيء",
       "ur": "کچھ نہیں بھیجا جائے گا"
     },
+    "why.private": {
+      "en": "You talked about something private. Best keep it for yourself.",
+      "ar": "تحدثتما عن أمر خاص. الأفضل أن تحتفظ به لنفسك.",
+      "ur": "آپ نے کوئی نجی بات کی۔ بہتر ہے اسے اپنے پاس رکھیں۔"
+    },
     "why.nothing": {
       "en": "{assistant} found no price, no date and no task in this call.",
       "ar": "لم يجد {assistant} في هذه المكالمة سعرًا ولا موعدًا ولا مهمة.",

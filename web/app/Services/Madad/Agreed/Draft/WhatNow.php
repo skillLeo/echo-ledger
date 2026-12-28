@@ -21,6 +21,9 @@ final class WhatNow
     /** Subjects that nobody sends on: the page stays with its owner. */
     public const PRIVATE_SUBJECTS = ['health', 'a court case', 'bank codes'];
 
+    /** The answer for a call about one of them (PrivateSubject), or that nobody can read. */
+    public const PRIVATE_SUBJECT = ['keep', 'private subject'];
+
     /**
      * @param  Call  $call
      * @return array{0: 'keep'|'none'|'confirm'|'agreement'|'look', 1: string}
@@ -34,7 +37,7 @@ final class WhatNow
 
         return match (true) {
             ($call['private'] ?? false) === true => ['keep', 'private call'],
-            in_array($call['about'] ?? null, self::PRIVATE_SUBJECTS, true) => ['keep', 'private subject'],
+            in_array($call['about'] ?? null, [...self::PRIVATE_SUBJECTS, PrivateSubject::UNREAD], true) => self::PRIVATE_SUBJECT,
             $price === null && ! ($call['date'] ?? false) && ! ($call['task'] ?? false) => ['none', 'no price, date or task'],
             $lines !== [] && ! (in_array('me', $sides, true) && in_array('them', $sides, true)) => ['look', 'only one side was recorded'],
             ($call['office'] ?? false) || self::office($lines) !== null => ['confirm', 'needs an official office to sign'],

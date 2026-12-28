@@ -24,7 +24,8 @@ export interface CallSaid {
   country?: string | null;
 }
 
-const PRIVATE = ["health", "a court case", "bank codes"];
+/** As privateIn (private.ts) names them. A call that nobody can read counts as one. */
+const PRIVATE = ["health", "a court case", "bank codes", "not readable"];
 type ByLang = Record<string, readonly string[]>;
 const SIGN: ByLang = table.wants_to_sign;
 const OFFICE = Object.values(table.official_office).filter((one): one is Exclude<typeof one, string> => typeof one !== "string") as readonly ByLang[];
@@ -35,14 +36,14 @@ export const SAID_AS: Record<string, string> = { AED: "dirham", SAR: "riyal" };
 // One form of a letter that is written in several ways, as every reader of the shared tables does it (KeyFacts/Text.php).
 const MARKS = /[\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;
 const SAME: Record<string, string> = { أ: "ا", إ: "ا", ٱ: "ا", ى: "ي", ی: "ي", ې: "ي", ے: "ي", ۓ: "ي", ئ: "ي", ؤ: "و", ة: "ه", ۃ: "ه", ہ: "ه", ھ: "ه", ە: "ه", ۀ: "ه", ۂ: "ه", ک: "ك", ں: "ن", ء: "", "’": "'", "`": "'" };
-const fold = (text: string, lang: string) => {
+export const fold = (text: string, lang: string) => {
   const one = text.normalize("NFKC").replace(MARKS, "").replace(/./gu, (letter) => SAME[letter] ?? letter).toLowerCase();
   return lang === "ur" ? one : one.replace(/آ/g, "ا");
 };
 const wordsOf = (text: string, lang: string) => fold(text, lang).match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu) ?? [];
 const PREFIXES = ["وبال", "وال", "بال", "فال", "كال", "هال", "ولل", "لل", "ال", "وب", "ول", "و", "ب", "ل", "ف", "ك"];
 /** The word as it stands, and without what Arabic writes in front of it. */
-const forms = (word: string, lang: string) => [word, ...(word.endsWith("'s") ? [word.slice(0, -2)] : []), ...(lang === "ar" ? PREFIXES.filter((one) => word.startsWith(one) && word.length - one.length >= 2).map((one) => word.slice(one.length)) : [])];
+export const formsOf = (word: string, lang: string) => [word, ...(word.endsWith("'s") ? [word.slice(0, -2)] : []), ...(lang === "ar" ? PREFIXES.filter((one) => word.startsWith(one) && word.length - one.length >= 2).map((one) => word.slice(one.length)) : [])];
 
 /** The lists of the letters it is written in: an engine may call Urdu in Latin letters only "ur". */
 function listOf(lang: string, text: string): string {
@@ -56,7 +57,7 @@ function has(lists: ByLang, { text, lang }: Spoken): boolean {
   const said: string[] = wordsOf(text, list);
   return (lists[list] ?? []).some((phrase) => {
     const [first, ...rest] = wordsOf(phrase, list);
-    return first !== undefined && said.some((word, at) => forms(word, list).includes(first) && rest.every((next, n) => said[at + 1 + n] === next));
+    return first !== undefined && said.some((word, at) => formsOf(word, list).includes(first) && rest.every((next, n) => said[at + 1 + n] === next));
   });
 }
 

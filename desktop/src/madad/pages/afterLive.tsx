@@ -50,7 +50,7 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
   const of = over && id ? id : null;
   const { data, gone, onAnswer, again } = useAfter(of, {
     load: () => load(of!),
-    read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing }),
+    read: ({ answer, filing }): AfterData => ({ ...afterFrom(answer, lang, them), card: { state: "none", sides: [] }, message: null, filing, isPrivate: answer.private === true }),
     answer: (fact, answer) => api.madadAnswer(fact, answer),
   });
   const [goal, setGoal] = useState({ of, text: "" });
