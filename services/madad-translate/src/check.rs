@@ -492,7 +492,7 @@ fn few(words: usize, kept: usize) -> bool {
 }
 
 /// `text` without the words "ما" that are a "what", told by the other one.
-fn without_what(text: &Text, other: &Text) -> Text {
+pub(crate) fn without_what(text: &Text, other: &Text) -> Text {
     let mut toks = text.toks.clone();
     if text.lang == Lang::Ar {
         WORDS.take_out(&mut toks, WORDS.whats(text, other));
@@ -585,7 +585,7 @@ fn lost_or_added_not(group: &Group, said: &Text, shown: &Text) -> bool {
 
 /// For the first step: whether one text has more "not" than the other. A "No," that answers counts apart: a translation may leave
 /// it out when the sentence behind it has a "not" of its own, and may not make one up.
-fn counts_differ(said: &Text, shown: &Text) -> bool {
+pub(crate) fn counts_differ(said: &Text, shown: &Text) -> bool {
     let (a, b) = (Noes::new(said, shown), Noes::new(shown, said));
     let same = |out: &[Answers]| WORDS.noes(&a.without(out)) == WORDS.noes(&b.without(out));
     (b.answers() && !a.answers()) || !(same(&[Answers::Before]) || same(&[Answers::Before, Answers::Alone]))

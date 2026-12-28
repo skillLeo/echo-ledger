@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "about": "What two translations of one line may say in two ways without saying anything else. `harmless`: phrases whose 'not' denies nothing. `limits`: a 'not' together with one of these is an 'only' or an 'until' ('we do not start unless you pay'), and `also` is how the other translation may say it. In Urdu it is only the 'not' behind جب تک, and the other one still counts. `without`: the same for a word that denies alone. `and`: another thing is said behind it. `no_names`: words that look like a name and are none: 'أنا' is 'I', and 'آنا' is Anna.",
+  "needs_native_check": ["ar", "ur"],
+  "harmless": {
+    "en": ["don't worry", "don't you worry", "not to worry", "no worries", "no problem", "no wait", "never mind", "or not", "of course not", "not at all", "not bad", "not only", "why not", "why don't we", "why don't you", "no ifs", "no matter", "no doubt", "nothing serious", "nothing bad", "don't be angry", "don't get angry"],
+    "ar": ["لا تحاتي", "لا تحاتين", "لا تحاتون", "لا تقلق", "لا تقلقي", "لا تقلقوا", "لا تقلقون", "لا بأس", "لا مشكلة", "لا توجد مشكلة", "ما في مشكلة", "ما فيه مشكلة", "ما فيها مشكلة", "مو مشكلة", "مش مشكلة", "لا تشيل هم", "لا تشيلين هم", "لا تشيلون هم", "لا تعصب", "لا تعصبي", "لا تعصبون", "لا تزعل", "لا تزعلي", "لا يهمك", "ولا يهمك", "ولا يهمكم", "لا عليك", "ما عليك", "ما عليه", "ما زلتم", "ما زلتي", "بدون مقابل", "دون مقابل", "بلا مقابل", "أقصى ما", "بقدر ما", "قدر ما", "كثر ما", "كل ما", "ما بوسعي", "ما بوسعنا", "ما بوسعكم", "أم لا", "أو لا", "ولا لا", "وإلا لا", "ولا شي", "إلا ربعا", "إلا ربع", "وإلا"],
+    "ur": ["فکر نہ کریں", "فکر نہ کرو", "فکر نہ کیجیے", "فکر نہ کیجئے", "فکر مت کریں", "فکر مت کرو", "غصہ نہ کریں", "غصہ نہ کرو", "ناراض نہ ہوں", "کوئی بات نہیں", "کوئی مسئلہ نہیں", "کوئی مشکل نہیں", "یا نہیں", "کیوں نہ", "کیوں نہیں", "نہ صرف", "ہے نا", "ہے نہ", "بنا دیں", "بنا دے", "بنا دو", "بنا دوں", "بنا دیا", "بنا دی", "بنا دیے", "بنا کر", "بنا لیں", "بنا لے", "بنا لیا", "بنا رہا", "بنا رہے", "بنا رہی", "بنا سکتے", "بنا سکتا", "بنا سکتی"]
+  },
+  "limits": {
+    "en": { "with": ["unless", "except", "until", "till", "other than", "before", "without"], "also": ["only", "just"] },
+    "ar": { "with": ["إلا", "سوى", "لين", "بدون", "دون", "بلا", "بدون ما", "دون ما"], "also": ["فقط", "بس", "مجرد"] },
+    "ur": { "with": ["جب تک", "سوائے", "سوا", "تب تک"], "also": ["بغیر", "صرف", "ہی", "بس", "تک", "پہلے", "الا", "سوائے", "سوا"] }
+  },
+  "without": { "ur": ["بغیر"] },
+  "and": {
+    "en": ["but", "and", "so", "then", "or"],
+    "ar": ["لكن", "بس", "أو", "يعني"],
+    "ur": ["لیکن", "مگر", "اور", "بس", "تو", "یا"]
+  },
+  "no_names": ["mr", "mrs", "ms", "miss", "dr", "sir", "madam", "ma'am", "god", "allah", "insha'allah", "inshallah", "mashallah", "wallah", "hello", "hi", "hey", "ok", "okay", "yes", "no", "all", "thanks", "sorry", "english", "arabic", "urdu", "sahib", "sahab", "bhai", "am", "pm", "tv", "pdf", "vat", "id", "ac", "hala", "hafiz", "baji", "أنا", "هنا", "يلا", "طیب", "کامل"]
+}
