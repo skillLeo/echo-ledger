@@ -197,8 +197,10 @@ impl<'a> Ballot<'a> {
         with_month.or(Some(fact))
     }
 
-    /// Whether the month or the year of this date is still a question: only one engine wrote it, and somebody has the day without it. `ears`: what the
-    /// two ears have at the place, also when one of them has listened again since. A year that only a later engine wrote is not on the screen.
+    /// Whether the month or the year of this date is still a question. A month is one until two engines wrote it, and the judge is none of them: who
+    /// chooses between two readings has not heard a third one. A year is one when a single engine wrote it and somebody has the day without it.
+    /// `ears`: what the two ears have at the place, also when one of them has listened again since; an engine can stand in for the second one. A year
+    /// that only a later engine wrote is not on the screen.
     pub(super) fn is_open(&self, group: &Group<'_>, ears: &[&Fact]) -> bool {
         let Some(date) = self.fact(group) else { return false };
         // "Until 9" is a number for the reader, and one ear wrote "until 9 August".
