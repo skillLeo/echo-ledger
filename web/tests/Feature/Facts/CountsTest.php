@@ -19,6 +19,8 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 
 require_once dirname(__DIR__).'/Madad/Support/pack_world.php';
 
@@ -93,18 +95,36 @@ it('counts for nobody else who is signed in, and never without the workspace and
         ->and($count())->toHaveCount(1);
 });
 
-it('says the same as the page of each file, whatever happened in it', function (int $seed) {
-    mt_srand($seed);
+it('has a yes in the list that the page before a call asks about in its question of two prices', function () {
     $this->travelTo(packTime('2026-12-25 11:00:00'));
-    $one = fn (array $of): mixed => $of[mt_rand(0, count($of) - 1)];
+    $file = Client::factory()->create(['user_id' => User::factory()->create(['timezone' => 'Asia/Riyadh'])->id]);
+    $call = packCall($file, '2026-12-20 10:00:00');
+    [$two, $three] = [packTopic($file, 'two', 'price', ['en' => 'two']), packTopic($file, 'three', 'price', ['en' => 'three'])];
+    $promise = packSaid($call, $two, 1000, 'x', ['kind' => 'promise', 'value' => ['kind' => 'day', 'value' => 'next week', 'due' => '2026-12-28']]);
+    $yes = fn (int $ms, string $by, int $price): ClientFact => packSaid($call, $three, $ms, 'x', ['status' => 'accepted', 'said_by' => $by, 'value' => ['kind' => 'amount', 'value' => $price, 'unit' => 'SAR'], 'answer' => ['segment_index' => 1, 'quote' => 'Yes']]);
+    [$theirs, $ours] = [$yes(2000, 'them', 1000), $yes(3000, 'me', 2000)];
+    $counts = factsCountsOf($file);
+    $page = BeforeCall::of($file->fresh());
+
+    expect(array_column($counts['to_settle'], 'id'))->toBe([$ours->id, $theirs->id, $promise->id])
+        ->and($page['which']['topic']['id'])->toBe('three')->and(array_column($page['which']['facts'], 'id'))->toBe([$ours->id, $theirs->id])
+        ->and(array_column($page['open'], 'id'))->toBe([$promise->id]) // Nothing is asked twice.
+        ->and($counts['open'])->toBe(3)->and($page['counts']['open'])->toBe(3);
+});
+
+it('says the same as the page of each file, whatever happened in it', function (int $seed) {
+    // Dice of its own: the maker of invented names of an older test sows mt_rand() anew when PHP clears it away, also in the middle of this one.
+    $dice = new Randomizer(new Mt19937($seed));
+    $this->travelTo(packTime('2026-12-25 11:00:00'));
+    $one = fn (array $of): mixed => $of[$dice->getInt(0, count($of) - 1)];
     $user = User::factory()->create(['timezone' => $one(['Asia/Riyadh', 'America/New_York', 'Pacific/Auckland'])]);
     $files = [];
     for ($n = 0; $n < 4; $n++) {
         $files[] = $file = Client::factory()->create(['user_id' => $user->id]);
         $calls = [];
-        for ($c = mt_rand(1, 4); $c > 0; $c--) {
-            $calls[] = $call = packCall($file, '2026-12-'.mt_rand(1, 24).' '.mt_rand(8, 20).':00:00', read: mt_rand(0, 3) > 0, app: $one([SourceApp::Zoom, SourceApp::Zoom, SourceApp::VoiceNote]));
-            match (mt_rand(0, 9)) {
+        for ($c = $dice->getInt(1, 4); $c > 0; $c--) {
+            $calls[] = $call = packCall($file, '2026-12-'.$dice->getInt(1, 24).' '.$dice->getInt(8, 20).':00:00', read: $dice->getInt(0, 3) > 0, app: $one([SourceApp::Zoom, SourceApp::Zoom, SourceApp::VoiceNote]));
+            match ($dice->getInt(0, 9)) {
                 0 => $call->update(['status' => SessionStatus::AudioOnly]),
                 1 => $call->finalTranscript->update(['status' => TranscriptStatus::Failed, 'error_code' => TranscriptErrorCode::NoAudio->value]),
                 2 => $call->update(['ended_at' => null, 'duration_ms' => 90_500]),
@@ -118,12 +138,12 @@ it('says the same as the page of each file, whatever happened in it', function (
             $call = $one($calls);
             $status = $call->source_app === SourceApp::VoiceNote ? $one(['said', 'offered']) : $one(ClientFact::STATUSES);
             $deal = in_array($status, ClientFact::DEAL_STATUSES, true);
-            packSaid($call, null, mt_rand(0, 60) * 1000, 'x', [
+            packSaid($call, null, $dice->getInt(0, 60) * 1000, 'x', [
                 'topic_id' => $one([null, ...$topics, ...$topics]), 'kind' => $one(['price', 'promise', 'promise']), 'status' => $status, 'closed_by' => $deal ? $one(ClientFact::CLOSED_BY) : null,
                 'said_by' => $status === 'said' ? $one(['me', 'them', null]) : $one(['me', 'them']), 'outcome' => $one([null, null, null, 'kept', 'broken']),
-                'value' => $one([null, ['kind' => 'amount', 'value' => mt_rand(1, 3) * 1000, 'unit' => 'SAR', 'due' => $one([null, '2026-12-24', '2026-12-25', '2026-12-28'])]]),
+                'value' => $one([null, ['kind' => 'amount', 'value' => $dice->getInt(1, 3) * 1000, 'unit' => 'SAR', 'due' => $one([null, '2026-12-24', '2026-12-25', '2026-12-28'])]]),
                 'answer' => $deal || $status === 'accepted' ? ['segment_index' => 1, 'quote' => 'Yes'] : null, 'verdict' => $one([null, null, null, 'right', 'not_important']),
-                'confirmed_at' => $one([null, $call->started_at, now()]), 'replaced_at' => mt_rand(0, 4) === 0 ? now() : null,
+                'confirmed_at' => $one([null, $call->started_at, now()]), 'replaced_at' => $dice->getInt(0, 4) === 0 ? now() : null,
             ]);
         }
     }
@@ -135,13 +155,18 @@ it('says the same as the page of each file, whatever happened in it', function (
         $page = BeforeCall::of($file->fresh());
         $known = Known::of($file);
         $short = fn (array $point): array => [$point['what'], $point['id'], $point['topic']['id'] ?? null, $point['by'] ?? null, $point['yes_by'] ?? null, $point['due'] ?? null, $point['late'] ?? false, $point['times'] ?? 1];
+        $all = array_map($known->open(...), $known->points()->all(now($known->zone)->toDateString()));
+        // Of a yes to the thing that the page asks "Which one is right?" about, the question speaks: it is not in `open` too.
+        $asked = $page['which']['topic']['id'] ?? null;
+        $unasked = array_values(array_filter($all, fn (array $point): bool => $asked === null || $point['what'] !== 'yes_waits' || ($point['topic']['id'] ?? null) !== $asked));
         expect($counts)->toEqual($known->door->counts(), "file {$n}")
             ->and($counts['read'])->toBe($page['read'], "file {$n}")
             ->and($page['counts'])->toBe([...Arr::only($counts, ['calls', 'voice_notes', 'documents', 'knows', 'agreed', 'open']), 'last_call_at' => $known->at($counts['last_call_at'])], "file {$n}")
             ->and($counts['agreed'])->toBe(count($known->deals), "file {$n}")
             ->and($counts['last_agreed'][0]['id'] ?? null)->toBe($page['last_agreed']['id'] ?? null, "file {$n}")
             ->and($counts['open'])->toBe(count($known->points()->all(now($known->zone)->toDateString())), "file {$n}")
-            ->and(array_map($short, $counts['to_settle']))->toBe(array_map($short, array_slice($page['open'], 0, 3)), "file {$n}")
+            ->and(array_map($short, $counts['to_settle']))->toBe(array_map($short, array_slice($all, 0, 3)), "file {$n}")
+            ->and(array_map($short, $page['open']))->toBe(array_map($short, array_slice($unasked, 0, 6)), "file {$n}")
             ->and($counts['knows'])->toBe(count(array_unique(array_filter(array_column($known->facts, 'topic_id')))), "file {$n}");
         $seen = ['open' => $seen['open'] + $counts['open'], 'agreed' => $seen['agreed'] + $counts['agreed']];
     }
